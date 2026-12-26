@@ -306,6 +306,7 @@ describe("invoice email delivery", () => {
         invoiceId: invoice.id,
         audience,
         attemptNumber: 1,
+        resend: false,
         failureCode: "pdf_render_failed",
       });
     }
@@ -330,6 +331,7 @@ describe("invoice email delivery", () => {
       invoiceId: invoice.id,
       audience: "customer",
       attemptNumber: 1,
+      resend: false,
       failureCode: "email_send_failed",
     });
   });
@@ -362,6 +364,7 @@ describe("invoice email delivery", () => {
       invoiceId: invoice.id,
       audience: "internal",
       attemptNumber: 1,
+      resend: false,
       failureCode: "email_send_failed",
     });
 
@@ -581,7 +584,7 @@ const makeHarness = (options: {
       if (states.get(audience) === "accepted") return Effect.succeed(null);
       const attemptNumber = (attempts.get(audience) ?? 0) + 1;
       attempts.set(audience, attemptNumber);
-      return Effect.succeed({ attemptNumber });
+      return Effect.succeed({ attemptNumber, resend: false });
     }
   );
   const markAccepted = mock(
@@ -594,7 +597,7 @@ const makeHarness = (options: {
     if (options.resendClaimed === false) return Effect.succeed(null);
     const attemptNumber = (attempts.get("customer") ?? 0) + 1;
     attempts.set("customer", attemptNumber);
-    return Effect.succeed({ attemptNumber });
+    return Effect.succeed({ attemptNumber, resend: true });
   });
   const markFailed = mock(
     (input: Parameters<IInvoiceEmailDeliveryRepository["markFailed"]>[0]) => {

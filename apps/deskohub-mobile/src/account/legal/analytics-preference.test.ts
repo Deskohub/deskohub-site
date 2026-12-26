@@ -3,7 +3,7 @@ import { Cause, Effect, Layer } from "effect";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import type { StoredConsent } from "../../consent/analytics-consent";
 import { makeFakeDeviceConsent } from "../../consent/testing/fake-device-consent";
-import { CustomerWriteUnconfirmed } from "../../customer-api/customer-request";
+import { CustomerRequestTimedOut } from "../../customer-api/customer-request";
 import {
   CustomerViewError,
   toCustomerViewError,
@@ -87,6 +87,13 @@ const openScreen = async ({
         preference: await run(registry, analyticsPreferenceAtom),
       };
     },
+    /** What the switch shows after the customer chose `requested`. */
+    view: (requested: boolean) =>
+      analyticsSwitchView({
+        preference: registry.get(analyticsPreferenceAtom),
+        save: registry.get(saveAnalyticsPreferenceAtom),
+        requested,
+      }),
     close: () => {
       unmountSave();
       unmountPreference();
@@ -247,6 +254,23 @@ describe("saveAnalyticsPreferenceAtom", () => {
     screen.close();
   });
 
+  test("withdraws over an earlier account grant that arrived meanwhile", async () => {
+    const screen = await openScreen({
+      stored: { kind: "undecided" },
+      granted: true,
+    });
+    screen.workspace.onAnalyticsConsentRequest = () =>
+      void screen.device.consent.applyAccountDecision({
+        analytics: true,
+        decidedAt: "2026-10-01T08:00:00.000Z",
+      });
+
+    await screen.save(false);
+
+    expect(screen.device.consent.status()).toBe("denied");
+    screen.close();
+  });
+
   test("leaves this device when another account signed in meanwhile", async () => {
     const screen = await openScreen({ granted: true });
     screen.workspace.onAnalyticsConsentRequest = () =>
@@ -259,18 +283,62 @@ describe("saveAnalyticsPreferenceAtom", () => {
     screen.close();
   });
 
-  test("leaves this device and reads the preference again when the save may have applied", async () => {
+  test.each([
+    "unavailable-once-applied",
+    "transport-failure",
+    "unreadable-answer",
+  ] as const)(
+    "a withdrawal saved although the answer was %s applies on this device too",
+    async (answer) => {
+      const screen = await openScreen({ granted: true });
+      screen.workspace.fail("saveAnalyticsPreference", answer);
+
+      const { outcome, preference } = await screen.save(false);
+
+      expect(outcome._tag).toBe("Success");
+      expect(preference).toMatchObject({ success: { granted: false } });
+      expect(screen.device.consent.status()).toBe("denied");
+      // Dated no later than the account's own decision, so a sync never takes
+      // this device's copy for a newer choice.
+      const decidedAt = screen.device.writes.at(-1)?.decidedAt ?? "";
+      expect(Date.parse(decidedAt)).toBeLessThanOrEqual(
+        Date.parse(screen.workspace.analyticsDecision?.decidedAt ?? "")
+      );
+      screen.close();
+    }
+  );
+
+  test("an unclear answer over an unchanged preference leaves this device", async () => {
     const screen = await openScreen({ granted: true });
-    screen.workspace.fail("saveAnalyticsPreference", "transport-failure");
+    screen.workspace.fail("saveAnalyticsPreference", "service-unavailable");
 
-    const { outcome } = await screen.save(false);
+    await screen.save(false);
 
-    expect(outcome).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "CustomerWriteUnconfirmed" },
+    expect(screen.view(false)).toEqual({
+      granted: true,
+      enabled: true,
+      feedback: { kind: "failed", error: CustomerViewError.NotSaved() },
     });
     expect(screen.device.consent.status()).toBe("granted");
-    expect(screen.workspace.calls.at(-1)).toBe("getAnalyticsPreference");
+    screen.close();
+  });
+
+  test("an unclear answer claims nothing and keeps the switch when the preference can't be read", async () => {
+    const screen = await openScreen({ granted: true });
+    screen.workspace.fail(
+      "saveAnalyticsPreference",
+      "unavailable-once-applied"
+    );
+    screen.workspace.fail("getAnalyticsPreference", "service-unavailable", 3);
+
+    await screen.save(false);
+
+    expect(screen.view(false)).toEqual({
+      granted: true,
+      enabled: true,
+      feedback: { kind: "failed", error: CustomerViewError.SaveUnknown() },
+    });
+    expect(screen.device.consent.status()).toBe("granted");
     screen.close();
   });
 });
@@ -286,16 +354,6 @@ describe("analyticsSwitchView", () => {
         requested: false,
       })
     ).toEqual({ granted: false, enabled: false, feedback: { kind: "saving" } });
-  });
-
-  test("reports an unconfirmed save", () => {
-    expect(
-      analyticsSwitchView({
-        preference,
-        save: AsyncResult.failure(Cause.fail(new CustomerWriteUnconfirmed({}))),
-        requested: false,
-      }).feedback
-    ).toEqual({ kind: "unconfirmed" });
   });
 
   test("keeps the saved status while a read shows the saved value", () => {
@@ -322,10 +380,10 @@ describe("analyticsSwitchView", () => {
     expect(
       analyticsSwitchView({
         preference: AsyncResult.success({ granted: true }),
-        save: AsyncResult.failure(Cause.fail(new CustomerWriteUnconfirmed({}))),
+        save: AsyncResult.failure(Cause.fail(new CustomerRequestTimedOut())),
         requested: true,
       }).feedback
-    ).toEqual({ kind: "unconfirmed" });
+    ).toEqual({ kind: "failed", error: CustomerViewError.TimedOut() });
   });
 
   test("takes no input without a current read", () => {

@@ -1,5 +1,4 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import { getConsumerWithdrawalPeriodCutoff } from "@deskohub/workspace-domain/features/legal/early-performance";
 import {
   type StoredWorkspaceReservationDetails,
   type WorkspaceReservationId,
@@ -20,13 +19,14 @@ import {
 import {
   assessReservationWithdrawal,
   getReservationServiceSchedule,
+  getReservationWithdrawalPeriodEnd,
 } from "../reservation-withdrawal";
 import {
   ReservationCancellation,
   type ReservationCancellationFailureReason,
 } from "./reservation-cancellation.service";
 import {
-  getContractAt,
+  hasRequestedEarlyPerformance,
   maxLegalEvidencePerReservation,
   ReservationWithdrawalContracts,
 } from "./reservation-withdrawal-contracts";
@@ -35,10 +35,8 @@ const kind = "reservation" as const;
 
 /**
  * Reservations as withdrawable contracts: cowork, meeting-room and office
- * bookings the signed-in customer authored. The contract is concluded when
- * the customer submits payment, the instant checkout records the accepted
- * terms; a withdrawal cancels the booking through the requested cancellation
- * lifecycle with the refund it owes.
+ * bookings the signed-in customer authored. A withdrawal cancels the booking
+ * through the requested cancellation lifecycle with the refund it owes.
  */
 export class ReservationWithdrawals extends Context.Service<
   ReservationWithdrawals,
@@ -114,7 +112,6 @@ const transientCancellationReasons: ReadonlySet<ReservationCancellationFailureRe
     "dotypos_failed",
     "record_failed",
     "changed",
-    "delivery_in_progress",
     "confirmation_in_progress",
   ]);
 
@@ -125,7 +122,8 @@ export type ListedReservation = {
   readonly reservationState: ReservationState;
   readonly paymentState: PaymentState;
   readonly reservationPurpose: ReservationPurpose | null;
-  readonly paidAt: Temporal.Instant | null;
+  /** When the confirmation was first delivered; null while it wasn't. */
+  readonly fulfilledAt: Temporal.Instant | null;
   readonly reservationDetails: StoredWorkspaceReservationDetails;
   readonly reservedFrom: Temporal.Instant;
   readonly reservedUntil: Temporal.Instant;
@@ -190,45 +188,38 @@ export class ReservationWithdrawalAvailability extends Context.Service<
             );
             const now = Temporal.Now.instant();
             return new Map(
-              authored.flatMap((reservation) => {
-                const contractAt =
-                  getContractAt(
+              authored.map((reservation) => {
+                const facts = {
+                  reservationState: reservation.reservationState,
+                  paymentState: reservation.paymentState,
+                  purpose: reservation.reservationPurpose,
+                  confirmationDeliveredAt: reservation.fulfilledAt,
+                  earlyPerformanceRequested: hasRequestedEarlyPerformance(
                     evidence.filter(
                       (event) => event.workspaceReservationId === reservation.id
                     )
-                  ) ?? reservation.paidAt;
-                if (!contractAt) return [];
-                const assessment = assessReservationWithdrawal(
-                  {
-                    reservationState: reservation.reservationState,
-                    paymentState: reservation.paymentState,
-                    purpose: reservation.reservationPurpose,
-                    contractAt,
-                    // Whether the customer may withdraw doesn't depend on
-                    // the amount, only the refund does.
-                    paidAmount: { value: 0, exponent: 0, currency: "CZK" },
-                    schedule: getReservationServiceSchedule(
-                      reservation.reservationDetails,
-                      reservation.reservedFrom,
-                      reservation.reservedUntil
-                    ),
-                  },
-                  now
-                );
+                  ),
+                  // Whether the customer may withdraw doesn't depend on
+                  // the amount, only the refund does.
+                  paidAmount: { value: 0, exponent: 0, currency: "CZK" },
+                  schedule: getReservationServiceSchedule(
+                    reservation.reservationDetails,
+                    reservation.reservedFrom,
+                    reservation.reservedUntil
+                  ),
+                };
                 return [
-                  [
-                    reservation.id,
-                    {
-                      eligible:
-                        assessment.withdrawable &&
-                        !withdrawn.has(reservation.id),
-                      periodEndsAt:
-                        getConsumerWithdrawalPeriodCutoff(
-                          contractAt
-                        ).toString(),
-                    },
-                  ] as const,
-                ];
+                  reservation.id,
+                  {
+                    eligible:
+                      assessReservationWithdrawal(facts, now).withdrawable &&
+                      !withdrawn.has(reservation.id),
+                    periodEndsAt: getReservationWithdrawalPeriodEnd(
+                      facts,
+                      now
+                    ).toString(),
+                  },
+                ] as const;
               })
             );
           },

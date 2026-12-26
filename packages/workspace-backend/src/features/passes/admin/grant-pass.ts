@@ -15,7 +15,10 @@ import {
 } from "../../../db/database.service";
 import { orders, passPurchases } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
-import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
+import {
+  findPurchaseLoginEmail,
+  holdPassHolderAccount,
+} from "../../account/backend/customer-account-by-email";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
 import { withUnlimitedPassCapacity } from "../backend/unlimited-pass-capacity";
@@ -62,7 +65,7 @@ export const grantPass = Effect.fn("grantPass")(function* (
       accountId: holderAccountId,
       email,
       recipientName,
-    }).pipe(WorkspaceLockSections.unlimitedGiftCustomer(holderAccountId));
+    });
 
     const zero = currencyCZK(0);
     const quote = {
@@ -109,6 +112,8 @@ export const grantPass = Effect.fn("grantPass")(function* (
     return yield* transaction(
       Effect.gen(function* () {
         const { db } = yield* WorkspaceTransaction;
+        if (!(yield* holdPassHolderAccount(holderAccountId)))
+          return yield* new PassChangeRefused({ reason: "holder-unavailable" });
         yield* db.insert(orders).values({
           id: input.passId,
           kind: "pass-purchase",

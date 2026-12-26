@@ -29,6 +29,9 @@ export const webSignInFailureMessage = (
   locale: AppLocale
 ): string =>
   Match.value(reason).pipe(
+    Match.when("invalid-email", () =>
+      m.signin_error_invalid_email({}, { locale })
+    ),
     Match.when("automated", () => m.signin_error_automated({}, { locale })),
     Match.when("rate-limited", () =>
       m.signin_error_rate_limited({}, { locale })

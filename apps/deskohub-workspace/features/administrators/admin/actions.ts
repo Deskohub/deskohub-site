@@ -1,6 +1,7 @@
 "use server";
 
 import { Predicate } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
@@ -27,16 +28,23 @@ const failureCopy: WorkspaceActionFailureCopy = {
 const grantAdministratorAction = defineAdministrationAction(
   {
     operation: "administrators.grant",
+    change: (input) =>
+      administrationRpcChange("AdminAccess.grantAdministrator", input),
     schema: grantAdministratorStandardSchema,
     logInput: false,
     failureCopy,
     // A missing grant and every other failure read as the operation failing.
     fallback: m.administratorsGrantFailed,
     capabilities: AdministratorRoster.Live,
-    publicFailure: (cause, locale) =>
-      Predicate.isTagged(cause, "AdministratorAccountNotFoundError")
-        ? m.administratorsGrantAccountNotFound({}, { locale })
-        : undefined,
+    publicFailure: (cause, locale) => {
+      if (Predicate.isTagged(cause, "AdministratorAccountNotFoundError")) {
+        return m.administratorsGrantAccountNotFound({}, { locale });
+      }
+      if (Predicate.isTagged(cause, "AdministratorReviewAccountError")) {
+        return m.administratorsGrantReviewAccount({}, { locale });
+      }
+      return undefined;
+    },
     revalidates: administratorsPath,
   },
   (input, { locale }) => grantRosterAdministrator(locale, input.email)
@@ -52,6 +60,8 @@ export const grantAdministrator: typeof grantAdministratorAction = async (
 const revokeAdministratorAction = defineAdministrationAction(
   {
     operation: "administrators.revoke",
+    change: (input) =>
+      administrationRpcChange("AdminAccess.revokeAdministrator", input),
     schema: revokeAdministratorStandardSchema,
     failureCopy,
     fallback: m.administratorsRevokeFailed,

@@ -8,6 +8,7 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
@@ -19,6 +20,10 @@ import {
   type ReservationCancellationCause,
   workspaceReservations,
 } from "@/db/schema";
+import {
+  CustomerEmailLocaleService,
+  ReservationAuthorDirectory,
+} from "@/features/account";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingSnapshotKeyError } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
@@ -27,11 +32,21 @@ import { makeInvoiceCancellationTestKit } from "@/features/accounting/backend/in
 import { InvoiceCancellationNotices } from "@/features/accounting/backend/invoice-cancellation-notices";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
-import { CurrentAdministrationAction } from "@/features/admin-cli/administration-action";
+import {
+  type AdministrationVerdict,
+  CurrentAdministrationAction,
+} from "@/features/admin-cli/administration-action";
+import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
+import { FulfillmentLedger } from "@/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
+import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
-import { latePaymentAfterAdministrationCancellationFailureCode } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
+import {
+  LatePaymentRecoveryRepository,
+  latePaymentAfterAdministrationCancellationFailureCode,
+} from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
+import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { startReservationAudit } from "@/features/reservation/backend/reservation-audit";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
@@ -86,6 +101,17 @@ const readableKey = {
   id: testKeyId,
   secret: "synthetic corrective document secret!",
 };
+
+const requestedInvoice = {
+  purpose: "personal",
+  invoice: "requested",
+  address: {
+    line1: "Synthetic 1",
+    city: "Praha",
+    postalCode: "100 00",
+    country: "CZ",
+  },
+} as const;
 
 /**
  * Reservation cancellation over the suite database: the real reservation
@@ -188,7 +214,8 @@ const makeCancellation = (
   );
   const cancel = (
     input: ReservationCancellationInput,
-    actionId = crypto.randomUUID()
+    actionId = crypto.randomUUID(),
+    verdicts: AdministrationVerdict[] = []
   ) =>
     Effect.runPromise(
       ReservationAdministrationService.pipe(
@@ -196,6 +223,11 @@ const makeCancellation = (
         Effect.provideService(CurrentAdministrationAction, {
           id: actionId,
           markReplayed: Effect.void,
+          nameRecord: () => Effect.void,
+          reportVerdict: (verdict) =>
+            Effect.sync(() => {
+              verdicts.push(verdict);
+            }),
         }),
         Effect.provide(layer)
       )
@@ -358,6 +390,106 @@ const makeRestoration = (
       )
     );
   return { billingUpdates, delivered, enqueue, plan, restore };
+};
+
+/**
+ * Delivery reports over the suite database: the real fulfillment ledger,
+ * invoice service and repositories, with Dotypos and the invoice email faked.
+ */
+const makeDeliveryReports = (
+  options: {
+    /** Runs while Dotypos takes the buyer, before the invoice is issued. */
+    readonly duringBillingUpdate?: Effect.Effect<void>;
+  } = {}
+) => {
+  const repositories = requireKit().layer();
+  const reservations = WorkspaceReservationRepository.Default.pipe(
+    Layer.provide(repositories)
+  );
+  const billingUpdates = mock((_customerId: string) => {});
+  const delivered = mock((_input: { readonly paymentAttemptId: string }) => {});
+  const reservationInvoices = ReservationInvoiceService.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        repositories,
+        reservations,
+        Layer.mock(DotyposService, {
+          updateCustomerBillingDetails: (customerId) =>
+            Effect.sync(() => billingUpdates(customerId)).pipe(
+              Effect.andThen(options.duringBillingUpdate ?? Effect.void)
+            ),
+        }),
+        Layer.mock(InvoiceEmailDeliveryService, {
+          deliverByPaymentAttemptId: (input) =>
+            Effect.sync(() => delivered(input)).pipe(
+              Effect.as({ status: "delivered" as const, changed: true })
+            ),
+        })
+      )
+    )
+  );
+  const layer = ReservationFulfillment.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        repositories,
+        reservations,
+        reservationInvoices,
+        FulfillmentLedger.Default.pipe(Layer.provide(repositories)),
+        recordCheckoutAnalytics().layer,
+        Layer.mock(DotyposService, {}),
+        Layer.mock(WorkspaceReservationService, {}),
+        Layer.mock(WorkspaceReservationEmailService, {}),
+        Layer.mock(WorkspaceCheckoutAccessCodeService, {}),
+        Layer.mock(CustomerEmailLocaleService, {}),
+        Layer.mock(ReservationAuthorDirectory, {})
+      )
+    )
+  );
+  const report = (input: {
+    readonly deliveryId: EmailDeliveryId;
+    readonly reservationId: WorkspaceReservationId;
+  }) =>
+    Effect.runPromise(
+      ReservationFulfillment.pipe(
+        Effect.flatMap((fulfillment) =>
+          fulfillment.recordDelivery({
+            deliveryId: input.deliveryId,
+            outcome: "delivered",
+            occurredAt: Temporal.Now.instant(),
+            accessEmail: { reservationId: input.reservationId },
+          })
+        ),
+        Effect.provide(layer)
+      )
+    );
+  return { billingUpdates, delivered, report };
+};
+
+/** A finished booking that asked for an invoice, was moved, and awaits the report of its new access details. */
+const createResentReservation = async () => {
+  const { reservation } = await requireKit().createPaidReservation({
+    billing: requestedInvoice,
+  });
+  const deliveryId = EmailDeliveryIdSchema.make(
+    `resend-${crypto.randomUUID()}`
+  );
+  await requireKit().query(
+    "update workspace_reservations set fulfillment_state = 'awaiting_delivery', access_delivery_refresh_at = now(), active_customer_email_delivery_id = $1 where id = $2",
+    [deliveryId, reservation.id]
+  );
+  return { deliveryId, reservationId: reservation.id };
+};
+
+const readDelivery = async (reservationId: WorkspaceReservationId) => {
+  const [row] = await requireKit().query<{
+    reservation_state: string;
+    fulfillment_state: string;
+    fulfilled_at: Date | null;
+  }>(
+    "select reservation_state, fulfillment_state, fulfilled_at from workspace_reservations where id = $1",
+    [reservationId]
+  );
+  return row;
 };
 
 const readLatestInvoice = (reservationId: WorkspaceReservationId) =>
@@ -531,6 +663,298 @@ describe.skipIf(!testDatabase)(
           [paymentAttemptId]
         )
       ).toEqual([{ refund_state: "refunded" }]);
+    });
+
+    describe("a QR payment whose late recovery needs review", () => {
+      const refundedAt = Temporal.Instant.from("2026-11-20T10:00:00Z");
+
+      /** A held booking whose late QR payment Workspace couldn't settle. */
+      const bookingUnderReview = async (name: string) => {
+        const { reservation, paymentAttemptId } =
+          await requireKit().issueReservationInvoice();
+        const movementId = `review-${name}`;
+        const { query } = requireKit();
+        await query(
+          "update workspace_reservations set reservation_state = 'held', fulfillment_state = 'not_started', fulfilled_at = null, failure_code = 'late_payment_original_confirmed' where id = $1",
+          [reservation.id]
+        );
+        await query(
+          "update payment_attempts set provider = 'fio', provider_order_id = $2, last_provider_operation_id = $2 where id = $1",
+          [paymentAttemptId, movementId]
+        );
+        await query(
+          `insert into late_payment_recoveries
+            (payment_attempt_id, workspace_reservation_id, original_dotypos_reservation_id, state, verified_paid_at, completed_at, failure_code, provider_operation_id)
+            values ($1, $2, 'original-' || $2, 'review_required', now(), now(), 'late_payment_original_confirmed', $3)`,
+          [paymentAttemptId, reservation.id, movementId]
+        );
+        await query(
+          `insert into fio_payment_settlements
+            (order_id, payment_attempt_id, account_key, movement_id, variable_symbol, amount_value, currency, booking_date, observed_at, disposition)
+            select order_id, id, 'synthetic-account', $2, '9000000001', amount_value, currency, current_date, now(), 'review_required'
+            from payment_attempts where id = $1`,
+          [paymentAttemptId, movementId]
+        );
+        const transfer = async () => {
+          const [row] = await runFioRepository(
+            Effect.flatMap(FioPaymentSettlementRepository, (repo) =>
+              repo.listForOrder(standaloneReservationOrderId(reservation.id))
+            )
+          );
+          return requireValue(row, "QR transfer");
+        };
+        const { id } = await transfer();
+        const payment = async () => {
+          const [row] = await query<{
+            refund_state: string;
+            refunded: number | null;
+            paid: number;
+          }>(
+            "select refund_state, refunded_amount_value::int as refunded, amount_value::int as paid from payment_attempts where id = $1",
+            [paymentAttemptId]
+          );
+          return requireValue(row, "payment attempt");
+        };
+        const recordRefund = (at = refundedAt) =>
+          runFioRepository(
+            Effect.flatMap(FioPaymentSettlementRepository, (repo) =>
+              repo.markManualRefunded(id, at)
+            )
+          );
+        const owed = async () =>
+          (
+            await runFioRepository(
+              Effect.flatMap(FioPaymentSettlementRepository, (repo) =>
+                repo.listForStaff({ kind: "refund_required" })
+              )
+            )
+          ).some((row) => row.id === id);
+        return {
+          owed,
+          payment,
+          paymentAttemptId,
+          recordRefund,
+          reservation,
+          transfer,
+        };
+      };
+      type Reviewed = Awaited<ReturnType<typeof bookingUnderReview>>;
+
+      const expectRefundedOnce = async (reviewed: Reviewed) => {
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "refunded",
+          canRecordRefund: false,
+        });
+        const { paid, refund_state, refunded } = await reviewed.payment();
+        expect({ refund_state, refunded }).toEqual({
+          refund_state: "refunded",
+          refunded: paid,
+        });
+        expect(await reviewed.owed()).toBe(false);
+        // Recording it again answers with the first refund.
+        const again = await reviewed.recordRefund(refundedAt.add({ hours: 5 }));
+        expect(again?.refundedAt?.equals(refundedAt)).toBe(true);
+      };
+
+      test("owes a refund once staff cancel the booking, which they can then record", async () => {
+        const reviewed = await bookingUnderReview("cancelled");
+        const { cancel } = makeCancellation();
+        await cancel(await cancellationInput(reviewed.reservation.id));
+
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "refund_required",
+          canRecordRefund: true,
+          recoveryNeededReview: true,
+        });
+        expect(await reviewed.owed()).toBe(true);
+        await reviewed.recordRefund();
+        await expectRefundedOnce(reviewed);
+      });
+
+      test("can't be recorded as returned while the booking stands", async () => {
+        const reviewed = await bookingUnderReview("standing");
+        expect(await reviewed.recordRefund()).toBeNull();
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "review_required",
+          canRecordRefund: false,
+        });
+        expect((await reviewed.payment()).refund_state).toBe("not_required");
+        expect(await reviewed.owed()).toBe(false);
+      });
+
+      // A recovery that cancelled the booking itself never marks the payment.
+      test.each(["not_required", "required"])(
+        "is owed on a booking already cancelled, its payment %s",
+        async (refundState) => {
+          const reviewed = await bookingUnderReview(`ended-${refundState}`);
+          await requireKit().query(
+            "update workspace_reservations set reservation_state = 'cancelled', reservation_cancelled_at = now() where id = $1",
+            [reviewed.reservation.id]
+          );
+          await requireKit().query(
+            "update payment_attempts set refund_state = $2 where workspace_reservation_id = $1",
+            [reviewed.reservation.id, refundState]
+          );
+          expect(await reviewed.owed()).toBe(true);
+          await reviewed.recordRefund();
+          await expectRefundedOnce(reviewed);
+        }
+      );
+
+      test("is returned once when a cancellation and the recording meet", async () => {
+        for (let round = 0; round < 5; round++) {
+          const reviewed = await bookingUnderReview(`race-${round}`);
+          const { cancel } = makeCancellation();
+          const input = await cancellationInput(reviewed.reservation.id);
+          const [, recorded] = await Promise.all([
+            cancel(input),
+            reviewed.recordRefund(),
+          ]);
+          // Recording waits for the cancellation, or came before it.
+          if (recorded === null) await reviewed.recordRefund();
+          await expectRefundedOnce(reviewed);
+        }
+      });
+
+      test("goes back to an accepted payment when the cancelled booking is restored", async () => {
+        const reviewed = await bookingUnderReview("restored");
+        const { cancel } = makeCancellation();
+        await cancel(await cancellationInput(reviewed.reservation.id));
+        const { restore } = makeRestoration();
+        expect(await restore(reviewed.reservation.id)).toMatchObject({
+          outcome: "restored",
+        });
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "winner",
+          canRecordRefund: false,
+        });
+        // Nothing went back, so nothing can be recorded as returned.
+        expect(await reviewed.recordRefund()).toBeNull();
+        expect((await reviewed.payment()).refund_state).toBe("not_required");
+      });
+
+      /**
+       * Records a refund while `change` is written but not committed. It
+       * commits once `untilCommit`, which gets the recording, is over.
+       */
+      const recordDuring = <E>(
+        reviewed: Reviewed,
+        change: Effect.Effect<
+          unknown,
+          E,
+          | LatePaymentRecoveryRepository
+          | WorkspaceDatabase
+          | WorkspaceReservationRepository
+        >,
+        untilCommit: (recording: Promise<unknown>) => Promise<unknown>
+      ) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const { transaction } = yield* WorkspaceDatabase;
+            let recording: ReturnType<Reviewed["recordRefund"]> | undefined;
+            yield* transaction(
+              change.pipe(
+                Effect.andThen(
+                  Effect.promise(() => {
+                    recording = reviewed.recordRefund();
+                    return untilCommit(recording);
+                  })
+                )
+              )
+            );
+            return yield* Effect.promise(() =>
+              requireValue(recording, "recording")
+            );
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                LatePaymentRecoveryRepository.Default,
+                WorkspaceReservationRepository.Default
+              ).pipe(
+                Layer.provideMerge(requireTestDatabase(testDatabase).layer)
+              )
+            )
+          )
+        );
+
+      test("is refused when the recording waited for the booking's restoration", async () => {
+        const reviewed = await bookingUnderReview("restoring");
+        const { cancel } = makeCancellation();
+        await cancel(await cancellationInput(reviewed.reservation.id));
+        const actor = await requireKit().makeActor("qr-restoring");
+        const restoration = Effect.gen(function* () {
+          const repository = yield* WorkspaceReservationRepository;
+          const current = yield* repository.findById(reviewed.reservation.id);
+          return yield* repository.markAdministrationRestored({
+            audit: yield* startReservationAudit(actor),
+            id: reviewed.reservation.id,
+            cancelledAt: requireValue(
+              current?.reservationCancelledAt,
+              "cancellation time"
+            ),
+            restoredAt: Temporal.Now.instant(),
+          });
+        });
+
+        const recorded = await recordDuring(reviewed, restoration, () =>
+          waitForPostgresLockWaiter(requireTestDatabase(testDatabase).pool, {
+            condition: "locktype in ('transactionid', 'tuple')",
+            description: "the recording waiting for the restoration",
+          })
+        );
+        expect(recorded).toBeNull();
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "winner",
+          refundedAt: null,
+        });
+        expect((await reviewed.payment()).refund_state).toBe("not_required");
+      });
+
+      test("is refused while its recovery is still being settled, then recorded once", async () => {
+        const reviewed = await bookingUnderReview("recovering");
+        const { query } = requireKit();
+        const { paymentAttemptId } = reviewed;
+        await query(
+          "update workspace_reservations set reservation_state = 'cancelled', reservation_cancelled_at = now(), payment_state = 'expired', paid_at = null where id = $1",
+          [reviewed.reservation.id]
+        );
+        await query(
+          "update payment_attempts set state = 'expired', failure_code = 'payment_expired' where id = $1",
+          [paymentAttemptId]
+        );
+        await query(
+          "update fio_payment_settlements set disposition = 'recovery_pending' where payment_attempt_id = $1",
+          [paymentAttemptId]
+        );
+        await query(
+          "update late_payment_recoveries set state = 'processing', claimed_at = now(), completed_at = null, failure_code = null where payment_attempt_id = $1",
+          [paymentAttemptId]
+        );
+        const settlement = Effect.flatMap(
+          LatePaymentRecoveryRepository,
+          (recoveries) =>
+            recoveries.requireRefund({
+              paymentAttemptId: paymentAttemptIdSchema.make(paymentAttemptId),
+              workspaceReservationId: reviewed.reservation.id,
+              failureCode: "late_payment_reservation_unavailable",
+              completedAt: refundedAt,
+            })
+        );
+
+        const during = await recordDuring(
+          reviewed,
+          settlement,
+          (recording) => recording
+        );
+        expect(during).toBeNull();
+        expect(await reviewed.transfer()).toMatchObject({
+          disposition: "refund_required",
+          canRecordRefund: true,
+        });
+        expect((await reviewed.payment()).refund_state).toBe("required");
+        await reviewed.recordRefund();
+        await expectRefundedOnce(reviewed);
+      });
     });
 
     test("a failed invoice cancellation rolls the reservation's completion back with it", async () => {
@@ -903,13 +1327,22 @@ describe.skipIf(!testDatabase)(
     test("an already cancelled reservation answers already_cancelled without touching its invoice", async () => {
       const { invoice, reservation } =
         await requireKit().issueReservationInvoice();
+      const verdicts: AdministrationVerdict[] = [];
       const first = makeCancellation();
-      await first.cancel(await cancellationInput(reservation.id));
+      await first.cancel(
+        await cancellationInput(reservation.id),
+        undefined,
+        verdicts
+      );
       const replay = makeCancellation();
 
       const result = await replay.cancel(
-        await cancellationInput(reservation.id)
+        await cancellationInput(reservation.id),
+        undefined,
+        verdicts
       );
+
+      expect(verdicts).toEqual(["changed", "unchanged"]);
 
       expect(result).toEqual({
         outcome: "already_cancelled",
@@ -927,17 +1360,6 @@ describe.skipIf(!testDatabase)(
 describe.skipIf(!testDatabase)(
   "Reservation restore with its cancelled invoice on disposable Postgres",
   () => {
-    const requestedInvoice = {
-      purpose: "personal",
-      invoice: "requested",
-      address: {
-        line1: "Synthetic 1",
-        city: "Praha",
-        postalCode: "100 00",
-        country: "CZ",
-      },
-    } as const;
-
     const cancelWithInvoice = async (
       options: Parameters<
         ReturnType<typeof requireKit>["issueReservationInvoice"]
@@ -1423,5 +1845,154 @@ describe.skipIf(!testDatabase)(
         await expectUntouched(order, "processing");
       }
     );
+  }
+);
+
+describe.skipIf(!testDatabase)(
+  "A delivery report around a cancellation on disposable Postgres",
+  () => {
+    test("records the delivery of a cancelled booking and invoices nothing, until the booking is restored", async () => {
+      const resent = await createResentReservation();
+      const before = await readDelivery(resent.reservationId);
+      await makeCancellation().cancel(
+        await cancellationInput(resent.reservationId)
+      );
+      const reports = makeDeliveryReports();
+
+      expect(await reports.report(resent)).toBe("applied");
+      expect(await reports.report(resent)).toEqual({
+        ignored: "reservation_already_fulfilled",
+      });
+
+      expect(await readDelivery(resent.reservationId)).toEqual({
+        reservation_state: "cancelled",
+        fulfillment_state: "fulfilled",
+        fulfilled_at: before?.fulfilled_at ?? null,
+      });
+      expect(reports.billingUpdates).not.toHaveBeenCalled();
+      expect(reports.delivered).not.toHaveBeenCalled();
+      expect(await readInvoiceChain(resent.reservationId)).toEqual([]);
+
+      // The provider won't report again, so the restore issues the invoice.
+      const { billingUpdates, delivered, restore } = makeRestoration();
+      const result = await restore(resent.reservationId);
+
+      const [invoice, ...others] = await readInvoiceChain(resent.reservationId);
+      assert(invoice, "Expected the restored booking's invoice");
+      expect(others).toEqual([]);
+      expect(result).toMatchObject({
+        outcome: "restored",
+        invoice: {
+          outcome: "issued",
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoice_number,
+        },
+      });
+      expect(billingUpdates).toHaveBeenCalledTimes(1);
+      expect(delivered).toHaveBeenCalledTimes(1);
+      expect(await readDelivery(resent.reservationId)).toEqual({
+        reservation_state: "confirmed",
+        fulfillment_state: "fulfilled",
+        fulfilled_at: before?.fulfilled_at ?? null,
+      });
+
+      expect(await restore(resent.reservationId)).toMatchObject({
+        outcome: "already_confirmed",
+        invoice: null,
+      });
+      expect(await readInvoiceChain(resent.reservationId)).toHaveLength(1);
+    });
+
+    test("a restored booking reports a failed invoice, and a rerun of the restore issues it", async () => {
+      const resent = await createResentReservation();
+      await makeCancellation().cancel(
+        await cancellationInput(resent.reservationId)
+      );
+      await makeDeliveryReports().report(resent);
+
+      expect(
+        await makeRestoration({ billingUpdateFails: true }).restore(
+          resent.reservationId
+        )
+      ).toMatchObject({
+        outcome: "restored",
+        invoice: { outcome: "failed", invoiceId: null, invoiceNumber: null },
+      });
+      expect(
+        await makeRestoration().restore(resent.reservationId)
+      ).toMatchObject({
+        outcome: "already_confirmed",
+        invoice: { outcome: "issued" },
+      });
+      expect(await readInvoiceChain(resent.reservationId)).toHaveLength(1);
+    });
+
+    test("a restored booking that was never delivered is not invoiced yet", async () => {
+      const resent = await createResentReservation();
+      await requireKit().query(
+        "update workspace_reservations set fulfillment_state = 'failed', fulfilled_at = null, fulfillment_failed_at = now(), fulfillment_failure_code = 'fulfillment_email_failed' where id = $1",
+        [resent.reservationId]
+      );
+      await makeCancellation().cancel(
+        await cancellationInput(resent.reservationId)
+      );
+      const { billingUpdates, restore } = makeRestoration();
+
+      expect(await restore(resent.reservationId)).toMatchObject({
+        outcome: "restored",
+        invoice: null,
+      });
+      expect(billingUpdates).not.toHaveBeenCalled();
+    });
+
+    test("a report that waits for the cancellation's claim lets the cancellation finish", async () => {
+      const resent = await createResentReservation();
+      const reports = makeDeliveryReports();
+      let reported: ReturnType<typeof reports.report> | undefined;
+      const { cancel } = makeCancellation({
+        afterClaim: Effect.promise(async () => {
+          reported = reports.report(resent);
+          await waitForPostgresLockWaiter(
+            requireTestDatabase(testDatabase).pool,
+            {
+              condition: "locktype = 'transactionid'",
+              description: "the delivery report waiting for the claim",
+            }
+          );
+        }),
+        duringProviderCancel: Effect.promise(async () => {
+          await reported;
+        }),
+      });
+
+      expect(
+        await cancel(await cancellationInput(resent.reservationId))
+      ).toMatchObject({ outcome: "cancelled", invoice: null });
+      expect(await reported).toBe("applied");
+      expect(await readDelivery(resent.reservationId)).toMatchObject({
+        reservation_state: "cancelled",
+        fulfillment_state: "fulfilled",
+      });
+      expect(reports.billingUpdates).not.toHaveBeenCalled();
+      expect(await readInvoiceChain(resent.reservationId)).toEqual([]);
+    });
+
+    test("a cancellation that lands while the invoice is being issued stops it without an error", async () => {
+      const resent = await createResentReservation();
+      const input = await cancellationInput(resent.reservationId);
+      const reports = makeDeliveryReports({
+        duringBillingUpdate: Effect.promise(async () => {
+          await makeCancellation().cancel(input);
+        }),
+      });
+
+      expect(await reports.report(resent)).toBe("applied");
+      expect(await readDelivery(resent.reservationId)).toMatchObject({
+        reservation_state: "cancelled",
+        fulfillment_state: "fulfilled",
+      });
+      expect(reports.delivered).not.toHaveBeenCalled();
+      expect(await readInvoiceChain(resent.reservationId)).toEqual([]);
+    });
   }
 );

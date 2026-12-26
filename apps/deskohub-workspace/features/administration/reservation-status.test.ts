@@ -1,4 +1,7 @@
+import "@/shared/polyfills/temporal";
+
 import { describe, expect, test } from "bun:test";
+import { isCompletedReservation } from "@deskohub/workspace-backend/features/administration/reservation-status";
 import type {
   FulfillmentState,
   PaymentState,
@@ -12,6 +15,12 @@ import {
   getAdministrationReservationStatusNoteFields,
 } from "./reservation-status";
 
+const deliveredAt = Temporal.Instant.from("2026-11-01T12:00:00Z");
+
+/** When a reservation in this state that never moved was delivered. */
+const deliveryOf = (fulfillmentState: FulfillmentState) =>
+  fulfillmentState === "fulfilled" ? deliveredAt : null;
+
 const status = (
   reservationState: ReservationState,
   paymentState: PaymentState,
@@ -19,6 +28,7 @@ const status = (
 ) =>
   getAdministrationReservationStatus({
     fulfillmentState,
+    fulfilledAt: deliveryOf(fulfillmentState),
     paymentState,
     reservationState,
   });
@@ -31,6 +41,7 @@ describe("administration reservation status", () => {
         {
           dotyposReservationId: "dotypos-reservation",
           fulfillmentState: "processing",
+          fulfilledAt: null,
           paymentState: "paid",
           reservationState: "confirmed",
           updatedAt: now,
@@ -43,6 +54,7 @@ describe("administration reservation status", () => {
         {
           dotyposReservationId: "dotypos-reservation",
           fulfillmentState: "fulfilled",
+          fulfilledAt: deliveredAt,
           paymentState: "paid",
           reservationState: "cancelling",
           updatedAt: now,
@@ -55,6 +67,7 @@ describe("administration reservation status", () => {
         {
           dotyposReservationId: "dotypos-reservation",
           fulfillmentState: "fulfilled",
+          fulfilledAt: deliveredAt,
           paymentState: "paid",
           reservationState: "cancelling",
           updatedAt: now.subtract({ minutes: 2 }),
@@ -67,6 +80,7 @@ describe("administration reservation status", () => {
         {
           dotyposReservationId: "dotypos-reservation",
           fulfillmentState: "not_started",
+          fulfilledAt: null,
           paymentState: "pending",
           reservationState: "held",
           updatedAt: now,
@@ -83,6 +97,7 @@ describe("administration reservation status", () => {
         {
           dotyposReservationId: "dotypos-reservation",
           fulfillmentState: "awaiting_delivery",
+          fulfilledAt: null,
           paymentState: "paid",
           reservationState: "confirmed",
           updatedAt: now,
@@ -90,6 +105,78 @@ describe("administration reservation status", () => {
         now
       )
     ).toBe(false);
+  });
+
+  test.each([
+    "not_started",
+    "processing",
+    "awaiting_delivery",
+    "failed",
+  ] as const)(
+    "allows cancelling a delivered booking whose new access details are %s",
+    (fulfillmentState) => {
+      const now = Temporal.Now.instant();
+      expect(
+        canCancelReservation(
+          {
+            dotyposReservationId: "dotypos-reservation",
+            fulfillmentState,
+            fulfilledAt: deliveredAt,
+            paymentState: "paid",
+            reservationState: "confirmed",
+            updatedAt: now,
+          },
+          now
+        )
+      ).toBe(true);
+    }
+  );
+
+  test.each([
+    ["not_started", "complete", "delivering_confirmation", "neutral"],
+    ["processing", "complete", "delivering_confirmation", "neutral"],
+    ["awaiting_delivery", "complete", "delivering_confirmation", "neutral"],
+    ["failed", "attention", "confirmation_issue", "attention"],
+  ] as const)(
+    "keeps a delivered booking complete and shows its new access details while they are %s",
+    (fulfillmentState, group, code, tone) => {
+      const input = {
+        fulfillmentState,
+        fulfilledAt: deliveredAt,
+        paymentState: "paid",
+        reservationState: "confirmed",
+      } as const;
+      expect(getAdministrationReservationStatus(input)).toMatchObject({
+        group,
+        code,
+      });
+      expect(getAdministrationReservationLifecycle(input)).toMatchObject({
+        currentStage: "complete",
+        reachedStages: ["started", "held", "paid", "complete"],
+        tone,
+      });
+      expect(isCompletedReservation(input)).toBe(true);
+    }
+  );
+
+  test("counts neither an undelivered nor a cancelled booking as completed", () => {
+    const delivered = {
+      fulfillmentState: "failed",
+      fulfilledAt: deliveredAt,
+      paymentState: "paid",
+      reservationState: "confirmed",
+    } as const;
+    expect(isCompletedReservation({ ...delivered, fulfilledAt: null })).toBe(
+      false
+    );
+    for (const reservationState of ["cancelling", "cancelled"] as const) {
+      expect(isCompletedReservation({ ...delivered, reservationState })).toBe(
+        false
+      );
+    }
+    expect(isCompletedReservation({ ...delivered, withdrawn: true })).toBe(
+      false
+    );
   });
 
   test.each([
@@ -282,6 +369,7 @@ describe("administration reservation status", () => {
       expect(
         getAdministrationReservationStatus({
           fulfillmentState: "fulfilled",
+          fulfilledAt: deliveredAt,
           paymentState: "paid",
           reservationState,
           withdrawn: true,
@@ -294,11 +382,27 @@ describe("administration reservation status", () => {
     }
   });
 
+  test("flags a withdrawal whose settlement keeps failing", () => {
+    for (const reservationState of ["cancelling", "cancelled"] as const) {
+      expect(
+        getAdministrationReservationStatus({
+          fulfillmentState: "fulfilled",
+          fulfilledAt: deliveredAt,
+          paymentState: "paid",
+          reservationState,
+          withdrawalFailing: true,
+          withdrawn: true,
+        })
+      ).toMatchObject({ group: "attention", code: "cancellation_issue" });
+    }
+  });
+
   test("labels a locally abandoned payment instead of a generic cancellation", () => {
     expect(
       getAdministrationReservationStatus({
         failureCode: "payment_abandoned_after_provider_cutoff",
         fulfillmentState: "not_started",
+        fulfilledAt: null,
         paymentState: "expired",
         reservationState: "cancelled",
       })
@@ -310,7 +414,8 @@ describe("administration reservation status", () => {
       getAdministrationReservationStatus({
         failureCode: "payment_abandoned_after_provider_cutoff",
         fulfillmentState: "not_started",
-        latePayment: true,
+        fulfilledAt: null,
+        latePaymentRefundOwed: true,
         paymentState: "expired",
         reservationState: "cancelled",
       })
@@ -326,31 +431,62 @@ describe("administration reservation status", () => {
       getAdministrationReservationStatus({
         failureCode: "payment_abandoned_after_provider_cutoff",
         fulfillmentState: "not_started",
-        latePayment: true,
+        fulfilledAt: null,
+        latePaymentRefunded: true,
         paymentState: "expired",
-        refunded: true,
         reservationState: "cancelled",
       })
     ).toEqual({ group: "cancelled", code: "refunded", label: "Refunded" });
   });
 
   test.each([
-    ["pending", "recovering_payment", "Recovering payment"],
-    ["processing", "recovering_payment", "Recovering payment"],
-    ["review_required", "recovery_review", "Recovery review"],
-  ] as const)(
-    "flags %s late-payment recovery",
-    (latePaymentRecovery, code, label) => {
-      expect(
-        getAdministrationReservationStatus({
-          fulfillmentState: "not_started",
-          latePaymentRecovery,
-          paymentState: "expired",
-          reservationState: "cancelled",
-        })
-      ).toEqual({ group: "attention", code, label });
-    }
-  );
+    ["latePaymentRecovering", "recovering_payment", "Recovering payment"],
+    ["latePaymentNeedsReview", "recovery_review", "Recovery review"],
+  ] as const)("flags a late payment with %s", (fact, code, label) => {
+    expect(
+      getAdministrationReservationStatus({
+        fulfillmentState: "not_started",
+        fulfilledAt: null,
+        [fact]: true,
+        paymentState: "expired",
+        reservationState: "cancelled",
+      })
+    ).toEqual({ group: "attention", code, label });
+  });
+
+  test("keeps the status of a booking whose extra payment was refunded", () => {
+    expect(
+      getAdministrationReservationStatus({
+        fulfillmentState: "fulfilled",
+        fulfilledAt: deliveredAt,
+        latePaymentRefunded: true,
+        paymentState: "paid",
+        reservationState: "confirmed",
+      })
+    ).toMatchObject({ group: "complete", code: "complete" });
+  });
+
+  test("flags a hold kept because its payment needs a review", () => {
+    const hold = {
+      failureCode: "payment_outcome_unconfirmed_before_cleanup",
+      fulfillmentState: "not_started",
+      fulfilledAt: null,
+      paymentState: "pending",
+      reservationState: "held",
+    } as const;
+    expect(getAdministrationReservationStatus(hold)).toMatchObject({
+      group: "attention",
+      code: "payment_pending",
+    });
+    // The code outlives the review: the payment went through after it.
+    expect(
+      getAdministrationReservationStatus({
+        ...hold,
+        paymentState: "paid",
+        reservationState: "confirmed",
+      })
+    ).toMatchObject({ group: "in_progress", code: "confirming" });
+  });
 });
 
 describe("administration reservation lifecycle", () => {
@@ -358,6 +494,7 @@ describe("administration reservation lifecycle", () => {
     const input = {
       dotyposStatus: "CANCELLED" as const,
       fulfillmentState: "not_started" as const,
+      fulfilledAt: null,
       paymentState: "not_started" as const,
       reservationState: "held" as const,
     };
@@ -380,6 +517,7 @@ describe("administration reservation lifecycle", () => {
     const input = {
       dotyposStatus: "CANCELLED" as const,
       fulfillmentState: "fulfilled" as const,
+      fulfilledAt: deliveredAt,
       paymentState: "paid" as const,
       reservationState: "confirmed" as const,
     };
@@ -410,13 +548,14 @@ describe("administration reservation lifecycle", () => {
       "cancellation_failed",
       "attention",
     ],
-    ["hold_expired", "expired", "not_started", "hold_expired", "attention"],
+    ["hold_expired", "expired", "not_started", "hold_expired", "neutral"],
   ] as const)(
     "%s / %s / %s places the journey at %s",
     (reservationState, paymentState, fulfillmentState, currentStage, tone) => {
       expect(
         getAdministrationReservationLifecycle({
           fulfillmentState,
+          fulfilledAt: deliveryOf(fulfillmentState),
           paymentState,
           reservationState,
         })
@@ -428,6 +567,7 @@ describe("administration reservation lifecycle", () => {
     expect(
       getAdministrationReservationLifecycle({
         fulfillmentState: "awaiting_delivery",
+        fulfilledAt: null,
         paymentState: "paid",
         reservationState: "confirmed",
       })
@@ -440,10 +580,22 @@ describe("administration reservation lifecycle", () => {
     });
   });
 
+  test("does not place a hold that never booked at the held stage", () => {
+    expect(
+      getAdministrationReservationLifecycle({
+        fulfillmentState: "not_started",
+        fulfilledAt: null,
+        paymentState: "not_started",
+        reservationState: "hold_expired",
+      }).reachedStages
+    ).toEqual(["started", "hold_expired"]);
+  });
+
   test("does not claim an expired payment cancelled a live hold", () => {
     expect(
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
+        fulfilledAt: null,
         paymentState: "expired",
         reservationState: "held",
       })
@@ -461,6 +613,7 @@ describe("administration reservation lifecycle", () => {
       getAdministrationReservationLifecycle({
         failureCode: "payment_outcome_unconfirmed_before_cleanup",
         fulfillmentState: "not_started",
+        fulfilledAt: null,
         paymentState: "pending",
         reservationState: "held",
       })
@@ -478,6 +631,7 @@ describe("administration reservation lifecycle", () => {
       getAdministrationReservationLifecycle({
         failureCode: "payment_abandoned_after_provider_cutoff",
         fulfillmentState: "not_started",
+        fulfilledAt: null,
         paymentState: "expired",
         reservationState: "cancelled",
       })
@@ -494,7 +648,8 @@ describe("administration reservation lifecycle", () => {
       getAdministrationReservationLifecycle({
         failureCode: "payment_abandoned_after_provider_cutoff",
         fulfillmentState: "not_started",
-        latePayment: true,
+        fulfilledAt: null,
+        latePaymentRefundOwed: true,
         paymentState: "expired",
         reservationState: "cancelled",
       })
@@ -510,9 +665,9 @@ describe("administration reservation lifecycle", () => {
     expect(
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
-        latePayment: true,
+        fulfilledAt: null,
+        latePaymentRefunded: true,
         paymentState: "expired",
-        refunded: true,
         reservationState: "cancelled",
       })
     ).toEqual({
@@ -528,7 +683,8 @@ describe("administration reservation lifecycle", () => {
     expect(
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
-        latePaymentRecovery: "processing",
+        fulfilledAt: null,
+        latePaymentRecovering: true,
         paymentState: "expired",
         reservationState: "cancelled",
       })
@@ -543,7 +699,8 @@ describe("administration reservation lifecycle", () => {
     expect(
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
-        latePaymentRecovery: "review_required",
+        fulfilledAt: null,
+        latePaymentNeedsReview: true,
         paymentState: "paid",
         reservationState: "held",
       })
@@ -559,7 +716,8 @@ describe("administration reservation lifecycle", () => {
     expect(
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
-        latePaymentRecovery: "pending",
+        fulfilledAt: null,
+        latePaymentRecovering: true,
         paymentState: "paid",
         reservationState: "held",
       })
@@ -574,7 +732,8 @@ describe("administration reservation lifecycle", () => {
     expect(
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
-        latePayment: true,
+        fulfilledAt: null,
+        latePaymentRefundOwed: true,
         paymentState: "pending",
         reservationState: "held",
       })
@@ -596,6 +755,7 @@ describe("administration reservation lifecycle", () => {
     (reservationState, currentStage) => {
       const lifecycle = getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
+        fulfilledAt: null,
         paymentState: "expired",
         reservationState,
       });

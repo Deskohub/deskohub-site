@@ -1,0 +1,2 @@
+ALTER TABLE "email_campaign_automation_versions" DROP CONSTRAINT "email_campaign_automation_versions_published_email_check", ADD CONSTRAINT "email_campaign_automation_versions_published_email_check" CHECK (("email_id" is null) = ("frozen_email_version_id" is null) and ("email_id" is null or "content" = '{}'::jsonb));--> statement-breakpoint
+ALTER TABLE "email_campaigns" DROP CONSTRAINT "email_campaigns_published_email_check", ADD CONSTRAINT "email_campaigns_published_email_check" CHECK ("email_id" is null or "content" = '{}'::jsonb);

@@ -210,3 +210,28 @@ export const attachPaymentProviderSession = Effect.fn(
 
   return toPaymentAttempt(attempt);
 });
+
+/**
+ * Stores why the attempt's provider session couldn't be created. An attempt
+ * that got its session or ended meanwhile keeps what it recorded.
+ */
+export const recordPaymentSessionFailure = Effect.fn(
+  "PaymentLifecycleRepository.recordSessionFailure"
+)(function* (input: {
+  readonly id: PaymentAttemptId;
+  readonly providerStatus: string;
+}) {
+  const { db } = yield* WorkspaceDatabase;
+  yield* db
+    .update(paymentAttempts)
+    .set({
+      lastProviderStatus: input.providerStatus,
+      updatedAt: Temporal.Now.instant(),
+    })
+    .where(
+      and(
+        eq(paymentAttempts.id, input.id),
+        eq(paymentAttempts.state, "created")
+      )
+    );
+});

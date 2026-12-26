@@ -37,7 +37,7 @@ export type DotyposRequestProfile =
   | {
       readonly effect: "write";
       readonly repeat: "unsafe";
-      readonly retry: "creation" | "none";
+      readonly retry: "creation" | "rate-limited" | "none";
     };
 
 const transientRead = {
@@ -77,10 +77,12 @@ export const dotyposRequestProfiles = {
   "customer.patch": conditionalWrite,
   "customer.fill": { effect: "write", repeat: "idempotent", retry: "replay" },
   "customer.create": { effect: "write", repeat: "unsafe", retry: "none" },
+  // An empty answer can hide a stored customer, so `findOrCreateCustomer`
+  // looks the customer up again instead of repeating the create.
   "customer.createAfterLookup": {
     effect: "write",
     repeat: "unsafe",
-    retry: "creation",
+    retry: "rate-limited",
   },
   "customers.page": singleRead,
   "customers.changes": singleRead,
@@ -154,6 +156,8 @@ const retryCeilings = {
   creation: (outcome: DotyposAttemptFailure) =>
     outcome._tag === "DotyposUnavailable" &&
     creationReasons.has(outcome.reason),
+  "rate-limited": (outcome: DotyposAttemptFailure) =>
+    outcome._tag === "DotyposUnavailable" && outcome.reason === "rate-limited",
   none: () => false,
 } satisfies Record<
   DotyposRequestProfile["retry"],
@@ -236,6 +240,16 @@ export const retryDotyposRequest =
       )
     );
   };
+
+/**
+ * Gives a read whose profile sends it once the same retries as the others.
+ * For a caller that loses more by giving up than by asking again, and that
+ * accepts up to `maxRetries` more requests against the rate limit.
+ */
+export const retryDotyposRead =
+  dotyposRetryPolicy.retryWhile<DotyposReadFailure>((failure) =>
+    retryCeilings.transient(failure)
+  );
 
 const recordFirstUncertain = (
   firstUncertain: Ref.Ref<Option.Option<DotyposUncertain>>,

@@ -10,6 +10,7 @@ import {
 import { WithdrawalRecording } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-recording";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   CustomerAccountContactService,
   CustomerAccountSections,
@@ -19,6 +20,7 @@ import { AccountingStorage } from "@/features/accounting/backend/accounting-stor
 import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
 import { ReservationWithdrawals } from "@/features/reservation/backend/reservation-withdrawals";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
+import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WithdrawalEmails } from "./withdrawal-emails.service";
 
 export {
@@ -45,7 +47,9 @@ export class WithdrawalService extends Withdrawals {
                 Layer.provide(AccountingStorage.Live)
               ),
               UnlimitedPassWithdrawals.Default.pipe(
-                Layer.provide(AccountingStorage.Live)
+                Layer.provide(AccountingStorage.Live),
+                Layer.provide(WorkspaceDotyposLayer),
+                Layer.provide(WorkspaceDatabaseAdvisoryLock.Default)
               )
             ).pipe(Layer.provide(withdrawalContractReaderFamilies))
           )

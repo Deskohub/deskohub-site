@@ -43,6 +43,7 @@ const heldPaidProgress = {
   reservationState: "held",
   fulfillmentState: "not_started",
   latePaymentRecoveryState: null,
+  withdrawn: false,
 } as const satisfies PaidFulfillmentProgress;
 
 const fulfillmentFailure = (
@@ -280,6 +281,15 @@ describe("paid fulfillment queue", () => {
       "a cancelled reservation",
       { fulfillmentState: "not_started", reservationState: "cancelled" },
       "reservation_cancelled",
+    ],
+    [
+      "a booking its customer withdrew from",
+      {
+        fulfillmentState: "processing",
+        reservationState: "confirmed",
+        withdrawn: true,
+      },
+      "reservation_withdrawn",
     ],
     ["a fulfilled order", {}, "fulfillment_settled"],
     [

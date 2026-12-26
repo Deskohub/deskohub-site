@@ -985,7 +985,8 @@ describe.skipIf(!postgresDatabase)(
       await withReleasedEntryClaim(order.orderId, "active", async () => {
         const closed = makeHarness({ coworkPassesEnabled: false });
         expect(await closed.secure(order)).toEqual({
-          kind: "spot_unavailable",
+          kind: "refused",
+          reason: "entry_pack_unavailable",
         });
         const claim = () =>
           postgres.pool.query(
@@ -1003,6 +1004,27 @@ describe.skipIf(!postgresDatabase)(
         const open = makeHarness();
         expect(await open.secure(order)).toMatchObject({ kind: "kept" });
         expect((await claim()).rows).toEqual([{ status: "reserved" }]);
+      });
+    });
+
+    test("refuses a live hold whose cancelled Entry pack can't cover it, though its spot is held", async () => {
+      const order = await retriedOrder({
+        reservation: "held",
+        overrides: {
+          reservationHoldExpiresAt: Temporal.Now.instant().add({ minutes: 5 }),
+        },
+      });
+      await withReleasedEntryClaim(order.orderId, "cancelled", async () => {
+        const harness = makeHarness();
+        expect(await harness.secure(order)).toEqual({
+          kind: "refused",
+          reason: "entry_pack_unavailable",
+        });
+        expect(harness.spies.createReservation).not.toHaveBeenCalled();
+        // The transaction that clears the attempt rolled back with it.
+        expect((await rowOf(order.orderId)).activePaymentAttemptId).toBe(
+          order.attemptId
+        );
       });
     });
 
@@ -1024,7 +1046,8 @@ describe.skipIf(!postgresDatabase)(
           ],
         });
         expect(await harness.secure(order)).toEqual({
-          kind: "spot_unavailable",
+          kind: "refused",
+          reason: "entry_pack_unavailable",
         });
         expect(harness.spies.cancelReservation).toHaveBeenCalledWith(orphan);
         expect(harness.spies.createReservation).not.toHaveBeenCalled();

@@ -78,6 +78,37 @@
   "passesAudit": "ऑडिट लॉग",
   "passesWithdrawalSubmitted": "अनुबंध से हटने की सूचना दी गई",
   "passesWithdrawalCompleted": "अनुबंध से हटने के बाद रद्दीकरण पूरा",
+  "passesHeldWithdrawalsTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} पास की अनुबंध वापसी अटकी हुई है।",
+        "countPlural=other": "{formattedCount} पास की अनुबंध वापसियाँ अटकी हुई हैं।"
+      }
+    }
+  ],
+  "passesHeldWithdrawalsDescription": "ग्राहक ने अनुबंध वापस लिया, लेकिन पास अभी रद्द नहीं हुआ या ईमेल नहीं भेजे गए। कारण और आगे के कदम देखने के लिए पास खोलें।",
+  "passesHeldWithdrawalsItem": "{product}, {time} को वापस लिया",
+  "passesWithdrawalHeldTitle": "यह अनुबंध वापसी अटकी हुई है।",
+  "passesWithdrawalHeldBody": "यह अब तक पूरी हो जानी चाहिए थी। नीचे दी गई समस्या ठीक करें, फिर दोबारा कोशिश करें। अगर नीचे कुछ नहीं है और दोबारा कोशिश से भी काम न बने, तो डेवलपरों से संपर्क करें।",
+  "passesWithdrawalBlockedByChange": "पहले इस पास का अधूरा बदलाव पूरा होना चाहिए। सिस्टम इसे अपने-आप पूरा करेगा। अगर नीचे “पास में बदलाव” में इसके लिए तारीखें दी गई हैं, तो Dotypos में उन बुकिंग की जाँच करें। अगर बदलाव फिर भी अधूरा रहे, तो डेवलपरों से संपर्क करें।",
+  "passesWithdrawalDotyposUnavailable": "Dotypos अभी उपलब्ध नहीं है, इसलिए बची हुई बुकिंग का पता नहीं है। कुछ मिनट बाद पेज रीफ़्रेश करें।",
+  "passesWithdrawalDaysLeft": "बुकिंग जिन्हें रद्द करना बाकी है",
+  "passesWithdrawalBookedOn": "Dotypos में अभी की तारीख: {dates}",
+  "passesWithdrawalDayNotCancelled": "Dotypos ने यह बुकिंग अभी रद्द नहीं की है। सिस्टम कोशिश करता रहेगा। अगर यह बनी रहे, तो इसे Dotypos में रद्द करें और दोबारा कोशिश करें।",
+  "passesWithdrawalDayMovedToKept": "स्टाफ़ ने यह बुकिंग {date} पर कर दी, और वह दिन ग्राहक के पास रहता है। वह दिन बीतने पर अनुबंध वापसी पूरी होगी। जल्दी पूरा करने के लिए Dotypos में बुकिंग रद्द करें और दोबारा कोशिश करें।",
+  "passesWithdrawalDayTwoBookings": "Dotypos में इस दिन की एक से ज़्यादा बुकिंग हैं। अतिरिक्त बुकिंग Dotypos में रद्द करें और दोबारा कोशिश करें।",
+  "passesWithdrawalDayNotFound": "सिस्टम को यह बुकिंग Dotypos में नहीं मिली। Dotypos में वह दिन देखें, बची हुई बुकिंग रद्द करें और डेवलपरों से अनुबंध वापसी पूरी करने को कहें।",
+  "passesWithdrawalDayDeskMove": "पहले दूसरी डेस्क पर बदलाव पूरा होना चाहिए। डेस्क बदलाव का इतिहास देखें। अगर बदलाव की समीक्षा ज़रूरी हो, तो डेवलपरों से संपर्क करें।",
+  "passesWithdrawalKeptTitle": "Dotypos में छोड़ी गई बुकिंग",
+  "passesWithdrawalKeptBody": "Dotypos में ये बुकिंग किसी दूसरे ग्राहक के नाम हैं, इसलिए अनुबंध वापसी ने इन्हें नहीं छेड़ा। अगर यह गलती है, तो इन्हें Dotypos में रद्द करें।",
+  "passesWithdrawalStepCancellation": "पास रद्द करना",
+  "passesWithdrawalNotFound": "इस पास के लिए कोई अनुबंध वापसी नहीं है।",
   "passesReservationPack": "प्रवेश पैक",
   "passesReservationUnlimited": "असीमित पास का दिन",
   "passesTerms": "नियम और शर्तें",

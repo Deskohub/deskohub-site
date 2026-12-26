@@ -200,7 +200,8 @@ const withdrawals = WithdrawalService.Default.pipe(
               Layer.provide(AccountingStorage.Live)
             ),
             UnlimitedPassWithdrawals.Default.pipe(
-              Layer.provide(AccountingStorage.Live)
+              Layer.provide(AccountingStorage.Live),
+              Layer.provide(ContainerDotypos)
             )
           ).pipe(Layer.provide(withdrawalContractReaderFamilies))
         )

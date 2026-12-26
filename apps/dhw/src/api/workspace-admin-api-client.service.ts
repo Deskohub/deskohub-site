@@ -47,6 +47,7 @@ import {
   type AdministrationDiscountMutationType,
   type AdministrationDotyposCustomerIdType,
   type AdministrationDotyposReservationIdType,
+  type AdministrationHeldPassWithdrawalsType,
   type AdministrationInvoiceArchiveResultType,
   type AdministrationInvoiceCancellationInputType,
   type AdministrationInvoiceCancellationResultType,
@@ -69,6 +70,8 @@ import {
   type AdministrationOrderQueryType,
   type AdministrationOrderType,
   type AdministrationOverviewType,
+  type AdministrationPassIdType,
+  type AdministrationPassWithdrawalRetryResultType,
   type AdministrationReservationAccessGrantType,
   type AdministrationReservationAccessMutationType,
   type AdministrationReservationActivityType,
@@ -282,6 +285,22 @@ interface IWorkspaceAdminApiClient {
     reservationId: AdministrationWorkspaceReservationIdType
   ) => Effect.Effect<
     AdministrationWithdrawalRetryResultType,
+    | CliApiRequestError
+    | CliResourceNotFound
+    | CliSessionUnauthorized
+    | CliServiceUnavailable
+  >;
+  readonly listHeldPassWithdrawals: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>
+  ) => Effect.Effect<
+    AdministrationHeldPassWithdrawalsType,
+    CliApiRequestError | CliSessionUnauthorized | CliServiceUnavailable
+  >;
+  readonly retryPassWithdrawal: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>,
+    passId: AdministrationPassIdType
+  ) => Effect.Effect<
+    AdministrationPassWithdrawalRetryResultType,
     | CliApiRequestError
     | CliResourceNotFound
     | CliSessionUnauthorized
@@ -1201,6 +1220,32 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.administration.retryReservationWithdrawal({
               params: { reservationId },
+            })
+          ),
+          Effect.mapError(sanitizeResourceError)
+        )
+    ),
+    listHeldPassWithdrawals: Effect.fn(
+      "WorkspaceAdminApiClient.listHeldPassWithdrawals"
+    )((accessToken: Redacted.Redacted<CliAccessTokenType>) =>
+      makeClient(accessToken).pipe(
+        Effect.flatMap((authorized) =>
+          authorized.administration.listHeldPassWithdrawals({})
+        ),
+        Effect.mapError(sanitizeSessionError)
+      )
+    ),
+    retryPassWithdrawal: Effect.fn(
+      "WorkspaceAdminApiClient.retryPassWithdrawal"
+    )(
+      (
+        accessToken: Redacted.Redacted<CliAccessTokenType>,
+        passId: AdministrationPassIdType
+      ) =>
+        makeClient(accessToken).pipe(
+          Effect.flatMap((authorized) =>
+            authorized.administration.retryPassWithdrawal({
+              params: { passId },
             })
           ),
           Effect.mapError(sanitizeResourceError)

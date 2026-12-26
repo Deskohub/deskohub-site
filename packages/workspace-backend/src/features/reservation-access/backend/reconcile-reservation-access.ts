@@ -1,5 +1,5 @@
 import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
@@ -8,6 +8,8 @@ import {
 } from "../../../db/schema";
 import { ReservationFulfillment } from "../../checkout/backend/fulfillment/reservation-fulfillment.service";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
+import { dotyposWatchedReservationStates } from "../../reservation/backend/dotypos-cancellation";
+import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { getIgloohomeAccessEnd } from "./igloohome-access-window";
 import { ReservationAccessRepository } from "./reservation-access.repository";
 import {
@@ -15,7 +17,10 @@ import {
   ReservationAccessService,
 } from "./reservation-access.service";
 
-/** Reconcile the current grant against the authoritative Dotypos booking. */
+/**
+ * Reconcile the current grant against the authoritative Dotypos booking, and
+ * record when a booking Workspace still holds was first seen cancelled there.
+ */
 export const reconcileReservationAccess = Effect.fn(
   "reservationAccess.reconcile"
 )(function* (dotyposId: DotyposReservationId, now: Temporal.Instant) {
@@ -24,6 +29,7 @@ export const reconcileReservationAccess = Effect.fn(
   const access = yield* ReservationAccessService;
   const grants = yield* ReservationAccessRepository;
   const fulfillment = yield* ReservationFulfillment;
+  const reservations = yield* WorkspaceReservationRepository;
 
   const [row] = yield* db
     .select({
@@ -59,10 +65,33 @@ export const reconcileReservationAccess = Effect.fn(
       )
     )
     .limit(1);
-  if (!row) return;
+  const [held] = yield* db
+    .select({ id: workspaceReservations.id })
+    .from(workspaceReservations)
+    .where(
+      and(
+        eq(workspaceReservations.dotyposReservationId, dotyposId),
+        isNull(workspaceReservations.passId),
+        inArray(
+          workspaceReservations.reservationState,
+          dotyposWatchedReservationStates
+        )
+      )
+    )
+    .limit(1);
+  if (!(row || held)) return;
 
   const bookings = yield* dotypos.getReservationsByIds([dotyposId]);
   const record = bookings.get(dotyposId);
+  if (held && record) {
+    // Staff may finish the cancellation days later; this dates it.
+    yield* reservations.recordDotyposCancellation({
+      id: held.id,
+      cancelled: record.status === "CANCELLED",
+      seenAt: now,
+    });
+  }
+  if (!row) return;
   const pinMayStillWork =
     row.grantState === "issued" &&
     Temporal.Instant.compare(

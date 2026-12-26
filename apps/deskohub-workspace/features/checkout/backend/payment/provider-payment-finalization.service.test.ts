@@ -613,6 +613,7 @@ describe("ProviderPaymentFinalizationService unattached provider sessions", () =
 
   const finalizeUnattached = async (input: {
     readonly abandonmentCheckedAt?: Temporal.Instant;
+    readonly sessionFailureStatus?: string;
     readonly getOrder?: ReturnType<typeof mock<NexiServiceType["getOrder"]>>;
     readonly markTerminal?: ReturnType<
       typeof mock<IPaymentLifecycleRepository["markTerminal"]>
@@ -671,7 +672,12 @@ describe("ProviderPaymentFinalizationService unattached provider sessions", () =
                 enqueue: mock(() => Effect.die("not used")),
               }),
               Layer.mock(PaymentAttemptRepository, {
-                findById: mock(() => Effect.succeed(unattachedAttempt)),
+                findById: mock(() =>
+                  Effect.succeed({
+                    ...unattachedAttempt,
+                    lastProviderStatus: input.sessionFailureStatus ?? null,
+                  })
+                ),
               }),
               paymentLifecycleLayer({ markTerminal }),
               recordCheckoutAnalytics().layer,
@@ -741,6 +747,18 @@ describe("ProviderPaymentFinalizationService unattached provider sessions", () =
       providerStatus: "hpp_create_unconfirmed",
       fromAttemptStates: ["created"],
     });
+  });
+
+  test("keeps why the session request failed when it fails the unattached attempt", async () => {
+    const { result, markTerminal } = await finalizeUnattached({
+      abandonmentCheckedAt: afterCutoff,
+      sessionFailureStatus: "hpp_create_http_503",
+    });
+
+    expect(result).toBe("terminal");
+    expect(markTerminal).toHaveBeenCalledWith(
+      expect.objectContaining({ providerStatus: "hpp_create_http_503" })
+    );
   });
 
   test("fails an unattached attempt whose provider order has no payment activity", async () => {

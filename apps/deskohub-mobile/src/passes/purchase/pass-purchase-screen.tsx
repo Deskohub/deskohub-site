@@ -1,3 +1,4 @@
+import { getLocaleDefinition } from "@deskohub/i18n/locale-registry";
 import type {
   BeginCustomerPassPurchase,
   CustomerAccountState,
@@ -117,6 +118,7 @@ type PurchaseQuote = {
 type Attempt = {
   readonly input: BeginCustomerPassPurchase;
   readonly billing: PurchaseBilling;
+  /** The server may hold this order: its answer never arrived. */
   readonly unconfirmed: boolean;
 };
 
@@ -178,12 +180,12 @@ const entryPackSummaryTitle = (
 
 // At large text sizes, leave the action fixed and let the summary scroll
 // with the choices. A four-digit total can otherwise crowd out the entire form.
-function useScrollingSummary(kind: PurchaseKind) {
+function useScrollingSummary() {
   const { availableWidth, fontScale } = useViewport();
-  return kind === "entry-pack" && availableWidth / fontScale < 280;
+  return availableWidth / fontScale < 280;
 }
 
-function PackSummary({
+function PurchaseSummary({
   summary,
   locale,
 }: {
@@ -209,7 +211,7 @@ function PackSummary({
 
 export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
   const locale = useAppLocale();
-  const scrollSummary = useScrollingSummary(kind);
+  const scrollSummary = useScrollingSummary();
   const router = useRouter();
   const params = useLocalSearchParams();
   const prefill = readPassPurchasePrefill(kind, params);
@@ -282,7 +284,9 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
             locale={locale}
             selection={prefill}
           />
-          {scrollSummary && <PackSummary summary={summary} locale={locale} />}
+          {scrollSummary && (
+            <PurchaseSummary summary={summary} locale={locale} />
+          )}
         </ScrollScreen>
         <BookingBar
           locale={locale}
@@ -344,7 +348,7 @@ function PassPurchaseFlow({
   readonly locale: AppLocale;
 }) {
   const country = useDeviceCountry();
-  const scrollSummary = useScrollingSummary(kind);
+  const scrollSummary = useScrollingSummary();
   const priorDetails = useAtomValue(detailsDraftAtom);
   const [details, setDetails] = useState<PurchaseDetails>(() => {
     const invoice = initialDetailsDraft(profile.saved, country);
@@ -459,13 +463,18 @@ function PassPurchaseFlow({
   const choice =
     edited ?? initializePassSelection(kind, prefill, catalog, dates);
   const product = selectedPassProduct(kind, choice, catalog, dates);
+  /** An edited order is a new one, even if the server holds the earlier one. */
+  const leaveUnconfirmed = () => {
+    if (attempt.current?.unconfirmed)
+      attempt.current = { ...attempt.current, unconfirmed: false };
+  };
   const updateSelection = (patch: Partial<PassPurchaseSelection>) => {
-    if (attempt.current?.unconfirmed) return;
+    leaveUnconfirmed();
     setEdited({ ...choice, ...patch });
     setNotice(undefined);
   };
   const updateDetails = (next: PurchaseDetails) => {
-    if (attempt.current?.unconfirmed) return;
+    leaveUnconfirmed();
     setDetails(next);
     setNotice(undefined);
     setProblems({});
@@ -498,7 +507,8 @@ function PassPurchaseFlow({
       kind,
       details,
       profile,
-      needsProfile
+      needsProfile,
+      getLocaleDefinition(locale).phoneRegion
     );
     if (!validated.ok) {
       setProblems(validated.problems);
@@ -551,7 +561,12 @@ function PassPurchaseFlow({
       reason === "payment-in-progress"
     ) {
       attempt.current = { ...pending, unconfirmed: true };
+      // The next order replaces this one, whether or not it ever arrived.
+      if (kind === "unlimited") setPreviousOrderId(input.orderId);
     } else if (
+      // Only a refusal ends a repeated order. Being signed out, for one, says
+      // nothing about it.
+      (pending.unconfirmed && reason !== undefined) ||
       holdsUnavailable ||
       reason === "quote-expired" ||
       reason === "invalid-selection"
@@ -690,6 +705,7 @@ function PassPurchaseFlow({
 
   const title = passTitle(kind, locale);
   const tier = passTierTitle(choice.tier, locale);
+  const unconfirmed = attempt.current?.unconfirmed === true;
   const currentQuote = step === "pay" ? purchase?.quote : undefined;
   const total =
     currentQuote?.price.total ?? advertisedPassPrice(kind, choice, catalog);
@@ -736,7 +752,7 @@ function PassPurchaseFlow({
   const action = {
     choose: {
       label: m.booking_continue({}, { locale }),
-      disabled: product === undefined && !attempt.current?.unconfirmed,
+      disabled: product === undefined && !unconfirmed,
       onPress: () => {
         setEdited(choice);
         setStage("details");
@@ -783,7 +799,7 @@ function PassPurchaseFlow({
             tone="warning"
             message={
               notice ??
-              (step === "details" && attempt.current?.unconfirmed
+              (unconfirmed
                 ? m.booking_checkout_unconfirmed({}, { locale })
                 : undefined)
             }
@@ -823,7 +839,7 @@ function PassPurchaseFlow({
               details={details}
               onChange={updateDetails}
               problems={problems}
-              busy={busy || attempt.current?.unconfirmed === true}
+              busy={busy}
               locale={locale}
             />
           )}
@@ -849,7 +865,9 @@ function PassPurchaseFlow({
               locale={locale}
             />
           )}
-          {scrollSummary && <PackSummary summary={summary} locale={locale} />}
+          {scrollSummary && (
+            <PurchaseSummary summary={summary} locale={locale} />
+          )}
         </View>
       </ScrollScreen>
       <BookingBar

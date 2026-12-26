@@ -239,11 +239,14 @@ describe("administration entry points without the administrator grant", () => {
       "@/features/accounting/admin/invoice-breadcrumb.server"
     );
     const adminCli = await import("@/features/admin-cli/page-data.server");
+    const passes = await import(
+      "@/features/passes/admin/pass-page-data.server"
+    );
     const searchParams = Promise.resolve({});
     const operations = [
       authorization.authorizeAdministratorPage,
       administration.loadAdministrationOverview,
-      administration.loadAdministrationRefundAttention,
+      administration.loadAdministrationReservationAttention,
       administration.loadAdministrationReservationActivity,
       administration.loadAdministrationReservationOverview,
       () =>
@@ -288,6 +291,7 @@ describe("administration entry points without the administrator grant", () => {
       () =>
         discounts.loadDiscountAdminCustomerCodeCreationPageData("customer-id"),
       () => discounts.loadDiscountCustomerSections("customer-id", searchParams),
+      passes.loadHeldPassWithdrawals,
       () => accounting.loadInvoiceAdministrationList(searchParams),
       () => accounting.loadInvoiceCreationPage(),
       () => accounting.loadInvoiceAdministrationDetail("invoice-id"),

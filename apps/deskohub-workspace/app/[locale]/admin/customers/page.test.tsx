@@ -15,6 +15,7 @@ import type {
   AdministrationCustomerListInput,
   AdministrationCustomerSummary,
 } from "@/features/administration/administration.service";
+import { m } from "@/features/administration/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
@@ -190,6 +191,8 @@ describe("CustomersAdministrationPage", () => {
     expect(
       view.queryAllByRole("alert").map(({ textContent }) => textContent)
     ).toEqual([""]);
-    expect(view.getByText("No customers have reservations yet.")).toBeDefined();
+    expect(
+      view.getByText(m.administrationCustomerListEmpty({}, { locale: "en-US" }))
+    ).toBeDefined();
   });
 });

@@ -11,15 +11,8 @@ import {
   NetworkError,
 } from "@deskohub/email";
 import type { ProviderRequestPolicy } from "@deskohub/provider-request";
-import {
-  Config,
-  Duration,
-  Effect,
-  Option,
-  Predicate,
-  Redacted,
-  Schema,
-} from "effect";
+import { servesProduction } from "@deskohub/provider-request/production-deployment";
+import { Duration, Effect, Option, Predicate, Redacted, Schema } from "effect";
 import { flow } from "effect/Function";
 import { Resend } from "resend";
 import { resendRetryPolicy } from "./request-policy";
@@ -42,13 +35,14 @@ export const resendRequestTimeouts = {
   nonProduction: { send: Duration.seconds(30), batch: Duration.seconds(30) },
 } as const satisfies Record<string, ResendRequestTimeouts>;
 
-/** The Resend request timeouts of the deployment `VERCEL_ENV` names. */
-export const deploymentResendRequestTimeouts = Effect.gen(function* () {
-  const environment = yield* Config.option(Config.String("VERCEL_ENV"));
-  return Option.contains(environment, "production")
-    ? resendRequestTimeouts.production
-    : resendRequestTimeouts.nonProduction;
-}).pipe(Effect.orDie);
+/** The Resend request timeouts of the running deployment. */
+export const deploymentResendRequestTimeouts = Effect.map(
+  servesProduction,
+  (production) =>
+    production
+      ? resendRequestTimeouts.production
+      : resendRequestTimeouts.nonProduction
+);
 
 type ResendTag = { name: string; value: string };
 

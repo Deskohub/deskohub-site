@@ -11,6 +11,7 @@ import {
 } from "../../../../db/schema/auth";
 import { betterAuthMagicLinkOptions } from "../../auth/auth-options";
 import { tombstoneOrphanedAccounts } from "../customer-account.repository";
+import { removeUnusedGiftLogins } from "./unused-gift-logins";
 
 export type DeletedAuthRowCounts = {
   readonly sessions: number;
@@ -23,6 +24,8 @@ export type DeletedAuthRowCounts = {
   readonly agentRefreshReplays: number;
   /** Customer accounts marked deleted because their login is gone. */
   readonly orphanedAccounts: number;
+  /** Never-used logins of unpaid gifts, removed with their email address. */
+  readonly unusedGiftLogins: number;
 };
 
 /**
@@ -53,8 +56,9 @@ interface IAuthCleanupService {
  * expire, since refresh-token replay detection reads them, but the
  * encrypted token response a rotated refresh token keeps for its reuse
  * window is cleared once that window has passed. It also tombstones
- * customer accounts whose login is gone. No queue, archive, lock, or
- * provider cleanup runs here.
+ * customer accounts whose login is gone, and removes a bounded batch of the
+ * logins that unpaid gifts left for people who never signed in. No queue,
+ * archive, or provider cleanup runs here.
  */
 export class AuthCleanupService extends Context.Service<
   AuthCleanupService,
@@ -63,7 +67,8 @@ export class AuthCleanupService extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const { db } = yield* WorkspaceDatabase;
+      const database = yield* WorkspaceDatabase;
+      const { db } = database;
       const deleteExpiredRows = Effect.fn(
         "AuthCleanupService.deleteExpiredRows"
       )(function* (input: AuthCleanupInput) {
@@ -117,6 +122,9 @@ export class AuthCleanupService extends Context.Service<
             db,
             sql`${input.now.toISOString()}::timestamptz`
           );
+          const unusedGiftLogins = yield* removeUnusedGiftLogins(
+            Temporal.Instant.fromEpochMilliseconds(input.now.getTime())
+          ).pipe(Effect.provideService(WorkspaceDatabase, database));
           return {
             sessions: sessions.length,
             verifications: verifications.length,
@@ -126,6 +134,7 @@ export class AuthCleanupService extends Context.Service<
             agentClientAssertions: agentClientAssertions.length,
             agentRefreshReplays: agentRefreshReplays.length,
             orphanedAccounts,
+            unusedGiftLogins,
           } satisfies DeletedAuthRowCounts;
         }).pipe(
           Effect.mapError(

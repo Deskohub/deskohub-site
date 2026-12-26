@@ -186,6 +186,7 @@ import {
   AdministratorSelfRevocation,
   AdminPassChangeRefused,
   AdminPassesUnavailable,
+  AdminPassWithdrawalNotFound,
   AdminPaymentsUnavailable,
   AdminReservationAccessRefused,
   AdminReservationExportUnavailable,
@@ -1017,6 +1018,46 @@ const adminPassSummary = {
   buyer: null,
   paid: adminMoney,
 } as const;
+const adminPassWithdrawal = {
+  passId: adminPassId,
+  product: "unlimited",
+  submittedAt: "2026-09-10T08:00:00Z",
+  refundAmount: adminMoney,
+  settlement: "needs_attention",
+  steps: [
+    {
+      step: "receipt",
+      status: "done",
+      doneAt: "2026-09-10T08:01:00Z",
+      attempts: 1,
+      failureCode: null,
+      retryAt: null,
+    },
+    {
+      step: "contract_cancellation",
+      status: "failed",
+      doneAt: null,
+      attempts: 3,
+      failureCode: "unlimited_pass_release_pending",
+      retryAt: "2026-09-10T10:00:00Z",
+    },
+  ],
+  isHeldUp: true,
+  blocker: null,
+  days: [
+    {
+      date: "2026-09-11",
+      reason: "moved-to-kept-day",
+      bookedOn: ["2026-09-09"],
+    },
+    {
+      date: "2026-09-12",
+      reason: "two-bookings",
+      bookedOn: ["2026-09-12", "2026-09-20"],
+    },
+  ],
+  givenAwayDays: [{ date: "2026-09-13", bookedOn: [] }],
+} as const;
 const adminPassDetail = {
   pass: {
     ...adminPassSummary,
@@ -1456,6 +1497,10 @@ const successValues = {
   "AdminPasses.getPass": [
     { kind: "absent" },
     { kind: "found", pass: adminPassDetail },
+    {
+      kind: "found",
+      pass: { ...adminPassDetail, withdrawalProgress: adminPassWithdrawal },
+    },
   ],
   "AdminPasses.listCustomerPasses": [
     { held: [], boughtForOthers: [], spent: [] },
@@ -1478,6 +1523,25 @@ const successValues = {
   "AdminPasses.changePass": [
     { passId: adminPassId, status: "completed" },
     { passId: adminPassId, status: "pending" },
+  ],
+  "AdminPasses.listHeldWithdrawals": [
+    { total: 0, withdrawals: [] },
+    {
+      total: 12,
+      withdrawals: [
+        {
+          passId: adminPassId,
+          product: "unlimited",
+          submittedAt: "2026-09-10T08:00:00Z",
+        },
+      ],
+    },
+  ],
+  "AdminPasses.retryWithdrawal": [
+    {
+      result: { outcome: "failed", withdrawal: adminPassWithdrawal },
+      invalidated: [],
+    },
   ],
   "AdminInvoices.listInvoices": [
     { items: [], total: 0, page: 1, pageSize: 25, pageCount: 1 },
@@ -1789,6 +1853,7 @@ const successValues = {
     },
   ],
   "AdminReservations.getReservationOverview": [adminReservationOverview],
+  "AdminReservations.countReservationsNeedingAttention": [0, 4],
   "AdminReservations.countReservationsNeedingRefund": [0, 4],
   "AdminReservations.getReservationActivity": [
     { from: "2025-09-11", to: "2026-09-10", dates: null },
@@ -4052,6 +4117,13 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
+    case "AdminPasses.listHeldWithdrawals":
+      return { request: undefined, rejected: new AdminPassesUnavailable() };
+    case "AdminPasses.retryWithdrawal":
+      return {
+        request: { passId: adminPassId },
+        rejected: new AdminPassWithdrawalNotFound(),
+      };
     case "AdminEmails.listLibrary":
       return { request: undefined, rejected: new AdminEmailsUnavailable() };
     case "AdminEmails.getReusableEmail":
@@ -4133,6 +4205,7 @@ const getCallSample = (tag: string) => {
       };
     case "AdminReservations.getOverview":
     case "AdminReservations.getReservationOverview":
+    case "AdminReservations.countReservationsNeedingAttention":
     case "AdminReservations.countReservationsNeedingRefund":
     case "AdminReservations.getReservationActivity":
       return {
@@ -5008,6 +5081,147 @@ test("Unlimited card replacement survives the account exit and older clients can
   );
 });
 
+test("an older website reads a calendar sale customers never get as associated", () => {
+  const tag = "AdminDiscounts.salesPage";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing sales page RPC");
+  const [sale] = adminCalendarSales.events;
+  const page = (association: { readonly withheldFromCustomers?: true }) => ({
+    calendar: {
+      ...adminCalendarSales,
+      events: [
+        { ...sale, association: { ...sale.association, ...association } },
+      ],
+    },
+    discounts: [],
+  });
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const marked = page({ withheldFromCustomers: true });
+  const bytes = binary(Schema.encodeUnknownSync(codec)(marked));
+
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(marked);
+  // A reader from before the field drops it.
+  expect<unknown>(readAdminDiscountsBaseline(tag, "success", bytes)).toEqual(
+    page({})
+  );
+});
+
+const { reservationId: _, stateLabel, ...staffOrderPayment } = staffOrder.link;
+const staffPassId = "01980000-0000-7000-8000-0000000000bb";
+
+test.each([
+  {
+    tag: "AdminPayments.loadOrder",
+    before: { ...staffOrder, link: null },
+    added: {
+      passLink: {
+        ...staffOrderPayment,
+        passId: staffPassId,
+        statusLabel: stateLabel,
+      },
+    },
+  },
+  {
+    tag: "AdminPayments.loadOperation",
+    before: {
+      operationId: "synthetic-operation",
+      operation: staffOperation,
+      providerAvailable: true,
+      providerStatus: "available",
+      linkedReservationId: null,
+    },
+    added: { linkedPassId: staffPassId },
+  },
+])("$tag names the pass a payment bought", ({ added, before, tag }) => {
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const reporting = { ...before, ...added };
+  const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+  // A website from before the field drops it.
+  expect<unknown>(readAdminPaymentsBaseline(tag, "success", bytes)).toEqual(
+    before
+  );
+});
+
+test("a FIO transfer says whether its return can be recorded, and which kind of order it paid", () => {
+  const tag = "AdminPayments.listFioOrderMovements";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const reporting = [
+    {
+      ...fioSettlement,
+      canRecordRefund: true,
+      orderKind: "pass-purchase",
+      recoveryNeededReview: true,
+    },
+  ];
+  const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+  // A website from before the fields drops them.
+  expect<unknown>(readAdminPaymentsBaseline(tag, "success", bytes)).toEqual([
+    fioSettlement,
+  ]);
+});
+
+test("an invoice names its pass product, which older websites drop", () => {
+  const recordedDetail = successValues["AdminInvoices.getInvoice"][0];
+  const recordedPreview =
+    successValues["AdminInvoices.previewInvoiceCancellation"][1];
+  if (!recordedDetail || !recordedPreview) throw new Error("Missing fixture");
+  const passStaysActive = "unlimited";
+  for (const { tag, before, reporting } of [
+    {
+      tag: "AdminInvoices.getInvoice",
+      before: recordedDetail,
+      reporting: {
+        ...recordedDetail,
+        passProduct: "unlimited",
+        cancellationPlan: {
+          ...recordedDetail.cancellationPlan,
+          passStaysActive,
+        },
+      },
+    },
+    {
+      tag: "AdminInvoices.previewInvoiceCancellation",
+      before: recordedPreview,
+      reporting: { ...recordedPreview, passStaysActive },
+    },
+  ]) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+    expect<unknown>(readAdminInvoicesBaseline(tag, "success", bytes)).toEqual(
+      before
+    );
+  }
+});
+
 test.each(["deleted-account", "withdrawn-account"])(
   "a forwarded exchange reports the person of a %s",
   (reason) => {
@@ -5033,6 +5247,162 @@ test.each(["deleted-account", "withdrawn-account"])(
     expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
     // A reader from before the field drops it.
     expect<unknown>(readBaseline(tag, "success", bytes)).toEqual(response);
+  }
+);
+
+test("a booking cancelled in Dotypos is reported and finished, which older deployments drop", () => {
+  const detailTag = "AdminReservations.getReservation";
+  const cancelTag = "AdminReservations.cancelReservation";
+  const detailRpc = WorkspaceRpcs.requests.get(detailTag);
+  const cancelRpc = WorkspaceRpcs.requests.get(cancelTag);
+  if (!(detailRpc && cancelRpc)) throw new Error("Missing reservation RPCs");
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const bookingUpdatedAt = "2026-12-20T10:00:00.123456Z";
+
+  const detail = {
+    ...adminReservationDetail,
+    dotyposCancellation: { bookingUpdatedAt, asksCancelledInTime: true },
+  };
+  const detailCodec = codecFor(detailRpc.successSchema);
+  const detailBytes = binary(Schema.encodeUnknownSync(detailCodec)(detail));
+  expect<unknown>(Schema.decodeUnknownSync(detailCodec)(detailBytes)).toEqual(
+    detail
+  );
+  expect<unknown>(
+    readAdminReservationsBaseline(detailTag, "success", detailBytes)
+  ).toEqual(adminReservationDetail);
+
+  const request = {
+    reservationId: "synthetic-reservation",
+    sendCancellationEmail: true,
+  };
+  const finishing = {
+    ...request,
+    dotyposCancellation: { bookingUpdatedAt, cancelledInTime: true },
+  };
+  const requestCodec = codecFor(cancelRpc.payloadSchema);
+  const requestBytes = binary(
+    Schema.encodeUnknownSync(requestCodec)(finishing)
+  );
+  expect<unknown>(Schema.decodeUnknownSync(requestCodec)(requestBytes)).toEqual(
+    finishing
+  );
+  expect<unknown>(
+    readAdminReservationsBaseline(cancelTag, "request-payload", requestBytes)
+  ).toEqual(request);
+});
+
+test("a published campaign email carries its purpose, which older websites drop", () => {
+  const tag = "AdminCampaigns.listPublishedEmails";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing published campaign emails RPC");
+  const [recorded] = successValues[tag];
+  if (!recorded) throw new Error("Missing published campaign emails fixture");
+  const response = recorded.map((email) => ({
+    ...email,
+    purpose: "operational",
+  }));
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(readAdminCampaignsBaseline(tag, "success", bytes)).toEqual(
+    recorded
+  );
+});
+
+test("a refused payment retry carries its reason, which older websites drop", () => {
+  const tag = "Checkout.preparePaymentRetry";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing payment retry RPC");
+  const response = {
+    result: { retry: { state: "refused", reason: "late_payment" } },
+    invalidated: [],
+  };
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(
+    readPreparePaymentRetryBaseline(tag, "success", bytes)
+  ).toEqual({ result: { retry: { state: "refused" } }, invalidated: [] });
+});
+
+test("an access answer before its day says when the code shows, which older websites read as unavailable", () => {
+  const tag = "ReservationAccess.state";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing reservation access RPC");
+  const unavailable = {
+    state: "unavailable",
+    reason: "reservation-state",
+    viewer: "invitee",
+    teamTable: { name: "Fixture table" },
+  };
+  const response = {
+    ...unavailable,
+    upcoming: {
+      codeShownFrom: "2026-06-09T22:00:00Z",
+      accessStartsAt: "2026-06-10T09:00:00Z",
+      accessEndsAt: "2026-06-10T20:00:00Z",
+      bookedBy: { name: "Sam Example" },
+    },
+  };
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+  // A reader from before the field drops it.
+  expect<unknown>(
+    readProtectedReservationBaseline(tag, "success", bytes)
+  ).toEqual(unavailable);
+});
+
+test.each([
+  {
+    tag: "Capabilities.exchange",
+    recorded: capabilityCookie,
+    added: { keepForSeconds: 34_560_000 },
+    readOlder: readBaseline,
+  },
+  {
+    tag: "ReservationAccess.state",
+    recorded: { state: "invalid_link" },
+    added: { reopenLink: true },
+    readOlder: readProtectedReservationBaseline,
+  },
+] as const)(
+  "older websites drop what returning with an emailed link adds to $tag",
+  ({ tag, recorded, added, readOlder }) => {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error("Missing RPC");
+    const response = { ...recorded, ...added };
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(response));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(response);
+    expect<unknown>(readOlder(tag, "success", bytes)).toEqual(recorded);
   }
 );
 

@@ -193,6 +193,10 @@ describe("runCampaignOperation", () => {
     });
     expect(result?.serverError).toBeUndefined();
     expect(revalidatePath).not.toHaveBeenCalled();
+    expect(access.recordedActions().at(-1)).toMatchObject({
+      changedRecordId: campaignId,
+      end: { outcome: "failed" },
+    });
   });
 
   test("doesn't revalidate after a failed mutation", async () => {

@@ -1,6 +1,6 @@
+import { jest } from "bun:test";
 import assert from "node:assert/strict";
 import { extendFixture, recordedRequests } from "./request-history.test-utils.mjs";
-import { setTimeout as wait } from "node:timers/promises";
 import {
   previewEnvironmentState, previewQueueTopics,
 } from "../../../workspace-cloud-run/src/preview-environment.mjs";
@@ -12,7 +12,8 @@ import { setup } from "../../../../.github/actions/workspace-backend-preview/pro
 
 // GitHub records the closure to seconds. The provider cannot remove a
 // queue until that instant has passed and its drain still predates it.
-export const waitForPreviewClosure = pr => wait(Math.max(0, Date.parse(pr.closed_at) + 1 - Date.now()));
+// Tests hold the clock (test-clock.preload.ts), so move it there.
+export const passPreviewClosure = pr => jest.advanceTimersByTime(Math.max(0, Date.parse(pr.closed_at) + 1 - Date.now()));
 
 const bucket = previewEnvironmentState.bucket;
 export const drainStorageFixture = (run, pr, desired, dispatch, { recordCalls = true } = {}) => {

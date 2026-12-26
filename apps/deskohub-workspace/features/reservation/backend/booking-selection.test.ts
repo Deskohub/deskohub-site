@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { type DotyposTable, DotyposTableSchema } from "@deskohub/dotypos";
+import { withEarlySetup } from "@deskohub/workspace-backend/features/reservation/backend/booking-selection";
 import { getShareableReservationUrl } from "@deskohub/workspace-backend/features/reservation/backend/shareable-reservation-url";
 import { BookingSelectionRejected } from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
 import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
@@ -92,6 +93,86 @@ const rejectQuote = (
     )
   );
 
+describe("withEarlySetup", () => {
+  const table = Schema.decodeSync(DotyposTableSchema)({
+    _cloudId: "cloud",
+    display: true,
+    enabled: true,
+    name: "table-4",
+    seats: "4",
+    id: "table-4",
+    tags: ["reservation:table", "cowork:open-space"],
+  });
+  const selections = {
+    cowork: { family: "cowork", date: tomorrow, tier: "open-space" },
+    "meeting-room": {
+      family: "meeting-room",
+      date: tomorrow,
+      startTime: "10:00",
+      duration: "hour:1",
+    },
+    office: { family: "office", date: tomorrow, seats: 1 },
+    table: {
+      family: "table",
+      date: tomorrow,
+      seats: 4,
+      startTime: "10:00",
+      endTime: "11:00",
+    },
+  } as const satisfies Record<
+    BookingSelectionInput["family"],
+    BookingSelectionInput
+  >;
+  const services = makeServices({
+    tableOpen: true,
+    tables: [officeTable, table],
+  });
+
+  test("adds the setup to a meeting room's reservation and page link, and keeps its price request", async () => {
+    const quoted = await quote(selections["meeting-room"], services);
+    const early = await Effect.runPromise(withEarlySetup(quoted, true));
+
+    expect<unknown>(early).toEqual({
+      request: quoted.request,
+      reservationSelection: {
+        ...quoted.reservationSelection,
+        earlySetup: true,
+      },
+      reservation: { ...quoted.reservation, earlySetup: true },
+    });
+  });
+
+  test.each([selections.cowork, selections.office, selections.table])(
+    "refuses the setup for $family",
+    async (selection) => {
+      const quoted = await quote(selection, services);
+      const refusal = await Effect.runPromise(
+        withEarlySetup(quoted, true).pipe(Effect.flip)
+      );
+
+      expect(refusal.reason).toEqual({
+        kind: "invalid-field",
+        field: "earlySetup",
+      });
+    }
+  );
+
+  test.each(
+    Object.values(selections).flatMap((selection) =>
+      [undefined, false].map((earlySetup) => ({ selection, earlySetup }))
+    )
+  )(
+    "keeps $selection.family as quoted when setup is $earlySetup",
+    async ({ selection, earlySetup }) => {
+      const quoted = await quote(selection, services);
+
+      expect(
+        await Effect.runPromise(withEarlySetup(quoted, earlySetup))
+      ).toEqual(quoted);
+    }
+  );
+});
+
 describe("resolveBookingQuoteSelection Team Table", () => {
   const selection = {
     family: "table",
@@ -101,7 +182,7 @@ describe("resolveBookingQuoteSelection Team Table", () => {
     endTime: "15:30",
   } as const satisfies BookingSelectionInput;
 
-  test("quotes a slot whose end is still in the future on an exact capacity", async () => {
+  test("quotes a party that a table fits for a slot whose end is still in the future", async () => {
     const table = Schema.decodeSync(DotyposTableSchema)({
       _cloudId: "cloud",
       display: true,

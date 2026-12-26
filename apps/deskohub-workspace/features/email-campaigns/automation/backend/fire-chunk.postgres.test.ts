@@ -227,7 +227,7 @@ describe.skipIf(!database)("fire-chunk units on Postgres", () => {
     );
   });
 
-  test("deduplicates emails within a chunk", async () => {
+  test("enters every customer sharing an address, for delivery to send it one email", async () => {
     const shared = testEmailAddress(`${prefix.slice(-24)}-shared`);
     const alice = await fixtures.addCustomer("dedup-alice", { email: shared });
     const bob = await fixtures.addCustomer("dedup-bob", { email: shared });
@@ -238,13 +238,16 @@ describe.skipIf(!database)("fire-chunk units on Postgres", () => {
 
     await process(requireValue(unitIds[0]));
 
-    // Neither has reserved, so the lower customer id is the recipient.
-    const recipient = requireValue([alice, bob].toSorted()[0]);
-    expect(await receiptsOf(campaignId)).toEqual([
-      [scheduleDedupKey(today, recipient), "started"],
-    ]);
+    expect(await receiptsOf(campaignId)).toEqual(
+      [alice, bob]
+        .map((customer): [string, string] => [
+          scheduleDedupKey(today, customer),
+          "started",
+        ])
+        .toSorted(([left], [right]) => left.localeCompare(right))
+    );
     expect(await fireRows(campaignId)).toEqual([
-      expect.objectContaining({ status: "entered", entered_count: 1 }),
+      expect.objectContaining({ status: "entered", entered_count: 2 }),
     ]);
     expect(await nextFireOf(campaignId)).toBe(
       String(tomorrow.epochMilliseconds)

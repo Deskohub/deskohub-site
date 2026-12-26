@@ -44,10 +44,13 @@ const outputSchema = Schema.Struct({
     checkoutStatusKinds.filter((kind) => kind !== "not_found")
   ).annotate({
     description:
-      "created: held, not paid yet. pending: payment in progress. paid_*: paid and being confirmed. fulfilled: confirmed. payment_failed, cancelled, expired: not booked. reservation_cancelled: the reservation was cancelled independently of its payment status. late_payment_*: a payment after the hold expired is being checked or refunded.",
+      "created: held, not paid yet. pending: payment in progress. paid_*: paid and being confirmed. fulfilled: confirmed, also while new access details are sent after a change (see fulfillment_status). payment_failed, cancelled, expired: not booked. reservation_cancelled: the reservation was cancelled independently of its payment status. late_payment_*: a payment after the hold expired is being checked or refunded.",
   }),
   payment_status: Schema.Literals(paymentStates),
-  fulfillment_status: Schema.Literals(fulfillmentStates),
+  fulfillment_status: Schema.Literals(fulfillmentStates).annotate({
+    description:
+      "Delivery of the latest access details. When status is fulfilled: fulfilled means delivered, failed means the new details could not be delivered or are overdue, and any other value means they are on their way.",
+  }),
   starts_at: Schema.optionalKey(
     Schema.String.annotate({ description: "Start, as an ISO 8601 instant." })
   ),
@@ -79,7 +82,7 @@ export const getReservationStatusTool = defineSignedInAgentTool({
   name: "get_reservation_status",
   title: "Check a Deskohub Workspace reservation",
   description:
-    "Reports the status of one of the signed-in customer's own orders, such as confirmed, cancelled, or expired, with its time and price. It never returns door codes or contact details; the customer finds those on the status page.",
+    "Reports the status of one of the signed-in customer's own orders, such as confirmed, cancelled, or expired, with its time and price. It never returns door codes or contact details; the customer finds those on the status page. The door code shows there from 00:00 Prague time on the day the reservation's access starts.",
   scope: "reservations:read",
   readOnly: true,
   unavailableCode: "reservations_unavailable",

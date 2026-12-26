@@ -8,12 +8,10 @@ import { cn } from "@/shared/utils";
 import { type ButtonLoadingProps, NativeButton } from "./button-loading";
 
 const paperDialogVariants = cva(
-  "rounded-paper-dialog border-white/20 bg-admin-paper p-7"
+  "rounded-paper-dialog border-white/20 bg-admin-paper"
 );
 
-const paperSheetVariants = cva(
-  "rounded-t-3xl border-0 bg-admin-paper px-4.5 pb-[max(1.625rem,env(safe-area-inset-bottom))]"
-);
+const paperSheetVariants = cva("rounded-t-3xl border-0 bg-admin-paper");
 
 const eyebrowDialogTitleVariants = cva(
   "pr-0 text-xs uppercase tracking-[0.14em] text-burned-orange"
@@ -26,9 +24,10 @@ const eyebrowDialogTitleVariants = cva(
 function PaperDialogContent({
   className,
   ...props
-}: React.ComponentProps<typeof DialogContent>) {
+}: Omit<React.ComponentProps<typeof DialogContent>, "bodyClassName">) {
   return (
     <DialogContent
+      bodyClassName="p-7"
       className={cn(paperDialogVariants(), className)}
       {...props}
     />
@@ -39,9 +38,13 @@ function PaperDialogContent({
 function PaperSheetContent({
   className,
   ...props
-}: React.ComponentProps<typeof SheetContent>) {
+}: Omit<React.ComponentProps<typeof SheetContent>, "bodyClassName">) {
   return (
-    <SheetContent className={cn(paperSheetVariants(), className)} {...props} />
+    <SheetContent
+      bodyClassName="px-4.5 pb-[max(1.625rem,env(safe-area-inset-bottom))]"
+      className={cn(paperSheetVariants(), className)}
+      {...props}
+    />
   );
 }
 

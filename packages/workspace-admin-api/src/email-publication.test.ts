@@ -235,6 +235,71 @@ describe("rich multilingual structure", () => {
   });
 
   test.each([
+    "https://workspace.deskohub.test/book a desk",
+    " https://workspace.deskohub.test/",
+    "HTTPS://workspace.deskohub.test/",
+    "https:workspace.deskohub.test",
+    `mailto:${testEmailAddress("hello")}?subject=Book a desk`,
+    "deskohub.test",
+  ])(
+    "names a destination that can't be used on every kind of link (%s)",
+    (href) => {
+      const input = {
+        ...richDocument,
+        structure: [
+          ...richDocument.structure.map((component) => {
+            if (component.links) return { ...component, links: { book: href } };
+            return component.href ? { ...component, href } : component;
+          }),
+          { _tag: "Button", id: "button", labelKey: "offer_label", href },
+        ],
+      };
+      expect(emailDraftProblems(draft(input))).toMatchObject([
+        {
+          _tag: "DestinationInvalid",
+          componentId: "intro",
+          field: "links.book",
+        },
+        { _tag: "DestinationInvalid", componentId: "image", field: "href" },
+        { _tag: "DestinationInvalid", componentId: "offer", field: "href" },
+        { _tag: "DestinationInvalid", componentId: "button", field: "href" },
+      ]);
+      expect(Result.isFailure(publish(input))).toBe(true);
+    }
+  );
+
+  test.each([
+    "HTTPS://workspace.deskohub.cz/reservation/cowork",
+    "https://workspace.deskohub.cz/reservation/cowork?note=a b",
+  ])("names an offer's booking link that can't be used (%s)", (href) => {
+    const input = {
+      ...richDocument,
+      structure: richDocument.structure.map((component) =>
+        component._tag === "Offer"
+          ? { ...component, href, prefillDiscountCode: true }
+          : component
+      ),
+    };
+    expect(emailDraftProblems(draft(input))).toMatchObject([
+      { _tag: "DestinationInvalid", componentId: "offer", field: "href" },
+    ]);
+  });
+
+  test("names an image address that can't be used", () => {
+    const input = {
+      ...richDocument,
+      structure: richDocument.structure.map((component) =>
+        component._tag === "Image"
+          ? { ...component, src: "https://res.cloudinary.com/a b.png" }
+          : component
+      ),
+    };
+    expect(emailDraftProblems(draft(input))).toMatchObject([
+      { _tag: "ImageSourceInvalid", componentId: "image" },
+    ]);
+  });
+
+  test.each([
     [
       "https://workspace.deskohub.cz/cs-CZ/reservation/cowork?discountCode=old",
       true,
@@ -564,7 +629,6 @@ describe("publication problems", () => {
       kind: "customer",
       path: ["activity", "reservations"],
       fields: [["id"], ["startsAt"]],
-      limit: 3,
     },
   };
   const discount = {
@@ -866,7 +930,7 @@ describe("publication problems", () => {
     ).toEqual(["Invalid customer selection: nowhere (unknown-path)."]);
   });
 
-  test("keeps list sorting, limits, and fields within the selected source", () => {
+  test("keeps list sorting and fields within the selected source", () => {
     const list = {
       _tag: "List",
       id: "list",
@@ -889,9 +953,6 @@ describe("publication problems", () => {
     expect(
       listProblems({ sort: { path: ["createdAt"], direction: "asc" } })
     ).toEqual(["Unselected list sort field: reservations."]);
-    expect(listProblems({ limit: 4 })).toEqual([
-      "List component limit exceeds selected source: reservations.",
-    ]);
     const { fields: _, ...fieldless } = list;
     expect(
       problems({
@@ -903,37 +964,15 @@ describe("publication problems", () => {
     expect(
       listProblems({
         sort: { path: ["missing"], direction: "desc" },
-        limit: 9,
         fields: [bodyField("id"), bodyField("createdAt")],
       })
     ).toEqual([
       "Unselected list sort field: reservations.",
-      "List component limit exceeds selected source: reservations.",
       "Unselected component field: reservations.",
     ]);
     expect(listProblems({ fields: [bodyField("status")] })).toEqual([
       "Unselected component field: reservations.",
     ]);
-  });
-
-  test("an unbounded source accepts any list limit", () => {
-    const { limit: _, ...unbounded } = reservations.source;
-    expect(
-      problems({
-        ...document,
-        values: [{ ...reservations, source: unbounded }],
-        structure: [
-          ...document.structure,
-          {
-            _tag: "List",
-            id: "list",
-            value: "reservations",
-            fields: [bodyField("id")],
-            limit: 50,
-          },
-        ],
-      })
-    ).toEqual([]);
   });
 
   test("record components need selected scalar fields", () => {
@@ -1122,5 +1161,65 @@ describe("discount values", () => {
     expect(
       Result.isFailure(Schema.decodeUnknownResult(EmailDocument)(inlineRule))
     ).toBe(true);
+  });
+});
+
+describe("a written body", () => {
+  const body = {
+    formatVersion: 1 as const,
+    doc: { type: "doc" as const, content: [] },
+  };
+  const written = (bodies: Readonly<Record<string, typeof body>>) =>
+    draft({
+      purpose: "operational",
+      templateKey: "workspace",
+      structure: [{ _tag: "WrittenBody", id: "body", bodies }],
+      translations: Object.fromEntries(
+        ["cs-CZ", "en-US"].map((locale) => [
+          locale,
+          { subject: [{ _tag: "Text", text: "Synthetic" }] },
+        ])
+      ),
+      values: [],
+    });
+
+  test("needs a body in every language the email has", () => {
+    expect(emailDraftProblems(written({ "cs-CZ": body }))).toEqual([
+      expect.objectContaining({
+        _tag: "TextMissing",
+        locale: "en-US",
+        componentId: "body",
+      }),
+    ]);
+    expect(
+      emailDraftProblems(written({ "cs-CZ": body, "en-US": body }))
+    ).toEqual([]);
+  });
+
+  test("needs no Czech when the body is all the email has", () => {
+    const german = {
+      subject: [{ _tag: "Text" as const, text: "Synthetisch" }],
+    };
+    const only = (structure: NonNullable<EmailDraft["structure"]>) =>
+      draft({
+        purpose: "operational",
+        templateKey: "workspace",
+        structure,
+        translations: { "de-DE": german },
+        values: [],
+      });
+    const component = {
+      _tag: "WrittenBody" as const,
+      id: "body",
+      bodies: { "de-DE": body },
+    };
+    const missing = expect.objectContaining({ _tag: "LanguageMissing" });
+    expect(emailDraftProblems(only([component]))).toEqual([]);
+    expect(
+      emailDraftProblems(only([component, { _tag: "Divider", id: "rule" }]))
+    ).toContainEqual(missing);
+    expect(
+      emailDraftProblems({ ...only([component]), translations: {} })
+    ).toContainEqual(missing);
   });
 });

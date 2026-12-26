@@ -50,7 +50,6 @@ import {
 import { reservationAccessTokenQueryParam } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Match, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { requireAccountFeature } from "../account/backend/account-feature-withheld";
 import { currentReservationHistoryAccount } from "../account/backend/current-reservation-history-account";
@@ -185,7 +184,7 @@ export const CustomerReservationsApiHandlers = HttpApiBuilder.group(
             inviteeId,
             locale: defaultLocale,
           }).pipe(
-            providePerRequest(
+            Effect.provide(
               Layer.mergeAll(reservations.invitationResend, authorization)
             ),
             Effect.catchTag(
@@ -335,7 +334,7 @@ export const CustomerReservationsApiHandlers = HttpApiBuilder.group(
                 contract: { kind: "reservation", id: orderId },
               })
             ).pipe(
-              providePerRequest(withdrawalLayer),
+              Effect.provide(withdrawalLayer),
               answerWithdrawalFailure("customerApi.getWithdrawalQuote"),
               Effect.map((quote): typeof CustomerWithdrawalQuote.Type => ({
                 ...toWithdrawalQuoteData(quote),
@@ -372,7 +371,7 @@ export const CustomerReservationsApiHandlers = HttpApiBuilder.group(
                 )
               )
           ).pipe(
-            providePerRequest(withdrawalLayer),
+            Effect.provide(withdrawalLayer),
             runToCompletion,
             answerWithdrawalFailure("customerApi.withdrawFromReservation"),
             Effect.flatMap((result) =>
@@ -675,7 +674,7 @@ export const readCustomerReservationStatus = <E>(
     ],
     { concurrency: "unbounded" }
   ).pipe(
-    providePerRequest(
+    Effect.provide(
       Layer.mergeAll(
         reservations.checkoutStatus,
         reservations.withdrawalRecords,
@@ -749,6 +748,9 @@ export const answerTeamTableOrderState = (
     kind: state.kind,
     ...(product && { product }),
     ...(state.table && { tableName: state.table.name }),
+    inviteeAdditionEndsAt:
+      (Option.isNone(withdrawal) && state.inviteeAdditionEndsAt?.toString()) ||
+      null,
   });
 };
 
@@ -903,11 +905,17 @@ const answerReservationAccess = (access: ReservationAccessViewModel) =>
           accessEndsAt: accessEndsAt.toString(),
           ...(teamTable?.name && { tableName: teamTable.name }),
         }),
+      upcoming: ({ codeShownFrom }) =>
+        Effect.fail(
+          new CustomerAccessCodeUnavailable({
+            shownFrom: codeShownFrom.toString(),
+          })
+        ),
       invalid_link: () => Effect.fail(new CustomerReservationNotFound()),
       unavailable: ({ reason }) =>
         Match.value(reason).pipe(
           Match.when("reservation-state", () =>
-            Effect.fail(new CustomerAccessCodeUnavailable())
+            Effect.fail(new CustomerAccessCodeUnavailable({}))
           ),
           Match.when("lookup-failed", () =>
             answerUnavailable("customerApi.getReservationAccess", { reason })

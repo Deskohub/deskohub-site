@@ -41,6 +41,7 @@ import {
   insertPaymentAttempt,
   markPaymentAttemptPaid,
   markPaymentAttemptTerminal,
+  recordPaymentSessionFailure,
 } from "../../checkout/backend/repositories/payment-attempt-writes";
 import type { PaymentLifecycleRepositoryError } from "../../checkout/backend/repositories/payment-lifecycle.repository";
 import {
@@ -713,6 +714,8 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       transaction(admit(input).pipe(Effect.provide(services))),
     attachProviderSession: (input) =>
       attachPaymentProviderSession(input).pipe(Effect.provide(services)),
+    recordSessionFailure: (input) =>
+      recordPaymentSessionFailure(input).pipe(Effect.provide(services)),
     markPaid: (input) =>
       transaction(
         Effect.gen(function* () {

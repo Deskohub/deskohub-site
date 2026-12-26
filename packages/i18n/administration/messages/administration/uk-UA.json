@@ -101,7 +101,9 @@
   "administrationFioRefundRequired": "Потрібне ручне повернення",
   "administrationFioRefundUnavailable": "Для цієї операції неможливо записати ручне повернення.",
   "administrationFioRefundedAt": "Час запису повернення",
+  "administrationFioReviewInstruction": "Спершу перевірте бронювання. Якщо воно не може відбутися, скасуйте його. Після цього повернення можна буде записати тут.",
   "administrationFioReviewRequired": "Потрібна перевірка",
+  "administrationFioUnmatchedInstruction": "Цей переказ не належить до жодного замовлення. Якщо ви повернете його у Fio, запишіть повернення, щоб ніхто не повернув його вдруге.",
   "administrationFioUnmatchedQueue": "Незіставлені перекази Fio",
   "administrationFioVariableSymbol": "Платіжне посилання",
   "administrationFioViewOrder": "Переглянути замовлення",
@@ -221,7 +223,7 @@
   "administrationCustomerSearchUnavailable": "Пошук клієнтів тимчасово недоступний.",
   "administrationCustomerSearching": "Пошук…",
   "administrationCustomerListDateFilterUnavailable": "Дати бронювань тимчасово недоступні, тому клієнтів не можна фільтрувати за датою бронювання. Спробуйте ще раз трохи згодом.",
-  "administrationCustomerListEmpty": "Ще жоден клієнт не має бронювання.",
+  "administrationCustomerListEmpty": "Ще жоден клієнт не має бронювання чи абонемента.",
   "administrationCustomerListEmptyFiltered": "Жоден клієнт не відповідає цим фільтрам.",
   "administrationCustomerListItemSummary": [
     {
@@ -317,7 +319,7 @@
   "administrationOperationColumnOperation": "Операція",
   "administrationOperationColumnOrder": "Замовлення",
   "administrationOperationColumnOrigin": "Походження",
-  "administrationOperationColumnReservation": "Бронювання",
+  "administrationOperationColumnReservation": "Бронювання або абонемент",
   "administrationOperationColumnResult": "Результат",
   "administrationOperationColumnType": "Тип",
   "administrationOperationCount": [
@@ -362,7 +364,7 @@
   "administrationOrderColumnLastOperation": "Остання операція",
   "administrationOrderColumnOrder": "Замовлення",
   "administrationOrderColumnReconciliation": "Звірка",
-  "administrationOrderColumnReservation": "Бронювання",
+  "administrationOrderColumnReservation": "Бронювання або абонемент",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -477,6 +479,7 @@
   "administrationPaymentAttemptStatePending": "Очікує оплати",
   "administrationPaymentInvalidProviderTime": "Недійсна позначка часу від платіжного сервісу",
   "administrationPaymentNeedsRefund": "Потрібне повернення коштів",
+  "administrationPaymentNoRefundRecorded": "Повернення коштів не зафіксовано",
   "administrationPaymentNexiOrder": "Замовлення Nexi",
   "administrationPaymentNoLocalAttempt": "Без локальної спроби оплати",
   "administrationPaymentNotReported": "Не вказано",
@@ -510,6 +513,7 @@
   "administrationProviderResultThreeDSecureFailed": "Перевірка 3-D Secure не вдалася",
   "administrationProviderResultThreeDSecureValidated": "Підтверджено через 3-D Secure",
   "administrationProviderResultVoided": "Анульовано",
+  "administrationPaymentRelatedPass": "Абонемент",
   "administrationPaymentReservationOrdersEmpty": "До цього бронювання не привʼязано жодного замовлення Nexi.",
   "administrationPaymentStateAbandoned": "Не завершено",
   "administrationPaymentStatePaid": "Оплачено",
@@ -539,7 +543,26 @@
   "administrationPaymentTimelineStartedDescription": "Спроба оплати {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Оплату розпочато",
   "administrationPaymentTimelineUnsuccessfulTitle": "Оплата не вдалася",
-  "administrationRefundAttentionDescription": "Оплату за них отримано, але бронювання не вдалося надати або його скасовано. Кошти не повертаються автоматично. Поверніть їх у Nexi; бронювання зникне зі списку, щойно Nexi повідомить про повернення коштів.",
+  "administrationPaymentViewPass": "Переглянути абонемент",
+  "administrationReservationAttentionDescription": "Щодо них потрібно щось вирішити або виправити, наприклад перевірити оплату чи надіслати дані доступу, які не дійшли до клієнта. Що саме, видно зі статусу в списку.",
+  "administrationReservationAttentionReview": "Переглянути бронювання",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} бронювання потребує уваги.",
+        "countPlural=few": "{formattedCount} бронювання потребують уваги.",
+        "countPlural=many": "{formattedCount} бронювань потребують уваги.",
+        "countPlural=other": "{formattedCount} бронювання потребують уваги."
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "За кожним із них потрібно повернути платіж, і це не відбувається автоматично. Платіж карткою поверніть у Nexi. Платіж за QR-кодом поверніть із Fio та запишіть повернення в замовленні. Бронювання зникне зі списку, щойно повернення буде підтверджено або записано.",
   "administrationRefundAttentionReview": "Перевірити повернення коштів",
   "administrationRefundAttentionTitle": [
     {
@@ -590,7 +613,7 @@
   "administrationReservationCancellationEmailFailed": "Бронювання скасовано, але не вдалося надіслати лист про скасування.",
   "administrationReservationCancellationEmailNotRequested": "Бронювання скасовано без листа клієнту.",
   "administrationReservationCancellationEmailSent": "Бронювання скасовано, і клієнту надіслано лист.",
-  "administrationReservationCancellationErrorCancelledInDotypos": "У Dotypos це бронювання вже позначено як скасоване. Натомість скористайтеся процедурою відновлення.",
+  "administrationReservationCancellationErrorCancelledInDotypos": "У Dotypos це бронювання вже скасовано, але Workspace виявив це лише після заброньованого дня. Відкрийте бронювання, виберіть «Завершити скасування» і вкажіть, чи скасували його вчасно.",
   "administrationReservationCancellationErrorChanged": "Бронювання змінилося під час запуску скасування. Оновіть сторінку й спробуйте ще раз.",
   "administrationReservationCancellationErrorClaimFailed": "Не вдалося підготувати бронювання до скасування.",
   "administrationReservationCancellationErrorConfirmationInProgress": "Бронювання саме підтверджується. Спробуйте ще раз після завершення підтвердження.",
@@ -610,6 +633,14 @@
   "administrationReservationCancellationOpen": "Скасувати бронювання",
   "administrationReservationCancellationSendEmail": "Надіслати клієнту лист про скасування",
   "administrationReservationCancellationSubmit": "Скасувати бронювання",
+  "administrationReservationCancellationFinish": "Завершити скасування",
+  "administrationReservationCancellationFinishTitle": "Завершити це скасування?",
+  "administrationReservationCancellationFinishDescription": "Це бронювання вже скасовано в Dotypos. Після завершення його буде скасовано й у Workspace, а в Dotypos нічого не зміниться. Кожен оплачений онлайн-платіж буде позначено для повернення коштів; автоматично кошти не повертаються.",
+  "administrationReservationCancellationFinishLater": "Не зараз",
+  "administrationReservationCancellationInTimeQuestion": "Чи скасували бронювання в Dotypos до кінця заброньованого дня? Workspace виявив це лише пізніше.",
+  "administrationReservationCancellationInTimeYes": "Так, його скасували вчасно. Відвідування повернеться до пакета відвідувань.",
+  "administrationReservationCancellationInTimeNo": "Ні, його скасували пізніше. Відвідування залишиться використаним.",
+  "administrationReservationCancellationInTimeRequired": "Укажіть, чи скасували його вчасно.",
   "administrationReservationCancellationSubmitting": "Скасування…",
   "administrationReservationCancellationTitle": "Скасувати це бронювання?",
   "administrationReservationCancellationInvoiceWarning": "Разом із бронюванням буде скасовано рахунок-фактуру {invoiceNumber}: до нього буде виставлено коригувальний документ.",
@@ -698,13 +729,13 @@
   "administrationReservationLifecycleStageHeld": "Утримується",
   "administrationReservationLifecycleStageHeldNote": "Бронювання тимчасово утримується",
   "administrationReservationLifecycleStageHoldExpired": "Термін утримання минув",
-  "administrationReservationLifecycleStageHoldExpiredNote": "Очікується зняття утримання",
+  "administrationReservationLifecycleStageHoldExpiredNote": "Утримання завершилося до того, як було створено резервування",
   "administrationReservationLifecycleStagePaid": "Оплачено",
   "administrationReservationLifecycleStagePaidNote": "Платіж зареєстровано",
   "administrationReservationLifecycleStageReached": "Досягнуто",
   "administrationReservationLifecycleStageStarted": "Розпочато",
   "administrationReservationLifecycleStageStartedNote": "Процес оформлення замовлення створено",
-  "administrationReservationLifecycleWaitingForCleanup": "Очікує зняття утримання",
+  "administrationReservationLifecycleExpiredUnbooked": "Термін минув до створення резервування",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -768,6 +799,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Частину платежу повернено ({amount}). Оновіть сторінку й підтвердьте повернення коштів, щоб поновити бронювання.",
   "administrationReservationRestorationErrorSuperseded": "Це бронювання замінено новішим, тому його не можна поновити.",
   "administrationReservationRestorationErrorTableUnavailable": "Початковий стіл на цей час уже зайнятий, тому бронювання не можна поновити.",
+  "administrationReservationRestorationErrorEntryUnavailable": "Пакетом відвідувань уже не можна оплатити цей день, наприклад тому, що в ньому не залишилося відвідувань або клієнт знову забронював цей день. Тому бронювання не можна поновити.",
   "administrationReservationRestorationFailed": "Не вдалося поновити бронювання.",
   "administrationReservationRestorationFormLabel": "Поновити це бронювання",
   "administrationReservationRestorationInterrupted": "Відповідь на поновлення перервано. Перш ніж спробувати ще раз, оновіть сторінку.",
@@ -868,7 +900,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "Термін тимчасового утримання бронювання минув.",
   "administrationReservationTimelineHoldExpiredTitle": "Термін утримання бронювання минув",
   "administrationReservationTimelineLabel": "Історія бронювання",
-  "administrationReservationTimelineLatePaymentDescription": "Повідомлення Nexi про платіж надійшло уже після зняття утримання бронювання. Бронювання не оброблено, і платіж потрібно повернути вручну.",
   "administrationReservationTimelinePaymentCompletedDescription": "Завершений платіж зареєстровано в Deskohub.",
   "administrationReservationTimelinePaymentFailedDescription": "Спроба онлайн-оплати не вдалася.",
   "administrationReservationTimelinePaymentFailedTitle": "Платіж не вдався",

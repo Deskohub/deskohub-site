@@ -319,6 +319,7 @@ describe.skipIf(!testDatabase)(
           reservationState: "held",
           fulfillmentState: "not_started",
           latePaymentRecoveryState: "refund_required",
+          withdrawn: false,
         });
         expect(await progress(recovered)).toMatchObject({
           latePaymentRecoveryState: null,

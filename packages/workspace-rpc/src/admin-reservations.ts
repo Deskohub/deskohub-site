@@ -197,7 +197,6 @@ const ReservationTimelineEvent = Schema.Struct({
     "hold_expired",
     "hold_cancelled",
     "reservation_cancelled",
-    "late_payment",
     "late_payment_recovery_started",
     "late_payment_recovered",
     "late_payment_recovery_refund_required",
@@ -323,6 +322,25 @@ const AdminReservationInvoice = Schema.Struct({
 export const AdminReservationDetail = Schema.Struct({
   author: Schema.NullOr(AdminReservationAuthor),
   canCancel: Schema.Boolean,
+  /**
+   * The booking is cancelled in Dotypos and Workspace still holds it, so
+   * cancelling the reservation finishes that cancellation without writing to
+   * Dotypos. Null otherwise; absent from a backend that
+   * predates finishing one.
+   */
+  dotyposCancellation: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        /** The booking's Dotypos version, to send back when finishing. */
+        bookingUpdatedAt: Schema.NullOr(Schema.String),
+        /**
+         * Workspace first saw the cancellation after the booked day, so staff
+         * must say whether it was made before the day ended.
+         */
+        asksCancelledInTime: Schema.Boolean,
+      })
+    )
+  ),
   withdrawal: Schema.NullOr(AdministrationReservationWithdrawal),
   canRestore: Schema.Boolean,
   restoration: Schema.NullOr(AdministrationReservationRestoration),
@@ -412,6 +430,7 @@ export const AdminReservationRefusalReason = Schema.Literals([
   "refund_acknowledgement_required",
   "refund_check_failed",
   "table_unavailable",
+  "entry_unavailable",
   "changed_in_dotypos",
   "access_uncertain",
 ]);
@@ -465,6 +484,10 @@ export class AdminReservationsRpcs extends RpcGroup.make(
   }),
   Rpc.make("AdminReservations.getReservationOverview", {
     success: AdminReservationOverview,
+    error: AdminReservationsUnavailable,
+  }),
+  Rpc.make("AdminReservations.countReservationsNeedingAttention", {
+    success: Schema.Number,
     error: AdminReservationsUnavailable,
   }),
   Rpc.make("AdminReservations.countReservationsNeedingRefund", {

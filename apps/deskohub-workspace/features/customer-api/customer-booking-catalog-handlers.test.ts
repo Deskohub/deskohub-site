@@ -457,17 +457,27 @@ describe("listOfferings", () => {
     expect(response.status).toBe(400);
   });
 
-  test("answers unavailable while a sale source can't answer, rather than prices that may miss a sale", async () => {
-    const api = makeCustomerApiTestServer({
-      bookingCatalog: pricedCatalog({ pricing: pricingWith(incompleteSale) }),
-    });
+  test("keeps every space at its regular price while a sale can't be checked", async () => {
+    const listWith = async (discover: Parameters<typeof pricingWith>[0]) => {
+      const api = makeCustomerApiTestServer({
+        bookingCatalog: pricedCatalog({
+          pricing: pricingWith(discover),
+          releases: officeOpen,
+        }),
+      });
+      const response = await api.handle(customerApiRequest(listOfferings));
+      expect(response.status).toBe(200);
+      return await response.json();
+    };
 
-    const response = await api.handle(customerApiRequest(listOfferings));
+    const unchecked = await listWith(incompleteSale);
 
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({
-      _tag: "CustomerServiceUnavailable",
-    });
+    expect(
+      new Set(
+        unchecked.offerings.map(({ family }: { family: string }) => family)
+      )
+    ).toEqual(new Set(["cowork", "meeting-room", "office"]));
+    expect(unchecked).toEqual(await listWith(noSale));
   });
 
   test("answers unavailable while the sale source can't be read", async () => {
@@ -1460,16 +1470,28 @@ describe("getQuote", () => {
     expect(product).not.toHaveProperty("earlySetup");
   });
 
-  test("refuses early setup for a family without one", async () => {
-    const api = makeCustomerApiTestServer({ bookingCatalog: pricedCatalog() });
+  test.each([
+    {
+      family: "cowork",
+      query: `family=cowork&tier=open-space&date=${workspaceDateFromToday(2)}`,
+    },
+    {
+      family: "office",
+      query: `family=office&seats=1&date=${workspaceDateFromToday(2)}`,
+    },
+  ])("refuses early setup for $family, which has none", async ({ query }) => {
+    const quote = (suffix = "") =>
+      makeCustomerApiTestServer({
+        bookingCatalog: pricedCatalog({
+          releases: officeOpen,
+          inventory: officeInventory,
+        }),
+      }).handle(
+        customerApiRequest({ method: "GET", path: quotePath(query + suffix) })
+      );
 
-    const response = await api.handle(
-      customerApiRequest({
-        method: "GET",
-        path: `${coworkToday}&earlySetup=true`,
-      })
-    );
-
+    expect((await quote()).status).toBe(200);
+    const response = await quote("&earlySetup=true");
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       _tag: "CustomerBookingSelectionInvalid",
@@ -1652,21 +1674,74 @@ describe("getQuote", () => {
     });
   });
 
-  test.each([["a sale source that can't answer", incompleteSale]])(
-    "answers %s as retryable unavailable",
-    async (_case, discover) => {
+  test.each([
+    ["cowork", "family=cowork&tier=open-space&coffee=true"],
+    ["meeting-room", "family=meeting-room&duration=hour:1&startTime=10:00"],
+    ["office", "family=office&seats=2"],
+  ])(
+    "quotes %s at its regular price while a sale can't be checked",
+    async (family, selection) => {
       const api = makeCustomerApiTestServer({
-        bookingCatalog: pricedCatalog({ pricing: pricingWith(discover) }),
+        bookingCatalog: pricedCatalog({
+          pricing: pricingWith(incompleteSale),
+          releases: officeOpen,
+          inventory: officeInventory,
+        }),
       });
 
-      const response = await api.handle(customerApiRequest(getQuote));
+      const response = await api.handle(
+        customerApiRequest({
+          method: "GET",
+          path: quotePath(`${selection}&date=${workspaceDateFromToday(1)}`),
+        })
+      );
 
-      expect(response.status).toBe(503);
-      expect(await response.json()).toEqual({
-        _tag: "CustomerServiceUnavailable",
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.family).toBe(family);
+      expect(body.total).toEqual(body.regularPrice);
+      expect(body.total.value).toBeGreaterThan(0);
+      expect(body.discount.value).toBe(0);
+      expect(body.summary.total).toEqual(body.total);
+      const advertisement = await Effect.runPromise(
+        openAdvertisedPriceState(body.advertisedPriceToken).pipe(
+          Effect.provide(TestSealedStateKeys)
+        )
+      );
+      expect(advertisement).toMatchObject({
+        quote: { payment: { expectedPrice: body.total, discounts: [] } },
       });
     }
   );
+
+  test("lets a pass holder list and quote a cowork day while a sale can't be checked", async () => {
+    const { layer } = await passQuoteLayer();
+    const api = makeCustomerApiTestServer({
+      bookingCatalog: pricedCatalog({
+        pricing: pricingWith(incompleteSale),
+        entryPackQuote: layer,
+      }),
+    });
+
+    const listed = await api.handle(
+      customerApiRequest({
+        method: "GET",
+        path: "/booking/offerings?locale=en-US",
+      })
+    );
+    const quoted = await api.handle(
+      customerApiRequest({
+        method: "GET",
+        path: quotePath(
+          `family=cowork&tier=open-space&coffee=false&date=${workspaceDateFromToday(1)}&passId=${passId}`
+        ),
+      })
+    );
+
+    expect(listed.status).toBe(200);
+    expect(quoted.status).toBe(200);
+    expect((await quoted.json()).total.value).toBe(0);
+  });
 
   test.each([
     [

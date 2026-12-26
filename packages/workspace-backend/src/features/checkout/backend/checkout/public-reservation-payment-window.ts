@@ -69,7 +69,7 @@ export const readAuthorPaymentWindow = Effect.fn(
   if (!window || Temporal.Instant.compare(window.expiresAt, now) <= 0)
     return undefined;
   const account = yield* getPublicReservationPaymentAccount(window.accountKey);
-  return account ? { window, account } : undefined;
+  return account ? { window, account, reservation } : undefined;
 });
 
 export const readPublicPayStatePayment = Effect.fn(

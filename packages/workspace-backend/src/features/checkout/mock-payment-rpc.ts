@@ -7,8 +7,6 @@ import {
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
-import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
-import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
 import {
   authorizeMockPaymentSession,
@@ -61,7 +59,6 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
     });
   }
   const analytics: (typeof WebhookPaymentAnalytics.Type)[] = [];
-  const publications: QueuePublication[] = [];
   const webhook = MockPaymentWebhookService.layer(mockPaymentsAllowed).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -75,7 +72,6 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
       paymentSettlementRuntime({
         provider: "mock",
         analytics: webhookAnalytics(analytics),
-        publications,
       })
     )
   );
@@ -108,24 +104,11 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
                   }),
                 }
               : { failure: "transition_failed" as const };
-          yield* publishQueuePublications(publications).pipe(Effect.ignore);
           return yield* new MockPaymentWebhookRefused({
             ...identity,
             analytics,
           });
         })
-      ),
-      // Refuse the webhook if publication fails so the provider retries.
-      Effect.tap(() =>
-        publishQueuePublications(publications).pipe(
-          Effect.mapError(
-            () =>
-              new MockPaymentWebhookRefused({
-                failure: "transition_failed",
-                analytics,
-              })
-          )
-        )
       )
     )
   );

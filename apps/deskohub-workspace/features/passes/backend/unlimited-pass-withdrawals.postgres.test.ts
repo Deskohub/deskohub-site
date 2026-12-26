@@ -1,16 +1,53 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, describe, expect, test } from "bun:test";
-import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import {
+  afterAll,
+  afterEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
+import {
+  DotyposCustomerIdSchema,
+  type DotyposReservation,
+  DotyposReservationIdSchema,
+  DotyposReservationSchema,
+  DotyposService,
+  DotyposVersionConflict,
+} from "@deskohub/dotypos";
+import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  CustomerAccountSections,
+  HeldCustomerAccount,
+} from "@deskohub/workspace-backend/features/account/backend/customer-account-sections";
+import {
+  countHeldPassWithdrawals,
+  listHeldPassWithdrawalSummaries,
+  listHeldPassWithdrawals,
+  readPassWithdrawal,
+  retryPassWithdrawal,
+} from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
+import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
+import { WithdrawalService } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.service";
+import { WithdrawalEmails } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-emails.service";
+import { WithdrawalRecording } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-recording";
+import {
+  type RecordedEnd,
+  recordingEnd,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import {
   defaultReservationBillingSelection,
   type ReservationBillingSelection,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import { Effect, Layer, Option } from "effect";
+import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
+import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   type CustomerAccountId,
   customerAccountIdSchema,
@@ -23,7 +60,7 @@ import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accou
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
-import { orderIdSchema } from "@/features/order";
+import { type OrderId, orderIdSchema } from "@/features/order";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { currencyCZK } from "@/shared/money/currencies";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -46,6 +83,9 @@ const key = {
   secret: "synthetic pass withdrawal accounting key",
 };
 
+afterEach(() => {
+  setSystemTime();
+});
 afterAll(() => testDatabase?.close());
 
 describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
@@ -58,12 +98,34 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       getById: () => Effect.succeed(key),
     })
   );
+  const dotypos = makeInMemoryDotypos({ tables: [] });
+  let isDotyposDown = false;
   const layer = Layer.mergeAll(
     UnlimitedPassWithdrawals.Default.pipe(
       Layer.provide(UnlimitedPassWithdrawalContracts.Default)
     ),
     WithdrawalRepository.Default
-  ).pipe(Layer.provideMerge(Layer.merge(testDatabase.layer, accounting)));
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        testDatabase.layer,
+        accounting,
+        WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
+        Layer.succeed(DotyposService, {
+          ...dotypos.service,
+          getReservationsByIds: (...input) =>
+            isDotyposDown
+              ? Effect.fail(
+                  new DotyposVersionConflict({
+                    operation: "getReservationsByIds",
+                    message: "Synthetic Dotypos outage",
+                  })
+                )
+              : dotypos.service.getReservationsByIds(...input),
+        })
+      )
+    )
+  );
 
   const run = <A, E>(
     effect: Effect.Effect<
@@ -72,6 +134,8 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       | UnlimitedPassWithdrawals
       | WithdrawalRepository
       | WorkspaceDatabase
+      | WorkspaceDatabaseAdvisoryLock
+      | DotyposService
       | AccountingDocumentSnapshots
     >
   ) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
@@ -143,7 +207,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
         tier === "open-space" ? false : null,
       ]
     );
-    await pool.query(
+    const days = await pool.query<{ id: string; date: string }>(
       `insert into workspace_reservations (
          checkout_attempt_key, dotypos_customer_id, dotypos_reservation_id,
          author_account_id, reservation_state, payment_state, fulfillment_state,
@@ -152,9 +216,25 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
        select uuid_generate_v7(), '1', uuid_generate_v7()::text, $2,
          'confirmed', 'paid', 'fulfilled', '{}', 'en-US', $1,
          $4::date + day, '9', $3, $3
-       from generate_series(0, 29) day`,
+       from generate_series(0, 29) day
+       returning dotypos_reservation_id as id, service_date::text as date`,
       [id, buyer, purchasedAt, validFrom]
     );
+    for (const { id: bookingId, date } of days.rows) {
+      const { startsAt, endsAt } = getCoworkReservationInterval(tier, date);
+      const booking = Schema.decodeSync(DotyposReservationSchema)({
+        id: bookingId,
+        _branchId: "1",
+        _cloudId: "1",
+        _customerId: "1",
+        _tableId: "9",
+        startDate: startsAt,
+        endDate: endsAt,
+        seats: "1",
+        status: "CONFIRMED",
+      });
+      dotypos.reservations.set(booking.id, booking);
+    }
     await pool.query(
       `insert into legal_evidence_events (
         order_id, document_key, document_path, document_hash, hash_algorithm,
@@ -249,6 +329,74 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
   const expectRefused = async (statement: Statement) => {
     const error = await run(Effect.flip(recordWithdrawal(statement)));
     expect(error._tag).toBe("WithdrawalContractChangedError");
+  };
+  const heldUp = () => run(listHeldPassWithdrawals());
+  const recordedRetries: RecordedEnd[] = [];
+  /** Settles over the real ledger, with emails that always arrive. */
+  const retry = (id: OrderId) =>
+    run(
+      Effect.gen(function* () {
+        const unlimited = yield* UnlimitedPassWithdrawals;
+        const settlement = WithdrawalService.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(WithdrawalRepository, yield* WithdrawalRepository),
+              Layer.mock(WithdrawalEmails, {
+                sendReceipt: () => Effect.void,
+                sendOperatorNotice: () => Effect.void,
+              }),
+              Layer.succeed(WithdrawableContractFamilies, {
+                get: () => unlimited,
+              }),
+              Layer.mock(CustomerAccountSections, {
+                withActiveAccount: (accountId, section) =>
+                  Effect.provideService(section, HeldCustomerAccount, {
+                    accountId,
+                    email: testEmailAddress("withdrawal-retry"),
+                  }),
+              }),
+              Layer.mock(WithdrawalRecording, {})
+            )
+          )
+        );
+        return yield* recordingEnd(
+          "administration.retryPassWithdrawal",
+          retryPassWithdrawal(id),
+          recordedRetries
+        ).pipe(Effect.provide(settlement));
+      })
+    );
+  /** Records a withdrawal that ends access on 29 March, some hours ago. */
+  const withdrawHoursAgo = async (hours: number) => {
+    const pass = await seedPass();
+    await record(await statementFor(pass, secondDay));
+    await pool.query(
+      `update contract_withdrawals set submitted_at = now() - make_interval(hours => $2),
+         settlement_claimed_at = null
+       where contract_id = $1`,
+      [pass.id, hours]
+    );
+    return pass;
+  };
+  const bookingOn = async (passId: string, date: string) => {
+    const { rows } = await pool.query<{ id: string }>(
+      `select dotypos_reservation_id as id from workspace_reservations
+       where pass_id = $1 and service_date = $2`,
+      [passId, date]
+    );
+    const booking = [...dotypos.reservations.values()].find(
+      ({ id }) => id === rows[0]?.id
+    );
+    if (!booking) throw new Error("Expected a booking");
+    return (change: Partial<DotyposReservation>) =>
+      dotypos.reservations.set(booking.id, { ...booking, ...change });
+  };
+  const moveBooking = async (passId: string, from: string, to: string) => {
+    const { startsAt, endsAt } = getCoworkReservationInterval(
+      "reserved-desk",
+      to
+    );
+    (await bookingOn(passId, from))({ startDate: startsAt, endDate: endsAt });
   };
   const settleCancellation = (statement: Statement) =>
     run(
@@ -355,6 +503,18 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     await pool.query(
       "update unlimited_pass_day_moves set settled_at = now() where target_reservation_id = 'synthetic-staged-hold'"
     );
+    // Staff moved a day past the cutoff, and its release has not finished.
+    const setFirstDay = (state: string) =>
+      pool.query(
+        `update workspace_reservations set reservation_state = $2
+         where pass_id = $1 and service_date = '2027-03-27'`,
+        [pass.id, state]
+      );
+    await setFirstDay("cancelling");
+    await expect(settleCancellation(statement)).rejects.toThrow(
+      "still has days to release"
+    );
+    await setFirstDay("confirmed");
     await settleCancellation(statement);
     const remaining = await pool.query(
       `select service_date::text from workspace_reservations
@@ -366,6 +526,247 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       { service_date: "2027-03-27" },
       { service_date: "2027-03-28" },
     ]);
+  });
+
+  // Staff moved days of a pass past its end and the customer withdraws on its
+  // last day, but the withdrawal settles only around the midnight, in Prague,
+  // that ends the first of the new dates.
+  describe.each([
+    ["in winter", "2027-02-10", "2027-02-10T23:00:00Z"],
+    ["as summer time starts", "2027-03-28", "2027-03-28T22:00:00Z"],
+    ["as summer time ends", "2027-10-31", "2027-10-31T23:00:00Z"],
+  ])("a last-day withdrawal that settles late %s", (_, movedTo, midnight) => {
+    const end = Temporal.PlainDate.from(movedTo);
+    const lastDay = end.subtract({ days: 1 });
+    const dayBefore = (days: number) => end.subtract({ days }).toString();
+    const later = end.add({ days: 4 }).toString();
+    const at = (date: Temporal.PlainDate, time: string) =>
+      date
+        .toZonedDateTime({ timeZone: "Europe/Prague", plainTime: time })
+        .toInstant();
+
+    test.each([
+      ["one moved day just before it passes", [movedTo], -1, []],
+      ["one moved day once it has passed", [movedTo], 0, [movedTo]],
+      ["moved days before any passes", [movedTo, later], -1, []],
+      ["only the moved days still to come", [movedTo, later], 0, [movedTo]],
+      [
+        "no moved day once all have passed",
+        [movedTo, later],
+        5 * 86_400_000,
+        [movedTo, later],
+      ],
+    ] as const)("handles %s", async (_case, movedDates, offset, kept) => {
+      const pass = await seedPass(amount, undefined, {
+        startDate: dayBefore(30),
+        purchasedAt: at(lastDay, "08:00").toString(),
+        deliveredAt: at(lastDay, "08:00").toString(),
+      });
+      for (const [index, date] of movedDates.entries())
+        await moveBooking(pass.id, dayBefore(3 + index), date);
+      const statement = await statementFor(pass, at(lastDay, "14:00"));
+      await record(statement);
+      const statuses = async () =>
+        Object.fromEntries(
+          await Promise.all(
+            movedDates.map(async (date, index) => {
+              const { rows } = await pool.query<{ id: string }>(
+                `select dotypos_reservation_id as id from workspace_reservations
+                 where pass_id = $1 and service_date = $2`,
+                [pass.id, dayBefore(3 + index)]
+              );
+              const booking = [...dotypos.reservations.values()].find(
+                ({ id }) => id === rows[0]?.id
+              );
+              return [date, booking?.status] as const;
+            })
+          )
+        );
+      const expected = Object.fromEntries(
+        movedDates.map((date) => [
+          date,
+          kept.some((day) => day === date) ? "CONFIRMED" : "CANCELLED",
+        ])
+      );
+
+      setSystemTime(new Date(Date.parse(midnight) + offset));
+      await settleCancellation(statement);
+      expect(await statuses()).toEqual(expected);
+      // The days that took place before the end stay as they were.
+      const { rows: days } = await pool.query<{ count: number }>(
+        `select count(*)::int from workspace_reservations
+         where pass_id = $1 and reservation_state = 'confirmed'`,
+        [pass.id]
+      );
+      expect(days[0]?.count).toBe(30 - movedDates.length);
+
+      expect((await retry(pass.id)).outcome).toBe("settled");
+      expect(await statuses()).toEqual(expected);
+    });
+  });
+
+  test("tells staff only about withdrawals that should have finished", async () => {
+    await pool.query("delete from contract_withdrawals");
+    await withdrawHoursAgo(0);
+    expect(await run(countHeldPassWithdrawals())).toBe(0);
+    const pass = await withdrawHoursAgo(2);
+    expect(await run(listHeldPassWithdrawalSummaries())).toMatchObject({
+      total: 1,
+      withdrawals: [{ passId: pass.id, product: "unlimited" }],
+    });
+
+    expect((await retry(pass.id)).outcome).toBe("settled");
+    expect(recordedRetries.at(-1)).toEqual({ outcome: "succeeded" });
+    expect(await run(countHeldPassWithdrawals())).toBe(0);
+    expect((await retry(pass.id)).outcome).toBe("already_settled");
+    expect(recordedRetries.at(-1)).toEqual({ outcome: "replayed" });
+  });
+
+  test("tells staff why each day of a held-up withdrawal still has a booking", async () => {
+    await pool.query("delete from contract_withdrawals");
+    const pass = await withdrawHoursAgo(2);
+    const setDay = (date: string, change: string) =>
+      pool.query(
+        `update workspace_reservations set ${change}
+         where pass_id = $1 and service_date = $2`,
+        [pass.id, date]
+      );
+    await pool.query(
+      `update workspace_reservations set reservation_state = 'cancelled'
+       where pass_id = $1 and service_date > '2027-04-02'`,
+      [pass.id]
+    );
+    await moveBooking(pass.id, "2027-03-27", "2027-04-20");
+    await moveBooking(pass.id, "2027-03-30", "2027-03-28");
+    // Dotypos got the request for 31 March twice, and staff moved one booking.
+    const generation = crypto.randomUUID();
+    await moveBooking(pass.id, "2027-03-31", "2027-04-21");
+    (await bookingOn(pass.id, "2027-03-31"))({
+      note: formatPassDayMarker(
+        pass.id,
+        Temporal.PlainDate.from("2027-03-31"),
+        generation
+      ),
+    });
+    const [moved] = [...dotypos.reservations.values()].filter(({ note }) =>
+      note?.includes(generation)
+    );
+    if (!moved) throw new Error("Expected the moved booking");
+    for (const [status, date] of [
+      ["CONFIRMED", "2027-03-31"],
+      ["CANCELLED", "2027-04-22"],
+    ] as const) {
+      const { startsAt, endsAt } = getCoworkReservationInterval(
+        "reserved-desk",
+        date
+      );
+      const id = DotyposReservationIdSchema.make(crypto.randomUUID());
+      dotypos.reservations.set(id, {
+        ...moved,
+        id,
+        status,
+        startDate: startsAt,
+        endDate: endsAt,
+      });
+    }
+    const unknownBooking =
+      "reservation_state = 'creating_hold', dotypos_reservation_id = null, pass_day_hold_requested_at = now(), pass_day_hold_generation = uuid_generate_v7()";
+    await setDay(
+      "2027-03-31",
+      `${unknownBooking}, failure_code = 'ambiguous_pass_day_hold'`
+    );
+    await setDay("2027-03-31", `pass_day_hold_generation = '${generation}'`);
+    await setDay("2027-04-01", unknownBooking);
+    await pool.query(
+      `insert into unlimited_pass_day_moves
+       (generation, reservation_id, customer_id, source_reservation_id, source_table_id,
+        target_reservation_id, target_table_id, requested_at, checked_at)
+       select uuid_generate_v7(), id, dotypos_customer_id, dotypos_reservation_id,
+         pass_day_table_id, 'synthetic-unfinished-move', '10', now(), now()
+       from workspace_reservations where pass_id = $1 and service_date = '2027-04-02'`,
+      [pass.id]
+    );
+
+    const { withdrawals } = await heldUp();
+    expect(withdrawals).toMatchObject([
+      { passId: pass.id, isHeldUp: true, blocker: null, givenAwayDays: [] },
+    ]);
+    expect(withdrawals[0]?.days.map((day) => ({ ...day }))).toEqual([
+      { date: "2027-03-27", reason: "not-cancelled", bookedOn: ["2027-04-20"] },
+      { date: "2027-03-29", reason: "not-cancelled", bookedOn: ["2027-03-29"] },
+      {
+        date: "2027-03-30",
+        reason: "moved-to-kept-day",
+        bookedOn: ["2027-03-28"],
+      },
+      {
+        date: "2027-03-31",
+        reason: "two-bookings",
+        bookedOn: ["2027-03-31", "2027-04-21"],
+      },
+      { date: "2027-04-01", reason: "booking-not-found", bookedOn: [] },
+      { date: "2027-04-02", reason: "desk-move", bookedOn: [] },
+    ]);
+  });
+
+  test("keeps a held-up withdrawal visible while Dotypos can't be read or the pass is changing", async () => {
+    await pool.query("delete from contract_withdrawals");
+    const pass = await withdrawHoursAgo(2);
+    isDotyposDown = true;
+    try {
+      expect((await heldUp()).withdrawals).toMatchObject([
+        { passId: pass.id, blocker: "dotypos-unavailable", days: [] },
+      ]);
+      expect(await retry(pass.id)).toMatchObject({
+        outcome: "failed",
+        withdrawal: { settlement: "needs_attention" },
+      });
+    } finally {
+      isDotyposDown = false;
+    }
+    await pool.query(
+      `insert into pass_administration_changes
+         (request_id, pass_id, actor_account_id, actor_account_email, reason, change, requested_at)
+       values (uuid_generate_v7(), $1, $2, $3, 'Synthetic change', '{"_tag":"cancel"}', now())`,
+      [pass.id, pass.buyer, testEmailAddress("held-withdrawal-operator")]
+    );
+    expect((await heldUp()).withdrawals).toMatchObject([
+      { passId: pass.id, blocker: "pass-change", days: [] },
+    ]);
+    expect((await retry(pass.id)).outcome).toBe("failed");
+    // The server tries the failed step again on its schedule.
+    expect(recordedRetries.at(-1)).toEqual({ outcome: "pending" });
+  });
+
+  test("lets staff finish a withdrawal at once and names the days given to another customer", async () => {
+    await pool.query("delete from contract_withdrawals");
+    const pass = await withdrawHoursAgo(2);
+    await moveBooking(pass.id, "2027-04-05", "2027-04-25");
+    (await bookingOn(pass.id, "2027-04-05"))({
+      _customerId: DotyposCustomerIdSchema.make("77"),
+    });
+    expect(await retry(pass.id)).toMatchObject({
+      outcome: "settled",
+      withdrawal: {
+        isHeldUp: false,
+        settlement: "settled",
+        days: [],
+        givenAwayDays: [{ date: "2027-04-05", bookedOn: ["2027-04-25"] }],
+      },
+    });
+    isDotyposDown = true;
+    const unread = await run(readPassWithdrawal(pass.id));
+    isDotyposDown = false;
+    expect(Option.getOrThrow(unread).givenAwayDays).toEqual([
+      { date: "2027-04-05", bookedOn: [] },
+    ]);
+    const { rows } = await pool.query<{ date: string }>(
+      `select service_date::text as date from workspace_reservations
+       where pass_id = $1 and reservation_state = 'confirmed' order by service_date`,
+      [pass.id]
+    );
+    expect(rows.map(({ date }) => date)).toEqual(["2027-03-27", "2027-03-28"]);
+    expect((await heldUp()).withdrawals).toEqual([]);
   });
 
   test("leaves a smaller back-office refund recorded and requires the remainder", async () => {

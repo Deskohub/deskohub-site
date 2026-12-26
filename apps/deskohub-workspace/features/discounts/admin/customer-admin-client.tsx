@@ -5,18 +5,16 @@ import {
   type DotyposDiscountGroupId,
   DotyposDiscountGroupIdSchema,
 } from "@deskohub/dotypos/types";
-import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { Minus, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
-import { type DefaultValues, type FieldValues, useForm } from "react-hook-form";
+import { useState } from "react";
+import { useFormContext } from "react-hook-form";
 import {
   type AdministrationHref,
   localizeAdministrationHref,
 } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
-import { AdministrationAlert } from "@/features/administration/notice";
 import { formatDiscountAdjustment } from "@/features/checkout/format-discount-adjustment";
 import type {
   DiscountCodeId,
@@ -36,7 +34,6 @@ import {
   DialogTrigger,
 } from "@/shared/components/ui/dialog";
 import {
-  Form,
   FormControl,
   FormField,
   FormItem,
@@ -65,6 +62,7 @@ import {
   createCustomerCodeAudienceFormSchema,
   customerDiscountGroupFormSchema,
 } from "./form-schemas";
+import { MutationForm } from "./mutation-controls";
 
 const selectClassName =
   "flex min-h-10 w-full rounded-lg border border-navy-blue/20 bg-white px-3 py-2 text-sm outline-none transition focus:border-burned-orange focus:ring-2 focus:ring-burned-orange/20";
@@ -79,6 +77,38 @@ const decodeDotyposCustomerId = Schema.decodeUnknownSync(
 const formatDiscountGroupPercentage = (basisPoints: number, locale: Locale) =>
   formatDiscountAdjustment({ kind: "percentage", basisPoints }, locale);
 
+/** The Dotypos ID field of a form that adds one customer to a promotion. */
+function CustomerIdField({ id }: { readonly id: string }) {
+  const locale = useRouteLocale();
+  const { control } =
+    useFormContext<
+      ReturnType<typeof createCustomerCodeAudienceFormSchema>["Encoded"]
+    >();
+  return (
+    <FormField
+      control={control}
+      name="customerId"
+      render={({ field, fieldState }) => (
+        <FormItem className="grid gap-1.5">
+          <FormLabel htmlFor={id}>
+            {m.discountsDotyposCustomerIdLabel({}, { locale })}
+          </FormLabel>
+          <FormControl>
+            <Input
+              {...field}
+              autoComplete="off"
+              id={id}
+              required
+              variant={fieldState.error ? "error" : "default"}
+            />
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
 export function AddCodeCustomerForm({
   codeId,
 }: {
@@ -86,40 +116,21 @@ export function AddCodeCustomerForm({
 }) {
   const locale = useRouteLocale();
   return (
-    <AdminMutationForm
-      buildMutation={(values) => ({
-        kind: "add-code-customer",
-        codeId,
-        customerId: decodeDotyposCustomerId(values.customerId.trim()),
-      })}
+    <MutationForm
+      buildMutation={(values) =>
+        Option.some({
+          kind: "add-code-customer",
+          codeId,
+          customerId: decodeDotyposCustomerId(values.customerId.trim()),
+        })
+      }
+      compact
       defaultValues={{ customerId: "" }}
       schema={createCustomerCodeAudienceFormSchema(locale)}
       submitLabel={m.discountsAddCustomer({}, { locale })}
     >
-      {({ control }) => (
-        <FormField
-          control={control}
-          name="customerId"
-          render={({ field, fieldState }) => (
-            <FormItem className="grid gap-1.5">
-              <FormLabel htmlFor={`audience-customer-${codeId}`}>
-                {m.discountsDotyposCustomerIdLabel({}, { locale })}
-              </FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  autoComplete="off"
-                  id={`audience-customer-${codeId}`}
-                  required
-                  variant={fieldState.error ? "error" : "default"}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-    </AdminMutationForm>
+      <CustomerIdField id={`audience-customer-${codeId}`} />
+    </MutationForm>
   );
 }
 
@@ -130,40 +141,21 @@ export function AddVoucherCustomerForm({
 }) {
   const locale = useRouteLocale();
   return (
-    <AdminMutationForm
-      buildMutation={(values) => ({
-        kind: "add-voucher-customer",
-        voucherId,
-        customerId: decodeDotyposCustomerId(values.customerId.trim()),
-      })}
+    <MutationForm
+      buildMutation={(values) =>
+        Option.some({
+          kind: "add-voucher-customer",
+          voucherId,
+          customerId: decodeDotyposCustomerId(values.customerId.trim()),
+        })
+      }
+      compact
       defaultValues={{ customerId: "" }}
       schema={createCustomerCodeAudienceFormSchema(locale)}
       submitLabel={m.discountsAddCustomer({}, { locale })}
     >
-      {({ control }) => (
-        <FormField
-          control={control}
-          name="customerId"
-          render={({ field, fieldState }) => (
-            <FormItem className="grid gap-1.5">
-              <FormLabel htmlFor={`voucher-audience-customer-${voucherId}`}>
-                {m.discountsDotyposCustomerIdLabel({}, { locale })}
-              </FormLabel>
-              <FormControl>
-                <Input
-                  {...field}
-                  autoComplete="off"
-                  id={`voucher-audience-customer-${voucherId}`}
-                  required
-                  variant={fieldState.error ? "error" : "default"}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      )}
-    </AdminMutationForm>
+      <CustomerIdField id={`voucher-audience-customer-${voucherId}`} />
+    </MutationForm>
   );
 }
 
@@ -177,107 +169,75 @@ export function CustomerDiscountGroupForm({
   readonly discountGroups: readonly AdminDiscountGroup[];
 }) {
   const locale = useRouteLocale();
-  const currentIsAvailable =
-    currentGroupId === null ||
-    discountGroups.some(({ id }) => id === currentGroupId);
-
   return (
-    <AdminMutationForm
-      buildMutation={(values) => ({
-        kind: "set-customer-discount-group",
-        customerId,
-        discountGroupId:
-          values.discountGroupId === ""
-            ? null
-            : decodeDotyposDiscountGroupId(values.discountGroupId),
-      })}
+    <MutationForm
+      buildMutation={(values) =>
+        Option.some({
+          kind: "set-customer-discount-group",
+          customerId,
+          discountGroupId:
+            values.discountGroupId === ""
+              ? null
+              : decodeDotyposDiscountGroupId(values.discountGroupId),
+        })
+      }
+      compact
       defaultValues={{ discountGroupId: currentGroupId ?? "" }}
       resetOnSuccessTo="submitted"
       schema={customerDiscountGroupFormSchema}
       submitLabel={m.discountsSaveGroup({}, { locale })}
     >
-      {({ register }) => (
-        <div className="grid gap-1.5">
-          <Label htmlFor={`discount-group-${customerId}`}>
-            {m.discountsCustomerDiscountGroupTitle({}, { locale })}
-          </Label>
-          <select
-            className={selectClassName}
-            id={`discount-group-${customerId}`}
-            {...register("discountGroupId")}
-          >
-            <option value="">
-              {m.discountsDiscountGroupNone({}, { locale })}
-            </option>
-            {!currentIsAvailable && currentGroupId && (
-              <option value={currentGroupId}>
-                {m.discountsDiscountGroupUnavailable(
-                  { groupId: currentGroupId },
-                  { locale }
-                )}
-              </option>
-            )}
-            {discountGroups.map((group) => (
-              <option key={group.id} value={group.id}>
-                {`${group.name} (${formatDiscountGroupPercentage(group.basisPoints, locale)})`}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-    </AdminMutationForm>
+      <CustomerDiscountGroupField
+        currentGroupId={currentGroupId}
+        discountGroups={discountGroups}
+        id={`discount-group-${customerId}`}
+      />
+    </MutationForm>
   );
 }
 
-export function AdminMutationButton({
-  loading,
-  children,
-  confirmation,
-  mutation,
-  variant = "secondary",
+function CustomerDiscountGroupField({
+  currentGroupId,
+  discountGroups,
+  id,
 }: {
-  readonly loading?: boolean;
-  readonly children: ReactNode;
-  readonly confirmation?: string;
-  readonly mutation: DiscountAdminMutation;
-  readonly variant?: "primary" | "secondary";
+  readonly currentGroupId: DotyposDiscountGroupId | null;
+  readonly discountGroups: readonly AdminDiscountGroup[];
+  readonly id: string;
 }) {
-  const router = useRouter();
   const locale = useRouteLocale();
-  const [error, setError] = useState<string | null>(null);
-  const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
-    onSuccess: () => router.refresh(),
-    onError: ({ error: actionError }) =>
-      setError(
-        actionError.serverError ?? m.discountsSaveFailed({}, { locale })
-      ),
-    onTransportError: () =>
-      setError(m.discountsSaveFailedRetry({}, { locale })),
-  });
+  const { register } =
+    useFormContext<typeof customerDiscountGroupFormSchema.Encoded>();
+  const currentIsAvailable =
+    currentGroupId === null ||
+    discountGroups.some(({ id: groupId }) => groupId === currentGroupId);
 
   return (
-    <>
-      <Button
-        loading={loading}
-        disabled={isExecuting}
-        onClick={() => {
-          setError(null);
-          if (!confirmation || globalThis.confirm(confirmation)) {
-            execute(mutation);
-          }
-        }}
-        size="sm"
-        type="button"
-        variant={variant}
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>
+        {m.discountsCustomerDiscountGroupTitle({}, { locale })}
+      </Label>
+      <select
+        className={selectClassName}
+        id={id}
+        {...register("discountGroupId")}
       >
-        {isExecuting ? m.discountsSaving({}, { locale }) : children}
-      </Button>
-      {error && (
-        <AdministrationAlert className="mt-3" role="alert" status="error">
-          {error}
-        </AdministrationAlert>
-      )}
-    </>
+        <option value="">{m.discountsDiscountGroupNone({}, { locale })}</option>
+        {!currentIsAvailable && currentGroupId && (
+          <option value={currentGroupId}>
+            {m.discountsDiscountGroupUnavailable(
+              { groupId: currentGroupId },
+              { locale }
+            )}
+          </option>
+        )}
+        {discountGroups.map((group) => (
+          <option key={group.id} value={group.id}>
+            {`${group.name} (${formatDiscountGroupPercentage(group.basisPoints, locale)})`}
+          </option>
+        ))}
+      </select>
+    </div>
   );
 }
 
@@ -447,108 +407,5 @@ function CustomerPromotionDialogActions({
         {confirmation.confirmLabel({}, { locale })}
       </Button>
     </>
-  );
-}
-
-function AdminMutationForm<Input extends FieldValues, Values = Input>({
-  buildMutation,
-  children,
-  defaultValues,
-  resetOnSuccessTo = "initial",
-  schema,
-  submitLabel,
-}: {
-  readonly buildMutation: (values: Values) => DiscountAdminMutation;
-  readonly children: (api: {
-    readonly control: ReturnType<
-      typeof useForm<Input, unknown, Values>
-    >["control"];
-    readonly register: ReturnType<
-      typeof useForm<Input, unknown, Values>
-    >["register"];
-  }) => ReactNode;
-  readonly defaultValues: DefaultValues<Input>;
-  /**
-   * Edit forms rebase onto the submitted values so a follow-up edit submits
-   * the saved state plus the new change; audience-add forms clear.
-   */
-  readonly resetOnSuccessTo?: "initial" | "submitted";
-  readonly schema: Schema.Codec<Values, Input>;
-  readonly submitLabel: string;
-}) {
-  const router = useRouter();
-  const locale = useRouteLocale();
-  const [feedback, setFeedback] = useState<{
-    readonly kind: "error" | "success";
-    readonly message: string;
-  } | null>(null);
-  const form = useForm<Input, unknown, Values>({
-    defaultValues,
-    mode: "onSubmit",
-    reValidateMode: "onChange",
-    resolver: effectSchemaResolver(schema),
-  });
-  // Snapshot taken at submit entry so the success reset cannot absorb values
-  // edited while the request is in flight.
-  const [submittedValues, setSubmittedValues] = useState<Input | null>(null);
-  const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
-    onSuccess: ({ data }) => {
-      if (!data) return;
-      setFeedback({ kind: "success", message: data.notice });
-      // Rebase the defaults onto the submitted snapshot while retaining every
-      // current value, so dirty state recomputes against the snapshot and an
-      // in-flight edit that reverted a field to its original value survives.
-      if (resetOnSuccessTo === "submitted") {
-        form.reset(submittedValues ?? undefined, { keepValues: true });
-      } else {
-        form.reset();
-      }
-      router.refresh();
-    },
-    onError: ({ error }) =>
-      setFeedback({
-        kind: "error",
-        message: error.serverError ?? m.discountsSaveFailed({}, { locale }),
-      }),
-    onTransportError: () =>
-      setFeedback({
-        kind: "error",
-        message: m.discountsSaveFailedRetry({}, { locale }),
-      }),
-  });
-
-  return (
-    <Form {...form}>
-      <form
-        className="grid gap-3"
-        noValidate
-        onSubmit={form.handleSubmit((values) => {
-          setFeedback(null);
-          setSubmittedValues(form.getValues());
-          execute(buildMutation(values));
-        })}
-      >
-        {children({ control: form.control, register: form.register })}
-        {feedback && (
-          <p
-            className={
-              feedback.kind === "error"
-                ? "text-sm font-semibold text-burned-orange-ink"
-                : "text-sm font-semibold text-aquamarine-ink"
-            }
-            role={feedback.kind === "error" ? "alert" : "status"}
-          >
-            {feedback.message}
-          </p>
-        )}
-        <Button
-          className="justify-self-start"
-          disabled={isExecuting}
-          type="submit"
-        >
-          {isExecuting ? m.discountsSaving({}, { locale }) : submitLabel}
-        </Button>
-      </form>
-    </Form>
   );
 }

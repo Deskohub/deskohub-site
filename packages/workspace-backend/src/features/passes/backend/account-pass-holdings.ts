@@ -20,13 +20,13 @@ import { Effect, type Layer } from "effect";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import type { CustomerProfileService } from "../../account/backend/customer-profile.service";
-import { AdvisoryAvailabilityInventory } from "../../reservation/backend/availability-inventory";
 import {
   type EntryPackGiftState,
   recoverEntryPackGiftClaims,
 } from "./entry-pack-gift-states";
 import { getHeldEntryPackStatus, listHeldEntryPacks } from "./held-entry-packs";
 import { listHeldUnlimitedPasses } from "./held-unlimited-passes";
+import { readNextPassDeskLabels } from "./pass-desks";
 import { readBoughtPassGifts, readHeldPassGiftBuyers } from "./pass-gift-reads";
 import { canHolderViewPassOrderStatus } from "./pass-order-status-access";
 import {
@@ -173,22 +173,6 @@ export const readAccountEntryPackHoldings = Effect.fn(
   return { held, boughtForOthers } satisfies AccountEntryPackHoldings;
 });
 
-const readDeskNames = (deskIds: readonly (string | null)[]) =>
-  deskIds.some((deskId) => deskId !== null)
-    ? Effect.flatMap(
-        AdvisoryAvailabilityInventory,
-        (inventory) => inventory.tables
-      ).pipe(
-        Effect.map(
-          (tables) =>
-            new Map(tables.map((table) => [table.id, table.name?.trim()]))
-        ),
-        catchRecoverableCause(() =>
-          Effect.succeed(new Map<string, string | undefined>())
-        )
-      )
-    : Effect.succeed(new Map<string, string | undefined>());
-
 /**
  * Reads the Unlimited Passes the signed-in customer holds. Retries any gift
  * claim the verified sign-in could not complete first, so this read can write.
@@ -219,13 +203,16 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
     { concurrency: "unbounded" }
   );
   const today = getCurrentWorkspaceDate(now);
-  const deskNames = yield* readDeskNames(passes.map(({ deskId }) => deskId));
+  const deskLabels = yield* readNextPassDeskLabels(
+    passes.map(({ orderId }) => orderId),
+    plainDate(today)
+  );
   return passes.flatMap((pass): AccountUnlimitedPassHolding[] =>
     toUnlimitedPassHolding(pass, {
       accountId,
       now,
       today,
-      deskNames,
+      deskLabels,
       autoRenewals,
     })
   );
@@ -282,13 +269,13 @@ function toUnlimitedPassHolding(
     accountId,
     now,
     today,
-    deskNames,
+    deskLabels,
     autoRenewals,
   }: {
     readonly accountId: CustomerAccountId;
     readonly now: Temporal.Instant;
     readonly today: Temporal.PlainDate;
-    readonly deskNames: ReadonlyMap<string, string | undefined>;
+    readonly deskLabels: ReadonlyMap<OrderId, string>;
     readonly autoRenewals:
       | ReadonlyMap<OrderId, UnlimitedAutoRenewal>
       | "unavailable";
@@ -324,7 +311,7 @@ function toUnlimitedPassHolding(
         ? ({ kind: "shared" } as const)
         : ({
             kind: "assigned",
-            name: pass.deskId ? deskNames.get(pass.deskId) : undefined,
+            name: deskLabels.get(pass.orderId),
           } as const),
     canViewOrderStatus: canHolderViewPassOrderStatus(pass, accountId),
     renewable:

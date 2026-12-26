@@ -6,7 +6,7 @@ const {
   dispatchFixture,
   completeConfirmedRun,
   updateApprovalLedger,
-  waitNextSecond,
+  enterNextSecond,
 } = await import(
   new URL("./dispatch-preview-e2e.test-utils.mjs", import.meta.url).href
 );
@@ -18,7 +18,7 @@ test("only the untested part of a live request can start on the approved generat
   const { options, pr, journal, record, target, decisions, posts } = f;
   const { run: firstRun } = await completeConfirmedRun(f);
   pr.body = "## E2E flows\n- admin\n- payments\n";
-  await waitNextSecond(firstRun.updated_at);
+  enterNextSecond(firstRun.updated_at);
   const decisionsBefore = decisions.length;
   expect(
     await dispatch({
@@ -401,7 +401,7 @@ test("a dispatch after an actual earlier pass covers only what changed in the se
   expect(run.id).toBe(100);
   expect(await dispatch(options)).toEqual({ state: "covered" });
   pr.body = "## E2E flows\n- admin\n- payments\n";
-  await waitNextSecond(run.updated_at);
+  enterNextSecond(run.updated_at);
   expect(await dispatch(options)).toEqual({
     state: "dispatched",
     run_id: "101",
@@ -430,7 +430,7 @@ test("sibling-only approval moves keep confirmed coverage usable for plan and pa
     state: "missing",
     flows: "payments",
   });
-  await waitNextSecond(run.updated_at);
+  enterNextSecond(run.updated_at);
   expect(await dispatch(f.options)).toEqual({
     state: "dispatched",
     run_id: "101",
@@ -482,7 +482,7 @@ test.each([
     const { run } = await completeConfirmedRun(f);
     await updateApprovalLedger(f);
     f.pr.body = "## E2E flows\n- admin\n- payments\n";
-    await waitNextSecond(run.updated_at);
+    enterNextSecond(run.updated_at);
 
     const priorStart = f.started(0).stored;
     const uploadsBefore = f.journal.uploads().length;

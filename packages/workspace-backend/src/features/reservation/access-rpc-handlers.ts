@@ -29,9 +29,15 @@ import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/res
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { makeReservationAccessAuthorization } from "./backend/read-access-authorization";
 import { getReservationAccessCookieName } from "./backend/reservation-access-cookie";
-import { makeReservationAccessReader } from "./backend/reservation-access-reader";
+import {
+  makeReservationAccessReader,
+  type ReservationAccessViewModel,
+} from "./backend/reservation-access-reader";
 import { getReservationInvitationCookieName } from "./backend/reservation-invitation-capability";
-import { findWorkspaceReservationById } from "./backend/workspace-reservation-lookup";
+import {
+  findWorkspaceReservationById,
+  isWorkspaceReservationWithdrawn,
+} from "./backend/workspace-reservation-lookup";
 
 const accessCodes = ReservationAccessService.Default.pipe(
   Layer.provide(
@@ -68,6 +74,37 @@ const reservationAccessDependencies = Layer.mergeAll(
 const safeAccessFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.mapError(() => new ReservationAccessUnavailable()));
 
+const toReservationAccessState = (
+  view: ReservationAccessViewModel
+): typeof ReservationAccessState.Type => {
+  switch (view.state) {
+    case "available":
+      return {
+        ...view,
+        accessStartsAt: view.accessStartsAt.toString(),
+        accessEndsAt: view.accessEndsAt.toString(),
+      };
+    case "upcoming": {
+      const { viewer, teamTable, accessDays, bookedBy } = view;
+      return {
+        state: "unavailable",
+        reason: "reservation-state",
+        ...(viewer === "invitee" && { viewer }),
+        ...(teamTable && { teamTable }),
+        upcoming: {
+          codeShownFrom: view.codeShownFrom.toString(),
+          accessStartsAt: view.accessStartsAt.toString(),
+          accessEndsAt: view.accessEndsAt.toString(),
+          ...(accessDays && { accessDays }),
+          ...(bookedBy && { bookedBy }),
+        },
+      };
+    }
+    default:
+      return view;
+  }
+};
+
 export const ReservationAccessRpcHandlers = ReservationAccessRpcs.toLayer(
   Effect.gen(function* () {
     const readCustomer = yield* rpcCustomerAuthentication;
@@ -95,6 +132,7 @@ export const ReservationAccessRpcHandlers = ReservationAccessRpcs.toLayer(
             return yield* makeReservationAccessReader({
               authorizeViewer,
               findById: findWorkspaceReservationById,
+              isWithdrawn: isWorkspaceReservationWithdrawn,
               dotypos,
               accessCodes,
             }).getAccess({
@@ -108,13 +146,7 @@ export const ReservationAccessRpcHandlers = ReservationAccessRpcs.toLayer(
             Effect.provide(reservationAccessDependencies),
             Effect.provideService(CustomerAuthentication, { currentUser })
           );
-          return view.state === "available"
-            ? ({
-                ...view,
-                accessStartsAt: view.accessStartsAt.toString(),
-                accessEndsAt: view.accessEndsAt.toString(),
-              } satisfies typeof ReservationAccessState.Type)
-            : view;
+          return toReservationAccessState(view);
         },
         safeAccessFailure
       ),

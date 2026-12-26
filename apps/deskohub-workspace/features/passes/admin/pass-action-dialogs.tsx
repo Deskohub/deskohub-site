@@ -36,6 +36,10 @@ import {
   type PassRefundCredit,
   passValidityEnd,
 } from "./pass-adjustments";
+import {
+  describePassChangeRefusal,
+  type PassChangeRefusalReason,
+} from "./pass-change-refusal";
 
 const field = "grid gap-1.5 text-sm font-medium";
 const select = "h-9 rounded-md border border-input bg-background px-3 text-sm";
@@ -47,15 +51,24 @@ type AdjustmentProps = {
   readonly product: "entry-pack" | "unlimited";
   readonly validFrom: PlainDate;
   readonly validUntil: PlainDate;
-  readonly earliestLastDay: PlainDate;
+  readonly validityRange: {
+    readonly earliest: PlainDate;
+    readonly latest: PlainDate | null;
+  } | null;
   readonly today: PlainDate;
   readonly paidValue: number | null;
   readonly complimentary: boolean;
   readonly refundable: boolean;
   readonly refundLimit: number;
   readonly refundCredits: readonly PassRefundCredit[];
+  readonly unassignedRefund: number;
   readonly cancellationRefund: number;
-  readonly canReassign: boolean;
+  readonly offersReassignment: boolean;
+  /** Why the server would refuse each change, or null when it's on offer. */
+  readonly refusals: Record<
+    "validity" | "reassign" | "cancel",
+    PassChangeRefusalReason | null
+  >;
 };
 
 function PassActionDialog({
@@ -65,8 +78,9 @@ function PassActionDialog({
   children,
   beforeForm,
   adjustment,
+  onSaved,
   destructive = false,
-  blocked = false,
+  refusal = null,
 }: {
   readonly title: string;
   readonly description: string;
@@ -76,8 +90,10 @@ function PassActionDialog({
   readonly adjustment: (
     data: FormData
   ) => PassActionInput["change"] | undefined;
+  readonly onSaved?: () => void;
   readonly destructive?: boolean;
-  readonly blocked?: boolean;
+  /** Shown in place of the form when the pass can't change this way. */
+  readonly refusal?: PassChangeRefusalReason | null;
 }) {
   const locale = useRouteLocale();
   const router = useRouter();
@@ -99,6 +115,7 @@ function PassActionDialog({
           : m.passActionsCompleted({}, { locale })
       );
       setOpen(false);
+      onSaved?.();
       router.refresh();
     },
     onError: ({ error: failure }) =>
@@ -137,74 +154,75 @@ function PassActionDialog({
           </Button>
         </DialogTrigger>
         <DialogContent className="sm:max-w-lg" locale={locale}>
-          {/* The content keeps its padding while it scrolls on short screens. */}
-          <div className="-m-6 max-h-[90dvh] overflow-y-auto p-6">
-            <DialogHeader>
-              <DialogTitle>{title}</DialogTitle>
-              <DialogDescription>{description}</DialogDescription>
-            </DialogHeader>
-            {blocked ? (
-              <DialogFooter>
-                <DialogClose asChild>
-                  <Button type="button" variant="secondary">
-                    {m.passActionsClose({}, { locale })}
-                  </Button>
-                </DialogClose>
-              </DialogFooter>
-            ) : (
-              <>
-                {beforeForm}
-                <form
-                  aria-busy={isExecuting}
-                  className="grid gap-4"
-                  onSubmit={submit}
-                >
-                  {/* Chromium can drop a date field's size container inside a fieldset. */}
-                  <div className="grid min-w-0 gap-4" inert={isExecuting}>
-                    {children}
-                    <label className={field} htmlFor={reasonId}>
-                      {m.passActionsReason({}, { locale })}
-                      <Textarea
-                        id={reasonId}
-                        name="reason"
-                        required
-                        maxLength={500}
-                        rows={2}
-                      />
-                    </label>
-                  </div>
-                  <div role="alert">
-                    {error && (
-                      <AdministrationAlert status="error">
-                        {error}
-                      </AdministrationAlert>
-                    )}
-                  </div>
-                  <DialogFooter>
-                    <DialogClose asChild>
-                      <Button
-                        disabled={isExecuting}
-                        type="button"
-                        variant="secondary"
-                      >
-                        {destructive
-                          ? m.passActionsKeep({}, { locale })
-                          : m.passActionsClose({}, { locale })}
-                      </Button>
-                    </DialogClose>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>
+              {refusal
+                ? describePassChangeRefusal(refusal, locale)
+                : description}
+            </DialogDescription>
+          </DialogHeader>
+          {refusal ? (
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="secondary">
+                  {m.passActionsClose({}, { locale })}
+                </Button>
+              </DialogClose>
+            </DialogFooter>
+          ) : (
+            <>
+              {beforeForm}
+              <form
+                aria-busy={isExecuting}
+                className="grid gap-4"
+                onSubmit={submit}
+              >
+                {/* Chromium can drop a date field's size container inside a fieldset. */}
+                <div className="grid min-w-0 gap-4" inert={isExecuting}>
+                  {children}
+                  <label className={field} htmlFor={reasonId}>
+                    {m.passActionsReason({}, { locale })}
+                    <Textarea
+                      id={reasonId}
+                      name="reason"
+                      required
+                      maxLength={500}
+                      rows={2}
+                    />
+                  </label>
+                </div>
+                <div role="alert">
+                  {error && (
+                    <AdministrationAlert status="error">
+                      {error}
+                    </AdministrationAlert>
+                  )}
+                </div>
+                <DialogFooter>
+                  <DialogClose asChild>
                     <Button
                       disabled={isExecuting}
-                      type="submit"
-                      variant="primary"
-                      tone={destructive ? "danger" : undefined}
+                      type="button"
+                      variant="secondary"
                     >
-                      {submitLabel}
+                      {destructive
+                        ? m.passActionsKeep({}, { locale })
+                        : m.passActionsClose({}, { locale })}
                     </Button>
-                  </DialogFooter>
-                </form>
-              </>
-            )}
-          </div>
+                  </DialogClose>
+                  <Button
+                    disabled={isExecuting}
+                    type="submit"
+                    variant="primary"
+                    tone={destructive ? "danger" : undefined}
+                  >
+                    {submitLabel}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </>
+          )}
         </DialogContent>
       </Dialog>
       {feedback && (
@@ -257,14 +275,29 @@ function RefundField({
   );
 }
 
-function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
+/** A refund the operator typed over the suggestion, kept until a change is saved. */
+type RefundEntry = {
+  readonly typedRefund: string | undefined;
+  readonly onTypeRefund: (value: string) => void;
+  readonly onSaved: () => void;
+};
+
+function ValidityDialog({
+  pass,
+  range,
+  typedRefund,
+  onTypeRefund,
+  onSaved,
+}: RefundEntry & {
+  readonly pass: AdjustmentProps;
+  readonly range: NonNullable<AdjustmentProps["validityRange"]>;
+}) {
   const locale = useRouteLocale();
   const id = useId();
   const previousLastDay = Temporal.PlainDate.from(pass.validUntil)
     .subtract({ days: 1 })
     .toString();
   const [lastDay, setLastDay] = useState(previousLastDay);
-  const [edited, setEdited] = useState<string>();
   const shortening = lastDay !== "" && lastDay < previousLastDay;
   const suggested =
     shortening && pass.paidValue !== null
@@ -275,10 +308,12 @@ function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
           validUntil: pass.validUntil,
           newValidUntil: passValidityEnd(plainDateStringSchema.make(lastDay)),
           credits: pass.refundCredits,
+          unassignedRefund: pass.unassignedRefund,
         })
       : 0;
   return (
     <PassActionDialog
+      refusal={pass.refusals.validity}
       title={m.passActionsValidity({}, { locale })}
       description={
         pass.product === "unlimited"
@@ -286,6 +321,7 @@ function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
           : m.passActionsValidityDescription({}, { locale })
       }
       submitLabel={m.passActionsSave({}, { locale })}
+      onSaved={onSaved}
       adjustment={(data) =>
         lastDay
           ? {
@@ -307,17 +343,18 @@ function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
         id={id}
         label={m.passActionsEndDate({}, { locale })}
         required
-        minimum={pass.earliestLastDay}
+        minimum={range.earliest}
+        maximum={range.latest ?? undefined}
         value={lastDay}
         onChange={setLastDay}
       />
       {shortening && pass.refundable && (
         <RefundField
           value={
-            edited ??
+            typedRefund ??
             String(Math.floor(Math.min(suggested, pass.refundLimit) / 100))
           }
-          onChange={setEdited}
+          onChange={onTypeRefund}
           limit={pass.refundLimit}
         />
       )}
@@ -325,13 +362,18 @@ function ValidityDialog({ pass }: { readonly pass: AdjustmentProps }) {
   );
 }
 
-function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
+function CancelDialog({
+  pass,
+  typedRefund,
+  onTypeRefund,
+  onSaved,
+}: RefundEntry & { readonly pass: AdjustmentProps }) {
   const notifyId = useId();
   const locale = useRouteLocale();
-  const [edited, setEdited] = useState<string>();
   return (
     <PassActionDialog
       destructive
+      refusal={pass.refusals.cancel}
       title={m.passActionsCancel({}, { locale })}
       description={
         pass.product === "unlimited"
@@ -346,6 +388,7 @@ function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
           : m.passActionsPackCancelDescription({}, { locale })
       }
       submitLabel={m.passActionsCancel({}, { locale })}
+      onSaved={onSaved}
       adjustment={(data) => ({
         _tag: "cancel",
         passId: pass.passId,
@@ -369,14 +412,14 @@ function CancelDialog({ pass }: { readonly pass: AdjustmentProps }) {
           {pass.refundable && (
             <RefundField
               value={
-                edited ??
+                typedRefund ??
                 String(
                   Math.floor(
                     Math.min(pass.refundLimit, pass.cancellationRefund) / 100
                   )
                 )
               }
-              onChange={setEdited}
+              onChange={onTypeRefund}
               limit={pass.refundLimit}
             />
           )}
@@ -446,29 +489,51 @@ export function PassAdjustmentDialogs({
   readonly pass: AdjustmentProps;
 }) {
   const locale = useRouteLocale();
+  const [typedRefunds, setTypedRefunds] = useState<{
+    readonly validity?: string;
+    readonly cancel?: string;
+  }>({});
+  // Any saved change moves the suggestions and the limit of the next one.
+  const onSaved = () => setTypedRefunds({});
   return (
     <div className="flex flex-wrap gap-2">
-      <ValidityDialog pass={pass} />
-      <PassActionDialog
-        blocked={!pass.canReassign}
-        title={m.passActionsReassign({}, { locale })}
-        description={
-          pass.canReassign
-            ? m.passActionsReassignDescription({}, { locale })
-            : m.passActionsFirstUse({}, { locale })
+      {pass.validityRange && (
+        <ValidityDialog
+          pass={pass}
+          range={pass.validityRange}
+          typedRefund={typedRefunds.validity}
+          onTypeRefund={(validity) =>
+            setTypedRefunds((typed) => ({ ...typed, validity }))
+          }
+          onSaved={onSaved}
+        />
+      )}
+      {pass.offersReassignment && (
+        <PassActionDialog
+          refusal={pass.refusals.reassign}
+          onSaved={onSaved}
+          title={m.passActionsReassign({}, { locale })}
+          description={m.passActionsReassignDescription({}, { locale })}
+          submitLabel={m.passActionsReassignSubmit({}, { locale })}
+          adjustment={(data) => ({
+            _tag: "reassign",
+            passId: pass.passId,
+            expectedHolderAccountId: pass.holderAccountId,
+            expectedHolderVersion: pass.holderVersion,
+            ...recipientFrom(data),
+          })}
+        >
+          <RecipientFields />
+        </PassActionDialog>
+      )}
+      <CancelDialog
+        pass={pass}
+        typedRefund={typedRefunds.cancel}
+        onTypeRefund={(cancel) =>
+          setTypedRefunds((typed) => ({ ...typed, cancel }))
         }
-        submitLabel={m.passActionsReassignSubmit({}, { locale })}
-        adjustment={(data) => ({
-          _tag: "reassign",
-          passId: pass.passId,
-          expectedHolderAccountId: pass.holderAccountId,
-          expectedHolderVersion: pass.holderVersion,
-          ...recipientFrom(data),
-        })}
-      >
-        <RecipientFields />
-      </PassActionDialog>
-      <CancelDialog pass={pass} />
+        onSaved={onSaved}
+      />
     </div>
   );
 }

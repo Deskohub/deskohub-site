@@ -111,7 +111,7 @@ const uploadAvatarMutation = Effect.fn(
       try: () => file.arrayBuffer(),
       catch: (cause) =>
         new PublicSafeActionError({
-          message: m.accountProfileError({}, { locale }),
+          message: m.accountProfileAvatarErrorGeneric({}, { locale }),
           cause: cause instanceof Error ? cause : undefined,
         }),
     });

@@ -149,7 +149,11 @@ export function PassPurchasePay({
   }
 
   const reprice = useWorkspaceAction(repriceCheckout, {
-    onError: showError,
+    // A failed request reached no verdict on the code it carried.
+    onError({ input: { submittedCode } }) {
+      if (submittedCode === undefined) showError();
+      else setError(m.checkoutDiscountCodeNotChecked({}, { locale }));
+    },
     onSuccess({ data }) {
       if (data.status === "ready") {
         setPrice(data.price);

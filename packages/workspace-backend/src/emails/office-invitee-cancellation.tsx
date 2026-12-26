@@ -34,8 +34,8 @@ export const officeInviteeCancellationEmailSubject = ({
 
 /**
  * Tells an invited person that the reservation they were invited to was
- * cancelled and their door code no longer works. Payment and refunds are
- * the booker's, so it never mentions them.
+ * cancelled. The lock can't cancel a PIN, so it never says the PIN stopped
+ * working. Payment and refunds are the booker's, so it never mentions them.
  */
 export function OfficeInviteeCancellationEmail(
   props: OfficeInviteeCancellationEmailProps

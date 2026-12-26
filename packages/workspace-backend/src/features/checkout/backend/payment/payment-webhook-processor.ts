@@ -358,10 +358,10 @@ export const makePaymentWebhookProcessor = <
     });
 
     /**
-     * The duplicate result when the event was already processed, here or
-     * by a concurrent delivery; otherwise claims the event for a retry.
+     * Whether the event was already processed, here or by a concurrent
+     * delivery; otherwise claims the event for a retry.
      */
-    const claimDuplicateRetry = Effect.fnUntraced(function* (
+    const isAlreadyProcessed = Effect.fnUntraced(function* (
       event: Pick<WebhookEvent, "state" | "providerOrderId">,
       notification: NotificationIdentity
     ) {
@@ -381,7 +381,7 @@ export const makePaymentWebhookProcessor = <
           eventId,
           providerOrderId,
         });
-        return duplicateResult(notification);
+        return true;
       }
 
       const retryClaim = yield* webhookEvents.claimRetry({
@@ -398,7 +398,7 @@ export const makePaymentWebhookProcessor = <
             providerOrderId,
           }
         );
-        return duplicateResult(notification);
+        return true;
       }
 
       yield* Effect.logWarning(
@@ -409,7 +409,46 @@ export const makePaymentWebhookProcessor = <
           previousState: event.state,
         }
       );
-      return undefined;
+      return false;
+    });
+
+    /**
+     * Queues a processed event's follow-up again while the order still waits
+     * for it. Releases that recorded the event before queuing its message can
+     * leave such an order. The queue drops a message it already holds, and
+     * each consumer claims its order, so a repeat runs nothing twice.
+     */
+    const resumeFollowUp = Effect.fnUntraced(function* (
+      envelope: WebhookNotification,
+      attempt: PaymentAttemptWithOrderKind | null
+    ) {
+      const handler = attempt && handlers.byKind[attempt.orderKind];
+      if (
+        !handler ||
+        envelope.refund ||
+        protocol.checkToken(envelope.token, attempt.securityToken) ===
+          "mismatch"
+      )
+        return;
+      const { id: paymentAttemptId, orderId } = attempt;
+      if (isTerminalPaymentAttemptState(attempt.state)) {
+        yield* handler.resumeRecovery({
+          orderId,
+          paymentAttemptId,
+          requeue: true,
+        });
+        return;
+      }
+      // A late payment being refunded also leaves its order paid.
+      if (attempt.state !== "paid" || attempt.refundState !== "not_required")
+        return;
+      const order = yield* handler.load(orderId);
+      if (
+        order?.paymentState === "paid" &&
+        order.activePaymentAttemptId === paymentAttemptId &&
+        order.fulfillmentState === "not_started"
+      )
+        yield* handler.fulfill(orderId);
     });
 
     /**
@@ -827,11 +866,21 @@ export const makePaymentWebhookProcessor = <
           const found = yield* findPaymentAttempt(notification);
           const received = yield* recordEvent(notification);
           if (received.status === "duplicate") {
-            const duplicate = yield* claimDuplicateRetry(
+            const processed = yield* isAlreadyProcessed(
               received.event,
               notification
             );
-            if (duplicate) return duplicate;
+            if (processed) {
+              yield* resumeFollowUp(envelope, found).pipe(
+                Effect.mapError(
+                  processingFailure(notification, {
+                    errorCode: "fulfillment_failed",
+                    message: `${label} webhook follow-up could not be queued again.`,
+                  })
+                )
+              );
+              return duplicateResult(notification);
+            }
           }
 
           const attempt = yield* resolvePaymentAttempt(notification, found);

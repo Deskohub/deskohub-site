@@ -24,14 +24,13 @@ import {
   previewConfig,
   productionConfig,
   sandboxConfig,
-  sandboxConfigInput,
 } from "./config/stack-config.test-utils";
 import { workspaceQueueContracts } from "./contracts/queue-contracts";
 import { workspaceScheduleContracts } from "./contracts/schedule-contracts";
 import { alchemyStackCommand } from "./release/alchemy-service-apply";
 import { ReleaseServiceReadback } from "./release/release-platform";
-import { workersServing } from "./release/release-readback.test-utils";
-import { promote, settleApply, stage } from "./release/release-reconciler";
+import { confirmedPromotion } from "./release/release-readback.test-utils";
+import { promote, stage } from "./release/release-reconciler";
 import {
   emptyReleaseRecord,
   GitSha,
@@ -112,18 +111,7 @@ const servingRecord = () => {
       candidateReadback: null,
     })
   );
-  return Effect.runSync(
-    settleApply(pending, {
-      expectedGeneration: 2,
-      readback: {
-        servingRevision: "workspace-api-r1-aaaaaaa",
-        servingImageDigest: digest,
-        trafficGeneration: 1,
-      },
-      workers: workersServing(digest),
-      now,
-    })
-  );
+  return Effect.runSync(confirmedPromotion(pending, now));
 };
 
 /** A readback for declarations that must not consult the live services. */
@@ -341,45 +329,6 @@ describe("Alchemy beta.87 surface", () => {
         (entry) => entry.Type === "GCP.CloudScheduler.Job"
       )
     ).toEqual([]);
-  });
-
-  test("declares the paused proof tick job only for a run-suffixed sandbox", async () => {
-    const proofRun = await evaluate(
-      declareWorkspaceFoundation(
-        Effect.runSync(
-          decodeWorkspaceStackConfig({
-            ...sandboxConfigInput,
-            disposableQueueSuffix: "r42-1",
-          })
-        )
-      )
-    );
-    expect(proofRun.exit._tag).toBe("Success");
-    const jobs = Object.values(proofRun.resources).filter(
-      (entry) => entry.Type === "GCP.CloudScheduler.Job"
-    );
-    const schedulerUrl = workloadUrl(sandboxConfig, "scheduler-worker");
-    expect(jobs.map((job) => job.Props)).toEqual([
-      expect.objectContaining({
-        jobId: "workspace-proof-tick-r42-1",
-        paused: true,
-        httpTarget: expect.objectContaining({
-          uri: `${schedulerUrl}/api/cron/workspace/proof-tick`,
-          oidcToken: {
-            serviceAccountEmail: sandboxConfig.serviceAccounts.schedulerInvoker,
-            audience: schedulerUrl,
-          },
-        }),
-      }),
-    ]);
-    const production = await evaluate(
-      declareWorkspaceFoundation(productionConfig)
-    );
-    expect(
-      Object.values(production.resources).some(
-        (entry) => entry.Props.jobId?.startsWith("workspace-proof-") === true
-      )
-    ).toBe(false);
   });
 
   test("registers API-only RPC monitoring in production without enabling schedules", async () => {
@@ -1066,6 +1015,12 @@ describe("Alchemy beta.87 surface", () => {
         },
       ],
     });
+  });
+
+  test("lets the API work on one request for 300 seconds", () => {
+    expect(
+      apiServiceProps(sandboxConfig, servingRecord(), now)?.template?.timeout
+    ).toBe("300s");
   });
 
   test("plans the public webhooks service from the serving image without an audience", () => {

@@ -120,6 +120,12 @@ export class AutomationUnitRecheckFailed extends Data.TaggedError(
 }> {}
 
 /**
+ * The most Dotypos requests one packed unit makes (§5.3). Planning packs
+ * units up to it; only a solo unit may cost more.
+ */
+export const automationUnitRequestCostLimit = 8;
+
+/**
  * After this many deadline misses a solo unit's subjects count as
  * unavailable (§5.3); its handler's `expire` settles them.
  */

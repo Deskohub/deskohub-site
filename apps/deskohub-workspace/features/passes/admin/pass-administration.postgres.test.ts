@@ -277,6 +277,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             "update workspace_reservations set reservation_state='cancelled', reservation_cancelled_at=now() where id=$1",
             [reservationId]
           );
+          await database.pool.query(
+            "update pass_entry_claims set status='released' where reservation_id=$1",
+            [reservationId]
+          );
           return {
             outcome: "cancelled" as const,
             email: "not_requested" as const,
@@ -517,18 +521,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         const interrupted = {
           layer: Layer.succeed(DotyposService, {
             ...service,
-            setReservationStatusIfMatches: (input) => {
-              if (input.status === "CANCELLED") {
+            setReservationStatusIf: (input) => {
+              if (input.status === "CANCELLED")
                 return cancelAvailable
-                  ? service.setReservationStatusIfMatches(input)
+                  ? service.setReservationStatusIf(input)
                   : Effect.fail(
                       new DotyposVersionConflict({
-                        operation: "setReservationStatusIfMatches",
+                        operation: "setReservationStatusIf",
                         message: "Fixture rollback was interrupted",
                       })
                     );
-              }
-              return service.setReservationStatusIfMatches(input).pipe(
+              return service.setReservationStatusIf(input).pipe(
                 Effect.tap(() =>
                   Effect.promise(async () => {
                     confirmAttempts.push(input.reservationId);

@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { asWebApp } from "../../testing/web-platform";
 import {
   elementTree,
   findAll,
@@ -6,6 +7,7 @@ import {
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
+import { attachRadios, pressKey } from "../../ui/testing/radio-keys";
 import { czk } from "../testing/sample-booking-catalog";
 import {
   type MeetingRoomLength,
@@ -58,8 +60,6 @@ describe("MeetingRoomLengths", () => {
       false,
       false,
     ]);
-    // The first row is the group's one tab stop.
-    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
   });
 
   test("checks the chosen length and chooses another on press", () => {
@@ -75,6 +75,40 @@ describe("MeetingRoomLengths", () => {
     expect(onSelect).not.toHaveBeenCalled();
     press(radios[2]);
     expect(onSelect).toHaveBeenCalledWith("day:1");
+  });
+
+  describe("in a browser", () => {
+    asWebApp();
+
+    test("is one tab stop where arrows choose and Space keeps the chosen length", () => {
+      expect(render(undefined).radios.map((radio) => radio.tabIndex)).toEqual([
+        0, -1, -1,
+      ]);
+      const onSelect = mock(() => undefined);
+      const { radios } = render("hour:4", onSelect);
+      expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0, -1]);
+      const instances = attachRadios(radios);
+      pressKey(radios[1], " ");
+      expect(onSelect).not.toHaveBeenCalled();
+      pressKey(radios[1], "ArrowDown");
+      expect(instances[2]?.focus).toHaveBeenCalled();
+      expect(onSelect.mock.calls).toEqual([["day:1"]] as never);
+    });
+
+    test("Alt+Left stays the browser's shortcut", () => {
+      const onSelect = mock(() => undefined);
+      const { radios } = render("hour:4", onSelect);
+      const event = pressKey(radios[1], "ArrowLeft", { altKey: true });
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
+  test("in the installed app every length keeps the system's own focus and click", () => {
+    for (const radio of render("hour:4").radios) {
+      expect(radio.tabIndex).toBeUndefined();
+      expect(radio.focusable).toBeUndefined();
+    }
   });
 
   test("strikes the regular price only above a discounted length", () => {

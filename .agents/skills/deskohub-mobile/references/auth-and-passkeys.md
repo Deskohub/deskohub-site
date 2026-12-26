@@ -59,8 +59,14 @@ opens the web bundle's `/app/sign-in?native=1` in an in-app auth session:
   analytics reference describes.
 - A magic link opened later on the device arrives as the
   `/app/auth/callback?token=…` App Link; the app verifies the token itself with
-  its Expo origin. `ACCOUNT_SWITCH_REFUSED` keeps the current account signed in
-  and the link unused.
+  its Expo origin. The verification runs on a client of its own over memory
+  storage, and only that one request carries the app's session cookie, so the
+  Workspace can refuse another account's link before using it up while the
+  app's session can't be replaced or ended. `ACCOUNT_SWITCH_REFUSED` keeps the
+  current account signed in and the link unused: the app forgets the refused
+  attempt, and signing out drops an unfinished reauthentication's guard, so
+  the same link signs in after signing out. 0.2.9 and older send no session:
+  they use the link up and end its new session themselves.
 - The tab normally opens in the app's own task, so the return link to the
   app closes it. On Chrome's first run, Chrome opens it in a task of its
   own (`NEW_TASK | MULTIPLE_TASK | NEW_DOCUMENT`), which the app can't close
@@ -83,6 +89,33 @@ opens the web bundle's `/app/sign-in?native=1` in an in-app auth session:
   to agree on the signing key. On a debug-signed build, or on first launch
   before verification finishes, it falls back to a Custom Tab with a visible
   toolbar.
+
+## Web session states
+
+`toAuthSessionState` gives the app one answer about the session:
+
+- `unconfirmed`: a session read failed with anything but a 401, or its answer
+  names no session (a Wi-Fi login page). In a browser whose first read hasn't
+  succeeded, `useAccountScreensOpen` keeps the signed-in routes and
+  `SessionUnconfirmedScreen` offers the read again in place of the account;
+  only a real signed-out answer goes to sign-in. The native app treats it as
+  signed out, since it restores its stored session without the server.
+- `refused`: the browser holds the very session a reauthentication refused.
+  `confirmWebAccount` records that session's id in `localStorage`
+  (`refused-session.ts`) before it signs out, trying twice; a code's answer
+  names no session, so for a code it reads the id once signing out failed. The
+  sign-in page shows only `RefusedSessionStep` with a sign-out button, also
+  after a reload. The record matches that session alone, so it never needs
+  clearing and never affects another session, a signed-out answer or a failed
+  read. The rest of the site shares the cookie and doesn't read this record.
+
+`confirmWebAccount` compares the account a reauthentication expects with the
+one the sign-in's own answer names (`signed-in-as.ts`): a link's, code's and
+passkey's answer all name the user, so no session read decides it. Another
+account is refused at once, the expected one accepted. Only an answer that
+names nobody, which our server never sends, is left to one read. When that
+fails too, or the expected account was never known, the page signs out without
+recording a refusal, since the session may well be the customer's own.
 
 ## Google sign-in
 

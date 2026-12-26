@@ -429,6 +429,11 @@ export {
   campaignsMinimumDhwVersion,
 } from "./email-campaigns";
 export {
+  EmailValueFormat,
+  EmailValueFormats,
+  emailCustomerValueFormats,
+} from "./email-customer-field-format";
+export {
   EmailCustomerField,
   EmailCustomerSelection,
   EmailCustomerSelectionInvalid,
@@ -462,6 +467,7 @@ export {
   requiredEmailLocale,
   requiredEmailValueNames,
 } from "./email-publication";
+export { SavedEmailDraft } from "./email-saved-draft";
 export {
   documentEmailTriggerEvents,
   EmailTriggerEvent,
@@ -636,6 +642,8 @@ export {
   type AdministrationGoogleCalendarEventId as AdministrationGoogleCalendarEventIdType,
   AdministrationGoogleCalendarICalUid,
   type AdministrationGoogleCalendarICalUid as AdministrationGoogleCalendarICalUidType,
+  AdministrationHeldPassWithdrawals,
+  type AdministrationHeldPassWithdrawals as AdministrationHeldPassWithdrawalsType,
   AdministrationInstant,
   type AdministrationInstant as AdministrationInstantType,
   AdministrationInvoiceArchiveResult,
@@ -717,6 +725,18 @@ export {
   type AdministrationOverviewCustomerMetric as AdministrationOverviewCustomerMetricType,
   AdministrationOverviewMetric,
   type AdministrationOverviewMetric as AdministrationOverviewMetricType,
+  AdministrationPassId,
+  type AdministrationPassId as AdministrationPassIdType,
+  AdministrationPassOrderLink,
+  type AdministrationPassOrderLink as AdministrationPassOrderLinkType,
+  AdministrationPassProduct,
+  type AdministrationPassProduct as AdministrationPassProductType,
+  AdministrationPassWithdrawal,
+  type AdministrationPassWithdrawal as AdministrationPassWithdrawalType,
+  AdministrationPassWithdrawalDay,
+  type AdministrationPassWithdrawalDay as AdministrationPassWithdrawalDayType,
+  AdministrationPassWithdrawalRetryResult,
+  type AdministrationPassWithdrawalRetryResult as AdministrationPassWithdrawalRetryResultType,
   AdministrationPaymentAttempt,
   type AdministrationPaymentAttempt as AdministrationPaymentAttemptType,
   AdministrationPaymentAttemptId,

@@ -23,6 +23,7 @@ import {
   makeCliAuthenticationSecret,
   makeCliAuthenticationVerifier,
 } from "@deskohub/workspace-admin-api";
+import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -309,6 +310,91 @@ describe.skipIf(!postgresDatabase)(
         })
       );
       expect(repeatRevoke).toBe(false);
+    });
+
+    test("records a rename or revocation of a session that isn't there as failed", async () => {
+      const session = await insertSessionFixture(alice);
+      const rename = (sessionId: CliSessionId) =>
+        Effect.runPromise(
+          recordedEndOf(
+            "administration.renameSession",
+            authentication.renameSession({
+              owner: alice.accountId,
+              sessionId,
+              clientName: "Alice laptop",
+            })
+          )
+        );
+      const revoke = (sessionId: CliSessionId) =>
+        Effect.runPromise(
+          recordedEndOf(
+            "administration.revokeSession",
+            authentication.revoke({ owner: alice.accountId, sessionId })
+          )
+        );
+      const missing = CliSessionId.make(crypto.randomUUID());
+      const notFound = { outcome: "failed", failure: "CliSessionNotFound" };
+
+      expect(await rename(session.id)).toEqual({ outcome: "succeeded" });
+      expect(await rename(missing)).toEqual(notFound);
+      expect(await revoke(session.id)).toEqual({ outcome: "succeeded" });
+      expect(await revoke(session.id)).toEqual(notFound);
+      expect(await revoke(missing)).toEqual(notFound);
+    });
+
+    test("records only the approval that was given as a success", async () => {
+      const startRequest = async () => {
+        const { code } = await Effect.runPromise(
+          authentication.start({
+            challenge: CliAuthenticationChallenge.make(
+              await Effect.runPromise(newSecret())
+            ),
+            clientName: "Recorded CLI",
+            cliVersion: "1.0.0",
+            buildTarget: "development",
+          })
+        );
+        const codeHash = await Effect.runPromise(digestSecret(code));
+        fixtureCodeHashes.push(codeHash);
+        return { code, codeHash };
+      };
+      const approve = (
+        code: CliAuthenticationCodeType,
+        approvedBy: AdministratorAccountActor
+      ) =>
+        Effect.runPromise(
+          recordedEndOf(
+            "AdminCli.approveAuthentication",
+            authentication.approve({
+              approvedBy,
+              code,
+              sessionLifetime: cliSessionLifetimeSchema.cases.Never.make({}),
+            })
+          )
+        );
+      const approved = await startRequest();
+      const expired = await startRequest();
+      await Effect.runPromise(
+        postgres.db
+          .update(cliAuthenticationRequests)
+          .set({
+            createdAt: Temporal.Instant.from("2026-08-10T10:00:00.000Z"),
+            expiresAt: Temporal.Instant.from("2026-08-10T10:05:00.000Z"),
+          })
+          .where(eq(cliAuthenticationRequests.codeHash, expired.codeHash))
+      );
+
+      expect(await approve(approved.code, alice)).toEqual({
+        outcome: "succeeded",
+      });
+      expect(await approve(approved.code, bob)).toEqual({
+        outcome: "failed",
+        failure: "CliApprovalAlreadyGiven",
+      });
+      expect(await approve(expired.code, alice)).toEqual({
+        outcome: "failed",
+        failure: "CliApprovalExpired",
+      });
     });
 
     test("rejects a legacy session without an approving account before touching last use", async () => {

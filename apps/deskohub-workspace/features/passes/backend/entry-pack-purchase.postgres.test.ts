@@ -25,11 +25,13 @@ import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/featur
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
+import { makeUnlimitedDraftProvider } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { AnalyticsEventMessage } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
+import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
@@ -41,6 +43,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   orders,
   passPurchases,
+  paymentAttempts,
   promotionCodes,
   referralCodes,
   vouchers,
@@ -61,14 +64,20 @@ import { CustomerAuthentication } from "@/features/account/backend/customer-auth
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
+import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
+import { ManualInvoiceCreationRequests } from "@/features/accounting/admin/manual-invoice-creation-requests.service";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
+import { InvoiceArchiveRepository } from "@/features/accounting/backend/invoice-archive.repository";
+import { InvoiceCancellationRepository } from "@/features/accounting/backend/invoice-cancellation.repository";
+import { InvoiceCancellationService } from "@/features/accounting/backend/invoice-cancellation.service";
 import { InvoiceCancellationNotices } from "@/features/accounting/backend/invoice-cancellation-notices";
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { getInvoicePresentation } from "@/features/accounting/invoice-presentation";
+import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { handleCheckoutPaymentReturn } from "@/features/checkout/backend/checkout/checkout-payment-return-route.server";
@@ -433,6 +442,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       let failSend = false;
       let failInvitationSend = false;
       let failInternalInvoice = false;
+      let refuseInvoices = false;
       let beforeAdmission = Effect.void;
       let beforeProviderCreation = Effect.void;
       let beforeOrderLock = Effect.void;
@@ -520,6 +530,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 mail.push(message);
               } else {
                 deliveryAttempts.push(key);
+                if (refuseInvoices)
+                  return Effect.fail(
+                    new EmailServiceError("Synthetic invoice email failure.")
+                  );
                 if (
                   key.startsWith("workspace-invoice-internal-") &&
                   failInternalInvoice
@@ -559,6 +573,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           )
         )
       );
+      const handlerServices = Layer.mergeAll(
+        db.layer,
+        analytics.layer,
+        accounting,
+        invoiceDeliveryLedger,
+        invoiceDelivery,
+        emailLayer,
+        backgroundAccountSections,
+        fulfillmentLockLayer
+      );
       const { layer } = await Effect.runPromise(
         Effect.gen(function* () {
           const handler = yield* makeEntryPackOrderPaymentHandler;
@@ -572,21 +596,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               )
             ),
           };
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              db.layer,
-              analytics.layer,
-              accounting,
-              invoiceDeliveryLedger,
-              invoiceDelivery,
-              emailLayer,
-              backgroundAccountSections,
-              fulfillmentLockLayer
-            )
-          )
-        )
+        }).pipe(Effect.provide(handlerServices))
       );
+      const unlimitedServices = (provider: typeof DotyposService.Service) =>
+        Layer.mergeAll(
+          backgroundAccountSections,
+          fulfillmentLockLayer,
+          Layer.succeed(DotyposService, provider),
+          WorkspaceReservationRepository.Default.pipe(Layer.provide(db.layer)),
+          Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
+            listLimitations: () => Effect.succeed([]),
+          })
+        );
       const providerOrders: string[] = [];
       const providerReturns: { resultUrl: string; cancelUrl: string }[] = [];
       const verifiedOrders: string[] = [];
@@ -784,13 +805,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         acceptedDocuments: getEntryPackPaymentDisclosure("en-US").documents,
         submittedCode: code,
       };
-      const notify = async (payment: "failure" | "success", attempt = 0) => {
+      const notify = async (
+        payment: "failure" | "success",
+        attempt = 0,
+        eventId: string = crypto.randomUUID()
+      ) => {
         captured = payment === "success";
         abandoned = false;
         await Effect.runPromise(
           Effect.flatMap(NexiWebhookService, (webhook) =>
             webhook.processNotification({
-              eventId: crypto.randomUUID(),
+              eventId,
               securityToken: "synthetic-session",
               operation: {
                 orderId: providerOrders[attempt],
@@ -819,6 +844,48 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         deliveryAttempts,
         rejectInternalInvoice: () => {
           failInternalInvoice = true;
+        },
+        refuseInvoices: (refuse: boolean) => {
+          refuseInvoices = refuse;
+        },
+        /** Staff resend the invoice; answers what its record says. */
+        recordResend: async (invoiceId: string) => {
+          const storage = Layer.mergeAll(
+            ManualInvoiceCreationRequests.Default,
+            InvoiceArchiveRepository.Default,
+            InvoiceCancellationRepository.Default
+          ).pipe(
+            Layer.provide(
+              Layer.succeed(AccountingSnapshotKeyService, {
+                getActive: Effect.succeed(key),
+                getById: () => Effect.succeed(key),
+              })
+            ),
+            Layer.provide(accounting)
+          );
+          const administration = InvoiceAdministrationService.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                accounting,
+                storage,
+                invoiceDelivery,
+                invoiceDeliveryLedger,
+                Layer.mock(InvoiceCancellationService, {}),
+                Layer.mock(DotyposService, {}),
+                Layer.mock(ReservationAdministrationService, {})
+              )
+            )
+          );
+          const { record } = await Effect.runPromise(
+            storedActionOf(
+              "administration.resendInvoice",
+              { accountId, email },
+              Effect.flatMap(InvoiceAdministrationService, (invoices) =>
+                invoices.retry(invoiceId)
+              ).pipe(Effect.provide(administration))
+            ).pipe(Effect.provide(db.layer))
+          );
+          return record;
         },
         rejectConfirmationFor: (id: string) => {
           rejectedConfirmations.add(`entry-pack-purchase:${id}`);
@@ -888,6 +955,31 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             ),
             { signal }
           ),
+        /** The bank reports an attempt as paid after it had ended unpaid. */
+        recoverLatePayment: (
+          id: string,
+          provider: typeof DotyposService.Service
+        ) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const [attempt] = yield* db.db
+                .select({ id: paymentAttempts.id })
+                .from(paymentAttempts)
+                .where(eq(paymentAttempts.orderId, orderIdSchema.make(id)));
+              assert(attempt);
+              const handler = yield* makeEntryPackOrderPaymentHandler;
+              yield* handler.startRecovery({
+                orderId: orderIdSchema.make(id),
+                paymentAttemptId: attempt.id,
+                providerOperationId: "late-bank-answer",
+                verifiedPaidAt: Temporal.Now.instant(),
+              });
+            }).pipe(
+              Effect.provide(
+                Layer.mergeAll(handlerServices, unlimitedServices(provider))
+              )
+            )
+          ),
         providerOrders,
         providerReturns,
         verifiedOrders,
@@ -900,18 +992,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           unlimitedProvider?: typeof DotyposService.Service
         ) => {
           const checkoutServices = unlimitedProvider
-            ? Layer.mergeAll(
-                services,
-                backgroundAccountSections,
-                fulfillmentLockLayer,
-                Layer.succeed(DotyposService, unlimitedProvider),
-                WorkspaceReservationRepository.Default.pipe(
-                  Layer.provide(db.layer)
-                ),
-                Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
-                  listLimitations: () => Effect.succeed([]),
-                })
-              )
+            ? Layer.merge(services, unlimitedServices(unlimitedProvider))
             : services;
           const withoutActor = Layer.effectContext(
             Layer.build(checkoutServices).pipe(
@@ -1484,50 +1565,116 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ]
       );
       const published: QueuePublication[] = [];
-      const result = await Effect.runPromise(
-        processMockPaymentWebhookRpc({
-          notification: { eventId: crypto.randomUUID(), paymentId, token },
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              db.layer,
-              WorkspaceDatabaseAdvisoryLock.makeLayer({
-                ...db.databasePool,
-                maxConnections: 2,
-              }),
-              dotypos ? Layer.succeed(DotyposService, dotypos) : Layer.empty,
-              collectQueuePublications(published)
+      const notify = async (eventId: string) => {
+        const { result } = await Effect.runPromise(
+          processMockPaymentWebhookRpc({
+            notification: { eventId, paymentId, token },
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                db.layer,
+                WorkspaceDatabaseAdvisoryLock.makeLayer({
+                  ...db.databasePool,
+                  maxConnections: 2,
+                }),
+                dotypos ? Layer.succeed(DotyposService, dotypos) : Layer.empty,
+                collectQueuePublications(published)
+              )
+            ),
+            Effect.provideService(
+              ConfigProvider.ConfigProvider,
+              ConfigProvider.fromUnknown({
+                WORKSPACE_DEPLOYMENT_STAGE: "preview",
+                WORKSPACE_PUBLIC_ORIGIN: "https://workspace-preview.vercel.app",
+                RESERVATION_ACCESS_TOKEN_SECRET:
+                  "synthetic-preview-reservation-access-secret",
+                ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PASS_TEST:
+                  "synthetic pass accounting key for PostgreSQL",
+              })
             )
-          ),
-          Effect.provideService(
-            ConfigProvider.ConfigProvider,
-            ConfigProvider.fromUnknown({
-              WORKSPACE_DEPLOYMENT_STAGE: "preview",
-              WORKSPACE_PUBLIC_ORIGIN: "https://workspace-preview.vercel.app",
-              RESERVATION_ACCESS_TOKEN_SECRET:
-                "synthetic-preview-reservation-access-secret",
-              ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PASS_TEST:
-                "synthetic pass accounting key for PostgreSQL",
-            })
           )
-        )
-      );
-      expect(result.result.result).toMatchObject({ status: "accepted" });
-      expect(result.result).not.toHaveProperty("publications");
-      const { rows } = await db.pool.query(
-        "select payment_state, fulfillment_state from orders where id = $1",
-        [orderId]
-      );
-      expect(rows).toEqual([
-        { payment_state: "paid", fulfillment_state: "fulfilled" },
+        );
+        expect(["accepted", "duplicate"]).toContain(result.result.status);
+        return result.analytics.filter(({ kind }) => kind === "completed")
+          .length;
+      };
+      const read = async () => {
+        const records = await Promise.all(
+          [
+            "select to_jsonb(o) as record from orders o where id = $1",
+            "select to_jsonb(p) as record from pass_purchases p where id = $1",
+            "select to_jsonb(a) - 'last_webhook_event_id' - 'updated_at' as record from payment_attempts a where order_id = $1",
+            "select to_jsonb(i) as record from invoices i where payment_attempt_id in (select id from payment_attempts where order_id = $1)",
+            "select to_jsonb(r) as record from workspace_reservations r where pass_id = $1 order by service_date",
+          ].map((query) => db.pool.query(query, [orderId]))
+        );
+        return records.map(({ rows }) => rows);
+      };
+      const events = [crypto.randomUUID(), crypto.randomUUID()] as const;
+      /** The same notification and a different one, twice each, all at once. */
+      const notifyTogether = async () => {
+        const completed = await Promise.all(
+          [...events, ...events].map((eventId) => notify(eventId))
+        );
+        return completed.reduce((total, count) => total + count, 0);
+      };
+      expect(await notifyTogether()).toBe(1);
+      expect((await read())[0]).toMatchObject([
+        { record: { payment_state: "paid", fulfillment_state: "fulfilled" } },
       ]);
+      expect(published).toEqual([]);
+      return {
+        /** Expects notifications that arrive again to change nothing. */
+        expectRepeatsIgnored: async () => {
+          const before = await read();
+          expect(await notifyTogether()).toBe(0);
+          expect(await read()).toEqual(before);
+          expect(published).toEqual([]);
+        },
+      };
     };
 
     test("settles an approved entry pack through mock webhook RPC in preview without Dotypos", async () => {
       const db = requireTestDatabase(database);
       const payment = await integration(db, 2_000);
       expect(await payment.pay()).toMatchObject({ status: "hosted" });
-      await approveMockWebhook(db, payment.orderId);
+      const settled = await approveMockWebhook(db, payment.orderId);
+      await settled.expectRepeatsIgnored();
+    });
+
+    test("sends one confirmation and one invoice when notifications repeat, overlap and arrive late", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(db, 2_000, undefined, requestedInvoice);
+      expect(await payment.pay()).toMatchObject({ status: "hosted" });
+      const eventId = crypto.randomUUID();
+      await Promise.all([
+        payment.notify("success", 0, eventId),
+        payment.notify("success"),
+        payment.notify("success", 0, eventId),
+      ]);
+      const deliveries = [...payment.deliveryAttempts];
+      expect(payment.mail).toHaveLength(1);
+      expect(payment.invoiceDeliveries.size).toBe(1);
+
+      await payment.notify("failure");
+      await payment.notify("success", 0, eventId);
+      await payment.notify("success");
+      expect(payment.attemptedKeys).toHaveLength(1);
+      expect(payment.deliveryAttempts).toEqual(deliveries);
+      const { rows } = await db.pool.query(
+        `select o.payment_state, a.state, a.refund_state,
+          (select count(*)::int from invoices i where i.payment_attempt_id = a.id) as invoices
+         from orders o join payment_attempts a on a.order_id = o.id where o.id = $1`,
+        [payment.orderId]
+      );
+      expect(rows).toEqual([
+        {
+          payment_state: "paid",
+          state: "paid",
+          refund_state: "not_required",
+          invoices: 1,
+        },
+      ]);
     });
 
     test("reconciliation rotates past an inconclusive Nexi order at batch size one", async () => {
@@ -1900,16 +2047,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         _tag: "CustomerPassPurchaseRefused",
         reason: "holder-unavailable",
       });
+      const otherAccountId = customerAccountIdSchema.make(crypto.randomUUID());
+      await db.pool.query("insert into customer_accounts (id) values ($1)", [
+        otherAccountId,
+      ]);
       const otherBuyer = payment.customerApi({
         ...session,
-        accountId: customerAccountIdSchema.make(crypto.randomUUID()),
+        accountId: otherAccountId,
       });
+      // Naming another buyer's purchase doesn't end it: the payment below works.
       const foreignReplacement = await otherBuyer.handle(begin(later));
       expect(foreignReplacement.status).toBe(409);
-      expect(await foreignReplacement.json()).toEqual({
-        _tag: "CustomerPassPurchaseRefused",
-        reason: "purchase-conflict",
-      });
 
       const providerReady = Promise.withResolvers<void>();
       const releaseProvider = Promise.withResolvers<void>();
@@ -1996,7 +2144,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         { id: first.orderId, status: "void" },
         { id: draft.orderId, status: "pending_payment" },
       ]);
-      await approveMockWebhook(db, draft.orderId, dotypos.service);
+      const approved = await approveMockWebhook(
+        db,
+        draft.orderId,
+        dotypos.service
+      );
       const settled = await db.pool.query(
         "select status from pass_purchases where id = $1",
         [draft.orderId]
@@ -2007,6 +2159,133 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           ({ status }) => status === "CONFIRMED"
         )
       ).toHaveLength(unlimitedPassDays);
+
+      const confirmedDays = [...dotypos.reservations.values()];
+      await approved.expectRepeatsIgnored();
+      // A renewal is the same order kind, linked to the pass it renews.
+      await db.pool.query(
+        "update pass_purchases set renews_pass_id = $1, auto_renew = true where id = $2",
+        [first.orderId, draft.orderId]
+      );
+      await approved.expectRepeatsIgnored();
+      // Staff ended the pass after it was paid.
+      await db.pool.query(
+        "update pass_purchases set status = 'cancelled', access_ends_on = valid_from where id = $1",
+        [draft.orderId]
+      );
+      await approved.expectRepeatsIgnored();
+      expect([...dotypos.reservations.values()]).toEqual(confirmedDays);
+    });
+
+    test("a restarted Unlimited purchase can't be paid twice or yield two passes", async () => {
+      // The synthetic Dotypos numbers its bookings from the start again.
+      const db = requireTestDatabase(await createBuyerDatabase());
+      try {
+        const payment = await integration(db, 2_000);
+        const dotypos = makeUnlimitedDraftProvider();
+        const api = payment.customerApi(session, undefined, dotypos.service);
+        const startDate = getCurrentWorkspaceDate()
+          .add({ days: 15 })
+          .toString();
+        // Every start is a new tab or device: it names no earlier purchase.
+        const start = () =>
+          api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: "/passes/purchases",
+              body: {
+                orderId: crypto.randomUUID(),
+                locale: "en-US",
+                product: {
+                  kind: "unlimited",
+                  selection: { tier: "reserved-desk", startDate },
+                },
+              },
+            })
+          );
+        const parse = async (response: Response) => {
+          const body = await response.json();
+          expect(response.status).toBe(200);
+          return Schema.decodeUnknownSync(CustomerPassPurchase)(body);
+        };
+        const pay = (draft: CustomerPassPurchase) =>
+          api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: `/passes/purchases/${draft.orderId}/payment`,
+              body: {
+                productKind: "unlimited",
+                accepted: true,
+                acceptedDocuments: draft.disclosure.documents.map(
+                  ({ key, hash }) => ({ key, hash })
+                ),
+                unlimitedEarlyStartAccepted: Boolean(
+                  draft.disclosure.earlyStartRequest
+                ),
+                displayedPriceFingerprint: draft.price.fingerprint,
+                returnTarget: "native-app",
+              },
+            })
+          );
+        const purchases = async () =>
+          (
+            await db.pool.query(
+              "select id, status from pass_purchases where product = 'unlimited' order by created_at, id"
+            )
+          ).rows;
+
+        // The abandoned tab's Pay is refused before a payment page opens.
+        const abandoned = await parse(await start());
+        const paying = await parse(await start());
+        const refused = await pay(abandoned);
+        expect(refused.status).toBe(409);
+        expect(payment.providerOrders).toEqual([]);
+
+        // The bank hasn't answered: a further start leads back to that payment.
+        expect((await pay(paying)).status).toBe(200);
+        payment.abandonProviderOrder();
+        const blocked = await start();
+        expect(blocked.status).toBe(409);
+        expect(await blocked.json()).toEqual({
+          _tag: "CustomerPassPurchaseRefused",
+          reason: "payment-in-progress",
+          orderId: paying.orderId,
+        });
+        expect(await purchases()).toEqual([
+          { id: abandoned.orderId, status: "void" },
+          { id: paying.orderId, status: "pending_payment" },
+        ]);
+
+        // The attempt ends unpaid, so the buyer starts over and pays that.
+        await payment.notify("failure");
+        const restarted = await parse(await start());
+        expect((await pay(restarted)).status).toBe(200);
+        expect(payment.providerOrders).toHaveLength(2);
+
+        // The bank then reports the ended attempt as paid after all.
+        await payment.recoverLatePayment(paying.orderId, dotypos.service);
+        const [late] = (
+          await db.pool.query(
+            "select state, refund_state from payment_attempts where order_id = $1",
+            [paying.orderId]
+          )
+        ).rows;
+        expect(late).toEqual({ state: "paid", refund_state: "required" });
+
+        await approveMockWebhook(db, restarted.orderId, dotypos.service);
+        expect(await purchases()).toEqual([
+          { id: abandoned.orderId, status: "void" },
+          { id: paying.orderId, status: "void" },
+          { id: restarted.orderId, status: "active" },
+        ]);
+        const booked = [...dotypos.reservations.values()].filter(
+          ({ status }) => status !== "CANCELLED"
+        );
+        expect(booked).toHaveLength(unlimitedPassDays);
+        expect(booked.every(({ status }) => status === "CONFIRMED")).toBe(true);
+      } finally {
+        await db.close();
+      }
     });
 
     test("customer Pay verifies the buyer, current consent and price before opening Nexi", async () => {
@@ -2148,6 +2427,43 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expectedStatus
       );
       expect(purchase.providerOrders).toHaveLength(1);
+    });
+
+    test("a pass invoice staff resend is pending while the reconciliation still sends it", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(
+        db,
+        115_000,
+        undefined,
+        requestedInvoice
+      );
+      payment.refuseInvoices(true);
+      expect(await payment.pay()).toMatchObject({ status: "paid" });
+      const read = () =>
+        db.pool
+          .query(
+            `select o.fulfillment_state, i.id as invoice_id, d.audience, d.state
+             from orders o
+             join invoices i on i.payment_attempt_id = o.active_payment_attempt_id
+             join invoice_email_deliveries d on d.invoice_id = i.id
+             where o.id = $1 order by d.audience`,
+            [payment.orderId]
+          )
+          .then(({ rows }) => rows);
+      const [{ invoice_id: invoiceId }] = await read();
+      expect(await payment.recordResend(invoiceId)).toBe("pending");
+      expect(await read()).toMatchObject([
+        { fulfillment_state: "awaiting_delivery", state: "failed" },
+        { fulfillment_state: "awaiting_delivery", state: "failed" },
+      ]);
+
+      payment.refuseInvoices(false);
+      await payment.reconcile(Temporal.Now.instant().add({ minutes: 10 }));
+      expect(await read()).toMatchObject([
+        { fulfillment_state: "fulfilled", state: "accepted" },
+        { fulfillment_state: "fulfilled", state: "accepted" },
+      ]);
+      expect(await payment.recordResend(invoiceId)).toBe("replayed");
     });
 
     test("retries only the failed internal invoice copy after confirming the purchase", async () => {

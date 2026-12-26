@@ -5,10 +5,9 @@ import { baseLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { bindDrag } from "@ui-sdk/core";
 import { cva, type VariantProps } from "class-variance-authority";
-import { X } from "lucide-react";
 import * as React from "react";
-import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
+import { OverlayBackdrop, OverlayClose, OverlayPanel } from "./dialog-frame";
 import { withButtonLoading } from "./slotted-button-loading";
 
 const Sheet = SheetPrimitive.Root;
@@ -16,46 +15,27 @@ const SheetTrigger = withButtonLoading(SheetPrimitive.Trigger);
 const SheetClose = withButtonLoading(SheetPrimitive.Close);
 const SheetPortal = SheetPrimitive.Portal;
 
-interface SheetOverlayProps
-  extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Overlay> {
-  ref?: React.Ref<React.ComponentRef<typeof SheetPrimitive.Overlay>>;
-}
-
-function SheetOverlay({ className, ref, ...props }: SheetOverlayProps) {
-  return (
-    <SheetPrimitive.Overlay
-      ref={ref}
-      className={cn(
-        "fixed inset-0 z-50 bg-navy-blue/70 data-[state=closed]:animate-out data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-        className
-      )}
-      {...props}
-    />
-  );
-}
-
-const sheetVariants = cva(
-  "fixed z-50 bg-white p-6 shadow-xl transition data-[state=closed]:animate-out data-[state=open]:animate-in",
-  {
-    variants: {
-      side: {
-        top: "inset-x-0 top-0 border-b border-navy-blue/10 data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
-        bottom:
-          "inset-x-0 bottom-0 border-t border-navy-blue/10 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
-        left: "inset-y-0 left-0 h-full w-4/5 max-w-sm border-r border-navy-blue/10 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left",
-        right:
-          "inset-y-0 right-0 h-full w-4/5 max-w-sm border-l border-navy-blue/10 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right",
-      },
+const sheetVariants = cva("fixed z-50 bg-white shadow-xl transition", {
+  variants: {
+    side: {
+      top: "inset-x-0 top-0 max-h-[calc(100dvh-2rem)] border-b border-navy-blue/10 data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
+      bottom:
+        "inset-x-0 bottom-0 max-h-[calc(100dvh-2rem)] border-t border-navy-blue/10 data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+      left: "inset-y-0 left-0 h-full w-4/5 max-w-sm border-r border-navy-blue/10 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left",
+      right:
+        "inset-y-0 right-0 h-full w-4/5 max-w-sm border-l border-navy-blue/10 data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right",
     },
-    defaultVariants: {
-      side: "right",
-    },
-  }
-);
+  },
+  defaultVariants: {
+    side: "right",
+  },
+});
 
 interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
     VariantProps<typeof sheetVariants> {
+  /** Overrides the 24px padding, or lays out the content. */
+  bodyClassName?: string;
   locale?: Locale;
   /**
    * Lets a bottom sheet be swiped down from a grab handle at its top edge,
@@ -68,6 +48,7 @@ interface SheetContentProps
 
 function SheetContent({
   side = "right",
+  bodyClassName,
   className,
   children,
   locale = baseLocale,
@@ -78,8 +59,9 @@ function SheetContent({
 }: SheetContentProps) {
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <OverlayBackdrop />
       <SheetPanel
+        bodyClassName={bodyClassName}
         className={className}
         locale={locale}
         onSwipeDismiss={onSwipeDismiss}
@@ -100,6 +82,7 @@ function SheetContent({
  */
 function SheetPanel({
   side = "right",
+  bodyClassName,
   className,
   children,
   locale = baseLocale,
@@ -112,7 +95,9 @@ function SheetPanel({
   const swipeable = side === "bottom" && onSwipeDismiss !== undefined;
 
   return (
-    <SheetPrimitive.Content
+    <OverlayPanel
+      bodyClassName={cn("p-6", bodyClassName)}
+      close={<OverlayClose label={m.closeDialogLabel({}, { locale })} />}
       ref={ref}
       className={cn(
         sheetVariants({ side }),
@@ -132,19 +117,7 @@ function SheetPanel({
         </div>
       )}
       {children}
-      <Button
-        asChild
-        className="absolute right-3 top-3"
-        size="icon-sm"
-        tone="muted"
-        variant="ghost"
-      >
-        <SheetPrimitive.Close>
-          <X aria-hidden className="size-4" />
-          <span className="sr-only">{m.closeDialogLabel({}, { locale })}</span>
-        </SheetPrimitive.Close>
-      </Button>
-    </SheetPrimitive.Content>
+    </OverlayPanel>
   );
 }
 
@@ -246,7 +219,6 @@ function SheetDescription({ className, ref, ...props }: SheetDescriptionProps) {
   );
 }
 
-SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 SheetHeader.displayName = "SheetHeader";
 SheetTitle.displayName = SheetPrimitive.Title.displayName;

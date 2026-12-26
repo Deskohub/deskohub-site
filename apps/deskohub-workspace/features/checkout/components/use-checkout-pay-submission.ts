@@ -40,17 +40,20 @@ export type StartCheckoutPaymentAction = (
 
 /**
  * Continues a submitted reservation and returns where this tab goes next: the
- * fresh Pay page after a price change, the status page once the gateway opens
- * in a new tab, or the gateway itself. Returns undefined when the submission
+ * fresh Pay page after a price change, the order's status while an earlier
+ * payment of it is in progress, the status page once the gateway opens in a
+ * new tab, or the gateway itself. Returns undefined when the submission
  * can't continue.
  */
 const continueSubmittedReservation = (
-  data: SubmittedReservation
+  data: SubmittedReservation,
+  paymentStatusUrl: string | undefined
 ): string | undefined => {
   if (!data) return undefined;
   if (data.status === "qr_pending") return data.statusUrl;
   if (data.status === "pricing_changed") return data.freshPayUrl;
-  if (data.status === "in_progress" || !data.redirectUrl) return undefined;
+  if (data.status === "in_progress") return paymentStatusUrl;
+  if (!data.redirectUrl) return undefined;
 
   return data.statusUrl &&
     openCheckoutPaymentWindow(data.redirectUrl, data.statusUrl)
@@ -67,12 +70,15 @@ export function useCheckoutPaySubmission({
   earlyPerformanceRequestRequired,
   locale,
   payStateToken,
+  paymentStatusUrl,
   savedCardId,
   startPaymentAction,
 }: {
   readonly earlyPerformanceRequestRequired: boolean;
   readonly locale: Locale;
   readonly payStateToken: string | undefined;
+  /** The order's status page, where a payment already in progress shows. */
+  readonly paymentStatusUrl?: string | undefined;
   readonly savedCardId?: string;
   readonly startPaymentAction?: StartCheckoutPaymentAction;
 }) {
@@ -95,7 +101,7 @@ export function useCheckoutPaySubmission({
         : submitReservation(input),
     {
       onSuccess: ({ data }) => {
-        const nextUrl = continueSubmittedReservation(data);
+        const nextUrl = continueSubmittedReservation(data, paymentStatusUrl);
         if (nextUrl === undefined) {
           showSubmitError();
           return;
@@ -113,7 +119,8 @@ export function useCheckoutPaySubmission({
   const hasCheckoutRedirect =
     result.data?.status === "pricing_changed" ||
     result.data?.status === "qr_pending" ||
-    result.data?.status === "redirect";
+    result.data?.status === "redirect" ||
+    (result.data?.status === "in_progress" && paymentStatusUrl !== undefined);
   const isSubmitPending = isExecuting || hasCheckoutRedirect;
 
   const submit = (method: CheckoutPaymentMethod) => {

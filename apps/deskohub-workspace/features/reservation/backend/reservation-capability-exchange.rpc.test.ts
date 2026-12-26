@@ -120,6 +120,7 @@ test("posts an invoice link to the backend and redirects with its access cookie"
       secure: true,
       sameSite: "lax",
       path: "/",
+      maxAge: 400 * 24 * 60 * 60,
     });
     expect(
       Effect.runSync(

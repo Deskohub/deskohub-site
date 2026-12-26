@@ -21,6 +21,7 @@ import {
   connectWorkspacePostgresTestDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { recordPaymentSessionFailure } from "./payment-attempt-writes";
 import { admitReferralNexiPayment } from "./payment-lifecycle.test-utils";
 import { PaymentTerminalTransitions } from "./payment-terminal-transitions";
 
@@ -194,6 +195,51 @@ describe.skipIf(!testDatabase)(
       expect(await readStates(attempt.id)).toMatchObject({
         attempt_failure_code: "nexi_provider_failure",
         release_reason: "nexi_provider_failure",
+      });
+    });
+
+    test("stores why a session request failed only while the attempt has no session", async () => {
+      const { attempt, reservation } = await Effect.runPromise(
+        admitReferralNexiPayment(testDatabase)
+      );
+      const recordFailure = (providerStatus: string) =>
+        Effect.runPromise(
+          recordPaymentSessionFailure({ id: attempt.id, providerStatus }).pipe(
+            Effect.provide(testDatabase.layer)
+          )
+        );
+      const readAttempt = async () => {
+        const [stored] = await Effect.runPromise(
+          testDatabase.db
+            .select({
+              state: paymentAttempts.state,
+              status: paymentAttempts.lastProviderStatus,
+            })
+            .from(paymentAttempts)
+            .where(eq(paymentAttempts.id, attempt.id))
+        );
+        return stored;
+      };
+
+      await recordFailure("hpp_create_http_503");
+      expect(await readAttempt()).toEqual({
+        state: "created",
+        status: "hpp_create_http_503",
+      });
+
+      await runTransitions((transitions) =>
+        transitions.markTerminal({
+          id: attempt.id,
+          orderId: standaloneReservationOrderId(reservation.id),
+          state: "failed",
+          failureCode: "nexi_provider_failure",
+          providerStatus: "DECLINED",
+        })
+      );
+      await recordFailure("hpp_create_timeout");
+      expect(await readAttempt()).toEqual({
+        state: "failed",
+        status: "DECLINED",
       });
     });
 

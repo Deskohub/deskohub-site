@@ -35,6 +35,7 @@ import {
 } from "../../db/schema";
 import { WorkspaceLocks } from "../../db/workspace-locks";
 import type { ReadLimitExceededError } from "../../shared/backend/read-limit";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import { PassPurchaseInvoiceDocuments } from "./accounting-document-factories";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { allocateAnnualNumber } from "./document-numbering";
@@ -49,7 +50,6 @@ import {
   isManualInvoiceDocument,
   type ManualInvoiceDocument,
 } from "./invoice-document-schema";
-import { isFulfilledReservation } from "./invoice-eligibility";
 import {
   asReservationInvoice,
   isChainTail,
@@ -58,6 +58,7 @@ import {
 } from "./invoice-reads";
 import type {
   Invoice,
+  InvoicedPass,
   InvoiceMetadata,
   ReservationInvoice,
   UnreadableInvoice,
@@ -78,6 +79,7 @@ import {
 
 export type {
   Invoice,
+  InvoicedPass,
   InvoiceMetadata,
   ReservationInvoice,
   UnreadableInvoice,
@@ -262,6 +264,13 @@ export interface IInvoiceRepository {
       readonly invoiceId: InvoiceId;
       readonly customerId: DotyposCustomerId;
     }[],
+    EffectDrizzleQueryError
+  >;
+  /** The passes the given invoices bill, by order; none for other invoices. */
+  readonly findInvoicedPasses: (
+    stored: readonly Pick<Invoice, "document">[]
+  ) => Effect.Effect<
+    ReadonlyMap<OrderId, InvoicedPass>,
     EffectDrizzleQueryError
   >;
   /** Decrypts every manual invoice to read who issued it, and through what. */
@@ -504,7 +513,6 @@ export class InvoiceRepository extends Context.Service<
                 dotyposReservationId:
                   workspaceReservations.dotyposReservationId,
                 paidAt: workspaceReservations.paidAt,
-                fulfillmentState: workspaceReservations.fulfillmentState,
                 fulfilledAt: workspaceReservations.fulfilledAt,
                 reservationState: workspaceReservations.reservationState,
                 paymentAttemptState: paymentAttempts.state,
@@ -815,7 +823,7 @@ const isActivePaidAttempt = <
   locked.paidAt !== null;
 
 /** Issuance waits for a cancellation in progress and never follows one. */
-const isCancellingReservation = (locked: {
+export const isCancellingReservation = (locked: {
   readonly reservationState: string;
 }) =>
   locked.reservationState === "cancelling" ||

@@ -192,7 +192,9 @@ function makeProviderPaymentFinalizationServiceLayer(
             orderId: input.order.id,
             state: "failed",
             failureCode: provider.unconfirmedSessionFailureCode,
-            providerStatus: "hpp_create_unconfirmed",
+            // Why the session request failed, when that was recorded.
+            providerStatus:
+              input.attempt.lastProviderStatus ?? "hpp_create_unconfirmed",
             fromAttemptStates: ["created"],
           })
           .pipe(

@@ -1,5 +1,7 @@
 import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
+import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   AdminInvoiceArchiveRejected,
@@ -11,16 +13,17 @@ import {
   AdminInvoicesRpcs,
   AdminInvoicesUnavailable,
 } from "@deskohub/workspace-rpc";
-import { Cause, Effect, Layer, Option, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
+import { answerUnavailable } from "../../../shared/answer-unavailable";
 import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../../shared/frontend-invalidation-queue";
 import { WorkerPaymentProviders } from "../../../workers/payment-provider";
-import { RequireAdministratorLive } from "../../account/auth/rpc-session";
+import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
-import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
+import { ReservationAdministrationError } from "../../administration/reservation-administration-error";
 import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
 import { PaymentRefundRepository } from "../../checkout/backend/repositories/payment-refund.repository";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
@@ -60,28 +63,30 @@ const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
  */
 const refusedOrUnavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
-    Effect.mapError((error) =>
-      isWireRefusal(error) ? error : new AdminInvoicesUnavailable()
-    ),
-    Effect.catchDefect((defect) =>
-      Effect.logError("Admin invoices RPC defect", Cause.die(defect)).pipe(
-        Effect.andThen(Effect.fail(new AdminInvoicesUnavailable()))
-      )
+    answerUnavailable(
+      () => new AdminInvoicesUnavailable(),
+      (failure) => (isWireRefusal(failure) ? failure : undefined)
     )
   );
 
 const notFound = () => Effect.fail(new AdminInvoiceNotFound());
 
-const cancellationRefusal = (error: {
-  readonly code: AdminInvoiceCancellationRejected["code"];
-  readonly message: string;
-}) =>
-  Effect.fail(
-    new AdminInvoiceCancellationRejected({
-      code: error.code,
-      message: error.message,
-    })
-  );
+/**
+ * Words a cancellation's refusals inside `answerUnavailable`: they can hide
+ * a failed read or write, which it logs.
+ */
+const cancellationRefusal = <E>(failure: E) => {
+  if (failure instanceof InvoiceAdministrationNotFoundError) {
+    return new AdminInvoiceNotFound();
+  }
+  if (failure instanceof InvoiceCancellationError) {
+    const { code, message } = failure;
+    return new AdminInvoiceCancellationRejected({ code, message });
+  }
+  return failure instanceof AdminInvoiceCancellationRejected
+    ? failure
+    : undefined;
+};
 
 const isReservationCancellationRefusal = Schema.is(
   Schema.Struct({
@@ -261,14 +266,14 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             invoiceNumber: invoice.invoiceNumber,
             customerNotice: plan.customerNotice,
             reservation,
+            passStaysActive: plan.passStaysActive,
           };
         },
         Effect.provide(sources),
-        Effect.catchTags({
-          InvoiceAdministrationNotFoundError: notFound,
-          InvoiceCancellationError: cancellationRefusal,
-        }),
-        refusedOrUnavailable
+        answerUnavailable(
+          () => new AdminInvoicesUnavailable(),
+          cancellationRefusal
+        )
       ),
       "AdminInvoices.cancelInvoice": ({ invoiceId, ...confirmation }) =>
         collectCacheInvalidationQueuingFailures(
@@ -284,22 +289,22 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           })
         ).pipe(
           Effect.provide(sources),
-          Effect.catchTags({
-            InvoiceAdministrationNotFoundError: notFound,
-            InvoiceCancellationError: cancellationRefusal,
-            ReservationAdministrationError: (error) => {
-              const refusal = { code: error.code, reason: error.reason };
+          answerUnavailable(
+            () => new AdminInvoicesUnavailable(),
+            (failure) => {
+              if (!(failure instanceof ReservationAdministrationError)) {
+                return cancellationRefusal(failure);
+              }
+              const { code, reason, message } = failure;
+              const refusal = { code, reason };
               return isReservationCancellationRefusal(refusal)
-                ? Effect.fail(
-                    new AdminInvoiceReservationCancellationRejected({
-                      ...refusal,
-                      message: error.message,
-                    })
-                  )
-                : Effect.fail(new AdminInvoicesUnavailable());
-            },
-          }),
-          refusedOrUnavailable
+                ? new AdminInvoiceReservationCancellationRejected({
+                    ...refusal,
+                    message,
+                  })
+                : undefined;
+            }
+          )
         ),
       "AdminInvoices.archiveInvoice": ({ invoiceId }) =>
         collectCacheInvalidationQueuingFailures(
@@ -359,5 +364,5 @@ export const HostedInvoiceSources = Layer.mergeAll(
  */
 export const AdminInvoicesRpcHandlers = Layer.mergeAll(
   adminInvoicesRpcHandlersOver(HostedInvoiceSources),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

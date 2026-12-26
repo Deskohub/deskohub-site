@@ -41,13 +41,6 @@ type InsertedDiscountCode = {
   readonly code: CanonicalPromotionCode;
 };
 
-const promotionValues = (values: DiscountCodeValues) => ({
-  code: values.code,
-  enabled: values.enabled,
-  validFrom: values.validFrom,
-  validUntil: values.validUntil,
-});
-
 /** The new promotion's id, or none when `skip` meets an already taken value. */
 const insertPromotion = ({
   values,
@@ -58,9 +51,13 @@ const insertPromotion = ({
 }) =>
   WorkspaceTransaction.pipe(
     Effect.flatMap(({ db }) => {
-      const insert = db
-        .insert(promotionCodes)
-        .values({ kind: "discount", ...promotionValues(values) });
+      const insert = db.insert(promotionCodes).values({
+        kind: "discount",
+        code: values.code,
+        enabled: values.enabled,
+        validFrom: values.validFrom,
+        validUntil: values.validUntil,
+      });
       return (
         onTakenCode === "skip"
           ? insert.onConflictDoNothing({ target: promotionCodes.code })
@@ -81,7 +78,6 @@ const insertDiscountCodeChild = ({ values, promotionCodeId }: PromotionRows) =>
       db
         .insert(discountCodes)
         .values({
-          ...promotionValues(values),
           promotionCodeId,
           discountId: values.discountId,
           maxUses: values.maxUses,
@@ -198,25 +194,19 @@ export const insertGeneratedDiscountCode = Effect.fn(
 );
 
 /**
- * Disables an ordinary discount code in the shared registry and its legacy
- * mirror, committing with the caller. Disabled codes keep their history.
- * Returns whether the code exists.
+ * Disables an ordinary discount code, committing with the caller. Disabled
+ * codes keep their history. Returns whether the code exists.
  */
 export const disableDiscountCode = Effect.fn("DiscountCodes.disable")(
   function* (code: CanonicalPromotionCode) {
     const { db } = yield* WorkspaceTransaction;
-    const now = Temporal.Now.instant();
     const promotions = yield* db
       .update(promotionCodes)
-      .set({ enabled: false, updatedAt: now })
+      .set({ enabled: false, updatedAt: Temporal.Now.instant() })
       .where(
         and(eq(promotionCodes.code, code), eq(promotionCodes.kind, "discount"))
       )
       .returning({ id: promotionCodes.id });
-    yield* db
-      .update(discountCodes)
-      .set({ enabled: false, updatedAt: now })
-      .where(eq(discountCodes.code, code));
     return promotions.length > 0;
   }
 );

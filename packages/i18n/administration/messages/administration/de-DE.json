@@ -97,7 +97,9 @@
   "administrationFioRefundRequired": "Manuelle Erstattung erforderlich",
   "administrationFioRefundUnavailable": "Für diese Kontobewegung kann keine Erstattung erfasst werden.",
   "administrationFioRefundedAt": "Erstattung erfasst am",
+  "administrationFioReviewInstruction": "Prüfen Sie zuerst die Reservierung. Wenn sie nicht stattfinden kann, stornieren Sie sie. Danach lässt sich die Erstattung hier erfassen.",
   "administrationFioReviewRequired": "Prüfung erforderlich",
+  "administrationFioUnmatchedInstruction": "Diese Zahlung gehört zu keiner Bestellung. Wenn Sie sie in Fio zurücküberweisen, erfassen Sie die Erstattung, damit niemand sie ein zweites Mal erstattet.",
   "administrationFioUnmatchedQueue": "Nicht zugeordnete Fio-Zahlungen",
   "administrationFioVariableSymbol": "Zahlungsreferenz",
   "administrationFioViewOrder": "Bestellung anzeigen",
@@ -211,7 +213,7 @@
   "administrationCustomerSearchUnavailable": "Die Kundensuche ist vorübergehend nicht verfügbar.",
   "administrationCustomerSearching": "Wird gesucht …",
   "administrationCustomerListDateFilterUnavailable": "Die Reservierungsdaten sind vorübergehend nicht verfügbar, daher können Kunden nicht nach dem Reservierungsdatum gefiltert werden. Versuchen Sie es in Kürze erneut.",
-  "administrationCustomerListEmpty": "Noch hat kein Kunde eine Reservierung.",
+  "administrationCustomerListEmpty": "Noch hat kein Kunde eine Reservierung oder einen Pass.",
   "administrationCustomerListEmptyFiltered": "Keine Kunden entsprechen diesen Filtern.",
   "administrationCustomerListItemSummary": [
     {
@@ -303,7 +305,7 @@
   "administrationOperationColumnOperation": "Vorgang",
   "administrationOperationColumnOrder": "Bestellung",
   "administrationOperationColumnOrigin": "Herkunft",
-  "administrationOperationColumnReservation": "Reservierung",
+  "administrationOperationColumnReservation": "Reservierung oder Pass",
   "administrationOperationColumnResult": "Ergebnis",
   "administrationOperationColumnType": "Typ",
   "administrationOperationCount": [
@@ -346,7 +348,7 @@
   "administrationOrderColumnLastOperation": "Letzter Vorgang",
   "administrationOrderColumnOrder": "Bestellung",
   "administrationOrderColumnReconciliation": "Abgleich",
-  "administrationOrderColumnReservation": "Reservierung",
+  "administrationOrderColumnReservation": "Reservierung oder Pass",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -455,6 +457,7 @@
   "administrationPaymentAttemptStatePending": "Zahlung ausstehend",
   "administrationPaymentInvalidProviderTime": "Ungültige Zeitangabe des Anbieters",
   "administrationPaymentNeedsRefund": "Erstattung erforderlich",
+  "administrationPaymentNoRefundRecorded": "Keine Erstattung erfasst",
   "administrationPaymentNexiOrder": "Nexi-Bestellung",
   "administrationPaymentNoLocalAttempt": "Kein lokaler Zahlungsversuch",
   "administrationPaymentNotReported": "Nicht angegeben",
@@ -488,6 +491,7 @@
   "administrationProviderResultThreeDSecureFailed": "3-D Secure fehlgeschlagen",
   "administrationProviderResultThreeDSecureValidated": "Per 3-D Secure verifiziert",
   "administrationProviderResultVoided": "Autorisierung storniert",
+  "administrationPaymentRelatedPass": "Pass",
   "administrationPaymentReservationOrdersEmpty": "Mit dieser Reservierung ist keine Nexi-Bestellung verknüpft.",
   "administrationPaymentStateAbandoned": "Nicht abgeschlossen",
   "administrationPaymentStatePaid": "Bezahlt",
@@ -517,7 +521,24 @@
   "administrationPaymentTimelineStartedDescription": "Zahlungsversuch {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Zahlung gestartet",
   "administrationPaymentTimelineUnsuccessfulTitle": "Zahlung nicht erfolgreich",
-  "administrationRefundAttentionDescription": "Für diese Reservierungen wurde eine Zahlung empfangen, aber die Reservierung konnte nicht erbracht werden oder wurde storniert. Beträge werden nicht automatisch erstattet. Erstatten Sie sie in Nexi; sie verschwinden aus der Liste, sobald Nexi die Erstattung meldet.",
+  "administrationPaymentViewPass": "Pass anzeigen",
+  "administrationReservationAttentionDescription": "Hier muss etwas entschieden oder behoben werden, zum Beispiel eine Zahlung geprüft oder Zugangsdaten erneut gesendet, die nicht angekommen sind. Was genau, zeigt der Status in der Liste.",
+  "administrationReservationAttentionReview": "Reservierungen prüfen",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} Reservierung erfordert Aufmerksamkeit.",
+        "countPlural=other": "{formattedCount} Reservierungen erfordern Aufmerksamkeit."
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "Für jede davon muss eine Zahlung erstattet werden, was nicht automatisch geschieht. Erstatten Sie Kartenzahlungen in Nexi. Überweisen Sie QR-Zahlungen über Fio zurück und erfassen Sie die Erstattung bei der Bestellung. Eine Reservierung verschwindet aus der Liste, sobald die Erstattung gemeldet oder erfasst ist.",
   "administrationRefundAttentionReview": "Erstattungen prüfen",
   "administrationRefundAttentionTitle": [
     {
@@ -566,7 +587,7 @@
   "administrationReservationCancellationEmailFailed": "Die Reservierung wurde storniert, aber die E-Mail zur Stornierung konnte nicht gesendet werden.",
   "administrationReservationCancellationEmailNotRequested": "Die Reservierung wurde ohne E-Mail an den Kunden storniert.",
   "administrationReservationCancellationEmailSent": "Die Reservierung wurde storniert und der Kunde hat eine E-Mail erhalten.",
-  "administrationReservationCancellationErrorCancelledInDotypos": "Dotypos meldet diese Reservierung bereits als storniert. Verwenden Sie stattdessen den Ablauf zur Wiederherstellung.",
+  "administrationReservationCancellationErrorCancelledInDotypos": "Dotypos hat diese Buchung bereits storniert, Workspace hat das aber erst nach dem gebuchten Tag erkannt. Öffnen Sie die Reservierung, wählen Sie „Stornierung abschließen“ und geben Sie an, ob rechtzeitig storniert wurde.",
   "administrationReservationCancellationErrorChanged": "Die Reservierung hat sich beim Start der Stornierung geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
   "administrationReservationCancellationErrorClaimFailed": "Die Reservierung konnte nicht für die Stornierung vorbereitet werden.",
   "administrationReservationCancellationErrorConfirmationInProgress": "Die Reservierung wird gerade bestätigt. Versuchen Sie es nach Abschluss der Bestätigung erneut.",
@@ -586,6 +607,14 @@
   "administrationReservationCancellationOpen": "Reservierung stornieren",
   "administrationReservationCancellationSendEmail": "Dem Kunden eine E-Mail zur Stornierung senden",
   "administrationReservationCancellationSubmit": "Stornieren",
+  "administrationReservationCancellationFinish": "Stornierung abschließen",
+  "administrationReservationCancellationFinishTitle": "Diese Stornierung abschließen?",
+  "administrationReservationCancellationFinishDescription": "Diese Buchung ist in Dotypos bereits storniert. Damit stornieren Sie die Reservierung auch in Workspace; in Dotypos ändert sich nichts. Jede bezahlte Online-Zahlung wird zur Erstattung markiert; Beträge werden nicht automatisch erstattet.",
+  "administrationReservationCancellationFinishLater": "Jetzt nicht",
+  "administrationReservationCancellationInTimeQuestion": "Wurde die Buchung in Dotypos vor Ende des gebuchten Tages storniert? Workspace hat das erst später erkannt.",
+  "administrationReservationCancellationInTimeYes": "Ja, sie wurde rechtzeitig storniert. Der Eintritt wird dem Eintrittspaket wieder gutgeschrieben.",
+  "administrationReservationCancellationInTimeNo": "Nein, sie wurde später storniert. Der Eintritt bleibt verbraucht.",
+  "administrationReservationCancellationInTimeRequired": "Wählen Sie, ob rechtzeitig storniert wurde.",
   "administrationReservationCancellationSubmitting": "Wird storniert …",
   "administrationReservationCancellationTitle": "Diese Reservierung stornieren?",
   "administrationReservationCancellationInvoiceWarning": "Mit der Reservierung wird auch die Rechnung {invoiceNumber} storniert: Dafür wird eine Stornorechnung ausgestellt.",
@@ -674,13 +703,13 @@
   "administrationReservationLifecycleStageHeld": "Vorgemerkt",
   "administrationReservationLifecycleStageHeldNote": "Die Reservierung ist vorgemerkt",
   "administrationReservationLifecycleStageHoldExpired": "Reservierungsfrist abgelaufen",
-  "administrationReservationLifecycleStageHoldExpiredNote": "Warten auf Aufhebung der Vormerkung",
+  "administrationReservationLifecycleStageHoldExpiredNote": "Die Frist endete, bevor eine Buchung angelegt wurde",
   "administrationReservationLifecycleStagePaid": "Bezahlt",
   "administrationReservationLifecycleStagePaidNote": "Die Zahlung wurde erfasst",
   "administrationReservationLifecycleStageReached": "Erreicht",
   "administrationReservationLifecycleStageStarted": "Gestartet",
   "administrationReservationLifecycleStageStartedNote": "Der Bestellprozess wurde erstellt",
-  "administrationReservationLifecycleWaitingForCleanup": "Wartet auf Aufhebung der Vormerkung",
+  "administrationReservationLifecycleExpiredUnbooked": "Vor der Buchung abgelaufen",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -742,6 +771,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Ein Teil der Zahlung wurde erstattet ({amount}). Laden Sie die Seite neu und bestätigen Sie die Erstattung, um die Reservierung zu reaktivieren.",
   "administrationReservationRestorationErrorSuperseded": "Diese Reservierung wurde durch eine neuere Reservierung ersetzt und kann daher nicht reaktiviert werden.",
   "administrationReservationRestorationErrorTableUnavailable": "Der ursprüngliche Tisch ist zu dieser Zeit nicht mehr frei, daher kann die Reservierung nicht reaktiviert werden.",
+  "administrationReservationRestorationErrorEntryUnavailable": "Das Eintrittspaket kann diesen Tag nicht mehr abdecken, zum Beispiel weil kein Eintritt übrig ist oder der Kunde den Tag erneut gebucht hat. Die Reservierung kann daher nicht reaktiviert werden.",
   "administrationReservationRestorationFailed": "Die Reservierung konnte nicht reaktiviert werden.",
   "administrationReservationRestorationFormLabel": "Diese Reservierung reaktivieren",
   "administrationReservationRestorationInterrupted": "Die Antwort auf die Reaktivierung wurde unterbrochen. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",
@@ -842,7 +872,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "Die Reservierungsfrist der vorgemerkten Reservierung ist abgelaufen.",
   "administrationReservationTimelineHoldExpiredTitle": "Reservierungsfrist abgelaufen",
   "administrationReservationTimelineLabel": "Verlauf der Reservierung",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi hat die Zahlung erst gemeldet, nachdem Workspace die Reservierung freigegeben hatte. Die Reservierung wurde nicht abgewickelt, und die Zahlung muss manuell erstattet werden.",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub hat die abgeschlossene Zahlung erfasst.",
   "administrationReservationTimelinePaymentFailedDescription": "Ein Versuch der Online-Zahlung ist fehlgeschlagen.",
   "administrationReservationTimelinePaymentFailedTitle": "Zahlung fehlgeschlagen",

@@ -25,7 +25,7 @@ import {
  * admission (a replay or an admitted attempt ends `unconfirmed`), and
  * every other withdrawal comes before the send.
  */
-const customerClaimReleasingOutcomes = [
+export const customerClaimReleasingOutcomes = [
   "skipped",
   "failed",
   "withdrawn",

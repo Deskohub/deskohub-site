@@ -101,6 +101,7 @@ const capacityLayer = (input: {
     Layer.mock(WorkspaceReservationRepository, {
       selectExpiredHoldDotyposReservationIds: () => Effect.succeed([]),
       selectLocalTableCapacity: () => Effect.succeed([]),
+      selectTeamTableDotyposReservationIds: () => Effect.succeed([]),
       selectPendingPassDayCapacity: () => Effect.succeed(input.intents ?? []),
     }),
     Layer.succeed(GoogleCalendarWorkspaceLimitationsService, {
@@ -142,7 +143,7 @@ test("loads one calendar inventory and ignores only the named draft's durable cl
   const after = await Effect.runPromise(
     getBookableUnlimitedStartMatrix({
       ...range,
-      supersedeOrderId: passId,
+      supersededOrderIds: new Set([passId]),
     }).pipe(Effect.provide(services))
   );
   expect(reads).toBe(2);
@@ -254,7 +255,7 @@ test.each([
     {
       startDate,
       selection: { tier: "reserved-desk" },
-      preferredDeskId: otherDesk.id,
+      preferredDeskIds: [otherDesk.id],
     },
     Effect.succeed
   ).pipe(Effect.provide(services), Effect.runPromise);
@@ -367,7 +368,11 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
     note: record.note?.replace(generation, crypto.randomUUID()),
   };
   expect(
-    getBookingsWithPassDayIntents([previous, record], [intent], passId)
+    getBookingsWithPassDayIntents(
+      [previous, record],
+      [intent],
+      new Set([passId])
+    )
   ).toHaveLength(2);
   const copied = { ...record, id: previous.id };
   const repeated = getBookingsWithPassDayIntents([record, record], [intent]);
@@ -379,20 +384,20 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
     )
   ).toEqual([otherOpenTable.id, openTable.id]);
   expect(
-    getBookingsWithPassDayIntents([record, copied], [intent], passId)
+    getBookingsWithPassDayIntents([record, copied], [intent], new Set([passId]))
   ).toHaveLength(3);
   expect(
     getBookingsWithPassDayIntents(
       [record, copied],
       [{ ...intent, providerReservationId: record.id }],
-      passId
+      new Set([passId])
     )
   ).toHaveLength(1);
   expect(
     getBookingsWithPassDayIntents(
       [copied],
       [{ ...intent, holdAmbiguous: true }],
-      passId
+      new Set([passId])
     )
   ).toHaveLength(2);
   expect(

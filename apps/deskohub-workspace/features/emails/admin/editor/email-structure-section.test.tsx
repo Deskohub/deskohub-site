@@ -164,7 +164,7 @@ const kinds = {
   Record: m.emailsEditorBlockRecord({}, { locale }),
   List: m.emailsEditorBlockList({}, { locale }),
   Offer: m.emailsEditorBlockOffer({}, { locale }),
-};
+} satisfies Record<(typeof emailBlockChoices)[number], string>;
 
 const key = expect.stringMatching(/.+/);
 
@@ -233,6 +233,47 @@ describe("adding blocks", () => {
       document.getElementById(add.getAttribute("aria-describedby") ?? "")
         ?.textContent
     ).toBe(m.emailsEditorProblemBodyEmpty({}, { locale }));
+  });
+});
+
+describe("a written body", () => {
+  const body = (value: string) => ({
+    formatVersion: 1 as const,
+    doc: {
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: value }] },
+      ],
+    },
+  });
+
+  test("shows and edits the language's body, keeping the others", async () => {
+    const { view, values } = renderSection({
+      structure: [
+        {
+          _tag: "WrittenBody",
+          id: "body",
+          bodies: { "en-US": body("Hello"), "cs-CZ": body("Ahoj") },
+        },
+      ],
+      translations: { "en-US": { subject: text("Hello") } },
+    });
+    const editor = await view.findByText("Hello");
+    expect(view.queryByText("Ahoj")).toBeNull();
+
+    await act(async () => {
+      editor.textContent = "Hello again";
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    const [block] = values().structure ?? [];
+    expect(block?.bodies?.["en-US"]).toMatchObject(body("Hello again"));
+    expect(block?.bodies?.["cs-CZ"]).toEqual(body("Ahoj"));
+  });
+
+  test("is not offered for new blocks", () => {
+    const offered: readonly string[] = emailBlockChoices;
+    expect(offered).not.toContain("WrittenBody");
   });
 });
 

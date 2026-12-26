@@ -29,6 +29,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
+import { union } from "drizzle-orm/pg-core";
 import { Context, Duration, Effect, Layer } from "effect";
 import {
   WorkspaceDatabase,
@@ -261,11 +262,76 @@ const reservationSelection = ({
       )
   );
 
+/** Only customers with a linked account and a verified login. */
+const linkedVerifiedAccount = and(
+  verifiedLogin,
+  isNotNull(customerAccounts.dotyposCustomerId)
+);
+
+/**
+ * The ids of the customers a campaign of the purpose considers, in id
+ * order: everyone with a reservation, a linked account with a verified
+ * login, or a marketing consent row; for a marketing campaign only those
+ * whose consent is active. With `ids`, only those of them. The one rule for
+ * one-off and automated campaigns. It runs on the caller's database or
+ * transaction, so a schedule fire reads its pool in the transaction that
+ * creates the fire.
+ */
+export const listCampaignCandidateIds = Effect.fn("listCampaignCandidateIds")(
+  function* (
+    db: Pick<WorkspaceDatabaseClient, "select">,
+    purpose: CampaignPurpose,
+    ids?: readonly DotyposCustomerId[]
+  ) {
+    const consents = db
+      .select({
+        dotyposCustomerId: customerMarketingConsents.dotyposCustomerId,
+      })
+      .from(customerMarketingConsents)
+      .where(
+        and(
+          purpose === "marketing"
+            ? eq(
+                marketingConsentState(
+                  customerMarketingConsents.dotyposCustomerId
+                ),
+                "active"
+              )
+            : undefined,
+          ofCustomers(customerMarketingConsents.dotyposCustomerId, ids)
+        )
+      );
+    const rows = yield* purpose === "marketing"
+      ? consents
+      : union(
+          db
+            .select({
+              dotyposCustomerId: workspaceReservations.dotyposCustomerId,
+            })
+            .from(workspaceReservations)
+            .where(ofCustomers(workspaceReservations.dotyposCustomerId, ids)),
+          db
+            .select({
+              dotyposCustomerId: accountCustomerId.as("dotypos_customer_id"),
+            })
+            .from(customerAccounts)
+            .innerJoin(authUser, eq(authUser.id, customerAccounts.id))
+            .where(
+              and(
+                linkedVerifiedAccount,
+                ofCustomers(customerAccounts.dotyposCustomerId, ids)
+              )
+            ),
+          consents
+        );
+    return rows.map(({ dotyposCustomerId }) => dotyposCustomerId).sort();
+  }
+);
+
 export interface ICampaignCandidateRepository {
   /**
-   * The customers Workspace knows: everyone with a reservation, a linked
-   * account, or a marketing consent row. Marketing campaigns reach only
-   * customers whose consent is active. With `ids`, only those of them.
+   * The customers `listCampaignCandidateIds` lists, in its order, with the
+   * facts an audience reads of each.
    */
   readonly listCandidates: (input: {
     readonly purpose: CampaignPurpose;
@@ -499,8 +565,7 @@ export class CampaignCandidateRepository extends Context.Service<
           .innerJoin(authUser, eq(authUser.id, customerAccounts.id))
           .where(
             and(
-              verifiedLogin,
-              isNotNull(customerAccounts.dotyposCustomerId),
+              linkedVerifiedAccount,
               ofCustomers(customerAccounts.dotyposCustomerId, customers)
             )
           );
@@ -510,7 +575,6 @@ export class CampaignCandidateRepository extends Context.Service<
           .select({
             dotyposCustomerId: customerMarketingConsents.dotyposCustomerId,
             locale: customerMarketingConsents.locale,
-            active: sql<boolean>`${marketingConsentState(customerMarketingConsents.dotyposCustomerId)} = 'active'`,
           })
           .from(customerMarketingConsents)
           .where(
@@ -522,9 +586,14 @@ export class CampaignCandidateRepository extends Context.Service<
           function* ({ purpose, ids }) {
             // One at a time inside a dry run's transaction, at once elsewhere.
             const concurrency = yield* workspaceStatementConcurrency;
-            const [reservationRows, accountRows, consentRows] =
+            const [pool, reservationRows, accountRows, consentRows] =
               yield* Effect.all(
-                [latestReservations(ids), accounts(ids), consents(ids)],
+                [
+                  listCampaignCandidateIds(db, purpose, ids),
+                  latestReservations(ids),
+                  accounts(ids),
+                  consents(ids),
+                ],
                 { concurrency }
               );
             const reservationsById = new Map(
@@ -536,19 +605,6 @@ export class CampaignCandidateRepository extends Context.Service<
             const consentsById = new Map(
               consentRows.map((row) => [row.dotyposCustomerId, row])
             );
-            const pool =
-              purpose === "marketing"
-                ? consentRows
-                    .filter(({ active }) => active)
-                    .map(({ dotyposCustomerId }) => dotyposCustomerId)
-                : [
-                    ...new Set([
-                      ...reservationsById.keys(),
-                      ...accountsById.keys(),
-                      ...consentsById.keys(),
-                    ]),
-                  ];
-
             return pool.map((dotyposCustomerId): CampaignCandidateFacts => {
               const reservation = reservationsById.get(dotyposCustomerId);
               const account = accountsById.get(dotyposCustomerId);
@@ -691,8 +747,7 @@ export class CampaignCandidateRepository extends Context.Service<
             .innerJoin(authUser, eq(authUser.id, customerAccounts.id))
             .where(
               and(
-                verifiedLogin,
-                isNotNull(customerAccounts.dotyposCustomerId),
+                linkedVerifiedAccount,
                 ofCustomers(customerAccounts.dotyposCustomerId, customers),
                 // A legacy account predates every replayed moment.
                 or(
@@ -772,52 +827,3 @@ export class CampaignCandidateRepository extends Context.Service<
 
   static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }
-
-/**
- * The ids of the customers `listCandidates` returns for the purpose, in id
- * order: a schedule fire's pool (§5.7). It runs on the caller's database
- * or transaction, so the pool is read in the transaction that creates the
- * fire.
- */
-export const listCampaignCandidateIds = Effect.fn("listCampaignCandidateIds")(
-  function* (
-    db: Pick<WorkspaceDatabaseClient, "select" | "selectDistinct">,
-    purpose: CampaignPurpose
-  ) {
-    const consents = db
-      .select({
-        dotyposCustomerId: customerMarketingConsents.dotyposCustomerId,
-      })
-      .from(customerMarketingConsents);
-    if (purpose === "marketing") {
-      const active = yield* consents.where(
-        eq(
-          marketingConsentState(customerMarketingConsents.dotyposCustomerId),
-          "active"
-        )
-      );
-      return sortedCustomerIds(active);
-    }
-    const [reservations, accounts, all] = yield* Effect.all([
-      db
-        .selectDistinct({
-          dotyposCustomerId: workspaceReservations.dotyposCustomerId,
-        })
-        .from(workspaceReservations),
-      db
-        .select({ dotyposCustomerId: accountCustomerId })
-        .from(customerAccounts)
-        .innerJoin(authUser, eq(authUser.id, customerAccounts.id))
-        .where(
-          and(verifiedLogin, isNotNull(customerAccounts.dotyposCustomerId))
-        ),
-      consents,
-    ]);
-    return sortedCustomerIds([...reservations, ...accounts, ...all]);
-  }
-);
-
-const sortedCustomerIds = (
-  rows: readonly { readonly dotyposCustomerId: DotyposCustomerId }[]
-): readonly DotyposCustomerId[] =>
-  [...new Set(rows.map(({ dotyposCustomerId }) => dotyposCustomerId))].sort();
