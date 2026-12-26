@@ -18,6 +18,7 @@ import { reservationInviteeIdSchema } from "@/features/reservation-invitees/rese
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { LatePaymentVerificationService } from "../payment/late-payment-verification.service";
 import type {
+  IProviderPaymentFinalizationService,
   ProviderPaymentFinalizationResult,
   ProviderPaymentFinalizationService as ProviderPaymentFinalizationServiceType,
 } from "../payment/provider-payment-finalization.service";
@@ -1037,6 +1038,7 @@ describe("CheckoutStatusService", () => {
         invitees = NoReservationInvitees,
         webAuthorized,
         sharedWindowExpiresAt,
+        sharedWindowCard,
         onProviderRefresh,
         accessUpdateFailed = false,
         withdrawn = false,
@@ -1048,7 +1050,13 @@ describe("CheckoutStatusService", () => {
         readonly dotypos?: ReturnType<typeof makeDotypos>;
         readonly includeSupportContact?: boolean;
         readonly sharedWindowExpiresAt?: Temporal.Instant;
-        readonly onProviderRefresh?: () => void;
+        /** The card payment offered beside the QR code. */
+        readonly sharedWindowCard?: ReturnType<typeof makePaymentAttempt>;
+        readonly onProviderRefresh?: (
+          input: Parameters<
+            IProviderPaymentFinalizationService["finalizePendingProviderPayment"]
+          >[0]
+        ) => void;
         /** What the provider's order shows when the status asks. */
         readonly provider?: ReturnType<typeof observePaymentPagesAs>;
         /** Refreshes first, with this finalization result, instead of a plain lookup. */
@@ -1106,14 +1114,19 @@ describe("CheckoutStatusService", () => {
       }).pipe(
         Effect.provide(
           CheckoutStatusService.Configured.pipe(
-            Layer.provide(testReservationPaymentWindow(sharedWindowExpiresAt)),
+            Layer.provide(
+              testReservationPaymentWindow(
+                sharedWindowExpiresAt,
+                sharedWindowCard
+              )
+            ),
             Layer.provide(invitees),
             Layer.provide(provider.layer),
             Layer.provide(
               Layer.mergeAll(
                 Layer.mock(ProviderPaymentFinalizationService, {
-                  finalizePendingProviderPayment: mock(() => {
-                    onProviderRefresh?.();
+                  finalizePendingProviderPayment: mock((input) => {
+                    onProviderRefresh?.(input);
                     return refreshedAs
                       ? Effect.succeed(refreshedAs)
                       : Effect.die("not used");
@@ -1506,20 +1519,48 @@ describe("CheckoutStatusService", () => {
       expect(status).toMatchObject({ status: "pending" });
     });
 
-    test("refreshes shared-window status from Workspace without invoking provider finalization", async () => {
+    test.each([
+      { card: "none", sharedWindowCard: undefined },
+      { card: "ended", sharedWindowCard: { state: "failed" as const } },
+    ])(
+      "refreshes a QR order from Workspace alone when its card payment is $card",
+      async ({ sharedWindowCard }) => {
+        const onProviderRefresh = mock();
+        const status = await getPaidStatus(
+          paidAt.add({ minutes: 1 }),
+          pendingPayment,
+          {
+            sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
+            sharedWindowCard:
+              sharedWindowCard && makePaymentAttempt(sharedWindowCard),
+            refreshedAs: "awaiting_payment",
+            webAuthorized: true,
+            onProviderRefresh,
+          }
+        );
+        expect(status).toMatchObject({ status: "pending" });
+        expect(onProviderRefresh).not.toHaveBeenCalled();
+      }
+    );
+
+    test("asks the provider about the open card payment of a QR order", async () => {
       const onProviderRefresh = mock();
-      const status = await getPaidStatus(
-        paidAt.add({ minutes: 1 }),
-        pendingPayment,
-        {
-          sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
-          refreshedAs: "awaiting_payment",
-          webAuthorized: true,
-          onProviderRefresh,
-        }
+      const card = makePaymentAttempt({
+        id: "card-beside-qr",
+        state: "pending" as const,
+      });
+      await getPaidStatus(paidAt.add({ minutes: 1 }), pendingPayment, {
+        sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
+        sharedWindowCard: card,
+        refreshedAs: "paid",
+        webAuthorized: true,
+        onProviderRefresh,
+      });
+
+      expect(onProviderRefresh).toHaveBeenCalledTimes(1);
+      expect(onProviderRefresh).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentAttemptId: "card-beside-qr" })
       );
-      expect(status).toMatchObject({ status: "pending" });
-      expect(onProviderRefresh).not.toHaveBeenCalled();
     });
 
     test("never offers legacy card reopening at the shared cutoff even when the card page has no activity", async () => {

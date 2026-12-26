@@ -110,6 +110,11 @@ export function step(action, from, to) {
         return "the late payment is marked for refund";
       }
       return "Workspace handles a notification";
+    case "NotificationUnanswered":
+      return "Nexi doesn't answer the check of a notification";
+    case "SweepChecksHeld":
+      if (to.pOrder === "paid" && from.pOrder !== "paid") return "the sweep finds the payment and activates the pass";
+      return "the sweep asks Nexi about the unsettled notification";
     case "FulfilSends":
       return "fulfillment sends the confirmation";
     case "FulfilCrashes":

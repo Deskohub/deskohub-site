@@ -46,6 +46,7 @@ import { ReservationLifecycleMap } from "./reservation-lifecycle-map";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import { ReservationRestoration } from "./reservation-restoration";
 import { ReservationWithdrawalSection } from "./reservation-withdrawal-section";
+import { UnsettledPaymentNotice } from "./unsettled-payment-notice";
 
 /**
  * The reservation detail screen. It awaits only the route locale, which
@@ -107,7 +108,12 @@ async function ReservationDetailContent({
             detail.paymentAttempts.find(({ id }) => id === paymentAttemptId)
               ?.providerOrderId ?? null
           }
-          problem={problem}
+          message={{
+            not_captured: m.administrationReservationNoticeMoneyNotCaptured,
+            mismatch: m.administrationReservationNoticePaymentMismatch,
+            partly_refunded:
+              m.administrationReservationNoticePaymentPartlyRefunded,
+          }[problem]({}, { locale })}
         />
       ))}
 
@@ -625,41 +631,6 @@ function ReservationOperatorNotice({
     >
       <p className="font-semibold">{title({}, { locale })}</p>
       <p>{message({}, { locale })}</p>
-    </AdministrationAlert>
-  );
-}
-
-/** Tells staff to settle a payment's money in Nexi, with its order there. */
-function UnsettledPaymentNotice({
-  locale,
-  nexiOrderId,
-  problem,
-}: {
-  readonly locale: Locale;
-  readonly nexiOrderId: string | null;
-  readonly problem: ReservationDetailData["unsettledPayments"][number]["problem"];
-}) {
-  const message = {
-    not_captured: m.administrationReservationNoticeMoneyNotCaptured,
-    mismatch: m.administrationReservationNoticePaymentMismatch,
-    partly_refunded: m.administrationReservationNoticePaymentPartlyRefunded,
-  }[problem];
-  return (
-    <AdministrationAlert className="mb-5" role="alert" status="error">
-      <p className="font-semibold">
-        {m.administrationReservationLifecyclePaymentNeedsReview({}, { locale })}
-      </p>
-      <p>{message({}, { locale })}</p>
-      {nexiOrderId && (
-        <p className="mt-1">
-          <NexiOrderLink locale={locale} orderId={nexiOrderId}>
-            {m.administrationNexiOrderName(
-              { orderId: nexiOrderId },
-              { locale }
-            )}
-          </NexiOrderLink>
-        </p>
-      )}
     </AdministrationAlert>
   );
 }

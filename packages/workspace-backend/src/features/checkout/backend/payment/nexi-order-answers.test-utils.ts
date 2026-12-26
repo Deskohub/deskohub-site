@@ -11,6 +11,8 @@ interface NexiOperationAnswer {
 
 /** What Nexi reports of an order: its operations, and any totals beside them. */
 export interface NexiOrderAnswer {
+  /** Nexi answers every request with 503. */
+  readonly unavailable?: boolean;
   readonly operations: readonly NexiOperationAnswer[];
   readonly totals?: {
     readonly authorizedAmount?: string;
@@ -149,7 +151,8 @@ export const nexiAnswering = (
             async (request: RequestInfo | URL) => {
               const url = request instanceof Request ? request.url : request;
               const orderId = new URL(url).pathname.split("/").at(-1) ?? "";
-              const { operations, totals } = answerFor(orderId);
+              const { operations, totals, unavailable } = answerFor(orderId);
+              if (unavailable) return Response.json({}, { status: 503 });
               return Response.json({
                 orderStatus: {
                   ...totals,

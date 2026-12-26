@@ -77,6 +77,7 @@ import { PaymentPageProviderStatus } from "./payment-page-provider-status";
 import {
   decidePaymentPageReopening,
   getPaymentPageToReopen,
+  isReusableAttemptState,
 } from "./reusable-payment-attempt";
 
 export type CheckoutStatusReturnOutcome = "success" | "cancelled" | "unknown";
@@ -1141,9 +1142,22 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
           return yield* lookUpStatus(input, undefined);
         }
         const orderId = ownOrderId.value;
-        // Shared orders settle through payment notifications and the Fio
-        // worker. A browser refresh reads their stored outcome.
+        // The QR payment settles through the Fio worker, so a refresh asks the
+        // provider only about the card payment. Once that ended, the
+        // late-payment job follows it up.
         if (yield* qrPayments.findPaymentWindow(input.orderId)) {
+          const card = yield* qrPayments.findCardAttempt(input.orderId);
+          if (!card || !isReusableAttemptState(card.state)) {
+            return yield* lookUpStatus(input, undefined);
+          }
+          const result = yield* finalization.finalizePendingProviderPayment({
+            orderId,
+            paymentAttemptId: card.id,
+            verificationDeadline: refreshVerificationBudget,
+          });
+          yield* Effect.annotateLogsScoped(
+            providerPaymentFinalizationLogFields(result)
+          );
           return yield* lookUpStatus(input, undefined);
         }
         const verificationStartedAt = yield* Clock.currentTimeMillis;

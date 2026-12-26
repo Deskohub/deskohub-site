@@ -24,22 +24,26 @@ import {
   reservationPaymentWindows,
   workspaceReservations,
 } from "../../../../db/schema";
+import { isReusableAttemptState } from "../checkout/reusable-payment-attempt";
 import {
   isVerifiableProviderPaymentAttempt,
   type VerifiableProviderPaymentAttempt,
 } from "../payment/verifiable-provider-payment-attempt";
 import { toPaymentAttempt } from "./payment-attempt.repository";
+import { hasUnsettledNotification } from "./unsettled-payment-notification";
 import {
   holdsUnsettledProviderMoney,
+  recordUnsettledProviderMoney,
   type UnsettledPaymentProblem,
-  unsettledProviderMoneyStatuses,
 } from "./unsettled-provider-money";
 
-/** An unpaid card payment to ask its provider about. */
+/** A card payment to ask its provider about. */
 export interface UnreportedPaymentCheck {
   readonly attempt: VerifiableProviderPaymentAttempt;
   readonly correlationId: string;
   readonly isSharedWindowCard: boolean;
+  /** The payment and its order still wait for an outcome. */
+  readonly isOpen: boolean;
 }
 
 export interface IUnreportedPaymentRepository {
@@ -50,12 +54,16 @@ export interface IUnreportedPaymentRepository {
    * cancelled or expired, and the card of a shared window whose order settled
    * another way. A payment already in late-payment recovery is left out.
    *
-   * Attempts created after `createdAfter` qualify once untouched since
-   * `endedBefore`. One created after `recentCreatedAfter` is due when last
+   * It also covers an open payment nothing else is sure to settle: its
+   * notification never settled, or its hold ran out before `endedBefore`.
+   *
+   * Attempts created after `createdAfter` qualify, an ended one once untouched
+   * since `endedBefore`. One created after `recentCreatedAfter` is due when last
    * checked at or before `recentCheckedBefore`, an older one at or before
-   * `checkedBefore`. One whose money staff have to settle stays due like a
-   * recent one, however old it is, until the provider reports it settled.
-   * Never-checked attempts come first. Concurrent runs skip
+   * `checkedBefore`, and either at once when a newer notification didn't
+   * settle. One whose money staff have to settle stays due like a recent one,
+   * however old it is, until the provider reports it settled. Never-checked
+   * attempts come first. Concurrent runs skip
    * each other's claims.
    */
   readonly claimChecks: (input: {
@@ -71,6 +79,15 @@ export interface IUnreportedPaymentRepository {
     readonly UnreportedPaymentCheck[],
     EffectDrizzleQueryError | SqlError.SqlError
   >;
+  /**
+   * Backdates the check of an attempt whose provider didn't answer to
+   * `dueSince`, unless another run claimed it since `checkedAt`.
+   */
+  readonly returnCheck: (input: {
+    readonly paymentAttemptId: PaymentAttemptId;
+    readonly checkedAt: Temporal.Instant;
+    readonly dueSince: Temporal.Instant;
+  }) => Effect.Effect<void, EffectDrizzleQueryError>;
   /**
    * Stores what the check at `checkedAt` found: money staff have to settle at
    * the provider, or none any more. A payment settled or claimed again since
@@ -97,12 +114,46 @@ export class UnreportedPaymentRepository extends Context.Service<
           function* (input) {
             // Lock the batch in its own statement: as a subquery of the
             // update, Postgres may re-run it and claim more than `limit`.
+            const attemptIsOpen = inArray(paymentAttempts.state, [
+              "created",
+              "pending",
+            ]);
+            const endedUnpaid = and(
+              lte(paymentAttempts.updatedAt, input.endedBefore),
+              or(
+                inArray(paymentAttempts.state, [
+                  "failed",
+                  "cancelled",
+                  "expired",
+                ]),
+                and(
+                  attemptIsOpen,
+                  isNotNull(reservationPaymentWindows.cardAttemptId),
+                  ne(workspaceReservations.paymentState, "pending")
+                )
+              )
+            );
+            const openWithoutFollowUp = and(
+              attemptIsOpen,
+              eq(workspaceReservations.paymentState, "pending"),
+              or(
+                hasUnsettledNotification(db, { now: input.checkedAt }),
+                and(
+                  eq(workspaceReservations.reservationState, "held"),
+                  lte(
+                    workspaceReservations.reservationHoldExpiresAt,
+                    input.endedBefore
+                  )
+                )
+              )
+            );
             const batch = yield* transaction(
               Effect.gen(function* () {
                 const batch = yield* db
                   .select({
                     attempt: paymentAttempts,
                     correlationId: orders.correlationId,
+                    paymentState: workspaceReservations.paymentState,
                     sharedCardAttemptId:
                       reservationPaymentWindows.cardAttemptId,
                   })
@@ -139,24 +190,13 @@ export class UnreportedPaymentRepository extends Context.Service<
                         gt(paymentAttempts.createdAt, input.createdAfter),
                         holdsUnsettledProviderMoney
                       ),
-                      lte(paymentAttempts.updatedAt, input.endedBefore),
-                      or(
-                        inArray(paymentAttempts.state, [
-                          "failed",
-                          "cancelled",
-                          "expired",
-                        ]),
-                        and(
-                          inArray(paymentAttempts.state, [
-                            "created",
-                            "pending",
-                          ]),
-                          isNotNull(reservationPaymentWindows.cardAttemptId),
-                          ne(workspaceReservations.paymentState, "pending")
-                        )
-                      ),
+                      or(endedUnpaid, openWithoutFollowUp),
                       or(
                         isNull(paymentAttempts.refundCheckedAt),
+                        hasUnsettledNotification(db, {
+                          now: input.checkedAt,
+                          sinceLastCheck: true,
+                        }),
                         lte(
                           paymentAttempts.refundCheckedAt,
                           input.checkedBefore
@@ -205,30 +245,32 @@ export class UnreportedPaymentRepository extends Context.Service<
                       attempt,
                       correlationId: row.correlationId,
                       isSharedWindowCard: row.sharedCardAttemptId !== null,
+                      isOpen:
+                        row.paymentState === "pending" &&
+                        isReusableAttemptState(attempt.state),
                     },
                   ]
                 : [];
             });
           }
         ),
+        returnCheck: Effect.fn("UnreportedPaymentRepository.returnCheck")(
+          function* (input) {
+            yield* db
+              .update(paymentAttempts)
+              .set({ refundCheckedAt: input.dueSince })
+              .where(
+                and(
+                  eq(paymentAttempts.id, input.paymentAttemptId),
+                  eq(paymentAttempts.refundCheckedAt, input.checkedAt)
+                )
+              );
+          }
+        ),
         recordUnsettledMoney: Effect.fn(
           "UnreportedPaymentRepository.recordUnsettledMoney"
         )(function* (input) {
-          yield* db
-            .update(paymentAttempts)
-            .set({
-              lastProviderStatus: input.problem
-                ? unsettledProviderMoneyStatuses[input.problem]
-                : (input.providerStatus ?? null),
-            })
-            .where(
-              and(
-                eq(paymentAttempts.id, input.paymentAttemptId),
-                eq(paymentAttempts.refundCheckedAt, input.checkedAt),
-                ne(paymentAttempts.state, "paid"),
-                input.problem ? undefined : holdsUnsettledProviderMoney
-              )
-            );
+          yield* recordUnsettledProviderMoney(db, input);
         }),
       } satisfies IUnreportedPaymentRepository;
     })
