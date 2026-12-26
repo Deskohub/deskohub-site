@@ -244,6 +244,19 @@ describe("syncAccountAnalyticsConsent", () => {
     expect(device.writes).toHaveLength(1);
   });
 
+  test("keeps a later account grant over an earlier withdrawal still on its way", async () => {
+    const device = setup({ stored: deviceGrant, decision: laterWithdrawal });
+    device.workspace.onAnalyticsConsentRequest = () =>
+      void device.consent.applyAccountDecision({
+        analytics: true,
+        decidedAt: "2026-11-06T08:00:00.000Z",
+      });
+
+    await device.syncOnce();
+
+    expect(device.consent.status()).toBe("granted");
+  });
+
   test("discards the answer when another account signed in meanwhile", async () => {
     const device = setup({ stored: deviceGrant, decision: laterWithdrawal });
     device.workspace.onAnalyticsConsentRequest = () =>

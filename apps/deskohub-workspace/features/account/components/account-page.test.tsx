@@ -87,6 +87,7 @@ mock.module("@/features/account/account-exit", () => ({
   signOutOfAccount: () => Promise.resolve("signed-out"),
 }));
 mock.module("@/features/account/analytics-identity", () => ({
+  countAnalyticsAccountChanges: () => 0,
   getAnalyticsAccountIdentity: () => ({ status: "anonymous" }),
   refreshAnalyticsAccountIdentity,
   subscribeAnalyticsAccountIdentity: () => () => undefined,

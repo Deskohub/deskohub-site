@@ -70,6 +70,7 @@ mock.module("@/features/legal/actions", () => ({
 }));
 
 mock.module("@/features/account/analytics-identity", () => ({
+  countAnalyticsAccountChanges: () => 0,
   getAnalyticsAccountIdentity: () => ({ status: "anonymous" }),
   subscribeAnalyticsAccountIdentity: () => () => undefined,
 }));
