@@ -119,6 +119,10 @@ export const latePaymentAfterAdministrationCancellationFailureCode =
 export const latePaymentAfterUnfinishedBankStepFailureCode =
   "late_payment_after_unfinished_bank_step";
 
+/** Why a payment whose money went back while it was recovered books nothing. */
+export const latePaymentMoneyReturnedFailureCode =
+  "late_payment_money_returned";
+
 /** A recovery a run claimed, with why its payment attempt ended unpaid. */
 export type ClaimedLatePaymentRecovery = LatePaymentRecovery & {
   readonly attemptFailureCode?: string | null;
@@ -143,7 +147,11 @@ type RecoverySettlement = RecoverySettlementInput & {
   readonly recoveredDotyposReservationId?: DotyposReservationId;
   readonly reservationState?: "confirmed" | "held";
   readonly completedAt: Temporal.Instant;
+  readonly moneyReturned?: ReturnedLatePaymentMoney;
 };
+
+/** How much of the money the provider already gave back. */
+export type ReturnedLatePaymentMoney = "fully" | "partly";
 
 export type LatePaymentRecoveryRepositoryError =
   | DiscountClaimError
@@ -191,6 +199,16 @@ export interface ILatePaymentRecoveryRepository {
     readonly CustomerLatePaymentRecoveryRecord[],
     EffectDrizzleQueryError | ReadLimitExceededError
   >;
+  /**
+   * Recoveries that wait without a run, longest first: `pending` ones last
+   * touched at or before `pendingBefore`, and `processing` ones whose run
+   * claimed them at or before `staleProcessingBefore` and never settled them.
+   */
+  readonly selectStalled: (input: {
+    readonly pendingBefore: Temporal.Instant;
+    readonly staleProcessingBefore: Temporal.Instant;
+    readonly limit: number;
+  }) => Effect.Effect<readonly PaymentAttemptId[], EffectDrizzleQueryError>;
   readonly claim: (input: {
     readonly paymentAttemptId: PaymentAttemptId;
     readonly staleProcessingBefore: Temporal.Instant;
@@ -214,10 +232,16 @@ export interface ILatePaymentRecoveryRepository {
       readonly completedAt: Temporal.Instant;
     }
   ) => Effect.Effect<void, LatePaymentRecoveryRepositoryError>;
+  /**
+   * Settles the payment as a refund: still owed, unless the money already went
+   * back in full. After a partial refund the whole amount stays the target, so
+   * the refund is owed until the provider returned the rest.
+   */
   readonly requireRefund: (
     input: RecoverySettlementInput & {
       readonly failureCode: string;
       readonly completedAt: Temporal.Instant;
+      readonly moneyReturned?: ReturnedLatePaymentMoney;
     }
   ) => Effect.Effect<void, LatePaymentRecoveryRepositoryError>;
   readonly requireReview: (
@@ -404,6 +428,34 @@ export class LatePaymentRecoveryRepository extends Context.Service<
                 return recovery;
               })
             );
+          }
+        ),
+        selectStalled: Effect.fn("LatePaymentRecoveryRepository.selectStalled")(
+          function* (input) {
+            const rows = yield* db
+              .select({ id: latePaymentRecoveries.paymentAttemptId })
+              .from(latePaymentRecoveries)
+              .where(
+                or(
+                  and(
+                    eq(latePaymentRecoveries.state, "pending"),
+                    lte(latePaymentRecoveries.updatedAt, input.pendingBefore)
+                  ),
+                  and(
+                    eq(latePaymentRecoveries.state, "processing"),
+                    lte(
+                      latePaymentRecoveries.claimedAt,
+                      input.staleProcessingBefore
+                    )
+                  )
+                )
+              )
+              .orderBy(
+                asc(latePaymentRecoveries.updatedAt),
+                asc(latePaymentRecoveries.paymentAttemptId)
+              )
+              .limit(input.limit);
+            return rows.map(({ id }) => id);
           }
         ),
         claim: Effect.fn("LatePaymentRecoveryRepository.claim")(
@@ -802,6 +854,25 @@ const requireNoNewerCheckoutReservation = Effect.fnUntraced(function* (
   }
 });
 
+/** The refund a late payment that books nothing is settled with. */
+const refundOfLatePayment = ({
+  completedAt,
+  moneyReturned,
+}: RecoverySettlement) =>
+  moneyReturned === "fully"
+    ? {
+        refundState: "refunded" as const,
+        refundedAmountValue: sql<number>`${paymentAttempts.amountValue}`,
+        refundedAt: completedAt,
+      }
+    : {
+        // A refund Nexi already reported stays recorded.
+        refundState: sql<PaymentRefundState>`case when ${paymentAttempts.refundState} = 'refunded' then 'refunded' else 'required' end`,
+        ...(moneyReturned === "partly" && {
+          refundTargetValue: sql<number>`${paymentAttempts.amountValue}`,
+        }),
+      };
+
 const markLatePaymentAttemptPaid = Effect.fnUntraced(function* (
   input: RecoverySettlement,
   recovery: LatePaymentRecovery
@@ -811,10 +882,7 @@ const markLatePaymentAttemptPaid = Effect.fnUntraced(function* (
     .update(paymentAttempts)
     .set({
       state: "paid",
-      // A refund Nexi already reported stays recorded.
-      ...(input.state === "refund_required" && {
-        refundState: sql<PaymentRefundState>`case when ${paymentAttempts.refundState} = 'refunded' then 'refunded' else 'required' end`,
-      }),
+      ...(input.state === "refund_required" && refundOfLatePayment(input)),
       ...(recovery.webhookEventId && {
         lastWebhookEventId: recovery.webhookEventId,
       }),

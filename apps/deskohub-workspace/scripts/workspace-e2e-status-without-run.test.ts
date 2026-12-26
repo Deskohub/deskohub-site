@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { Schema } from "effect";
 import { backendPreviewProofFixture } from "./shared/backend-preview-proof-fixture";
-import { runCommand } from "./shared/command";
 import { findStepByName, parseWorkflow } from "./shared/workflow-contract";
 import {
   createWorkflowStepRunner,
@@ -34,24 +33,6 @@ const publishStep = findStepByName(
   workflow,
   "Publish status without an E2E run"
 );
-
-test("recovery uses the workflow's server-only launcher with no ambient connection", async () => {
-  const command = findStepByName(workflow, "Run checkout E2E")
-    .run?.split("\n")
-    .map((line) => line.trim())
-    .find((line) =>
-      line.endsWith("e2e/playwright-checkout/unlimited-pass-cleanup.ts")
-    );
-  if (!command) throw new Error("Unlimited recovery launcher is missing");
-  const result = await runCommand(["bash", "-c", command], {
-    cwd: resolve(import.meta.dir, "../../.."),
-    env: { PATH: process.env.PATH, NODE_ENV: "test" },
-    timeoutMs: 15_000,
-  });
-  expect(result.exitCode).toBe(1);
-  expect(result.stdout).toBe("");
-  expect(result.stderr).toBe("Unlimited pass cleanup could not start\n");
-}, 20_000);
 
 const prNumber = 7;
 const sha = (digit: string) => digit.repeat(40);
@@ -410,59 +391,6 @@ describe("Workspace E2E target resolution", () => {
     expect(withoutOptIn.result.exitCode).toBe(1);
     expect(withoutOptIn.outputs.eligible).toBeUndefined();
     expect(withoutOptIn.calls).toEqual([]);
-  });
-
-  test("admits only the original synthetic recovery on its exact internal draft", async () => {
-    const branch = "feat/unlimited-membership-checkout";
-    const owned = {
-      ...draft,
-      number: 1527,
-      head: { ...draft.head, ref: branch },
-    };
-    const recovery = {
-      ...manualDraft,
-      GITHUB_REF: `refs/heads/${branch}`,
-      TARGET_REF: branch,
-      INCLUDE_UNLIMITED_PASS_AUTO_RENEWAL: "false",
-      RECOVER_UNLIMITED_RUN: "45856799102",
-    };
-    const allowed = await resolveTarget(
-      "success",
-      deploymentSucceeded,
-      [owned],
-      recovery
-    );
-    expect(allowed.result.exitCode).toBe(0);
-    expect(allowed.outputs).toMatchObject({
-      draft_preview: "true",
-      pr_number: "1527",
-      recover_unlimited_run: "45856799102",
-      run_e2e: "true",
-    });
-    for (const options of [
-      { RECOVER_UNLIMITED_RUN: "123" },
-      { ALLOW_DRAFT_PREVIEW: "false" },
-      { INCLUDE_UNLIMITED_PASS_AUTO_RENEWAL: "true" },
-      { GITHUB_REF: "refs/heads/main" },
-      { INPUT_PAYMENT_PROVIDER: "mock" },
-    ]) {
-      const result = await resolveTarget(
-        "success",
-        deploymentSucceeded,
-        [owned],
-        { ...recovery, ...options }
-      );
-      expect(result.result.exitCode).toBe(1);
-      expect(result.outputs.recover_unlimited_run).toBeUndefined();
-    }
-    const ready = await resolveTarget(
-      "success",
-      deploymentSucceeded,
-      [{ ...owned, draft: false }],
-      recovery
-    );
-    expect(ready.outputs.eligible).toBe("false");
-    expect(ready.outputs.recover_unlimited_run).toBeUndefined();
   });
 
   test.each([

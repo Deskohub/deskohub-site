@@ -85,6 +85,11 @@ const mirrored: ReadonlyArray<readonly [string, Schema.Top, Schema.Top]> = [
     AdminApi.AdministrationReservationRestoration,
   ],
   [
+    "AdministrationUnsettledPayment",
+    Contract.AdministrationUnsettledPayment,
+    AdminApi.AdministrationUnsettledPayment,
+  ],
+  [
     "AdministrationReservationCancellationInput",
     Contract.AdministrationReservationCancellationInput,
     AdminApi.AdministrationReservationCancellationInput,

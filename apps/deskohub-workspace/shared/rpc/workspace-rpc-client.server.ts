@@ -3,6 +3,7 @@ import "server-only";
 import { isIP } from "node:net";
 import { GoogleIdToken } from "@deskohub/google-oidc";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import { consentedVisitorIdentity } from "@deskohub/workspace-backend/shared/backend/analytics/visitor-identity";
 import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
 import {
   type AnonymousCaller,
@@ -11,6 +12,7 @@ import {
   layerCallerContextClient,
   layerWorkspaceRpcProtocol,
   makeWorkspaceRpcClient,
+  maxCallerVisitorIdLength,
 } from "@deskohub/workspace-rpc";
 import {
   developmentApiOrigin,
@@ -125,6 +127,22 @@ export const authenticatedWorkspaceBackend = Config.String(
   )
 );
 
+/**
+ * The device's analytics consent, for which the backend evaluates its release
+ * switches. An identifier the caller headers can't carry is left out.
+ */
+const analyticsConsentOf = (headers: Pick<Headers, "get">) => {
+  const visitor = consentedVisitorIdentity(headers);
+  if (visitor === undefined) return {};
+  const { distinctId } = visitor;
+  return {
+    analyticsConsent:
+      distinctId !== undefined && distinctId.length <= maxCallerVisitorIdLength
+        ? { visitorId: distinctId }
+        : {},
+  };
+};
+
 const callerFromHeaders = (
   headers: Pick<Headers, "get">,
   locale: SupportedLocale,
@@ -133,6 +151,7 @@ const callerFromHeaders = (
   const [trustedHeader] = trustedClientAddressHeaders(env);
   const clientAddress = trustedHeader ? headers.get(trustedHeader) : null;
   const userAgent = headers.get("user-agent");
+  const signatureAgent = headers.get("signature-agent");
 
   return {
     correlationId: crypto.randomUUID(),
@@ -144,6 +163,8 @@ const callerFromHeaders = (
     userAgent: Option.fromNullishOr(userAgent).pipe(
       Option.filter((value) => value.length > 0 && value.length <= 2048)
     ),
+    ...analyticsConsentOf(headers),
+    ...(signatureAgent && signatureAgent.length <= 2048 && { signatureAgent }),
   };
 };
 

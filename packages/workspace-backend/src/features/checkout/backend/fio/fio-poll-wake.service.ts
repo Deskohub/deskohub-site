@@ -9,8 +9,14 @@ export const fioPollDeliveryExpiry = (now: Temporal.Instant) =>
   new Date(now.add({ minutes: 20 }).epochMilliseconds);
 
 interface IFioPollWake {
+  /**
+   * Queues a read of the account unless one is already due. With
+   * `lateTransfers`, the read runs once more while no QR payment is payable,
+   * to find transfers that arrived after their window.
+   */
   readonly wake: (
-    accountKey: string
+    accountKey: string,
+    options?: { readonly lateTransfers: true }
   ) => Effect.Effect<
     void,
     DatabaseQueryError | QueueMessageSendError,
@@ -25,6 +31,7 @@ export class FioPollWake extends Context.Service<FioPollWake, IFioPollWake>()(
     publish: (job: {
       accountKey: string;
       deliveryId: string;
+      lateTransfers?: true;
     }) => Effect.Effect<unknown, QueueMessageSendError>
   ) =>
     Layer.effect(
@@ -33,7 +40,7 @@ export class FioPollWake extends Context.Service<FioPollWake, IFioPollWake>()(
         const polls = yield* FioAccountPollRepository;
 
         return {
-          wake: Effect.fn("FioPollWake.wake")(function* (accountKey) {
+          wake: Effect.fn("FioPollWake.wake")(function* (accountKey, options) {
             yield* polls.initialize(accountKey);
             const poll = yield* polls.lock(accountKey);
             if (!poll)
@@ -55,7 +62,7 @@ export class FioPollWake extends Context.Service<FioPollWake, IFioPollWake>()(
               deliveryId,
               deliveryExpiresAt: fioPollDeliveryExpiry(now),
             });
-            yield* publish({ accountKey, deliveryId });
+            yield* publish({ accountKey, deliveryId, ...options });
           }),
         };
       })

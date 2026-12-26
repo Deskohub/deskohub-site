@@ -53,6 +53,9 @@
   "passesOrder": "Kauf",
   "passesOrderedAt": "Kaufdatum",
   "passesPaymentAttempts": "Zahlungsversuche",
+  "passesPaymentNotCaptured": "Nexi hält Geld für eine Kartenzahlung zurück, die hier nicht abgeschlossen ist, und hat es noch nicht abgebucht. Diese Zahlung bezahlt den Pass nicht. Stornieren Sie die Autorisierung in Nexi, damit der Kunde das Geld zurückbekommt. Dieser Hinweis verschwindet etwa eine Stunde danach.",
+  "passesPaymentMismatch": "Nexi meldet eine Kartenzahlung, die hier nicht abgeschlossen ist und deren Betrag oder Bestelldaten nicht zu diesem Pass passen. Behandeln Sie sie nicht als bezahlt. Vergleichen Sie sie in Nexi und stornieren oder erstatten Sie sie dort. Dieser Hinweis verschwindet etwa eine Stunde danach.",
+  "passesPaymentPartlyRefunded": "Nexi meldet eine Kartenzahlung, die hier nicht abgeschlossen ist und nur teilweise erstattet wurde. Diese Zahlung bezahlt den Pass nicht. Erstatten Sie den Rest in Nexi, damit der Kunde das ganze Geld zurückbekommt. Dieser Hinweis verschwindet etwa eine Stunde danach.",
   "passesRefundDue": "Zur Erstattung: {amount}",
   "passesRefunded": "Erstattet: {amount}",
   "passesConsent": "Zustimmung",
@@ -78,6 +81,42 @@
   "passesAudit": "Auditprotokoll",
   "passesWithdrawalSubmitted": "Widerruf eingereicht",
   "passesWithdrawalCompleted": "Stornierung nach Widerruf abgeschlossen",
+  "passesHeldChangesTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} Änderung an einem Pass hängt fest.",
+        "countPlural=other": "{formattedCount} Änderungen an Pässen hängen fest."
+      }
+    }
+  ],
+  "passesHeldChangesDescription": "Das System versucht es weiter und schließt jede Änderung selbst ab oder macht sie rückgängig, meist innerhalb eines Tages, nachdem Dotypos wieder funktioniert. Öffnen Sie den Pass, um zu sehen, welche Buchungen Sie in Dotypos prüfen sollten. Enthält Dotypos für einen Tag zwei Reservierungen, wartet die Änderung, bis Sie dort eine davon stornieren. Hängt eine Änderung länger fest, wenden Sie sich an die Entwickler.",
+  "passesHeldChangesItem": "{product}, {change}, angefordert am {time}",
+  "passesUndecidedBookings": "Diese Reservierungen wurden in Dotypos storniert, aber das System erkennt nicht, ob das vor Ende des gebuchten Tages war. Wenn ja, bekommt der Kunde den Eintritt zurück. Öffnen Sie die Reservierung, stornieren Sie sie und beantworten Sie die Frage. Die Änderung wird dann von selbst abgeschlossen.",
+  "passesUnreleasedTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} beendeter Unlimited-Pass hat noch Reservierungen.",
+        "countPlural=other": "{formattedCount} beendete Unlimited-Pässe haben noch Reservierungen."
+      }
+    }
+  ],
+  "passesUnreleasedDescription": "Diese Pässe wurden nie bezahlt oder wurden storniert, aber einige ihrer Reservierungen in Dotypos sind noch nicht storniert.",
+  "passesUnreleasedItem": "{product}, ab {date}",
+  "passesUnreleasedTwoBookings": "Dotypos enthält für diesen Tag mehrere Reservierungen. Stornieren Sie die überzähligen in Dotypos. Die letzte storniert das System dann selbst.",
+  "passesUnreleasedNotFound": "Das System findet die Reservierung in Dotypos nicht. Prüfen Sie den Tag in Dotypos und stornieren Sie eine übrig gebliebene Reservierung. Taucht innerhalb eines Tages keine auf, sucht das System nicht weiter.",
+  "passesUnreleasedNotCancelled": "Dotypos hat die Reservierung noch nicht storniert. Das System versucht es weiter. Bleibt sie bestehen, stornieren Sie sie in Dotypos.",
   "passesHeldWithdrawalsTitle": [
     {
       "declarations": [
@@ -103,7 +142,7 @@
   "passesWithdrawalDayNotCancelled": "Dotypos hat diese Reservierung noch nicht storniert. Das System versucht es weiter. Bleibt sie bestehen, stornieren Sie sie in Dotypos und versuchen Sie es erneut.",
   "passesWithdrawalDayMovedToKept": "Das Team hat diese Reservierung auf den {date} verschoben, und dieser Tag bleibt dem Kunden. Der Widerruf wird abgeschlossen, sobald der Tag vorbei ist. Soll es schneller gehen, stornieren Sie die Reservierung in Dotypos und versuchen Sie es erneut.",
   "passesWithdrawalDayTwoBookings": "Dotypos enthält für diesen Tag mehrere Reservierungen. Stornieren Sie die überzähligen in Dotypos und versuchen Sie es erneut.",
-  "passesWithdrawalDayNotFound": "Das System findet diese Reservierung in Dotypos nicht. Prüfen Sie den Tag in Dotypos, stornieren Sie eine übrig gebliebene Reservierung und bitten Sie die Entwickler, den Widerruf abzuschließen.",
+  "passesWithdrawalDayNotFound": "Das System findet diese Reservierung in Dotypos nicht. Prüfen Sie den Tag in Dotypos und stornieren Sie eine übrig gebliebene Reservierung. Taucht innerhalb eines Tages keine auf, schließt das System den Widerruf ohne sie ab.",
   "passesWithdrawalDayDeskMove": "Zuerst muss der Wechsel an einen anderen Tisch abgeschlossen werden. Sehen Sie im Verlauf der Platzwechsel nach. Muss der Platzwechsel geprüft werden, wenden Sie sich an die Entwickler.",
   "passesWithdrawalKeptTitle": "In Dotypos belassene Reservierungen",
   "passesWithdrawalKeptBody": "Diese Reservierungen gehören in Dotypos einem anderen Kunden, deshalb hat der Widerruf sie bestehen lassen. Ist das ein Fehler, stornieren Sie sie in Dotypos.",

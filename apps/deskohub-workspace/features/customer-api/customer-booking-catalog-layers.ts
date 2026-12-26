@@ -6,6 +6,7 @@ import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
+import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 import { MeetingRoomReleaseGateForRun } from "@/features/meeting-room/backend/meeting-room-release-gate-run";
 import { OfficeReleaseGateForRun } from "@/features/office/backend/office-release-gate-run";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
@@ -40,6 +41,7 @@ const liveCatalogLayers: CustomerBookingCatalogLayerSet = {
     WorkspaceDatabase.Default
   ),
   teamTableRelease: TeamTableReleaseGateForRun,
+  paymentDocuments: PublishedPaymentDocumentsLive,
   /**
    * The release gates, each decided once per build, so an endpoint that
    * reads one builds it per request.

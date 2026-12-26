@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { accountRefusalFields } from "./account";
 import { CallerContext, RequireCustomer } from "./caller";
 
 /**
@@ -8,24 +9,7 @@ import { CallerContext, RequireCustomer } from "./caller";
  */
 export class CustomerInvoicesUnavailable extends Schema.TaggedError<CustomerInvoicesUnavailable>()(
   "CustomerInvoicesUnavailable",
-  {
-    reason: Schema.Literals([
-      "not-configured",
-      "unauthenticated",
-      "unverified-email",
-      "link-required",
-      "unavailable",
-    ]),
-    linkReason: Schema.optional(
-      Schema.Literals([
-        "not-found",
-        "ambiguous",
-        "unusable",
-        "claimed",
-        "deletion-requested",
-      ])
-    ),
-  }
+  accountRefusalFields
 ) {}
 
 /**

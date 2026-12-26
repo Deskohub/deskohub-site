@@ -81,4 +81,32 @@ describe("Checkout analytics over Workspace server analytics", () => {
       revenue: 350,
     });
   });
+
+  // A pass purchase's attempts have no reservation, so a lost reply about one
+  // loses no event.
+  test("sends nothing for a payment without a reservation", async () => {
+    const { layer, messages } = recordCheckoutAnalytics();
+    const attempt = {
+      id: Schema.decodeSync(paymentAttemptIdSchema)(
+        "019edbd2-82f7-7cc0-8536-f2b3874d62d5"
+      ),
+      workspaceReservationId: null,
+      provider: "nexi" as const,
+      amount: { value: 35_000, exponent: 2, currency: "CZK" },
+    };
+    const timestamp = Temporal.Instant.from("2026-06-17T12:00:00.000Z");
+
+    await Effect.gen(function* () {
+      const analytics = yield* CheckoutAnalytics;
+      yield* analytics.paymentStarted({ attempt, timestamp });
+      yield* analytics.paymentCompleted({ attempt, timestamp });
+      yield* analytics.paymentFailed({
+        attempt,
+        timestamp,
+        failureReason: "nexi_declined",
+      });
+    }).pipe(Effect.provide(layer), Effect.runPromise);
+
+    expect(messages).toEqual([]);
+  });
 });

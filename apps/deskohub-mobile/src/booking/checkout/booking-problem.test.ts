@@ -59,6 +59,14 @@ const cases: ReadonlyArray<readonly [string, CheckoutFailure, BookingProblem]> =
       BookingProblem.Restart({ reason: "availability_changed" }),
     ],
     [
+      "Entry pack that can't cover the booking",
+      new CustomerSelectionUnavailable({
+        reason: "availability_changed",
+        entryPackUnavailable: true,
+      }),
+      BookingProblem.Restart({ reason: "entry_pack_unavailable" }),
+    ],
+    [
       "checkout conflict",
       new CustomerSelectionUnavailable({ reason: "checkout_conflict" }),
       BookingProblem.Restart({ reason: "checkout_conflict" }),

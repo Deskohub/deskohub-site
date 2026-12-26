@@ -27,6 +27,7 @@ import {
 } from "./email-campaign-routes";
 import { fioAccountPollRoute } from "./fio-account-poll-route";
 import { latePaymentRecoveryRoute } from "./late-payment-recovery-route";
+import { latePaymentsRoute } from "./late-payments-route";
 import {
   paidFulfillmentQueueRoute,
   paidFulfillmentReconciliationRoute,
@@ -191,6 +192,7 @@ export const workspaceRoutes = <E, R>(
           ? Layer.mergeAll(
               authCleanupRoute(),
               contractWithdrawalsRoute(),
+              latePaymentsRoute(),
               passPurchasesRoute(),
               emailAutomationsRoute(),
               reservationInviteeRetentionRoute(),

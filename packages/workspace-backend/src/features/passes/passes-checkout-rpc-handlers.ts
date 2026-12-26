@@ -28,6 +28,7 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
@@ -40,10 +41,6 @@ import { CheckoutAnalytics } from "../checkout/backend/analytics/checkout-analyt
 import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
 import { PaymentPageProviderStatus } from "../checkout/backend/checkout/payment-page-provider-status";
 import { PaymentReturnDestination } from "../checkout/backend/checkout/payment-return-destination";
-import {
-  type PaymentSubmitDocumentSet,
-  PaymentSubmitDocuments,
-} from "../checkout/backend/checkout/payment-submit-documents";
 import { LatePaymentVerificationService } from "../checkout/backend/payment/late-payment-verification.service";
 import { PaymentSessions } from "../checkout/backend/payment/payment-session";
 import { ProviderPaymentFinalizationService } from "../checkout/backend/payment/provider-payment-finalization.service";
@@ -62,7 +59,12 @@ import {
   orderHandlers,
   queueServices,
 } from "../checkout/checkout-payment-runtime";
+import {
+  decidePassCheckoutRelease,
+  type PassCheckoutRelease,
+} from "../checkout/checkout-release-decision";
 import { paymentAnalytics } from "../checkout/reservation-payment-rpc";
+import { suppliedPaymentDocuments } from "../legal/supplied-payment-documents";
 import { ReferralRelease } from "../referrals/referral.service";
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -115,25 +117,15 @@ const calendarLimitations =
     )
   );
 
-/** The documents the website supplied, which a pass purchase accepts. */
-const suppliedDocuments = (terms: CheckoutRequest["terms"]) =>
-  Layer.succeed(PaymentSubmitDocuments, {
-    forLocale: (locale) => {
-      const set = terms.find((entry) => entry.locale === locale);
-      return set
-        ? Effect.succeed<PaymentSubmitDocumentSet>(set)
-        : Effect.die(`The checkout sent no payment documents for ${locale}.`);
-    },
-  });
-
 /**
  * What a pass checkout step runs with: the signed-in buyer, the pass and
- * reservation payment handlers, the providers, and the website's release
- * gates and documents. Paid passes come back as fulfillments for the website
- * to deliver, since their receipts and invoices render there.
+ * reservation payment handlers, the providers, the release decisions and the
+ * documents the website showed. Paid passes come back as fulfillments for the
+ * website to deliver, since their receipts and invoices render there.
  */
 const passCheckoutRuntime = (
-  input: Pick<CheckoutRequest, "release" | "terms"> & {
+  input: Pick<CheckoutRequest, "terms"> & {
+    readonly release: PassCheckoutRelease;
     readonly provider: Parameters<typeof getProviderRuntime>[0];
   },
   effects: PassPaymentEffects
@@ -153,17 +145,17 @@ const passCheckoutRuntime = (
         PaymentAttemptRepository.Default,
         SealedStateKeys.Default,
         calendarLimitations,
-        suppliedDocuments(input.terms),
+        suppliedPaymentDocuments(
+          input.terms,
+          input.release.unlimitedAutoRenewal
+        ),
         Layer.succeed(CheckoutAnalytics, paymentAnalytics(effects.analytics)),
         Layer.succeed(PaymentSessions, { start: paymentSession }),
         Layer.succeed(PaymentReturnDestination, {
           passPurchase: ({ target, orderId }) =>
             Effect.succeed(urls.passPurchaseReturnDestination(target, orderId)),
         }),
-        Layer.succeed(CoworkPassesReleaseGate, {
-          isOpen: Effect.succeed(input.release.coworkPasses),
-          decision: Effect.succeed(input.release.coworkPasses),
-        }),
+        CoworkPassesReleaseGate.fromDecision(input.release.coworkPasses),
         checkoutReferralService.pipe(
           Layer.provide(
             Layer.succeed(
@@ -295,13 +287,15 @@ const toWireStatus = (status: EntryPackStatus) => {
 export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
   PassesCheckoutRpcs.of({
     "PassesCheckout.beginEntryPack": Effect.fnUntraced(function* ({
-      release,
+      release: _answer,
       terms,
       rememberedReferralCode,
       buyerProfile,
       orderId: id,
+      discountCodeOrderId,
       ...input
     }) {
+      const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
       const effects = makeEffects();
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
@@ -310,6 +304,9 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
             const checkout = yield* beginEntryPackCheckout({
               ...input,
               orderId: orderId(id),
+              ...(discountCodeOrderId && {
+                discountCodeOrderId: orderId(discountCodeOrderId),
+              }),
               ...(yield* decodeBuyerProfile(buyerProfile)),
               ...(referralCode && { rememberedReferralCode: referralCode }),
             });
@@ -327,7 +324,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       );
     }),
     "PassesCheckout.beginUnlimited": Effect.fnUntraced(function* ({
-      release,
+      release: _answer,
       terms,
       rememberedReferralCode,
       buyerProfile,
@@ -336,9 +333,11 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       renewsPassId,
       supersedeOrderId,
       supersedeOrderIds,
+      discountCodeOrderId,
       legacyPredecessorOrderIds,
       ...input
     }) {
+      const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
       const effects = makeEffects();
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
@@ -357,6 +356,9 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
               }),
               ...(supersedeOrderIds && {
                 supersedeOrderIds: supersedeOrderIds.map(orderId),
+              }),
+              ...(discountCodeOrderId && {
+                discountCodeOrderId: orderId(discountCodeOrderId),
               }),
               ...(legacyPredecessorOrderIds && {
                 legacyPredecessorOrderIds:
@@ -379,12 +381,13 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       );
     }),
     "PassesCheckout.reprice": Effect.fnUntraced(function* ({
-      release,
+      release: _answer,
       terms,
       rememberedReferralCode,
       orderId: id,
       ...input
     }) {
+      const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
       const effects = makeEffects();
       const referralCode = promotionCode(rememberedReferralCode);
       return yield* refused(
@@ -409,7 +412,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       );
     }),
     "PassesCheckout.pay": Effect.fnUntraced(function* ({
-      release,
+      release: _answer,
       terms,
       provider,
       orderId: id,
@@ -419,6 +422,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       renewalAuthorization,
       ...input
     }) {
+      const release = yield* decideReleaseForCaller(decidePassCheckoutRelease);
       const effects = makeEffects();
       const code = promotionCode(submittedCode);
       return yield* refused(
@@ -487,6 +491,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                     customerDiscounts: false,
                     discountCodes: false,
                     referrals: false,
+                    unlimitedAutoRenewal: false,
                   },
                   terms: [],
                 },

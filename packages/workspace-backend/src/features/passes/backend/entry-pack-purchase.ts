@@ -38,7 +38,7 @@ import { reservationContactEmailSchema } from "@deskohub/workspace-domain/featur
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { moneyWithValue } from "@deskohub/workspace-domain/shared/money/money";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
@@ -61,6 +61,7 @@ import { CheckoutAnalytics } from "../../checkout/backend/analytics/checkout-ana
 import { PaymentReturnDestination } from "../../checkout/backend/checkout/payment-return-destination";
 import {
   isCurrentPaymentSubmitAcceptance,
+  listPaymentSubmitDocuments,
   makePaymentSubmitDocumentEvidence,
   PaymentSubmitDocuments,
 } from "../../checkout/backend/checkout/payment-submit-documents";
@@ -74,7 +75,11 @@ import {
 } from "../../discounts/commitment";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { DiscountService } from "../../discounts/discount.service";
-import { getPaymentSubmitLegalDocuments } from "../../legal/payment-submit-evidence";
+import {
+  carryDiscountCode,
+  quoteWithDiscountCode,
+  readReplacedOrderDiscountCode,
+} from "./carried-discount-code";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import {
   findOwnedEntryPackOrder,
@@ -117,6 +122,8 @@ export class EntryPackPurchaseError extends Data.TaggedError(
   readonly earlyStartRequired?: boolean;
   readonly orderId?: OrderId;
   readonly renewal?: UnlimitedAutoRenewalDisclosure;
+  /** With `holds-unavailable`: the buyer's newer purchase ended this one. */
+  readonly replacedByNewerPurchase?: true;
 }> {}
 
 const decodeBilling = Schema.decodeEffect(reservationBillingSelectionSchema, {
@@ -141,6 +148,9 @@ export const displayPassPurchasePrice = (
     quote.discounts.some(
       ({ discount }) => discount.id === quote.submittedCodeDiscountId
     ) && { appliedDiscountCode: quote.selection.submittedCode }),
+  ...(quote.unappliedDiscountCode && {
+    unappliedDiscountCode: quote.unappliedDiscountCode,
+  }),
   discounts: quote.discounts.map(({ discount, amount }) => ({
     id: discount.id,
     label: discount.label,
@@ -207,6 +217,8 @@ export const beginEntryPackPurchase = Effect.fn("beginEntryPackPurchase")(
     readonly buyerProfile?: CustomerProfileSave;
     readonly submittedCode?: CanonicalPromotionCode;
     readonly referralCode?: CanonicalPromotionCode;
+    /** The buyer's order this one replaces, whose code it takes over. */
+    readonly discountCodeOrderId?: OrderId;
   }) {
     yield* requirePassPurchasesEnabled();
     const current = yield* CurrentCustomerAccount;
@@ -256,24 +268,35 @@ export const beginEntryPackPurchase = Effect.fn("beginEntryPackPurchase")(
         }
 
         const purchasedAt = yield* currentInstant;
-        const { quote, validFrom, validUntil } = yield* quoteEntryPack({
-          ...input,
-          buyer: dotyposCustomerId,
-          purchasedAt,
-        });
+        const { quote, discountInput, validFrom, validUntil } =
+          yield* quoteEntryPack({
+            ...input,
+            buyer: dotyposCustomerId,
+            purchasedAt,
+          });
         const acceptedQuote = yield* Schema.encodeEffect(
           passPurchaseQuoteCodec
-        )({
-          ...quote,
-          selection: {
-            ...(input.submittedCode !== undefined && {
-              submittedCode: input.submittedCode,
-            }),
-            ...(input.referralCode !== undefined && {
-              referralCode: input.referralCode,
-            }),
-          },
-        });
+        )(
+          input.submittedCode !== undefined
+            ? {
+                ...quote,
+                selection: {
+                  submittedCode: input.submittedCode,
+                  ...(input.referralCode !== undefined && {
+                    referralCode: input.referralCode,
+                  }),
+                },
+              }
+            : yield* carryDiscountCode(
+                input.discountCodeOrderId &&
+                  (yield* readReplacedOrderDiscountCode({
+                    buyerAccountId: session.accountId,
+                    product: "entry-pack",
+                    orderIds: [input.discountCodeOrderId],
+                  })),
+                { ...discountInput, baseQuote: quote }
+              )
+        );
 
         return yield* transaction(
           Effect.gen(function* () {
@@ -378,6 +401,36 @@ const readOwnedPayablePass = Effect.fn("readOwnedPayablePass")(function* (
     product,
     discountableSubtotal: getEntryPackPrice(product),
   };
+});
+
+/** Starting an Unlimited purchase voids the buyer's earlier unpaid one. */
+const requireUnreplacedUnlimitedPass = Effect.fnUntraced(function* ({
+  order,
+  purchase,
+}: {
+  readonly order: Pick<typeof orders.$inferSelect, "createdAt">;
+  readonly purchase: PassPurchase;
+}) {
+  if (purchase.product !== "unlimited" || purchase.status !== "void") return;
+  const { db } = yield* WorkspaceDatabase;
+  const [newer] = yield* db
+    .select({ id: passPurchases.id })
+    .from(passPurchases)
+    .innerJoin(orders, eq(orders.id, passPurchases.id))
+    .where(
+      and(
+        eq(passPurchases.buyerAccountId, purchase.buyerAccountId),
+        eq(passPurchases.product, "unlimited"),
+        gt(orders.createdAt, order.createdAt)
+      )
+    )
+    .limit(1);
+  if (newer) {
+    return yield* new EntryPackPurchaseError({
+      reason: "holds-unavailable",
+      replacedByNewerPurchase: true,
+    });
+  }
 });
 
 const requireOpenUnlimitedPassQuote = Effect.fnUntraced(function* (
@@ -582,6 +635,7 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
             reason: "payment-in-progress",
           });
         }
+        yield* requireUnreplacedUnlimitedPass({ order, purchase });
         const bookedAt = yield* currentInstant;
         if (hasPassQuoteExpired(bookedAt, purchase)) {
           return yield* new EntryPackPurchaseError({ reason: "quote-expired" });
@@ -613,23 +667,17 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
           ...(referralCode !== undefined && { referralCode }),
         };
         const baseQuote = yield* discounts.quote(discountInput);
-        const appliedCode = input.submittedCode
-          ? yield* discounts.applyDiscountCode({
+        const quote = input.submittedCode
+          ? yield* quoteWithDiscountCode({
               ...discountInput,
               baseQuote,
               submittedCode: input.submittedCode,
             })
-          : undefined;
-        const quote = appliedCode?.quote ?? baseQuote;
-        const submittedCodeDiscountId = appliedCode?.application.discount.id;
+          : baseQuote;
 
         const selectedQuote = {
           ...quote,
           ...(purchase.unlimitedCoffee && { unlimitedCoffee: true as const }),
-          ...(submittedCodeDiscountId !== undefined &&
-            quote.discounts.some(
-              ({ discount }) => discount.id === submittedCodeDiscountId
-            ) && { submittedCodeDiscountId }),
           selection: {
             ...(input.submittedCode !== undefined && {
               submittedCode: input.submittedCode,
@@ -689,6 +737,10 @@ const prepareEntryPackPaymentConsent = Effect.fn(
           acceptedAt: acceptedAt.toString(),
           locale,
           earlyPerformanceConsent: earlyStartRequired,
+          // TODO: Remove this second flag once the release that reads only
+          // `earlyPerformanceConsent` is live and rolling back past it is ruled
+          // out. Earlier releases need both flags: without this one they refund
+          // a withdrawal in full and leave the request out of the email.
           ...(earlyStartRequired &&
             (productKind === "entry-pack"
               ? { entryPackEarlyStartRequested: true }
@@ -782,6 +834,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           .limit(1);
         if (scheduled) return { status: "pending" as const, statusUrl };
       }
+      yield* requireUnreplacedUnlimitedPass({ order, purchase });
       yield* requireOpenUnlimitedPassQuote(purchase);
       const accepted = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
         purchase.quote
@@ -909,6 +962,9 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
         ...quote,
         ...(purchase.unlimitedCoffee && { unlimitedCoffee: true as const }),
         ...(accepted.selection && { selection }),
+        ...(accepted.unappliedDiscountCode && {
+          unappliedDiscountCode: accepted.unappliedDiscountCode,
+        }),
         ...(submittedCodeDiscountId !== undefined && {
           submittedCodeDiscountId,
         }),
@@ -1091,12 +1147,14 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
 });
 
 /** The documents and consent an entry-pack payment shows in `locale`. */
-export const getEntryPackPaymentDisclosure = (
-  locale: Locale,
-  earlyStartRequired = true
-) => ({
-  documents: getPaymentSubmitLegalDocuments(locale),
-  ...(earlyStartRequired && {
-    earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
-  }),
+export const readEntryPackPaymentDisclosure = Effect.fn(
+  "passes.readEntryPackPaymentDisclosure"
+)(function* (locale: Locale, earlyStartRequired: boolean) {
+  const documents = yield* (yield* PaymentSubmitDocuments).forLocale(locale);
+  return {
+    documents: listPaymentSubmitDocuments(documents),
+    ...(earlyStartRequired && {
+      earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
+    }),
+  };
 });

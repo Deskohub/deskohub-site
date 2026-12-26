@@ -37,6 +37,7 @@ import { m } from "./i18n";
 import { AdministrationDetailLoading } from "./loading";
 import { NexiOrderLink } from "./nexi-order-link";
 import { AdministrationAlert } from "./notice";
+import { OwedRestoration } from "./owed-restoration";
 import { loadAdministrationReservation } from "./page-data.server";
 import { AdministrationPage } from "./page-frame";
 import { ReservationOrderList } from "./payment-components";
@@ -46,6 +47,7 @@ import { ReservationLifecycleMap } from "./reservation-lifecycle-map";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import { ReservationRestoration } from "./reservation-restoration";
 import { ReservationWithdrawalSection } from "./reservation-withdrawal-section";
+import { UnsettledPaymentNotice } from "./unsettled-payment-notice";
 
 /**
  * The reservation detail screen. It awaits only the route locale, which
@@ -86,18 +88,42 @@ async function ReservationDetailContent({
     reservation.id
   );
   const fioMovements = loadAdministrationFioMovements(reservation.id);
+  const operatorNotice: OperatorNotice | null =
+    reservation.restorationNoteCode === "confirmed_in_dotypos"
+      ? { kind: "confirmed_in_dotypos", status: "error" }
+      : detail.operatorNotice;
   return (
     <>
       <h1 className="sr-only">
         {getAdministrationReservationProductTitle(reservation.product, locale)}
       </h1>
 
-      {detail.operatorNotice && (
-        <ReservationOperatorNotice
-          locale={locale}
-          notice={detail.operatorNotice}
-        />
+      {operatorNotice && (
+        <ReservationOperatorNotice locale={locale} notice={operatorNotice} />
       )}
+
+      <OwedRestoration
+        owed={detail.restorationOwed}
+        reservationId={reservation.id}
+        restoreReservation={restoreAdministrationReservation}
+      />
+
+      {detail.unsettledPayments.map(({ paymentAttemptId, problem }) => (
+        <UnsettledPaymentNotice
+          key={paymentAttemptId}
+          locale={locale}
+          nexiOrderId={
+            detail.paymentAttempts.find(({ id }) => id === paymentAttemptId)
+              ?.providerOrderId ?? null
+          }
+          message={{
+            not_captured: m.administrationReservationNoticeMoneyNotCaptured,
+            mismatch: m.administrationReservationNoticePaymentMismatch,
+            partly_refunded:
+              m.administrationReservationNoticePaymentPartlyRefunded,
+          }[problem]({}, { locale })}
+        />
+      ))}
 
       {detail.withdrawal && (
         <div className="mb-6">
@@ -572,12 +598,16 @@ function ReservationAuthorFact({
   );
 }
 
+type OperatorNotice =
+  | NonNullable<ReservationDetailData["operatorNotice"]>
+  | { readonly kind: "confirmed_in_dotypos"; readonly status: "error" };
+
 function ReservationOperatorNotice({
   locale,
   notice,
 }: {
   readonly locale: Locale;
-  readonly notice: NonNullable<ReservationDetailData["operatorNotice"]>;
+  readonly notice: OperatorNotice;
 }) {
   const { title, message } = {
     late_payment_recovery_in_progress: {
@@ -603,6 +633,10 @@ function ReservationOperatorNotice({
     payment_review: {
       title: m.administrationReservationLifecyclePaymentNeedsReview,
       message: m.administrationReservationNoticePaymentReview,
+    },
+    confirmed_in_dotypos: {
+      title: m.administrationReservationStatusNoteConfirmedInDotypos,
+      message: m.administrationReservationNoticeConfirmedInDotypos,
     },
   }[notice.kind];
   return (

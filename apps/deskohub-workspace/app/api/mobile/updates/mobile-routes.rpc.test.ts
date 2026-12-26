@@ -53,6 +53,8 @@ test("forwards Expo headers and query fallbacks without cookies or credentials",
   const expoHeaders = {
     accept: "multipart/mixed",
     "expo-protocol-version": "1",
+    "expo-platform": "android",
+    "expo-runtime-version": "sample",
     "expo-current-update-id": "synthetic-update",
     "expo-expect-signature": "",
   };

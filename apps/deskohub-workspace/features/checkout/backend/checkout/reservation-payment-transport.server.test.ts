@@ -1,6 +1,8 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { workspaceCacheTags } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Layer } from "effect";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
@@ -35,6 +37,10 @@ const paidFulfillment = {
 const updateTag = mock((_tag: string) => {});
 const setCookie = mock(() => {});
 interface RecordedRpcInput {
+  readonly documents?: {
+    readonly termsAndConditions: { readonly hash: string };
+    readonly operatingRules: { readonly hash: string };
+  };
   readonly release?: { readonly qrPayments?: boolean };
 }
 const recordedAnalytics: string[] = [];
@@ -134,6 +140,18 @@ mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   checkoutBackend: Effect.succeed({ transport: "remote", preview: undefined }),
 }));
 
+const renewalGate = await import(
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate"
+);
+mock.module(
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate",
+  () => ({
+    ...renewalGate,
+    CoworkUnlimitedAutoRenewalReleaseGateForRun:
+      renewalGate.CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(false),
+  })
+);
+
 const { submitReservationRemotely, continueReservationPaymentRemotely } =
   await import("./reservation-payment-transport.server");
 const { checkoutSubmissionError } = await import(
@@ -161,11 +179,16 @@ const withRequest = <A, E, R>(
     )
   );
 
-const submit = () =>
+const submit = (renewalOffered = false) =>
   Effect.runPromiseExit(
     withRequest(
       submitReservationRemotely(
-        { locale: "cs-CZ", payStateToken: "synthetic.iv.payload.tag" },
+        {
+          locale: "cs-CZ",
+          payStateToken: "synthetic.iv.payload.tag",
+          acceptedDocuments: [],
+        },
+        getPublishedPaymentDocuments("cs-CZ", renewalOffered),
         undefined
       )
     )
@@ -325,6 +348,7 @@ test("forwards a closed qr_payments release decision to remote checkout calls", 
     withRequest(
       submitReservationRemotely(
         { locale: "cs-CZ", payStateToken: "synthetic.iv.payload.tag" },
+        getPublishedPaymentDocuments("cs-CZ", false),
         undefined
       ),
       { qrPayments: false }
@@ -338,6 +362,30 @@ test("forwards a closed qr_payments release decision to remote checkout calls", 
     }),
   });
 });
+
+test.each([false, true])(
+  "sends the accepted terms with automatic renewal offered=%s",
+  async (offered) => {
+    reply = {
+      result: {
+        checkout: { status: "in_progress" },
+        analytics: [],
+        forgetReferral: false,
+      },
+      invalidated: [],
+    };
+    expect(Exit.isSuccess(await submit(offered))).toBe(true);
+    // The backend accepts only the fields it knows.
+    expect(rpcRequests[0]?.input).not.toHaveProperty("acceptedDocuments");
+    const [terms, rules] = listPaymentSubmitDocuments(
+      getPublishedPaymentDocuments("cs-CZ", offered)
+    );
+    expect(rpcRequests[0]?.input.documents).toMatchObject({
+      termsAndConditions: { hash: terms?.hash },
+      operatingRules: { hash: rules?.hash },
+    });
+  }
+);
 
 // The backend schedules the retried hold's cleanup itself; a schedule it
 // still returns is not published again here.

@@ -45,13 +45,14 @@ import { decideDiscountReleaseGates } from "../discounts/discount-release-decisi
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
 import { PublishedMarketingConsentLedger } from "../legal/backend/published-marketing-consent-ledger";
-import { getPaymentSubmitLegalEvidence } from "../legal/payment-submit-evidence";
+import { publishedPaymentDocuments } from "../legal/published-payment-documents";
 import { MeetingRoomReleaseGateForRun } from "../meeting-room/backend/meeting-room-release-gate-run";
 import { OfficeReleaseGateForRun } from "../office/backend/office-release-gate-run";
 import {
   CoworkPassesReleaseGate,
   CoworkPassesReleaseGateForRun,
 } from "../passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { PassDayMoves } from "../passes/backend/unlimited-pass-day-moves";
 import {
   ReferralRelease,
@@ -105,6 +106,13 @@ const releases = {
     Layer.provide(StandaloneFeatureFlagSourcesLayer)
   ),
 };
+
+/** The documents a payment accepts, following the renewal release. */
+const paymentDocuments = publishedPaymentDocuments(
+  CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
+    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  )
+);
 
 /** Availability gates read from the gates in scope; an absent gate is closed. */
 const availabilityGates = Layer.effect(
@@ -240,7 +248,6 @@ const checkout = Layer.unwrap(
     return makeCheckoutServiceLayer({
       ...urls,
       earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-      legalEvidence: getPaymentSubmitLegalEvidence,
       accountingSnapshot: makeAccountingDocumentSnapshot,
     }).pipe(
       Layer.provide(
@@ -359,6 +366,7 @@ export const CustomerBookingContainerLayers = Layer.unwrap(
           backend
         ),
         teamTableRelease: releases.teamTable,
+        paymentDocuments,
         releases: {
           meetingRoom: releases.meetingRoom,
           office: releases.office,

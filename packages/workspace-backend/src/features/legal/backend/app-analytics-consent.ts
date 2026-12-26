@@ -1,5 +1,5 @@
 import { isSupportedLocale as isLocale } from "@deskohub/i18n/locale-registry";
-import { getLegalDocumentVersion } from "@deskohub/workspace-domain/features/legal/document-version";
+import { getLegalDocumentVersion } from "@deskohub/workspace-domain/features/legal/legal-document-version";
 import { Effect, Option } from "effect";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import {

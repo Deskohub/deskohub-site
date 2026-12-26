@@ -686,6 +686,42 @@ describe("WorkspaceTableAssignmentService", () => {
     ).resolves.toBe("basic-1");
   });
 
+  test("seats a day ticket beside overnight guests who take turns at one seat", async () => {
+    const table = makeTable({
+      id: "shared-1",
+      name: "1",
+      tags: ["cowork:open-space"],
+      seats: "2",
+    });
+    const leaving = makeDotyposReservation({
+      tableId: "shared-1",
+      status: "CONFIRMED",
+      startDate: "2099-06-09T10:00:00Z",
+      endDate: "2099-06-10T10:00:00Z",
+    });
+    const arriving = makeDotyposReservation({
+      tableId: "shared-1",
+      status: "NEW",
+      startDate: "2099-06-10T10:00:00Z",
+      endDate: "2099-06-11T10:00:00Z",
+    });
+    const assign = (reservations: readonly DotyposReservation[]) =>
+      assignTableId(
+        makeReservation({ entryTier: "open-space" }),
+        [table],
+        reservations
+      );
+
+    await expect(assign([leaving, arriving])).resolves.toBe("shared-1");
+    await expect(
+      assign([
+        leaving,
+        arriving,
+        makeDotyposReservation({ tableId: "shared-1", status: "NEW" }),
+      ])
+    ).rejects.toBeInstanceOf(TableAssignmentUnavailableError);
+  });
+
   test("ranks Reserved Desk away from an otherwise empty Open Space table", async () => {
     await expect(
       assignTableId(makeReservation({ entryTier: "reserved-desk" }), [

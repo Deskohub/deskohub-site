@@ -1,11 +1,7 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { deploymentStageSchema } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
-import {
-  authGatewayPasskeyGateHeader,
-  authGatewayScreeningHeader,
-  authGatewaySignInCodeGateHeader,
-} from "@deskohub/workspace-rpc";
+import { authGatewayScreeningHeader } from "@deskohub/workspace-rpc";
 import {
   Config,
   Context,
@@ -40,6 +36,10 @@ import {
   resolveCustomerMcpResource,
   resolvePasskeyRelyingParty,
 } from "./auth-hosts";
+import {
+  isPasskeyReleased,
+  isSignInCodeReleased,
+} from "./auth-release-headers";
 import { parseBetterAuthSecrets } from "./auth-secrets";
 import { makeWorkspaceAuth } from "./auth-server";
 import { containerSendMagicLink } from "./container-magic-link";
@@ -243,12 +243,9 @@ export const ContainerAuthLive = Layer.effectContext(
         )
           ? Effect.void
           : Effect.fail(new AuthScreeningRefused()),
-      passkeysEnabled: (headers) =>
-        Effect.succeed(headers?.get(authGatewayPasskeyGateHeader) === "open"),
+      passkeysEnabled: (headers) => Effect.succeed(isPasskeyReleased(headers)),
       signInCodeEnabled: (headers) =>
-        Effect.succeed(
-          headers?.get(authGatewaySignInCodeGateHeader) === "open"
-        ),
+        Effect.succeed(isSignInCodeReleased(headers)),
       services: Layer.mergeAll(
         AccountRoleGrants.Default,
         LoginLifecycleRecords.Default,

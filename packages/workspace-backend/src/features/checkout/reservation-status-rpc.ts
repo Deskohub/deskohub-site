@@ -6,7 +6,7 @@ import {
   type RefreshReservationStatusRequest,
 } from "@deskohub/workspace-rpc";
 import { Context, Effect, Layer, Schema } from "effect";
-import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import { publishPaymentPublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import {
@@ -15,6 +15,7 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
@@ -25,6 +26,7 @@ import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-releas
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
+import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
 import { ReservationCheckoutStatus } from "./backend/checkout/reservation-checkout-status.service";
 import { LatePaymentVerificationService } from "./backend/payment/late-payment-verification.service";
 import { ProviderPaymentFinalizationService } from "./backend/payment/provider-payment-finalization.service";
@@ -71,6 +73,18 @@ const statusAuthorization = Layer.effect(
   }))
 );
 
+/** The seating map release for the caller, decided once per refresh. */
+const seatingMap = Layer.unwrap(
+  Effect.map(
+    decideReleaseForCaller(
+      SeatingMapReleaseGate.isOpen.pipe(
+        Effect.provide(SeatingMapReleaseGate.Live)
+      )
+    ),
+    SeatingMapReleaseGate.fromDecision
+  )
+);
+
 type StatusServices<E, R> = (
   input: typeof RefreshReservationStatusRequest.Type,
   analytics: (typeof PaymentAnalytics.Type)[],
@@ -106,10 +120,7 @@ const runtime = (
               ReservationInvitees.OverDatabaseAndKeys.pipe(
                 Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
               ),
-              Layer.succeed(SeatingMapReleaseGate, {
-                isOpen: Effect.succeed(input.release.seatingMap),
-                decision: Effect.succeed(input.release.seatingMap),
-              })
+              seatingMap
             )
           ),
           Layer.provideMerge(payments.layer),
@@ -150,7 +161,8 @@ const encodeStatus = (status: typeof checkoutStatusSnapshotSchema.Type) =>
  * status capability cookie. Refreshing it can finalize a payment; a failed
  * refresh answers the local status. Paid fulfillment, Fio poll wakes and
  * late-payment recoveries are published once the refresh has finished, to
- * the `QueuePublisher` the handler runs with.
+ * the `QueuePublisher` the handler runs with. Its payment analytics are sent
+ * here too, so a reply the website never receives loses none.
  */
 export const makeRefreshReservationStatusRpc = <E, R>(
   services: StatusServices<E, R>
@@ -201,15 +213,16 @@ export const makeRefreshReservationStatusRpc = <E, R>(
         return {
           authorized,
           status: yield* encodeStatus(status),
-          analytics,
+          analytics: [],
         };
       }).pipe(
         Effect.provide(services(input, analytics, publications)),
-        Effect.tap(() => publishQueuePublications(publications)),
+        Effect.tap(() => publishPaymentPublications(publications)),
         Effect.tapError((cause) =>
           Effect.logError("Checkout status refresh unavailable", { cause })
         ),
-        Effect.mapError(() => new CheckoutStatusUnavailable())
+        Effect.mapError(() => new CheckoutStatusUnavailable()),
+        sendPaymentAnalytics(analytics)
       )
     );
   });

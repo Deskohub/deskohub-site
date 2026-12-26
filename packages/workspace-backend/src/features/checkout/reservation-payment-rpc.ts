@@ -12,22 +12,21 @@ import {
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
-import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import { publishPaymentPublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
-import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
+import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import { CheckoutService } from "./backend/checkout/checkout.service";
-import { makePaymentSubmitLegalEvidence } from "./backend/checkout/payment-submit-evidence";
 import {
   makePublicReservationPaymentAccount,
   readAuthorPaymentWindow,
 } from "./backend/checkout/public-reservation-payment-window";
 import { QrPaymentsReleaseGate } from "./backend/checkout/qr-payments-release-gate";
-import { QrPaymentsReleaseGateForRun } from "./backend/checkout/qr-payments-release-gate-run";
 import { submitReservation } from "./backend/checkout/submit-reservation";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
 import {
@@ -35,7 +34,12 @@ import {
   checkoutPaymentRuntime,
   getCheckoutUrls,
 } from "./checkout-payment-runtime";
+import {
+  decidePaymentRelease,
+  type PaymentRelease,
+} from "./checkout-release-decision";
 
+/** Records payment analytics in `events`, for `sendPaymentAnalytics`. */
 export const paymentAnalytics = (
   events: (typeof WebhookPaymentAnalytics.Type)[]
 ): ICheckoutAnalytics => {
@@ -67,40 +71,22 @@ export const paymentAnalytics = (
   };
 };
 
-const qrPaymentsGate = (qrPayments: boolean | undefined) =>
-  qrPayments === undefined
-    ? QrPaymentsReleaseGateForRun.pipe(
-        Layer.provide(StandaloneFeatureFlagSourcesLayer)
-      )
-    : QrPaymentsReleaseGate.fromDecision(qrPayments);
-
 const runtime = (
   input:
     | typeof SubmitReservationRequest.Type
     | typeof ContinueReservationPaymentRequest.Type,
+  release: PaymentRelease,
   events: (typeof PaymentAnalytics.Type)[],
   publications: QueuePublication[]
 ) =>
   Layer.merge(
     checkoutPaymentRuntime({
-      release: input.release,
+      release,
       provider: input.provider,
       analytics: paymentAnalytics(events),
       publications,
-      legalEvidence: (evidence) =>
-        makePaymentSubmitLegalEvidence({
-          ...evidence,
-          termsAndConditions: {
-            ...input.documents.termsAndConditions,
-            hashAlgorithm: "sha256",
-          },
-          operatingRules: {
-            ...input.documents.operatingRules,
-            hashAlgorithm: "sha256",
-          },
-        }),
     }),
-    qrPaymentsGate(input.release.qrPayments)
+    QrPaymentsReleaseGate.fromDecision(release.qrPayments)
   );
 
 export const submitReservationRpc = Effect.fnUntraced(function* (
@@ -110,15 +96,11 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
   const analytics: (typeof PaymentAnalytics.Type)[] = [];
   const publications: QueuePublication[] = [];
   const referral = { value: input.referralCode };
-  const checkout = runtime(input, analytics, publications);
+  const release = yield* decideReleaseForCaller(decidePaymentRelease);
+  const checkout = runtime(input, release, analytics, publications);
   const remembered = RememberedReferral.inMemory(referral).pipe(
-    Layer.provide(checkoutDiscountRuntime(input.release)),
-    Layer.provide(
-      Layer.succeed(ReferralReleaseGate, {
-        isOpen: Effect.succeed(input.release.referrals),
-        decision: Effect.succeed(input.release.referrals),
-      })
-    )
+    Layer.provide(checkoutDiscountRuntime(release)),
+    Layer.provide(ReferralReleaseGate.fromDecision(release.referrals))
   );
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
@@ -153,20 +135,21 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
         )(result.changedKeys);
         return {
           checkout: { ...result, freshSummary, changedKeys },
-          analytics,
+          analytics: [],
           forgetReferral: false,
         };
       }
       return {
         checkout: result,
-        analytics,
+        analytics: [],
         forgetReferral:
           input.referralCode !== undefined && referral.value === undefined,
       };
     }).pipe(
       Effect.provide(remembered.pipe(Layer.provideMerge(checkout))),
-      Effect.tap(() => publishQueuePublications(publications)),
-      Effect.mapError(() => new PayStateRejected())
+      Effect.tap(() => publishPaymentPublications(publications)),
+      Effect.mapError(() => new PayStateRejected()),
+      sendPaymentAnalytics(analytics)
     )
   );
 });
@@ -178,8 +161,9 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
   const analytics: (typeof PaymentAnalytics.Type)[] = [];
   const publications: QueuePublication[] = [];
   const reservationId = workspaceReservationIdSchema.make(input.orderId);
+  const release = yield* decideReleaseForCaller(decidePaymentRelease);
   const respond = <Checkout>(checkout: Checkout) =>
-    Effect.succeed({ checkout, analytics });
+    Effect.succeed({ checkout, analytics: [] });
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const mode = yield* checkoutPaymentMode(input.provider);
@@ -207,9 +191,10 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
         return yield* respond({ status: result.status });
       return yield* respond({ status: "unavailable" as const });
     }).pipe(
-      Effect.provide(runtime(input, analytics, publications)),
-      Effect.tap(() => publishQueuePublications(publications)),
-      Effect.mapError(() => new PayStateRejected())
+      Effect.provide(runtime(input, release, analytics, publications)),
+      Effect.tap(() => publishPaymentPublications(publications)),
+      Effect.mapError(() => new PayStateRejected()),
+      sendPaymentAnalytics(analytics)
     )
   );
 });

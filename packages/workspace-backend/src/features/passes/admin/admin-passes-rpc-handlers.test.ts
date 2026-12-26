@@ -178,6 +178,14 @@ test("reads storage failures as the passes being unavailable", async () => {
         }),
     ],
     [
+      "AdminPasses.listHeldChanges",
+      (client: Client) => client("AdminPasses.listHeldChanges", undefined),
+    ],
+    [
+      "AdminPasses.listUnreleased",
+      (client: Client) => client("AdminPasses.listUnreleased", undefined),
+    ],
+    [
       "AdminPasses.listHeldWithdrawals",
       (client: Client) => client("AdminPasses.listHeldWithdrawals", undefined),
     ],

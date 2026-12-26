@@ -96,10 +96,12 @@ mock.module(
     }),
   })
 );
-const passPaymentTermsModule = await import("./pass-payment-terms.server");
-mock.module("./pass-payment-terms.server", () => ({
-  ...passPaymentTermsModule,
-  passCheckoutTerms: () => [],
+const paymentDocumentsModule = await import(
+  "@/features/legal/published-payment-documents.server"
+);
+mock.module("@/features/legal/published-payment-documents.server", () => ({
+  ...paymentDocumentsModule,
+  listPublishedPaymentDocuments: () => [],
 }));
 const referralModule = await import(
   "@/features/referrals/remembered-referral.service"

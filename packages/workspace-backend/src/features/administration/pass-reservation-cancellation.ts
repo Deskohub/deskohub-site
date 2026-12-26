@@ -18,12 +18,14 @@ export const passReservationCancellerOver = <E, R>(
       const reservations = yield* ReservationAdministrationService;
       return {
         cancel: (input) =>
-          reservations.cancel(input).pipe(
-            Effect.asVoid,
-            Effect.mapError(
-              (cause) => new PassReservationCancellationFailed({ cause })
-            )
-          ),
+          reservations
+            .cancel({ ...input, isEntrySettledByPassChange: true })
+            .pipe(
+              Effect.asVoid,
+              Effect.mapError(
+                (cause) => new PassReservationCancellationFailed({ cause })
+              )
+            ),
       };
     })
   ).pipe(Layer.provide(administration));

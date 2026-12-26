@@ -27,7 +27,7 @@ import { WorkspaceLocks } from "../../db/workspace-locks";
 import type { AppliedDiscount } from "../discounts/contracts";
 import { DiscountClaimError } from "../discounts/errors";
 import { evaluateReferralAttribution } from "./attribution";
-import { isPaidBooking } from "./first-booking-history";
+import { isPaidBooking, isPaidPass } from "./first-booking-history";
 import {
   isAttributedToAnotherReferral,
   type ReferralInvitationClaim,
@@ -571,8 +571,8 @@ const firstPaymentAlreadyAdmitted = (
   );
 
 /**
- * Another order in this payment state. A reservation withdrawn in full
- * only stops counting once cancelled.
+ * Another order in this payment state. A paid one counts only while it ends
+ * the customer's first-booking eligibility.
  */
 const findOtherOrderWithPayment = (
   dotyposCustomerId: DotyposCustomerId,
@@ -589,9 +589,7 @@ const findOtherOrderWithPayment = (
           eq(orders.dotyposCustomerId, dotyposCustomerId),
           eq(orders.paymentState, paymentState),
           Option.getOrUndefined(Option.map(orderId, (id) => ne(orders.id, id))),
-          paymentState === "paid"
-            ? or(eq(orders.kind, "pass-purchase"), isPaidBooking)
-            : undefined
+          paymentState === "paid" ? or(isPaidPass, isPaidBooking) : undefined
         )
       )
       .limit(1)

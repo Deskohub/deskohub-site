@@ -57,6 +57,7 @@ export const restartMessage = (
   ({
     hold_expired: m.booking_restart_hold_expired_body,
     availability_changed: m.booking_restart_availability_changed,
+    entry_pack_unavailable: m.booking_pass_unavailable,
     checkout_conflict: m.booking_restart_availability_changed,
     reservation_ended: m.booking_restart_availability_changed,
     quote_expired: m.booking_restart_price_changed,

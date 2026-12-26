@@ -127,7 +127,7 @@ const makeCancellation = (
     /** Runs in the claim's transaction, after the claim, before it commits. */
     readonly afterClaim?: Effect.Effect<void>;
     /** Runs while Dotypos cancels, after the claim committed. */
-    readonly duringProviderCancel?: Effect.Effect<void>;
+    readonly duringProviderCancel?: Effect.Effect<void, DotyposUnavailable>;
   } = {}
 ) => {
   const repositories = requireKit().layer({
@@ -157,11 +157,11 @@ const makeCancellation = (
     WorkspaceReservationRepository,
     Effect.map(WorkspaceReservationRepository, (real) => ({
       ...real,
-      claimAdministrationCancellation: (
-        input: Parameters<typeof real.claimAdministrationCancellation>[0]
+      claimRequestedCancellation: (
+        input: Parameters<typeof real.claimRequestedCancellation>[0]
       ) =>
         (options.beforeClaim ?? Effect.void).pipe(
-          Effect.andThen(real.claimAdministrationCancellation(input)),
+          Effect.andThen(real.claimRequestedCancellation(input)),
           Effect.tap(() => options.afterClaim ?? Effect.void)
         ),
     }))
@@ -304,6 +304,7 @@ const makeRestoration = (
                           id: reservationId,
                           cancelledAt,
                           restoredAt: Temporal.Now.instant(),
+                          restorationEmailOwed: false,
                         })
                       )
                     )
@@ -311,9 +312,15 @@ const makeRestoration = (
                 : Effect.succeed("already_confirmed" as const);
             }),
             Effect.map((outcome) => ({
-              outcome,
-              email: "not_requested" as const,
-              access: "not_needed" as const,
+              result: {
+                outcome,
+                email: "not_requested" as const,
+                access: "not_needed" as const,
+              },
+              verdict:
+                outcome === "restored"
+                  ? ("changed" as const)
+                  : ("unchanged" as const),
             })),
             Effect.orDie
           ),
@@ -893,6 +900,7 @@ describe.skipIf(!testDatabase)(
               "cancellation time"
             ),
             restoredAt: Temporal.Now.instant(),
+            restorationEmailOwed: false,
           });
         });
 
@@ -1055,6 +1063,90 @@ describe.skipIf(!testDatabase)(
           before_event_id: reclaimed.id,
           returned_count: 2,
         },
+      ]);
+    });
+
+    test("records a cancellation whose own write failed after Dotypos cancelled, then its retry", async () => {
+      const { reservation, invoice } =
+        await requireKit().issueReservationInvoice();
+      const input = await cancellationInput(reservation.id);
+      const failing = makeCancellation();
+      const readTransitions = async () => {
+        const page = await failing.readAudit({
+          actor: input.actor,
+          reservationId: reservation.id,
+        });
+        return page?.events.map(({ beforeState, afterState, reason }) => [
+          beforeState,
+          afterState,
+          reason,
+        ]);
+      };
+      const claimedThenFailed = [
+        ["cancelling", "cancellation_failed", "local_cancellation_failed"],
+        ["confirmed", "cancelling", "operator_cancellation"],
+      ];
+      await requireKit().query(
+        "alter table workspace_reservations add constraint reject_test_cancelled check (reservation_state <> 'cancelled') not valid"
+      );
+      try {
+        expect((await failing.cancelFailure(input)).reason).toBe(
+          "record_failed"
+        );
+      } finally {
+        await requireKit().query(
+          "alter table workspace_reservations drop constraint reject_test_cancelled"
+        );
+      }
+      expect(failing.cancelReservation).toHaveBeenCalledTimes(1);
+      expect(await readState(reservation.id, invoice.id)).toEqual({
+        reservation: "cancellation_failed",
+        cancellations: [],
+      });
+      expect(await readTransitions()).toEqual(claimedThenFailed);
+
+      expect((await makeCancellation().cancel(input)).outcome).toBe(
+        "cancelled"
+      );
+      expect(await readTransitions()).toEqual([
+        ["cancelling", "cancelled", "cancellation_completed"],
+        ["cancellation_failed", "cancelling", "cancellation_reclaimed"],
+        ...claimedThenFailed,
+      ]);
+    });
+
+    test("records a cancellation Dotypos refused as failed, keeping the invoice, until its retry", async () => {
+      const { reservation, invoice } =
+        await requireKit().issueReservationInvoice();
+      const input = await cancellationInput(reservation.id);
+      const refused = makeCancellation({
+        duringProviderCancel: Effect.fail(
+          new DotyposUnavailable({
+            operation: "cancelReservation",
+            reason: "server",
+          })
+        ),
+      });
+
+      expect((await refused.cancelFailure(input)).reason).toBe(
+        "dotypos_failed"
+      );
+      expect(await readState(reservation.id, invoice.id)).toEqual({
+        reservation: "cancellation_failed",
+        cancellations: [],
+      });
+
+      const retry = makeCancellation();
+      expect((await retry.cancel(input)).outcome).toBe("cancelled");
+      const page = await retry.readAudit({
+        actor: input.actor,
+        reservationId: reservation.id,
+      });
+      expect(page?.events.map(({ reason }) => reason)).toEqual([
+        "cancellation_completed",
+        "cancellation_reclaimed",
+        "provider_cancellation_failed",
+        "operator_cancellation",
       ]);
     });
 
