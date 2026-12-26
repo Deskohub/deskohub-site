@@ -9,9 +9,11 @@ import {
   Deferred,
   Effect,
   Exit,
+  Fiber,
   Layer,
   ManagedRuntime,
   Option,
+  Schema,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { RpcTest } from "effect/rpc";
@@ -20,6 +22,11 @@ import { WorkspaceDatabase } from "../db/database.service";
 import { ReservationAvailabilityRpcHandlers } from "../features/reservation/availability-rpc-handlers";
 import { CallerContextLive } from "../workspace-rpc-handlers";
 import { ContainerDotypos } from "./container-dotypos";
+import {
+  capturedCloudLog,
+  expectNothingPersonal,
+  personal,
+} from "./testing/cloud-log-fixtures";
 
 const dotyposEnvironment = {
   DOTYPOS_API_URL: "https://dotypos.test.invalid/v2",
@@ -372,5 +379,84 @@ describe("ContainerDotypos process-wide sign-in sharing", () => {
       "Bearer refreshed-token-1",
       "Bearer refreshed-token-1",
     ]);
+  });
+
+  test("emits uncensored Cloud Logging dotypos_http_request events for normal and 429 answers without personal data", async () => {
+    const cloudLog = capturedCloudLog();
+    let tableCalls = 0;
+    const fetchMock = asFetch((request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/v2/clouds/2/tables") {
+        tableCalls += 1;
+        if (tableCalls === 1) {
+          return new Response("Too Many Requests", { status: 429 });
+        }
+        return Response.json({ data: [table] });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    await runWithFetch(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const client = yield* availabilityClient();
+          // Trigger one 429 that retries and succeeds; advance TestClock so the
+          // retry backoff resolves immediately.
+          const fiber = yield* Effect.forkChild(
+            client["ReservationAvailability.tables"]().pipe(
+              Effect.annotateLogs({
+                email: personal.email,
+                name: personal.name,
+                token: personal.token,
+              })
+            )
+          );
+          yield* TestClock.adjust("1 second");
+          return yield* Fiber.join(fiber);
+        })
+      ).pipe(Effect.provide(cloudLog.layer)),
+      fetchMock
+    );
+
+    const cloudRecordSchema = Schema.fromJsonString(
+      Schema.Struct({
+        severity: Schema.String,
+        event: Schema.String,
+        annotations: Schema.optionalKey(
+          Schema.Struct({
+            dotyposMethod: Schema.optionalKey(Schema.String),
+            dotyposEndpoint: Schema.optionalKey(Schema.String),
+            dotyposOutcome: Schema.optionalKey(Schema.String),
+            httpStatus: Schema.optionalKey(Schema.Number),
+          })
+        ),
+      })
+    );
+    const requestRecords = cloudLog.lines
+      .map((line) => Schema.decodeUnknownSync(cloudRecordSchema)(line))
+      .filter((record) => record.event === "dotypos_http_request");
+
+    expect(requestRecords).toHaveLength(2);
+    expect(requestRecords[0]).toMatchObject({
+      severity: "WARNING",
+      event: "dotypos_http_request",
+      annotations: {
+        dotyposMethod: "GET",
+        dotyposEndpoint: "tables",
+        dotyposOutcome: "rate_limited",
+        httpStatus: 429,
+      },
+    });
+    expect(requestRecords[1]).toMatchObject({
+      severity: "INFO",
+      event: "dotypos_http_request",
+      annotations: {
+        dotyposMethod: "GET",
+        dotyposEndpoint: "tables",
+        dotyposOutcome: "ok",
+        httpStatus: 200,
+      },
+    });
+    expectNothingPersonal(cloudLog.lines);
   });
 });
