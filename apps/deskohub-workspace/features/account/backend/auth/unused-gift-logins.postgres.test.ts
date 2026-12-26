@@ -667,6 +667,55 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await standing(gift.accountId)).toEqual(kept);
     });
 
+    test.each([
+      ["refused", false],
+      ["recorded", true],
+    ] as const)(
+      "a second gift to a new address waits while the first is %s",
+      async (_outcome, isRecorded) => {
+        const email = testEmailAddress(`gift-twice-${isRecorded}`);
+        const { first, second } = await Effect.runPromise(
+          Effect.gen(function* () {
+            const { transaction } = yield* WorkspaceDatabase;
+            const created = yield* Deferred.make<
+              CustomerAccountId | undefined
+            >();
+            const finish = yield* Deferred.make<void>();
+            const firstGift = yield* transaction(
+              Effect.gen(function* () {
+                yield* Deferred.succeed(
+                  created,
+                  yield* ensurePassHolderAccount(email)
+                );
+                yield* Deferred.await(finish);
+                if (!isRecorded) return yield* Effect.fail("refused" as const);
+              })
+            ).pipe(Effect.result, Effect.forkChild({ startImmediately: true }));
+            const first = yield* Deferred.await(created);
+            const secondGift = yield* transaction(
+              ensurePassHolderAccount(email)
+            ).pipe(Effect.forkChild({ startImmediately: true }));
+            yield* Effect.promise(() => waitForWaiters(1));
+            yield* Deferred.succeed(finish, undefined);
+            yield* Fiber.join(firstGift);
+            return { first, second: yield* Fiber.join(secondGift) };
+          }).pipe(Effect.scoped, Effect.provide(database().layer))
+        );
+
+        const { rows } = await query(
+          `select id from auth."user" where email = $1`,
+          [email]
+        );
+        expect(rows).toEqual([{ id: second }]);
+        expect(second === first).toBe(isRecorded);
+        const { rows: accounts } = await query(
+          "select id from customer_accounts where id = $1",
+          [first]
+        );
+        expect(accounts).toHaveLength(isRecorded ? 1 : 0);
+      }
+    );
+
     test("a first sign-in during a run keeps the login", async () => {
       const gift = await abandonedGift();
       const signIn = await holdPostgresTransaction(
