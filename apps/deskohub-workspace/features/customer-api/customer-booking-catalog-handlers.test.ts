@@ -4,6 +4,11 @@ import { describe, expect, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
 import { DotyposTableSchema, DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import {
+  getPublishedPaymentDocuments,
+  publishedPaymentDocuments,
+} from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import {
   CustomerAvailability,
   customerAvailabilityReplacementHeader,
@@ -39,10 +44,10 @@ import {
 import { releaseGateForRunOverFlags } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import type { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { WorkspaceFeatureFlagServiceMock } from "@/features/feature-flags/backend/workspace-feature-flag.service.mock";
-import { getPaymentSubmitLegalDocuments } from "@/features/legal/payment-submit-evidence";
 import { MeetingRoomReleaseGate } from "@/features/meeting-room/backend/meeting-room-release-gate";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
@@ -1795,9 +1800,37 @@ describe("listLegalDocuments", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      documents: getPaymentSubmitLegalDocuments("cs-CZ"),
+      documents: listPaymentSubmitDocuments(
+        getPublishedPaymentDocuments("cs-CZ", false)
+      ),
     });
   });
+
+  test.each(["cs-CZ", "en-US"] as const)(
+    "lists the %s documents that cover automatic renewal once it is offered",
+    async (locale) => {
+      const api = makeCustomerApiTestServer({
+        bookingCatalog: {
+          paymentDocuments: publishedPaymentDocuments(
+            CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(true)
+          ),
+        },
+      });
+
+      const response = await api.handle(
+        customerApiRequest({
+          method: "GET",
+          path: `/booking/legal-documents?locale=${locale}`,
+        })
+      );
+
+      expect(await response.json()).toEqual({
+        documents: listPaymentSubmitDocuments(
+          getPublishedPaymentDocuments(locale, true)
+        ),
+      });
+    }
+  );
 
   test("refuses a language the site doesn't speak", async () => {
     const api = makeCustomerApiTestServer();

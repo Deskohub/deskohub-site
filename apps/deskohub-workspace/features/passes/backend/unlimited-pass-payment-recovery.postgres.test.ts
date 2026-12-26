@@ -29,6 +29,8 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { CustomerDotyposAdapter } from "@deskohub/workspace-backend/features/account/backend/customer-dotypos-adapter.service";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
+import { makePaymentSubmitDocumentEvidence } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import {
@@ -105,10 +107,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { m } from "@/features/i18n";
-import {
-  getPaymentSubmitLegalDocuments,
-  getPaymentSubmitLegalEvidence,
-} from "@/features/legal/payment-submit-evidence";
+import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 import { orderIdSchema } from "@/features/order";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { sealedStateKeyIdSchema } from "@/shared/backend/sealed-state-keys.service";
@@ -135,7 +134,6 @@ import {
   settlePassPurchase,
 } from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
-import { PassPaymentTermsLive } from "./pass-payment-terms.server";
 import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
 import {
   confirmUnlimitedPassDays,
@@ -164,6 +162,9 @@ mock.module("./cowork-unlimited-auto-renewal-release-gate", () => ({
       Effect.sync(() => renewalPreviewEnabled())
     ),
 }));
+const { loadUnlimitedCheckoutContinuation } = await import(
+  "./unlimited-pass-purchase"
+);
 const customerId = DotyposCustomerIdSchema.make("123");
 const tableId = DotyposTableIdSchema.make("42");
 const table = Schema.decodeUnknownSync(DotyposTableSchema)({
@@ -567,7 +568,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         const fingerprint = getPassPurchasePriceFingerprint(quote);
         const renewal = yield* readUnlimitedAutoRenewalDisclosure(
           purchase
-        ).pipe(Effect.provide(PassPaymentTermsLive));
+        ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
         expect(renewal).toMatchObject({
           nextRenewalOn: purchase.validUntil,
           amount: price,
@@ -690,6 +691,12 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             )
           )
         );
+        const shown = yield* loadUnlimitedCheckoutContinuation(
+          purchase.id,
+          "payment"
+        ).pipe(Effect.provide(checkoutServices));
+        if (shown?.kind !== "pay") throw new Error("Expected the Pay page");
+        expect(shown.payment.disclosure).toMatchObject({ renewal });
         const pay = (
           renewalAuthorization: typeof authorization | undefined,
           displayedPriceFingerprint = fingerprint,
@@ -700,9 +707,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             productKind: "unlimited",
             accepted: true,
             billing,
-            acceptedDocuments: getPaymentSubmitLegalDocuments(purchase.locale, {
-              unlimitedAutoRenewalEnabled: renewalPreviewEnabled(),
-            }),
+            acceptedDocuments: shown.payment.disclosure.documents,
             displayedPriceFingerprint,
             ...(renewalAuthorization && { renewalAuthorization }),
           }).pipe(
@@ -957,7 +962,7 @@ it.each([
             Effect.gen(function* () {
               const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
                 purchase
-              ).pipe(Effect.provide(PassPaymentTermsLive));
+              ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
               if (!disclosure) throw new Error("Missing renewal disclosure");
               const attemptId = yield* recordAttempt(purchase.id, "paid", now);
               const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
@@ -1142,7 +1147,7 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
           Effect.gen(function* () {
             const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
               purchase
-            ).pipe(Effect.provide(PassPaymentTermsLive));
+            ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
             if (!disclosure) throw new Error("Missing renewal disclosure");
             yield* createUnlimitedPassHolds(purchase);
             const attemptId = yield* recordAttempt(purchase.id, "paid", now);
@@ -2541,14 +2546,17 @@ for (const earlyStartConsent of [true, false] as const) {
         const evidence = yield* LegalEvidenceEventRepository;
         yield* evidence.recordMany(
           Object.values(
-            getPaymentSubmitLegalEvidence({
-              acceptedAt: now.toString(),
-              locale,
-              earlyPerformanceConsent: earlyStartConsent,
-              ...(earlyStartConsent && {
-                unlimitedPassEarlyStartRequested: true,
-              }),
-            })
+            makePaymentSubmitDocumentEvidence(
+              getPublishedPaymentDocuments(locale, false),
+              {
+                acceptedAt: now.toString(),
+                locale,
+                earlyPerformanceConsent: earlyStartConsent,
+                ...(earlyStartConsent && {
+                  unlimitedPassEarlyStartRequested: true,
+                }),
+              }
+            )
           ).map((record) => ({ orderId: purchase.id, evidence: record }))
         );
 
@@ -2813,7 +2821,7 @@ for (const [result, year, customer] of [
             yield* settlePassPurchase(source.id, attempt);
             const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
               source
-            ).pipe(Effect.provide(PassPaymentTermsLive));
+            ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
             if (!disclosure) throw new Error("Missing disclosure");
             yield* transaction(
               recordUnlimitedAutoRenewalAuthorization(
@@ -2903,7 +2911,7 @@ for (const [result, year, customer] of [
                   Layer.mergeAll(
                     gateway,
                     accounting,
-                    PassPaymentTermsLive,
+                    PublishedPaymentDocumentsLive,
                     Layer.mock(CustomerDotyposAdapter, {
                       readCustomerProfile: () =>
                         Effect.succeed({

@@ -132,6 +132,23 @@ test("a signed-out buyer returns to the same Entry pack Pay order after sign-in"
   );
 });
 
+test("a checkout link keeps the order whose discount code comes next", async () => {
+  enabled = true;
+  const checkout = async (codeOrder: string) => {
+    const page = await EntryPackPage({
+      searchParams: Promise.resolve({ step: "details", codeOrder }),
+    });
+    const content = page.props.children;
+    return content.type(content.props);
+  };
+  expect((await checkout(ownedOrder)).props.initialDiscountCodeOrderId).toBe(
+    ownedOrder
+  );
+  expect(
+    (await checkout("malformed")).props.initialDiscountCodeOrderId
+  ).toBeUndefined();
+});
+
 test("an open checkout waits for a real request inside Suspense without gating metadata or the shell", async () => {
   enabled = true;
   const { promise: requestTime, resolve: startRequest } =

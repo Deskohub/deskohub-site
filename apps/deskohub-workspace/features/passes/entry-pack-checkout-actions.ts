@@ -6,6 +6,7 @@ import { CurrentCustomerAccount } from "@/features/account/backend/current-custo
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { type Locale, locales } from "@/features/i18n";
+import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
@@ -13,7 +14,7 @@ import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import type { ResolveIssuedActionLocale } from "@/shared/utils/action-middleware/locale";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { readOwnedPassPurchaseOrderLocale } from "./backend/entry-pack-order";
-import { getEntryPackPaymentDisclosure } from "./backend/entry-pack-purchase";
+import { readEntryPackPaymentDisclosure } from "./backend/entry-pack-purchase";
 import {
   beginEntryPackCheckoutWithTransport,
   beginUnlimitedCheckoutWithTransport,
@@ -22,7 +23,7 @@ import {
   unlimitedPurchaseLayer,
 } from "./backend/pass-checkout-transport.server";
 import { unlimitedPassStartDatesWithTransport } from "./backend/passes-transport.server";
-import { getUnlimitedPassPaymentDisclosure } from "./backend/unlimited-pass-purchase";
+import { readUnlimitedPassPaymentDisclosure } from "./backend/unlimited-pass-purchase";
 import {
   beginEntryPackCheckoutSchema,
   payEntryPackCheckoutSchema,
@@ -32,7 +33,10 @@ import {
   missingUnlimitedGiftRecipientName,
   unlimitedGiftRecipientNameSchema,
 } from "./pass-purchase-details";
-import { unlimitedAutoRenewalAuthorizationSchema } from "./unlimited-auto-renewal";
+import {
+  type UnlimitedAutoRenewalDisclosure,
+  unlimitedAutoRenewalAuthorizationSchema,
+} from "./unlimited-auto-renewal";
 import { unlimitedPassSelectionSchema } from "./unlimited-pass";
 import { unlimitedCheckoutPredecessorLimit } from "./unlimited-pass-checkout";
 
@@ -79,10 +83,9 @@ type PassProductKind = "entry-pack" | "unlimited";
 type Disclosure = {
   readonly locale: Locale;
   readonly earlyStartRequired: boolean;
-  readonly renewal?: Omit<
-    NonNullable<Parameters<typeof getUnlimitedPassPaymentDisclosure>[2]>,
-    "nextRenewalOn"
-  > & { readonly nextRenewalOn: string };
+  readonly renewal?: Omit<UnlimitedAutoRenewalDisclosure, "nextRenewalOn"> & {
+    readonly nextRenewalOn: string;
+  };
 };
 
 /** The disclosure a checkout shows, worded in the purchase's language. */
@@ -90,16 +93,17 @@ const formatDisclosure = (
   product: PassProductKind,
   { locale, earlyStartRequired, renewal }: Disclosure
 ) =>
-  product === "entry-pack"
-    ? getEntryPackPaymentDisclosure(locale, earlyStartRequired)
-    : getUnlimitedPassPaymentDisclosure(
+  (product === "entry-pack"
+    ? readEntryPackPaymentDisclosure(locale, earlyStartRequired)
+    : readUnlimitedPassPaymentDisclosure(
         locale,
         earlyStartRequired,
         renewal && {
           ...renewal,
           nextRenewalOn: plainDateStringSchema.make(renewal.nextRenewalOn),
         }
-      );
+      )
+  ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
 
 const orderId = (value: string) => orderIdSchema.make(value);
 const plainDate = (value: string) => plainDateStringSchema.make(value);
@@ -118,15 +122,12 @@ const beginAction = defineWorkspaceAction(
       case "ready":
         return {
           ...result,
-          disclosure: getEntryPackPaymentDisclosure(
-            result.disclosure.locale,
-            result.disclosure.earlyStartRequired
-          ),
+          disclosure: yield* formatDisclosure("entry-pack", result.disclosure),
         };
       case "terms_changed":
         return {
           status: result.status,
-          disclosure: formatDisclosure("entry-pack", result.disclosure),
+          disclosure: yield* formatDisclosure("entry-pack", result.disclosure),
         };
       default:
         return result;
@@ -156,7 +157,7 @@ const makeRepriceAction = (productKind: PassProductKind) =>
       return result.status === "terms_changed"
         ? {
             status: result.status,
-            disclosure: formatDisclosure(productKind, result.disclosure),
+            disclosure: yield* formatDisclosure(productKind, result.disclosure),
           }
         : result;
     })
@@ -187,7 +188,7 @@ const makePayAction = (productKind: PassProductKind) =>
       return result.status === "terms_changed"
         ? {
             status: result.status,
-            disclosure: formatDisclosure(productKind, result.disclosure),
+            disclosure: yield* formatDisclosure(productKind, result.disclosure),
           }
         : result;
     })
@@ -264,7 +265,7 @@ const beginUnlimitedAction = defineWorkspaceAction(
           ...retiredOrders(result),
           selection: input.selection,
           validFrom: plainDate(result.validFrom),
-          disclosure: formatDisclosure("unlimited", result.disclosure),
+          disclosure: yield* formatDisclosure("unlimited", result.disclosure),
         };
       case "capacity_unavailable":
       case "draft_voided":
@@ -277,7 +278,7 @@ const beginUnlimitedAction = defineWorkspaceAction(
       case "terms_changed":
         return {
           status: result.status,
-          disclosure: formatDisclosure("unlimited", result.disclosure),
+          disclosure: yield* formatDisclosure("unlimited", result.disclosure),
           ...retiredOrders(result),
         };
       case "status":

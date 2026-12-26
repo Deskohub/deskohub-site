@@ -145,6 +145,7 @@
   "booking_checkout_code_referral_applied": "Referral invitation discount applied 🎉",
   "booking_checkout_code_awaiting_price": "The price changed before the code could apply. Accept the updated price, then apply the code again.",
   "booking_checkout_code_unavailable": "That discount, voucher, or referral code isn’t available. Check it and try again, or continue with the current price.",
+  "booking_checkout_code_not_checked": "We couldn’t check this code right now. Try again in a moment, or continue with the current price.",
   "booking_checkout_code_already_attributed": "This account already has a referral, and it can’t be changed. You can continue with the current price.",
   "booking_checkout_code_ineligible": "Referral codes apply only to your first booking. You can continue with the current price.",
   "booking_checkout_code_already_applied": "This code is already applied to your order.",

@@ -27,6 +27,16 @@ A reservation page restored from signed Pay state shows availability as it will 
 
 `loadPayableCheckout` in the Pay page (`app/[locale]/(site)/(minimal-header)/checkout/pay/page.tsx`) tells an answer from an outage. `isOrderUnconfirmed` classifies every load failure exhaustively. A refused order or token, or a reservation Dotypos no longer has, shows the expired link with a restart. A Dotypos, database, backend, or configuration outage shows `CheckoutPayUnconfirmed`, which offers no payment and links to the same Pay URL. Never show an outage as an expired link.
 
+One outage still shows the expired link: a missing or invalid key ring (`CHECKOUT_PAY_STATE_KEYS`) fails as `SealedStateTokenError`, the same error as a bad token, so the page can't tell them apart (`page.test.tsx`, "restarts an order when its key ring can't be read").
+
+An unchecked discount code is kept by signing a new Pay state (`keepUncheckedCode`), which needs the hold deadline. A Pay state signed without `holdExpiresAt` reads it from the database, so while the database is down that code can't be kept. Neither can one whose check outlives the action's deadline, about 55 seconds in production: Dotypos retries can run longer.
+
+## Payment documents
+
+Read the terms and operating rules a payment shows, checks, and records from `PaymentSubmitDocuments` (`features/checkout/backend/checkout/payment-submit-documents.ts`). Its live layer, `publishedPaymentDocuments` (`features/legal/published-payment-documents.ts`), picks the version from the automatic renewal release gate on each read. Never call `getLegalDocumentVersion` for these documents without that decision: a page that shows one version while Pay checks another refuses every payment.
+
+Read them once per payment request and pass that copy on: `CheckoutService` records the `documents` its caller checked and never reads the gate itself, because a second read can answer differently and record a version the customer didn't accept. Website reservation Pay sends the versions it showed as `acceptedDocuments`; `readAcceptedPaymentDocuments` compares them, and a mismatch returns `terms_changed` so Pay asks again.
+
 ## Reservation records
 
 - Customer-facing reads of Dotypos reservation details go through `ReservationRecords` (`features/reservation/backend/reservation-records.ts`). `CheckoutStatusService` and `CustomerReservationHistoryService` take the records layer through `withRecords`. Their `Live` layers, which the status page and account history use, read `ReservationRecords.Live`, so a staff edit in Dotypos shows on the next load; keep browser pages live. Only the MCP read tools (`CustomerAgentToolsLive`) pass `SharedReservationRecordsLive`, because agent reads are the quota risk. Booking checks, fulfillment, cleanup, and writes read Dotypos directly.

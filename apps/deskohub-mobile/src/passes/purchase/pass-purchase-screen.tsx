@@ -707,6 +707,7 @@ function PassPurchaseFlow({
   const tier = passTierTitle(choice.tier, locale);
   const unconfirmed = attempt.current?.unconfirmed === true;
   const currentQuote = step === "pay" ? purchase?.quote : undefined;
+  const unappliedCode = currentQuote?.price.unappliedDiscountCode;
   const total =
     currentQuote?.price.total ?? advertisedPassPrice(kind, choice, catalog);
   const selectedStart = currentQuote?.validFrom ?? choice.startDate;
@@ -799,6 +800,8 @@ function PassPurchaseFlow({
             tone="warning"
             message={
               notice ??
+              (unappliedCode &&
+                unappliedCodeMessage[unappliedCode.reason]({}, { locale })) ??
               (unconfirmed
                 ? m.booking_checkout_unconfirmed({}, { locale })
                 : undefined)
@@ -883,6 +886,11 @@ function PassPurchaseFlow({
     </KeyboardAvoidingView>
   );
 }
+
+const unappliedCodeMessage = {
+  "not-checked": m.booking_checkout_code_not_checked,
+  unavailable: m.booking_checkout_code_unavailable,
+} as const;
 
 const purchaseInputContent = ({
   orderId: _orderId,

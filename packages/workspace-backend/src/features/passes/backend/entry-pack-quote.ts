@@ -45,7 +45,7 @@ export const quoteEntryPack = Effect.fn("quoteEntryPack")(function* (input: {
     input.product.size
   );
   const discounts = yield* DiscountService;
-  const quote = yield* discounts.quote({
+  const discountInput = {
     product: input.product,
     discountableSubtotal: getEntryPackPrice(input.product),
     firstServiceDate: validFrom,
@@ -53,12 +53,15 @@ export const quoteEntryPack = Effect.fn("quoteEntryPack")(function* (input: {
     bookedAt: input.purchasedAt,
     locale: input.locale,
     dotyposCustomerId: input.buyer,
-    ...(input.submittedCode !== undefined && {
-      submittedCode: input.submittedCode,
-    }),
     ...(input.referralCode !== undefined && {
       referralCode: input.referralCode,
     }),
+  };
+  const quote = yield* discounts.quote({
+    ...discountInput,
+    ...(input.submittedCode !== undefined && {
+      submittedCode: input.submittedCode,
+    }),
   });
-  return { quote, validFrom, validUntil };
+  return { quote, discountInput, validFrom, validUntil };
 });
