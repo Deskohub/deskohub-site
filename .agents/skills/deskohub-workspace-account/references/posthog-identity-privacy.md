@@ -366,6 +366,16 @@ they carry the traffic category and the name of a recognized assistant.
 - The capture keeps `<reservation or payment attempt ID>:<event>` as a local
   correlation key. `posthog-node` generates a fresh UUIDv7 for each capture
   of these events, so PostHog records repeat captures separately.
+- So exactly one process captures each payment event. A booking payment that
+  the backend settles for the website (`Checkout.submitReservation`,
+  `continueReservationPayment`, `refreshReservationStatus`, and both payment
+  webhooks) is captured by the backend through `sendPaymentAnalytics`, even
+  when the website hangs up, and its answer lists no `analytics`. The website
+  still records what an answer lists, for a backend from before that. Pass
+  purchases have no reservation, so their payments send no event.
+- An RPC's events carry the agent traffic of the website's visitor, classified
+  in `CallerContextLive` from the user agent and `Signature-Agent` the caller
+  headers forward.
 - The event names live in `features/checkout/reservation-lifecycle-events.ts`,
   which the administration's reservation history
   (`features/administration/posthog-reservation-history.ts`) reads them back

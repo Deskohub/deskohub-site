@@ -40,7 +40,6 @@ import {
   Exit,
   Layer,
   Match,
-  Option,
   Predicate,
   Schedule,
   Schema,
@@ -208,6 +207,8 @@ const holdCapabilities = [
   ReservationHoldCleanupScheduleService,
   CheckoutAnalytics,
   SealedStateKeys,
+  TeamTableHoldClaims,
+  OpenSpaceTableMoves,
 ] as const;
 
 type HoldCapabilities =
@@ -218,7 +219,9 @@ type HoldCapabilities =
   | WorkspaceTableAssignmentService
   | ReservationHoldCleanupScheduleService
   | CheckoutAnalytics
-  | SealedStateKeys;
+  | SealedStateKeys
+  | TeamTableHoldClaims
+  | OpenSpaceTableMoves;
 
 /** Reservation hold acquisition for checkout attempts. */
 export class ReservationHolds extends Context.Service<
@@ -228,17 +231,9 @@ export class ReservationHolds extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const context = Context.pick(...holdCapabilities)(
+      const services = Context.pick(...holdCapabilities)(
         yield* Effect.context<HoldCapabilities>()
       );
-      const teamTableClaims = yield* Effect.serviceOption(TeamTableHoldClaims);
-      const moves = yield* Effect.serviceOption(OpenSpaceTableMoves);
-      const claimsContext = Option.isSome(teamTableClaims)
-        ? Context.add(context, TeamTableHoldClaims, teamTableClaims.value)
-        : context;
-      const services = Option.isSome(moves)
-        ? Context.add(claimsContext, OpenSpaceTableMoves, moves.value)
-        : claimsContext;
       return ReservationHolds.of({
         holdForAttempt: (request) =>
           holdForAttemptWithCapacity(request).pipe(
@@ -338,13 +333,6 @@ const holdForAttemptWithCapacity = Effect.fnUntraced(function* (
     !recheckTeamTableAuthority
   )
     return yield* holdForAttempt(request);
-  const moves = yield* Effect.serviceOption(OpenSpaceTableMoves);
-  if (Option.isNone(moves)) {
-    return yield* new WorkspaceTableUnavailableError({
-      date: getReservationDateBounds(reservation).first.toString(),
-      reservation: { kind: "table" },
-    });
-  }
   return yield* withTeamTableBookingCapacity(
     {
       reservation,
@@ -355,7 +343,7 @@ const holdForAttemptWithCapacity = Effect.fnUntraced(function* (
       recheckTeamTableAuthority.pipe(
         Effect.andThen(holdForAttempt({ ...request, teamTableCapacity }))
       )
-  ).pipe(Effect.provideService(OpenSpaceTableMoves, moves.value));
+  );
 });
 
 const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
@@ -366,7 +354,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
   const reservations = yield* WorkspaceReservationRepository;
   const dotypos = yield* DotyposService;
   const checkoutAnalytics = yield* CheckoutAnalytics;
-  const teamTableClaims = yield* Effect.serviceOption(TeamTableHoldClaims);
+  const teamTableClaims = yield* TeamTableHoldClaims;
 
   const releaseHoldCreation = (
     creation: HoldCreationClaim,
@@ -648,10 +636,8 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
           date: getReservationDateBounds(selected).first.toString(),
           reservation: { kind: selected.kind },
         });
-        if (!request.teamTableCapacity || Option.isNone(teamTableClaims))
-          return yield* unavailable;
-        const claims = teamTableClaims.value;
-        const receipt = yield* claims.create({
+        if (!request.teamTableCapacity) return yield* unavailable;
+        const receipt = yield* teamTableClaims.create({
           reservationId: reservationDraft.id,
           customerId: booking.customer,
           reservation: selected,
@@ -660,12 +646,15 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
           note: formatWorkspaceReservationNote(create),
         });
         if (receipt.kind === "released") {
-          yield* claims.finishCheckout(receipt.claim, Temporal.Now.instant());
+          yield* teamTableClaims.finishCheckout(
+            receipt.claim,
+            Temporal.Now.instant()
+          );
         }
         if (receipt.kind !== "active") return yield* unavailable;
         return {
           record: receipt.record,
-          team: { claims, claim: receipt.claim },
+          team: { claims: teamTableClaims, claim: receipt.claim },
         };
       }).pipe(
         Effect.tapError(
@@ -679,8 +668,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
 
             const retained =
               checkoutDetails.reservation.kind === "table" &&
-              Option.isSome(teamTableClaims) &&
-              (yield* teamTableClaims.value.find(reservationDraft.id).pipe(
+              (yield* teamTableClaims.find(reservationDraft.id).pipe(
                 Effect.map((claim) => claim !== undefined),
                 Effect.orElseSucceed(() => true)
               ));
@@ -1529,26 +1517,25 @@ const findSettledAttemptReservation = Effect.fnUntraced(function* (
   ) {
     const { id, reservationHoldExpiresAt, dotyposCustomerId } = existingAttempt;
     const now = Temporal.Now.instant();
-    const claims = yield* Effect.serviceOption(TeamTableHoldClaims);
+    const claims = yield* TeamTableHoldClaims;
     if (
-      Option.isSome(claims) &&
       reservationHoldExpiresAt &&
       Temporal.Instant.compare(reservationHoldExpiresAt, now) > 0
     ) {
-      const claim = yield* claims.value.find(id);
+      const claim = yield* claims.find(id);
       const customerId = yield* getDotyposCustomerId(dotyposCustomerId);
       const receipt =
         claim?.purpose === "checkout" && !claim.cancelRequestedAt
-          ? yield* claims.value.inspect(claim, customerId)
+          ? yield* claims.inspect(claim, customerId)
           : undefined;
       if (
         claim &&
         receipt?.kind === "active" &&
         receipt.record.status === "NEW"
       ) {
-        yield* claims.value.remember(claim, [receipt.record.id]);
+        yield* claims.remember(claim, [receipt.record.id]);
         yield* attachTeamTableCheckoutHold({
-          claims: claims.value,
+          claims,
           claim,
           reservations,
           record: receipt.record,

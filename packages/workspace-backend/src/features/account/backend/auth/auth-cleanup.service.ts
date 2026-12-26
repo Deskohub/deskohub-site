@@ -24,7 +24,10 @@ export type DeletedAuthRowCounts = {
   readonly agentRefreshReplays: number;
   /** Customer accounts marked deleted because their login is gone. */
   readonly orphanedAccounts: number;
-  /** Never-used logins of unpaid gifts, removed with their email address. */
+  /**
+   * Never-used logins of unpaid gifts and failed staff changes, removed with
+   * their email address.
+   */
   readonly unusedGiftLogins: number;
 };
 
@@ -57,8 +60,8 @@ interface IAuthCleanupService {
  * encrypted token response a rotated refresh token keeps for its reuse
  * window is cleared once that window has passed. It also tombstones
  * customer accounts whose login is gone, and removes a bounded batch of the
- * logins that unpaid gifts left for people who never signed in. No queue,
- * archive, or provider cleanup runs here.
+ * logins that unpaid gifts and failed staff changes left for people who
+ * never signed in. No queue, archive, or provider cleanup runs here.
  */
 export class AuthCleanupService extends Context.Service<
   AuthCleanupService,

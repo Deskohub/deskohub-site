@@ -185,7 +185,7 @@ export const reservationAdministration =
           Layer.provide(AccountingSnapshotKeyService.Default)
         ),
         reservationAccess,
-        WorkspaceTableAssignmentService.Default.pipe(
+        WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
           Layer.provide(WorkspaceReservationRepository.Default)
         )
       ).pipe(Layer.provideMerge(ContainerDotypos))

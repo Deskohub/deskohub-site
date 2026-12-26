@@ -9,6 +9,7 @@ import {
   type ReservationInvitation,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-invitation-capability";
 import { ReservationInviteeEmailKeys } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-email-keys.service";
+import { capturedCloudLog } from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -56,6 +57,7 @@ describe.skipIf(!testDatabase)(
     if (!testDatabase) return;
     const { db } = testDatabase;
     const reservationIds: WorkspaceReservationId[] = [];
+    const log = capturedCloudLog();
 
     afterAll(async () => {
       for (const id of reservationIds) {
@@ -122,17 +124,25 @@ describe.skipIf(!testDatabase)(
       };
     };
 
+    type AccountFailure = "unauthenticated" | "unavailable";
+    /** The account's nth read fails for the nth reason, the last repeating. */
     const authorize = (
       input: {
         readonly orderId: WorkspaceReservationId;
         readonly accessCookie?: string;
         readonly invitationCookie?: string;
       },
-      reason: "unauthenticated" | "unavailable" = "unauthenticated"
-    ) =>
-      makeReservationAccessAuthorization.pipe(
+      ...reasons: readonly AccountFailure[]
+    ) => {
+      let reads = 0;
+      const readAccount = Effect.suspend(() => {
+        const reason = reasons[reads] ?? reasons.at(-1) ?? "unauthenticated";
+        reads += 1;
+        return Effect.fail(new CustomerAccountAccessError({ reason }));
+      });
+      return makeReservationAccessAuthorization.pipe(
         Effect.flatMap((forAccount) =>
-          forAccount(Effect.fail(new CustomerAccountAccessError({ reason })))({
+          forAccount(readAccount)({
             ...input,
             locale: "en-US",
           })
@@ -145,11 +155,13 @@ describe.skipIf(!testDatabase)(
             Layer.mock(CustomerAccountSections, {}),
             Layer.mock(CustomerDotyposAdapter, {}),
             Layer.mock(ReviewAccounts, {}),
-            Layer.mock(ReservationInviteeEmailKeys, {})
+            Layer.mock(ReservationInviteeEmailKeys, {}),
+            log.layer
           )
         ),
         Effect.runPromise
       );
+    };
 
     const accessCookieOf = (
       orderId: WorkspaceReservationId,
@@ -223,6 +235,29 @@ describe.skipIf(!testDatabase)(
       expect((await authorize({ orderId }, "unavailable"))._tag).toBe(
         "Failure"
       );
+    });
+
+    test("logs an account it could only not read the second time", async () => {
+      const { orderId } = await insertBooking(2);
+      const logged = async (...reasons: readonly AccountFailure[]) => {
+        log.lines.length = 0;
+        const result = await authorize({ orderId }, ...reasons);
+        return { answer: result._tag, lines: log.lines.length };
+      };
+
+      expect(await logged("unauthenticated", "unavailable")).toEqual({
+        answer: "Success",
+        lines: 1,
+      });
+      expect(await logged("unauthenticated")).toEqual({
+        answer: "Success",
+        lines: 0,
+      });
+      // The caller logs the failure this one answers with.
+      expect(await logged("unavailable")).toEqual({
+        answer: "Failure",
+        lines: 0,
+      });
     });
   }
 );

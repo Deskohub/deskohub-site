@@ -32,6 +32,7 @@ import {
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
 import {
   checkoutAttemptIdSchema,
@@ -40,6 +41,7 @@ import {
 } from "@/features/checkout/checkout-identifiers";
 import { checkoutDetailsSchema } from "@/features/checkout/schemas/checkout-details";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import {
@@ -228,6 +230,7 @@ describe.skipIf(!postgresDatabase)(
         recordCheckoutAnalytics().layer
       );
       const holds = ReservationHolds.Default.pipe(
+        Layer.provide(unusedTeamTableHolds),
         Layer.provide(
           Layer.mergeAll(
             shared,
@@ -254,6 +257,7 @@ describe.skipIf(!postgresDatabase)(
         )
       );
       const cleanup = ReservationHoldCleanupService.Default.pipe(
+        Layer.provide(noSharedPaymentWindow),
         Layer.provide(UnpaidHoldRelease.Default),
         Layer.provide(
           Layer.mergeAll(

@@ -5,6 +5,7 @@ import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import {
   AdminDiscountMutationRefused,
   AdminDiscountsUnavailable,
+  workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -91,6 +92,10 @@ DiscountOperations.Live = Layer.mock(DiscountOperations)({
     }),
 });
 
+const updateTag = mock((_tag: string) => undefined);
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, updateTag }));
+
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 type RpcClient = Effect.Success<
   ReturnType<typeof import("@deskohub/workspace-rpc").makeWorkspaceRpcClient>
@@ -148,6 +153,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  updateTag.mockClear();
   localCalls.length = 0;
   remoteCalls.length = 0;
 });
@@ -181,6 +187,26 @@ describe("discount administration over the Workspace backend", () => {
     ]);
   });
 
+  test("mutates remotely and updates the tags the backend invalidated", async () => {
+    const result = {
+      kind: mutation.kind,
+      createdDiscountId: null,
+      createdCodeId: null,
+      createdVoucherId: null,
+    };
+    remoteResult = Effect.succeed({
+      result,
+      invalidated: [workspaceCacheTags.calendarDiscounts],
+    });
+
+    expect(await Effect.runPromise(mutateDiscounts("en-US", mutation))).toEqual(
+      result
+    );
+    expect(updateTag.mock.calls).toEqual([
+      [workspaceCacheTags.calendarDiscounts],
+    ]);
+  });
+
   test("answers a refused mutation as the port's error with its code", async () => {
     remoteResult = Effect.fail(
       new AdminDiscountMutationRefused({
@@ -197,6 +223,7 @@ describe("discount administration over the Workspace backend", () => {
       _tag: "OperationNotFound",
       code: "dotypos-customer-not-found",
     });
+    expect(updateTag).not.toHaveBeenCalled();
     expect(remoteCalls).toEqual([
       { name: "mutateAdministrationDiscounts", payload: { mutation } },
     ]);

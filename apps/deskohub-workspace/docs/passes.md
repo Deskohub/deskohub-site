@@ -129,7 +129,8 @@ Calendar sales and discount-code date restrictions treat the purchase as booked
 at checkout. Their service date is the Prague purchase date for an Entry pack
 and the chosen first day for an Unlimited membership. A paid pass purchase
 uses the buyer's first-booking benefit if the buyer applies it, and it counts
-as a paid booking for referral rules. [Referrals](referrals.md)
+as a paid booking for referral rules until the buyer withdraws from it in
+full. [Referrals](referrals.md)
 
 The pass becomes active when payment is confirmed, and the buyer receives a
 confirmation email. An unsuccessful payment releases the discounts it held.
@@ -190,6 +191,11 @@ proportional charge applies once use has started:
   30, rounded down to whole CZK. The withdrawal day counts as used, and access
   continues to the end of it. Once the last day has ended, the service is fully
   provided and the membership can't be withdrawn from.
+
+A withdrawal that refunds the whole price also gives the buyer back the discount
+code, voucher credit and first-booking discount the purchase used, as soon as it
+is recorded, even when they covered the whole price. A partial refund keeps them
+used. [Discount codes and vouchers](discount-codes.md#vouchers)
 
 A withdrawal cancels every booking the customer no longer has a right to,
 including a day staff moved in Dotypos to a date after the membership ends. It

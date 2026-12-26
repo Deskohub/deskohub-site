@@ -102,7 +102,8 @@ const ProfileCompletionReferralOutcome = Schema.Union([
 
 /** A profile as the visitor entered it, read with this default phone region. */
 export const AccountProfileUpdateRequest = Schema.Struct({
-  released: Schema.Boolean,
+  /** Ignored: the backend decides its switches itself. Older websites send it. */
+  released: Schema.optionalKey(Schema.Boolean),
   phoneRegion: Schema.NonEmptyString,
   profile: Schema.Struct(ProfileInput),
 });
@@ -112,7 +113,8 @@ export const AccountProfileUpdateRequest = Schema.Struct({
  * referral cookie, which the website keeps; the result says when to forget it.
  */
 export const AccountProfileCompletionRequest = Schema.Struct({
-  released: Schema.Boolean,
+  /** Ignored: the backend decides its switches itself. Older websites send it. */
+  released: Schema.optionalKey(Schema.Boolean),
   phoneRegion: Schema.NonEmptyString,
   profile: Schema.Struct({
     ...ProfileInput,

@@ -14,6 +14,7 @@ import {
 import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import { ReservationInvoiceService } from "@deskohub/workspace-backend/features/accounting/backend/reservation-invoice.service";
 import { manageReservationInvoiceOver } from "@deskohub/workspace-backend/features/accounting/reservation-invoice-rpc-handlers";
+import { onlyReleased } from "@deskohub/workspace-backend/features/feature-flags/backend/fixed-release-switches.test-utils";
 import {
   getReservationAccessCookieName,
   issueReservationAccessCookie,
@@ -289,6 +290,7 @@ const callAs = async <A, E, R>(
   const process = Layer.mergeAll(
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
     database.layer,
+    onlyReleased(),
     WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
     Layer.succeed(WorkspaceSessionAuthority, {
       getSession: async () =>
@@ -353,7 +355,7 @@ const unexpected = <Outcome>(outcome: Outcome) =>
   `unexpected: ${JSON.stringify(outcome)}`;
 
 /** Logged once an authorized invitee call reaches the Dotypos read. */
-const dotyposReadFailure = '"errorTag":"WorkspaceReservationDetailsError"';
+const dotyposReadFailure = '"_tag":"WorkspaceReservationDetailsError"';
 
 const calls = {
   "Checkout.refreshReservationStatus": async ({ orderId }, visitor) => {
@@ -364,7 +366,6 @@ const calls = {
           orderId,
           returnOutcome: "unknown",
           provider: "nexi",
-          release: { seatingMap: false },
         })
       )
     );
@@ -392,19 +393,7 @@ const calls = {
     const { outcome, logged } = await callAs(
       visitor,
       Effect.flatMap(checkout, (client) =>
-        client("Checkout.preparePaymentRetry", {
-          orderId,
-          release: {
-            calendarSales: false,
-            customerDiscounts: false,
-            discountCodes: false,
-            referrals: false,
-            coworkPasses: false,
-            office: false,
-            teamTable: false,
-            overnight: false,
-          },
-        })
+        client("Checkout.preparePaymentRetry", { orderId })
       )
     );
     if (
@@ -454,12 +443,8 @@ const calls = {
         client("ReservationInvitees.resend", { orderId, inviteeId })
       )
     );
-    if (
-      Result.isSuccess(outcome) ||
-      !logged("reservation.invitation.resend-failed")
-    )
-      return unexpected(outcome);
-    if (logged('"errorTag":"InvitationResendRefused"')) return "refused";
+    if (Result.isSuccess(outcome)) return unexpected(outcome);
+    if (logged('"_tag":"InvitationResendRefused"')) return "refused";
     return logged(dotyposReadFailure) ? "customer" : unexpected(outcome);
   },
   "ReservationInvoice.state": async ({ orderId }, visitor) => {

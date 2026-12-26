@@ -1,4 +1,6 @@
+import { classifyAgentTraffic } from "@deskohub/workspace-domain/shared/agent-traffic/agent-traffic";
 import {
+  type AnonymousCaller,
   Caller,
   CallerContext,
   CampaignUnsubscribeRejected,
@@ -8,7 +10,16 @@ import {
   EmailPreferencesRpcs,
   MarketingManagementAccessToken,
 } from "@deskohub/workspace-rpc";
-import { Cause, Clock, Effect, Exit, Layer, Match, References } from "effect";
+import {
+  Cause,
+  Clock,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Option,
+  References,
+} from "effect";
 import {
   resolveRpcSession,
   WorkspaceSessionAuthority,
@@ -16,6 +27,36 @@ import {
 import { CampaignUnsubscribeService } from "./features/email-campaigns/backend/campaign-unsubscribe.service";
 import { exchangeCapability } from "./features/reservation/backend/exchange-capability";
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
+import { logUnavailableFailure } from "./shared/answer-unavailable";
+import { CurrentAgentTraffic } from "./shared/backend/workspace-request-context";
+
+/** A crash whose reason is already logged and must not reach the website. */
+class LoggedCrash extends Error {}
+
+/**
+ * Logs why a call crashed: its client only learns that it did. A crash beside
+ * a failure is on the line that `answerFailure` logs for the failure.
+ */
+const logCrash = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+  Effect.tapCause(call, (cause) =>
+    Cause.hasDies(cause) &&
+    !Cause.hasFails(cause) &&
+    !(Cause.squash(cause) instanceof LoggedCrash)
+      ? Effect.logError("RPC call crashed", { cause })
+      : Effect.void
+  );
+
+/** The agent traffic of the website's visitor, as the website classifies it. */
+const callerAgentTraffic = ({
+  signatureAgent,
+  userAgent,
+}: Pick<AnonymousCaller, "signatureAgent" | "userAgent">) =>
+  classifyAgentTraffic({
+    get: (name) =>
+      name === "signature-agent"
+        ? (signatureAgent ?? null)
+        : Option.getOrNull(userAgent),
+  });
 
 export const CallerContextLive = Layer.effect(
   CallerContext,
@@ -29,9 +70,14 @@ export const CallerContextLive = Layer.effect(
           (session) =>
             effect.pipe(
               Effect.provideService(Caller, { ...caller, session }),
+              Effect.provideService(
+                CurrentAgentTraffic,
+                callerAgentTraffic(caller)
+              ),
               Effect.annotateSpans({ correlationId: caller.correlationId })
             )
         ).pipe(
+          logCrash,
           Effect.annotateLogs({
             correlationId: caller.correlationId,
             rpcMethod: rpc._tag,
@@ -49,8 +95,12 @@ const campaignRpc = <A, E extends { readonly _tag: string }, R>(
       Match.when("CampaignUnsubscribeTokenInvalid", () =>
         Effect.fail(new CampaignUnsubscribeRejected())
       ),
+      // The crash reaches the website, so the failure isn't its cause.
       Match.orElse(() =>
-        Effect.die(new Error("Email preferences are unavailable"))
+        Effect.andThen(
+          logUnavailableFailure("EmailPreferencesUnavailable", error),
+          Effect.die(new LoggedCrash("Email preferences are unavailable"))
+        )
       )
     )
   );

@@ -89,14 +89,19 @@ export class AccountDataExportLoadError extends Data.TaggedError(
   readonly kind: AccountDataExportFailureKind;
 }> {}
 
-/** Logs the step's fixed values, never its cause, and fails with them. */
+/**
+ * Logs the step's fixed values and what failed, and fails with the values
+ * alone. The caller gets no cause, so this line is the only one that has it.
+ */
 export const failAccountDataExportLoad = (
   code: AccountDataExportFailureCode,
-  kind: AccountDataExportFailureKind
+  kind: AccountDataExportFailureKind,
+  cause?: unknown
 ) =>
   Effect.logError("Account data export could not be assembled", {
     failureCode: code,
     failureKind: kind,
+    ...(cause !== undefined && { cause }),
   }).pipe(
     Effect.andThen(Effect.fail(new AccountDataExportLoadError({ code, kind })))
   );
@@ -203,7 +208,7 @@ export const authorizeAccountDataExport: Effect.Effect<
     > =>
       isCustomerAccountAccessDenial(error)
         ? Effect.fail(new AccountDataExportUnavailableError())
-        : failAccountDataExportLoad("account.authority", "unreadable")
+        : failAccountDataExportLoad("account.authority", "unreadable", error)
   )
 );
 
@@ -522,7 +527,9 @@ export class AccountDataExportRecords extends Context.Service<
           "access-grants.json": toSectionJson({ accessGrants: grants }),
           "withdrawals.json": toSectionJson(accountWithdrawals),
         }).pipe(
-          Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
+          Effect.catch((cause) =>
+            failAccountDataExportLoad("archive", "unreadable", cause)
+          )
         );
 
         const documents = toArchiveDocuments(invoiceDocuments);
@@ -602,7 +609,8 @@ const readSection = <A>(
     Effect.catch((error) =>
       failAccountDataExportLoad(
         code,
-        error instanceof ReadLimitExceededError ? "over-limit" : "unreadable"
+        error instanceof ReadLimitExceededError ? "over-limit" : "unreadable",
+        error
       )
     )
   );

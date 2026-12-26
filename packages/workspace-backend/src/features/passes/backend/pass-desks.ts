@@ -202,8 +202,8 @@ const readDeskLabels = Effect.fn("readPassDeskLabels")(
     );
   },
   Effect.timeout("3 seconds"),
-  catchRecoverableCause(() =>
-    Effect.logWarning("Pass desks could not be read").pipe(
+  catchRecoverableCause((cause) =>
+    Effect.logWarning("Pass desks could not be read", { cause }).pipe(
       Effect.as(new Map<OrderId, string>())
     )
   )

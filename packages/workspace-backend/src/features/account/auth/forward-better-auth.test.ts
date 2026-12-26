@@ -7,6 +7,7 @@ import { forwardBetterAuth } from "./forward-better-auth";
 import { magicLinkPreviewE2ELogCode } from "./magic-link-policy";
 import { reportPreviewAuthDelivery } from "./preview-auth-delivery";
 
+const noReleases = () => Effect.succeed([]);
 const publicOrigin = "https://immutable-preview.example.test";
 const request = {
   surface: "better-auth",
@@ -35,6 +36,7 @@ test("forwards auth to its configured origin with only trusted address and auth 
       publicOrigin,
       clientAddress: Option.some("192.0.2.30"),
       userAgent: Option.some("Synthetic browser"),
+      releaseHeaders: noReleases,
       handler: async (forwarded) => {
         expect(forwarded.url).toBe(publicOrigin + request.pathAndQuery);
         expect(forwarded.headers.get("host")).toBeNull();
@@ -64,12 +66,40 @@ test("forwards auth to its configured origin with only trusted address and auth 
 
 const neverDispatch = {
   publicOrigin,
+  releaseHeaders: noReleases,
   clientAddress: Option.none(),
   userAgent: Option.none(),
   handler: async () => {
     throw new Error("Rejected request was dispatched");
   },
 };
+
+test("lets the backend's release decisions overrule headers the exchange carries", async () => {
+  const received: (string | null)[] = [];
+  const forward = (releases: readonly (readonly [string, string])[]) =>
+    Effect.runPromise(
+      forwardBetterAuth(
+        {
+          ...request,
+          headers: [["x-deskohub-passkey-release", "open"]],
+        },
+        {
+          ...neverDispatch,
+          releaseHeaders: (pathname) => {
+            expect(pathname).toBe("/api/auth/sign-in/magic-link");
+            return Effect.succeed(releases);
+          },
+          handler: async (forwarded) => {
+            received.push(forwarded.headers.get("x-deskohub-passkey-release"));
+            return new Response("{}");
+          },
+        }
+      )
+    );
+  await forward([]);
+  await forward([["x-deskohub-passkey-release", "decided"]]);
+  expect(received).toEqual([null, "decided"]);
+});
 
 test("rejects an oversized body before constructing the auth request", async () => {
   const result = await Effect.runPromise(
@@ -137,6 +167,7 @@ test("forwards discovery only by exact path with GET or HEAD", async () => {
           publicOrigin,
           clientAddress: Option.none(),
           userAgent: Option.none(),
+          releaseHeaders: noReleases,
           handler: async () => new Response("{}"),
         }
       )
@@ -160,6 +191,7 @@ const forwardDeletion = (status: number, tombstoned: boolean) =>
         publicOrigin,
         clientAddress: Option.none(),
         userAgent: Option.none(),
+        releaseHeaders: noReleases,
         // The deletion hook runs in its own Effect run inside the handler.
         handler: async () => {
           await Effect.runPromise(

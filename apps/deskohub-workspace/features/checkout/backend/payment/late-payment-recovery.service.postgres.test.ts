@@ -30,6 +30,7 @@ import type { WorkspaceReservationId } from "@/features/reservation/persistence-
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
@@ -93,6 +94,7 @@ describe.skipIf(!testDatabase)(
     ).pipe(Layer.provide(testDatabase.layer));
 
     const recoveryLayer = LatePaymentRecoveryService.Default.pipe(
+      Layer.provide(unusedTeamTableHolds),
       Layer.provide(UnpaidHoldRelease.Default),
       Layer.provideMerge(
         Layer.mergeAll(

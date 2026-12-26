@@ -3,6 +3,7 @@ import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import {
   CustomerAccountAccessError,
   CustomerAccountFailureCause,
+  isCustomerAccountRefusal,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   AccountAccessRefused,
@@ -10,6 +11,7 @@ import {
   Caller,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Ref, Schema } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import {
@@ -18,11 +20,13 @@ import {
 } from "../checkout/checkout-discount-runtime";
 import { ReferralRelease } from "../referrals/referral.service";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
+import { ReferralReleaseGateForRun } from "../referrals/referral-release-gate-run";
 import {
   makeRememberedReferral,
   RememberedReferral,
 } from "../referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
+import { decideReleaseForCaller } from "./auth/caller-release";
 import { RpcAccountDeletionEndpoint } from "./auth/container-account-deletion-endpoint";
 import { saveAccountLocalePreference } from "./auth/customer-locale-preference";
 import { callerSession } from "./auth/rpc-session";
@@ -60,31 +64,44 @@ export const accountAccessRefused = (error: { readonly _tag: string }) =>
       })
     : new AccountAccessRefused({ reason: "unavailable" });
 
-const invalidProfile = Effect.mapError(
-  () => new AccountAccessRefused({ reason: "unavailable" })
+/** Answers a failed account call; the account's own refusals are no fault. */
+export const orAccountAccessRefused = answerFailure(
+  accountAccessRefused,
+  isCustomerAccountRefusal
 );
 
-const releaseLayer = (released: boolean) => {
-  const decision = Effect.succeed(released);
-  return Layer.mergeAll(
-    Layer.succeed(ReferralReleaseGate, { isOpen: decision, decision }),
-    Layer.succeed(ReferralRelease, decision)
-  );
-};
+/** The caller sent a profile that isn't one, which is no fault. */
+const invalidProfile = answerFailure(
+  () => new AccountAccessRefused({ reason: "unavailable" }),
+  () => true
+);
 
-const profileLayer = (released: boolean) =>
-  Layer.mergeAll(
-    rpcCurrentCustomerAccount,
-    CustomerProfileService.Default.pipe(
-      Layer.provide(CustomerAccountSections.Default),
-      Layer.provide(CustomerAccountLinkRepository.Default),
-      Layer.provide(checkoutAccountAuthentication),
-      Layer.provide(CustomerDotyposAdapter.Default),
-      Layer.provide(ContainerDotypos)
+/** The referral release for the caller, decided once per save. */
+const referralRelease = Layer.unwrap(
+  Effect.map(
+    decideReleaseForCaller(
+      ReferralReleaseGate.isOpen.pipe(Effect.provide(ReferralReleaseGateForRun))
     ),
-    checkoutReferralService.pipe(Layer.provide(ContainerDotypos)),
-    ReferralSignupIntentRepository.Default
-  ).pipe(Layer.provideMerge(releaseLayer(released)));
+    (open) =>
+      Layer.merge(
+        ReferralReleaseGate.fromDecision(open),
+        Layer.succeed(ReferralRelease, Effect.succeed(open))
+      )
+  )
+);
+
+const profileLayer = Layer.mergeAll(
+  rpcCurrentCustomerAccount,
+  CustomerProfileService.Default.pipe(
+    Layer.provide(CustomerAccountSections.Default),
+    Layer.provide(CustomerAccountLinkRepository.Default),
+    Layer.provide(checkoutAccountAuthentication),
+    Layer.provide(CustomerDotyposAdapter.Default),
+    Layer.provide(ContainerDotypos)
+  ),
+  checkoutReferralService.pipe(Layer.provide(ContainerDotypos)),
+  ReferralSignupIntentRepository.Default
+).pipe(Layer.provideMerge(referralRelease));
 
 /**
  * The website keeps the remembered referral cookie: the code arrives in the
@@ -133,7 +150,7 @@ const accountDeletion = (outcome: CustomerAccountDeletionOutcome) =>
 
 export const AccountRpcHandlers = AccountRpcs.toLayer(
   AccountRpcs.of({
-    "Account.updateProfile": ({ released, phoneRegion, profile }) =>
+    "Account.updateProfile": ({ phoneRegion, profile }) =>
       Schema.decodeUnknownEffect(customerProfileSchemas(phoneRegion).save)(
         profile
       ).pipe(
@@ -141,13 +158,12 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         Effect.flatMap((save) =>
           collectCacheInvalidation(
             updateCurrentCustomerProfile(save).pipe(
-              Effect.provide(profileLayer(released))
+              Effect.provide(profileLayer)
             )
-          ).pipe(Effect.mapError(accountAccessRefused))
+          ).pipe(orAccountAccessRefused)
         )
       ),
     "Account.completeProfile": Effect.fnUntraced(function* ({
-      released,
       phoneRegion,
       profile,
       rememberedReferralCode,
@@ -160,11 +176,11 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         completeCurrentCustomerProfile(save).pipe(
           Effect.provide(
             forwardedRememberedReferral(rememberedReferralCode, forgotten).pipe(
-              Layer.provideMerge(profileLayer(released))
+              Layer.provideMerge(profileLayer)
             )
           )
         )
-      ).pipe(Effect.mapError(accountAccessRefused));
+      ).pipe(orAccountAccessRefused);
       return {
         result: {
           completion: result,
@@ -191,7 +207,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
             )
           )
         )
-      ).pipe(Effect.mapError(accountAccessRefused)),
+      ).pipe(orAccountAccessRefused),
     "Account.lookupAresBusiness": ({ ico }) =>
       Effect.flatMap(CompanyLookupService, (companies) =>
         companies.lookup(ico)
@@ -203,7 +219,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
             )
           )
         ),
-        Effect.mapError(accountAccessRefused)
+        orAccountAccessRefused
       ),
     // The verified session, not an active account: a pending deletion must
     // be able to retry. Every outcome is a result.
@@ -224,7 +240,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         Effect.flatMap((current) => current.peek),
         Effect.flatMap(accountCustomerLinkFor),
         Effect.provide(rpcCurrentCustomerAccount),
-        Effect.mapError(accountAccessRefused)
+        orAccountAccessRefused
       ),
     // The session the caller context resolved: deletion-pending and review
     // sessions keep their preference, as `findSavedLocalePreference` does;

@@ -19,6 +19,8 @@ export class DiscountAffirmationUnavailableError extends Data.TaggedError(
 )<{
   readonly message: string;
   readonly discountIds: readonly DiscountId[];
+  /** The provider's failure, unless the provider logged it itself. */
+  readonly cause?: unknown;
 }> {}
 
 export type DiscountResolutionError =

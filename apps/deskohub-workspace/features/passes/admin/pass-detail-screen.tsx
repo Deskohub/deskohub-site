@@ -473,8 +473,7 @@ function Consent({ detail, locale }: PassDetailProps) {
               {" · "}
               {formatAdministrationDateTime(item.acceptedAt, locale)}
             </p>
-            {(item.acknowledgements?.entryPackEarlyStartRequested ||
-              item.acknowledgements?.unlimitedPassEarlyStartRequested) && (
+            {item.acknowledgements?.earlyPerformanceConsent && (
               <p>{m.passesEarlyStart({}, { locale })}</p>
             )}
           </li>

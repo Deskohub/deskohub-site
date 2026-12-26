@@ -175,7 +175,7 @@ describe("account data export route", () => {
     expectPrivate(response);
   });
 
-  test("answers an unreadable source with a private generic 500 and logs only fixed codes", async () => {
+  test("answers an unreadable source with a private generic 500 and logs what failed", async () => {
     sources = {
       ...sources,
       payments: Effect.fail(new SyntheticSourceFailure()),
@@ -190,7 +190,7 @@ describe("account data export route", () => {
     const logged = loggedText();
     expect(logged).toContain("payments");
     expect(logged).toContain("unreadable");
-    expect(logged).not.toContain("SyntheticSourceFailure");
+    expect(logged).toContain("SyntheticSourceFailure");
   });
 
   test("answers an exceeded limit with the same private 500", async () => {

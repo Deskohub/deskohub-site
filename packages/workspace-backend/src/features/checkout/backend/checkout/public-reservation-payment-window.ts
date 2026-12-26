@@ -1,6 +1,7 @@
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option } from "effect";
+import { logAccountOutage } from "../../../account/backend/account-outage";
 import { CustomerAccountReservationOwnership } from "../../../account/backend/customer-account-reservation-ownership";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
@@ -48,7 +49,10 @@ export const readAuthorPaymentWindow = Effect.fn(
 ) {
   if (!(yield* getPublicReservationPaymentAccount())) return undefined;
   const ownership = yield* CustomerAccountReservationOwnership;
-  const author = yield* ownership.activeAccountId.pipe(Effect.option);
+  const author = yield* ownership.activeAccountId.pipe(
+    Effect.tapError((failure) => logAccountOutage("unavailable", failure)),
+    Effect.option
+  );
   if (Option.isNone(author)) return undefined;
 
   const reservations = yield* WorkspaceReservationRepository;

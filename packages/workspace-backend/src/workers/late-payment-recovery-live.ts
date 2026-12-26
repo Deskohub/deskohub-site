@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Layer } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
 import { AccountingStorage } from "../features/accounting/accounting-storage";
@@ -9,10 +9,7 @@ import { FioPaymentSettlementRepository } from "../features/checkout/backend/rep
 import { LatePaymentRecoveryRepository } from "../features/checkout/backend/repositories/late-payment-recovery.repository";
 import { WorkspaceTableAssignmentService } from "../features/checkout/backend/reservation/workspace-table-assignment.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
-import {
-  CoworkPassesReleaseGate,
-  CoworkPassesReleaseGateForRun,
-} from "../features/passes/backend/cowork-passes-release-gate";
+import { CoworkPassesReleaseGateForRun } from "../features/passes/backend/cowork-passes-release-gate";
 import { AvailabilityClaims } from "../features/reservation/backend/availability-claims";
 import { AdvisoryAvailabilityInventory } from "../features/reservation/backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "../features/reservation/backend/google-calendar-workspace-limitations.service";
@@ -24,7 +21,6 @@ import { WorkspaceReservationRepository } from "../features/reservation/backend/
 import { OpenSpaceTableMoves } from "../features/team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "../features/team-table/backend/team-table-hold-claims";
 import { TeamTableInventory } from "../features/team-table/backend/team-table-inventory";
-import { TeamTableReleaseGate } from "../features/team-table/backend/team-table-release-gate";
 import { TeamTableReleaseGateForRun } from "../features/team-table/backend/team-table-release-gate-run";
 import {
   ContainerCalendarResources,
@@ -45,24 +41,6 @@ const releaseGates = Layer.merge(
   TeamTableReleaseGateForRun
 ).pipe(Layer.provide(StandaloneFeatureFlagSourcesLayer));
 
-const availabilityGates = Layer.effect(
-  AvailabilityGates,
-  Effect.gen(function* () {
-    const coworkPasses = yield* Effect.serviceOption(CoworkPassesReleaseGate);
-    const teamTable = yield* Effect.serviceOption(TeamTableReleaseGate);
-    return {
-      coworkPasses: Option.match(coworkPasses, {
-        onNone: () => Effect.succeed(false),
-        onSome: (gate) => gate.isOpen,
-      }),
-      teamTable: Option.match(teamTable, {
-        onNone: () => Effect.succeed(false),
-        onSome: (gate) => gate.isOpen,
-      }),
-    };
-  })
-);
-
 const calendarLimitations =
   GoogleCalendarWorkspaceLimitationsService.Default.pipe(
     Layer.provide(
@@ -78,7 +56,7 @@ const calendarLimitations =
 const availability = WorkspaceAvailabilityLive.pipe(
   Layer.provide(
     Layer.mergeAll(
-      availabilityGates,
+      AvailabilityGates.FromReleaseGates,
       AdvisoryAvailabilityInventory.Provider.pipe(
         Layer.provide(calendarLimitations)
       ),
@@ -99,7 +77,7 @@ const repositories = Layer.mergeAll(
 
 const dotyposWork = Layer.mergeAll(
   UnpaidHoldRelease.Default,
-  WorkspaceTableAssignmentService.Default,
+  WorkspaceTableAssignmentService.WithoutPassDayMoves,
   TeamTableHoldClaims.Default,
   OpenSpaceTableMoves.Default
 ).pipe(
