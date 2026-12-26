@@ -32,6 +32,7 @@ import {
 } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalService } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.service";
 import { WithdrawalEmails } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-emails.service";
@@ -103,9 +104,8 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
   const dotypos = makeInMemoryDotypos({ tables: [] });
   let isDotyposDown = false;
   const layer = Layer.mergeAll(
-    UnlimitedPassWithdrawals.Default.pipe(
-      Layer.provide(UnlimitedPassWithdrawalContracts.Default)
-    ),
+    UnlimitedPassWithdrawals.Default,
+    UnlimitedPassWithdrawalContracts.Default,
     WithdrawalRepository.Default
   ).pipe(
     Layer.provideMerge(
@@ -137,6 +137,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       A,
       E,
       | UnlimitedPassWithdrawals
+      | UnlimitedPassWithdrawalContracts
       | WithdrawalRepository
       | WorkspaceDatabase
       | WorkspaceDatabaseAdvisoryLock
@@ -294,8 +295,8 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
 
   const find = (id: string, accountId: CustomerAccountId) =>
     run(
-      Effect.flatMap(UnlimitedPassWithdrawals, (family) =>
-        family.find({ contractId: id, accountId, locale: "en-US" })
+      Effect.flatMap(UnlimitedPassWithdrawalContracts, (contracts) =>
+        contracts.find({ contractId: id, accountId, locale: "en-US" })
       )
     );
 
@@ -317,6 +318,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       paidAmount: contract.paidAmount,
       refundAmount: assessment.refundAmount,
       refundBasis: assessment.refundBasis,
+      prepareContract: contract.prepareWithdrawal,
     };
   };
 
@@ -1083,6 +1085,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     await expectRefused({
       ...statement,
       contract: { kind: "reservation", id: day.id },
+      prepareContract: prepareReservationWithdrawal(day.id),
     });
   });
 

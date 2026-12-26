@@ -17,6 +17,7 @@ import {
   FindCustomerResult,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { Cause, Effect, Exit, Layer, Option, Result, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -1681,6 +1682,7 @@ describe.skipIf(!testDatabase)(
               submittedAt,
               periodEndsAt: submittedAt.add({ hours: 24 * 14 }),
               paidAmount: paid,
+              prepareContract: prepareReservationWithdrawal(reservationId),
               ...(refund === "full"
                 ? { refundAmount: paid, refundBasis: { kind: "full" as const } }
                 : {

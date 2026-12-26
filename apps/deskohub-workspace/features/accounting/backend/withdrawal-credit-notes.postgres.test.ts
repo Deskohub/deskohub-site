@@ -7,12 +7,12 @@ import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiContractIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { FulfillmentLedger } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
-import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
+import { prepareEntryPackWithdrawal } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
 import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
-import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
+import { prepareUnlimitedPassWithdrawal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import { ReservationCancellation } from "@deskohub/workspace-backend/features/reservation/backend/reservation-cancellation.service";
-import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawals";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.service";
@@ -217,13 +217,7 @@ describe.skipIf(!database)(
         Effect.map(ReservationWithdrawals, (family) => ({ get: () => family }))
       ).pipe(
         Layer.provide(ReservationWithdrawals.Default),
-        Layer.provide(
-          Layer.mergeAll(
-            cancellation,
-            serviceLayer,
-            Layer.mock(ReservationWithdrawalContracts, {})
-          )
-        )
+        Layer.provide(Layer.mergeAll(cancellation, serviceLayer))
       );
       return WithdrawalService.Default.pipe(
         Layer.provide(
@@ -324,6 +318,7 @@ describe.skipIf(!database)(
             paidAmount: paid,
             refundAmount: paid,
             refundBasis: { kind: "full" },
+            prepareContract: prepareReservationWithdrawal(reservation.id),
           });
           yield* (yield* WithdrawalService).settleRecorded({
             contract,
@@ -432,6 +427,7 @@ describe.skipIf(!database)(
                 unstarted: 1,
                 total: 2,
               },
+              prepareContract: prepareReservationWithdrawal(reservation.id),
             });
           yield* (yield* WithdrawalService).settleRecorded({
             contract,
@@ -517,7 +513,6 @@ describe.skipIf(!database)(
             Layer.mergeAll(
               storage,
               harness.serviceLayer,
-              Layer.mock(EntryPackWithdrawalContracts, {}),
               Layer.mock(ReservationCancellation, {})
             )
           ),
@@ -553,6 +548,7 @@ describe.skipIf(!database)(
               paidAmount: paid,
               refundAmount: paid,
               refundBasis: { kind: "full" },
+              prepareContract: prepareEntryPackWithdrawal(fullPass.orderId),
             });
           yield* (yield* EntryPackWithdrawals).cancel({
             contractId: fullPass.orderId,
@@ -719,7 +715,6 @@ describe.skipIf(!database)(
               WithdrawalRepository.Default.pipe(Layer.provide(database.layer)),
               harness.serviceLayer,
               WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
-              Layer.mock(UnlimitedPassWithdrawalContracts, {}),
               Layer.mock(DotyposService, {
                 getReservationsByIds: () => Effect.succeed([]),
               })
@@ -828,7 +823,6 @@ describe.skipIf(!database)(
               WithdrawalRepository.Default.pipe(Layer.provide(database.layer)),
               invoiceCancellationLayer,
               WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
-              Layer.mock(UnlimitedPassWithdrawalContracts, {}),
               Layer.mock(DotyposService, {
                 getReservationsByIds: () => Effect.succeed([]),
               })
@@ -913,6 +907,7 @@ describe.skipIf(!database)(
             paidAmount: paid,
             refundAmount: paid,
             refundBasis: { kind: "full" },
+            prepareContract: prepareUnlimitedPassWithdrawal(fullPass.orderId),
           })
         ).pipe(Effect.provide(makeUnlimitedLayer({ failDocument: true })))
       );
@@ -1077,6 +1072,9 @@ describe.skipIf(!database)(
               unstarted: 29,
               total: 30,
             },
+            prepareContract: prepareUnlimitedPassWithdrawal(
+              partialPass.orderId
+            ),
           })
         ).pipe(Effect.provide(makeUnlimitedLayer({ failDocument: true })))
       );
@@ -1095,6 +1093,9 @@ describe.skipIf(!database)(
               unstarted: 29,
               total: 30,
             },
+            prepareContract: prepareUnlimitedPassWithdrawal(
+              partialPass.orderId
+            ),
           })
         ).pipe(Effect.provide(makeUnlimitedLayer({ failDocument: true })))
       );
@@ -1149,6 +1150,9 @@ describe.skipIf(!database)(
               unstarted: 29,
               total: 30,
             },
+            prepareContract: prepareUnlimitedPassWithdrawal(
+              partialPass.orderId
+            ),
           })
         ).pipe(Effect.provide(makeUnlimitedLayer()))
       );
@@ -1368,6 +1372,7 @@ describe.skipIf(!database)(
             paidAmount: price,
             refundAmount: price,
             refundBasis: { kind: "full" },
+            prepareContract: prepareReservationWithdrawal(paid.reservation.id),
           })
         ).pipe(
           Effect.provide(

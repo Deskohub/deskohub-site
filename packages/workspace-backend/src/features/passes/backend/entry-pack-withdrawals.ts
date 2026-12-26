@@ -17,7 +17,6 @@ import {
   type WithdrawableContractFamily,
 } from "../../withdrawal/withdrawable-contract";
 import { isEntryPackClaimCancelledByWithdrawal } from "./entry-pack-redemption";
-import { EntryPackWithdrawalContracts } from "./entry-pack-withdrawal-contracts";
 import {
   decodePassWithdrawalOrderId,
   markPassWithdrawalRefund,
@@ -35,13 +34,11 @@ export class EntryPackWithdrawals extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const contracts = yield* EntryPackWithdrawalContracts;
       const { db, transaction } = yield* WorkspaceDatabase;
       const reservations = yield* ReservationCancellation;
       const invoiceCancellations = yield* InvoiceCancellationService;
       return {
         kind,
-        find: contracts.find,
         cancel: Effect.fn("EntryPackWithdrawals.cancel")(
           function* ({ contractId, refundAmount, refundBasis }) {
             const id = decodePassWithdrawalOrderId(contractId);

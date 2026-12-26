@@ -4,10 +4,7 @@ import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/p
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalService as Withdrawals } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.service";
-import {
-  withdrawalContractReaderFamilies,
-  withdrawalContractReaders,
-} from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-contract-readers";
+import { withdrawalContractReaders } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalRecording } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-recording";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -17,7 +14,6 @@ import {
   CustomerAccountSections,
 } from "@/features/account";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
 import { ReservationWithdrawals } from "@/features/reservation/backend/reservation-withdrawals";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
@@ -45,18 +41,10 @@ export class WithdrawalService extends Withdrawals {
                 Layer.provide(ReservationCancellation.Live)
               ),
               UnlimitedPassWithdrawals.Default.pipe(
-                Layer.provide(AccountingStorage.Live),
                 Layer.provide(WorkspaceDotyposLayer),
                 Layer.provide(WorkspaceDatabaseAdvisoryLock.Default)
               )
-            ).pipe(
-              Layer.provide(
-                Layer.merge(
-                  withdrawalContractReaderFamilies,
-                  InvoiceCancellationService.LiveOverDatabase
-                )
-              )
-            )
+            ).pipe(Layer.provide(InvoiceCancellationService.LiveOverDatabase))
           )
         ),
         WithdrawalRecording.Default.pipe(

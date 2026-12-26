@@ -20,7 +20,6 @@ import {
   workspaceReservations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
-import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import { InvoiceCancellationService } from "../../accounting/invoice-cancellation.service";
 import {
   ContractCancellationError,
@@ -33,7 +32,6 @@ import {
   releaseUnlimitedPassDays,
   UnlimitedPassHoldsUnavailable,
 } from "./unlimited-pass-holds";
-import { UnlimitedPassWithdrawalContracts } from "./unlimited-pass-withdrawal-contracts";
 
 const kind = "unlimited-pass" as const;
 
@@ -74,12 +72,10 @@ export class UnlimitedPassWithdrawals extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const contracts = yield* UnlimitedPassWithdrawalContracts;
       const database = yield* WorkspaceDatabase;
       const { db } = database;
       const dotypos = yield* DotyposService;
       const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
-      const _snapshots = yield* AccountingDocumentSnapshots;
       const invoiceCancellations = yield* InvoiceCancellationService;
       const pending = () =>
         new ContractCancellationError({
@@ -90,7 +86,6 @@ export class UnlimitedPassWithdrawals extends Context.Service<
         });
       return {
         kind,
-        find: contracts.find,
         cancel: Effect.fn("UnlimitedPassWithdrawals.cancel")(function* ({
           contractId,
           withdrawalId,

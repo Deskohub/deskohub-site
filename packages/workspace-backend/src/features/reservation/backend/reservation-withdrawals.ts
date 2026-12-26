@@ -34,7 +34,6 @@ import {
 import {
   hasRequestedEarlyPerformance,
   maxLegalEvidencePerReservation,
-  ReservationWithdrawalContracts,
 } from "./reservation-withdrawal-contracts";
 
 const kind = "reservation" as const;
@@ -52,13 +51,11 @@ export class ReservationWithdrawals extends Context.Service<
     this,
     Effect.gen(function* () {
       const { db } = yield* WorkspaceDatabase;
-      const contracts = yield* ReservationWithdrawalContracts;
       const cancellation = yield* ReservationCancellation;
       const invoiceCancellations = yield* InvoiceCancellationService;
 
       return {
         kind,
-        find: contracts.find,
         cancel: Effect.fn("ReservationWithdrawals.cancel")(function* ({
           contractId,
           withdrawalId,

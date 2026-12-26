@@ -3,7 +3,6 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
-import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { withdrawalIdSchema } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
 import { Effect, Layer } from "effect";
@@ -47,8 +46,6 @@ const cancelWith = async (
             Layer.mergeAll(
               Layer.mock(WorkspaceDatabase, {}),
               Layer.mock(InvoiceCancellationService, {
-                recordForWithdrawal: () => Effect.succeed(null),
-                deliverWithdrawalNotices: () => Effect.void,
                 reconcileForWithdrawal: () => Effect.void,
               }),
               Layer.mock(ReservationCancellation, {
@@ -57,8 +54,7 @@ const cancelWith = async (
                     requested.push(input);
                     return { outcome: "already_cancelled" } as const;
                   }),
-              }),
-              Layer.mock(ReservationWithdrawalContracts, {})
+              })
             )
           )
         )

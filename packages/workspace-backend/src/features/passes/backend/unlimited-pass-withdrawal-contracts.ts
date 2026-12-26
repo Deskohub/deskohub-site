@@ -34,13 +34,16 @@ import { passPurchases } from "../../../db/schema";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import { releaseWithdrawnPromotions } from "../../withdrawal/backend/withdrawn-promotions";
 import {
+  type ContractWithdrawalRecorder,
   type WithdrawableContract,
   type WithdrawableContractReader,
   WithdrawableContractUnavailableError,
+  WithdrawalContractChangedError,
 } from "../../withdrawal/withdrawable-contract";
 import { getPassWithdrawalLabel } from "./pass-withdrawal-label";
 import {
   decodePassWithdrawalOrderId,
+  lockPassOrderForWithdrawal,
   markPassWithdrawalRefund,
   paidPassAmount,
   readPaidPassForWithdrawal,
@@ -114,7 +117,7 @@ const assessUnlimitedPassWithdrawal = (input: {
 };
 
 /** The cutoff and refund obligation commit with the buyer's statement. */
-export const recordUnlimitedPassWithdrawal = Effect.fn(
+const recordUnlimitedPassWithdrawal = Effect.fn(
   "recordUnlimitedPassWithdrawal"
 )(function* (input: {
   readonly orderId: OrderId;
@@ -175,6 +178,35 @@ export const recordUnlimitedPassWithdrawal = Effect.fn(
   return periodEndsAt;
 });
 
+/**
+ * Locks an Unlimited pass order inside the withdrawal recording transaction
+ * before checking the ledger, then verifies the pass terms and commits its
+ * cutoff, refund mark, promotion release, and renewal end.
+ */
+export const prepareUnlimitedPassWithdrawal = (
+  contractId: string
+): ContractWithdrawalRecorder =>
+  Effect.fnUntraced(function* (commitment) {
+    const passOrderId = yield* lockPassOrderForWithdrawal(contractId);
+    return Effect.gen(function* () {
+      if (!passOrderId) {
+        return yield* new WithdrawalContractChangedError();
+      }
+      const periodEndsAt = yield* recordUnlimitedPassWithdrawal({
+        orderId: passOrderId,
+        accountId: commitment.accountId,
+        submittedAt: commitment.submittedAt,
+        paidAmount: commitment.paidAmount,
+        refundAmount: commitment.refundAmount,
+        refundBasis: commitment.refundBasis,
+      });
+      if (!periodEndsAt) {
+        return yield* new WithdrawalContractChangedError();
+      }
+      return periodEndsAt;
+    });
+  });
+
 /** Reads Unlimited passes for a withdrawal; cancelling one stays with the website. */
 export class UnlimitedPassWithdrawalContracts extends Context.Service<
   UnlimitedPassWithdrawalContracts,
@@ -229,6 +261,7 @@ export class UnlimitedPassWithdrawalContracts extends Context.Service<
                   earlyPerformanceConsent,
                 });
               },
+              prepareWithdrawal: prepareUnlimitedPassWithdrawal(id.value),
             });
           },
           Effect.mapError(

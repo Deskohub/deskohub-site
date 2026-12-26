@@ -11,6 +11,7 @@ import {
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ReservationInviteeRetention } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-retention.service";
 import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
@@ -1083,6 +1084,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
           paidAmount,
           refundAmount: paidAmount,
           refundBasis: { kind: "full" },
+          prepareContract: prepareReservationWithdrawal(id),
         })
       ).pipe(Effect.provide(WithdrawalRepository.Default))
     );

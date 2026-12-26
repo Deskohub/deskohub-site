@@ -9,26 +9,22 @@ import type { WithdrawalRecord } from "@deskohub/workspace-domain/features/withd
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Data, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   type ContractWithdrawalRow,
   contractWithdrawals,
-  workspaceReservations,
 } from "../../../db/schema";
-import { WorkspaceLocks } from "../../../db/workspace-locks";
 import {
   type ReadLimitExceededError,
   readLimitSentinel,
   requireWithinReadLimit,
 } from "../../../shared/backend/read-limit";
-import { recordEntryPackWithdrawal } from "../../passes/backend/entry-pack-withdrawal-contracts";
-import { lockPassOrderForWithdrawal } from "../../passes/backend/pass-withdrawal-payment";
-import { recordUnlimitedPassWithdrawal } from "../../passes/backend/unlimited-pass-withdrawal-contracts";
 import type {
+  ContractWithdrawalRecorder,
   WithdrawableContractRef,
-  WithdrawalBookingInterval,
+  WithdrawalContractChangedError,
 } from "../withdrawable-contract";
 
 /** A recorded withdrawal and how far its settlement got. */
@@ -88,10 +84,6 @@ export const withdrawalStepDoneAt = (
   step: WithdrawalSettlementStep
 ): Temporal.Instant | null => withdrawal[settlementStepColumns[step].doneAt];
 
-class WithdrawalContractChangedError extends Data.TaggedError(
-  "WithdrawalContractChangedError"
-) {}
-
 type NewContractWithdrawal = Pick<
   ContractWithdrawal,
   | "contract"
@@ -105,7 +97,7 @@ type NewContractWithdrawal = Pick<
   | "refundBasis"
 > & {
   readonly statementName: string;
-  readonly bookingIntervals?: readonly WithdrawalBookingInterval[];
+  readonly prepareContract: ContractWithdrawalRecorder;
 };
 
 /** Names the settlement run that holds a withdrawal's claim. */
@@ -298,70 +290,19 @@ export class WithdrawalRepository extends Context.Service<
           function* (withdrawal) {
             return yield* transaction(
               Effect.gen(function* () {
-                // The operator claim takes the same row lock before reading
-                // the ledger. No network work runs while this lock is held.
-                const [reservation] =
-                  withdrawal.contract.kind === "reservation"
-                    ? yield* db
-                        .select({
-                          id: workspaceReservations.id,
-                          state: workspaceReservations.reservationState,
-                          payment: workspaceReservations.paymentState,
-                          author: workspaceReservations.authorAccountId,
-                        })
-                        .from(workspaceReservations)
-                        .where(
-                          and(
-                            sql`${workspaceReservations.id} = ${withdrawal.contract.id}`,
-                            isNull(workspaceReservations.passId)
-                          )
-                        )
-                        .for("update")
-                    : [];
-                const passOrderId =
-                  withdrawal.contract.kind !== "reservation"
-                    ? yield* lockPassOrderForWithdrawal(withdrawal.contract.id)
-                    : undefined;
+                const commitContract = yield* withdrawal.prepareContract({
+                  accountId: withdrawal.accountId,
+                  submittedAt: withdrawal.submittedAt,
+                  periodEndsAt: withdrawal.periodEndsAt,
+                  paidAmount: withdrawal.paidAmount,
+                  refundAmount: withdrawal.refundAmount,
+                  refundBasis: withdrawal.refundBasis,
+                });
                 const existing = yield* findByContract(withdrawal.contract);
                 if (Option.isSome(existing)) {
                   return { withdrawal: existing.value, recorded: false };
                 }
-                let periodEndsAt = withdrawal.periodEndsAt;
-                if (withdrawal.contract.kind === "reservation") {
-                  if (
-                    reservation?.state !== "confirmed" ||
-                    reservation.payment !== "paid" ||
-                    reservation.author !== withdrawal.accountId
-                  ) {
-                    return yield* new WithdrawalContractChangedError();
-                  }
-                  // An explicit invitation resend holds this lock from its
-                  // withdrawal check through delivery. Hold it until commit.
-                  yield* WorkspaceLocks.reservationInviteeNotices(
-                    reservation.id
-                  );
-                } else {
-                  if (!passOrderId) {
-                    return yield* new WithdrawalContractChangedError();
-                  }
-                  const passWithdrawal = {
-                    orderId: passOrderId,
-                    accountId: withdrawal.accountId,
-                    submittedAt: withdrawal.submittedAt,
-                    paidAmount: withdrawal.paidAmount,
-                    refundAmount: withdrawal.refundAmount,
-                    refundBasis: withdrawal.refundBasis,
-                    bookingIntervals: withdrawal.bookingIntervals,
-                  };
-                  const passPeriodEndsAt =
-                    withdrawal.contract.kind === "entry-pack"
-                      ? yield* recordEntryPackWithdrawal(passWithdrawal)
-                      : yield* recordUnlimitedPassWithdrawal(passWithdrawal);
-                  if (!passPeriodEndsAt) {
-                    return yield* new WithdrawalContractChangedError();
-                  }
-                  periodEndsAt = passPeriodEndsAt;
-                }
+                const periodEndsAt = yield* commitContract;
                 const [inserted] = yield* db
                   .insert(contractWithdrawals)
                   .values({

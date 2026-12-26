@@ -13,7 +13,7 @@ import { InvoiceCancellationService } from "@deskohub/workspace-backend/features
 import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import { FulfillmentLedger } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { ReservationCancellation } from "@deskohub/workspace-backend/features/reservation/backend/reservation-cancellation.service";
-import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawals";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.service";
@@ -146,11 +146,8 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
         Layer.mergeAll(
           cancellation,
           Layer.mock(InvoiceCancellationService, {
-            recordForWithdrawal: () => Effect.succeed(null),
-            deliverWithdrawalNotices: () => Effect.void,
             reconcileForWithdrawal: () => Effect.void,
-          }),
-          Layer.mock(ReservationWithdrawalContracts, {})
+          })
         )
       )
     );
@@ -252,6 +249,7 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
               paidAmount: paid,
               refundAmount: paid,
               refundBasis: { kind: "full" },
+              prepareContract: prepareReservationWithdrawal(id),
             });
             yield* (yield* WithdrawalService).settleRecorded({
               contract,

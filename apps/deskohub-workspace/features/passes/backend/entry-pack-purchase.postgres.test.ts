@@ -30,6 +30,7 @@ import {
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import { prepareEntryPackWithdrawal } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
 import { payPassCheckout } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
 import {
   entryPackConfirmationDeliveryReports,
@@ -3070,6 +3071,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             paidAmount: paid,
             refundAmount: paid,
             refundBasis: { kind: "full" },
+            prepareContract: prepareEntryPackWithdrawal(payment.orderId),
           })
         ).pipe(
           Effect.provide(WithdrawalRepository.Default),

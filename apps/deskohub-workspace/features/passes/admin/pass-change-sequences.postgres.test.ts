@@ -30,7 +30,6 @@ import { PassChangeRefused } from "@deskohub/workspace-backend/features/passes/a
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { reconcileUnlimitedPassReleases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { createUnlimitedPassDayHold } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-dotypos-holds";
-import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
@@ -42,7 +41,6 @@ import {
 import { Effect, Layer, References, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { orderIdSchema } from "@/features/order";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
@@ -257,13 +255,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
       const services = UnlimitedPassWithdrawals.Default.pipe(
         Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(UnlimitedPassWithdrawalContracts, {}),
-            Layer.mock(AccountingDocumentSnapshots, {}),
-            Layer.mock(InvoiceCancellationService, {
-              reconcileForPassWithdrawal: () => Effect.void,
-            })
-          )
+          Layer.mock(InvoiceCancellationService, {
+            reconcileForPassWithdrawal: () => Effect.void,
+          })
         ),
         Layer.provideMerge(base)
       );

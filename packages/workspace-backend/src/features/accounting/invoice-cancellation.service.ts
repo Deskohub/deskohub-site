@@ -121,7 +121,7 @@ export interface ReservationInvoiceRecording
 }
 
 /** What a customer withdrawal recorded for an issued invoice. */
-export type WithdrawalInvoiceRecording =
+type WithdrawalInvoiceRecording =
   | ({
       readonly kind: "full_cancellation";
       readonly invoiceNumber: InvoiceNumber;
@@ -193,24 +193,6 @@ export interface IInvoiceCancellationService {
     WorkspaceTransaction
   >;
   /**
-   * Records the full cancellation or partial credit note owed by a customer
-   * withdrawal of a reservation inside the caller's transaction. Returns
-   * `null` when the reservation has no live invoice or when a partial
-   * withdrawal refunds nothing.
-   */
-  readonly recordForWithdrawal: (input: {
-    readonly reservationId: WorkspaceReservationId;
-    readonly withdrawalId: WithdrawalId;
-    readonly accountId: CustomerAccountId;
-    readonly refundAmount: Pick<Money, "value" | "exponent">;
-    readonly isFullWithdrawal: boolean;
-    readonly submittedAt: Temporal.Instant;
-  }) => Effect.Effect<
-    WithdrawalInvoiceRecording | null,
-    InvoiceCancellationError,
-    WorkspaceTransaction
-  >;
-  /**
    * Ensures a reservation withdrawal's corrective document exists (idempotent
    * on `(invoiceId, withdrawalId)`) and delivers any pending/failed notices.
    * Safe to repeat on settlement retries after a crash.
@@ -251,12 +233,6 @@ export interface IInvoiceCancellationService {
   readonly deliverPartialCreditNotices: (
     recording: Pick<InvoicePartialCreditRecording, "claims" | "record">
   ) => Effect.Effect<NoticeDelivery>;
-  /**
-   * Sends the notices claimed by a withdrawal recording (full or partial).
-   */
-  readonly deliverWithdrawalNotices: (
-    recording: WithdrawalInvoiceRecording | null
-  ) => Effect.Effect<void>;
   /**
    * Claims and sends every owed notice of a cancelled invoice (and any
    * partial credit notes on it) that failed or outlived its lease.
@@ -951,13 +927,11 @@ export class InvoiceCancellationService extends Context.Service<
         creditStandalone,
         deliverNotices,
         deliverPartialCreditNotices,
-        deliverWithdrawalNotices,
         plan,
         planForReservation,
         reconcileForPassWithdrawal,
         reconcileForWithdrawal,
         recordForReservation,
-        recordForWithdrawal,
         retryNotices,
         retryPartialCreditNotices,
       } satisfies IInvoiceCancellationService;

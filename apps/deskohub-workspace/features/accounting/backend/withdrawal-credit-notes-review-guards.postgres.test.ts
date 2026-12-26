@@ -45,13 +45,10 @@ import {
 import { invoiceRecordSchema } from "@deskohub/workspace-backend/features/accounting/invoice-record-schema";
 import { ReservationAdministrationService } from "@deskohub/workspace-backend/features/administration/reservation-administration.service";
 import { FulfillmentLedger } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
-import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
 import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
 import { makePassPurchaseFulfillment } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-fulfillment";
-import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import { ReservationCancellation } from "@deskohub/workspace-backend/features/reservation/backend/reservation-cancellation.service";
-import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawals";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.service";
@@ -434,8 +431,7 @@ describe.skipIf(!database)(
             Layer.mergeAll(
               database.layer,
               cancellationLayer,
-              invoiceCancellationsLayer,
-              Layer.mock(ReservationWithdrawalContracts, {})
+              invoiceCancellationsLayer
             )
           )
         );
@@ -595,8 +591,7 @@ describe.skipIf(!database)(
             Layer.mergeAll(
               database.layer,
               reservationCancellationLayer,
-              invLayer,
-              Layer.mock(EntryPackWithdrawalContracts, {})
+              invLayer
             )
           )
         );
@@ -730,7 +725,6 @@ describe.skipIf(!database)(
               kit.layer(),
               invLayer,
               WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
-              Layer.mock(UnlimitedPassWithdrawalContracts, {}),
               Layer.mock(DotyposService, {
                 getReservationsByIds: () => Effect.succeed([]),
               })
