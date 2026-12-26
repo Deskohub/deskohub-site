@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.47.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.46.0...dhw-v1.47.0) (2026-12-26)
+
+
+### Features
+
+* **dhw:** finish a reservation cancelled only in Dotypos ([5f9dca9](https://github.com/Deskohub/deskohub-site/commit/5f9dca9795f645f2134447426e408ca48c12816a))
+* **dhw:** list and retry held-up pass withdrawals ([c2a3b92](https://github.com/Deskohub/deskohub-site/commit/c2a3b9261c0b81a4db95553893a08779c5f99be1))
+* **dhw:** show how many reservations need attention in the overview ([d502b61](https://github.com/Deskohub/deskohub-site/commit/d502b61b302044df6166716a879d94f930dc488a))
+* **dhw:** show the preview line of each email in an automation dry run ([3d942d9](https://github.com/Deskohub/deskohub-site/commit/3d942d9db53092467aabe622f8aec5b0db67b437))
+
+
+### Bug Fixes
+
+* **dhw:** describe refused invoice email repeats ([856db31](https://github.com/Deskohub/deskohub-site/commit/856db3198269b4eac7c42b8467e4c979e70b72ac))
+* **dhw:** explain automation runs that wait for a shared email address ([a2dfbc4](https://github.com/Deskohub/deskohub-site/commit/a2dfbc419e7169ede2892594b818dbacf3c0e29b))
+* **dhw:** keep staff's answer and recheck a Dotypos cancellation ([e08935f](https://github.com/Deskohub/deskohub-site/commit/e08935f2f0ca66d6582345f28d6e11a364e04e30))
+* **workspace:** name the section that lists a pass change's bookings ([da5db1b](https://github.com/Deskohub/deskohub-site/commit/da5db1bf40e53c5b54a240536f0fed1f9f144534))
+* **workspace:** show staff a pass withdrawal that is held up ([fa677a9](https://github.com/Deskohub/deskohub-site/commit/fa677a9d637f6f759b0e68dd711feb81e0992daa))
+* **workspace:** show where Dotypos has moved pass bookings and keep passed visits ([ebfd25e](https://github.com/Deskohub/deskohub-site/commit/ebfd25e154ff2c7d05a368e0e15db2ecda2de6ee))
+
 ## [1.46.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.45.0...dhw-v1.46.0) (2026-12-23)
 
 
