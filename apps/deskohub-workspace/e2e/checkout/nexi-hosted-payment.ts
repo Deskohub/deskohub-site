@@ -579,7 +579,7 @@ const hostedFieldFrame = (page: Page, frameRef: string) =>
 
 // Inside its hosted-field iframe the field is the frame's only input.
 const cardFieldInput = (page: Page, target: NexiCardFieldTarget) =>
-  (target.frameRef
+  (target.frameRef !== undefined
     ? hostedFieldFrame(page, target.frameRef).locator("input")
     : locateSnapshotRef(page, target.ref)
   ).filter({ visible: true });
