@@ -1,10 +1,14 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import {
   type WorkspaceE2EDiagnosticCode,
   workspaceE2EError,
   workspaceE2ETimeoutError,
 } from "../errors";
-import { findNexiSandboxFailure } from "./nexi-sandbox-failure";
+import {
+  continueAfterNexiSandboxFailure,
+  findNexiSandboxFailure,
+  nexiSandboxFailureAnnotation,
+} from "./nexi-sandbox-failure";
 
 const failureWith = (diagnosticCode?: WorkspaceE2EDiagnosticCode) =>
   workspaceE2EError("Synthetic failure", {
@@ -45,4 +49,36 @@ test("leaves every other failure to stop the run", () => {
   ]) {
     expect(findNexiSandboxFailure(error)).toBeUndefined();
   }
+});
+
+test("never skips a Nexi sandbox failure whose cleanup also failed, while keeping the original Nexi annotation", async () => {
+  const original = failureWith("nexi_hosted_continue_provider_error_page");
+  const combined = workspaceE2EError("case failed and its cleanup failed", {
+    cause: original,
+    cleanupFailure: new Error("cleanup failed"),
+    diagnosticCode: "nexi_hosted_continue_provider_error_page",
+    operation: "test",
+  });
+
+  expect(findNexiSandboxFailure(combined)).toBeUndefined();
+
+  const annotations: { description?: string; type: string }[] = [];
+  const skip = mock(() => undefined);
+  let thrown: unknown;
+  try {
+    await continueAfterNexiSandboxFailure({ annotations, skip }, async () => {
+      throw combined;
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(thrown).toBe(combined);
+  expect(skip).not.toHaveBeenCalled();
+  expect(annotations).toEqual([
+    {
+      description: "nexi_hosted_continue_provider_error_page",
+      type: nexiSandboxFailureAnnotation,
+    },
+  ]);
 });

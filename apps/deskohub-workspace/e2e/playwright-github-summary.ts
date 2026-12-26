@@ -21,6 +21,7 @@ export const formatPlaywrightGitHubSummary = (
   let stoppedByNexi = 0;
   for (const test of suite.allTests()) {
     if (
+      test.outcome() === "skipped" &&
       test.annotations.some(({ type }) => type === nexiSandboxFailureAnnotation)
     )
       stoppedByNexi++;

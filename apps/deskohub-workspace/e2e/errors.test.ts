@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import {
   describeBrowserFailure,
+  formatWorkspaceE2EFailure,
   isWorkspaceE2ETimeout,
   withoutWorkspaceE2ETimeout,
   workspaceE2EError,
@@ -54,4 +55,19 @@ test("reports a timeout as an ordinary failure of the operation", async () => {
   expect(failed?.diagnosticCode).toBe(
     "provider_session_row_read_failed_after_redirect"
   );
+});
+
+test("formats a cleanup failure alongside the body failure without letting a cleanup timeout reclassify a body error", () => {
+  const combined = workspaceE2EError("case failed and its cleanup failed", {
+    cause: workspaceE2EError("Nexi rendered its payment error page", {
+      diagnosticCode: "nexi_hosted_continue_provider_error_page",
+    }),
+    cleanupFailure: workspaceE2ETimeoutError("Timed out running cleanup"),
+  });
+
+  expect(isWorkspaceE2ETimeout(combined)).toBe(false);
+  const formatted = formatWorkspaceE2EFailure(combined);
+  expect(formatted).toContain("Nexi rendered its payment error page");
+  expect(formatted).toContain("Cleanup failed:");
+  expect(formatted).toContain("Timed out running cleanup");
 });
