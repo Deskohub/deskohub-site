@@ -67,14 +67,13 @@ export const parseNexiBuildResponses = (
       status,
     }));
 
-const isNexiHost = ({ url }: { readonly url: URL }) =>
-  url.hostname.endsWith(".nexigroup.com");
+const isNexiHostUrl = (url: URL) => url.hostname.endsWith(".nexigroup.com");
 
-/** How many requests Nexi's own hosts answered with a 5xx. */
-export const countNexiServerErrors = (responseLog: string) =>
-  parseResponses(responseLog)
-    .filter(isNexiHost)
-    .filter(({ status }) => status >= 500).length;
+const isNexiHost = ({ url }: { readonly url: URL }) => isNexiHostUrl(url);
+
+/** Whether a single HTTP response is a 5xx from one of Nexi's own hosts. */
+export const isNexiServerErrorResponse = (url: URL, status: number) =>
+  isNexiHostUrl(url) && status >= 500;
 
 const isNexiHostedSessionDocument = ({
   method,
