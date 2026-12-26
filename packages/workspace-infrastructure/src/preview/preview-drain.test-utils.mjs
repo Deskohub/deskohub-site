@@ -1,5 +1,6 @@
+import { jest } from "bun:test";
 import assert from "node:assert/strict";
-import { setTimeout as wait } from "node:timers/promises";
+import { extendFixture, recordedRequests } from "./request-history.test-utils.mjs";
 import {
   previewEnvironmentState, previewQueueTopics,
 } from "../../../workspace-cloud-run/src/preview-environment.mjs";
@@ -11,10 +12,11 @@ import { setup } from "../../../../.github/actions/workspace-backend-preview/pro
 
 // GitHub records the closure to seconds. The provider cannot remove a
 // queue until that instant has passed and its drain still predates it.
-export const waitForPreviewClosure = pr => wait(Math.max(0, Date.parse(pr.closed_at) + 1 - Date.now()));
+// Tests hold the clock (test-clock.preload.ts), so move it there.
+export const passPreviewClosure = pr => jest.advanceTimersByTime(Math.max(0, Date.parse(pr.closed_at) + 1 - Date.now()));
 
 const bucket = previewEnvironmentState.bucket;
-export const drainStorageFixture = (run, pr, desired, dispatch) => {
+export const drainStorageFixture = (run, pr, desired, dispatch, { recordCalls = true } = {}) => {
   const number=Number(desired.resources.pr_number);
   const key = "preview-drains/v1/" + desired.environment_id + ".json";
   const receiptAccessToken = "synthetic-drain-writer-" + number;
@@ -23,7 +25,7 @@ export const drainStorageFixture = (run, pr, desired, dispatch) => {
   const confirmationKey = "preview-drain-confirmations/v1/" + desired.environment_id + ".json";
   const confirmationHooks = {};
   const confirmation = approvalStorage({ bucket, key: confirmationKey, hooks: confirmationHooks });
-  const calls = [];
+  const calls = recordCalls ? [] : undefined;
   const capture = { retired: false, stopped: true, approvals: [], uploads: 0, confirmations: 0 };
   // By default a merge also removes the integration's database branch at
   // once. Pass `retired: false` to model that removal separately.
@@ -34,7 +36,7 @@ export const drainStorageFixture = (run, pr, desired, dispatch) => {
   };
   const request = async (input, init) => {
     const url = new URL(input);
-    calls.push({url, method: init.method});
+    calls?.push({url, method: init.method});
     if (init.headers?.Authorization === "Bearer " + receiptAccessToken) {
       assert.equal(url.host, "storage.googleapis.com");
       const root = "/storage/v1/b/" + bucket;
@@ -80,18 +82,21 @@ export const drainStorageFixture = (run, pr, desired, dispatch) => {
     },
     verifyPublishersStopped: async () => capture.stopped,
   };
-    return { run, pr, desired, options, key, record, hooks, calls, capture, close, confirmation, confirmationKey, confirmationHooks };
+  return {
+    run, pr, desired, options, key, record, hooks, capture, close, confirmation, confirmationKey, confirmationHooks,
+    get calls() { return recordedRequests(calls); },
+  };
 };
 
-export const drainFixture = () => {
-  const mock = initialServiceSandbox();
+export const drainFixture = ({ recordCalls = true } = {}) => {
+  const mock = initialServiceSandbox({ recordCalls });
   const suite = setup();
   const forPr = (number) => {
     const run = mock.forPr(suite, number);
     const pr = suite.world.prs.get(number);
     const desired = run.desired;
     const dispatch = closingOptions(run);
-    const fixture=drainStorageFixture(run,pr,desired,dispatch);
+    const fixture=drainStorageFixture(run,pr,desired,dispatch,{ recordCalls });
     const {options}=fixture;
     const drain = async (count = previewQueueTopics.length) => {
       await publishForDrain(run);
@@ -100,7 +105,7 @@ export const drainFixture = () => {
         assert.deepEqual(await retirePreviewQueue(options), { state: "enqueue-revoked", topic });
       }
     };
-    return {...fixture,drain};
+    return extendFixture(fixture, { drain });
   };
   return { mock, suite, forPr };
 };

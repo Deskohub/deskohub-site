@@ -1,18 +1,24 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
   DotyposCustomerIdSchema,
+  DotyposRejected,
   DotyposReservationIdSchema,
+  DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { NexiCorrelationIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { CheckoutUnavailableError } from "@/features/checkout/backend/checkout/checkout-unavailable";
 import { makeOfficePayRouteFixture } from "@/features/checkout/backend/checkout/office-pay-route.test-utils";
-import type { PayableReservation } from "@/features/checkout/backend/checkout/payable-checkout.service";
+import type {
+  PayableCheckoutReadError,
+  PayableReservation,
+} from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { PayableCheckoutMock } from "@/features/checkout/backend/checkout/payable-checkout.service.mock";
 import {
   checkoutAttemptKeySchema,
@@ -51,6 +57,29 @@ mock.module("@/features/account/backend/saved-card.service", () => ({
   ...savedCards,
   loadCheckoutCards,
 }));
+let qrPaymentsEnabled = false;
+const paymentAccountModule = await import(
+  "@/features/checkout/backend/checkout/public-reservation-payment-account"
+);
+const { FioAccounts } = await import(
+  "@/features/checkout/backend/fio/fio-accounts.service"
+);
+mock.module(
+  "@/features/checkout/backend/checkout/public-reservation-payment-account",
+  () => ({
+    ...paymentAccountModule,
+    publicReservationPaymentAccountServices: Layer.unwrap(
+      Effect.sync(() =>
+        Layer.merge(
+          FioAccounts.Default,
+          paymentAccountModule.QrPaymentsReleaseGate.fromDecision(
+            qrPaymentsEnabled
+          )
+        )
+      )
+    ),
+  })
+);
 
 /** Configures the page's key ring as a value that doesn't parse. */
 let keyRingMalformed = false;
@@ -83,6 +112,8 @@ mock.module("next/server", () => ({
 
 /** Whether the held reservation behind the Pay state can still be paid. */
 let reservationPayable = true;
+/** The failure that keeps the page from reading the reservation, if any. */
+let readFailure: PayableCheckoutReadError | undefined;
 const payableCheckoutModule = await import(
   "@/features/checkout/backend/checkout/payable-checkout.service"
 );
@@ -132,6 +163,7 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
     reservationCancelledAt: null,
     cancellationCause: null,
     cancellationEmailSentAt: null,
+    dotyposCancellationSeenAt: null,
     paidAt: null,
     fulfilledAt: null,
     fulfillmentFailedAt: null,
@@ -141,8 +173,9 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
     updatedAt: at,
   });
 };
-const localPayableCheckout = PayableCheckoutMock((state) =>
-  reservationPayable
+const localPayableCheckout = PayableCheckoutMock((state) => {
+  if (readFailure) return Effect.fail(readFailure);
+  return reservationPayable
     ? Effect.succeed(heldReservation(state.orderId))
     : Effect.fail(
         new CheckoutUnavailableError({
@@ -150,8 +183,8 @@ const localPayableCheckout = PayableCheckoutMock((state) =>
           reason: "not_held",
           restartKind: state.reservation.kind,
         })
-      )
-).pipe(Layer.provide(SealedStateKeys.Default));
+      );
+}).pipe(Layer.provide(SealedStateKeys.Default));
 mock.module(
   "@/features/checkout/backend/checkout/payable-checkout.service",
   () => ({ ...payableCheckoutModule, localPayableCheckout })
@@ -206,20 +239,26 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     earlyPerformanceRequestRequired,
     freshPayUrl,
     payStateToken,
+    paymentStatusUrl,
     people,
+    startPaymentAction,
     variant,
   }: {
     readonly discountCodeForm: ReactNode;
     readonly earlyPerformanceRequestRequired: boolean;
     readonly freshPayUrl?: string;
     readonly payStateToken?: string;
+    readonly paymentStatusUrl?: string;
     readonly people?: OfficeCheckoutPeople;
+    readonly startPaymentAction?: object;
     readonly variant: string;
   }) => (
     <article
       data-early-performance={String(earlyPerformanceRequestRequired)}
       data-fresh-pay-url={freshPayUrl}
+      data-offers-qr={String(Boolean(startPaymentAction))}
       data-pay-state-token={payStateToken}
+      data-payment-status-url={paymentStatusUrl}
       data-booker-email={people?.contact.email}
       data-booker-name={people?.contact.name}
       data-invitee-email={people?.invitees[0]}
@@ -313,6 +352,16 @@ const sealCoworkPayState = ({
   );
 
 const distantDate = "2099-06-20";
+const dotyposUnavailable = new DotyposUnavailable({
+  operation: "getReservationStatus",
+  request: "reservation.status",
+  reason: "transport",
+});
+const databaseUnavailable = new EffectDrizzleQueryError({
+  query: "select synthetic",
+  params: [],
+  cause: new Error("synthetic connection refused"),
+});
 const tomorrow = () =>
   Temporal.Now.plainDateISO("Europe/Prague").add({ days: 1 }).toString();
 
@@ -384,11 +433,16 @@ describe("LocalizedCheckoutPayPage", () => {
   test("lets a customer pay for a held reservation", async () => {
     reservationPayable = true;
     discountCodeEntryEnabled = true;
+    qrPaymentsEnabled = false;
     const token = await sealCoworkPayState({ date: distantDate });
     const markup = await renderPayPage({ [payStateTokenQueryParam]: token });
 
     expect(attributeOf(markup, "data-variant")).toBe("pay");
+    expect(attributeOf(markup, "data-offers-qr")).toBe("false");
     expect(attributeOf(markup, "data-pay-state-token")).toBe(token);
+    expect(attributeOf(markup, "data-payment-status-url")).toStartWith(
+      "/cs-CZ/reservation/status/"
+    );
     expect(attributeOf(markup, "data-fresh-pay-url")).toBeUndefined();
     expect(attributeOf(markup, "data-enabled")).toBe("true");
     expect(attributeOf(markup, "data-referral-applied")).toBe("false");
@@ -500,5 +554,56 @@ describe("LocalizedCheckoutPayPage", () => {
       getReservationStartPath("cs-CZ", "cowork")
     );
     reservationPayable = true;
+  });
+
+  test.each([
+    ["Dotypos is unavailable", dotyposUnavailable],
+    ["the database is unavailable", databaseUnavailable],
+  ])(
+    "offers the same link again, with its code error, while %s",
+    async (_case, failure) => {
+      const token = await sealCoworkPayState({ date: distantDate });
+      const query = {
+        [payStateTokenQueryParam]: token,
+        [discountCodeErrorQueryParam]: "not-checked",
+      };
+      readFailure = failure;
+      const markup = await renderPayPage(query).finally(() => {
+        readFailure = undefined;
+      });
+
+      // Nothing can be paid, and the link isn't called expired.
+      expect(attributeOf(markup, "data-variant")).toBeUndefined();
+      const retryPath = restartPathOf(markup)?.replaceAll("&amp;", "&");
+      const retry = new URL(retryPath ?? "", "https://deskohub.test");
+      expect(retry.pathname).toBe("/cs-CZ/checkout/pay");
+      expect(Object.fromEntries(retry.searchParams)).toEqual(query);
+
+      const recovered = await renderPayPage(
+        Object.fromEntries(retry.searchParams)
+      );
+      expect(attributeOf(recovered, "data-variant")).toBe("pay");
+      expect(attributeOf(recovered, "data-pay-state-token")).toBe(token);
+      expect(attributeOf(recovered, "data-rejection")).toBe("not-checked");
+    }
+  );
+
+  test("restarts an order whose reservation Dotypos no longer has", async () => {
+    const token = await sealCoworkPayState({ date: distantDate });
+    readFailure = new DotyposRejected({
+      operation: "getReservationStatus",
+      request: "reservation.status",
+      reason: "not-found",
+    });
+    const markup = await renderPayPage({
+      [payStateTokenQueryParam]: token,
+    }).finally(() => {
+      readFailure = undefined;
+    });
+
+    expect(attributeOf(markup, "data-variant")).toBeUndefined();
+    expect(restartPathOf(markup)).toBe(
+      getReservationStartPath("cs-CZ", "cowork")
+    );
   });
 });

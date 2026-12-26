@@ -113,6 +113,7 @@ describe("useConsentPromptWaits", () => {
     status: "signed-in",
     user: { id, email: testEmailAddress(id) },
     signedInAt: new Date("2026-11-01T08:00:00.000Z"),
+    sessionId: "session",
   });
   const sessions: readonly AuthSessionState[] = [
     { status: "restoring" },

@@ -117,7 +117,7 @@ const unavailable = HttpServerResponse.empty({
 });
 
 // A preview client must never dispatch on a revision without a preview binding.
-export const rejectPreviewGeneration = HttpRouter.middleware((httpEffect) =>
+const rejectPreviewGeneration = HttpRouter.middleware((httpEffect) =>
   Effect.flatMap(HttpServerRequest.HttpServerRequest, ({ headers }) =>
     headers[previewGenerationHeader] === undefined
       ? httpEffect

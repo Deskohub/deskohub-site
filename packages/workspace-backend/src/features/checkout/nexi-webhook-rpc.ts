@@ -5,8 +5,6 @@ import {
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
-import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
-import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import {
@@ -44,8 +42,9 @@ const failureOf = (errorCode: string) =>
 /**
  * Processes a Nexi notification with the reservation and pass-purchase
  * payment handlers. Reservation fulfillment and late-payment recovery are
- * queued, not run: the collected messages are published once processing has
- * finished, refused or not, to the `QueuePublisher` the handler runs with.
+ * queued, not run, on the `QueuePublisher` the handler runs with. The event is
+ * marked processed only after its message is queued, so a refused
+ * notification that is delivered again queues it again.
  * A processed notification returns its cache tags; a refused one queues them
  * for the website itself. An order kind without a handler here is refused
  * before anything is written.
@@ -54,7 +53,6 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
   input: typeof NexiWebhookRequest.Type
 ) {
   const analytics: RecordedAnalytics[] = [];
-  const publications: QueuePublication[] = [];
   const webhook = NexiWebhookService.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -68,7 +66,6 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
       paymentSettlementRuntime({
         provider: "nexi",
         analytics: webhookAnalytics(analytics),
-        publications,
       })
     )
   );
@@ -101,24 +98,11 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
                   }),
                 }
               : { failure: "transition_failed" as const };
-          yield* publishQueuePublications(publications).pipe(Effect.ignore);
           return yield* new NexiWebhookRefused({
             ...identity,
             analytics,
           });
         })
-      ),
-      // Refuse the webhook if publication fails so the provider retries.
-      Effect.tap(() =>
-        publishQueuePublications(publications).pipe(
-          Effect.mapError(
-            () =>
-              new NexiWebhookRefused({
-                failure: "transition_failed",
-                analytics,
-              })
-          )
-        )
       )
     )
   );

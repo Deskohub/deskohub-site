@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { extendFixture } from "./request-history.test-utils.mjs";
 import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import {recordPreviewDrain} from "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs";
 import { drainStorageFixture } from "./preview-drain.test-utils.mjs";
@@ -14,7 +15,7 @@ export const preparingShutdown = async (current) => {
 export function shutdownOf(stage) {
   const {prior,options:dispatch}=stage;
   const {run,pr,desired,mock,suite}=prior;
-  const storage=drainStorageFixture(run,pr,desired,dispatch);
+  const storage=drainStorageFixture(run,pr,desired,dispatch,{ recordCalls: false });
   const {capture}=storage;
   const permissions=[];
   const options={...storage.options,authorizeShutdown:async function(target){
@@ -33,5 +34,5 @@ export function shutdownOf(stage) {
     }
     assert.deepEqual(await recordPreviewDrain(options),{state:"drain-recorded"});
   };
-  return {...stage,...storage,options,drain,permissions,mock,suite};
+  return extendFixture(stage, storage, { options, drain, permissions, mock, suite });
 }

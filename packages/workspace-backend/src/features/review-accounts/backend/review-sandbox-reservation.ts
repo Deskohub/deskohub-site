@@ -27,7 +27,10 @@ import { reviewSampleOrderId } from "./review-sample-order-id";
 export type ReviewSandboxReservation = {
   readonly orderId: WorkspaceReservationId;
   readonly details: StoredWorkspaceReservationDetails;
+  /** The booked start, which excludes a meeting room's early setup. */
   readonly startsAt: Temporal.Instant;
+  /** When a meeting room booked with early setup is held from. */
+  readonly setupStartsAt?: Temporal.Instant;
   readonly endsAt: Temporal.Instant;
   readonly seats: number;
   readonly total: Money;

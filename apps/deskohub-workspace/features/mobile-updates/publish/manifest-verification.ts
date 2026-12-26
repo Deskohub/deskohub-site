@@ -40,6 +40,27 @@ const SignatureDictionary = Schema.Struct({
   alg: Schema.optionalKey(Schema.String),
 });
 
+/** What a platform and runtime version serves now, as an update check says. */
+type PublishedApp =
+  | { readonly type: "none" }
+  /** `commit` is `null` for an update published before commits were recorded. */
+  | { readonly type: "update"; readonly commit: string | null }
+  | { readonly type: "rollBackToEmbedded"; readonly publishedAt: string };
+
+const PublishedAppPart = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({
+      id: Schema.String,
+      metadata: Schema.Struct({ commit: Schema.optionalKey(Schema.String) }),
+    }),
+    Schema.Struct({ type: Schema.Literal("noUpdateAvailable") }),
+    Schema.Struct({
+      type: Schema.Literal("rollBackToEmbedded"),
+      parameters: Schema.Struct({ commitTime: Schema.String }),
+    }),
+  ])
+);
+
 const SignedPart = Schema.fromJsonString(
   Schema.Union([
     Schema.Struct({ id: Schema.String }),
@@ -53,6 +74,69 @@ const SignedPart = Schema.fromJsonString(
  * that verifies with the app's public key, under the key id the app trusts.
  */
 export const verifyManifestReply = Effect.fn("verifyManifestReply")(function* (
+  reply: ManifestReply,
+  expected: ExpectedManifestReply,
+  appPublicKey: KeyObject
+) {
+  const { partName, body } = yield* readSignedPart(
+    reply,
+    expected,
+    appPublicKey
+  );
+
+  if (expected.type === "any") return;
+
+  const served = yield* Schema.decodeEffect(SignedPart)(body).pipe(
+    Effect.mapError(
+      () =>
+        new ManifestReplyUnverified({
+          message: `The ${partName} is not JSON the app understands`,
+        })
+    )
+  );
+  const matches =
+    expected.type === "update"
+      ? "id" in served && served.id === expected.id
+      : "type" in served && served.type === expected.type;
+  if (!matches) {
+    return yield* unverified(
+      expected.type === "update"
+        ? `The manifest serves another update than ${expected.id}`
+        : `The directive is not ${expected.type}`
+    );
+  }
+});
+
+/** What a verified reply says is published. */
+export const readPublishedApp = Effect.fn("readPublishedApp")(function* (
+  reply: ManifestReply,
+  appPublicKey: KeyObject
+) {
+  const { body } = yield* readSignedPart(reply, { type: "any" }, appPublicKey);
+  const served = yield* Schema.decodeEffect(PublishedAppPart)(body).pipe(
+    Effect.mapError(
+      () =>
+        new ManifestReplyUnverified({
+          message: "The reply doesn't say what is published",
+        })
+    )
+  );
+  if ("id" in served) {
+    return {
+      type: "update",
+      commit: served.metadata.commit ?? null,
+    } satisfies PublishedApp;
+  }
+  return served.type === "noUpdateAvailable"
+    ? ({ type: "none" } satisfies PublishedApp)
+    : ({
+        type: "rollBackToEmbedded",
+        publishedAt: served.parameters.commitTime,
+      } satisfies PublishedApp);
+});
+
+/** The expected part, once its signature verifies as the app checks it. */
+const readSignedPart = Effect.fnUntraced(function* (
   reply: ManifestReply,
   expected: ExpectedManifestReply,
   appPublicKey: KeyObject
@@ -87,27 +171,7 @@ export const verifyManifestReply = Effect.fn("verifyManifestReply")(function* (
     );
   }
 
-  if (expected.type === "any") return;
-
-  const served = yield* Schema.decodeEffect(SignedPart)(part.body).pipe(
-    Effect.mapError(
-      () =>
-        new ManifestReplyUnverified({
-          message: `The ${partName} is not JSON the app understands`,
-        })
-    )
-  );
-  const matches =
-    expected.type === "update"
-      ? "id" in served && served.id === expected.id
-      : "type" in served && served.type === expected.type;
-  if (!matches) {
-    return yield* unverified(
-      expected.type === "update"
-        ? `The manifest serves another update than ${expected.id}`
-        : `The directive is not ${expected.type}`
-    );
-  }
+  return { partName, body: part.body };
 });
 
 const unverified = (message: string) =>

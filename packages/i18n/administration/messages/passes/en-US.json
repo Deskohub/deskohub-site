@@ -78,6 +78,37 @@
   "passesAudit": "Audit trail",
   "passesWithdrawalSubmitted": "Withdrawal submitted",
   "passesWithdrawalCompleted": "Withdrawal cancellation completed",
+  "passesHeldWithdrawalsTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} pass withdrawal is held up.",
+        "countPlural=other": "{formattedCount} pass withdrawals are held up."
+      }
+    }
+  ],
+  "passesHeldWithdrawalsDescription": "The customer withdrew, but the pass isn't cancelled or the emails aren't sent yet. Open the pass to see why and what to do.",
+  "passesHeldWithdrawalsItem": "{product}, withdrawn {time}",
+  "passesWithdrawalHeldTitle": "This withdrawal is held up.",
+  "passesWithdrawalHeldBody": "It should have finished by now. Fix what's listed below, then retry. If nothing is listed and a retry doesn't help, ask the developers.",
+  "passesWithdrawalBlockedByChange": "A change to this pass must finish first. Workspace finishes it by itself. If \"Pass changes\" below lists dates for it, check those bookings in Dotypos. If the change stays unfinished, ask the developers.",
+  "passesWithdrawalDotyposUnavailable": "Dotypos can't be read right now, so the bookings that are left aren't known. Reload the page in a few minutes.",
+  "passesWithdrawalDaysLeft": "Bookings still to cancel",
+  "passesWithdrawalBookedOn": "Date in Dotypos now: {dates}",
+  "passesWithdrawalDayNotCancelled": "Dotypos hasn't cancelled this booking yet. Workspace keeps trying. If it stays, cancel it in Dotypos and retry.",
+  "passesWithdrawalDayMovedToKept": "Staff moved this booking to {date}, which the customer keeps. The withdrawal finishes once that date passes. To finish sooner, cancel the booking in Dotypos and retry.",
+  "passesWithdrawalDayTwoBookings": "Dotypos has more than one booking for this day. Cancel the extra ones in Dotypos and retry.",
+  "passesWithdrawalDayNotFound": "Workspace can't find this booking in Dotypos. Check that date in Dotypos, cancel a leftover booking, and ask the developers to finish the withdrawal.",
+  "passesWithdrawalDayDeskMove": "The booking's move to another desk must finish first. See the reseating history. If the move needs review, ask the developers.",
+  "passesWithdrawalKeptTitle": "Bookings left in Dotypos",
+  "passesWithdrawalKeptBody": "These bookings have another customer in Dotypos, so the withdrawal left them in place. If that's a mistake, cancel them in Dotypos.",
+  "passesWithdrawalStepCancellation": "Pass cancellation",
+  "passesWithdrawalNotFound": "This pass has no withdrawal.",
   "passesReservationPack": "Pack",
   "passesReservationUnlimited": "Unlimited pass day",
   "passesTerms": "Terms and conditions",

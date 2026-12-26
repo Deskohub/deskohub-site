@@ -5,7 +5,7 @@ import {
   PayStateRejected,
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer, Match } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -26,6 +26,7 @@ import {
   type AuthorizePaymentRetry,
   CheckoutPaymentRetryService,
   makeCheckoutPaymentRetry,
+  toPaymentRetryStart,
 } from "./backend/checkout/checkout-payment-retry.service";
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentRetryProviderCheck } from "./backend/checkout/payment-retry-provider-check";
@@ -35,6 +36,7 @@ import { UnpaidHoldRelease } from "./backend/holds/unpaid-hold-release.service";
 import { AttemptPromotionCodesRepository } from "./backend/repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
+import { QrPaymentRepository } from "./backend/repositories/qr-payment.repository";
 import { WorkspaceTableAssignmentService } from "./backend/reservation/workspace-table-assignment.service";
 import {
   checkoutAccountAuthentication,
@@ -126,6 +128,7 @@ export const paymentRetryServices = <
             .pipe(Effect.catch(() => Effect.succeed(false)))
         ),
         AttemptPromotionCodesRepository.Default,
+        QrPaymentRepository.Default,
         CustomerAccountLinkRepository.Default,
         ReservationInvitees.OverDatabaseAndKeys.pipe(
           Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
@@ -153,19 +156,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const retries = yield* CheckoutPaymentRetryService;
       const result = yield* retries.prepare({ locale, orderId, accessCookie });
-      const retry = Match.value(result).pipe(
-        Match.discriminatorsExhaustive("state")({
-          ready: ({ payState }) => ({
-            state: "ready" as const,
-            payUrl: payState.freshPayUrl,
-          }),
-          spot_unavailable: () => ({ state: "spot_unavailable" as const }),
-          payment_settling: () => ({ state: "payment_settling" as const }),
-          not_found: () => ({ state: "refused" as const }),
-          not_retryable: () => ({ state: "refused" as const }),
-        })
-      );
-      return { retry };
+      return { retry: toPaymentRetryStart(result) };
     }).pipe(
       Effect.provide(
         paymentRetryServices({

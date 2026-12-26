@@ -32,7 +32,17 @@ type NavigationHarnessOptions = {
   readonly failureStage?: WorkspaceE2EReservationHistorySubstage;
   readonly leakedAccessCode?: boolean;
   readonly missingActiveStatusAccessLink?: boolean;
+  /** What a signed-out visit to the access page shows; the reopen page if unset. */
+  readonly signedOutAccess?: SignedOutAccess;
 };
+
+/** The removed guest's page, or the reopen page with a detail of the booking on it. */
+type SignedOutAccess =
+  | "removed-guest"
+  | "access-code"
+  | "booked-by"
+  | "reservation-id"
+  | "upcoming";
 
 type NavigationScope = "dialog" | "main" | "page";
 type NavigationQuery =
@@ -41,6 +51,7 @@ type NavigationQuery =
   | "access"
   | "access-code"
   | "access-status"
+  | "booked-by"
   | "close"
   | "dialog"
   | "history-link"
@@ -48,10 +59,12 @@ type NavigationQuery =
   | "main"
   | "none"
   | "not-found-heading"
+  | "reopen-heading"
   | "reservation-id"
   | "sign-in-heading"
   | "status-access"
-  | "unavailable-heading";
+  | "upcoming"
+  | "upcoming-heading";
 
 const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
   const reservationId = workspaceReservationIdSchema.make(
@@ -77,9 +90,9 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
   };
   type NavigationMode =
     | "account"
-    | "access-invalid"
+    | "access-signed-out"
     | "access-modal"
-    | "access-unavailable"
+    | "access-upcoming"
     | "modal"
     | "not-found"
     | "sign-in"
@@ -120,11 +133,11 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
     };
     const modeForUrl = (url: string): NavigationMode => {
       if (privatePage) {
-        if (url === urls.accessUrl) return "access-invalid";
+        if (url === urls.accessUrl) return "access-signed-out";
         return "not-found";
       }
       if (url === urls.accountUrl) return "account";
-      if (url === urls.accessUrl) return "access-unavailable";
+      if (url === urls.accessUrl) return "access-upcoming";
       if (url === urls.statusUrl) return "status";
       return "not-found";
     };
@@ -140,7 +153,11 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
       {},
       { locale: "en-US" }
     );
-    const unavailableTitle = m.reservationAccessUnavailableTitle(
+    const reopenLinkTitle = m.reservationAccessReopenLinkTitle(
+      {},
+      { locale: "en-US" }
+    );
+    const upcomingTitle = m.reservationAccessUpcomingTitle(
       {},
       { locale: "en-US" }
     );
@@ -149,6 +166,12 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
       const accountBackgroundMounted =
         !privatePage && accountLoaded && backgroundOrigin === "account";
       const modalOpen = mode === "modal" || mode === "access-modal";
+      if (
+        mode === "access-signed-out" &&
+        scope === "page" &&
+        query === options.signedOutAccess
+      )
+        return 1;
       if (query === "dialog")
         return (scope === "page" || scope === "dialog") && modalOpen ? 1 : 0;
       if (query === "main")
@@ -165,7 +188,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
         if (scope === "dialog" && mode === "access-modal") return 1;
         return scope === "page" &&
           ((accountBackgroundMounted && mode === "account") ||
-            mode === "access-unavailable")
+            mode === "access-upcoming")
           ? 1
           : 0;
       }
@@ -191,7 +214,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
       }
       if (query === "access-status") {
         if (mode === "access-modal") return scope === "dialog" ? 1 : 0;
-        return mode === "access-unavailable" &&
+        return mode === "access-upcoming" &&
           (scope === "main" || scope === "page")
           ? 1
           : 0;
@@ -202,8 +225,8 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
           : 0;
       if (query === "access")
         return (scope === "page" || scope === "dialog") &&
-          (mode === "access-invalid" ||
-            mode === "access-unavailable" ||
+          (mode === "access-signed-out" ||
+            mode === "access-upcoming" ||
             mode === "access-modal")
           ? 1
           : 0;
@@ -211,10 +234,19 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
         return scope === "page" && mode === "not-found" ? 1 : 0;
       if (query === "sign-in-heading")
         return scope === "page" && mode === "sign-in" ? 1 : 0;
-      if (query === "invalid-heading")
-        return scope === "page" && mode === "access-invalid" ? 1 : 0;
-      if (query === "unavailable-heading")
-        return scope === "page" && mode === "access-unavailable" ? 1 : 0;
+      if (query === "invalid-heading" || query === "reopen-heading") {
+        const shown =
+          options.signedOutAccess === "removed-guest"
+            ? "invalid-heading"
+            : "reopen-heading";
+        return scope === "page" &&
+          mode === "access-signed-out" &&
+          query === shown
+          ? 1
+          : 0;
+      }
+      if (query === "upcoming-heading")
+        return scope === "page" && mode === "access-upcoming" ? 1 : 0;
       return 0;
     };
     const makeLocator = (
@@ -262,7 +294,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
                 current().mode === "modal" &&
                 current().backgroundOrigin === "account"
                   ? "access-modal"
-                  : "access-unavailable",
+                  : "access-upcoming",
               url: urls.accessUrl,
             });
             return;
@@ -315,8 +347,8 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
           else if (name === reservationSignInTitle)
             headingQuery = "sign-in-heading";
           else if (name === invalidLinkTitle) headingQuery = "invalid-heading";
-          else if (name === unavailableTitle)
-            headingQuery = "unavailable-heading";
+          else if (name === reopenLinkTitle) headingQuery = "reopen-heading";
+          else if (name === upcomingTitle) headingQuery = "upcoming-heading";
           return makeLocator(scope, headingQuery);
         }
         return makeLocator(scope, "none");
@@ -331,6 +363,10 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
           return makeLocator(scope, "access");
         if (selector === "[data-reservation-access-code]")
           return makeLocator(scope, "access-code");
+        if (selector === "[data-reservation-access-booked-by]")
+          return makeLocator(scope, "booked-by");
+        if (selector === "[data-reservation-access-upcoming]")
+          return makeLocator(scope, "upcoming");
         if (selector === `a[href="${urls.statusPath}"]`)
           return makeLocator(scope, "history-link");
         return makeLocator(scope, "none");
@@ -379,7 +415,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
               url === urls.accountUrl ? "account" : "standalone",
             mode:
               privatePage && url === urls.accessUrl
-                ? "access-invalid"
+                ? "access-signed-out"
                 : modeForUrl(url),
             url,
           });
@@ -393,7 +429,7 @@ const makeNavigationHarness = (options: NavigationHarnessOptions = {}) => {
               url === urls.accountUrl ? "account" : "standalone",
             mode:
               privatePage && url === urls.accessUrl
-                ? "access-invalid"
+                ? "access-signed-out"
                 : modeForUrl(url),
             url,
           };
@@ -559,6 +595,29 @@ test("rejects status assertions that escape the active presentation root", async
     "https://private.example.test"
   );
 });
+
+test.each<SignedOutAccess>([
+  "removed-guest",
+  "access-code",
+  "booked-by",
+  "reservation-id",
+  "upcoming",
+])(
+  "rejects a signed-out access page that shows %s",
+  async (signedOutAccess) => {
+    const marker = "signed-out-access-marker";
+    const { failure } = await runMappedVerifierFailure({
+      failureMarker: marker,
+      signedOutAccess,
+    });
+    assertMappedVerifierFailure(
+      failure,
+      "anonymous-access-assert",
+      "assertion",
+      marker
+    );
+  }
+);
 
 test("retains the original failure on the navigation stage error", async () => {
   const marker = "synthetic history load failure";

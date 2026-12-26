@@ -7,8 +7,9 @@ import * as Schema from "effect/Schema";
 import { ImageDigest } from "../config/stack-config";
 import { sandboxConfig } from "../config/stack-config.test-utils";
 import { apiServiceProps, apiTraffic } from "../resources/service-declarations";
-import { workersServing } from "./release-readback.test-utils";
+import { landedTraffic, workersServing } from "./release-readback.test-utils";
 import {
+  confirmPromotion,
   promote,
   refreshTemplate,
   restore,
@@ -80,7 +81,31 @@ const stageRelease = (
     })
   );
 
-/** Stage, verify the candidate, promote and settle one release. */
+/** The pending traffic change lands: a promotion then serves unverified. */
+const settle = (pending: ReleaseRecord, now: DateTime.Utc) =>
+  run(
+    settleApply(pending, {
+      expectedGeneration: pending.generation,
+      ...landedTraffic(pending),
+      now,
+    })
+  );
+
+/** An unverified release passed its checks. */
+const confirm = (
+  unverified: ReleaseRecord,
+  releaseId: ReleaseId,
+  now: DateTime.Utc
+) =>
+  run(
+    confirmPromotion(unverified, {
+      releaseId,
+      ...landedTraffic(unverified),
+      now,
+    })
+  );
+
+/** Stage, verify the candidate, promote and confirm one release. */
 const release = (
   record: ReleaseRecord,
   sha: GitSha,
@@ -103,23 +128,13 @@ const release = (
             },
     })
   );
-  const target = pending.pendingApply?.target;
+  const unverified = settle(pending, now);
   return {
     releaseId: staged.releaseId,
     staged: staged.record,
     pending,
-    settled: run(
-      settleApply(pending, {
-        expectedGeneration: pending.generation,
-        readback: {
-          servingRevision: target?.revision ?? null,
-          servingImageDigest: target?.imageDigest ?? null,
-          trafficGeneration: pending.pendingApply?.trafficGeneration ?? null,
-        },
-        workers: workersServing(target?.imageDigest ?? null),
-        now,
-      })
-    ),
+    unverified,
+    settled: confirm(unverified, staged.releaseId, now),
   };
 };
 
@@ -387,20 +402,9 @@ describe("release reconciler", () => {
       });
     }
     // Recovery is re-applying the same declaration until readback shows it.
-    expect(
-      run(
-        settleApply(pending, {
-          expectedGeneration: pending.generation,
-          readback: {
-            servingRevision: "workspace-api-r4-bbbbbbb",
-            servingImageDigest: digestB,
-            trafficGeneration: pending.trafficGeneration,
-          },
-          workers: workersServing(digestB),
-          now: later(1.5),
-        })
-      ).active?.releaseId
-    ).toBe(staged.releaseId);
+    expect(settle(pending, later(1.5)).pendingApply?.unverifiedSince).toBe(
+      "2026-11-22T11:30:00.000Z"
+    );
   });
 
   test("serializes concurrent steps: only one writer per store version wins", async () => {
@@ -442,6 +446,163 @@ describe("release reconciler", () => {
     ]);
     expect(result.after.record.generation).toBe(1);
     expect(result.after.version).toBe("2");
+  });
+});
+
+describe("an unverified release", () => {
+  const first = release(emptyReleaseRecord, shaA, digestA, t0);
+  const second = release(first.settled, shaB, digestB, later(1));
+
+  test("leaves the last good release active until it is confirmed", () => {
+    expect(second.unverified).toMatchObject({
+      active: { releaseId: first.releaseId },
+      pendingApply: {
+        operation: "promote",
+        target: { releaseId: second.releaseId },
+        unverifiedSince: "2026-11-22T11:00:00.000Z",
+      },
+    });
+    expect(second.settled).toMatchObject({
+      active: { releaseId: second.releaseId },
+      previous: { releaseId: first.releaseId },
+      pendingApply: null,
+    });
+    expect(
+      failure(
+        stage(second.unverified, {
+          expectedGeneration: second.unverified.generation,
+          sha: shaC,
+          imageDigest: digestC,
+          origin: "cloud-run",
+          liveTemplate: null,
+          now: later(2),
+        })
+      )
+    ).toMatchObject({ _tag: "ReleaseApplyPending", unverified: true });
+  });
+
+  test("keeps the time it first served when its apply is repeated", () => {
+    expect(settle(second.unverified, later(3)).pendingApply).toEqual(
+      second.unverified.pendingApply
+    );
+  });
+
+  test("is confirmed only by its own name, while it serves", () => {
+    const refusal = (
+      record: ReleaseRecord,
+      releaseId: ReleaseId,
+      serving = landedTraffic(record)
+    ) =>
+      failure(
+        confirmPromotion(record, { releaseId, ...serving, now: later(2) })
+      );
+    const unconfirmable = { _tag: "ReleaseNotUnverified" };
+    expect(refusal(second.unverified, first.releaseId)).toMatchObject(
+      unconfirmable
+    );
+    // Never seen serving.
+    expect(refusal(second.pending, second.releaseId)).toMatchObject(
+      unconfirmable
+    );
+    expect(
+      refusal(second.unverified, second.releaseId, landedTraffic(first.pending))
+    ).toMatchObject({ _tag: "ReleaseApplyNotObserved" });
+  });
+
+  test("can be confirmed twice, but only while it serves", () => {
+    const again = { releaseId: second.releaseId, now: later(9) };
+    const serving = landedTraffic(second.unverified);
+    expect(
+      run(confirmPromotion(second.settled, { ...again, ...serving }))
+    ).toBe(second.settled);
+    expect(
+      failure(
+        confirmPromotion(second.settled, {
+          ...again,
+          ...landedTraffic(first.pending),
+        })
+      )
+    ).toMatchObject({ _tag: "ReleaseApplyNotObserved" });
+  });
+
+  const restoreTo = (record: ReleaseRecord, releaseId: ReleaseId) =>
+    run(
+      restore(record, {
+        expectedGeneration: record.generation,
+        releaseId,
+        liveTemplate: templateOf(record.materialized),
+        specFingerprintOf,
+        now: later(2),
+      })
+    );
+
+  test("that a restore undid is no release to return to", () => {
+    const restoring = restoreTo(second.unverified, first.releaseId);
+    expect(restoring.pendingApply).toMatchObject({
+      operation: "restore",
+      undoes: { releaseId: second.releaseId },
+    });
+    const restored = settle(restoring, later(2));
+    expect(restored).toMatchObject({
+      active: { releaseId: first.releaseId },
+      previous: null,
+      pendingApply: null,
+      compatible: [],
+    });
+    expect(
+      failure(
+        restore(restored, {
+          expectedGeneration: restored.generation,
+          releaseId: second.releaseId,
+          liveTemplate: null,
+          specFingerprintOf,
+          now: later(2),
+        })
+      )
+    ).toMatchObject({ _tag: "ReleaseNotRestorable" });
+  });
+
+  test("comes back unverified when the restore that undid it cannot finish", () => {
+    const restoring = restoreTo(second.unverified, first.releaseId);
+    // A repeated restore still knows what it undoes.
+    const again = restoreTo(restoring, first.releaseId);
+    expect(again.pendingApply?.undoes?.releaseId).toBe(second.releaseId);
+    const back = settle(restoreTo(again, second.releaseId), later(3));
+    expect(back).toMatchObject({
+      active: { releaseId: first.releaseId },
+      pendingApply: {
+        operation: "promote",
+        unverifiedSince: expect.any(String),
+      },
+    });
+    expect(confirm(back, second.releaseId, later(4)).active?.releaseId).toBe(
+      second.releaseId
+    );
+  });
+
+  test("stays refused once older code rewrote the record without the new facts", () => {
+    const { target, operation, trafficGeneration, startedAt } =
+      second.unverified.pendingApply ?? second.pending.pendingApply ?? {};
+    const rewritten = Schema.decodeUnknownSync(ReleaseRecord)({
+      ...second.unverified,
+      pendingApply: { target, operation, trafficGeneration, startedAt },
+    });
+    expect(
+      failure(
+        stage(rewritten, {
+          expectedGeneration: rewritten.generation,
+          sha: shaC,
+          imageDigest: digestC,
+          origin: "cloud-run",
+          liveTemplate: null,
+          now: later(2),
+        })
+      )
+    ).toMatchObject({ _tag: "ReleaseApplyPending" });
+    // Seeing it serve again brings the fact back.
+    expect(
+      settle(rewritten, later(2)).pendingApply?.unverifiedSince
+    ).toBeDefined();
   });
 });
 

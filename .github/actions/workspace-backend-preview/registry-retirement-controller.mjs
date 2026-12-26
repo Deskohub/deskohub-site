@@ -95,6 +95,14 @@ const candidate = async (context, snapshot) => {
       (!before.scope.publication || await noRunReferences(before.scope, before.scope.publication.image))) return before;
 };
 
+export async function verifiedRegistryCandidate(context, snapshot) {
+  if (typeof context.verifyRegistryUnused !== "function") return;
+  const before = await candidate(context, snapshot);
+  if (!before) return;
+  const permission = permissionFor(before);
+  if (await unused(context, permission)) return { ...before, permission };
+}
+
 async function recordIntent(before, permission, owned) {
   const { context, source, scope, target } = before;
   if (!await owned()) return;

@@ -95,17 +95,38 @@ export const bookPassDay = Effect.fn("bookPassDay")(function* (
 });
 
 /**
+ * Gives back a claimed day whose booking staff moved to a date the member keeps.
+ * The day stays active, so a later change to the pass finds its booking again.
+ */
+export const keepClaimedPassDay = Effect.fn("keepClaimedPassDay")(function* (
+  attempt: PassDayAttempt &
+    Pick<WorkspaceReservationRow, "reservationConfirmedAt">,
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  yield* db
+    .update(workspaceReservations)
+    .set({
+      reservationState: attempt.reservationConfirmedAt ? "confirmed" : "held",
+      updatedAt: now,
+    })
+    .where(matchesPassDayAttempt(attempt));
+});
+
+/**
  * Ends a released pass day: cancelled when it had a provider hold, else
  * expired. Only a booked day's cancellation is a customer event, recorded
- * with it; a day another writer moved on records nothing.
+ * with it; a day another writer moved on records nothing. Nor does a day whose
+ * booking has passed and stays in Dotypos. Returns whether the day ended.
  */
 export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
   attempt: PassDayAttempt,
   releasedId: DotyposReservationId | undefined,
-  now: Temporal.Instant
+  now: Temporal.Instant,
+  { bookingPassed = false }: { readonly bookingPassed?: boolean } = {}
 ) {
   const { db, transaction } = yield* WorkspaceDatabase;
-  yield* transaction(
+  return yield* transaction(
     Effect.gen(function* () {
       const [released] = yield* db
         .update(workspaceReservations)
@@ -123,7 +144,7 @@ export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
           dotyposCustomerId: workspaceReservations.dotyposCustomerId,
           reservationConfirmedAt: workspaceReservations.reservationConfirmedAt,
         });
-      if (releasedId && released?.reservationConfirmedAt) {
+      if (releasedId && !bookingPassed && released?.reservationConfirmedAt) {
         yield* recordCustomerEvent({
           kind: "reservation-cancelled",
           occurredAt: now,
@@ -131,6 +152,7 @@ export const endReleasedPassDay = Effect.fn("endReleasedPassDay")(function* (
           workspaceReservationId: attempt.id,
         });
       }
+      return released !== undefined;
     })
   );
 });

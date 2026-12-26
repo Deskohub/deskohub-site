@@ -2,7 +2,7 @@
 //
 // `readFoundationGrantState` reads the per-PR stage's `GCP.IAM.Member` rows
 // for the grants the stack keeps in both queue modes: the api and worker
-// accessors on the PR's database secret, the Cloud Tasks agent's token
+// accessors on the PR's database and settings secrets, the Cloud Tasks agent's token
 // creator grant on the tasks invoker and the api and worker act-as grants on
 // the tasks invoker. It returns each row's stable GCS generation by logical
 // ID, or `undefined` on any doubt. Every row is required.
@@ -20,7 +20,7 @@
 // no provider message or payload leaves it.
 import {
   previewDeliveryGrantProps,
-  previewDatabaseSecretLogicalIds,
+  previewFoundationSecrets,
   previewSandboxProject as project,
   previewSandboxProjectNumber as projectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -28,7 +28,6 @@ import { fail } from "./inventory-evidence.mjs";
 import { readMemberRow } from "./iam-member-state.mjs";
 import { previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
 
-const runtimes = ["api", "worker"];
 
 // Each foundation grant row's logical ID and every exact grant it may hold.
 export const foundationGrants = ({ resources }) => {
@@ -48,13 +47,16 @@ const readGrants = async (reader) => {
   }));
   if (new Set(rows.map(({ key }) => key)).size !== rows.length) return fail("contract-invalid");
 
-  const accessors = new Set(runtimes.map((runtime) => previewDatabaseSecretLogicalIds.accessors[runtime]));
+  const positions = new Map(rows.map(({ logicalId }, index) => [logicalId, index]));
   const identities = await readStableRows(
     reader, rows,
     (row) => readMemberRow(reader, row),
-    // One secret output feeds both accessor grants, so they name it alike.
-    (values) => values.every(Boolean) &&
-      new Set(values.filter((_, index) => accessors.has(rows[index].logicalId)).map(({ name }) => name)).size === 1
+    // Both grants for a given secret come from the same Alchemy output.
+    (values) => values.every(Boolean) && Object.values(previewFoundationSecrets).every(({ accessors }) => {
+      const api = values[positions.get(accessors.api)];
+      const worker = values[positions.get(accessors.worker)];
+      return !!api && !!worker && api.name === worker.name;
+    })
   );
   if (!identities) return undefined;
   return Object.fromEntries(rows.map(({ logicalId }, index) => [logicalId, identities[index].generation]));
@@ -62,7 +64,7 @@ const readGrants = async (reader) => {
 
 /**
  * Reads the stage rows of the PR's foundation grants. Returns a plain object
- * from each of the five canonical logical IDs to its row's GCS generation, a
+ * from each canonical logical ID to its row's GCS generation, a
  * decimal string. Returns `undefined` on any doubt: invalid input, a busy or
  * migrated lease, a row that is missing, unsettled, adopted, bound or not
  * exactly the canonical grant, or state that moved during the reads. Never

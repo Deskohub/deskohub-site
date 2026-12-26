@@ -16,6 +16,7 @@ import { formatMoney } from "../../i18n/money-format";
 import { RadioMark } from "../../ui/radio-card";
 import { Text } from "../../ui/text";
 import { color, radius, space } from "../../ui/tokens";
+import { useChoiceGroup } from "../../ui/use-choice-group";
 import type { CoworkOffering } from "../selection/cowork-selection";
 
 export const tierDescription = (offering: CoworkOffering, locale: AppLocale) =>
@@ -102,6 +103,14 @@ export function CoworkTierCards({
   readonly paired?: boolean;
   readonly stretch?: boolean;
 }) {
+  const option = useChoiceGroup({
+    options: cards.map(({ tier, unavailable }) => ({
+      value: tier,
+      disabled: unavailable !== undefined,
+    })),
+    selected,
+    onSelect,
+  });
   return (
     <View
       role="radiogroup"
@@ -114,11 +123,7 @@ export function CoworkTierCards({
         return (
           <Pressable
             key={card.tier}
-            role="radio"
-            aria-checked={checked}
-            aria-disabled={disabled}
-            disabled={disabled}
-            onPress={() => onSelect(card.tier)}
+            {...option(card.tier)}
             style={({ pressed }) => [
               styles.card,
               card.artwork.size === "large" && styles.cardWithLargeArtwork,

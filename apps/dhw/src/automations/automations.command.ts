@@ -316,7 +316,7 @@ const runSkipReasons = {
   "consent-withdrawn": "marketing consent withdrawn",
   "outside-test-domain": "outside the test domain",
   "pass-holder": "holds a usable pass",
-  "already-sent-once": "already sent this campaign once",
+  "already-sent-once": "already sent to this customer or address",
 } satisfies Record<AutomationRunSkipReasonType, string>;
 
 const runFailureReasons = {
@@ -328,6 +328,8 @@ const runFailureReasons = {
 const sendDeferralCauses = {
   "trigger-not-reached": "the triggering visit moved later",
   "one-off-campaign-gap": "a one-off campaign email was sent too recently",
+  "shared-email-address":
+    "another customer with the same email address is being sent this email",
 } satisfies Record<AutomationSendDeferralCauseType, string>;
 
 const isSkippedDetail = Schema.is(automationRunEventDetails.skipped);
@@ -430,7 +432,11 @@ const formatDryRun = (dryRun: AutomationDryRunType) => {
       ].join("\t");
     }),
     `${passForecast ? "Example emails" : "Emails"}: ${dryRun.emails.length}`,
-    ...dryRun.emails.map((email) => `${email.locale}\t${email.subject}`),
+    ...dryRun.emails.map(({ locale, subject, preheader }) =>
+      [locale, subject, ...(preheader === undefined ? [] : [preheader])].join(
+        "\t"
+      )
+    ),
   ].join("\n");
 };
 

@@ -18,7 +18,6 @@ import { InvoiceEmailDeliveryService } from "../accounting/backend/invoice-email
 import { ReservationInvoiceService } from "../accounting/backend/reservation-invoice.service";
 import { InvoiceCancellationService } from "../accounting/invoice-cancellation.service";
 import { InvoiceEmailDeliveryRepository } from "../accounting/invoice-email-delivery.repository";
-import { AdministrationActionLog } from "../admin-cli/administration-action-log.service";
 import { WorkspaceCheckoutAccessCodeService } from "../checkout/backend/access-code.service";
 import { CheckoutAnalyticsLive } from "../checkout/backend/analytics/checkout-analytics-live";
 import { FulfillmentLedger } from "../checkout/backend/fulfillment/fulfillment-ledger.repository";
@@ -227,57 +226,54 @@ const noSession = Layer.succeed(CustomerAuthentication, {
   currentUser: Effect.succeed(null),
 });
 
-/** Withdrawal settlement and the administration action it records. */
-export const reservationWithdrawalSettlement = Layer.mergeAll(
-  WithdrawalService.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        WithdrawalEmails.Default.pipe(Layer.provide(email)),
-        WithdrawableContractFamilies.Default.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              ReservationWithdrawals.Default.pipe(
-                Layer.provide(
-                  Layer.mergeAll(
-                    ReservationCancellation.Default.pipe(
-                      Layer.provide(reservations),
-                      Layer.provideMerge(WorkspaceReservationRepository.Default)
-                    ),
-                    ReservationWithdrawalContracts.ForProvidedDotypos
-                  )
-                )
-              ),
-              EntryPackWithdrawals.Default.pipe(
-                Layer.provide(
+/** Withdrawal settlement. */
+export const reservationWithdrawalSettlement = WithdrawalService.Default.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      WithdrawalEmails.Default.pipe(Layer.provide(email)),
+      WithdrawableContractFamilies.Default.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            ReservationWithdrawals.Default.pipe(
+              Layer.provide(
+                Layer.mergeAll(
                   ReservationCancellation.Default.pipe(
                     Layer.provide(reservations),
-                    Layer.provide(WorkspaceReservationRepository.Default)
-                  )
-                ),
-                Layer.provide(reservations),
-                Layer.provide(accountingStorage)
-              ),
-              UnlimitedPassWithdrawals.Default.pipe(
-                Layer.provide(accountingStorage)
+                    Layer.provideMerge(WorkspaceReservationRepository.Default)
+                  ),
+                  ReservationWithdrawalContracts.ForProvidedDotypos
+                )
               )
-            ).pipe(Layer.provide(withdrawalContractReaderFamilies))
-          )
-        ),
-        WithdrawalRecording.Default.pipe(
-          Layer.provide(withdrawalContractReaders),
-          Layer.provide(CustomerAccountContactService.ForProvidedAuthentication)
+            ),
+            EntryPackWithdrawals.Default.pipe(
+              Layer.provide(
+                ReservationCancellation.Default.pipe(
+                  Layer.provide(reservations),
+                  Layer.provide(WorkspaceReservationRepository.Default)
+                )
+              ),
+              Layer.provide(reservations),
+              Layer.provide(accountingStorage)
+            ),
+            UnlimitedPassWithdrawals.Default.pipe(
+              Layer.provide(accountingStorage)
+            )
+          ).pipe(Layer.provide(withdrawalContractReaderFamilies))
         )
-      ).pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            WithdrawalRepository.Default,
-            CustomerAccountSections.ForProvidedAuthentication
-          )
-        ),
-        Layer.provide(noSession)
+      ),
+      WithdrawalRecording.Default.pipe(
+        Layer.provide(withdrawalContractReaders),
+        Layer.provide(CustomerAccountContactService.ForProvidedAuthentication)
       )
-    ),
-    Layer.provide(ContainerDotypos)
+    ).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          WithdrawalRepository.Default,
+          CustomerAccountSections.ForProvidedAuthentication
+        )
+      ),
+      Layer.provide(noSession)
+    )
   ),
-  AdministrationActionLog.Default
+  Layer.provide(ContainerDotypos)
 );

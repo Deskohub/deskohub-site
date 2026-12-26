@@ -11,7 +11,9 @@ import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { instantStringSchema } from "@/shared/utils/temporal";
+import type { E2EBrowserSession } from "../browser-session";
 import { makeCoworkCheckoutData } from "../checkout/data";
+import { decideNexiSandboxRetry } from "../checkout/nexi-sandbox-retry";
 import { preparedReservationForm } from "../checkout/reservation-form-preparation";
 import { getDatasourceConfig, type WorkspaceE2EConfig } from "../config";
 import { makeWorkspaceE2EHostedPaymentPermitRecorder } from "../coordination/hosted-payment-permit.service.mock";
@@ -43,6 +45,24 @@ import {
 const unopenedBrowserSession = Effect.fail(
   workspaceE2EError("the step contract test opens no browser session")
 );
+
+const unreadablePage = Effect.fail(
+  workspaceE2EError("the browser session has no readable page")
+);
+
+const unreadableBrowserSession: E2EBrowserSession = {
+  activate: () => unreadablePage,
+  addCookies: () => unreadablePage,
+  captureFailureArtifacts: () => unreadablePage,
+  clearDiagnostics: () => Effect.void,
+  close: () => unreadablePage,
+  describeCookie: () => unreadablePage,
+  diagnostics: Effect.succeed({ console: [], errors: [], requests: [] }),
+  evaluate: () => unreadablePage,
+  primePreviewAccess: () => unreadablePage,
+  setSessionCookie: () => unreadablePage,
+  use: () => unreadablePage,
+};
 
 const customer: Customer = {
   _cloudId: "customer-id",
@@ -540,6 +560,206 @@ describe("Nexi sandbox payment restart", () => {
       expect(failureOf(await result)).toEqual(Option.some(failure));
       expect(stepIds).not.toContain("restart-sandbox-rejected-payment");
     }
+  });
+
+  // Each attempt lists where Nexi rejects it: before the Pay activation, which
+  // runs `beforeAuthorization`, or after it.
+  const payLate = async (
+    attempts: readonly (
+      | "rejected-before-pay"
+      | "rejected-after-pay"
+      | "paid"
+    )[],
+    {
+      mode = "nexi",
+      releaseFailure,
+    }: {
+      readonly mode?: WorkspaceE2EConfig["paymentProvider"];
+      readonly releaseFailure?: WorkspaceE2EError;
+    } = {}
+  ) => {
+    const events: string[] = [];
+    const remaining = [...attempts];
+    const config = {
+      ...makeTestE2EConfig("https://workspace.example.test"),
+      paymentProvider: mode,
+    };
+    const data = makeCoworkCheckoutData(config.baseUrl, "2099-09-01");
+    const result = await Effect.runPromiseExit(
+      completeHostedCheckoutPayment(
+        {
+          beforeAuthorization: (row) =>
+            Effect.suspend(() => {
+              events.push(`release ${row.provider_order_id}`);
+              return releaseFailure ? Effect.fail(releaseFailure) : Effect.void;
+            }),
+          config,
+          data,
+          realProviderOnly: true,
+          openSession: unopenedBrowserSession,
+          orderId: workspaceReservationIdSchema.make("order-id"),
+          runStep: (step) => step.execute,
+          state: { data },
+        },
+        {
+          check: (step) =>
+            step.id.startsWith("complete-hosted-payment")
+              ? step.execute
+              : Effect.void,
+          open: fixtureStep(
+            () => undefined,
+            () =>
+              Effect.succeed({
+                provider: "nexi" as const,
+                complete: (beforeAuthorization) =>
+                  Effect.gen(function* () {
+                    const outcome = remaining.shift();
+                    if (outcome === "rejected-before-pay")
+                      return yield* sandboxRejection();
+                    yield* beforeAuthorization;
+                    events.push("pay");
+                    if (outcome === "rejected-after-pay")
+                      return yield* workspaceE2EError("Nexi payment error", {
+                        diagnosticCode: "nexi_hosted_pay_provider_error_page",
+                      });
+                  }),
+                restart: ({ authorizationRequested, error }) =>
+                  Effect.sync(() => {
+                    const { retry } = decideNexiSandboxRetry({
+                      authorizationRequested,
+                      error,
+                    });
+                    events.push(retry ? "restart" : "restart declined");
+                    return retry;
+                  }),
+              })
+          ),
+          read: fixtureStep(
+            () => undefined,
+            (id) => Effect.succeed(id.endsWith("-retry") ? retryRow : firstRow)
+          ),
+        }
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            unopenedE2EDatabase,
+            makeWorkspaceE2EHostedPaymentPermitRecorder().layer
+          )
+        )
+      )
+    );
+    return { events, result };
+  };
+
+  test("restarts a late payment before its hold is released, then releases it for the fresh attempt", async () => {
+    const { events, result } = await payLate(["rejected-before-pay", "paid"]);
+
+    expect(result).toEqual(Exit.succeed(retryRow));
+    expect(events).toEqual(["restart", "release retry-nexi-order", "pay"]);
+  });
+
+  test("never restarts a late payment once its hold is released", async () => {
+    const { events, result } = await payLate(["rejected-after-pay", "paid"]);
+
+    expect(failureOf(result)).toMatchObject({
+      value: { diagnosticCode: "nexi_hosted_pay_provider_error_page" },
+    });
+    expect(events).toEqual([
+      "release first-nexi-order",
+      "pay",
+      "restart declined",
+    ]);
+  });
+
+  test("fails without paying or restarting when the late-payment release fails", async () => {
+    const releaseFailure = workspaceE2EError("reservation was not released");
+    const { events, result } = await payLate(["paid", "paid"], {
+      releaseFailure,
+    });
+
+    expect(failureOf(result)).toEqual(Option.some(releaseFailure));
+    expect(events).toEqual(["release first-nexi-order"]);
+  });
+
+  test("restarts a late payment once and never moves it to mock", async () => {
+    const { events, result } = await payLate(
+      ["rejected-before-pay", "rejected-before-pay", "paid"],
+      { mode: "fallback" }
+    );
+
+    expect(failureOf(result)).toMatchObject({
+      value: {
+        diagnosticCode: "nexi_hosted_continue_card_submission_rejected",
+      },
+    });
+    expect(events).toEqual(["restart"]);
+  });
+
+  // The connection fallback watches the attempt in the database before it
+  // submits, and that watch is what moves a payment to mock. The database here
+  // is unopened and the pay page unreadable, so a launch with the fallback dies
+  // at the database and one without it fails at the page.
+  const launchPayment = async (
+    launch: "start-checkout-payment" | "start-checkout-payment-retry",
+    realProviderOnly: boolean
+  ) => {
+    const config = {
+      ...makeTestE2EConfig("https://workspace.example.test"),
+      paymentProvider: "fallback" as const,
+    };
+    const data = makeCoworkCheckoutData(config.baseUrl, "2099-09-01");
+    const { complete, restart } = {
+      complete: () => Effect.fail(sandboxRejection()),
+      restart: () => Effect.succeed(true),
+    };
+    const exit = await Effect.runPromiseExit(
+      completeHostedCheckoutPayment(
+        {
+          config,
+          data,
+          openSession: Effect.succeed(unreadableBrowserSession),
+          orderId: workspaceReservationIdSchema.make("order-id"),
+          realProviderOnly,
+          runStep: (step) => step.execute,
+          state: { data },
+        },
+        {
+          open: (step) =>
+            step.id === launch
+              ? step.execute
+              : Effect.succeed({ complete, provider: "nexi", restart }),
+          read: () => Effect.succeed(firstRow),
+        }
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            unopenedE2EDatabase,
+            makeWorkspaceE2EHostedPaymentPermitRecorder().layer
+          )
+        )
+      )
+    );
+    return Exit.isFailure(exit) && Cause.hasDies(exit.cause)
+      ? "connection fallback"
+      : Option.getOrUndefined(failureOf(exit) ?? Option.none())?.operation;
+  };
+
+  test.each([
+    "start-checkout-payment",
+    "start-checkout-payment-retry",
+  ] as const)(
+    "launches a real-provider-only payment without the mock connection fallback at %s",
+    async (launch) => {
+      expect(await launchPayment(launch, true)).toBe(
+        "read checkout pay page URL"
+      );
+    }
+  );
+
+  test("keeps the connection fallback for the other cases", async () => {
+    expect(await launchPayment("start-checkout-payment", false)).toBe(
+      "connection fallback"
+    );
   });
 
   test("leaves a mock checkout failure outside the Nexi restart path", async () => {

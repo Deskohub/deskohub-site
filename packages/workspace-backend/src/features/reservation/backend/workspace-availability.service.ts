@@ -1,7 +1,8 @@
-import type {
-  DotyposReservation,
-  DotyposReservationId,
-  DotyposReservationInterval,
+import {
+  type DotyposReservation,
+  type DotyposReservationId,
+  type DotyposReservationInterval,
+  DotyposService,
 } from "@deskohub/dotypos";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import type {
@@ -84,7 +85,7 @@ import { excludeDotyposReservationsById } from "../../checkout/backend/reservati
 import type { InvalidDotyposTableSeats } from "../../checkout/backend/reservation/workspace-table-selection";
 import {
   getBookingsWithCapacityClaims,
-  observePassDayInventory,
+  observeCapacityInventory,
 } from "../../passes/backend/pass-day-capacity-bookings";
 import { findMovablePassDays } from "../../passes/backend/pass-day-move-plan";
 import {
@@ -278,6 +279,7 @@ type MeetingRoomUnavailableDatesRequest = {
 
 const implementation = Effect.gen(function* () {
   const advisoryInventory = yield* AdvisoryAvailabilityInventory;
+  const dotypos = yield* DotyposService;
   const providerInventory = yield* makeProviderInventory;
   const workspaceReservations = yield* AvailabilityClaims;
   const gates = yield* AvailabilityGates;
@@ -323,8 +325,9 @@ const implementation = Effect.gen(function* () {
           Effect.all(
             [
               inventory.tables,
-              observePassDayInventory(
+              observeCapacityInventory(
                 workspaceReservations,
+                dotypos.getReservationsByIds,
                 readReservations,
                 passDayIntents
               ),
@@ -383,15 +386,8 @@ const implementation = Effect.gen(function* () {
 
       const capacityClaims = {
         passDayIntents: observations.passDayIntents,
-        localTableClaims:
-          pendingExclusions.size > 0
-            ? localTableClaims.filter(
-                (claim) =>
-                  !isTeamTableCapacityClaim(claim) ||
-                  !claim.reservationId ||
-                  !pendingExclusions.has(claim.reservationId)
-              )
-            : localTableClaims,
+        localTableClaims,
+        teamTableReservationIds: observations.teamTableReservationIds,
       };
       const teamTableBookings =
         input.loadTeamTableBookings && Option.isSome(teamTableInventory)

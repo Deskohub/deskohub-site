@@ -24,6 +24,11 @@ import {
   CampaignCandidateRepository,
 } from "./campaign-candidate.repository";
 import {
+  byCustomerId,
+  byRecipientPreference,
+  campaignMailboxOf,
+} from "./campaign-mailbox";
+import {
   CampaignEligibilityStage,
   type CampaignUnreachableReason,
   campaignEligibility,
@@ -260,29 +265,8 @@ const classify = (
     }
   );
 
-const byCustomerId = Order.mapInput(
-  Order.String,
-  ({ dotyposCustomerId }: { readonly dotyposCustomerId: DotyposCustomerId }) =>
-    dotyposCustomerId
-);
-
-/**
- * Prefers the customer who reserved most recently, then the lowest
- * customer ID, so the same audience always mails the same record.
- */
-const byRecipientPreference = Order.combine(
-  Order.flip(
-    Order.mapInput(
-      Order.Number,
-      ({ latestReservationAt }: EligibleRecipient) =>
-        latestReservationAt?.epochMilliseconds ?? Number.NEGATIVE_INFINITY
-    )
-  ),
-  byCustomerId
-);
-
 const deduplicate = (eligible: readonly EligibleRecipient[]) => {
-  const groups = Map.groupBy(eligible, ({ email }) => email.toLowerCase());
+  const groups = Map.groupBy(eligible, ({ email }) => campaignMailboxOf(email));
   const recipients: CampaignRecipient[] = [];
   const duplicates: CampaignRecipientDuplicate[] = [];
   for (const [email, group] of groups) {

@@ -6,8 +6,8 @@ import {
   WorkspaceTransaction,
 } from "@deskohub/workspace-backend/db/database.service";
 import {
-  discountCodes,
   emailCampaignRecipients,
+  promotionCodes,
 } from "@deskohub/workspace-backend/db/schema";
 import {
   type EmailDeliveryOutcome,
@@ -17,14 +17,18 @@ import {
 import { EmailPersistence } from "@deskohub/workspace-backend/features/emails/backend/email-persistence.service";
 import { EmailRecipientPersistence } from "@deskohub/workspace-backend/features/emails/backend/email-recipient-persistence.service";
 import { renderEmailContent } from "@deskohub/workspace-backend/features/emails/body/email-content";
+import { onceEmailContentLocale } from "@deskohub/workspace-backend/features/emails/email-content-locale";
 import type { CustomerValues } from "@deskohub/workspace-backend/features/emails/values/customer/customer-values.service";
 import { EmailDiscountValues } from "@deskohub/workspace-backend/features/emails/values/discount/email-discount-values.service";
 import { EmailRecipientPreparation } from "@deskohub/workspace-backend/features/emails/values/preparation/email-recipient-preparation.service";
-import { marketingConsentState } from "@deskohub/workspace-backend/features/legal/backend/marketing-consent-ledger";
 import type { CampaignSendId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
-import type { CampaignTemplateKey } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
+import type {
+  CampaignPurpose,
+  CampaignTemplateKey,
+} from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { and, eq, exists, inArray, notExists, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
+import { sendConsentActive } from "./campaign-send-consent";
 
 export type FrozenCampaignEmail = {
   readonly emailId: EmailId;
@@ -56,13 +60,14 @@ const activeRecipientOffer = (db: WorkspaceDatabaseClient) =>
           eq(emailDiscountIssuances.preparationId, emailPreparations.id),
           notExists(
             db
-              .select({ id: discountCodes.id })
-              .from(discountCodes)
+              .select({ id: promotionCodes.id })
+              .from(promotionCodes)
               .where(
                 and(
-                  eq(discountCodes.code, emailDiscountIssuances.code),
+                  eq(promotionCodes.code, emailDiscountIssuances.code),
+                  eq(promotionCodes.kind, "discount"),
                   eq(emailDiscountIssuances.state, "issued"),
-                  eq(discountCodes.enabled, true)
+                  eq(promotionCodes.enabled, true)
                 )
               )
           )
@@ -77,11 +82,15 @@ const requestableOffer = (db: WorkspaceDatabaseClient) =>
     activeRecipientOffer(db)
   );
 
-/** Reads current consent and code availability in the same database snapshot. */
+/**
+ * Reads current consent and code availability in the same database snapshot.
+ * An operational email needs no consent.
+ */
 export const readCampaignOfferEligibility = (
   db: WorkspaceDatabaseClient,
   input: {
     readonly sendId: CampaignSendId;
+    readonly purpose: CampaignPurpose;
     readonly versionId: EmailVersionId;
     readonly customerIds: readonly DotyposCustomerId[];
   }
@@ -89,7 +98,13 @@ export const readCampaignOfferEligibility = (
   db
     .select({
       customerId: emailPreparations.dotyposCustomerId,
-      consenting: sql<boolean>`${marketingConsentState(emailPreparations.dotyposCustomerId)} = 'active'`,
+      consenting:
+        input.purpose === "marketing"
+          ? sql<boolean>`${sendConsentActive(db, {
+              sendId: input.sendId,
+              recipient: emailPreparations.dotyposCustomerId,
+            })}`
+          : sql<boolean>`true`,
       requestable: sql<boolean>`${requestableOffer(db)}`,
       deliveryOutcome: emailPreparations.deliveryOutcome,
     })
@@ -108,6 +123,7 @@ export const readCampaignRecipientContent = Effect.fn(
 )(function* (
   db: WorkspaceDatabaseClient,
   input: PersonalizationRecipient & {
+    readonly purpose: CampaignPurpose;
     readonly templateKey: CampaignTemplateKey;
   }
 ) {
@@ -122,20 +138,22 @@ export const readCampaignRecipientContent = Effect.fn(
   if (
     !version ||
     version.emailId !== input.emailId ||
-    version.document.purpose !== "marketing" ||
+    version.document.purpose !== input.purpose ||
     version.document.templateKey !== input.templateKey
   )
     return undefined;
   const snapshots = yield* preparations.readSnapshots(preparation.id);
-  return Result.getOrUndefined(
-    renderEmailContent({
-      document: version.document,
-      locale: input.locale,
-      values: Object.fromEntries(
-        snapshots.map(({ valueName, value }) => [valueName, value])
-      ),
-    })
-  );
+  const locale = onceEmailContentLocale(version.document, input.locale);
+  const content = renderEmailContent({
+    document: version.document,
+    locale,
+    values: Object.fromEntries(
+      snapshots.map(({ valueName, value }) => [valueName, value])
+    ),
+  });
+  return Result.isSuccess(content)
+    ? { locale, content: content.success }
+    : undefined;
 });
 
 /**

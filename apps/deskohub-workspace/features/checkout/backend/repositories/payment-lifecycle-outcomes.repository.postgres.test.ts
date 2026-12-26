@@ -313,8 +313,6 @@ describe.skipIf(!testDatabase)(
         testDatabase.db
           .insert(discountCodes)
           .values({
-            code: canonicalPromotionCodeSchema.make(`D${uniqueSuffix()}`),
-            enabled: true,
             promotionCodeId: promotionId,
             discountId: storedDiscount.id,
             maxUses: limits.maxUses ?? null,

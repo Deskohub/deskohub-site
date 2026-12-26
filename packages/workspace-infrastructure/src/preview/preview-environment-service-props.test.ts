@@ -83,6 +83,19 @@ const bindingValueOf = (
 const envOf = (props: ReturnType<typeof previewEnvironmentServiceProps>) =>
   props.template.containers.flatMap((container) => container.env);
 
+const applicationSettingsVariable = "WORKSPACE_PREVIEW_APPLICATION_SETTINGS";
+
+const forbiddenOverrideVariables = [
+  "BETTER_AUTH_SECRETS",
+  "CHECKOUT_PAY_STATE_KEYS",
+  "RESERVATION_ACCESS_TOKEN_SECRET",
+  "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+  "WORKSPACE_PUBLIC_ORIGIN",
+  "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
+] as const;
+
+const accountingSnapshotKeyPrefix = "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_";
+
 const bindingNames = [
   "WORKSPACE_SERVICE_ROLE",
   "WORKSPACE_DEPLOYMENT_STAGE",
@@ -175,6 +188,19 @@ describe("previewEnvironmentServiceProps", () => {
                   },
                 },
               },
+              ...(role === "api" || role === "tasks-worker"
+                ? [
+                    {
+                      name: applicationSettingsVariable,
+                      valueSource: {
+                        secretKeyRef: {
+                          secret: `${environment_id}-settings`,
+                          version: "1",
+                        },
+                      },
+                    },
+                  ]
+                : []),
             ],
             resources: {
               limits: { memory: "1Gi" },
@@ -198,7 +224,7 @@ describe("previewEnvironmentServiceProps", () => {
   });
 
   test.each(roles)(
-    "binds %s to its declared values, approved record and database",
+    "binds %s to its declared values, approved record, database and application settings secret only where required",
     (role) => {
       const env = envOf(previewEnvironmentServiceProps(role, targetFor()));
       const plain = env.filter((item) => !("valueSource" in item));
@@ -212,9 +238,50 @@ describe("previewEnvironmentServiceProps", () => {
       );
       expect(
         env.filter((item) => "valueSource" in item).map((item) => item.name)
-      ).toEqual(["WORKSPACE_PREVIEW_RUNTIME_BINDING", "DATABASE_URL"]);
+      ).toEqual(
+        role === "scheduler-worker"
+          ? ["WORKSPACE_PREVIEW_RUNTIME_BINDING", "DATABASE_URL"]
+          : [
+              "WORKSPACE_PREVIEW_RUNTIME_BINDING",
+              "DATABASE_URL",
+              applicationSettingsVariable,
+            ]
+      );
+      for (const item of env) {
+        expect(forbiddenOverrideVariables).not.toContain(item.name);
+        expect(item.name.startsWith(accountingSnapshotKeyPrefix)).toBe(false);
+      }
     }
   );
+
+  test("scheduler-worker shares the worker Google service account with tasks-worker while omitting the application settings env binding", () => {
+    const target = targetFor();
+    const tasks = previewEnvironmentServiceProps("tasks-worker", target);
+    const scheduler = previewEnvironmentServiceProps(
+      "scheduler-worker",
+      target
+    );
+    expect(scheduler.template.serviceAccount).toBe(
+      target.desired.resources.service_accounts.worker
+    );
+    expect(scheduler.template.serviceAccount).toBe(
+      tasks.template.serviceAccount
+    );
+    expect(
+      envOf(tasks).find((item) => item.name === applicationSettingsVariable)
+    ).toEqual({
+      name: applicationSettingsVariable,
+      valueSource: {
+        secretKeyRef: {
+          secret: `${target.desired.environment_id}-settings`,
+          version: "1",
+        },
+      },
+    });
+    expect(
+      envOf(scheduler).find((item) => item.name === applicationSettingsVariable)
+    ).toBeUndefined();
+  });
 
   test.each(roles)(
     "only the tasks worker reacts to a changed callback origin, checked on %s",
@@ -253,9 +320,35 @@ describe("previewEnvironmentServiceProps", () => {
       expect(a.labels["deskohub-preview-environment"]).not.toBe(
         b.labels["deskohub-preview-environment"]
       );
-      const secretOf = (props: typeof a) =>
-        envOf(props).find((item) => item.name === "DATABASE_URL");
+      const secretOf = (props: typeof a, name = "DATABASE_URL") =>
+        envOf(props).find((item) => item.name === name);
       expect(secretOf(a)).not.toEqual(secretOf(b));
+      if (role === "scheduler-worker") {
+        expect(secretOf(a, applicationSettingsVariable)).toBeUndefined();
+        expect(secretOf(b, applicationSettingsVariable)).toBeUndefined();
+      } else {
+        expect(secretOf(a, applicationSettingsVariable)).toEqual({
+          name: applicationSettingsVariable,
+          valueSource: {
+            secretKeyRef: {
+              secret: `${first.desired.environment_id}-settings`,
+              version: "1",
+            },
+          },
+        });
+        expect(secretOf(b, applicationSettingsVariable)).toEqual({
+          name: applicationSettingsVariable,
+          valueSource: {
+            secretKeyRef: {
+              secret: `${second.desired.environment_id}-settings`,
+              version: "1",
+            },
+          },
+        });
+        expect(secretOf(a, applicationSettingsVariable)).not.toEqual(
+          secretOf(b, applicationSettingsVariable)
+        );
+      }
       expect(bindingValueOf(a, "WORKSPACE_PREVIEW_DATABASE_ENDPOINT")).toBe(
         "d".repeat(64)
       );
@@ -379,6 +472,23 @@ test("an updated deployment replaces the service binding pin without changing th
     expect(changed[1]).toEqual(previous[1]);
     expect(other[0]).not.toEqual(previous[0]);
     expect(other[1]).not.toEqual(previous[1]);
+    if (role === "scheduler-worker") {
+      expect(previous).toHaveLength(2);
+      expect(changed).toHaveLength(2);
+    } else {
+      expect(previous).toHaveLength(3);
+      expect(changed[2]).toEqual(previous[2]);
+      expect(other[2]).not.toEqual(previous[2]);
+      expect(changed[2]).toEqual({
+        name: applicationSettingsVariable,
+        valueSource: {
+          secretKeyRef: {
+            secret: `${base.desired.environment_id}-settings`,
+            version: "1",
+          },
+        },
+      });
+    }
     expect(changed[0]).toEqual({
       name: "WORKSPACE_PREVIEW_RUNTIME_BINDING",
       valueSource: {

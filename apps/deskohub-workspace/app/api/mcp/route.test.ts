@@ -1993,16 +1993,18 @@ describe("customer MCP route for signed-in tools", () => {
     expect(memoryBudget.spends()).toEqual([]);
   });
 
-  test("returns a generic 500 and logs a fixed code while the authorization server is unreachable", async () => {
+  test("asks the agent to retry and logs a fixed code while the authorization server is unreachable", async () => {
     workspaceLogs.reset();
     accessTokens.set("valid", "reservations:read");
     authorizationServerReachable = false;
 
     const response = await callToolAs("whoami", {}, bearer("valid"));
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("5");
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("www-authenticate")).toBeNull();
-    expect(await response.json()).toEqual({ error: "The MCP request failed." });
+    expect(await response.text()).toBe("");
     const logged = JSON.stringify(
       workspaceLogs.records().map(({ body, attributes }) => ({
         body,
@@ -2367,6 +2369,8 @@ describe("customer MCP route for administration tools", () => {
     for (const operation of [
       "AdminReservations.getBooking",
       "AdminReservations.settleWithdrawal",
+      "AdminPasses.listHeldWithdrawals",
+      "AdminPasses.retryWithdrawal",
     ]) {
       expect(workflows).not.toContainEqual(
         expect.objectContaining({ operation })
@@ -2522,7 +2526,8 @@ describe("customer MCP route for administration tools", () => {
 });
 
 describe("customer MCP route booking view", () => {
-  const bookingViewUri = "ui://dh-workspace/booking-v3.html";
+  const bookingViewUri = "ui://dh-workspace/booking-v4.html";
+  const replacedBookingViewUri = "ui://dh-workspace/booking-v3.html";
   const viewMimeType = "text/html;profile=mcp-app";
 
   beforeEach(() => {
@@ -2558,15 +2563,17 @@ describe("customer MCP route booking view", () => {
     try {
       const { resources } = await client.listResources();
 
-      expect(resources).toEqual([
-        expect.objectContaining({
-          uri: bookingViewUri,
-          mimeType: viewMimeType,
-          _meta: expect.objectContaining({
-            ui: expect.objectContaining({ prefersBorder: true }),
-          }),
-        }),
-      ]);
+      expect(resources).toEqual(
+        [bookingViewUri, replacedBookingViewUri].map((uri) =>
+          expect.objectContaining({
+            uri,
+            mimeType: viewMimeType,
+            _meta: expect.objectContaining({
+              ui: expect.objectContaining({ prefersBorder: true }),
+            }),
+          })
+        )
+      );
     } finally {
       await client.close();
     }
@@ -2613,6 +2620,29 @@ describe("customer MCP route booking view", () => {
     } finally {
       await client.close();
     }
+  });
+
+  test("serves the current view to a client whose tool list names the replaced one", async () => {
+    const read = async (uri: string) => {
+      const { result } = await rpc(
+        "resources/read",
+        { uri },
+        specTypeSchemas.ReadResourceResult
+      );
+      const view = result?.contents[0];
+      return {
+        uri: view?.uri,
+        html: view && "text" in view ? view.text : undefined,
+      };
+    };
+    const current = await read(bookingViewUri);
+    const replaced = await read(replacedBookingViewUri);
+
+    expect(replaced.uri).toBe(replacedBookingViewUri);
+    // Compared as a boolean: a failure would print the whole document.
+    expect(replaced.html !== undefined && replaced.html === current.html).toBe(
+      true
+    );
   });
 
   test("reads the booking view without a token", async () => {
@@ -3006,7 +3036,7 @@ describe("customer MCP route per client", () => {
     const { result } = await readJsonRpc(
       await postRpc(
         "resources/read",
-        { uri: "ui://dh-workspace/booking-v3.html" },
+        { uri: "ui://dh-workspace/booking-v4.html" },
         chatGpt
       )
     );

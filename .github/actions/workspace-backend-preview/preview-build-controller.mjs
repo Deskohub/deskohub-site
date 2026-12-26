@@ -5,7 +5,7 @@ import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { previousRollout } from "./previous-rollout.mjs";
-import { beginFoundation, claimPreviewBuild, initializePreviewBuild, inspectServingRollout, planPreviewBuildRollout, prepareRegistryCreation, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
+import { beginFoundation, claimPreviewBuild, initializePreviewBuild, inspectInitialPreviewBuild, inspectServingRollout, planPreviewBuildRollout, prepareRegistryCreation, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern, refuse } from "./inventory-evidence.mjs";
 import { observeInitialProvision } from "./initial-provision.mjs";
 import { publishUploadedImage } from "./upload-publication.mjs";
@@ -114,6 +114,21 @@ export function createPreviewBuildController({
     return unchangedProof(prepared, expected.copy) ? { state: "unchanged" } : refuse("rollout-unverified");
   };
   return {
+    inspectInitialBuild: (confirmRequest) => {
+      let ledger;
+      const pinned = {
+        ...context,
+        readApprovals: async () => {
+          const current = await readApprovalRecord();
+          if (!current) return undefined;
+          if (!ledger) ledger = current;
+          else if (!isDeepStrictEqual(ledger, current)) return undefined;
+          return current.approvals;
+        },
+      };
+      return inspectInitialPreviewBuild(pinned, neonProjectId, confirmRequest)
+        .catch(() => refuse("initial-build-unverified"));
+    },
     initializeBuild: () => initializePreviewBuild(context, neonProjectId)
       .catch(() => refuse("initial-build-unconfirmed")),
     prepareRegistry: () => prepareRegistryCreation(context, neonProjectId)

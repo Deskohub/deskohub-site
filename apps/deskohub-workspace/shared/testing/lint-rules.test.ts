@@ -755,6 +755,24 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     ],
   },
   {
+    name: "no-unlogged-rpc-failures", diagnostic: "Answer a failed RPC with answerUnavailable",
+    module: "packages/workspace-backend/src/features/example/example-rpc-handlers.ts",
+    cases: [
+      ["rejects an unavailable answer that drops the failure", "export const answer = (effect) => Effect.catchTag(effect, \"StorageError\", (error) => Effect.fail(new ExampleUnavailable()));\n", true],
+      ["rejects a mapped failure that is ignored", "export const answer = (effect) => effect.pipe(Effect.mapError(() => new ExampleRefused()));\n", true],
+      ["rejects a caught cause that is ignored", "export const answer = (effect) => effect.pipe(Effect.catchCause(() => Effect.succeed(null)));\n", true],
+      ["rejects a caught defect that is ignored", "export const answer = (effect) => effect.pipe(Effect.catchDefect(() => Effect.succeed(null)));\n", true],
+      ["rejects an ignored failure in data-first form", "export const answer = (effect) => Effect.mapError(effect, () => new ExampleRefused());\n", true],
+      ["rejects a failure named as ignored", "export const answer = (effect) => effect.pipe(Effect.mapError((_error) => new ExampleRefused()));\n", true],
+      ["permits a data-first refusal worded from its failure", "export const answer = (effect) => Effect.mapError(effect, (error) => new ExampleRefused({ reason: error.reason }));\n", false],
+      ["rejects RPC modules named for one call", "export const answer = (effect) => effect.pipe(Effect.mapError(() => new ExampleRefused()));\n", true, "packages/workspace-backend/src/features/example/open-example-rpc.ts"],
+      ["permits the logging helper", "export const answer = answerUnavailable((failure) => failure ? new ExampleExportUnavailable() : new ExampleUnavailable());\n", false],
+      ["permits a refusal worded from its failure", "export const answer = (effect) => effect.pipe(Effect.mapError((error) => new ExampleRefused({ reason: error.reason })));\n", false],
+      ["permits test modules", "export const failure = new ExampleUnavailable();\n", false, "packages/workspace-backend/src/features/example/example-rpc-handlers.test.ts"],
+      ["permits a module that hasn't moved yet", "export const answer = (effect) => effect.pipe(Effect.mapError(() => new GalleryUnavailable()));\n", false, "packages/workspace-backend/src/features/gallery/gallery-rpc-handlers.ts"],
+    ],
+  },
+  {
     name: "no-provider-status-branching", diagnostic: "Don't read a provider outcome's httpStatus",
     module: `${accountBackend}/example.ts`,
     cases: [
@@ -944,7 +962,6 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects as unknown as", "export const credentials = failure as unknown as Credentials;\n", true],
       ["rejects an angle-bracket assertion", "export const policy = <EdgeCdnPolicy>live;\n", true, "packages/workspace-infrastructure/scripts/probe.ts"],
       ["rejects assertions in tests", "export const value = exit.value as EdgeBackendServiceAttributes;\n", true, "packages/workspace-infrastructure/src/resources/edge-backend-service.test.ts"],
-      ["rejects assertions in the sandbox probe tests", "export const { port } = server.address() as AddressInfo;\n", true, "packages/workspace-infrastructure/sandbox-probe/probe.test.ts"],
       ["permits a const angle-bracket assertion", "export const codes = <const>[0, 2];\n", false, "packages/workspace-infrastructure/scripts/probe.ts"],
       ["permits a comment before the angle-bracket const token", "export const codes = < /* keep literal */ const >[0, 2];\n", false, "packages/workspace-infrastructure/scripts/probe.ts"],
       ["permits a comment after the angle-bracket const token", "export const codes = <const /* keep literal */>[0, 2];\n", false, "packages/workspace-infrastructure/scripts/probe.ts"],

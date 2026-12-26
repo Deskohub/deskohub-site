@@ -1,16 +1,16 @@
 import { deploymentReaderRows, readStableReaders } from "./deployment-reader-state.mjs";
 // Prove one declared, top-level regional secret against its Alchemy row.
-// The PR database and each deployment record have separate names and
-// logical IDs. Neither reader ever accesses the version payload.
+// The PR database, application settings and each deployment record have
+// separate names and logical IDs. These checks never access version payloads.
 import {
-  previewDatabaseSecretLogicalIds,
+  previewFoundationSecrets,
   previewRecordStack,
   previewEnvironmentSecretId,
   previewEnvironmentState,
   previewSandboxProject as project,
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { etagPattern, isOnlyReplica, isSecretCreateTime } from "./database-version.mjs";
+import { etagPattern, isOnlyReplica, isSecretCreateTime } from "./secret-version.mjs";
 import { copyDataFields, sameDistinctValues, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
 import { checkLease, checkResourceRow, generationPattern, listGeneration, previewStageReader, previewStateKey, previewStackKey, readObject, requireSameLease } from "./preview-state.mjs";
 import { emptyPolicyEtag, checkPolicyEnvelope, policyEtag } from "./iam-policy.mjs";
@@ -19,7 +19,6 @@ import { readResource } from "./provider-read.mjs";
 const region = "europe-west1";
 const secretApi = "https://secretmanager.googleapis.com/v1";
 const resourceType = "GCP.SecretManager.Secret";
-const logicalId = previewDatabaseSecretLogicalIds.secret;
 
 // Attributes the provider records for a secret without expiry, rotation,
 // topics, aliases, annotations, user labels or a destroy delay. Unset
@@ -40,7 +39,7 @@ const attrKeys = [
 const liveKeys = ["name", "replication", "createTime", "labels", "etag"];
 
 /** The state object that holds the database secret row. */
-export const previewDatabaseSecretStateKey = (environmentId) => previewStateKey(environmentId, logicalId);
+export const previewDatabaseSecretStateKey = (environmentId) => previewStateKey(environmentId, previewFoundationSecrets.database.secret);
 
 // Canonical stack, stage and logical ID already fit the label alphabet and
 // length limit. Only the case changes.
@@ -102,10 +101,10 @@ const checkLiveSecret = (secret, recorded, labels) => {
 // A recorded state row also pins the spelling of the parent. During an
 // apply the receipt holds its creation time and etag, and the live name
 // must belong to this same sandbox secret under the project ID or number.
-const databaseContainer = (desired) => ({
+const foundationContainer = (desired, purpose) => ({
   stack: previewEnvironmentState.stack,
-  secretId: previewEnvironmentSecretId(desired.environment_id, "database"),
-  logicalId,
+  secretId: previewEnvironmentSecretId(desired.environment_id, purpose),
+  logicalId: previewFoundationSecrets[purpose].secret,
 });
 
 const checkSecret = async ({ desired, request, accessToken }, { secretId, logicalId, stack }, recorded) => {
@@ -122,7 +121,10 @@ const checkSecret = async ({ desired, request, accessToken }, { secretId, logica
 };
 
 export const verifyLiveDatabaseSecret = (reader, recorded) =>
-  checkSecret(reader, databaseContainer(reader.desired), recorded);
+  checkSecret(reader, foundationContainer(reader.desired, "database"), recorded);
+
+export const verifyLiveSettingsSecret = (reader, recorded) =>
+  checkSecret(reader, foundationContainer(reader.desired, "settings"), recorded);
 
 const readSecret = async (reader, container, marked = false) => {
   const { desired, accessToken, request } = reader;
@@ -152,7 +154,7 @@ const readSecret = async (reader, container, marked = false) => {
 };
 
 /**
- * Reads the PR's own database secret container for reuse. Returns the
+ * Reads one of the PR's foundation secret containers for reuse. Returns the
  * generation of its state row and the live secret's creation time and etag,
  * only when the secret matches the settled state, is set up as
  * declared and unchanged across the reads. Returns `undefined` on any doubt,
@@ -166,13 +168,13 @@ const readSecret = async (reader, container, marked = false) => {
  * }} options
  * @returns {Promise<{ generation: string, createTime: string, etag: string } | undefined>}
  */
-export const readPreviewDatabaseSecret = async (options) => {
+const readFoundationContainer = async (options, purpose) => {
   try {
     const reader = previewStageReader(options);
     if (!reader) return undefined;
     const scope = { ...reader, state: reader.desired.resources.state };
     await checkLease(scope);
-    const secret = await readSecret(reader, databaseContainer(reader.desired));
+    const secret = await readSecret(reader, foundationContainer(reader.desired, purpose));
     await checkLease(scope);
     return secret;
   } catch {
@@ -180,17 +182,23 @@ export const readPreviewDatabaseSecret = async (options) => {
   }
 };
 
+export const readPreviewDatabaseSecret = (options) => readFoundationContainer(options, "database");
+export const readPreviewSettingsSecret = (options) => readFoundationContainer(options, "settings");
+
 // The idle reader above must never accept a marker. A single removal can
 // instead check the marked leaf on both sides of its authorization, under
 // the same lease. This returns no payload or lease contents.
-export const markedDatabaseSecret = async (reader) => {
+const markedFoundationContainer = async (reader, purpose) => {
   const held = await requireSameLease({ ...reader, state: reader.desired.resources.state });
   return async () => {
-    const secret = await readSecret(reader, databaseContainer(reader.desired), true);
+    const secret = await readSecret(reader, foundationContainer(reader.desired, purpose), true);
     await held();
     return secret;
   };
 };
+
+export const markedDatabaseSecret = (reader) => markedFoundationContainer(reader, "database");
+export const markedSettingsSecret = (reader) => markedFoundationContainer(reader, "settings");
 
 // A retired deployment's secret has no reader grant left: its row lists no
 // dependent and none of its reader keys exists. Read the marked leaf with

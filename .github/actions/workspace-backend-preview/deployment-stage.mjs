@@ -3,7 +3,6 @@
 // a verified controller can choose the expected deployments and phases.
 import { isDeepStrictEqual } from "node:util";
 import {
-  previewEnvironmentSecretId,
   previewEnvironmentState,
   previewRecordPlan,
   previewRecordStack,
@@ -16,7 +15,7 @@ import {
   heldPreviewDeploymentSecret,
   readPreviewDeploymentSecret,
 } from "./environment-secret.mjs";
-import { verifyRemainingIdentities } from "./identity-residue.mjs";
+import { foundationSecretIds, verifyRemainingIdentities } from "./identity-residue.mjs";
 import { copyDataFields } from "./inventory-evidence.mjs";
 import {
   previewStageGenerations,
@@ -42,7 +41,7 @@ async function inspectStage(input, mode) {
   const { resources, records, logicalIds } = plan;
   if (!isDeepStrictEqual(resources, desired.resources)) return;
   const ids = [
-    previewEnvironmentSecretId(desired.environment_id, "database"),
+    ...foundationSecretIds(desired),
     ...records.map((record) => record.identity.secretId),
   ];
   const inventory = () =>

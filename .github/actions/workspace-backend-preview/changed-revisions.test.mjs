@@ -8,6 +8,7 @@ const first = headOf("1");
 const second = headOf("2");
 const incoming = sha("3");
 const desired = desiredFor(1, incoming);
+const applicationSettingsVariable = "WORKSPACE_PREVIEW_APPLICATION_SETTINGS";
 const service = (role) => desired.resources.services[role];
 const tagOf = (head) => `c-${head.head_sha.slice(0, 16)}`;
 const revisionName = (role, head) => `${parent}/services/${service(role)}/revisions/${service(role)}-${tagOf(head)}`;
@@ -176,6 +177,30 @@ describe("verifyChangedRevisions", () => {
       "a foreign secret": (revision) => {
         revision.containers[0].env.push({ name: "X", valueSource: { secretKeyRef: { secret: "workspace-nightly-signing", version: "1" } } });
       },
+      "missing application settings secret": (revision) => {
+        revision.containers[0].env = revision.containers[0].env.filter(({ name }) => name !== applicationSettingsVariable);
+      },
+      "another application settings secret version": (revision) => {
+        env(revision, applicationSettingsVariable).valueSource.secretKeyRef.version = "2";
+      },
+      "an alternate variable pointing to the PR settings secret": (revision) => {
+        revision.containers[0].env.push({
+          name: "ALT_SETTINGS",
+          valueSource: { secretKeyRef: { secret: `${desired.environment_id}-settings`, version: "1" } },
+        });
+      },
+      "a literal individual override": (revision) => {
+        revision.containers[0].env.push({ name: "BETTER_AUTH_SECRETS", value: "1:stub" });
+      },
+      "a secret individual override": (revision) => {
+        revision.containers[0].env.push({
+          name: "CHECKOUT_PAY_STATE_KEYS",
+          valueSource: { secretKeyRef: { secret: `${desired.environment_id}-other`, version: "1" } },
+        });
+      },
+      "an accounting snapshot key prefix override": (revision) => {
+        revision.containers[0].env.push({ name: "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_1", value: "stub-key" });
+      },
       "a volume": (revision) => { revision.volumes = [{ name: "data", emptyDir: {} }]; },
       "a deletion": (revision) => { revision.deleteTime = "2026-12-01T00:00:00Z"; },
       "an expiry": (revision) => { revision.expireTime = "2026-12-01T00:00:00Z"; },
@@ -188,6 +213,42 @@ describe("verifyChangedRevisions", () => {
     for (const [label, drift] of Object.entries(drifts)) {
       test(`refuses a superseded revision with ${label}`, () => refusesWhen(({ bodies }) => drift(body(bodies)), options));
     }
+
+    test("enforces application settings and forbids individual overrides on every role's retained revision", async () => {
+      const overrides = [
+        "BETTER_AUTH_SECRETS",
+        "CHECKOUT_PAY_STATE_KEYS",
+        "RESERVATION_ACCESS_TOKEN_SECRET",
+        "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+        "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_2026",
+        "WORKSPACE_PUBLIC_ORIGIN",
+        "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
+      ];
+      for (const role of allRoles) {
+        for (const name of overrides) {
+          for (const entry of [
+            { name, value: "stub-override" },
+            { name, valueSource: { secretKeyRef: { secret: `${desired.environment_id}-other`, version: "1" } } },
+          ]) {
+            await refusesWhen(({ bodies }) => {
+              bodies.get(revisionName(role, first)).containers[0].env.push(entry);
+            }, options);
+          }
+        }
+      }
+      // Scheduler-worker retained revision must never carry WORKSPACE_PREVIEW_APPLICATION_SETTINGS.
+      await refusesWhen(({ bodies }) => {
+        bodies.get(revisionName("scheduler-worker", first)).containers[0].env.push({
+          name: applicationSettingsVariable,
+          valueSource: { secretKeyRef: { secret: `${desired.environment_id}-settings`, version: "1" } },
+        });
+      }, options);
+      // API retained revision must carry WORKSPACE_PREVIEW_APPLICATION_SETTINGS at version 1.
+      await refusesWhen(({ bodies }) => {
+        const rev = bodies.get(revisionName("api", first));
+        rev.containers[0].env = rev.containers[0].env.filter(({ name }) => name !== applicationSettingsVariable);
+      }, options);
+    });
 
     test("refuses a provider error, a redirect and a malformed body", async () => {
       for (const failure of [

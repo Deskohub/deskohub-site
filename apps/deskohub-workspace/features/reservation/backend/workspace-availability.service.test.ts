@@ -213,6 +213,7 @@ const runWithInventory = async <A>(
             }),
             Layer.mock(WorkspaceReservationRepository, {
               selectLocalTableCapacity: () => Effect.succeed([]),
+              selectTeamTableDotyposReservationIds: () => Effect.succeed([]),
               selectPendingPassDayCapacity: () => Effect.succeed([]),
               selectExpiredHoldDotyposReservationIds: mock(() => {
                 if (input.expiredHoldDotyposReservationIdsError) {

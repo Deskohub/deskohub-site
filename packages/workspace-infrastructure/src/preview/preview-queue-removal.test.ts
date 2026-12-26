@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  previewDeliverySteps,
   previewQueueLogicalIds,
   previewQueueTopics,
   previewServiceInvokerLogicalIds,
@@ -79,7 +80,14 @@ test("only the exact queue rows may disappear after a verified drain", async () 
     expect((await verifyClosedPreviewDrain(options)).state).toBe("unknown");
     before = next;
   }
-  expect(Object.keys(before.generations)).toHaveLength(16);
+  const delivery = previewDeliverySteps.flatMap(({ rows }) =>
+    rows.map(({ logicalId }) => logicalId)
+  );
+  expect(delivery).toHaveLength(19);
+  expect(Object.keys(before.generations).sort()).toEqual(delivery.toSorted());
+  for (const id of delivery) {
+    expect(before.generations[id]).toBe(initial.generations[id]);
+  }
   const worker = `${run.prefix}${previewServiceInvokerLogicalIds["tasks-worker"]}.json`;
   mock.storage.objects.delete(worker);
   expect(await observe(previewQueueTopics.length)).toBeUndefined();

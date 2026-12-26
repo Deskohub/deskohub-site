@@ -558,6 +558,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       await runReservations((repository) =>
         repository.markAdministrationCancelled({
           audit,
+          bookedDay: Temporal.PlainDate.from(serviceDate),
           id: reservation.id,
           claimedAt: cancellation.updatedAt,
           cancelledAt: now(),

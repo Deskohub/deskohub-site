@@ -8,6 +8,7 @@ import {
   OperationInputInvalid,
 } from "@deskohub/workspace-admin-api";
 import { campaignTemplates } from "@deskohub/workspace-backend/features/email-campaigns/body/campaign-templates";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import {
   type AudienceFilter,
   audienceFilterSchema,
@@ -21,7 +22,7 @@ import {
   toOperationError,
 } from "@deskohub/workspace-domain/features/email-campaigns/backend/campaign-operation-errors";
 import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
-import { Context, Effect, Layer, Match, Schema } from "effect";
+import { Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type { CampaignRow } from "../../../db/schema";
 import {
@@ -193,7 +194,7 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     if (!publication)
       return yield* new OperationInputInvalid({
         code: "published-email-invalid",
-        message: "Select an available published marketing email.",
+        message: "Select an available published email.",
       });
     const content = yield* sampleCampaignEmailContent(
       publication.document,
@@ -246,19 +247,6 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     });
   });
 
-  const withLinkedLocales = <T extends { readonly locales: readonly Locale[] }>(
-    campaign: CampaignRow,
-    projected: T
-  ) =>
-    campaign.emailId
-      ? campaigns.getLinkedEmail(campaign).pipe(
-          Effect.map((publication) => ({
-            ...projected,
-            locales: linkedLocales(publication),
-          }))
-        )
-      : Effect.succeed(projected);
-
   const linkedLocales = (
     publication: Effect.Success<ReturnType<typeof campaigns.getLinkedEmail>>
   ) =>
@@ -268,8 +256,32 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         )
       : [];
 
-  const campaignDetail = (campaign: CampaignRow) =>
-    withLinkedLocales(campaign, toAdministrationCampaignDetail(campaign));
+  /** Projects a campaign with the texts and languages of its linked email. */
+  const projectWithLinkedEmail =
+    <T extends { readonly locales: readonly Locale[] }>(
+      project: (campaign: CampaignRow) => T
+    ) =>
+    (campaign: CampaignRow) =>
+      campaign.emailId
+        ? campaigns.getLinkedEmail(campaign).pipe(
+            Effect.bindTo("linked"),
+            Effect.bind("content", ({ linked }) =>
+              campaigns.getLinkedContent(campaign, linked)
+            ),
+            Effect.map(({ content, linked }) => ({
+              ...project({
+                ...campaign,
+                content: Option.getOrElse(content, () => campaign.content),
+              }),
+              locales: linkedLocales(linked),
+            }))
+          )
+        : Effect.succeed(project(campaign));
+
+  const campaignDetail = projectWithLinkedEmail(toAdministrationCampaignDetail);
+  const campaignEditorContent = projectWithLinkedEmail(
+    toAdministrationCampaignEditorContent
+  );
 
   /** Who the campaign's audience reaches now, as the real send would. */
   const previewCampaignRecipients = Effect.fn(
@@ -317,6 +329,7 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
         Effect.flatMap((filter) =>
           audiences.create({ title: audience.title, filter })
         ),
+        Effect.tap(({ id }) => nameChangedRecord(id)),
         Effect.map(toAdministrationAudience)
       ),
     updateCampaignAudience: ({ filter, ...update }) =>
@@ -369,16 +382,7 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
     getCampaign: ({ campaignId }) =>
       campaigns.get(campaignId).pipe(Effect.flatMap(campaignDetail)),
     getCampaignEditorContent: ({ campaignId }) =>
-      campaigns
-        .get(campaignId)
-        .pipe(
-          Effect.flatMap((campaign) =>
-            withLinkedLocales(
-              campaign,
-              toAdministrationCampaignEditorContent(campaign)
-            )
-          )
-        ),
+      campaigns.get(campaignId).pipe(Effect.flatMap(campaignEditorContent)),
     createCampaign: ({ campaign }) =>
       readCampaignContent(campaign.content).pipe(
         Effect.flatMap((content) =>
@@ -392,12 +396,16 @@ const makeCampaignOperationHandlers = Effect.gen(function* () {
             content,
           })
         ),
+        Effect.tap(({ id }) => nameChangedRecord(id)),
         Effect.flatMap(campaignDetail)
       ),
     updateCampaign: (input) =>
       campaigns.patch(input).pipe(Effect.flatMap(campaignDetail)),
     duplicateCampaign: ({ campaignId }) =>
-      campaigns.duplicate(campaignId).pipe(Effect.flatMap(campaignDetail)),
+      campaigns.duplicate(campaignId).pipe(
+        Effect.tap(({ id }) => nameChangedRecord(id)),
+        Effect.flatMap(campaignDetail)
+      ),
     deleteCampaign: ({ campaignId }) =>
       campaigns.delete(campaignId).pipe(Effect.as({ id: campaignId })),
     previewCampaignRecipients: ({ campaignId }) =>

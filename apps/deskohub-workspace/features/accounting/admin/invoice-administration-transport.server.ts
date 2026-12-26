@@ -109,6 +109,11 @@ const detailFromWire = (detail: typeof AdminInvoiceDetail.Type) =>
     Effect.map(
       (buyer): InvoiceAdministrationDetail => ({
         ...detail,
+        passProduct: detail.passProduct ?? null,
+        cancellationPlan: detail.cancellationPlan && {
+          ...detail.cancellationPlan,
+          passStaysActive: detail.cancellationPlan.passStaysActive ?? null,
+        },
         buyer,
         settlement: settlementFromWire(detail.settlement),
       })
@@ -123,7 +128,17 @@ export const listAdministrationInvoices = (
   withAdministrationTransport(
     locale,
     localInvoices((invoices) => invoices.listWithUnreadable(query)),
-    (client) => client.listAdministrationInvoices(query)
+    (client) =>
+      client.listAdministrationInvoices(query).pipe(
+        Effect.map((page) => ({
+          ...page,
+          items: page.items.map((item) =>
+            "documentUnavailable" in item
+              ? item
+              : { ...item, passProduct: item.passProduct ?? null }
+          ),
+        }))
+      )
   );
 
 /** An invoice the Admin UI may read. */
@@ -338,6 +353,7 @@ export const previewAdministrationInvoiceCancellation = (
             ? preview
             : {
                 ...preview,
+                passStaysActive: preview.passStaysActive ?? null,
                 reservation:
                   preview.reservation === null
                     ? null

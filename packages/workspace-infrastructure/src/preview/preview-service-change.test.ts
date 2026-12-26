@@ -100,7 +100,7 @@ test("each step moves exactly its services, in order, and keeps every other decl
   const nextStack = await closedDraining(pair.next, 1878);
   const before = await resolvedOf(previousStack, 1878);
   const after = await resolvedOf(nextStack, 1878);
-  expect(Object.keys(before)).toHaveLength(21);
+  expect(Object.keys(before)).toHaveLength(24);
   expect(before[previewFrontendGrantLogicalId]).toBeUndefined();
   expect(before[previewServiceInvokerLogicalIds.api]).toBeUndefined();
   // Only the services differ between the two heads' closed stacks.
@@ -141,7 +141,7 @@ test("a step never adopts, even under an ambient adopt policy", async () => {
       1878
     );
     expect(exit._tag).toBe("Success");
-    expect(Object.keys(resources)).toHaveLength(21);
+    expect(Object.keys(resources)).toHaveLength(24);
     for (const entry of Object.values(resources))
       expect(entry.Adopt).toBe(false);
   }

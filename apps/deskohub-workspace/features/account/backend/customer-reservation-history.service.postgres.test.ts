@@ -15,6 +15,10 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { LegalEvidenceEventRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/legal-evidence-event.repository";
+import { ReservationWithdrawalAvailability } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawals";
+import { WithdrawalRepository } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.repository";
+import { getConsumerWithdrawalPeriodCutoff } from "@deskohub/workspace-domain/features/legal/early-performance";
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -30,6 +34,7 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewAccounts, ReviewSandbox } from "@/features/review-accounts";
+import { WithdrawalReleaseGate } from "@/features/withdrawal/backend/withdrawal-release-gate";
 import {
   fixtureReservationAuthorId,
   type ReservationFixtureStage,
@@ -453,6 +458,7 @@ describe.skipIf(!testDatabase)(
               Layer.mergeAll(
                 testDatabaseLayer(),
                 Layer.mock(AdvisoryAvailabilityInventory, {}),
+                Layer.mock(DotyposService, {}),
                 Layer.mock(CurrentCustomerAccount, {
                   peek: Effect.succeed({
                     kind: "unlinked",
@@ -1663,6 +1669,62 @@ describe.skipIf(!testDatabase)(
         seeded.idsOf("early-setup").workspace,
         seeded.idsOf("between").workspace,
       ]);
+    });
+
+    test("dates a listed reservation's withdrawal period from its delivered confirmation", async () => {
+      const deliveredAt = Temporal.Now.instant()
+        .subtract({ hours: 24 * 3 })
+        .round("millisecond");
+      const start = Temporal.Now.instant().add({ hours: 48 });
+      const seeded = await seedOwnReservations([
+        {
+          key: "delivered",
+          stage: {
+            reservation: "confirmed",
+            payment: "paid",
+            fulfillment: "fulfilled",
+          },
+          status: "CONFIRMED",
+          startDate: start.toString(),
+          endDate: start.add({ hours: 1 }).toString(),
+          details: { kind: "meeting-room" },
+        },
+      ]);
+      await database().pool.query(
+        `update workspace_reservations set paid_at = $2, fulfilled_at = $3 where id = $1`,
+        [
+          seeded.idsOf("delivered").workspace,
+          deliveredAt.subtract({ hours: 24 * 30 }).toString(),
+          deliveredAt.toString(),
+        ]
+      );
+      const availability = ReservationWithdrawalAvailability.Default.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            LegalEvidenceEventRepository.Default,
+            WithdrawalRepository.Default
+          ).pipe(Layer.provide(testDatabaseLayer()))
+        ),
+        Layer.provide(WithdrawalReleaseGate.fromDecision(true))
+      );
+
+      const history = await Effect.gen(function* () {
+        const service = yield* CustomerReservationHistoryService;
+        return yield* service.load(seeded.account);
+      }).pipe(
+        Effect.provide(
+          makeHistoryLayer(seeded.reservations).pipe(
+            Layer.provide(availability)
+          )
+        ),
+        Effect.runPromise
+      );
+      if (history.kind !== "available") throw new Error("History unavailable");
+
+      expect(history.groups.current[0]?.withdrawal).toEqual({
+        eligible: true,
+        periodEndsAt: getConsumerWithdrawalPeriodCutoff(deliveredAt).toString(),
+      });
     });
 
     test("sorts an impossible start last and reads seats as positive whole numbers", async () => {

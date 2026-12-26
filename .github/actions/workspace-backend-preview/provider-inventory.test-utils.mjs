@@ -361,6 +361,11 @@ export const setup = () => {
         return Response.json({ bucket, name, generation: entry.generation });
       }
       if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+      if (url.pathname === root + "/o" && url.searchParams.has("versions")) {
+        const name = url.searchParams.get("prefix");
+        const live = records.get(root + "/o/" + encodeURIComponent(name));
+        if (live) return Response.json({ items: [{ name, bucket, generation: live.generation }] });
+      }
       const entry = records.get(url.pathname);
       if (entry) {
         if (entry.unavailable) return new Response(null, { status: 503 });
@@ -588,7 +593,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       digest: prior ? suite.publish({ requested: { environment: serving } }) : digest,
       deployment: prior ? "dpl_previous" : suite.approvals[pr - 1].vercel_deployment_id,
     });
-    const { accounts, secret, foundation, accessPolicy } = deployFoundationResources(queues, desired);
+    const { accounts, secret, foundation, accessPolicy, settings, settingsPolicy } = deployFoundationResources(queues, desired);
     // A serving preview publishes to every queue through direct enqueue grants.
     const queueGrants = deployQueueGrants(queues, desired);
     const accountReads = [];
@@ -597,6 +602,11 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       createTime: "2026-12-01T04:05:06.123456Z", state: "ENABLED", etag: '"synthetic-etag"',
       replicationStatus: { userManaged: { replicas: [{ location: desired.resources.region }] } },
     };
+    const settingsVersion = {
+      ...structuredClone(metadata), name: settings.live.name + "/versions/1",
+      clientSpecifiedPayloadChecksum: true, etag: '"settings-version"',
+    };
+    const settingsPath = "/v1/projects/" + desired.resources.project + "/secrets/" + desired.environment_id + "-settings";
     const policyReads = [];
     const versionReads = [];
     const original = options.request;
@@ -611,6 +621,10 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
         return Response.json(accounts.get(name)?.live ?? {});
       }
       if (url.host === "secretmanager.googleapis.com") {
+        if (url.pathname === "/v1/" + settings.live.name) return Response.json(settings.live);
+        if (url.pathname === settingsPath + ":getIamPolicy") return Response.json(settingsPolicy);
+        if (url.pathname === settingsPath + "/versions") return Response.json({ versions: [settingsVersion] });
+        if (url.pathname === settingsPath + "/versions/1") return Response.json(settingsVersion);
         if (url.pathname === `/v1/${secret.live.name}`) {
           secret.reads.push([init?.method, url.href]);
           return Response.json(secret.live);
@@ -632,7 +646,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       }
       return original(input, init);
     };
-    return { desired, deployed, serviceRows, invokers, frontend, digest, foundation, queueGrants, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
+    return { desired, deployed, serviceRows, invokers, frontend, digest, foundation, queueGrants, accounts, accountReads, secret, settings, settingsPolicy, settingsVersion, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
   });
   const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
   return { suite, services, queues, runs, plans, serve };

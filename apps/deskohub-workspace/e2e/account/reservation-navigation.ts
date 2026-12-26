@@ -365,11 +365,12 @@ const expectWorkspaceE2EReservationSignIn = async <Located>(
   await expect(page.locator("#checkout-status-access")).toHaveCount(0);
 };
 
-const expectUnavailableAccess = async <Located>(
+/** The seeded reservation is months ahead, so its page only says when. */
+const expectUpcomingAccess = async <Located>(
   page: ReservationHistoryPage<Located>,
   expect: ReservationHistoryExpect<Located>
 ) => {
-  const unavailableTitle = m.reservationAccessUnavailableTitle(
+  const upcomingTitle = m.reservationAccessUpcomingTitle(
     {},
     { locale: "en-US" satisfies Locale }
   );
@@ -378,7 +379,7 @@ const expectUnavailableAccess = async <Located>(
     { locale: "en-US" satisfies Locale }
   );
   await expect(
-    page.getByRole("heading", { exact: true, level: 1, name: unavailableTitle })
+    page.getByRole("heading", { exact: true, level: 1, name: upcomingTitle })
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { exact: true, level: 1, name: invalidLinkTitle })
@@ -387,29 +388,43 @@ const expectUnavailableAccess = async <Located>(
   await expect(page.locator("[data-reservation-access-code]")).toHaveCount(0);
 };
 
-const expectInvalidAccess = async <Located>(
+/** A signed-out visitor is sent back to their email and told nothing of the booking. */
+const expectReopenLinkAccess = async <Located>(
   page: ReservationHistoryPage<Located>,
   expect: ReservationHistoryExpect<Located>,
   fixture: WorkspaceE2EReservationHistoryFixture
 ) => {
+  const reopenLinkTitle = m.reservationAccessReopenLinkTitle(
+    {},
+    { locale: "en-US" satisfies Locale }
+  );
   const invalidLinkTitle = m.reservationAccessInvalidLinkTitle(
     {},
     { locale: "en-US" satisfies Locale }
   );
-  const unavailableTitle = m.reservationAccessUnavailableTitle(
+  const upcomingTitle = m.reservationAccessUpcomingTitle(
     {},
     { locale: "en-US" satisfies Locale }
   );
   await expect(
-    page.getByRole("heading", { exact: true, level: 1, name: invalidLinkTitle })
+    page.getByRole("heading", { exact: true, level: 1, name: reopenLinkTitle })
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { exact: true, level: 1, name: unavailableTitle })
+    page.getByRole("heading", { exact: true, level: 1, name: invalidLinkTitle })
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { exact: true, level: 1, name: upcomingTitle })
   ).toHaveCount(0);
   await expect(
     page.getByText(fixture.reservationId, { exact: true })
   ).toHaveCount(0);
   await expect(page.locator("[data-reservation-access-code]")).toHaveCount(0);
+  await expect(page.locator("[data-reservation-access-upcoming]")).toHaveCount(
+    0
+  );
+  await expect(page.locator("[data-reservation-access-booked-by]")).toHaveCount(
+    0
+  );
 };
 
 const runReservationHistoryNavigationPair = async ({
@@ -467,7 +482,7 @@ const verifyPrivateRoutes = async <Located>(
       "assertion"
     );
 
-    const invalidAccessResponse = await runReservationHistoryStage(
+    const signedOutAccessResponse = await runReservationHistoryStage(
       "anonymous-access-load",
       () =>
         page.goto(urls.accessUrl, {
@@ -479,11 +494,11 @@ const verifyPrivateRoutes = async <Located>(
       "anonymous-access-assert",
       async () => {
         equal(
-          invalidAccessResponse?.status(),
+          signedOutAccessResponse?.status(),
           200,
           "tokenless reservation access link did not load"
         );
-        await expectInvalidAccess(page, expect, input.fixture);
+        await expectReopenLinkAccess(page, expect, input.fixture);
       },
       "assertion"
     );
@@ -730,7 +745,7 @@ export const verifyReservationHistoryNavigation = async <
   });
   await runReservationHistoryStage(
     "access-open-assert",
-    () => expectUnavailableAccess(input.page, expect),
+    () => expectUpcomingAccess(input.page, expect),
     "assertion"
   );
 
@@ -777,7 +792,7 @@ export const verifyReservationHistoryNavigation = async <
   );
   await runReservationHistoryStage(
     "canonical-access-content",
-    () => expectUnavailableAccess(input.page, expect),
+    () => expectUpcomingAccess(input.page, expect),
     "assertion"
   );
   await runReservationHistoryStage("canonical-access-reload", () =>
@@ -793,7 +808,7 @@ export const verifyReservationHistoryNavigation = async <
   );
   await runReservationHistoryStage(
     "canonical-access-reload-content",
-    () => expectUnavailableAccess(input.page, expect),
+    () => expectUpcomingAccess(input.page, expect),
     "assertion"
   );
 

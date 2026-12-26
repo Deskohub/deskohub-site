@@ -3,8 +3,11 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { CustomerTeamTableQuote } from "@deskohub/workspace-customer-api";
-import { Effect, Layer, Schema } from "effect";
+import {
+  CustomerTeamTableOfferings,
+  CustomerTeamTableQuote,
+} from "@deskohub/workspace-customer-api";
+import { Effect, Layer, Option, Schema } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import {
   peeking,
@@ -44,6 +47,7 @@ import { ReservationInviteeEmailKeys } from "@/features/reservation-invitees/bac
 import { ReservationInviteeNoticeWorker } from "@/features/reservation-invitees/backend/reservation-invitee-notice-worker";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { contractWithdrawalFixture } from "@/features/withdrawal/backend/contract-withdrawal.test-utils";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { moneyWithValue } from "@/shared/money/money";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
@@ -130,23 +134,25 @@ const inventory = Layer.succeed(AdvisoryAvailabilityInventory, {
   listLimitations: () => Effect.succeed([]),
 });
 
-const pricing = CheckoutPricingService.Default.pipe(
-  Layer.provide(
-    DiscountServiceMock({
-      discoverAdvertisedDiscounts: ({ product, discountableSubtotal }) =>
-        Effect.succeed({
-          complete: true,
-          quote: discountAdvertisementQuoteCodec.make({
-            product,
-            discountableSubtotal,
-            discounts: [],
-            totalDiscount: moneyWithValue(0, discountableSubtotal),
-            discountedSubtotal: discountableSubtotal,
+/** Prices without a sale; an incomplete lookup says one may be missing. */
+const pricingWith = ({ complete }: { readonly complete: boolean }) =>
+  CheckoutPricingService.Default.pipe(
+    Layer.provide(
+      DiscountServiceMock({
+        discoverAdvertisedDiscounts: ({ product, discountableSubtotal }) =>
+          Effect.succeed({
+            complete,
+            quote: discountAdvertisementQuoteCodec.make({
+              product,
+              discountableSubtotal,
+              discounts: [],
+              totalDiscount: moneyWithValue(0, discountableSubtotal),
+              discountedSubtotal: discountableSubtotal,
+            }),
           }),
-        }),
-    })
-  )
-);
+      })
+    )
+  );
 
 const availabilityWith = (
   methods: Partial<WorkspaceAvailabilityService["Service"]>
@@ -160,7 +166,7 @@ const availabilityWith = (
 const openCatalog = {
   teamTableRelease: TeamTableReleaseGate.fromDecision(true),
   inventory,
-  pricing,
+  pricing: pricingWith({ complete: true }),
   availability: availabilityWith({ ensureAvailable: () => Effect.void }),
 };
 
@@ -236,6 +242,42 @@ describe("Team Table booking", () => {
           },
         ],
       },
+    });
+  });
+
+  test("lists and quotes every size at the regular price when a sale can't be checked", async () => {
+    const api = makeCustomerApiTestServer({
+      bookingCatalog: {
+        ...openCatalog,
+        pricing: pricingWith({ complete: false }),
+      },
+    });
+
+    const offerings = await api.handle(customerApiRequest(listOfferings));
+    expect(offerings.status).toBe(200);
+    expect(
+      Schema.decodeUnknownSync(CustomerTeamTableOfferings)(
+        await offerings.json()
+      ).offerings
+    ).toMatchObject(
+      [4, 6].map((seats) => ({
+        product: { seats },
+        price: { value: seats * 10_000 },
+        advertisedPrice: {
+          price: { value: seats * 10_000 },
+          discount: { value: 0 },
+        },
+      }))
+    );
+
+    const quote = await api.handle(customerApiRequest(bookingCalls[2]));
+    expect(quote.status).toBe(200);
+    expect(
+      Schema.decodeUnknownSync(CustomerTeamTableQuote)(await quote.json())
+    ).toMatchObject({
+      total: { value: 40_000 },
+      regularPrice: { value: 40_000 },
+      discount: { value: 0 },
     });
   });
 
@@ -477,6 +519,40 @@ describe("Team Table booking", () => {
       },
     });
   });
+
+  test("refuses a checkout that asks for early setup, before any hold", async () => {
+    const submitted: unknown[] = [];
+    const api = makeCustomerApiTestServer({
+      bookingCatalog: openCatalog,
+      bookingCheckout: {
+        inventory,
+        operations: Layer.mock(CustomerCheckoutOperations, {
+          preparePayState: (input) => {
+            submitted.push(input.reservation);
+            return Effect.fail(
+              new WorkspaceTableUnavailableError({
+                date,
+                reservation: { kind: "table" },
+              })
+            );
+          },
+        }),
+      },
+    });
+    const create = bookingCalls[3];
+
+    await api.handle(customerApiRequest(create));
+    expect(submitted).toHaveLength(1);
+    const early = await api.handle(
+      customerApiRequest({
+        ...create,
+        body: { ...create.body, earlySetup: true },
+      })
+    );
+
+    expect(early.status).toBe(400);
+    expect(submitted).toHaveLength(1);
+  });
 });
 
 const getStatus = {
@@ -613,6 +689,64 @@ describe("Team Table reservation management", () => {
     expect(access.status).toBe(200);
     expect(await access.json()).toMatchObject({ tableName: "Table 4" });
   });
+
+  const shortenedUntil = Temporal.Instant.from("2026-12-01T13:20:00Z");
+  const withdrawal = contractWithdrawalFixture({
+    contract: { kind: "reservation", id: orderId },
+  });
+
+  test.each([
+    ["until an end between slots", shortenedUntil, Option.none(), true],
+    ["never once nobody can be added", undefined, Option.none(), false],
+    [
+      "never after a withdrawal",
+      shortenedUntil,
+      Option.some(withdrawal),
+      false,
+    ],
+  ] as const)(
+    "tells the app how long invitees can be added: %s",
+    async (_name, inviteeAdditionEndsAt, recorded, addable) => {
+      const state = {
+        orderId,
+        kind: "table",
+        returnOutcome: "unknown",
+        status: "fulfilled",
+        paymentStatus: "paid",
+        fulfillmentStatus: "fulfilled",
+        summary: {
+          ...tableProduct,
+          reservedFrom: Temporal.Instant.from("2026-12-01T12:00:00Z"),
+          reservedUntil: shortenedUntil,
+          price: { value: 34_000, currency: "CZK", exponent: 2 },
+        },
+        people: { contactAttends: true, invitees: [], resendable: true },
+        ...(inviteeAdditionEndsAt && { inviteeAdditionEndsAt }),
+      } satisfies CheckoutStatusViewModel;
+      const api = makeCustomerApiTestServer({
+        reservations: {
+          authorization: Layer.mock(ReservationAuthorizationService, {
+            isAuthorized: () => Effect.succeed(true),
+          }),
+          checkoutStatus: Layer.mock(CheckoutStatusService, {
+            refreshStatus: () => Effect.succeed(state),
+          }),
+          withdrawalRecords: Layer.mock(WithdrawalRepository, {
+            findByContract: () => Effect.succeed(recorded),
+          }),
+        },
+      });
+
+      const response = await api.handle(customerApiRequest(getStatus));
+
+      expect(response.status).toBe(200);
+      const answer = await response.json();
+      expect(answer.product).toBeUndefined();
+      expect(answer.inviteeAdditionEndsAt).toBe(
+        addable ? shortenedUntil.toString() : null
+      );
+    }
+  );
 
   test("adds an authorized invitee while the release gate is closed", async () => {
     const database = await makeRecordingWorkspaceDatabase();

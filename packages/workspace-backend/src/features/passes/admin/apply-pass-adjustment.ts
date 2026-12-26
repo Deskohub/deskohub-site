@@ -14,7 +14,7 @@ import {
   passPurchases,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
-import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
+import { holdPassHolderAccount } from "../../account/backend/customer-account-by-email";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
 import type { PassChangeRequest } from "./pass-change";
 import {
@@ -56,7 +56,7 @@ const reassignPack = Effect.fn("reassignPack")(function* (
   const claims = yield* readPackClaims(purchase.id);
   if (claims.length > 0)
     return yield* new PassChangeRefused({ reason: "first-use" });
-  if (!(yield* findPurchaseLoginEmail(change.holderAccountId))) {
+  if (!(yield* holdPassHolderAccount(change.holderAccountId))) {
     return yield* new PassChangeRefused({ reason: "holder-unavailable" });
   }
   yield* savePassHolder(purchase, change.holderAccountId, now);

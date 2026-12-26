@@ -19,7 +19,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import { evaluate } from "../stack-evaluation.test-utils";
 import { scope } from "./preview-environment.test-utils";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import {
   cloudTasksOrigin,
   type PreviewFoundationQueue,
@@ -133,7 +133,7 @@ const credentials = Layer.succeed(
 const drainingQueues = async (pr: number) => {
   const stage = scope(pr).environment_id;
   const { exit, resources } = await evaluate(
-    declarePreviewEnvironmentDatabase({ prNumber: pr, mode: "draining" }).pipe(
+    declarePreviewEnvironmentSecrets({ prNumber: pr, mode: "draining" }).pipe(
       Effect.provideService(Alchemy.Stage, stage)
     ),
     { name: previewEnvironmentState.stack, stage }

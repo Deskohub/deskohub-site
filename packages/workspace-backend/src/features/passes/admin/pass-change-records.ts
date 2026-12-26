@@ -1,4 +1,5 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { reportReplayedAnswer } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { remainingPassRefundValue } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
@@ -13,6 +14,7 @@ import {
   passPurchases,
   paymentAttempts,
 } from "../../../db/schema";
+import type { PassTransferProgress } from "../../../db/schema/pass-administration-changes";
 import { type PassChangeRequest, passChangeSchema } from "./pass-change";
 
 export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
@@ -21,6 +23,7 @@ export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
     | "changed"
     | "pending-change"
     | "successor-present"
+    | "overlapping-pass"
     | "invalid-validity"
     | "refund-limit"
     | "first-use"
@@ -67,6 +70,7 @@ export const readPassChangeReplay = Effect.fn("readPassChangeReplay")(
       !sameChange(change.change, input.change)
     )
       return yield* new PassChangeRefused({ reason: "changed" });
+    if (change.completedAt) yield* reportReplayedAnswer;
     return change;
   }
 );
@@ -75,7 +79,8 @@ export const insertPassChange = Effect.fn("insertPassChange")(function* (
   input: PassChangeRequest,
   actor: AdministratorAccountActor,
   now: Temporal.Instant,
-  outcome: "pending" | "completed"
+  outcome: "pending" | "completed",
+  transferProgress?: PassTransferProgress
 ) {
   const { db } = yield* WorkspaceTransaction;
   const [record] = yield* db
@@ -89,6 +94,7 @@ export const insertPassChange = Effect.fn("insertPassChange")(function* (
       reason: input.reason,
       requestedAt: now,
       completedAt: outcome === "completed" ? now : null,
+      transferProgress,
     })
     .onConflictDoNothing()
     .returning();

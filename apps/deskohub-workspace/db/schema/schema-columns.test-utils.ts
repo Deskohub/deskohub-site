@@ -21,7 +21,8 @@ const isSensitiveColumn = (column: Column) => {
   );
 };
 
-// Drizzle-kit generates migrations from exactly these two modules.
+// The tables queries can name. Drizzle-kit adds only the copies that
+// `migration-schema.ts` keeps for earlier releases.
 export const schemaTables = Object.entries({
   ...workspaceSchema,
   ...authSchema,

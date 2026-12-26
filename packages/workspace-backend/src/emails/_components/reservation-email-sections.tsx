@@ -21,6 +21,26 @@ const workspaceLocationMapUrl = getWorkspaceCanonicalUrl(
 // Clients that block images show nothing (empty alt), leaving the label.
 const emailKeyIconUrl = getWorkspaceCanonicalUrl("/email/key-round-white.png");
 
+interface ReservationEmailAction {
+  readonly button: string;
+  readonly url: string;
+  /** A line under the button. */
+  readonly note?: string;
+}
+
+/**
+ * Opens the page with the door PIN and says when the PIN shows there. The
+ * email never carries the PIN itself.
+ */
+export const showPinAction = (
+  url: string,
+  locale: Locale
+): ReservationEmailAction => ({
+  button: m.reservationShowPinCode({}, { locale }),
+  url,
+  note: m.reservationEmailPinTiming({}, { locale }),
+});
+
 /** The reservation's primary button, with its table underneath when known. */
 export function ReservationEmailActionPanel({
   action,
@@ -28,7 +48,7 @@ export function ReservationEmailActionPanel({
   locale,
   openSpace,
 }: {
-  readonly action: { readonly button: string; readonly url: string };
+  readonly action: ReservationEmailAction;
   readonly table?: CustomerReservationPlacement["table"];
   readonly locale: Locale;
   readonly openSpace?: boolean;
@@ -59,6 +79,11 @@ export function ReservationEmailActionPanel({
           />
           {action.button}
         </Link>
+        {action.note && (
+          <Text className="m-0 mt-4 text-[14px] leading-[22px] text-white">
+            {action.note}
+          </Text>
+        )}
       </Section>
       {table && (
         <Section className="border-t-4 border-aquamarine bg-[#e9fff6] px-5 py-5 text-center">

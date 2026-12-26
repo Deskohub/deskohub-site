@@ -10,11 +10,15 @@ import {
   checkoutSessionKeySchema,
   paymentAttemptIdSchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { paymentSubmitLegalEvidenceSource } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Effect, Layer, Option } from "effect";
 import type { PaymentAttemptRow } from "../../../db/schema";
-import { LegalEvidenceEventRepository } from "../../checkout/backend/repositories/legal-evidence-event.repository";
+import {
+  type CustomerLegalEvidenceEventRecord,
+  LegalEvidenceEventRepository,
+} from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import {
   PaymentAttemptRepository,
   toPaymentAttempt,
@@ -83,6 +87,7 @@ const reservation: WorkspaceReservation = {
   reservationCancelledAt: null,
   cancellationCause: null,
   cancellationEmailSentAt: null,
+  dotyposCancellationSeenAt: null,
   paidAt,
   fulfilledAt: paidAt,
   fulfillmentFailedAt: null,
@@ -131,8 +136,27 @@ const booking: ReservationBookingDetail = {
   seats: 1,
 };
 
+const prague = (dateTime: string) =>
+  Temporal.ZonedDateTime.from(`${dateTime}[Europe/Prague]`).toInstant();
+
+/** The accepted terms as checkout stores them at payment submit. */
+const acceptedTerms: CustomerLegalEvidenceEventRecord = {
+  workspaceReservationId: reservationId,
+  documentKey: "termsAndConditions",
+  documentPath: "/terms",
+  documentHash: "hash",
+  hashAlgorithm: "sha256",
+  accepted: true,
+  acceptedAt,
+  locale: "en-US",
+  source: paymentSubmitLegalEvidenceSource,
+  earlyPerformanceConsent: true,
+};
+
 const find = (
   input: {
+    readonly evidence?: readonly CustomerLegalEvidenceEventRecord[];
+    readonly booking?: ReservationBookingDetail;
     readonly row?: WorkspaceReservation | null;
     readonly attempt?: PaymentAttemptRow;
     readonly contractId?: string;
@@ -158,24 +182,11 @@ const find = (
                   ),
               }),
               Layer.mock(ReservationBookingDetails, {
-                read: () => Effect.succeed(booking),
+                read: () => Effect.succeed(input.booking ?? booking),
               }),
               Layer.mock(LegalEvidenceEventRepository, {
                 listForReservations: () =>
-                  Effect.succeed([
-                    {
-                      workspaceReservationId: reservationId,
-                      documentKey: "terms-and-conditions",
-                      documentPath: "/terms",
-                      documentHash: "hash",
-                      hashAlgorithm: "sha256",
-                      accepted: true,
-                      acceptedAt,
-                      locale: "en-US",
-                      source: "checkout",
-                      earlyPerformanceConsent: null,
-                    },
-                  ]),
+                  Effect.succeed(input.evidence ?? [acceptedTerms]),
               }),
               Layer.mock(PaymentAttemptRepository, {
                 findById: () =>
@@ -239,5 +250,116 @@ describe("ReservationWithdrawalContracts.find", () => {
         await find({ attempt: { ...paidAttemptRow, state: "pending" } })
       )
     ).toBe(true);
+  });
+});
+
+describe("the withdrawal period of a found reservation", () => {
+  const paidLate = prague("2027-01-04T23:58");
+  const assess = async (
+    fulfilledAt: Temporal.Instant | null,
+    now: Temporal.Instant
+  ) => {
+    const assessment = Option.getOrThrow(
+      await find({
+        row: {
+          ...reservation,
+          paidAt: paidLate,
+          fulfilledAt,
+          fulfillmentState: fulfilledAt ? "fulfilled" : "awaiting_delivery",
+        },
+        evidence: [{ ...acceptedTerms, acceptedAt: paidLate }],
+      })
+    ).assess(now);
+    return assessment.withdrawable
+      ? assessment.periodEndsAt.toString()
+      : assessment.reason;
+  };
+
+  test("counts from the confirmation's delivery, not the payment the day before", async () => {
+    expect(
+      await assess(prague("2027-01-05T00:03"), prague("2027-01-19T23:59"))
+    ).toBe(prague("2027-01-20T00:00").toString());
+    expect(
+      await assess(prague("2027-01-05T00:03"), prague("2027-01-20T00:00"))
+    ).toBe("period_ended");
+  });
+
+  test("doesn't run while no delivery is recorded", async () => {
+    expect(await assess(null, prague("2027-02-10T12:00"))).toBe(
+      prague("2027-02-25T00:00").toString()
+    );
+  });
+});
+
+describe("the refund of a found reservation that has started", () => {
+  const office: ReservationBookingDetail = {
+    ...booking,
+    reservationDetails: { kind: "office", seats: 1, dayCount: 3 },
+    reservedFrom: prague("2027-01-10T00:00"),
+    reservedUntil: prague("2027-01-13T00:00"),
+  };
+  const deliveredAt = prague("2027-01-05T10:00");
+  const refund = async (
+    evidence: readonly CustomerLegalEvidenceEventRecord[],
+    now = prague("2027-01-11T12:00")
+  ) => {
+    const assessment = Option.getOrThrow(
+      await find({
+        row: {
+          ...reservation,
+          reservationDetails: office.reservationDetails,
+          fulfilledAt: deliveredAt,
+        },
+        booking: office,
+        evidence,
+      })
+    ).assess(now);
+    return assessment.withdrawable
+      ? assessment.refundAmount.value
+      : assessment.reason;
+  };
+  const lastDay = prague("2027-01-12T12:00");
+
+  test("is the unstarted share when the customer asked for an early start", async () => {
+    expect(await refund([acceptedTerms])).toBe(10_000);
+    expect(await refund([acceptedTerms], lastDay)).toBe("performance_started");
+  });
+
+  test("is the whole price without that request, however far the service got", async () => {
+    const noRequest = { ...acceptedTerms, earlyPerformanceConsent: false };
+    expect(await refund([noRequest])).toBe(30_000);
+    expect(await refund([noRequest], lastDay)).toBe(30_000);
+  });
+
+  test("is the whole price when the request was never recorded", async () => {
+    expect(
+      await refund([{ ...acceptedTerms, earlyPerformanceConsent: null }])
+    ).toBe(30_000);
+    expect(await refund([])).toBe(30_000);
+  });
+
+  test("follows the terms accepted last at payment", async () => {
+    const earlier = { ...acceptedTerms, earlyPerformanceConsent: false };
+    const later = {
+      ...acceptedTerms,
+      acceptedAt: acceptedAt.add({ hours: 1 }),
+    };
+    expect(await refund([later, earlier])).toBe(10_000);
+    expect(
+      await refund([
+        acceptedTerms,
+        { ...later, earlyPerformanceConsent: false },
+      ])
+    ).toBe(30_000);
+  });
+
+  test("ignores a request that didn't come with accepted payment terms", async () => {
+    for (const other of [
+      { documentKey: "operatingRules" },
+      { source: "profile" },
+      { accepted: false },
+    ]) {
+      expect(await refund([{ ...acceptedTerms, ...other }])).toBe(30_000);
+    }
   });
 });

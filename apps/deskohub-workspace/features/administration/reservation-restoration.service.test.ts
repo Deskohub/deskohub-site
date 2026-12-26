@@ -536,7 +536,9 @@ test("restores an upcoming reservation: checks the table, confirms Dotypos, reco
   });
   expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
     reservation: details,
+    cancelledAt,
     accessReissued: true,
+    entryRetaken: false,
   });
   expect(run.calls.cancelReservation).not.toHaveBeenCalled();
   expect(run).toMatchObject({ committed: true, retracted: true });
@@ -570,7 +572,9 @@ test("restores an ended reservation without a table check or new access", async 
   expect(run.calls.issueRestoredAccess).not.toHaveBeenCalled();
   expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
     reservation: details,
+    cancelledAt,
     accessReissued: false,
+    entryRetaken: false,
   });
   expect(run.committed).toBe(true);
 });
@@ -1217,7 +1221,9 @@ test("keeps the restore when its new access can't be issued", async () => {
   expect(run.committed).toBe(true);
   expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
     reservation: details,
+    cancelledAt,
     accessReissued: false,
+    entryRetaken: false,
   });
 });
 
@@ -1235,6 +1241,8 @@ test("keeps the restored transition when both code issuance and booker email fai
   expect(run.committed).toBe(true);
   expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
     reservation: details,
+    cancelledAt,
     accessReissued: false,
+    entryRetaken: false,
   });
 });

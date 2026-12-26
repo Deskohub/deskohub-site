@@ -56,6 +56,9 @@ export const readHistories = async (request, accessToken, key) => ({
 
 export const isUnused = ({ stored, softDeleted }) => stored.length === 0 && softDeleted.length === 0;
 
+export const hasOnlyGeneration = ({ stored, softDeleted }, generation) =>
+  stored.length === 1 && stored[0] === generation && softDeleted.length === 0;
+
 // One outstanding request on a different commit could still create a
 // deployment and a database for this branch. Account for the whole PR.
 async function deploymentVersions(request, accessToken, environmentId, records) {

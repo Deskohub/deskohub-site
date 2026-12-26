@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { AdministrationInvoiceId } from "@deskohub/workspace-admin-api";
+import {
+  AdministrationDotyposCustomerId,
+  AdministrationInvoiceId,
+} from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
 import { invoicePreviewIdSchema } from "@deskohub/workspace-domain/features/accounting/admin/invoice-preview-id";
 import { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
-import type { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
   type AdminInvoiceArchiveRejected,
@@ -19,11 +22,19 @@ import {
   workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
-import { censorLoggerOptions } from "@deskohub/workspace-telemetry/censorship";
-import { Effect, Layer, Logger, Option, Result } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
 import { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { CacheInvalidation } from "../../../shared/cache-invalidation";
+import { inMemoryAdministrationActionLog } from "../../../shared/testing/administration-action-log-fixtures";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -36,13 +47,17 @@ import {
 } from "../../administration/reservation-administration-error";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
+import { InvoiceSettlement } from "../invoice-settlement";
 import { adminInvoicesRpcHandlersOver } from "./admin-invoices-rpc-handlers";
 import {
   type InvoiceAdministrationCustomerErrorReason,
+  type InvoiceAdministrationDetail,
   InvoiceAdministrationService,
 } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
 import { InvoicePreviews } from "./invoice-previews.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const invoiceId = AdministrationInvoiceId.make(
   "8f1d5a4e-2b7c-4c1e-9a3f-1d2e3f4a5b6c"
@@ -52,6 +67,50 @@ const previewId = invoicePreviewIdSchema.make(
 );
 const actorAccountId = customerAccountIdSchema.make("synthetic-actor");
 const reservationsTag = workspaceCacheTag(workspaceCacheTags.reservations);
+
+const passInvoice: InvoiceAdministrationDetail = {
+  id: invoiceId,
+  invoiceNumber: "2026000001",
+  issuedAt: "2026-11-30T10:00:00.000Z",
+  customerId: AdministrationDotyposCustomerId.make("synthetic-customer"),
+  customerName: "Synthetic Customer",
+  reservationId: null,
+  total: "3500",
+  currency: "CZK",
+  paymentStatus: "paid",
+  source: "pass-purchase",
+  passProduct: "unlimited",
+  actor: null,
+  delivery: { customer: "accepted", internal: "accepted" },
+  needsAttention: false,
+  cancellation: null,
+  archivedAt: null,
+  replacesInvoiceId: null,
+  replacedByInvoiceId: null,
+  cancellationPlan: {
+    customerNotice: "not_owed",
+    reservation: "none",
+    passStaysActive: "unlimited",
+  },
+  locale: "en-US",
+  serviceDate: "2026-11-30",
+  dueDate: null,
+  paidOn: null,
+  variableSymbol: null,
+  lines: [{ description: "Unlimited pass", price: "3500" }],
+  buyer: {
+    kind: "person",
+    legalName: "Synthetic Customer",
+    address: {
+      line1: "Test street 1",
+      city: "Prague",
+      postalCode: "100 00",
+      country: "CZ",
+    },
+  },
+  pdfUrl: `/admin/invoices/${invoiceId}/pdf`,
+  settlement: InvoiceSettlement.NothingDue({ statedDueDate: null }),
+};
 
 // The contract restates the domain's refusal codes, so a code added on
 // either side must be added on the other.
@@ -79,6 +138,10 @@ type Scenario = {
   readonly caller?: "administrator" | "customer";
   readonly archive?: "archived" | "not-cancelled" | "missing" | "defect";
   readonly cancel?: "reservation-refused" | "restoration-refused";
+  /** What reading or cancelling the invoice fails with. */
+  readonly cancellationFailure?:
+    | InvoiceCancellationError
+    | ReservationAdministrationError;
 };
 
 const run = (
@@ -88,7 +151,7 @@ const run = (
   ) => Effect.Effect<unknown, unknown>
 ) => {
   const calls: unknown[] = [];
-  const logs: unknown[] = [];
+  const log = capturedCloudLog();
   const invoices = Layer.mock(InvoiceAdministrationService)({
     archive: (input) => {
       calls.push({ archive: input });
@@ -106,7 +169,7 @@ const run = (
             new InvoiceAdministrationNotFoundError({ invoiceId })
           );
         case "defect":
-          return Effect.die(new Error("Synthetic defect"));
+          return Effect.die(crash());
         default:
           return Effect.succeed({
             invoiceId,
@@ -115,6 +178,10 @@ const run = (
           });
       }
     },
+    get: () =>
+      scenario.cancellationFailure instanceof InvoiceCancellationError
+        ? Effect.fail(scenario.cancellationFailure)
+        : Effect.succeed(passInvoice),
     cancel: () =>
       Effect.flatMap(Effect.serviceOption(CacheInvalidation), (invalidation) =>
         Option.isSome(invalidation)
@@ -123,17 +190,18 @@ const run = (
       ).pipe(
         Effect.andThen(
           Effect.fail(
-            new ReservationAdministrationError({
-              code:
-                scenario.cancel === "restoration-refused"
-                  ? "not_restorable"
-                  : "not_cancellable",
-              reason:
-                scenario.cancel === "restoration-refused"
-                  ? "superseded"
-                  : "pending_payment",
-              message: "Synthetic refusal",
-            })
+            scenario.cancellationFailure ??
+              new ReservationAdministrationError({
+                code:
+                  scenario.cancel === "restoration-refused"
+                    ? "not_restorable"
+                    : "not_cancellable",
+                reason:
+                  scenario.cancel === "restoration-refused"
+                    ? "superseded"
+                    : "pending_payment",
+                message: "Synthetic refusal",
+              })
           )
         )
       ),
@@ -176,9 +244,12 @@ const run = (
     ),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(scenario.caller !== "customer"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(scenario.caller !== "customer"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(
@@ -203,19 +274,9 @@ const run = (
     makeClient().pipe(
       Effect.flatMap((client) => Effect.result(call(client))),
       Effect.scoped,
-      Effect.provide(
-        Layer.merge(
-          layer,
-          Logger.layer([
-            Logger.make((options) => {
-              const { message, cause } = censorLoggerOptions(options);
-              logs.push({ message, reasons: cause.reasons });
-            }),
-          ])
-        )
-      )
+      Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, calls, logs }));
+  ).then((result) => ({ result, calls, lines: log.lines }));
 };
 
 const makeClient = () =>
@@ -260,22 +321,15 @@ test("words an archive refusal and a missing invoice for the Admin UI", async ()
 });
 
 test("reads a defect as the invoices being unavailable", async () => {
-  const { result, logs } = await run({ archive: "defect" }, (client) =>
+  const { result, lines } = await run({ archive: "defect" }, (client) =>
     client("AdminInvoices.archiveInvoice", { invoiceId })
   );
   expect(outcomeOf(result)).toMatchObject({ _tag: "AdminInvoicesUnavailable" });
-  expect(logs).toContainEqual(
-    expect.objectContaining({
-      message: ["Admin invoices RPC defect"],
-      reasons: [
-        expect.objectContaining({
-          _tag: "Die",
-          defect: expect.objectContaining({ errorType: "Error" }),
-        }),
-      ],
-    })
-  );
-  expect(JSON.stringify(logs)).not.toContain("Synthetic defect");
+  expectFailureLogged(lines, {
+    rpc: "AdminInvoices.archiveInvoice",
+    answer: "AdminInvoicesUnavailable",
+    causes: crashCauses,
+  });
 });
 
 test("explains a reservation cancellation refusal, not a restoration one", async () => {
@@ -299,6 +353,74 @@ test("explains a reservation cancellation refusal, not a restoration one", async
   expect(outcomeOf(restoration.result)).toMatchObject({
     _tag: "AdminInvoicesUnavailable",
   });
+  expectFailureLogged(restoration.lines, {
+    rpc: "AdminInvoices.cancelInvoice",
+    answer: "AdminInvoicesUnavailable",
+    causes: ["ReservationAdministrationError"],
+  });
+});
+
+const unreadableCancellation = () =>
+  new InvoiceCancellationError({
+    code: "persistence_failed",
+    invoiceId: invoiceIdSchema.make(invoiceId),
+    message: "Synthetic refusal",
+    cause: databaseFailure(),
+  });
+const cancelInvoice = {
+  rpc: "AdminInvoices.cancelInvoice",
+  call: (client: Effect.Success<ReturnType<typeof makeClient>>) =>
+    client("AdminInvoices.cancelInvoice", {
+      invoiceId,
+      confirmedCustomerNotice: true,
+      reservation: { sendCancellationEmail: false },
+    }),
+} as const;
+
+test.each([
+  {
+    ...cancelInvoice,
+    failure: unreadableCancellation,
+    answer: {
+      _tag: "AdminInvoiceCancellationRejected",
+      code: "persistence_failed",
+    },
+  },
+  {
+    ...cancelInvoice,
+    failure: () =>
+      new ReservationAdministrationError({
+        code: "cancellation_failed",
+        reason: "record_failed",
+        message: "Synthetic refusal",
+        cause: databaseFailure(),
+      }),
+    answer: {
+      _tag: "AdminInvoiceReservationCancellationRejected",
+      code: "cancellation_failed",
+      reason: "record_failed",
+    },
+  },
+  {
+    rpc: "AdminInvoices.previewInvoiceCancellation",
+    call: (client: Effect.Success<ReturnType<typeof makeClient>>) =>
+      client("AdminInvoices.previewInvoiceCancellation", { invoiceId }),
+    failure: unreadableCancellation,
+    answer: {
+      _tag: "AdminInvoiceCancellationRejected",
+      code: "persistence_failed",
+    },
+  },
+])("logs the failure $rpc hides behind $answer._tag", async (refused) => {
+  const cancellationFailure = refused.failure();
+  const { result, lines } = await run({ cancellationFailure }, refused.call);
+  expect(outcomeOf(result)).toMatchObject(refused.answer);
+  expectFailureLogged(lines, {
+    rpc: refused.rpc,
+    answer: refused.answer._tag,
+    causes: [cancellationFailure._tag, ...databaseFailureCauses],
+    severity: "WARNING",
+  });
 });
 
 test("opens only the calling administrator's kept preview", async () => {
@@ -317,6 +439,19 @@ test("refuses a caller without the administrator grant", async () => {
   );
   expect(Result.isFailure(result)).toBe(true);
   expect(calls).toHaveLength(0);
+});
+
+test("previews the active pass a cancellation leaves active", async () => {
+  const { result } = await run({}, (client) =>
+    client("AdminInvoices.previewInvoiceCancellation", { invoiceId })
+  );
+  expect(outcomeOf(result)).toEqual({
+    state: "live",
+    invoiceNumber: "2026000001",
+    customerNotice: "not_owed",
+    reservation: null,
+    passStaysActive: "unlimited",
+  });
 });
 
 test("queues the cache tags a refused cancellation already invalidated", async () => {

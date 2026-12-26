@@ -7,6 +7,7 @@ import {
   previewEnvironmentState,
   previewSandboxProjectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { recordedRequests } from "../../../packages/workspace-infrastructure/src/preview/request-history.test-utils.mjs";
 import { repositoryId } from "./target.mjs";
 
 export const accessToken = "stub-access-token";
@@ -56,8 +57,12 @@ export const json = (status, body, headers = {}) =>
  * generation and bytes, its noncurrent generations and its soft-deleted
  * ones. Hooks replace one answer (`bucket`, `list`, `metadata`, `media`,
  * `upload`) or change the bucket after an upload (`afterUpload`).
+ *
+ * Pass `recordCalls: false` to avoid retaining read requests while still
+ * recording every upload observation for `uploads()`. Accessing `calls`
+ * then throws so an unrecorded history cannot pass as zero calls.
  */
-export const world = ({ objects = {}, hooks = {} } = {}) => {
+export const world = ({ objects = {}, hooks = {}, recordCalls = true } = {}) => {
   let next = 1700000000000001n;
   const state = new Map();
   const at = (key) => {
@@ -75,7 +80,7 @@ export const world = ({ objects = {}, hooks = {} } = {}) => {
   const request = async (url, init) => {
     const parsed = new URL(url);
     const call = { url: parsed, init, bytes: init.body && new Uint8Array(init.body) };
-    calls.push(call);
+    if (recordCalls || parsed.href.startsWith(uploadBase)) calls.push(call);
     assert.equal(init.redirect, "error");
     assert.equal(init.headers.Authorization, `Bearer ${accessToken}`);
     assert.ok(init.signal instanceof AbortSignal);
@@ -134,20 +139,31 @@ export const world = ({ objects = {}, hooks = {} } = {}) => {
     throw new Error(`unexpected request ${url}`);
   };
   const uploads = () => calls.filter(({ url }) => url.href.startsWith(uploadBase));
-  return { request, calls, at, write, uploads };
+  return {
+    request,
+    get calls() {
+      return recordedRequests(recordCalls ? calls : undefined);
+    },
+    at,
+    write,
+    uploads,
+  };
 };
 
 // Synthetic immutable journals whose observation time comes from the
 // controller clock. Keep each upload time stable on subsequent reads.
-export function timedRecordWorld() {
+export function timedRecordWorld({ recordCalls = true } = {}) {
   const creation = new Map();
-  return world({ hooks: {
-    afterUpload({ key }) { creation.set(key, new Date().toISOString()); },
-    metadata({ url }, entry) {
-      const name = decodeURIComponent(url.pathname.split("/o/")[1]);
-      if (entry.live && creation.has(name)) return Response.json({
-        name, bucket, generation: entry.live.generation, timeCreated: creation.get(name),
-      });
+  return world({
+    recordCalls,
+    hooks: {
+      afterUpload({ key }) { creation.set(key, new Date().toISOString()); },
+      metadata({ url }, entry) {
+        const name = decodeURIComponent(url.pathname.split("/o/")[1]);
+        if (entry.live && creation.has(name)) return Response.json({
+          name, bucket, generation: entry.live.generation, timeCreated: creation.get(name),
+        });
+      },
     },
-  } });
+  });
 }

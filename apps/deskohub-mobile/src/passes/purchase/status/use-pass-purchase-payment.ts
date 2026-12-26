@@ -150,7 +150,7 @@ const retryFailureMessage = (
     case "CustomerPassPurchaseRefused":
       switch (failure.reason) {
         case "payment-in-progress":
-          return m.reservations_payment_retry_settling({}, { locale });
+          return m.reservationPaymentRetrySettling({}, { locale });
         case "consent-required":
           return m.pass_purchase_status_retry_changed({}, { locale });
         case "quote-expired":

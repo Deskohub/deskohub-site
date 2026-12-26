@@ -262,11 +262,17 @@ export const staffHandoffs = {
     "AdminPasses.changePass": workflows.passes,
     "AdminPasses.getPass": workflows.passes,
     "AdminPasses.listCustomerPasses": workflows.passes,
+    "AdminPasses.listHeldWithdrawals": workflows.passes,
     "AdminPasses.listPasses": workflows.passes,
     "AdminPasses.listReservationPassLinks": workflows.passes,
+    "AdminPasses.retryWithdrawal": workflows.passes,
+    "administration.listHeldPassWithdrawals": workflows.passes,
+    "administration.retryPassWithdrawal": workflows.passes,
   },
   reservations: {
     "AdminReservations.cancelReservation": workflows.reservations,
+    "AdminReservations.countReservationsNeedingAttention":
+      workflows.reservations,
     "AdminReservations.countReservationsNeedingRefund": workflows.reservations,
     "AdminReservations.exportReservations": workflows.reservations,
     "AdminReservations.findReservationId": workflows.reservations,
@@ -366,6 +372,8 @@ const staffOperationAliases = {
   "AdminInvoices.listInvoices": "administration.listInvoices",
   "AdminInvoices.previewInvoice": "administration.previewInvoice",
   "AdminInvoices.resendInvoice": "administration.resendInvoice",
+  "AdminPasses.listHeldWithdrawals": "administration.listHeldPassWithdrawals",
+  "AdminPasses.retryWithdrawal": "administration.retryPassWithdrawal",
   "AdminPayments.listOperations": "administration.listOperations",
   "AdminPayments.loadOperation": "administration.getOperation",
   "AdminPayments.listOrders": "administration.listOrders",
@@ -390,7 +398,9 @@ const directReferences: ReadonlyMap<string, DirectStaffOperation> = new Map(
   Object.entries(staffOperationAliases)
 );
 
-export const staffApiReference = (operation: string) =>
+export const staffApiReference = <Operation extends string>(
+  operation: Operation
+): Operation | DirectStaffOperation =>
   directReferences.get(operation) ?? operation;
 
 export type StaffAdapter<Handler> = ActionBindings<

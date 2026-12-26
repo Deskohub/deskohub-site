@@ -591,25 +591,26 @@ const resolveBookedCustomerId = Effect.fnUntraced(function* (
   >,
   locale: Locale
 ) {
+  if (accountCustomer) return accountCustomer.dotyposCustomerId;
   const dotypos = yield* DotyposService;
-  return (
-    accountCustomer?.dotyposCustomerId ??
-    (yield* dotypos
-      .findOrCreateCustomer(
-        {
-          ...splitCustomerName(reservation.name),
-          email: reservation.email,
-          phone: Option.getOrUndefined(
-            parsePhoneNumber(
-              reservation.phone,
-              getLocaleDefinition(locale).phoneRegion
-            )
-          ),
-        },
-        { lookupFields: ["email"] }
-      )
-      .pipe(Effect.flatMap((customer) => getDotyposCustomerId(customer.id))))
+  const accounts = yield* CustomerAccountSections;
+  const customer = yield* accounts.withCustomerEmail(
+    reservation.email,
+    dotypos.findOrCreateCustomer(
+      {
+        ...splitCustomerName(reservation.name),
+        email: reservation.email,
+        phone: Option.getOrUndefined(
+          parsePhoneNumber(
+            reservation.phone,
+            getLocaleDefinition(locale).phoneRegion
+          )
+        ),
+      },
+      { lookupFields: ["email"] }
+    )
   );
+  return yield* getDotyposCustomerId(customer.id);
 });
 
 /**

@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
 import {
+  countNexiServerErrors,
+  findNexiCardFormFaults,
   formatNexiBuildFailureCodes,
   formatNexiBuildFailureLine,
+  lacksNexiChallengeScript,
   listNexiBuildFailureCodes,
   parseNexiBuildFailures,
   parseNexiBuildResponses,
   summarizeNexiBuildFailureBody,
+  tookNexiChallengeRejection,
 } from "./nexi-build-api";
 
 test("keeps only provider codes from a failed hosted-field response body", () => {
@@ -77,4 +81,102 @@ test("round-trips code-only failure lines through the session network log", () =
   expect(parseNexiBuildResponses(networkLog)).toEqual([
     { endpoint: "card-data", method: "POST", status: 400 },
   ]);
+});
+
+const sandbox = "https://xpaysandbox.nexigroup.com";
+const challenge = `${sandbox}/authorization-stub/ui`;
+
+test("counts the server errors of Nexi's own hosts alone", () => {
+  expect(
+    countNexiServerErrors(
+      [
+        `500 GET ${sandbox}/monetaweb/3ds2/notify`,
+        `503 GET ${sandbox}/fe/v2/build/state`,
+        `404 GET ${sandbox}/fe/build/text/`,
+        "500 POST https://workspace.example.test/en-US/checkout/pay",
+        "500 GET https://nexigroup.com.example.test/monetaweb",
+      ].join("\n")
+    )
+  ).toBe(2);
+});
+
+test("notices only a script missing from the challenge page opened last", () => {
+  const opened = `200 GET ${challenge}/threeds/one/synthetic/auth`;
+  const missing = `404 GET ${challenge}/static/js/main.synthetic.js`;
+  const lacks = (...lines: readonly string[]) =>
+    lacksNexiChallengeScript(lines.join("\n"));
+
+  expect(lacks(opened, missing)).toBe(true);
+  expect(lacks(missing, opened)).toBe(false);
+  expect(lacks(opened, missing.replace("404", "200"))).toBe(false);
+  // The browser check before Pay runs the same script in a frame.
+  expect(lacks(opened.replace("/auth", "/gdi"), missing)).toBe(false);
+  expect(
+    lacks(opened, "404 GET https://workspace.example.test/static/js/main.js")
+  ).toBe(false);
+});
+
+test("notices only a rejection Nexi took on the challenge page opened last", () => {
+  const opened = `200 GET ${challenge}/threeds/one/synthetic/auth`;
+  const rejected = `200 POST ${sandbox}/npg-be-authorization-stub/api/public/threeds/one/synthetic/auth/reject`;
+  const took = (...lines: readonly string[]) =>
+    tookNexiChallengeRejection(lines.join("\n"));
+
+  expect(took(opened, rejected)).toBe(true);
+  expect(took(rejected, opened)).toBe(false);
+  expect(took(opened, rejected.replace("200", "500"))).toBe(false);
+  expect(took(opened, rejected.replace("/reject", "/authorize"))).toBe(false);
+  expect(took(rejected)).toBe(false);
+});
+
+test("reads what Nexi's server failed at for the card form from its last answers", () => {
+  const field = (status: number, id: string) =>
+    `${status} GET ${sandbox}/fe/build/field_settings/${id}`;
+  const check = (status: number) =>
+    `${status} GET ${sandbox}/fe/build/check_gdi_result`;
+
+  expect(
+    findNexiCardFormFaults(
+      [
+        field(503, "EXPIRATION_DATE"),
+        field(503, "CARD_NUMBER"),
+        field(200, "CARD_NUMBER"),
+        field(404, "SECURITY_CODE"),
+        "503 GET https://workspace.example.test/fe/build/field_settings/CARDHOLDER_NAME",
+        check(200),
+        check(503),
+      ].join("\n")
+    )
+  ).toEqual({ browserCheckFailed: true, failedFields: ["EXPIRATION_DATE"] });
+  expect(findNexiCardFormFaults([check(500), check(200)].join("\n"))).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+  });
+  expect(
+    findNexiCardFormFaults(
+      [
+        `503 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_EMAIL?lang=0`,
+        `503 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_NAME?lang=0`,
+        `200 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_NAME?lang=0`,
+        `400 GET ${sandbox}/fe/build/field_settings/CARD_NUMBER?lang=0`,
+      ].join("\n")
+    )
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: ["CARDHOLDER_EMAIL"],
+  });
+  expect(
+    findNexiCardFormFaults(
+      [
+        `200 GET ${sandbox}/hpp/nexi/first-session?operationId=1`,
+        `503 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_EMAIL?lang=0`,
+        check(503),
+        `200 GET ${sandbox}/hpp/nexi/second-session?operationId=2`,
+        `200 GET ${sandbox}/fe/build/field_settings/CARD_NUMBER?lang=0`,
+      ].join("\n")
+    )
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+  });
 });

@@ -6,6 +6,7 @@ import {
 } from "@deskohub/google-calendar";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
+  getPlainDatesBetween,
   isMidnight,
   parseInstant,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -165,105 +166,90 @@ const getLimitationMarker = (event: GoogleCalendarEvent) => {
   );
 };
 
+/** One limitation per Prague day the event covers, each with that day's hours. */
 const toPartiallyOccupiedLimitations = (
   event: GoogleCalendarEvent,
   source: LimitationSource
 ): readonly WorkspaceCalendarLimitation[] => {
-  const date = getEventStartDate(event);
-  const startsAt = getEventStartTime(event);
-  const endsAt = getEventEndTime(event);
-
-  if (!date || !startsAt || !endsAt) {
-    return [];
-  }
-
-  return [
-    WorkspaceCalendarLimitation.PartiallyOccupied({
-      date,
-      startsAt,
-      endsAt,
-      ...source,
-    }),
-  ];
-};
-
-const getEventDates = (event: GoogleCalendarEvent) => {
-  const allDayStart = event.start?.date;
-  const allDayEnd = event.end?.date;
-
-  if (allDayStart && allDayEnd) {
-    return getDateRange(allDayStart, addDays(allDayEnd, -1));
-  }
-
-  const start = getEventStartDate(event);
-  const end = getEventEndDate(event) ?? start;
+  const start = toWorkspaceDateTime(event.start);
+  const end = toWorkspaceDateTime(event.end);
 
   if (!start || !end) {
     return [];
   }
 
-  return getDateRange(start, getExclusiveMidnightEndDate(event) ?? end);
+  return getTimedEventDates(start, end).map((date) =>
+    WorkspaceCalendarLimitation.PartiallyOccupied({
+      date: date.toString(),
+      startsAt: date.equals(start.toPlainDate())
+        ? toLocalTime(start)
+        : startOfDay,
+      endsAt: date.equals(end.toPlainDate()) ? toLocalTime(end) : endOfDay,
+      ...source,
+    })
+  );
 };
 
-const getEventStartDate = (event: GoogleCalendarEvent) =>
-  event.start?.date ?? getDateFromDateTime(event.start?.dateTime);
+const startOfDay = "00:00";
+/** The midnight that ends a day, so it never reads as the one that starts it. */
+const endOfDay = "24:00";
 
-const getEventEndDate = (event: GoogleCalendarEvent) =>
-  event.end?.date ?? getDateFromDateTime(event.end?.dateTime);
+const toLocalTime = (dateTime: Temporal.ZonedDateTime) =>
+  dateTime.toPlainTime().toString({ smallestUnit: "minute" });
 
-const getEventStartTime = (event: GoogleCalendarEvent) =>
-  getTimeFromDateTime(event.start?.dateTime);
+const getEventDates = (event: GoogleCalendarEvent): readonly string[] => {
+  const allDayStart = event.start?.date;
+  const allDayEnd = event.end?.date;
 
-const getEventEndTime = (event: GoogleCalendarEvent) =>
-  getTimeFromDateTime(event.end?.dateTime);
-
-const getDateFromDateTime = (dateTime?: string) => dateTime?.slice(0, 10);
-
-const getTimeFromDateTime = (dateTime?: string) => dateTime?.slice(11, 16);
-
-const getExclusiveMidnightEndDate = (event: GoogleCalendarEvent) => {
-  const endDateTime = event.end?.dateTime;
-  if (!endDateTime) {
-    return undefined;
+  if (allDayStart && allDayEnd) {
+    return getPlainDatesBetween(
+      Temporal.PlainDate.from(allDayStart),
+      Temporal.PlainDate.from(allDayEnd).subtract({ days: 1 })
+    ).map(String);
   }
 
-  const end = toWorkspaceZonedDateTime(endDateTime, event.end?.timeZone);
+  const start = toWorkspaceDateTime(event.start);
 
-  if (!isMidnight(end)) {
-    return undefined;
+  if (!start) {
+    return allDayStart ? [allDayStart] : [];
   }
 
-  return end.toPlainDate().subtract({ days: 1 }).toString();
+  const end = toWorkspaceDateTime(event.end);
+  return (end ? getTimedEventDates(start, end) : [start.toPlainDate()]).map(
+    String
+  );
 };
 
-const toWorkspaceZonedDateTime = (dateTime: string, timeZone?: string) =>
-  parseInstant(dateTime).pipe(
-    Option.map((instant) =>
-      instant.toZonedDateTimeISO(workspaceSiteConstants.location.timeZone)
-    ),
-    Option.getOrElse(() =>
-      Temporal.PlainDateTime.from(dateTime)
-        .toZonedDateTime(timeZone ?? workspaceSiteConstants.location.timeZone)
-        .withTimeZone(workspaceSiteConstants.location.timeZone)
-    )
+/** The Prague days a timed event covers; one that ends at midnight leaves out the day it ends on. */
+const getTimedEventDates = (
+  start: Temporal.ZonedDateTime,
+  end: Temporal.ZonedDateTime
+) =>
+  getPlainDatesBetween(
+    start.toPlainDate(),
+    isMidnight(end)
+      ? end.toPlainDate().subtract({ days: 1 })
+      : end.toPlainDate()
   );
 
-const getDateRange = (from: string, to: string) => {
-  const dates: string[] = [];
-  let cursor = from;
+const toWorkspaceDateTime = (
+  value: GoogleCalendarEvent["start"]
+): Temporal.ZonedDateTime | undefined => {
+  const dateTime = value?.dateTime;
 
-  while (cursor <= to) {
-    dates.push(cursor);
-    cursor = addDays(cursor, 1);
+  if (!dateTime) {
+    return undefined;
   }
 
-  return dates;
-};
-
-const addDays = (date: string, days: number) => {
-  const parsed = new Date(`${date}T00:00:00.000Z`);
-  parsed.setUTCDate(parsed.getUTCDate() + days);
-  return parsed.toISOString().slice(0, 10);
+  const { timeZone } = workspaceSiteConstants.location;
+  return parseInstant(dateTime).pipe(
+    Option.map((instant) => instant.toZonedDateTimeISO(timeZone)),
+    Option.getOrElse(() =>
+      Temporal.PlainDateTime.from(dateTime)
+        .toZonedDateTime(value.timeZone ?? timeZone)
+        .withTimeZone(timeZone)
+    )
+  );
 };
 
 const isLimitationInRange = (

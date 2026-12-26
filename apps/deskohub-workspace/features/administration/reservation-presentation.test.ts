@@ -22,6 +22,7 @@ describe("reservation presentation", () => {
     const status = getAdministrationReservationStatus({
       failureCode: "payment_abandoned_after_provider_cutoff",
       fulfillmentState: "not_started",
+      fulfilledAt: null,
       paymentState: "expired",
       reservationState: "cancelled",
     });
@@ -37,6 +38,7 @@ describe("reservation presentation", () => {
   test("names the lifecycle condition in the route language", () => {
     const lifecycle = getAdministrationReservationLifecycle({
       fulfillmentState: "fulfilled",
+      fulfilledAt: Temporal.Instant.from("2026-11-01T12:00:00Z"),
       paymentState: "paid",
       reservationState: "confirmed",
     });

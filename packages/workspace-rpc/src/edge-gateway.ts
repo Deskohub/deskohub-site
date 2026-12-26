@@ -36,6 +36,17 @@ export const HttpExchangeRequest = Schema.Struct({
   body: Schema.optional(Schema.Uint8Array),
 });
 
+/**
+ * The PostHog person of an account an exchange deleted, or whose analytics
+ * consent it withdrew, which Vercel anonymises after its response: the
+ * backend can't run work after its response. A reader refuses a reason it
+ * doesn't know, so a new one must ship reader-first (Vercel before backend).
+ */
+export const PersonAnonymisationRequest = Schema.Struct({
+  reason: Schema.Literals(["deleted-account", "withdrawn-account"]),
+  accountId: Schema.NonEmptyString,
+});
+
 export const HttpExchangeResponse = Schema.Struct({
   status: Schema.Int,
   headers: HttpExchangeHeaders,
@@ -47,17 +58,7 @@ export const HttpExchangeResponse = Schema.Struct({
       text: Schema.String,
     })
   ),
-  /**
-   * The PostHog person of an account the exchange deleted, which Vercel
-   * anonymises after its response: the backend can't run work after its
-   * response.
-   */
-  personAnonymisation: Schema.optionalKey(
-    Schema.Struct({
-      reason: Schema.Literal("deleted-account"),
-      accountId: Schema.NonEmptyString,
-    })
-  ),
+  personAnonymisation: Schema.optionalKey(PersonAnonymisationRequest),
 });
 
 /**

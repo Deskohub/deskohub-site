@@ -49,10 +49,11 @@ The future account and past referral reservation helpers share [runtime fixture 
 
 ## Discount fixtures
 
-`checkout-setup` upserts source-neutral discount definitions, targets, promotion-code registry rows, discount codes, and vouchers into the exact preview database (`e2e/integrations/discount-fixtures.ts`). It never inserts applications or claim history; only the deployed checkout lifecycle creates those. Capacity limits advance from retained audit history on reruns, and the suite never deletes application or redemption records.
+`checkout-setup` upserts source-neutral discount definitions, targets, promotion-code registry rows, discount codes, and vouchers into the exact preview database (`e2e/integrations/discount-fixtures.ts`). It never inserts applications or claim history; only the deployed checkout lifecycle creates those. It changes one kind of claim, as described below. Capacity limits advance from retained audit history on reruns, and the suite never deletes application or redemption records.
 
-- Write each fixture table with one multi-row statement inside the seed transaction, parents before children: the promotion-code customer sync triggers read `discount_codes`.
+- Write each fixture table with one multi-row statement inside the seed transaction, parents before children: a trigger on `discount_codes` reads its `promotion_codes` row, and the promotion-code customer sync triggers read `discount_codes`.
 - Read earlier runs' active capacity uses and voucher credit inside that transaction, so every rerun on a reused preview database still gets one capacity use and one run's credit.
+- Before counting, the seed releases claims that unfinished payments of earlier runs still reserve on the fixture vouchers, through the product's `PromotionClaims.release`. The app would release them itself about 30 minutes after the payment, which would raise the voucher's credit in the middle of the run. This is safe only because the run holds its preview database alone and seeds before its first case.
 - `discount-fixtures.test.ts` records and pins the statement sequence; `discount-fixtures.postgres.test.ts` pins the rows and the rerun drift repair.
 
 - Dedicated immutable code rows cover valid and customer-ineligible submissions; an unknown code needs no row. Inactive, not-started, expired, and product-ineligible codes show the same generic error, so their reason classification stays in `features/discounts/promotion-code-provider.service.test.ts`.

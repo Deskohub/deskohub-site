@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { formatE2EStatusDescription } from "../workspace-e2e-flows/flows.mjs";
 import { evidenceDigest } from "./inventory-evidence.mjs";
 import { previewStatusRunUrl } from "./preview-commit-status.mjs";
+import { publishedApprovalCovers } from "./publication-approval.mjs";
 import { recordRunPermission } from "./preview-run-permission.mjs";
 import {
   previewStatusSchema, readPreviewStatusIntent, unusedPreviewStatusIntent, writePreviewStatusIntent,
@@ -47,12 +48,33 @@ function confirmation(intent, row) {
   };
 }
 
-export async function statusPublication(scope, source) {
+export async function readSettledStatusLedger(scope, source) {
   const read = () => readPreviewStatusLedger(scope);
   const prior = await read();
   if (!prior || !settled(prior, source.history)) return;
-  const journal = { ...scope, beforeDigest: source.digest };
   const unchanged = async () => isDeepStrictEqual(prior, await read());
+  // A failed subset can remain identical after the PR selects more flows.
+  // Match the decision behind the visible status, including the requested
+  // selection and outcome evidence. The original pre-write history is
+  // checked in settled(). A sibling PR may have advanced the shared ledger.
+  const confirmed = async (decision, { context, publication }) => {
+    const row = prior.find(({ receipt }) => receipt.entry.status_id === source.before?.id);
+    if (!row) return false;
+    const { approval_generation: from, before_digest: _before, observed_at: _at, schema: _schema,
+      ...recorded } = row.intent.entry;
+    const { approval_generation: to, before_digest: _now, ...current } = decision;
+    return isDeepStrictEqual(recorded, current) &&
+      await publishedApprovalCovers(context, publication.target.expected.approval, from, to) &&
+      await unchanged();
+  };
+  return { prior, read, unchanged, confirmed };
+}
+
+export async function statusPublication(scope, source) {
+  const settledLedger = await readSettledStatusLedger(scope, source);
+  if (!settledLedger) return;
+  const { prior, read, unchanged, confirmed } = settledLedger;
+  const journal = { ...scope, beforeDigest: source.digest };
   let intent;
 
   // A concurrent controller can use a different key if GitHub changed
@@ -83,7 +105,5 @@ export async function statusPublication(scope, source) {
       async () => await onlyAddition() && await current(), receiptJournal);
     return !!receipt && await current() && await onlyAddition(receipt);
   };
-  const confirmed = async () => prior.some(({ receipt }) => receipt.entry.status_id === source.before?.id) &&
-    await unchanged();
   return { confirmed, reserve, confirm };
 }

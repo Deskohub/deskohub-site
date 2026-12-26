@@ -216,8 +216,7 @@ export interface SetMatchingDotyposReservationStatusInput {
 
 export interface ReassignDotyposReservationCustomerInput {
   readonly reservationId: DotyposReservationId;
-  readonly expectedBooking: DotyposReservationBooking;
-  readonly expectedNoteLine: string;
+  readonly expectedCustomerId: DotyposCustomerId;
   readonly customerId: DotyposCustomerId;
 }
 

@@ -11,6 +11,7 @@ import { TestClock } from "effect/testing";
 import { ImageDigest } from "../config/stack-config";
 import { sandboxConfig } from "../config/stack-config.test-utils";
 import { refusedCredentials } from "../google-credentials.test-utils";
+import { runOnRealClock } from "../real-clock.test-utils";
 import {
   type FakeCloudStorage,
   fakeAccessToken,
@@ -36,6 +37,8 @@ import {
   ReleaseStoreUnavailable,
   runReleaseStep,
 } from "./release-record-store";
+
+runOnRealClock();
 
 const location = releaseRecordLocation(sandboxConfig);
 const objectPath = `/storage/v1/b/${sandboxConfig.stateBucket}/o/workspace-release-record.sandbox.json`;
@@ -674,7 +677,11 @@ describe("Cloud Storage release record store", () => {
         )
       )
     );
-    expect(settled.record.pendingApply).toBeNull();
-    expect(settled.record.active?.releaseId).toBe(target?.releaseId);
+    // The stored record says the release serves, but not that it is good.
+    expect(settled.record.pendingApply).toMatchObject({
+      target: { releaseId: target?.releaseId },
+      unverifiedSince: DateTime.formatIso(t0),
+    });
+    expect(settled.record.active).toBeNull();
   });
 });

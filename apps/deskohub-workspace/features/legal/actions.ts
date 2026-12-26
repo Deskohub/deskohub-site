@@ -12,6 +12,7 @@ import {
   saveAccountAnalyticsPreference as saveAccountAnalyticsPreferenceWithTransport,
   saveMarketingPreferences,
 } from "./backend/legal-transport.server";
+import { readSignedInAnalyticsPreference } from "./backend/signed-in-analytics-preference.server";
 
 // An account decision's instant as the device's consent cookie takes it, or
 // null without one.
@@ -178,4 +179,27 @@ export const saveAccountAnalyticsPreference: typeof saveAnalyticsPreferenceActio
   async (...args: Parameters<typeof saveAnalyticsPreferenceAction>) => {
     "use server";
     return await saveAnalyticsPreferenceAction(...args);
+  };
+
+const readAnalyticsPreferenceAction = defineWorkspaceAction(
+  {
+    operation: "legal.analytics-consent.read-preference",
+    schema: Schema.toStandardSchemaV1(Schema.Struct({}), {
+      parseOptions: { errors: "all", onExcessProperty: "error" },
+    }),
+    logInput: false,
+  },
+  (_input, { locale }) =>
+    readSignedInAnalyticsPreference(locale).pipe(Effect.map(Option.getOrNull))
+);
+
+/**
+ * The analytics preference the signed-in account holds, with that account,
+ * to settle a save whose answer never arrived; null when signed out. Records
+ * nothing.
+ */
+export const readSignedInAccountAnalyticsPreference: typeof readAnalyticsPreferenceAction =
+  async (...args: Parameters<typeof readAnalyticsPreferenceAction>) => {
+    "use server";
+    return await readAnalyticsPreferenceAction(...args);
   };

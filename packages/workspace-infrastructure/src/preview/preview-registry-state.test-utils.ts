@@ -2,6 +2,8 @@
 // one in-memory bucket with generations, conditional uploads and deletes,
 // and a log of every request. No network, no credentials.
 
+import { recordedRequests } from "./request-history.test-utils.mjs";
+
 export const syntheticToken = "synthetic-registry-state-token";
 
 export interface SyntheticObject {
@@ -47,10 +49,19 @@ export const json = (status: number, body: SyntheticBody) =>
 const googleError = (status: number, message: string) =>
   json(status, { error: { code: status, message } });
 
+export interface SyntheticStorageOptions {
+  /** Retain full request objects in `calls`. Defaults to `true`. */
+  readonly recordCalls?: boolean;
+}
+
 /** One synthetic bucket and its request log. */
-export const syntheticStorage = (bucket: string) => {
+export const syntheticStorage = (
+  bucket: string,
+  options?: SyntheticStorageOptions
+) => {
+  const recordCalls = options?.recordCalls ?? true;
   const objects = new Map<string, SyntheticObject>();
-  const calls: Array<SyntheticCall> = [];
+  const calls: Array<SyntheticCall> | undefined = recordCalls ? [] : undefined;
   let nextGeneration = 1_700_000_000_000_000;
   let intercept: Intercept | undefined;
 
@@ -123,7 +134,7 @@ export const syntheticStorage = (bucket: string) => {
 
   const request = async (input: string, init: RequestInit) => {
     const call = { method: init.method ?? "GET", url: new URL(input), init };
-    calls.push(call);
+    calls?.push(call);
     // Settle asynchronously without a timer delay, as a real transport does.
     await new Promise<void>((resolve) => setImmediate(resolve));
     return (await intercept?.(call)) ?? handle(call);
@@ -131,7 +142,9 @@ export const syntheticStorage = (bucket: string) => {
 
   return {
     objects,
-    calls,
+    get calls() {
+      return recordedRequests(calls);
+    },
     request,
     put,
     /** Answer matching requests differently; return `undefined` to pass through. */

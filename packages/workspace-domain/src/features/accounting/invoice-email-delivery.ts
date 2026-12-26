@@ -5,9 +5,19 @@ export type InvoiceEmailDeliveryState = "processing" | "accepted" | "failed";
 /** An audience's delivery state, or `missing` before its first claim. */
 export type InvoiceDeliveryStatus = "missing" | InvoiceEmailDeliveryState;
 
-export type InvoiceEmailDeliveryFailureCode =
+/** Why an email could not be sent. */
+export type InvoiceEmailSendFailureCode =
   | "email_send_failed"
   | "pdf_render_failed";
+
+/**
+ * What a delivery ledger stores as its failure code. The customer's invoice
+ * email also says which email it still owes, `original_` or a requested
+ * `resend_`: `unsettled` from its claim on, then why it failed.
+ */
+export type InvoiceEmailDeliveryFailureCode =
+  | InvoiceEmailSendFailureCode
+  | `${"original" | "resend"}_${InvoiceEmailSendFailureCode | "unsettled"}`;
 
 /** The invoice email ledger of one invoice, per audience. */
 export interface InvoiceDeliverySummary

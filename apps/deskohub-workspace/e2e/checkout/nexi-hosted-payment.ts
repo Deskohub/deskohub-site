@@ -24,7 +24,12 @@ import {
 } from "../timeouts";
 import type { CheckoutData } from "../types";
 import { isCheckoutStatusUrl } from "../urls";
-import { parseNexiBuildResponses } from "./nexi-build-api";
+import {
+  countNexiServerErrors,
+  findNexiCardFormFaults,
+  lacksNexiChallengeScript,
+  parseNexiBuildResponses,
+} from "./nexi-build-api";
 import {
   classifyNexiHostedPage,
   countNexiCardDataRejections,
@@ -32,6 +37,7 @@ import {
   findNexiCardField,
   findNexiControl,
   formatNexiBuildFailures,
+  hasNexiControl,
   isTerminalNexiHostedPageState,
   type NexiCardField,
   type NexiCardFieldTarget,
@@ -56,6 +62,7 @@ type NexiHostedPaymentSession = {
   // Card-data rejections already in the session log before this payment.
   readonly cardDataRejectionBaseline: number;
   readonly isReturnUrl: (url: string | undefined) => boolean;
+  readonly serverErrorBaseline: number;
   readonly session: E2EBrowserSession;
 };
 
@@ -68,36 +75,38 @@ type ObservedNexiHostedPage = {
   readonly state: NexiHostedPageState;
 };
 
-export const completeNexiHostedPayment = ({
+export const completeNexiHostedPayment = <R = never>({
+  beforeAuthorization = Effect.void,
   challengeOutcome = "authenticated",
   data,
   hostedPaymentPage,
   isReturnUrl = isCheckoutStatusUrl,
-  onPaymentAuthorizationRequested,
   session,
   timeouts,
 }: {
+  // Runs just before the Pay activation, which is the only step that asks
+  // Nexi to authorize the payment. Its failure stops the payment unpaid.
+  beforeAuthorization?: Effect.Effect<void, WorkspaceE2EError, R>;
   challengeOutcome?: NexiChallengeOutcome;
   data: Pick<CheckoutData, "email" | "name" | "savedCard">;
   hostedPaymentPage?: HostedPaymentPage;
   /** Matches the Workspace URL Nexi redirects back to after completion. */
   isReturnUrl?: (url: string | undefined) => boolean;
-  // Called just before the Pay activation, which is the only step that asks
-  // Nexi to authorize the payment.
-  onPaymentAuthorizationRequested?: () => void;
   session: E2EBrowserSession;
   timeouts: WorkspaceE2ETimeouts;
-}): Effect.Effect<void, WorkspaceE2EError> =>
+}): Effect.Effect<void, WorkspaceE2EError, R> =>
   Effect.gen(function* () {
     addRedaction(nexiSandboxTestCard.number);
     addRedaction(nexiSandboxTestCard.cvv, true);
     addRedaction(nexiSandboxTestCard.expiry, true);
 
+    const earlierLog = yield* readNetworkLog(session);
     const page: NexiHostedPaymentSession = {
       cardDataRejectionBaseline: countNexiCardDataRejections(
-        parseNexiBuildResponses(yield* readNetworkLog(session))
+        parseNexiBuildResponses(earlierLog)
       ),
       isReturnUrl,
+      serverErrorBaseline: countNexiServerErrors(earlierLog),
       session,
     };
     const required = { required: true, timeoutMs: timeouts.providerTransition };
@@ -106,7 +115,7 @@ export const completeNexiHostedPayment = ({
     let skipChallenge = false;
     if (data.savedCard) {
       skipChallenge = yield* completeSavedCardHostedPayment({
-        onPaymentAuthorizationRequested,
+        beforeAuthorization,
         page,
         timeouts,
       });
@@ -138,10 +147,8 @@ export const completeNexiHostedPayment = ({
         transitionTimeoutMs: timeouts.providerTransition,
       });
       yield* activateNexiControl(page, "pay", {
+        beforeActivation: beforeAuthorization,
         findTimeoutMs: timeouts.providerTransition,
-        ...(onPaymentAuthorizationRequested
-          ? { onActivate: onPaymentAuthorizationRequested }
-          : {}),
         transitionTimeoutMs: timeouts.providerTransition,
       });
     }
@@ -195,16 +202,21 @@ const observeNexiHostedPage = (
       : yield* readPageSnapshot(page.session).pipe(
           Effect.orElseSucceed(() => "")
         );
-    const responses = parseNexiBuildResponses(
-      yield* readNetworkLog(page.session)
-    );
+    const networkLog = yield* readNetworkLog(page.session);
+    const responses = parseNexiBuildResponses(networkLog);
     const observation: NexiHostedPageObservation = {
       cardDataRejections: Math.max(
         0,
         countNexiCardDataRejections(responses) - page.cardDataRejectionBaseline
       ),
+      cardFormFaults: findNexiCardFormFaults(networkLog),
+      challengeScriptMissing: lacksNexiChallengeScript(networkLog),
       isReturnUrl,
       responses,
+      serverErrors: Math.max(
+        0,
+        countNexiServerErrors(networkLog) - page.serverErrorBaseline
+      ),
       snapshot,
       ...(url ? { url } : {}),
     };
@@ -424,24 +436,24 @@ const cardFieldHasValue = (
       Effect.orElseSucceed(() => false)
     );
 
-type ControlActivationOptions = {
+type ControlActivationOptions<R> = {
   readonly acceptsProviderErrorPage?: boolean;
   readonly activation?: "keyboard" | "pointer";
   // Skip the control when Nexi never renders it within this window. Once
   // rendered, the control must become enabled and complete its transition.
   readonly absentAfterMs?: number;
   readonly findTimeoutMs: number;
-  readonly onActivate?: () => void;
+  readonly beforeActivation?: Effect.Effect<void, WorkspaceE2EError, R>;
   // Treat a provider redirect back to checkout status as completion.
   readonly skipWhenReturned?: boolean;
   readonly transitionTimeoutMs: number;
 };
 
-const activateNexiControl = (
+const activateNexiControl = <R = never>(
   page: NexiHostedPaymentSession,
   control: NexiHostedControl,
-  options: ControlActivationOptions
-): Effect.Effect<void, WorkspaceE2EError> =>
+  options: ControlActivationOptions<R>
+): Effect.Effect<void, WorkspaceE2EError, R> =>
   Effect.gen(function* () {
     const label = `Nexi ${control} control`;
     const startedAt = Date.now();
@@ -454,11 +466,9 @@ const activateNexiControl = (
       select: ({ observation, state }) => {
         if (state.kind === "returned")
           return options.skipWhenReturned ? "returned" : undefined;
-        const target = findNexiControl(
-          parseNexiSnapshot(observation.snapshot),
-          control
-        );
-        rendered ||= target !== undefined;
+        const nodes = parseNexiSnapshot(observation.snapshot);
+        const target = findNexiControl(nodes, control);
+        rendered ||= target !== undefined || hasNexiControl(nodes, control);
         if (target?.enabled) return target;
         return !rendered &&
           options.absentAfterMs !== undefined &&
@@ -478,7 +488,7 @@ const activateNexiControl = (
       return;
     }
 
-    options.onActivate?.();
+    if (options.beforeActivation) yield* options.beforeActivation;
     const { session } = page;
     const target = (active: Page) =>
       locateSnapshotRef(active, found.ref).filter({ visible: true });
@@ -539,15 +549,15 @@ type SavedCardPaymentReadiness =
  * immediately, ask for the saved card's CVV, or render Continue before Pay.
  * The contract payment never re-enters a card number or expiration date.
  */
-const completeSavedCardHostedPayment = ({
-  onPaymentAuthorizationRequested,
+const completeSavedCardHostedPayment = <R>({
+  beforeAuthorization,
   page,
   timeouts,
 }: {
-  readonly onPaymentAuthorizationRequested?: () => void;
+  readonly beforeAuthorization: Effect.Effect<void, WorkspaceE2EError, R>;
   readonly page: NexiHostedPaymentSession;
   readonly timeouts: WorkspaceE2ETimeouts;
-}): Effect.Effect<boolean, WorkspaceE2EError> =>
+}): Effect.Effect<boolean, WorkspaceE2EError, R> =>
   Effect.gen(function* () {
     const activated = new Set<SavedCardPaymentReadiness>();
     while (true) {
@@ -598,10 +608,8 @@ const completeSavedCardHostedPayment = ({
         );
       } else {
         yield* activateNexiControl(page, next, {
+          ...(next === "pay" ? { beforeActivation: beforeAuthorization } : {}),
           findTimeoutMs: timeouts.providerTransition,
-          ...(next === "pay" && onPaymentAuthorizationRequested
-            ? { onActivate: onPaymentAuthorizationRequested }
-            : {}),
           transitionTimeoutMs: timeouts.providerTransition,
         });
       }

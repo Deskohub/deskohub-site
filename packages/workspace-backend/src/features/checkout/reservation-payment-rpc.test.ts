@@ -33,6 +33,8 @@ import {
   type ICheckoutAnalytics,
 } from "./backend/analytics/checkout-analytics.service";
 import { CheckoutError } from "./backend/checkout/checkout-error";
+import type { PublicReservationPaymentAccount } from "./backend/checkout/public-reservation-payment-window";
+import { FioAccounts } from "./backend/fio/fio-accounts.service";
 import type { PaidFulfillmentQueueError } from "./backend/fulfillment/paid-fulfillment-queue.service";
 
 const orderId = workspaceReservationIdSchema.make(
@@ -74,6 +76,18 @@ mock.module("./checkout-payment-runtime", () => ({
     Layer.mergeAll(
       collectQueuePublications(input.publications),
       Layer.succeed(CheckoutAnalytics, input.analytics),
+      Layer.succeed(FioAccounts, {
+        getReceivingAccount: () => undefined,
+        getDefaultReceivingAccount: () => ({
+          accountKey: "synthetic-account",
+          accountNumber: "123",
+          bankCode: "0600",
+        }),
+        getReceivingAccountDisplay: (accountKey) =>
+          accountKey === "synthetic-account"
+            ? { accountKey, accountNumber: "123", bankCode: "0600" }
+            : undefined,
+      }),
       Layer.succeed(Resume, {
         resume: runtime
           .publishFioPollWake({
@@ -112,10 +126,18 @@ mock.module("./backend/checkout/submit-reservation", () => ({
       )
     ),
 }));
+const paymentWindow = await import(
+  "./backend/checkout/public-reservation-payment-window"
+);
 mock.module("./backend/checkout/public-reservation-payment-window", () => ({
-  makePublicReservationPaymentAccount: () => () => Effect.succeed(undefined),
-  readAuthorPaymentWindow: () =>
-    Effect.succeed({ window: { accountKey: "synthetic-account" } }),
+  ...paymentWindow,
+  readAuthorPaymentWindow: (
+    _orderId: string,
+    getAccount: PublicReservationPaymentAccount
+  ) =>
+    Effect.map(getAccount(), (account) =>
+      account ? { window: { accountKey: account.accountKey } } : undefined
+    ),
 }));
 
 class Resume extends (await import("effect")).Context.Service<
@@ -350,7 +372,7 @@ test("publishes a Fio poll wake from a resumed QR payment", async () => {
     orderId,
     method: "qr",
     provider: "nexi",
-    release,
+    release: { ...release, qrPayments: true },
     documents: submitInput.documents,
   };
   const { result } = await Effect.runPromise(
@@ -369,4 +391,44 @@ test("publishes a Fio poll wake from a resumed QR payment", async () => {
       options: { idempotencyKey: "delivery-1" },
     },
   ]);
+});
+
+test("denies resuming a QR payment when release.qrPayments is false", async () => {
+  const input: typeof ContinueReservationPaymentRequest.Type = {
+    orderId,
+    method: "qr",
+    provider: "nexi",
+    release: { ...release, qrPayments: false },
+    documents: submitInput.documents,
+  };
+  const { result } = await Effect.runPromise(
+    continueReservationPaymentRpc(input).pipe(
+      Effect.provide(Layer.mergeAll(caller, database, handlerPublisher))
+    )
+  );
+  expect(result).toEqual({
+    checkout: { status: "unavailable" },
+    analytics: [],
+  });
+  expect(published).toEqual([]);
+});
+
+test("fails closed when release.qrPayments is omitted on an unconfigured runtime", async () => {
+  const input: typeof ContinueReservationPaymentRequest.Type = {
+    orderId,
+    method: "qr",
+    provider: "nexi",
+    release,
+    documents: submitInput.documents,
+  };
+  const { result } = await Effect.runPromise(
+    continueReservationPaymentRpc(input).pipe(
+      Effect.provide(Layer.mergeAll(caller, database, handlerPublisher))
+    )
+  );
+  expect(result).toEqual({
+    checkout: { status: "unavailable" },
+    analytics: [],
+  });
+  expect(published).toEqual([]);
 });

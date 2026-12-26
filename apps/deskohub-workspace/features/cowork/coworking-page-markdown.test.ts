@@ -13,11 +13,12 @@ import { formatMoney } from "@/shared/money/money";
 import { getCoworkingDesks } from "./coworking-page-content";
 import { coworkingPageMarkdown } from "./coworking-page-markdown";
 
-const render = (locale: Locale, discountValue = 0) =>
+const render = (locale: Locale, discountValue = 0, passesReleased = false) =>
   serializeMarkdown(
     coworkingPageMarkdown(
       locale,
-      advertisedCatalogOfferings({ discountValue, locale })
+      advertisedCatalogOfferings({ discountValue, locale }),
+      { passesReleased }
     )
   );
 
@@ -72,6 +73,21 @@ describe.each(locales)("coworkingPageMarkdown in %s", (locale) => {
 
     expect(text).toContain(saleLine(locale, "open-space"));
     expect(text).toContain(saleLine(locale, "reserved-desk"));
+  });
+
+  test("adds a link to the pass prices only while passes are released", () => {
+    const pricingUrl = "https://workspace.deskohub.cz/pricing";
+    const pricingLinks = (markdown: string) =>
+      markdownLinkUrls(markdown).filter((url) => url === pricingUrl);
+    const passLink = `[${m.coworkingComparePassesLink({}, { locale })}](${pricingUrl})`;
+
+    const closed = render(locale);
+    const released = render(locale, 0, true);
+
+    expect(pricingLinks(closed)).toHaveLength(1);
+    expect(pricingLinks(released)).toHaveLength(2);
+    expect(closed).not.toContain(passLink);
+    expect(released).toContain(passLink);
   });
 
   test("links each desk's booking with its tier and other pages without a locale", () => {

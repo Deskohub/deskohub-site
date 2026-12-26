@@ -5,6 +5,7 @@ import { administrationForcedPaymentCancellationFailureCode } from "../../checko
 import type { EntryPackWithdrawalCancellation } from "../../passes/backend/entry-pack-redemption";
 import {
   canCancelReservation,
+  getCancellationBlockingDelivery,
   REQUESTED_CANCELLATION_RETRY_AFTER_MS,
 } from "../reservation-cancellation-policy";
 import {
@@ -265,10 +266,14 @@ export class ReservationCancellation extends Context.Service<
               !canCancelReservation(
                 current,
                 Temporal.Now.instant(),
-                forcedPendingPayment
+                forcedPendingPayment,
+                input.cause
               )
             ) {
-              return yield* getUncancellableReservationError(current);
+              return yield* getUncancellableReservationError(
+                current,
+                input.cause
+              );
             }
 
             const details = yield* reservationDetails
@@ -359,9 +364,14 @@ const cancellationFailed = (
 
 /** Why a reservation that can't be cancelled in its current state is refused. */
 const getUncancellableReservationError = (
-  current: Pick<WorkspaceReservation, "fulfillmentState">
+  current: Pick<
+    WorkspaceReservation,
+    "fulfillmentState" | "fulfilledAt" | "updatedAt"
+  >,
+  cause: RequestedCancellationCause
 ) => {
-  if (current.fulfillmentState === "awaiting_delivery") {
+  const delivery = getCancellationBlockingDelivery(current, cause);
+  if (delivery === "awaiting_delivery") {
     return new ReservationCancellationError({
       code: "not_cancellable",
       reason: "delivery_in_progress",
@@ -369,7 +379,7 @@ const getUncancellableReservationError = (
         "The confirmation email is still being delivered. Try again after delivery completes.",
     });
   }
-  if (current.fulfillmentState === "processing") {
+  if (delivery === "processing") {
     return new ReservationCancellationError({
       code: "not_cancellable",
       reason: "confirmation_in_progress",

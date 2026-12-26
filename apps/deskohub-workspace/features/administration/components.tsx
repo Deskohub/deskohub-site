@@ -268,7 +268,8 @@ export function RelatedReservationLink({
         <span
           className={cn(
             "mt-2 block text-xs",
-            reservation.statusNoteCode
+            reservation.statusNoteCode &&
+              reservation.statusNoteCode !== "refunded"
               ? "font-medium text-burned-orange-ink"
               : "text-navy-blue/65"
           )}

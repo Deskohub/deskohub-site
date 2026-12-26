@@ -79,6 +79,35 @@ describe("drainReceiptKey", () => {
 });
 
 describe("writeDrainReceipt", () => {
+  test("keeps every upload attempt without retaining journal reads", async () => {
+    const attempts = [412, 503];
+    const seen = [];
+    const w = world({
+      recordCalls: false,
+      hooks: {
+        upload(call) {
+          seen.push(call);
+          const failure = attempts.shift();
+          if (failure) return json(failure, {});
+        },
+      },
+    });
+    assert.throws(() => w.calls, /Request history was not recorded/);
+    assertRefused(await write(w), "write-conflict");
+    assertRefused(await write(w), "write-unconfirmed");
+    const created = await write(w);
+    assert.equal(created.state, "created");
+    const result = await read(w);
+    assert.deepEqual(result.receipt, receipt);
+    assert.equal(result.generation, created.generation);
+    assert.throws(() => w.calls, /Request history was not recorded/);
+    assert.equal(seen.length, 3);
+    const uploads = w.uploads();
+    assert.deepEqual(uploads, seen);
+    uploads.pop();
+    assert.deepEqual(w.uploads(), seen);
+  });
+
   test("creates the first generation, authorizes once just before the upload and reads it back pinned", async () => {
     const w = world();
     const asked = [];
