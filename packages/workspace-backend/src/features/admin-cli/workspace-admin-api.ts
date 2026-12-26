@@ -1105,7 +1105,8 @@ const toCliReservationAccessGrant = (grant: ReservationAccessGrant) => ({
   deviceId: grant.deviceId,
   providerCredentialId: grant.providerCredentialId,
   accessName: getReservationAccessName(grant),
-  scheduledStartsAt: grant.scheduledAccessStartsAt.toString(),
+  // The same instant as `startsAt`; released dhw versions require it.
+  scheduledStartsAt: grant.accessStartsAt.toString(),
   startsAt: grant.accessStartsAt.toString(),
   endsAt: grant.accessEndsAt.toString(),
   provisioningStartedAt: grant.provisioningStartedAt?.toString() ?? null,

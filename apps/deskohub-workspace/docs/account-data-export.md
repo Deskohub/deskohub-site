@@ -59,8 +59,9 @@ note that cancelled one of those invoices. Nothing else is included.
     customer's own reservations, with the document version each acceptance was
     given under.
 11. **Access grants**: door-access grants for the customer's own reservations:
-    grant state and the access interval. No access codes, PINs, or
-    credentials.
+    grant state and the access interval, and for every PIN issued the hours
+    the lock accepts it, when it was issued, and when and why it was replaced
+    or withdrawn. No access codes, PINs, or credentials.
 12. **Withdrawals**: the customer's online withdrawals from contracts: which
     contract, when the withdrawal was submitted, the amount paid and the
     amount owed back, and whether processing is complete. The withdrawal
@@ -77,7 +78,7 @@ customer can download one by one from the account's billing page.
 
 ### Manifest
 
-The manifest carries the archive's schema version (currently 5), describes
+The manifest carries the archive's schema version (currently 7), describes
 every section, lists every included PDF document with a description of its
 kind, and carries the notes described under "Honesty rules". Every entry in
 the archive is either the manifest, one of the sections, or a document the

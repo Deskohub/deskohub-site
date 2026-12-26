@@ -85,7 +85,7 @@ is customer-or-author.
 | `discount-applications.json` | `DiscountApplicationRepository.listForReservations` |
 | `invoices.json` | `InvoiceRepository.listMetadataForCustomer` (never decrypts), `InvoiceEmailDeliveryRepository.listForCustomer` (customer audience only) |
 | `consents.json` | `MarketingConsentLedger.find` (`marketingConsent`, the current consent), `MarketingConsentLedger.listReplaced` (`replacedMarketingConsents`, the earlier ones with `replacedAt`; failures use the `marketing-consent` code), `AnalyticsConsentLedger.listForAccount({ accountId, limit })` (`analyticsConsentDecisions`: decision, source, decidedAt, locale, documentHash), `LegalEvidenceEventRepository.listForReservations` (stored document hash per event; null-reservation events excluded) |
-| `access-grants.json` | `ReservationAccessRepository.listForReservations` |
+| `access-grants.json` | `ReservationAccessRepository.listForReservations` (`accessGrants`), `ReservationAccessRepository.listIssuedPinsForReservations` (`issuedPins`: the hours of every PIN given, never the PIN; failures use the `access-grants` code) |
 | `withdrawals.json` | `WithdrawalRepository.listRecordsForAccount` (by customer account, not Dotypos customer; no receipt email stored) |
 
 The passkey and assistant readers live in
@@ -141,6 +141,7 @@ section, never one reservation's share.
 | Replaced marketing consents | 500 |
 | Legal evidence events | 2000 |
 | Access grants | 500 |
+| Issued PINs | 2000 |
 | Passkeys | 500 |
 | Connected assistants | 500 |
 | Analytics consent decisions | 2000 |

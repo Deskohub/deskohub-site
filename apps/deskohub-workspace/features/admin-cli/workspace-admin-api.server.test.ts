@@ -1511,7 +1511,6 @@ describe("Workspace Admin API", () => {
       state: "issued" as const,
       providerCredentialId: "pin-1",
       accessName: "Deskohub reservation-1",
-      scheduledAccessStartsAt: instant,
       accessStartsAt: instant,
       accessEndsAt: instant,
       provisioningStartedAt: instant,

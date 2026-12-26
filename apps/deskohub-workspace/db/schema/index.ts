@@ -127,6 +127,7 @@ export {
   referralSignupIntents,
   requestBudgetSpends,
   reservationAccessGrants,
+  reservationAccessPins,
   reservationAuditAccesses,
   reservationAuditEvents,
   reservationInviteeNotices,

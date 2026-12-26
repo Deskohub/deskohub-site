@@ -346,7 +346,6 @@ const toLinkedBookingSummary = ({
     : null;
 
 type AccessGrantInstantField =
-  | "scheduledStartsAt"
   | "startsAt"
   | "endsAt"
   | "createdAt"
@@ -360,7 +359,10 @@ type AccessGrantOptionalInstantField =
 /** A reservation's access grant as Workspace stores it. */
 type StoredReservationAccessGrant = Omit<
   AdministrationReservationAccessGrant,
-  "accessName" | AccessGrantInstantField | AccessGrantOptionalInstantField
+  | "accessName"
+  | "scheduledStartsAt"
+  | AccessGrantInstantField
+  | AccessGrantOptionalInstantField
 > & {
   /** Null on grants created before names were stored. */
   readonly accessName: string | null;
@@ -379,7 +381,9 @@ const toAccessGrantDetail = (
 ): AdministrationReservationAccessGrant => ({
   ...grant,
   accessName: getReservationAccessName({ ...grant, reservationId }),
-  scheduledStartsAt: grant.scheduledStartsAt.toString(),
+  // The same instant as `startsAt`; released websites and dhw versions
+  // require it.
+  scheduledStartsAt: grant.startsAt.toString(),
   startsAt: grant.startsAt.toString(),
   endsAt: grant.endsAt.toString(),
   provisioningStartedAt: toNullableIsoString(grant.provisioningStartedAt),
@@ -1145,8 +1149,6 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
               providerCredentialId:
                 reservationAccessGrants.providerCredentialId,
               accessName: reservationAccessGrants.accessName,
-              scheduledStartsAt:
-                reservationAccessGrants.scheduledAccessStartsAt,
               startsAt: reservationAccessGrants.accessStartsAt,
               endsAt: reservationAccessGrants.accessEndsAt,
               provisioningStartedAt:

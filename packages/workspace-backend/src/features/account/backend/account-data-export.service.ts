@@ -85,6 +85,7 @@ const localSources = Layer.effect(
         }),
       legalEvidenceEvents: legalEvidence.listForReservations,
       accessGrants: accessGrants.listForReservations,
+      issuedPins: accessGrants.listIssuedPinsForReservations,
       withdrawals: withdrawals.listRecordsForAccount,
       passkeys: authRecords.passkeys,
       connectedAssistants: authRecords.connectedAssistants,

@@ -79,7 +79,6 @@ export const logIssuanceFailure = (
  * lock is programmed with, which only the provider request uses.
  */
 export interface ReservationAccessInterval {
-  readonly scheduledStartsAt: Temporal.Instant;
   readonly startsAt: Temporal.Instant;
   readonly endsAt: Temporal.Instant;
   readonly providerStartsAt: string;
@@ -119,7 +118,6 @@ export const getReservationAccessInterval = (input: {
     }
 
     return {
-      scheduledStartsAt: input.reservedFrom,
       startsAt: input.reservedFrom,
       endsAt: input.reservedUntil,
       providerStartsAt: window.value.startsAt,
@@ -129,12 +127,8 @@ export const getReservationAccessInterval = (input: {
 
 const hasReservationAccessBounds = (
   grant: ReservationAccessGrant,
-  bounds: Pick<
-    ReservationAccessGrant,
-    "scheduledAccessStartsAt" | "accessStartsAt" | "accessEndsAt"
-  >
+  bounds: Pick<ReservationAccessGrant, "accessStartsAt" | "accessEndsAt">
 ) =>
-  grant.scheduledAccessStartsAt.equals(bounds.scheduledAccessStartsAt) &&
   grant.accessStartsAt.equals(bounds.accessStartsAt) &&
   grant.accessEndsAt.equals(bounds.accessEndsAt);
 
@@ -151,7 +145,7 @@ const isProgrammedFor = (
   reservation: ReservationAccessRequest
 ) =>
   isSameIgloohomeAccessWindow(
-    { startsAt: grant.scheduledAccessStartsAt, endsAt: grant.accessEndsAt },
+    { startsAt: grant.accessStartsAt, endsAt: grant.accessEndsAt },
     { startsAt: reservation.reservedFrom, endsAt: reservation.reservedUntil }
   );
 
@@ -224,7 +218,6 @@ export class ReservationAccessService extends Context.Service<
           // A Dotypos timing change within the same hours keeps the PIN,
           // and the grant records the span the reservation now holds.
           const bounds = {
-            scheduledAccessStartsAt: input.reservedFrom,
             accessStartsAt: input.reservedFrom,
             accessEndsAt: input.reservedUntil,
           };
@@ -266,7 +259,6 @@ export class ReservationAccessService extends Context.Service<
             .loadIssuedCode({
               id: grant.id,
               reservationId: input.reservationId,
-              scheduledAccessStartsAt: grant.scheduledAccessStartsAt,
               accessStartsAt: grant.accessStartsAt,
               accessEndsAt: grant.accessEndsAt,
             })
@@ -363,7 +355,6 @@ export class ReservationAccessService extends Context.Service<
           const sameRequest =
             grant.deviceId === deviceId &&
             hasReservationAccessBounds(grant, {
-              scheduledAccessStartsAt: input.reservedFrom,
               accessStartsAt: input.reservedFrom,
               accessEndsAt: input.reservedUntil,
             });
@@ -428,7 +419,6 @@ export class ReservationAccessService extends Context.Service<
           .claim({
             id: grant.id,
             reservationId: input.reservationId,
-            scheduledAccessStartsAt: interval.scheduledStartsAt,
             accessStartsAt: interval.startsAt,
             accessEndsAt: interval.endsAt,
             accessName,
@@ -519,6 +509,8 @@ export class ReservationAccessService extends Context.Service<
             reservationId: input.reservationId,
             accessCode: issued.pin,
             pinId: issued.pinId,
+            validFrom: Temporal.Instant.from(interval.providerStartsAt),
+            validUntil: Temporal.Instant.from(interval.providerEndsAt),
             issuedAt,
           })
           .pipe(
@@ -579,7 +571,11 @@ export class ReservationAccessService extends Context.Service<
               ? repository.markUncertain({
                   id: existingGrant.id,
                   reservationId: input.reservationId,
-                  failureCode: cause.refusal ?? "invalid_replacement_interval",
+                  failureCode:
+                    cause.refusal === "reservation-ended" ||
+                    cause.refusal === "unrepresentable-interval"
+                      ? cause.refusal
+                      : "invalid_replacement_interval",
                   expectedIssued: existingGrant,
                   failedAt: Temporal.Now.instant(),
                 })
@@ -601,7 +597,6 @@ export class ReservationAccessService extends Context.Service<
           .ensure({
             reservationId: input.reservationId,
             deviceId,
-            scheduledAccessStartsAt: interval.scheduledStartsAt,
             accessStartsAt: interval.startsAt,
             accessEndsAt: interval.endsAt,
             // Only an issued grant moved to other hours reaches here.
@@ -693,7 +688,6 @@ export class ReservationAccessService extends Context.Service<
               : repository.createPending({
                   reservationId: input.reservationId,
                   deviceId,
-                  scheduledAccessStartsAt: input.reservedFrom,
                   accessStartsAt: input.reservedFrom,
                   accessEndsAt: input.reservedUntil,
                 })
