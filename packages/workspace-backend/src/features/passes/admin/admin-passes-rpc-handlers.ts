@@ -25,6 +25,7 @@ import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/bac
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { CoworkPassesReleaseGateForRun } from "../backend/cowork-passes-release-gate";
 import { changePass } from "./change-pass";
+import { listHeldPassChanges } from "./held-pass-changes";
 import { passActionInputSchema } from "./pass-action-input";
 import { PassChangeRefused } from "./pass-change-records";
 import { readAdminPassView } from "./pass-detail-view";
@@ -38,6 +39,7 @@ import {
   listHeldPassWithdrawalSummaries,
   PassWithdrawalNotFoundError,
 } from "./pass-withdrawals";
+import { listUnreleasedPasses } from "./unreleased-passes";
 
 /** Storage and Dotypos failures, and defects, read as the passes being unavailable. */
 const unavailableUnlessAnswered = answerUnavailable(
@@ -110,6 +112,10 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
               : undefined
         )
       ),
+      "AdminPasses.listHeldChanges": () =>
+        listHeldPassChanges().pipe(withSources),
+      "AdminPasses.listUnreleased": () =>
+        listUnreleasedPasses().pipe(withSources),
       "AdminPasses.listHeldWithdrawals": () =>
         listHeldPassWithdrawalSummaries().pipe(unavailableUnlessAnswered),
       "AdminPasses.retryWithdrawal": ({ passId }) =>

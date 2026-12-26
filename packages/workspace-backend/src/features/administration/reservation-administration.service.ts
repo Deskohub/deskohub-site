@@ -148,6 +148,8 @@ export type ReservationCancellationInput = {
   readonly dotyposCancellation?: SeenDotyposCancellation;
   readonly confirmedConsequences?: ReservationCancellationConfirmedConsequences;
   readonly force?: boolean;
+  /** The pass change that cancels the booking settles its Entry pack entry. */
+  readonly isEntrySettledByPassChange?: boolean;
   readonly reservationId: WorkspaceReservationId;
   readonly sendCancellationEmail: boolean;
 };
@@ -368,11 +370,13 @@ export class ReservationAdministrationService extends Context.Service<
         }
         if (!cancelled || !seenAt) return { inTime: false, answer: null };
         const bookedDay = getWorkspaceDate(details.reservedFrom);
-        const asks = yield* asksCancelledInTime(db, {
-          bookedDay,
-          reservation: current,
-          seenAt,
-        });
+        const asks =
+          !input.isEntrySettledByPassChange &&
+          (yield* asksCancelledInTime(db, {
+            bookedDay,
+            reservation: current,
+            seenAt,
+          }));
         if (!asks) {
           return { inTime: isByEndOfDay(seenAt, bookedDay), answer: null };
         }

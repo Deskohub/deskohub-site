@@ -338,6 +338,51 @@ const schemasFor = (tag: string) => {
           passesUnavailable,
         ]),
       };
+    case "AdminPasses.listHeldChanges":
+      return {
+        request: Schema.Undefined,
+        success: Schema.Struct({
+          total: Schema.Number,
+          changes: Schema.Array(
+            Schema.Struct({
+              passId: Schema.String,
+              product: Product,
+              change: Schema.Literals([
+                "grant",
+                "reassign",
+                "validity",
+                "cancel",
+              ]),
+              requestedAt: Schema.String,
+              lastAttemptAt: Schema.NullOr(Schema.String),
+              isBeingUndone: Schema.Boolean,
+              days: Schema.Array(Schema.String),
+              undecidedBookings: Schema.Array(
+                Schema.Struct({
+                  reservationId: Schema.String,
+                  day: Schema.String,
+                })
+              ),
+            })
+          ),
+        }),
+        error: passesUnavailable,
+      };
+    case "AdminPasses.listUnreleased":
+      return {
+        request: Schema.Undefined,
+        success: Schema.Struct({
+          total: Schema.Number,
+          passes: Schema.Array(
+            Schema.Struct({
+              passId: Schema.String,
+              validFrom: Schema.String,
+              days: PassWithdrawal.fields.days,
+            })
+          ),
+        }),
+        error: passesUnavailable,
+      };
     case "AdminPasses.listHeldWithdrawals":
       return {
         request: Schema.Undefined,

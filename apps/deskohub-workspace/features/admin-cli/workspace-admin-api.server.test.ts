@@ -18,6 +18,7 @@ import {
   type AdministrationChannel,
   AdministrationDiscountCodeUpdateInput,
   AdministrationDotyposCustomerId,
+  type AdministrationHeldPassChangesType,
   AdministrationInstant,
   AdministrationInvoiceId,
   AdministrationPassId,
@@ -54,6 +55,7 @@ import {
   toAdministrationActorName,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { PassChangeAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawal-administration.service";
 import { PassWithdrawalNotFoundError } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -293,6 +295,7 @@ type AdministrationApiServiceLayers = {
   readonly customers?: Layer.Layer<AdministrationCustomerDirectory>;
   readonly discounts?: Layer.Layer<DiscountAdministration>;
   readonly invoices?: Layer.Layer<InvoiceAdministrationService>;
+  readonly passChanges?: Layer.Layer<PassChangeAdministration>;
   readonly passWithdrawals?: Layer.Layer<PassWithdrawalAdministration>;
   readonly reservations?: Layer.Layer<ReservationAdministrationService>;
   /** The caller's channel; a CLI session unless given. */
@@ -307,6 +310,9 @@ const callAdministrationApi = <A, E>(
     Effect.flatMap(call),
     Effect.provide(AdminCliAdministrationApiHandlers),
     Effect.provide(DiscountMutationSettlement.Live),
+    Effect.provide(
+      services.passChanges ?? Layer.mock(PassChangeAdministration)({})
+    ),
     Effect.provide(
       services.passWithdrawals ?? Layer.mock(PassWithdrawalAdministration)({})
     ),
@@ -468,6 +474,10 @@ describe("Workspace Admin API", () => {
         passWithdrawals: Layer.mock(PassWithdrawalAdministration)({
           countHeld: () => Effect.succeed(2),
         }),
+        passChanges: Layer.mock(PassChangeAdministration)({
+          countHeld: () => Effect.succeed(3),
+          countUnreleased: () => Effect.succeed(5),
+        }),
       }
     );
 
@@ -492,7 +502,56 @@ describe("Workspace Admin API", () => {
       attention: { unavailable: false, value: 6 },
       refundAttention: { unavailable: false, value: 4 },
       passWithdrawalAttention: { unavailable: false, value: 2 },
+      passChangeAttention: { unavailable: false, value: 3 },
+      passBookingAttention: { unavailable: false, value: 5 },
     });
+  });
+
+  test("lists held-up pass changes", async () => {
+    const held: AdministrationHeldPassChangesType = {
+      total: 4,
+      changes: [
+        {
+          passId: AdministrationPassId.make(
+            "01980000-0000-7000-8000-0000000000a1"
+          ),
+          product: "unlimited",
+          change: "validity",
+          requestedAt: "2026-12-01T08:00:00Z",
+          lastAttemptAt: "2026-12-01T10:00:00Z",
+          isBeingUndone: true,
+          days: ["2026-12-10"],
+          undecidedBookings: [
+            { reservationId: "synthetic-reservation", day: "2026-12-10" },
+          ],
+        },
+      ],
+      unreleased: {
+        total: 1,
+        passes: [
+          {
+            passId: AdministrationPassId.make(
+              "01980000-0000-7000-8000-0000000000a2"
+            ),
+            validFrom: "2026-12-05",
+            days: [
+              {
+                date: "2026-12-11",
+                reason: "two-bookings",
+                bookedOn: ["2026-12-11", "2026-12-14"],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    expect(
+      await callAdministrationApi((client) => client.listHeldPassChanges({}), {
+        passChanges: Layer.mock(PassChangeAdministration)({
+          listHeld: () => Effect.succeed(held),
+        }),
+      })
+    ).toEqual(held);
   });
 
   test("lists held-up pass withdrawals and retries only the asked one", async () => {

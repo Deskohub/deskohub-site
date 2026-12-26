@@ -936,6 +936,8 @@ describe("overview contract", () => {
       attention: { unavailable: false, value: 3 },
       refundAttention: { unavailable: false, value: 2 },
       passWithdrawalAttention: { unavailable: false, value: 1 },
+      passChangeAttention: { unavailable: false, value: 1 },
+      passBookingAttention: { unavailable: false, value: 1 },
     });
 
     expect(
@@ -955,6 +957,8 @@ describe("overview contract", () => {
       attention: unreported,
       refundAttention: unreported,
       passWithdrawalAttention: unreported,
+      passChangeAttention: unreported,
+      passBookingAttention: unreported,
     });
   });
 });

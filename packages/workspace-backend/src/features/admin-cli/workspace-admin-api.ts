@@ -83,6 +83,7 @@ import {
   DiscountRequestLedger,
   makeDiscountOperations,
 } from "../discounts/admin/discount-operations.service";
+import { PassChangeAdministration } from "../passes/admin/pass-change-administration.service";
 import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
 import { PassWithdrawalNotFoundError } from "../passes/admin/pass-withdrawals";
 import { ReservationProductDetailsBackfill } from "../reservation/backend/reservation-product-details-backfill.service";
@@ -176,6 +177,7 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
     const reservationAdministration = yield* ReservationAdministrationService;
     const withdrawals = yield* WithdrawalService;
     const passWithdrawals = yield* PassWithdrawalAdministration;
+    const passChanges = yield* PassChangeAdministration;
     const reservationAccess = yield* ReservationAccessAdministration;
     const authentication = yield* CliAuthentication;
     const discounts = yield* DiscountAdministration;
@@ -204,6 +206,8 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
             attentionNeeded: administration.countReservationsNeedingAttention(),
             refundsNeeded: administration.countReservationsNeedingRefund(),
             heldPassWithdrawals: passWithdrawals.countHeld(),
+            heldPassChanges: passChanges.countHeld(),
+            unreleasedPasses: passChanges.countUnreleased(),
           },
           { concurrency: "unbounded" }
         ).pipe(
@@ -213,6 +217,8 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               overview,
               refundsNeeded,
               heldPassWithdrawals,
+              heldPassChanges,
+              unreleasedPasses,
             }) => ({
               ...overview,
               attention: { unavailable: false, value: attentionNeeded },
@@ -220,6 +226,14 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               passWithdrawalAttention: {
                 unavailable: false,
                 value: heldPassWithdrawals,
+              },
+              passChangeAttention: {
+                unavailable: false,
+                value: heldPassChanges,
+              },
+              passBookingAttention: {
+                unavailable: false,
+                value: unreleasedPasses,
               },
             })
           ),
@@ -362,6 +376,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
       )
       .handle("listHeldPassWithdrawals", () =>
         passWithdrawals.listHeld().pipe(mapServiceFailure)
+      )
+      .handle("listHeldPassChanges", () =>
+        passChanges.listHeld().pipe(mapServiceFailure)
       )
       .handle("retryPassWithdrawal", ({ params }) =>
         passWithdrawals.retry(params.passId).pipe(
