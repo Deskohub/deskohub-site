@@ -244,12 +244,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       [
         id,
         acceptedAt,
-        earlyPerformanceConsent
-          ? {
-              earlyPerformanceConsent: true,
-              unlimitedPassEarlyStartRequested: true,
-            }
-          : {},
+        earlyPerformanceConsent ? { earlyPerformanceConsent: true } : {},
       ]
     );
     const product = { kind: "unlimited", tier } as const;

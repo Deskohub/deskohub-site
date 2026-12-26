@@ -6,7 +6,7 @@ import type {
   UnlimitedPassProduct,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { isUnlimitedPassRenewalEligible } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
-import { getUnlimitedPassAccessDay } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
+import { getHeldUnlimitedPassStatus } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
@@ -285,18 +285,9 @@ function toUnlimitedPassHolding(
     pass.paymentState === "complimentary" ? pass.grantedAt : pass.paidAt;
   if (acquiredAt === null) return [];
 
-  const start = Temporal.PlainDate.from(pass.validFrom);
   const end = Temporal.PlainDate.from(pass.accessEndsOn ?? pass.validUntil);
-  const accessDay = getUnlimitedPassAccessDay({ ...pass, date: today });
-  const issued =
-    pass.paymentState === "paid" || pass.paymentState === "complimentary";
-  const isActive = Boolean(accessDay && (pass.status !== "active" || issued));
-  const isUpcoming =
-    !isActive &&
-    pass.status === "active" &&
-    issued &&
-    Temporal.PlainDate.compare(today, start) < 0;
-  const isPast = !isActive && !isUpcoming;
+  const held = getHeldUnlimitedPassStatus(pass, today);
+  const isPast = held.status === "expired" || held.status === "ended";
 
   const summary = {
     orderId: pass.orderId,
@@ -321,29 +312,8 @@ function toUnlimitedPassHolding(
     ...autoRenewalOf(pass, accountId, autoRenewals, today, isPast),
   };
 
-  if (accessDay && isActive) {
-    return [
-      {
-        ...summary,
-        status: "active",
-        day: accessDay.day,
-        totalDays: accessDay.totalDays,
-        daysLeft: accessDay.totalDays - accessDay.day + 1,
-      },
-    ];
+  if (held.status === "active") {
+    return [{ ...summary, ...held, daysLeft: held.totalDays - held.day + 1 }];
   }
-  if (isUpcoming) {
-    return [{ ...summary, status: "upcoming" }];
-  }
-  return [
-    {
-      ...summary,
-      status:
-        pass.status === "expired" ||
-        (pass.status === "active" &&
-          Temporal.PlainDate.compare(today, end) >= 0)
-          ? "expired"
-          : "ended",
-    },
-  ];
+  return [{ ...summary, status: held.status }];
 }

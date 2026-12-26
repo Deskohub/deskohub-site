@@ -14,7 +14,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   entryPackGiftInvitations,
@@ -390,31 +390,36 @@ const recordReturnedMoney = Effect.fn("passPurchase.recordReturnedMoney")(
   Effect.provide(LatePaymentMoneyService.Default)
 );
 
+/**
+ * Each step finds its own work, so one that fails doesn't hold back the ones
+ * after it. The run still fails, with the cause of every failed step.
+ */
 export const runPassPurchaseReconciliation = Effect.fn(
   "runPassPurchaseReconciliation"
 )(function* (input: {
   readonly now: Temporal.Instant;
   readonly limit: number;
 }) {
-  const summary = yield* reconcilePassPurchases(input);
-  const releasesChecked = yield* reconcileUnlimitedPassReleases(input);
   const moves = yield* PassDayMoves;
-  const reseatsChecked = yield* moves.reconcile(input.limit);
   const tableMoves = yield* OpenSpaceTableMoves;
-  const openSpaceMoveBatchesChecked = yield* tableMoves.reconcile(
-    Math.min(input.limit, 2)
-  );
-  yield* reconcileTeamTableHolds({
-    ...input,
-    limit: Math.min(input.limit, 2),
-  });
-  const changesChecked = yield* reconcilePassChanges(Math.min(input.limit, 2));
+  const limit = Math.min(input.limit, 2);
+  const steps = {
+    purchases: yield* Effect.exit(reconcilePassPurchases(input)),
+    releases: yield* Effect.exit(reconcileUnlimitedPassReleases(input)),
+    reseats: yield* Effect.exit(moves.reconcile(input.limit)),
+    tableMoves: yield* Effect.exit(tableMoves.reconcile(limit)),
+    teamTableHolds: yield* Effect.exit(
+      reconcileTeamTableHolds({ ...input, limit })
+    ),
+    changes: yield* Effect.exit(reconcilePassChanges(limit)),
+  };
+  yield* Exit.asVoidAll(Object.values(steps));
   return {
-    ...summary,
-    releasesChecked,
-    reseatsChecked,
-    openSpaceMoveBatchesChecked,
-    changesChecked,
+    ...(yield* steps.purchases),
+    releasesChecked: yield* steps.releases,
+    reseatsChecked: yield* steps.reseats,
+    openSpaceMoveBatchesChecked: yield* steps.tableMoves,
+    changesChecked: yield* steps.changes,
   };
 });
 

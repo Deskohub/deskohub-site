@@ -74,8 +74,7 @@ export const paidPassAmount = (pass: {
 
 export const readPassEarlyPerformanceConsent = Effect.fnUntraced(function* (
   db: WorkspaceDatabaseClient,
-  orderId: OrderId,
-  product: PassProduct["kind"]
+  orderId: OrderId
 ) {
   const [terms] = yield* db
     .select({ acknowledgements: legalEvidenceEvents.acknowledgements })
@@ -91,12 +90,7 @@ export const readPassEarlyPerformanceConsent = Effect.fnUntraced(function* (
     .orderBy(desc(legalEvidenceEvents.acceptedAt), desc(legalEvidenceEvents.id))
     .limit(1);
   if (!terms) return undefined;
-  return (
-    terms.acknowledgements?.earlyPerformanceConsent === true &&
-    (product === "entry-pack"
-      ? terms.acknowledgements.entryPackEarlyStartRequested === true
-      : terms.acknowledgements.unlimitedPassEarlyStartRequested === true)
-  );
+  return terms.acknowledgements?.earlyPerformanceConsent === true;
 });
 
 export const lockPassOrderForWithdrawal = Effect.fn(

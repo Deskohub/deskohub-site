@@ -81,7 +81,7 @@ const detail: StoredPassDetail = {
       documentPath: "/terms",
       accepted: true,
       acceptedAt: instant("2026-09-09T08:00:30Z"),
-      acknowledgements: { unlimitedPassEarlyStartRequested: true },
+      acknowledgements: { earlyPerformanceConsent: true },
     },
   ],
   withdrawal: {
