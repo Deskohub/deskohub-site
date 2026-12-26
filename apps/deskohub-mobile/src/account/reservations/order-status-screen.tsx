@@ -68,7 +68,7 @@ import {
   orderCheckingOf,
   orderTicketModel,
 } from "./booking-ticket-model";
-import { ticketBadge, ticketSteps } from "./booking-ticket-text";
+import { moneyNoteText, ticketBadge, ticketSteps } from "./booking-ticket-text";
 import { type BookingEvent, calendarShareAtom } from "./calendar-event";
 import { establishmentAtom } from "./establishment";
 import { invoiceShareAtom } from "./invoice-share";
@@ -306,9 +306,9 @@ function TicketStub({
     case "BookAgain":
       return (
         <>
-          {stub.refundNote && (
+          {stub.note !== undefined && (
             <Text variant="bodySmall" tone="default">
-              {m.reservations_refund_note({}, { locale })}
+              {moneyNoteText(stub.note, locale)}
             </Text>
           )}
           <Button

@@ -20,15 +20,14 @@ import {
 } from "../../accounting/customer-invoice";
 import { InvoiceRepository } from "../../accounting/invoice.repository";
 import { InvoiceCancellationRepository } from "../../accounting/invoice-cancellation.repository";
-import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
 import {
-  authorizeCustomerInvoices,
-  CustomerInvoiceNotFoundError,
+  type CustomerInvoiceNotFoundError,
   CustomerInvoiceRecords,
   type CustomerInvoicesLoadError,
   type CustomerInvoicesUnavailableError,
   failCustomerInvoicesLoad,
+  makeCustomerInvoiceRecords,
 } from "./customer-invoice-records";
 
 /**
@@ -186,55 +185,16 @@ export class CustomerInvoiceService extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const currentAccount = yield* CurrentCustomerAccount;
       const links = yield* CustomerAccountLinkRepository;
       const invoices = yield* InvoiceRepository;
       const cancellations = yield* InvoiceCancellationRepository;
-
-      const authorize = authorizeCustomerInvoices(links).pipe(
-        Effect.provideService(CurrentCustomerAccount, currentAccount)
-      );
-
-      const find = Effect.fnUntraced(function* (invoiceId: string) {
-        const account = yield* authorize;
-        const invoice = yield* invoices
-          .findForCustomer(account.dotyposCustomerId, invoiceId)
-          .pipe(Effect.catch(() => failCustomerInvoicesLoad("invoice.read")));
-        if (!invoice) return yield* new CustomerInvoiceNotFoundError();
-        return invoice;
+      const records = yield* makeCustomerInvoiceRecords({
+        links,
+        listForCustomer: invoices.listForCustomer,
+        findForCustomer: invoices.findForCustomer,
+        findCorrectiveDocument: cancellations.loadCorrectiveDocument,
       });
-
-      return makeCustomerInvoiceService({
-        list: authorize.pipe(
-          Effect.flatMap((account) =>
-            invoices
-              .listForCustomer(account.dotyposCustomerId)
-              .pipe(
-                Effect.catch(() => failCustomerInvoicesLoad("invoice.read"))
-              )
-          )
-        ),
-        find,
-        correctiveDocument: Effect.fnUntraced(function* (invoiceId: string) {
-          const invoice = yield* find(invoiceId);
-          if (!invoice.cancellation) {
-            return yield* new CustomerInvoiceNotFoundError();
-          }
-          const document = yield* cancellations
-            .loadCorrectiveDocument(invoice.id)
-            .pipe(
-              Effect.catch(() =>
-                failCustomerInvoicesLoad("corrective-document.read")
-              )
-            );
-          // A cancellation always has its corrective document; a missing one
-          // can't be served, so it fails like an unreadable one.
-          if (!document) {
-            return yield* failCustomerInvoicesLoad("corrective-document.read");
-          }
-          return document;
-        }),
-      });
+      return makeCustomerInvoiceService(records);
     })
   );
 }

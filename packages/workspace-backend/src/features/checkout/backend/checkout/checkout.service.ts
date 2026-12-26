@@ -15,7 +15,6 @@ import {
   type CheckoutSummaryChangedKeys,
   getCheckoutSummaryChangedKeys,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
-import type { LegalEvidenceMap } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type { PriceVerdict } from "@deskohub/workspace-domain/features/checkout/price-verdict";
 import {
@@ -92,6 +91,10 @@ import {
 import { type OpenCheckout, PayableCheckout } from "./payable-checkout.service";
 import { PaymentPageProviderStatus } from "./payment-page-provider-status";
 import { findReopenablePaymentPage } from "./payment-page-reopening";
+import {
+  type AcceptedPaymentDocuments,
+  makePaymentSubmitDocumentEvidence,
+} from "./payment-submit-documents";
 import {
   getPaymentPageToReopen,
   isReusableAttemptState,
@@ -210,6 +213,12 @@ interface CheckoutSubmitInput {
   readonly savedCardId?: string;
   readonly payStateToken: string;
   readonly legalConsent?: boolean;
+  /**
+   * The documents this submission accepts, recorded as its evidence. The
+   * caller reads them once and checks what the customer saw against the same
+   * copy, so a release that opens meanwhile can't change what is recorded.
+   */
+  readonly documents: AcceptedPaymentDocuments;
   readonly earlyPerformanceConsent?: boolean;
   /** The app the hosted payment returns to. Omit for the Workspace site. */
   readonly returnTarget?: PaymentReturnTarget;
@@ -349,11 +358,6 @@ interface CheckoutPolicy {
     readonly reservation: SignedPayState["reservation"];
     readonly contractAt: Temporal.Instant;
   }) => boolean;
-  readonly legalEvidence: (input: {
-    readonly locale: Locale;
-    readonly acceptedAt: string;
-    readonly earlyPerformanceConsent: boolean;
-  }) => LegalEvidenceMap;
   readonly accountingSnapshot: (input: {
     readonly workspaceReservationId: WorkspaceReservationId;
     readonly dotyposReservationId: DotyposReservationId;
@@ -367,7 +371,6 @@ export function makeCheckoutServiceLayer({
   reservationStatusPath: getReservationStatusPath,
   paymentSession: startPaymentSession,
   earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-  legalEvidence: getPaymentSubmitLegalEvidence,
   accountingSnapshot: makeAccountingDocumentSnapshot,
 }: CheckoutPolicy) {
   return Layer.effect(
@@ -1311,11 +1314,14 @@ export function makeCheckoutServiceLayer({
                   locale,
                 });
 
-                const legalEvidence = getPaymentSubmitLegalEvidence({
-                  locale,
-                  acceptedAt: contractAt.toString(),
-                  earlyPerformanceConsent: earlyPerformanceRequired,
-                });
+                const legalEvidence = makePaymentSubmitDocumentEvidence(
+                  input.documents,
+                  {
+                    locale,
+                    acceptedAt: contractAt.toString(),
+                    earlyPerformanceConsent: earlyPerformanceRequired,
+                  }
+                );
                 const checkoutDetails = getCheckoutDetails({
                   locale,
                   priced: prepared,

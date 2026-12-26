@@ -1138,6 +1138,62 @@
                           "value"
                         ],
                         "additionalProperties": false
+                      },
+                      "passChangeAttention": {
+                        "type": "object",
+                        "properties": {
+                          "unavailable": {
+                            "type": "boolean"
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "unavailable",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "passBookingAttention": {
+                        "type": "object",
+                        "properties": {
+                          "unavailable": {
+                            "type": "boolean"
+                          },
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "unavailable",
+                          "value"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -5433,6 +5489,55 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "restorationOwed": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "email": {
+                                "type": "boolean"
+                              },
+                              "invoice": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "email",
+                              "invoice"
+                            ],
+                            "additionalProperties": false,
+                            "description": "What an earlier restore still owes the customer. Restoring the reservation again issues an owed invoice, and sends an owed email when sendRestorationEmail is true. Ask the operator whether to send an owed email or to end it with declineOwedRestorationEmail."
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "unsettledPayments": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "paymentAttemptId": {
+                              "$ref": "#/components/schemas/PaymentAttemptId"
+                            },
+                            "problem": {
+                              "type": "string",
+                              "enum": [
+                                "not_captured",
+                                "mismatch",
+                                "partly_refunded"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "paymentAttemptId",
+                            "problem"
+                          ],
+                          "additionalProperties": false,
+                          "description": "A card payment that ended unpaid in Workspace while Nexi still holds money of it. It pays for nothing here, so the operator has to return the money in Nexi: when problem is not_captured, by cancelling the authorization; when it is mismatch, by cancelling or refunding the payment after comparing its order with the reservation; when it is partly_refunded, by refunding the rest. Workspace asks Nexi again about every hour and drops the payment from this list once Nexi reports the money returned."
+                        }
                       }
                     },
                     "required": [
@@ -6030,7 +6135,12 @@
                       "type": "boolean"
                     },
                     "sendRestorationEmail": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "Whether to email the customer that the reservation is restored. Only a customer who was emailed about the cancellation gets it. On a reservation already restored whose restorationOwed.email is true, true sends the owed email; false leaves it owed."
+                    },
+                    "declineOwedRestorationEmail": {
+                      "type": "boolean",
+                      "description": "On a reservation already restored whose restorationOwed.email is true: true ends the owed email without ever sending it, when sendRestorationEmail is false. Only when the operator says not to email the customer."
                     }
                   },
                   "required": [
@@ -6731,6 +6841,261 @@
                     "required": [
                       "total",
                       "withdrawals"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "CliSessionUnauthorized",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliSessionUnauthorizedEncoded"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "CliServiceUnavailable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliServiceUnavailableEncoded"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "listHeldPassChanges": {
+        "method": "GET",
+        "path": "/api/v1/cli/passes/held-changes",
+        "parseOptions": {
+          "headers": null,
+          "params": null,
+          "query": null,
+          "payload": {}
+        },
+        "decodedParameters": {
+          "headers": null,
+          "params": null,
+          "query": null
+        },
+        "middleware": [
+          "@deskohub/workspace-admin-api/AdministrationActionRecord",
+          "@deskohub/workspace-admin-api/AdministrationAuthentication"
+        ],
+        "annotations": {
+          "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
+            "kind": "read",
+            "idempotent": true
+          }
+        },
+        "effectiveAnnotations": {
+          "minimumDhwVersion": {
+            "_tag": "None"
+          },
+          "outdatedDhwRefusal": "CliInputInvalid"
+        },
+        "operation": {
+          "tags": [
+            "administration"
+          ],
+          "operationId": "administration.listHeldPassChanges",
+          "parameters": [],
+          "security": [
+            {
+              "bearer": []
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Success",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "total": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "Infinity",
+                              "-Infinity",
+                              "NaN"
+                            ]
+                          }
+                        ]
+                      },
+                      "changes": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "passId": {
+                              "$ref": "#/components/schemas/AdministrationPassId"
+                            },
+                            "product": {
+                              "type": "string",
+                              "enum": [
+                                "entry-pack",
+                                "unlimited"
+                              ]
+                            },
+                            "change": {
+                              "type": "string",
+                              "enum": [
+                                "grant",
+                                "reassign",
+                                "validity",
+                                "cancel"
+                              ]
+                            },
+                            "requestedAt": {
+                              "type": "string"
+                            },
+                            "lastAttemptAt": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "isBeingUndone": {
+                              "type": "boolean"
+                            },
+                            "days": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "undecidedBookings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "reservationId": {
+                                    "type": "string"
+                                  },
+                                  "day": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "reservationId",
+                                  "day"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "passId",
+                            "product",
+                            "change",
+                            "requestedAt",
+                            "lastAttemptAt",
+                            "isBeingUndone",
+                            "days",
+                            "undecidedBookings"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "unreleased": {
+                        "type": "object",
+                        "properties": {
+                          "total": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "Infinity",
+                                  "-Infinity",
+                                  "NaN"
+                                ]
+                              }
+                            ]
+                          },
+                          "passes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "passId": {
+                                  "$ref": "#/components/schemas/AdministrationPassId"
+                                },
+                                "validFrom": {
+                                  "type": "string"
+                                },
+                                "days": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "date": {
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "not-cancelled",
+                                          "moved-to-kept-day",
+                                          "two-bookings",
+                                          "booking-not-found",
+                                          "desk-move"
+                                        ]
+                                      },
+                                      "bookedOn": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "date",
+                                      "reason",
+                                      "bookedOn"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "passId",
+                                "validFrom",
+                                "days"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "total",
+                          "passes"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "total",
+                      "changes",
+                      "unreleased"
                     ],
                     "additionalProperties": false
                   }

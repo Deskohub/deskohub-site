@@ -427,6 +427,40 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     });
 
+    test("names a payment whose money staff have to settle, in the pass and in the list", async () => {
+      const read = async () => {
+        const pack = await run(readAdminPass(passId));
+        const { passes } = await run(listAdminPasses({ query: passId }));
+        return {
+          problems: pack?.attempts.map(
+            ({ id, unsettledProblem }) =>
+              unsettledProblem && [id, unsettledProblem]
+          ),
+          listed: passes.map(({ paymentNeedsReview }) => paymentNeedsReview),
+        };
+      };
+      expect(await read()).toEqual({
+        problems: [null, null],
+        listed: [undefined],
+      });
+
+      const ended = crypto.randomUUID();
+      await database.pool.query(
+        `insert into payment_attempts
+          (id, order_id, provider, provider_order_id, state, failure_code,
+           last_provider_status, amount_value, amount_exponent, currency)
+         values ($1, $2, 'mock', 'ended-synthetic-order', 'failed', 'declined',
+           'workspace_payment_partly_refunded', 100000, 2, 'CZK')`,
+        [ended, passId]
+      );
+      const { problems, listed } = await read();
+      await database.pool.query("delete from payment_attempts where id = $1", [
+        ended,
+      ]);
+      expect(problems?.filter(Boolean)).toEqual([[ended, "partly_refunded"]]);
+      expect(listed).toEqual([true]);
+    });
+
     test("projects attempts, consent, claims and day moves without provider credentials", async () => {
       const pack = await run(readAdminPass(passId));
       expect(pack?.attempts).toHaveLength(2);

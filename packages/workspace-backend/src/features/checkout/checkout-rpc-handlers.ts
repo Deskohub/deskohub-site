@@ -79,8 +79,8 @@ const customerAccountRejection = (
 
 /**
  * The checkout handlers. Queue messages a payment step collects are
- * published to Cloud Tasks once the step has finished, so none return to the
- * website.
+ * published to Cloud Tasks once the step has finished, or during it for a
+ * payment notification, so none return to the website.
  */
 export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
   CheckoutRpcs.of({

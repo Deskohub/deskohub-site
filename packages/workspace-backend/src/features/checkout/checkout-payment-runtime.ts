@@ -159,10 +159,11 @@ export type ReservationFulfillmentRun = (
  * purchases only where their runtime passes in a handler for them.
  *
  * Without `fulfillReservation`, the reservation handler's own fulfillment
- * enqueues the order, for runtimes whose caller publishes the collected
- * messages. A process that publishes to Cloud Tasks itself passes a run, so
- * a zero-total payment fulfills synchronously and a rejected enqueue falls
- * back to fulfillment that does not depend on the same queue.
+ * enqueues the order, for runtimes whose publisher collects the messages for
+ * the caller or, as for the Nexi webhook, sends them during the step. A
+ * process that publishes to Cloud Tasks itself passes a run, so a zero-total
+ * payment fulfills synchronously and a rejected enqueue falls back to
+ * fulfillment that does not depend on the same queue.
  */
 export const orderHandlers = <E = never, R = never>(
   publisher: Layer.Layer<QueuePublisher>,
@@ -336,9 +337,6 @@ export const checkoutPaymentRuntime = (input: {
   readonly release: Parameters<typeof checkoutDiscountRuntime>[0] & {
     readonly coworkPasses: boolean;
   };
-  readonly legalEvidence: Parameters<
-    typeof makeCheckoutServiceLayer
-  >[0]["legalEvidence"];
   readonly analytics: ICheckoutAnalytics;
   /** Collects the queue messages the caller publishes after the call. */
   readonly publications: QueuePublication[];
@@ -354,7 +352,6 @@ export const checkoutPaymentRuntime = (input: {
       const checkout = makeCheckoutServiceLayer({
         ...urls,
         earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-        legalEvidence: input.legalEvidence,
         accountingSnapshot: makeAccountingDocumentSnapshot,
       }).pipe(
         Layer.provide(

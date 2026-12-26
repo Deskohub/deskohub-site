@@ -6,7 +6,7 @@ import {
   type RefreshReservationStatusRequest,
 } from "@deskohub/workspace-rpc";
 import { Context, Effect, Layer, Schema } from "effect";
-import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import { publishPaymentPublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import {
@@ -205,7 +205,7 @@ export const makeRefreshReservationStatusRpc = <E, R>(
         };
       }).pipe(
         Effect.provide(services(input, analytics, publications)),
-        Effect.tap(() => publishQueuePublications(publications)),
+        Effect.tap(() => publishPaymentPublications(publications)),
         Effect.tapError((cause) =>
           Effect.logError("Checkout status refresh unavailable", { cause })
         ),

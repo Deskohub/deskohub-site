@@ -4,6 +4,7 @@ import {
   findReservationOrderId,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { unconfirmedHoldCreationLifetime } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
 import {
   Context,
   Data,
@@ -67,9 +68,6 @@ export class HoldCreationUnconfirmed extends Data.TaggedClass(
 )<{
   readonly recheckAt: Temporal.Instant;
 }> {}
-
-/** How long after a lost reply a booking may still appear in Dotypos. */
-const unconfirmedHoldCreationLifetime = { hours: 24 } as const;
 
 /** The least a cleanup waits before it looks for a lost booking again. */
 const shortestRecheckMilliseconds = 60_000;
@@ -360,6 +358,13 @@ function makeReservationHoldCleanupServiceLayer(
             "Reservation hold cancellation skipped: payment outcome unconfirmed"
           );
           yield* recordSkippedCleanupAttempt(input);
+          // The provider didn't answer, so the cleanup queue asks it again.
+          if (result === "provider_verification_failed") {
+            return yield* new ReservationHoldCleanupError({
+              message: "The payment provider could not be asked.",
+              cause: result,
+            });
+          }
           return "skipped" as const;
         }
         return undefined;

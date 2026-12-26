@@ -470,6 +470,19 @@ export const CustomerOrderState = Schema.Struct({
    * again.
    */
   paymentPageReopenable: Schema.optional(Schema.Literal(true)),
+  /**
+   * Marks an unpaid order that can never be paid again (`retryPayment`
+   * refuses it), so only booking again is left. Without
+   * `paymentUnfinishedAtBankStep` the order could also be paid by QR, and a
+   * bank transfer sent for it may still arrive: then its reservation is
+   * confirmed if the place is still free, or the money is refunded.
+   */
+  paymentRetryUnavailable: Schema.optional(Schema.Literal(true)),
+  /**
+   * Marks an unpaid order released while its payment was unfinished at the
+   * bank step. Money that still arrives on it is refunded.
+   */
+  paymentUnfinishedAtBankStep: Schema.optional(Schema.Literal(true)),
   startsAt: Schema.optional(isoInstant),
   endsAt: Schema.optional(isoInstant),
   /**

@@ -3,6 +3,7 @@ import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
 import { AccountingStorage } from "../features/accounting/accounting-storage";
 import { UnpaidHoldRelease } from "../features/checkout/backend/holds/unpaid-hold-release.service";
+import { LatePaymentMoneyService } from "../features/checkout/backend/payment/late-payment-money.service";
 import { LatePaymentRecoveryService } from "../features/checkout/backend/payment/late-payment-recovery.service";
 import { FioPaymentSettlementRepository } from "../features/checkout/backend/repositories/fio-payment-settlement.repository";
 import { LatePaymentRecoveryRepository } from "../features/checkout/backend/repositories/late-payment-recovery.repository";
@@ -30,6 +31,7 @@ import {
   ContainerGoogleCalendar,
 } from "../shared/container-calendar";
 import { ContainerDotypos } from "../shared/container-dotypos";
+import { WorkerPaymentProviders } from "./payment-provider";
 
 const database = WorkspaceDatabase.Default;
 
@@ -112,7 +114,7 @@ const dotyposWork = Layer.mergeAll(
 );
 
 /**
- * The late-payment recovery service over the worker's database, Dotypos,
+ * The late-payment recovery service over the worker's database, Dotypos, Nexi,
  * Google Calendar, accounting records, and PostHog release gates. Its only
  * open requirement is the reservation fulfillment the caller provides. Every
  * provider reads its configuration when the layer is built, so build it per
@@ -123,6 +125,10 @@ export const LatePaymentRecoveryWorkerLive =
     Layer.provide(
       Layer.mergeAll(
         repositories,
+        LatePaymentMoneyService.Default.pipe(
+          Layer.provide(WorkerPaymentProviders),
+          Layer.provide(database)
+        ),
         AccountingStorage.Live,
         availability,
         dotyposWork,

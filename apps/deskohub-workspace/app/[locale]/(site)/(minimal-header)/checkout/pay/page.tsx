@@ -49,6 +49,10 @@ import {
   getEarlyPerformanceRequestRequiredAt,
   isEarlyPerformanceRequestRequired,
 } from "@/features/legal/early-performance";
+import {
+  readShownPaymentDocuments,
+  type ShownPaymentDocuments,
+} from "@/features/legal/published-payment-documents.server";
 import { createNoindexedPageMetadata } from "@/features/public-pages/page-metadata";
 import { submitReservation } from "@/features/reservation/actions/submit-reservation";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
@@ -333,8 +337,13 @@ async function CheckoutPayContent({
       ? await loadCheckoutCards(reservation.authorAccountId)
       : [];
 
+  const documents = await readShownPaymentDocuments(locale).pipe(
+    runWorkspaceEffect("checkout.pay.documents")
+  );
+
   return runWithRequestLocale(() =>
     renderCheckoutPay({
+      documents,
       savedCards,
       locale,
       offersQrPayment,
@@ -348,6 +357,7 @@ async function CheckoutPayContent({
 }
 
 type CheckoutPayRenderInput = {
+  readonly documents: ShownPaymentDocuments;
   readonly savedCards: Awaited<ReturnType<typeof loadCheckoutCards>>;
   readonly locale: Locale;
   readonly offersQrPayment: boolean;
@@ -404,6 +414,7 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
         discountCodeForm={
           input.usesEntryPack ? undefined : renderDiscountCodeForm(input)
         }
+        documents={input.documents}
         freshPayUrl={payableCheckout.freshPayUrl}
         earlyPerformanceRequestRequired={earlyPerformanceRequestRequired}
         locale={locale}

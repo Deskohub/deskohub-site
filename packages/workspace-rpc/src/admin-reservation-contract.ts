@@ -299,6 +299,48 @@ export const AdministrationReservationRestoration = Schema.Struct({
 export type AdministrationReservationRestoration =
   typeof AdministrationReservationRestoration.Type;
 
+/**
+ * What a restore of a reservation confirmed again still owes its customer.
+ * Restoring the reservation again settles it.
+ */
+export const AdministrationReservationRestorationOwed = Schema.Struct({
+  /** The customer was told about the cancellation, not yet about the restore. */
+  email: Schema.Boolean,
+  /** The invoice replacing the one the cancellation ended or withheld. */
+  invoice: Schema.Boolean,
+}).annotate({
+  description:
+    "What an earlier restore still owes the customer. Restoring the reservation again issues an owed invoice, and sends an owed email when sendRestorationEmail is true. Ask the operator whether to send an owed email or to end it with declineOwedRestorationEmail.",
+});
+
+const AdministrationPaymentAttemptId = Schema.NonEmptyString.pipe(
+  Schema.brand("PaymentAttemptId")
+).annotate({
+  identifier: "PaymentAttemptId",
+  description: "Opaque identifier for a persisted payment attempt.",
+});
+
+/**
+ * A payment that ended unpaid while Nexi still holds money of it, which only
+ * staff can settle.
+ */
+export const AdministrationUnsettledPayment = Schema.Struct({
+  paymentAttemptId: AdministrationPaymentAttemptId,
+  /**
+   * `not_captured`: Nexi holds the money without charging it. `mismatch`: what
+   * Nexi reports differs from the payment Workspace asked for, such as its
+   * amount. `partly_refunded`: Nexi returned only part of it. A closed list to
+   * released readers, which reject the whole reservation for a problem they
+   * don't know.
+   */
+  problem: Schema.Literals(["not_captured", "mismatch", "partly_refunded"]),
+}).annotate({
+  description:
+    "A card payment that ended unpaid in Workspace while Nexi still holds money of it. It pays for nothing here, so the operator has to return the money in Nexi: when problem is not_captured, by cancelling the authorization; when it is mismatch, by cancelling or refunding the payment after comparing its order with the reservation; when it is partly_refunded, by refunding the rest. Workspace asks Nexi again about every hour and drops the payment from this list once Nexi reports the money returned.",
+});
+export type AdministrationUnsettledPayment =
+  typeof AdministrationUnsettledPayment.Type;
+
 export const AdministrationReservationCancellationInput = Schema.Struct({
   force: Schema.optionalKey(Schema.Boolean),
   sendCancellationEmail: Schema.Boolean,
@@ -356,8 +398,25 @@ export type AdministrationReservationCancellationResult =
 export const AdministrationReservationRestorationInput = Schema.Struct({
   /** Restore although Nexi already refunded some or all of the payment. */
   acknowledgeRefundedPayment: Schema.Boolean,
-  /** Send the restoration email; honoured only when the cancellation email was recorded. */
-  sendRestorationEmail: Schema.Boolean,
+  /**
+   * Send the restoration email; honoured only when the cancellation email was
+   * recorded. On a reservation already restored it sends the email still owed.
+   */
+  sendRestorationEmail: Schema.Boolean.annotate({
+    description:
+      "Whether to email the customer that the reservation is restored. Only a customer who was emailed about the cancellation gets it. On a reservation already restored whose restorationOwed.email is true, true sends the owed email; false leaves it owed.",
+  }),
+  /**
+   * On a reservation already restored: end the email still owed without
+   * sending it. Released `dhw` binaries omit it, so rerunning their restore
+   * never ends one.
+   */
+  declineOwedRestorationEmail: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "On a reservation already restored whose restorationOwed.email is true: true ends the owed email without ever sending it, when sendRestorationEmail is false. Only when the operator says not to email the customer.",
+    })
+  ),
 });
 export type AdministrationReservationRestorationInput =
   typeof AdministrationReservationRestorationInput.Type;

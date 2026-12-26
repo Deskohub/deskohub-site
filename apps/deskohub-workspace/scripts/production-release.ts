@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { $ } from "bun";
 import { Schema } from "effect";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { immutableWorkspaceDeploymentHost } from "../../../.github/actions/workspace-backend-preview/workspace-deployment-host.mjs";
 
 const vercelApiOrigin = "https://api.vercel.com";
 
@@ -16,8 +17,6 @@ const canonicalLandingPath = "/en-US";
 const authSessionPath = "/api/auth/get-session";
 const authSessionCacheControl = "private, no-store";
 const landingPageHeadingMarker = 'id="landing-page-heading"';
-const immutableWorkspaceDeploymentHost =
-  /^deskohub-workspace(?:-site)?-[a-z0-9]{9}-[a-z0-9-]+\.vercel\.app$/;
 
 const defaultPollDeadlineMilliseconds = 10 * 60_000;
 const defaultPollIntervalMilliseconds = 15_000;

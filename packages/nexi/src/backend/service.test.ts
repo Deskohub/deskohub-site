@@ -9,6 +9,7 @@ import {
   Logger,
   Predicate,
   References,
+  Result,
   Schema,
 } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -1222,7 +1223,7 @@ describe("NexiService verifyPaymentOutcome", () => {
             },
           ],
         },
-        status: "success",
+        status: "failure",
         mismatches: [],
         operationId: nexiOperationId("capture-id"),
       },
@@ -1373,6 +1374,162 @@ describe("NexiService verifyPaymentOutcome", () => {
   });
 });
 
+describe("NexiService patient order lookup", () => {
+  const paidOrder = () =>
+    Response.json({ orderId: "order-id", operations: [] });
+  const verifyThroughOutage = ({
+    failureStatus = 503,
+    failureHeaders,
+    failureBody = {},
+    outageMilliseconds,
+    patient,
+  }: {
+    readonly failureStatus?: number;
+    readonly failureHeaders?: Record<string, string>;
+    readonly failureBody?: Schema.Json;
+    readonly outageMilliseconds: number;
+    readonly patient?: true;
+  }) => {
+    const logs = captureLogs();
+    let elapsedMilliseconds = 0;
+    const askedAt: number[] = [];
+    const fetchMock = mockFetch(async () => {
+      askedAt.push(elapsedMilliseconds);
+      return elapsedMilliseconds < outageMilliseconds
+        ? Response.json(failureBody, {
+            status: failureStatus,
+            headers: failureHeaders,
+          })
+        : paidOrder();
+    });
+    return runWithService(
+      Effect.gen(function* () {
+        const nexi = yield* NexiService;
+        const lookup = yield* Effect.forkChild(
+          nexi
+            .verifyPaymentOutcome({
+              orderId: nexiOrderId("order-id"),
+              correlationId: nexiCorrelationId("correlation-id"),
+              amount: "5000",
+              currency: "CZK",
+              securityToken: "security-token",
+              patient,
+            })
+            .pipe(Effect.result)
+        );
+        while (lookup.pollUnsafe() === undefined) {
+          elapsedMilliseconds += 10;
+          yield* TestClock.adjust("10 millis");
+        }
+        const result = yield* Fiber.join(lookup);
+        return {
+          answered: Result.isSuccess(result),
+          askedAt,
+          elapsedMilliseconds,
+          lines: logs.lines,
+        };
+      }).pipe(Effect.provide(Layer.merge(TestClock.layer(), logs.layer))),
+      fetchMock
+    );
+  };
+
+  test("outlasts a ten-second outage", async () => {
+    const lookup = await verifyThroughOutage({
+      outageMilliseconds: 10_000,
+      patient: true,
+    });
+
+    expect(lookup.answered).toBe(true);
+    expect(lookup.elapsedMilliseconds).toBeLessThan(30_000);
+  });
+
+  test("gives up within thirty seconds on an outage that lasts", async () => {
+    const lookup = await verifyThroughOutage({
+      outageMilliseconds: Number.POSITIVE_INFINITY,
+      patient: true,
+    });
+
+    expect(lookup.answered).toBe(false);
+    expect(lookup.elapsedMilliseconds).toBeGreaterThan(10_000);
+    expect(lookup.elapsedMilliseconds).toBeLessThanOrEqual(30_000);
+  });
+
+  test("keeps an ordinary lookup as short as before", async () => {
+    const lookup = await verifyThroughOutage({
+      outageMilliseconds: Number.POSITIVE_INFINITY,
+    });
+
+    expect(lookup.answered).toBe(false);
+    expect(lookup.askedAt).toHaveLength(4);
+    expect(lookup.elapsedMilliseconds).toBeLessThan(1_500);
+  });
+
+  test.each([429, 503])(
+    "waits as long as a %i answer asks before the next try",
+    async (failureStatus) => {
+      const lookup = await verifyThroughOutage({
+        failureStatus,
+        failureHeaders: { "Retry-After": "5" },
+        outageMilliseconds: 4_000,
+        patient: true,
+      });
+
+      expect(lookup.answered).toBe(true);
+      expect(lookup.askedAt).toHaveLength(2);
+      expect(lookup.askedAt[1]).toBeGreaterThanOrEqual(5_000);
+    }
+  );
+
+  test("stops at once when Nexi asks for a longer wait than the lookup has", async () => {
+    const lookup = await verifyThroughOutage({
+      failureHeaders: { "Retry-After": "120" },
+      outageMilliseconds: Number.POSITIVE_INFINITY,
+      patient: true,
+    });
+
+    expect(lookup.answered).toBe(false);
+    expect(lookup.askedAt).toHaveLength(1);
+  });
+
+  test("logs each failed try by its status, requested wait and code alone", async () => {
+    const lookup = await verifyThroughOutage({
+      failureHeaders: { "Retry-After": "1" },
+      failureBody: {
+        errors: [
+          { code: "SYS503", description: `synthetic ${mustNotLeakEmail}` },
+        ],
+      },
+      outageMilliseconds: 1_500,
+      patient: true,
+    });
+
+    const failedTries = lookup.lines.filter((line) =>
+      line.includes('"statusCode":503')
+    );
+    expect(failedTries).toHaveLength(lookup.askedAt.length - 1);
+    for (const line of failedTries) {
+      expect(line).toContain('"retryAfterSeconds":1');
+      expect(line).toContain('"unrecognizedErrorCode":"SYS503"');
+    }
+    expect(lookup.lines.join()).not.toContain(mustNotLeakEmail);
+  });
+
+  test.each(["Jana", "JANA", "+420123456789", mustNotLeakEmail, "12345"])(
+    "never logs %s when Nexi puts it in the code field",
+    async (code) => {
+      const lookup = await verifyThroughOutage({
+        failureBody: { errors: [{ code, description: "synthetic" }] },
+        outageMilliseconds: 50,
+        patient: true,
+      });
+
+      const lines = lookup.lines.join();
+      expect(lines).toContain('"unrecognizedErrorCode":"unrecognized"');
+      expect(lines).not.toContain(code);
+    }
+  );
+});
+
 describe("NexiService verifyPaymentOutcome evidence", () => {
   const verify = (
     order: Schema.Json,
@@ -1486,6 +1643,142 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
     expect(result.provider.operationCount).toBe(2);
   });
 
+  test.each(["AUTHORIZED", "SOMETHING_NEW", undefined])(
+    "keeps a payment open when a declined try sits next to one reported as %p",
+    async (operationResult) => {
+      const declined = {
+        operationId: "declined-id",
+        operationType: "AUTHORIZATION",
+        operationResult: "DECLINED",
+      };
+      const second = {
+        operationId: "second-id",
+        operationType: "AUTHORIZATION",
+        ...(operationResult && { operationResult }),
+      };
+
+      for (const operations of [
+        [declined, second],
+        [second, declined],
+      ]) {
+        const result = await verify({
+          orderStatus: {
+            lastOperationType: "AUTHORIZATION",
+            order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+          },
+          operations,
+        });
+
+        expect(result.status).toBe("pending");
+        expect(result.provider.operationsHoldNoMoney).toBe(false);
+      }
+    }
+  );
+
+  describe("once a captured payment was given back", () => {
+    const operation = (
+      operationType: string,
+      operationResult: string,
+      operationAmount = "5000"
+    ) => ({
+      operationId: `${operationType}-${operationResult}`,
+      operationType,
+      operationResult,
+      operationAmount,
+      operationCurrency: "CZK",
+    });
+    const verifyOperations = (operations: readonly Schema.Json[]) =>
+      verify({
+        orderStatus: {
+          order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+        },
+        operations,
+      });
+    const capture = operation("CAPTURE", "EXECUTED");
+
+    test.each([
+      ["a full refund", operation("REFUND", "EXECUTED")],
+      ["a refund before settlement", operation("REFUND", "VOIDED")],
+      ["a void", operation("VOID", "VOIDED")],
+    ])("never reports it paid after %s", async (_name, given) => {
+      const result = await verifyOperations([capture, given]);
+
+      expect(result.mismatches).toEqual([]);
+      expect(result.status).toBe("failure");
+      expect(result.provider.money).toBe("returned");
+    });
+
+    test("decides nothing after a partial refund", async () => {
+      const result = await verifyOperations([
+        capture,
+        operation("REFUND", "EXECUTED", "1000"),
+      ]);
+
+      expect(result.status).toBe("pending");
+      expect(result.provider.money).toBe("partly_returned");
+    });
+
+    test("reports a second full payment after a refunded one as paid", async () => {
+      const result = await verifyOperations([
+        capture,
+        operation("REFUND", "EXECUTED"),
+        capture,
+      ]);
+
+      expect(result.status).toBe("success");
+    });
+  });
+
+  test("reads the captured amount rather than the authorized one", async () => {
+    const operation = (operationType: string, operationAmount: string) => ({
+      operationId: operationType,
+      operationType,
+      operationResult: "EXECUTED",
+      operationAmount,
+      operationCurrency: "CZK",
+    });
+    const result = await verify({
+      orderStatus: {
+        order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+      },
+      operations: [
+        operation("AUTHORIZATION", "5000"),
+        operation("CAPTURE", "4000"),
+      ],
+    });
+
+    expect(result.mismatches).toEqual(["amount"]);
+    expect(result.status).toBe("failure");
+  });
+
+  test("reports that a payment with the wrong amount was refunded", async () => {
+    const capture = {
+      operationId: "capture-id",
+      operationType: "CAPTURE",
+      operationResult: "EXECUTED",
+      operationAmount: "4000",
+      operationCurrency: "CZK",
+    };
+    const verifyOperations = (operations: readonly Schema.Json[]) =>
+      verify({
+        orderStatus: {
+          order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+        },
+        operations,
+      });
+
+    const held = await verifyOperations([capture]);
+    expect(held.mismatches).toEqual(["amount"]);
+    expect(held.provider.money).toBe("kept");
+
+    const refunded = await verifyOperations([
+      capture,
+      { ...capture, operationId: "refund-id", operationType: "REFUND" },
+    ]);
+    expect(refunded.mismatches).toEqual(["amount"]);
+    expect(refunded.provider.money).toBe("returned");
+  });
+
   test("keeps the operation ID absent when the successful capture omits it", async () => {
     const result = await verify({
       orderStatus: {
@@ -1534,6 +1827,7 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
       operationId: nexiOperationId("authorization-id"),
       operationCount: 1,
       operationsHoldNoMoney: false,
+      money: "kept",
       amount: "5000",
       currency: "EUR",
       authorizedAmount: undefined,
