@@ -2,15 +2,15 @@ import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features
 import { Effect, Option } from "effect";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
-  type BookedOfficePeople,
+  type BookedReservationPeople,
   getBookedPeopleQuery,
   ReservationInvitees,
 } from "../../../reservation-invitees/backend/reservation-invitees.service";
-import type { CheckoutOfficePeople } from "./pay-state-checkout-view";
+import type { CheckoutReservationPeople } from "./pay-state-checkout-view";
 
-export const toCheckoutOfficePeople = (
-  people: BookedOfficePeople
-): CheckoutOfficePeople => ({
+export const toCheckoutReservationPeople = (
+  people: BookedReservationPeople
+): CheckoutReservationPeople => ({
   contactAttends: people.contactAttends,
   invitees: people.invitees.map(({ email }) => email),
 });
@@ -19,17 +19,17 @@ export const toCheckoutOfficePeople = (
  * Who is coming to a Pay state's order, when it is an office booked with a
  * people list.
  */
-export const findCheckoutOfficePeople = Effect.fn(
+export const findCheckoutReservationPeople = Effect.fn(
   "payState.findCheckoutOfficePeople"
 )(function* (orderId: WorkspaceReservationId) {
   const reservation = yield* WorkspaceReservationRepository.pipe(
     Effect.flatMap((reservations) => reservations.findById(orderId))
   );
-  if (!reservation) return Option.none<CheckoutOfficePeople>();
+  if (!reservation) return Option.none<CheckoutReservationPeople>();
   const booked = yield* ReservationInvitees.pipe(
     Effect.flatMap((invitees) =>
       invitees.findBookedPeople(getBookedPeopleQuery(reservation))
     )
   );
-  return Option.map(booked, toCheckoutOfficePeople);
+  return Option.map(booked, toCheckoutReservationPeople);
 });

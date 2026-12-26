@@ -1,10 +1,10 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
 import {
-  type OfficeInviteeEmailReservation,
-  officeInviteeEmailDetails,
-  officeInviteeEmailReason,
-} from "./_components/office-invitee-email-details";
+  type ReservationInviteeEmailReservation,
+  reservationInviteeEmailDetails,
+  reservationInviteeEmailReason,
+} from "./_components/reservation-invitee-email-details";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -13,18 +13,18 @@ import {
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
 import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
-import { createOfficeInviteeCancellationPreviewProps } from "./_fixtures/office-invitee-preview-props";
+import { createReservationInviteeCancellationPreviewProps } from "./_fixtures/reservation-invitee-preview-props";
 
-export type OfficeInviteeCancellationEmailProps = {
+export type ReservationInviteeCancellationEmailProps = {
   readonly locale: Locale;
-  readonly reservation: OfficeInviteeEmailReservation;
+  readonly reservation: ReservationInviteeEmailReservation;
 };
 
 /** The subject, which the inbox also previews and the heading repeats. */
-export const officeInviteeCancellationEmailSubject = ({
+export const reservationInviteeCancellationEmailSubject = ({
   locale,
   reservation,
-}: OfficeInviteeCancellationEmailProps) =>
+}: ReservationInviteeCancellationEmailProps) =>
   (reservation.teamTable
     ? m.tableInviteeCancellationSubject
     : m.officeInviteeCancellationSubject)(
@@ -37,11 +37,11 @@ export const officeInviteeCancellationEmailSubject = ({
  * cancelled. The lock can't cancel a PIN, so it never says the PIN stopped
  * working. Payment and refunds are the booker's, so it never mentions them.
  */
-export function OfficeInviteeCancellationEmail(
-  props: OfficeInviteeCancellationEmailProps
+export function ReservationInviteeCancellationEmail(
+  props: ReservationInviteeCancellationEmailProps
 ) {
   const { locale, reservation } = props;
-  const subject = officeInviteeCancellationEmailSubject(props);
+  const subject = reservationInviteeCancellationEmailSubject(props);
 
   return (
     <WorkspaceEmailLayout locale={locale} preview={subject}>
@@ -50,18 +50,18 @@ export function OfficeInviteeCancellationEmail(
         {m.officeInviteeCancellationBody({}, { locale })}
       </WorkspaceEmailBody>
       <WorkspaceEmailDetails
-        details={officeInviteeEmailDetails(reservation, locale)}
+        details={reservationInviteeEmailDetails(reservation, locale)}
       />
       <WorkspaceEmailNote>
-        {officeInviteeEmailReason(reservation, locale)}
+        {reservationInviteeEmailReason(reservation, locale)}
       </WorkspaceEmailNote>
     </WorkspaceEmailLayout>
   );
 }
 
 setLazyPreviewProps(
-  OfficeInviteeCancellationEmail,
-  createOfficeInviteeCancellationPreviewProps
+  ReservationInviteeCancellationEmail,
+  createReservationInviteeCancellationPreviewProps
 );
 
-export default OfficeInviteeCancellationEmail;
+export default ReservationInviteeCancellationEmail;

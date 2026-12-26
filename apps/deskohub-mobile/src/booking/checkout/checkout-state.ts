@@ -5,12 +5,12 @@ import type {
   CreateCustomerCheckout,
   CustomerCheckout,
   CustomerCheckoutDiscountCodeResult,
+  CustomerCheckoutPeople,
   CustomerCheckoutStart,
   CustomerCheckoutSubmission,
   CustomerDiscountCodeRejected,
   CustomerLegalDocument,
   CustomerLocale,
-  CustomerOfficePeople,
   CustomerPaymentRetryDetails,
   ReferralCode,
   SubmitCustomerCheckout,
@@ -46,7 +46,7 @@ export interface CheckoutStartInput {
   /** Meeting room only. */
   readonly earlySetup?: boolean;
   /** Office and Team Table: who is coming, sent with the order. */
-  readonly people?: CustomerOfficePeople;
+  readonly people?: CustomerCheckoutPeople;
   /** The referral code the app remembers for the signed-in account. */
   readonly rememberedReferralCode: Option.Option<ReferralCode>;
 }
@@ -86,7 +86,7 @@ export interface HeldCheckout {
   readonly earlyPerformanceConsent: CustomerCheckout["earlyPerformanceConsent"];
   readonly referralApplied: boolean;
   /** The attendees the server holds for the booking. */
-  readonly people: Option.Option<CustomerOfficePeople>;
+  readonly people: Option.Option<CustomerCheckoutPeople>;
 }
 
 /** The discount or referral code field. */

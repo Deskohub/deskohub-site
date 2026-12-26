@@ -5,34 +5,38 @@ import { Mail, Plus, UserRound } from "lucide-react";
 import { type KeyboardEvent, type Ref, useId, useState } from "react";
 import { type Locale, m } from "@/features/i18n";
 import {
-  canAddOfficePerson,
-  getOfficePeopleSeats,
-  type OfficePeople,
-} from "@/features/office/office-people";
+  canAddReservationPerson,
+  getReservationPeopleSeats,
+  type ReservationPeople,
+} from "@/features/reservation-invitees/reservation-people";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import {
-  addOfficeInvitee,
-  canRemoveOfficePerson,
-  type OfficeInviteeAdditionRejection,
-  removeOfficeContact,
-  removeOfficeInvitee,
-  restoreOfficeContact,
-} from "./office-people-editing";
-import { breakEmail, getInitials, OfficePersonRow } from "./office-person-row";
+  addReservationInvitee,
+  canRemoveReservationPerson,
+  type ReservationInviteeAdditionRejection,
+  removeReservationContact,
+  removeReservationInvitee,
+  restoreReservationContact,
+} from "./reservation-people-editing";
+import {
+  breakEmail,
+  getInitials,
+  ReservationPersonRow,
+} from "./reservation-person-row";
 
 /** The reservation's contact as the form knows them so far. */
-type OfficePeopleContact = {
+type ReservationPeopleContact = {
   readonly name: string;
   readonly email: string;
 };
 
-type OfficePeopleFieldProps = {
-  readonly people: OfficePeople;
-  readonly onChange: (people: OfficePeople) => void;
+type ReservationPeopleFieldProps = {
+  readonly people: ReservationPeople;
+  readonly onChange: (people: ReservationPeople) => void;
   /** The contact once the form knows their email, for the "You" row and the contact check. */
-  readonly contact?: OfficePeopleContact;
+  readonly contact?: ReservationPeopleContact;
   /** A list-level problem the form reports, such as an over-full office. */
   readonly error?: string;
   /** Receives the address input, which the form focuses on a people error. */
@@ -48,7 +52,7 @@ type OfficePeopleFieldProps = {
  * attend, the people added by email address, and the address input. Each
  * person takes one seat, up to the office's `seatCapacity`.
  */
-export function OfficePeopleField({
+export function ReservationPeopleField({
   people,
   onChange,
   contact,
@@ -58,19 +62,20 @@ export function OfficePeopleField({
   locale,
   seatCapacity,
   showNote = true,
-}: OfficePeopleFieldProps) {
+}: ReservationPeopleFieldProps) {
   const [candidate, setCandidate] = useState("");
-  const [rejection, setRejection] = useState<OfficeInviteeAdditionRejection>();
+  const [rejection, setRejection] =
+    useState<ReservationInviteeAdditionRejection>();
   const inputId = useId();
   const errorId = useId();
   const contactEmail = contact?.email.trim().toLowerCase() || undefined;
-  const removable = canRemoveOfficePerson(people);
-  const hasRoom = canAddOfficePerson(people, seatCapacity);
+  const removable = canRemoveReservationPerson(people);
+  const hasRoom = canAddReservationPerson(people, seatCapacity);
   const replacesAttendee =
-    seatCapacity === 1 && getOfficePeopleSeats(people) === 1;
+    seatCapacity === 1 && getReservationPeopleSeats(people) === 1;
 
   const add = () => {
-    const added = addOfficeInvitee(
+    const added = addReservationInvitee(
       replacesAttendee ? { contactAttends: false, invitees: [] } : people,
       candidate,
       { seatCapacity, contactEmail }
@@ -112,7 +117,7 @@ export function OfficePeopleField({
           data-office-people-count=""
         >
           {m.officePeopleCount(
-            { count: getOfficePeopleSeats(people), maximum: seatCapacity },
+            { count: getReservationPeopleSeats(people), maximum: seatCapacity },
             { locale }
           )}
         </span>
@@ -121,7 +126,7 @@ export function OfficePeopleField({
       <div className="overflow-hidden rounded-tile border border-navy-blue/10 bg-white">
         <ul aria-labelledby={labelId} className="divide-y divide-navy-blue/10">
           {people.contactAttends && (
-            <OfficePersonRow
+            <ReservationPersonRow
               avatar={
                 contact?.name ? (
                   getInitials(contact.name)
@@ -133,7 +138,7 @@ export function OfficePeopleField({
               removeLabel={m.officePeopleRemoveYourself({}, { locale })}
               onRemove={
                 removable
-                  ? () => onChange(removeOfficeContact(people))
+                  ? () => onChange(removeReservationContact(people))
                   : undefined
               }
               tag={contactEmail ? m.officePeopleYou({}, { locale }) : undefined}
@@ -148,17 +153,17 @@ export function OfficePeopleField({
                   ? breakEmail(contactEmail)
                   : m.officePeopleContactEmailLater({}, { locale })}
               </span>
-            </OfficePersonRow>
+            </ReservationPersonRow>
           )}
           {people.invitees.map((invitee) => {
             const isContact = invitee === contactEmail;
             return (
-              <OfficePersonRow
+              <ReservationPersonRow
                 avatar={invitee.charAt(0).toUpperCase()}
                 key={invitee}
                 onRemove={
                   removable
-                    ? () => onChange(removeOfficeInvitee(people, invitee))
+                    ? () => onChange(removeReservationInvitee(people, invitee))
                     : undefined
                 }
                 removeLabel={m.officePeopleRemove(
@@ -177,7 +182,7 @@ export function OfficePeopleField({
                     {m.officePeopleContactEmail({}, { locale })}
                   </span>
                 )}
-              </OfficePersonRow>
+              </ReservationPersonRow>
             );
           })}
         </ul>
@@ -249,7 +254,7 @@ export function OfficePeopleField({
                 onChange(
                   replacesAttendee
                     ? { contactAttends: true, invitees: [] }
-                    : restoreOfficeContact(people)
+                    : restoreReservationContact(people)
                 );
               }}
             >

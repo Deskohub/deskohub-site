@@ -234,7 +234,7 @@ export const workspaceReservations = pgTable(
      * takes a seat. Kept apart from the invitee
      * rows, which the retention purge deletes or reduces.
      */
-    officeContactAttends: boolean("office_contact_attends"),
+    reservationContactAttends: boolean("office_contact_attends"),
     locale: text("locale").notNull(),
     /**
      * The app the last submission that returned a payment page asked the

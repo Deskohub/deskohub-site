@@ -1,12 +1,12 @@
-import {
-  getOfficePeopleSeats,
-  type OfficePeople,
-  type OfficePeopleIssue,
-  type ValidOfficePeople,
-  validateOfficePeople,
-} from "@deskohub/workspace-domain/features/office/office-people";
 import type { NormalizedReservationOrder } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
+import {
+  getReservationPeopleSeats,
+  type ReservationPeople,
+  type ReservationPeopleIssue,
+  type ValidReservationPeople,
+  validateReservationPeople,
+} from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { Data, Effect, Result } from "effect";
 
 /**
@@ -14,14 +14,14 @@ import { Data, Effect, Result } from "effect";
  * an office head count that differs from its seats, or a reservation that
  * doesn't support invitees.
  */
-export type OfficePeopleRejection =
-  | OfficePeopleIssue
+export type ReservationPeopleRejection =
+  | ReservationPeopleIssue
   | { readonly _tag: "SeatsMismatch" }
-  | { readonly _tag: "NotOffice" };
+  | { readonly _tag: "PeopleNotSupported" };
 
-export class OfficePeopleRejectedError extends Data.TaggedError(
-  "OfficePeopleRejectedError"
-)<{ readonly rejection: OfficePeopleRejection }> {}
+export class ReservationPeopleRejectedError extends Data.TaggedError(
+  "ReservationPeopleRejectedError"
+)<{ readonly rejection: ReservationPeopleRejection }> {}
 
 /**
  * Checks the people a submission sends with its reservation, against the
@@ -29,10 +29,13 @@ export class OfficePeopleRejectedError extends Data.TaggedError(
  * A Team Table can have spare seats and defaults to the contact attending.
  * Older Office submissions can still book seats without a people list.
  */
-export const validateSubmittedOfficePeople = (
-  people: OfficePeople | undefined,
+export const validateSubmittedReservationPeople = (
+  people: ReservationPeople | undefined,
   reservation: NormalizedReservationOrder
-): Effect.Effect<ValidOfficePeople | undefined, OfficePeopleRejectedError> => {
+): Effect.Effect<
+  ValidReservationPeople | undefined,
+  ReservationPeopleRejectedError
+> => {
   if (people === undefined) {
     return Effect.succeed(
       reservation.kind === "table"
@@ -42,23 +45,25 @@ export const validateSubmittedOfficePeople = (
   }
   if (reservation.kind !== "office" && reservation.kind !== "table") {
     return Effect.fail(
-      new OfficePeopleRejectedError({ rejection: { _tag: "NotOffice" } })
+      new ReservationPeopleRejectedError({
+        rejection: { _tag: "PeopleNotSupported" },
+      })
     );
   }
-  const checked = validateOfficePeople(people, {
+  const checked = validateReservationPeople(people, {
     seatCapacity: reservation.seats,
     contactEmail: reservation.email,
   });
   if (Result.isFailure(checked)) {
     return Effect.fail(
-      new OfficePeopleRejectedError({ rejection: checked.failure })
+      new ReservationPeopleRejectedError({ rejection: checked.failure })
     );
   }
   return reservation.kind === "table" ||
-    getOfficePeopleSeats(checked.success) === reservation.seats
+    getReservationPeopleSeats(checked.success) === reservation.seats
     ? Effect.succeed(checked.success)
     : Effect.fail(
-        new OfficePeopleRejectedError({
+        new ReservationPeopleRejectedError({
           rejection: { _tag: "SeatsMismatch" },
         })
       );

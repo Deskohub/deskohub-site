@@ -1,14 +1,14 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
 import {
-  type OfficeInviteeEmailReservation,
-  officeInviteeEmailDetails,
-  officeInviteeEmailReason,
-} from "./_components/office-invitee-email-details";
-import {
   ReservationEmailActionPanel,
   showPinAction,
 } from "./_components/reservation-email-sections";
+import {
+  type ReservationInviteeEmailReservation,
+  reservationInviteeEmailDetails,
+  reservationInviteeEmailReason,
+} from "./_components/reservation-invitee-email-details";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -17,11 +17,11 @@ import {
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
 import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
-import { createOfficeInviteeRestorationPreviewProps } from "./_fixtures/office-invitee-preview-props";
+import { createReservationInviteeRestorationPreviewProps } from "./_fixtures/reservation-invitee-preview-props";
 
-export type OfficeInviteeRestorationEmailProps = {
+export type ReservationInviteeRestorationEmailProps = {
   readonly locale: Locale;
-  readonly reservation: OfficeInviteeEmailReservation;
+  readonly reservation: ReservationInviteeEmailReservation;
   /**
    * The invited person's own link while the restored booking has time left.
    */
@@ -30,10 +30,10 @@ export type OfficeInviteeRestorationEmailProps = {
 };
 
 /** The subject, which the inbox also previews. */
-export const officeInviteeRestorationEmailSubject = ({
+export const reservationInviteeRestorationEmailSubject = ({
   locale,
   reservation,
-}: Pick<OfficeInviteeRestorationEmailProps, "locale" | "reservation">) =>
+}: Pick<ReservationInviteeRestorationEmailProps, "locale" | "reservation">) =>
   (reservation.teamTable
     ? m.tableInviteeRestorationSubject
     : m.officeInviteeRestorationSubject)(
@@ -45,15 +45,15 @@ export const officeInviteeRestorationEmailSubject = ({
  * Tells an invited person that the cancelled reservation they were invited to is
  * valid again, with their personal access page when the booking has time left.
  */
-export function OfficeInviteeRestorationEmail(
-  props: OfficeInviteeRestorationEmailProps
+export function ReservationInviteeRestorationEmail(
+  props: ReservationInviteeRestorationEmailProps
 ) {
   const { locale, reservation, invitationUrl, accessReissued } = props;
 
   return (
     <WorkspaceEmailLayout
       locale={locale}
-      preview={officeInviteeRestorationEmailSubject(props)}
+      preview={reservationInviteeRestorationEmailSubject(props)}
     >
       <WorkspaceEmailHeading>
         {(reservation.teamTable
@@ -78,18 +78,18 @@ export function OfficeInviteeRestorationEmail(
         />
       )}
       <WorkspaceEmailDetails
-        details={officeInviteeEmailDetails(reservation, locale)}
+        details={reservationInviteeEmailDetails(reservation, locale)}
       />
       <WorkspaceEmailNote>
-        {officeInviteeEmailReason(reservation, locale)}
+        {reservationInviteeEmailReason(reservation, locale)}
       </WorkspaceEmailNote>
     </WorkspaceEmailLayout>
   );
 }
 
 setLazyPreviewProps(
-  OfficeInviteeRestorationEmail,
-  createOfficeInviteeRestorationPreviewProps
+  ReservationInviteeRestorationEmail,
+  createReservationInviteeRestorationPreviewProps
 );
 
-export default OfficeInviteeRestorationEmail;
+export default ReservationInviteeRestorationEmail;

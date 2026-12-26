@@ -2,33 +2,33 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Option } from "effect";
 import {
-  addOfficePerson,
+  addReservationPerson,
   addYou,
-  canAddOfficePerson,
-  canRemoveOfficePerson,
-  type OfficePeople,
-  officePeopleCount,
+  canAddReservationPerson,
+  canRemoveReservationPerson,
+  type ReservationPeople,
   removeInvitee,
   removeYou,
+  reservationPeopleCount,
   youOnly,
-} from "./office-people";
+} from "./reservation-people";
 
 const contactEmail = Option.some(testEmailAddress("alex.sample"));
 /** Not the live office's capacity: a hard-coded maximum would fail. */
 const maximumSeats = Option.some(3);
 const context = { contactEmail, maximumSeats };
 
-const withInvitees = (...invitees: string[]): OfficePeople => ({
+const withInvitees = (...invitees: string[]): ReservationPeople => ({
   contactAttends: true,
   invitees,
 });
 
 describe("office people", () => {
   test("count one seat per person, You included while attending", () => {
-    expect(officePeopleCount(youOnly)).toBe(1);
-    expect(officePeopleCount(withInvitees(testEmailAddress("a")))).toBe(2);
+    expect(reservationPeopleCount(youOnly)).toBe(1);
+    expect(reservationPeopleCount(withInvitees(testEmailAddress("a")))).toBe(2);
     expect(
-      officePeopleCount({
+      reservationPeopleCount({
         contactAttends: false,
         invitees: [testEmailAddress("a")],
       })
@@ -36,7 +36,7 @@ describe("office people", () => {
   });
 
   test("adds a trimmed, lower-cased address after the others", () => {
-    const added = addOfficePerson(
+    const added = addReservationPerson(
       withInvitees(testEmailAddress("a")),
       `  ${testEmailAddress("Jana.Novak").toUpperCase()} `,
       context
@@ -56,24 +56,27 @@ describe("office people", () => {
       "petr.svoboda@",
       `petr ${testEmailAddress("svoboda")}`,
     ]) {
-      expect(addOfficePerson(youOnly, typed, context)._tag).toBe("Invalid");
+      expect(addReservationPerson(youOnly, typed, context)._tag).toBe(
+        "Invalid"
+      );
     }
   });
 
   test("keeps the list when the address is already on it, in any case", () => {
     const people = withInvitees(testEmailAddress("jana.novak"));
     expect(
-      addOfficePerson(people, testEmailAddress("JANA.NOVAK"), context)._tag
+      addReservationPerson(people, testEmailAddress("JANA.NOVAK"), context)._tag
     ).toBe("Listed");
     expect(
-      addOfficePerson(people, testEmailAddress("Alex.Sample"), context)._tag
+      addReservationPerson(people, testEmailAddress("Alex.Sample"), context)
+        ._tag
     ).toBe("Listed");
   });
 
   test("puts You back for the customer's own address", () => {
     const people = { contactAttends: false, invitees: [testEmailAddress("a")] };
     expect(
-      addOfficePerson(people, testEmailAddress("alex.sample"), context)
+      addReservationPerson(people, testEmailAddress("alex.sample"), context)
     ).toEqual({
       _tag: "Added",
       people: { contactAttends: true, invitees: [testEmailAddress("a")] },
@@ -82,15 +85,15 @@ describe("office people", () => {
 
   test("adds no one once every seat is taken, and anyone while capacity is unknown", () => {
     const full = withInvitees(testEmailAddress("a"), testEmailAddress("b"));
-    expect(canAddOfficePerson(full, maximumSeats)).toBe(false);
-    expect(addOfficePerson(full, testEmailAddress("c"), context)._tag).toBe(
-      "Full"
-    );
-    expect(canAddOfficePerson(full, Option.none())).toBe(true);
+    expect(canAddReservationPerson(full, maximumSeats)).toBe(false);
+    expect(
+      addReservationPerson(full, testEmailAddress("c"), context)._tag
+    ).toBe("Full");
+    expect(canAddReservationPerson(full, Option.none())).toBe(true);
   });
 
   test("always keeps someone on the list", () => {
-    expect(canRemoveOfficePerson(youOnly)).toBe(false);
+    expect(canRemoveReservationPerson(youOnly)).toBe(false);
     expect(removeYou(youOnly)).toEqual(youOnly);
     const alone = { contactAttends: false, invitees: [testEmailAddress("a")] };
     expect(removeInvitee(alone, testEmailAddress("a"))).toEqual(alone);

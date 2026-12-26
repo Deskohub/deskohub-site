@@ -80,7 +80,6 @@ import {
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { discountQuoteCodec } from "@deskohub/workspace-domain/features/discounts/contracts";
-import { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { unlimitedAccessTokenQueryParam } from "@deskohub/workspace-domain/features/passes/unlimited-access";
 import {
@@ -88,6 +87,7 @@ import {
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { reservationInviteeIdSchema } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { moneyCodec } from "@deskohub/workspace-domain/shared/money/money";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {

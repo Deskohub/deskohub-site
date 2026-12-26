@@ -1937,7 +1937,7 @@ describe("prepareWorkspacePayState", () => {
     );
     expect(holdForAttempt).toHaveBeenCalledWith(
       expect.objectContaining({
-        officePeople: {
+        reservationPeople: {
           valid: people,
           sealed: expect.anything(),
         },

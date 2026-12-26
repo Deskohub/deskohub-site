@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Option, Result } from "effect";
 import {
-  canAddOfficePerson,
+  canAddReservationPerson,
   checkInviteeEmail,
-  getBookedOfficePeople,
-  getOfficePeopleSeats,
+  getBookedReservationPeople,
+  getReservationPeopleSeats,
   InviteeEmail,
-  OfficePeopleIssue,
-  validateOfficePeople,
-} from "./office-people";
+  ReservationPeopleIssue,
+  validateReservationPeople,
+} from "./reservation-people";
 
 const contactEmail = testEmailAddress("office-contact");
 const jana = testEmailAddress("office-jana");
@@ -18,30 +18,42 @@ const petr = testEmailAddress("office-petr");
 // Capacities other than the live office's, so a hard-coded maximum fails.
 const seatCapacity = 4;
 
-describe("getOfficePeopleSeats", () => {
+describe("getReservationPeopleSeats", () => {
   test("counts the contact only while they attend", () => {
-    expect(getOfficePeopleSeats({ contactAttends: true, invitees: [] })).toBe(
-      1
-    );
     expect(
-      getOfficePeopleSeats({ contactAttends: true, invitees: [jana, petr] })
+      getReservationPeopleSeats({ contactAttends: true, invitees: [] })
+    ).toBe(1);
+    expect(
+      getReservationPeopleSeats({
+        contactAttends: true,
+        invitees: [jana, petr],
+      })
     ).toBe(3);
     expect(
-      getOfficePeopleSeats({ contactAttends: false, invitees: [jana, petr] })
+      getReservationPeopleSeats({
+        contactAttends: false,
+        invitees: [jana, petr],
+      })
     ).toBe(2);
   });
 });
 
-describe("canAddOfficePerson", () => {
+describe("canAddReservationPerson", () => {
   test("allows another person until the office capacity is reached", () => {
     expect(
-      canAddOfficePerson({ contactAttends: true, invitees: [jana] }, 3)
+      canAddReservationPerson({ contactAttends: true, invitees: [jana] }, 3)
     ).toBe(true);
     expect(
-      canAddOfficePerson({ contactAttends: true, invitees: [jana, petr] }, 3)
+      canAddReservationPerson(
+        { contactAttends: true, invitees: [jana, petr] },
+        3
+      )
     ).toBe(false);
     expect(
-      canAddOfficePerson({ contactAttends: false, invitees: [jana, petr] }, 3)
+      canAddReservationPerson(
+        { contactAttends: false, invitees: [jana, petr] },
+        3
+      )
     ).toBe(true);
   });
 });
@@ -88,9 +100,9 @@ describe("checkInviteeEmail", () => {
   });
 });
 
-describe("validateOfficePeople", () => {
+describe("validateReservationPeople", () => {
   test("normalizes the invitees and keeps their order", () => {
-    const result = validateOfficePeople(
+    const result = validateReservationPeople(
       { contactAttends: false, invitees: [` ${petr.toUpperCase()}`, jana] },
       { seatCapacity, contactEmail }
     );
@@ -106,7 +118,7 @@ describe("validateOfficePeople", () => {
   test("accepts the contact alone", () => {
     expect(
       Result.isSuccess(
-        validateOfficePeople(
+        validateReservationPeople(
           { contactAttends: true, invitees: [] },
           { seatCapacity: 1 }
         )
@@ -116,23 +128,25 @@ describe("validateOfficePeople", () => {
 
   test("needs at least one person", () => {
     expect(
-      validateOfficePeople(
+      validateReservationPeople(
         { contactAttends: false, invitees: [] },
         { seatCapacity }
       )
-    ).toEqual(Result.fail(OfficePeopleIssue.NoPeople()));
+    ).toEqual(Result.fail(ReservationPeopleIssue.NoPeople()));
   });
 
   test("refuses more people than the office capacity", () => {
     expect(
-      validateOfficePeople(
+      validateReservationPeople(
         { contactAttends: true, invitees: [jana, petr] },
         { seatCapacity: 2 }
       )
-    ).toEqual(Result.fail(OfficePeopleIssue.OverCapacity({ seatCapacity: 2 })));
+    ).toEqual(
+      Result.fail(ReservationPeopleIssue.OverCapacity({ seatCapacity: 2 }))
+    );
     expect(
       Result.isSuccess(
-        validateOfficePeople(
+        validateReservationPeople(
           { contactAttends: false, invitees: [jana, petr] },
           { seatCapacity: 2 }
         )
@@ -142,42 +156,45 @@ describe("validateOfficePeople", () => {
 
   test("names the first rejected invitee by position", () => {
     expect(
-      validateOfficePeople(
+      validateReservationPeople(
         { contactAttends: true, invitees: [jana, "not-an-address", petr] },
         { seatCapacity }
       )
     ).toEqual(
       Result.fail(
-        OfficePeopleIssue.InviteeRejected({ index: 1, reason: "invalid" })
+        ReservationPeopleIssue.InviteeRejected({ index: 1, reason: "invalid" })
       )
     );
   });
 
   test("rejects a repeated invitee and the contact's own address", () => {
     expect(
-      validateOfficePeople(
+      validateReservationPeople(
         { contactAttends: true, invitees: [jana, jana.toUpperCase()] },
         { seatCapacity }
       )
     ).toEqual(
       Result.fail(
-        OfficePeopleIssue.InviteeRejected({ index: 1, reason: "duplicate" })
+        ReservationPeopleIssue.InviteeRejected({
+          index: 1,
+          reason: "duplicate",
+        })
       )
     );
     expect(
-      validateOfficePeople(
+      validateReservationPeople(
         { contactAttends: false, invitees: [jana, contactEmail] },
         { seatCapacity, contactEmail }
       )
     ).toEqual(
       Result.fail(
-        OfficePeopleIssue.InviteeRejected({ index: 1, reason: "contact" })
+        ReservationPeopleIssue.InviteeRejected({ index: 1, reason: "contact" })
       )
     );
   });
 });
 
-describe("getBookedOfficePeople", () => {
+describe("getBookedReservationPeople", () => {
   const invitee = (id: string, email: string | null) => ({
     id,
     email: email === null ? null : InviteeEmail.make(email),
@@ -185,7 +202,7 @@ describe("getBookedOfficePeople", () => {
 
   test("lists the booked people while every address is kept", () => {
     expect(
-      getBookedOfficePeople({
+      getBookedReservationPeople({
         contactAttends: false,
         seats: 2,
         invitees: [invitee("a", jana), invitee("b", petr)],
@@ -206,14 +223,14 @@ describe("getBookedOfficePeople", () => {
     // customer link and the other was deleted. Counting the rest must never
     // turn the contact into an attendee.
     expect(
-      getBookedOfficePeople({
+      getBookedReservationPeople({
         contactAttends: false,
         seats: 2,
         invitees: [invitee("a", null)],
       })
     ).toEqual(Option.none());
     expect(
-      getBookedOfficePeople({
+      getBookedReservationPeople({
         contactAttends: false,
         seats: 2,
         invitees: [invitee("b", petr)],
@@ -223,7 +240,11 @@ describe("getBookedOfficePeople", () => {
 
   test("lists nothing for an office booked without a people list", () => {
     expect(
-      getBookedOfficePeople({ contactAttends: null, seats: 3, invitees: [] })
+      getBookedReservationPeople({
+        contactAttends: null,
+        seats: 3,
+        invitees: [],
+      })
     ).toEqual(Option.none());
   });
 });

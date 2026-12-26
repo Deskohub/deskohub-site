@@ -17,8 +17,8 @@ import {
   reissueReviewedPayState,
 } from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
 import {
-  checkoutOfficeSelectionForVisitorServices,
-  findCheckoutOfficeSelectionForVisitor,
+  checkoutPeopleSelectionForVisitorServices,
+  findCheckoutPeopleSelectionForVisitor,
 } from "@/features/checkout/backend/checkout/pay-state-checkout-view";
 import { isOrderBoundPayState } from "@/features/checkout/backend/checkout/pay-state-contract";
 import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
@@ -158,10 +158,10 @@ const openPayableCheckout = (payStateToken: string, locale: Locale) =>
         return yield* payableCheckout.reconfirm(state);
       })
     ),
-    Effect.bind("officePeople", ({ checkout }) =>
+    Effect.bind("reservationPeople", ({ checkout }) =>
       checkout.state.reservation.kind === "office"
-        ? findCheckoutOfficeSelectionForVisitor({ payStateToken, locale }).pipe(
-            Effect.provide(checkoutOfficeSelectionForVisitorServices),
+        ? findCheckoutPeopleSelectionForVisitor({ payStateToken, locale }).pipe(
+            Effect.provide(checkoutPeopleSelectionForVisitorServices),
             Effect.map(
               Option.flatMap((selection) =>
                 selection.kind === "people"
@@ -182,12 +182,17 @@ const openPayableCheckout = (payStateToken: string, locale: Locale) =>
       )
     ),
     Effect.map(
-      ({ checkout, discountCodeEntryEnabled, freshPayUrl, officePeople }) => ({
+      ({
+        checkout,
+        discountCodeEntryEnabled,
+        freshPayUrl,
+        reservationPeople,
+      }) => ({
         status: "payable" as const,
         checkout,
         discountCodeEntryEnabled,
         freshPayUrl,
-        officePeople: Option.getOrUndefined(officePeople),
+        reservationPeople: Option.getOrUndefined(reservationPeople),
       })
     ),
     // A key ring that can't be read leaves the checkout unpayable, like a
@@ -363,7 +368,7 @@ type CheckoutPayRenderInput = {
 /** The Pay step for a Pay state whose reservation is still held. */
 function renderCheckoutPay(input: CheckoutPayRenderInput) {
   const { locale, payableCheckout, payStateToken, state } = input;
-  const { officePeople } = payableCheckout;
+  const { reservationPeople } = payableCheckout;
   const orderPath = getReservationStartPath(
     locale,
     state.reservation.kind,
@@ -428,8 +433,8 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
           orderId: payableCheckout.checkout.reservation.id,
         })}
         people={
-          officePeople && {
-            ...officePeople,
+          reservationPeople && {
+            ...reservationPeople,
             contact: {
               name: state.reservation.name,
               email: state.reservation.email,

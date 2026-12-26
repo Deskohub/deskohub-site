@@ -3,15 +3,15 @@ import * as m from "@deskohub/i18n/paraglide/messages";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { temporalInstantToDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
-  type OfficeInviteeEmailReservation,
-  officeInviteeEmailDetails,
-  officeInviteeEmailReason,
-} from "./_components/office-invitee-email-details";
-import {
   ReservationEmailActionPanel,
   ReservationEmailLocationPanel,
   showPinAction,
 } from "./_components/reservation-email-sections";
+import {
+  type ReservationInviteeEmailReservation,
+  reservationInviteeEmailDetails,
+  reservationInviteeEmailReason,
+} from "./_components/reservation-invitee-email-details";
 import {
   WorkspaceEmailHeading,
   WorkspaceEmailNote,
@@ -19,20 +19,20 @@ import {
 import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
 import { setLazyPreviewProps } from "./_fixtures/lazy-preview-props";
-import { createOfficeInvitationPreviewProps } from "./_fixtures/office-invitee-preview-props";
+import { createReservationInvitationPreviewProps } from "./_fixtures/reservation-invitee-preview-props";
 
-export type OfficeInvitationEmailProps = {
+export type ReservationInvitationEmailProps = {
   readonly locale: Locale;
-  readonly reservation: OfficeInviteeEmailReservation;
+  readonly reservation: ReservationInviteeEmailReservation;
   /** The invited person's own link to the access page. */
   readonly invitationUrl: string;
 };
 
 /** The subject, which the inbox also previews. */
-export const officeInvitationEmailSubject = ({
+export const reservationInvitationEmailSubject = ({
   locale,
   reservation,
-}: Pick<OfficeInvitationEmailProps, "locale" | "reservation">) =>
+}: Pick<ReservationInvitationEmailProps, "locale" | "reservation">) =>
   (reservation.teamTable
     ? m.tableInvitationSubject
     : m.officeInvitationSubject)({ booker: reservation.bookedBy }, { locale });
@@ -42,7 +42,9 @@ export const officeInvitationEmailSubject = ({
  * booked it, and their personal link to the door code. It carries neither
  * the code nor how many people are coming.
  */
-export function OfficeInvitationEmail(props: OfficeInvitationEmailProps) {
+export function ReservationInvitationEmail(
+  props: ReservationInvitationEmailProps
+) {
   const { locale, reservation, invitationUrl } = props;
   const date = new Intl.DateTimeFormat(locale, {
     weekday: "long",
@@ -54,7 +56,7 @@ export function OfficeInvitationEmail(props: OfficeInvitationEmailProps) {
   return (
     <WorkspaceEmailLayout
       locale={locale}
-      preview={officeInvitationEmailSubject(props)}
+      preview={reservationInvitationEmailSubject(props)}
     >
       <WorkspaceEmailHeading>
         {(reservation.teamTable
@@ -70,15 +72,18 @@ export function OfficeInvitationEmail(props: OfficeInvitationEmailProps) {
       />
       <ReservationEmailLocationPanel locale={locale} />
       <WorkspaceEmailDetails
-        details={officeInviteeEmailDetails(reservation, locale)}
+        details={reservationInviteeEmailDetails(reservation, locale)}
       />
       <WorkspaceEmailNote>
-        {officeInviteeEmailReason(reservation, locale)}
+        {reservationInviteeEmailReason(reservation, locale)}
       </WorkspaceEmailNote>
     </WorkspaceEmailLayout>
   );
 }
 
-setLazyPreviewProps(OfficeInvitationEmail, createOfficeInvitationPreviewProps);
+setLazyPreviewProps(
+  ReservationInvitationEmail,
+  createReservationInvitationPreviewProps
+);
 
-export default OfficeInvitationEmail;
+export default ReservationInvitationEmail;

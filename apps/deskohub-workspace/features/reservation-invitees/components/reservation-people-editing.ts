@@ -1,32 +1,34 @@
 import { Result } from "effect";
 import {
-  canAddOfficePerson,
+  canAddReservationPerson,
   checkInviteeEmail,
-  getOfficePeopleSeats,
+  getReservationPeopleSeats,
   InviteeEmail,
   type InviteeEmailRejection,
-  type OfficePeople,
-} from "@/features/office/office-people";
+  type ReservationPeople,
+} from "@/features/reservation-invitees/reservation-people";
 
 /** A new office booking: only the contact, the "You" row, is coming. */
-export const initialOfficePeople: OfficePeople = {
+export const initialReservationPeople: ReservationPeople = {
   contactAttends: true,
   invitees: [],
 };
 
 /** Why the booking form can't add an address: it is rejected, or the office is full. */
-export type OfficeInviteeAdditionRejection = InviteeEmailRejection | "full";
+export type ReservationInviteeAdditionRejection =
+  | InviteeEmailRejection
+  | "full";
 
 /**
  * Adds one typed address to the end of the list, trimmed and lower-cased.
  * `contactEmail` is the contact's address once the form knows it.
  */
-export const addOfficeInvitee = (
-  people: OfficePeople,
+export const addReservationInvitee = (
+  people: ReservationPeople,
   candidate: string,
   context: { readonly seatCapacity: number; readonly contactEmail?: string }
-): Result.Result<OfficePeople, OfficeInviteeAdditionRejection> => {
-  if (!canAddOfficePerson(people, context.seatCapacity)) {
+): Result.Result<ReservationPeople, ReservationInviteeAdditionRejection> => {
+  if (!canAddReservationPerson(people, context.seatCapacity)) {
     return Result.fail("full");
   }
   return Result.map(
@@ -38,25 +40,29 @@ export const addOfficeInvitee = (
   );
 };
 
-export const removeOfficeInvitee = (
-  people: OfficePeople,
+export const removeReservationInvitee = (
+  people: ReservationPeople,
   invitee: string
-): OfficePeople => ({
+): ReservationPeople => ({
   ...people,
   invitees: people.invitees.filter((email) => email !== invitee),
 });
 
 /** The contact stays the booker and keeps their emails; they only take no seat. */
-export const removeOfficeContact = (people: OfficePeople): OfficePeople => ({
+export const removeReservationContact = (
+  people: ReservationPeople
+): ReservationPeople => ({
   ...people,
   contactAttends: false,
 });
 
-export const restoreOfficeContact = (people: OfficePeople): OfficePeople => ({
+export const restoreReservationContact = (
+  people: ReservationPeople
+): ReservationPeople => ({
   ...people,
   contactAttends: true,
 });
 
 /** At least one person must stay on the list. */
-export const canRemoveOfficePerson = (people: OfficePeople) =>
-  getOfficePeopleSeats(people) > 1;
+export const canRemoveReservationPerson = (people: ReservationPeople) =>
+  getReservationPeopleSeats(people) > 1;

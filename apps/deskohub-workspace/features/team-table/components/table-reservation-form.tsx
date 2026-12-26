@@ -63,7 +63,7 @@ import {
   type TableBookingFormData,
   type TableBookingFormInput,
   tableBookingFormSchema,
-  toSubmittedOfficePeople,
+  toSubmittedReservationPeople,
 } from "../table-booking-form-values";
 import {
   allTableSlotTimes,
@@ -76,7 +76,7 @@ import { TablePeopleField } from "./table-people-field";
 
 type TableReservationFormProps = Omit<
   ReservationPageForm<readonly number[], TableBookingFormInput>,
-  "checkoutOfficeSelection" | "heldPrice" | "pageData"
+  "checkoutPeopleSelection" | "heldPrice" | "pageData"
 > & {
   readonly capacities: readonly number[];
   readonly priorDateUnavailable?: boolean;
@@ -349,12 +349,12 @@ export function TableReservationForm({
         }}
         space={{
           checkoutExtras: ({ people }) => ({
-            people: toSubmittedOfficePeople(people),
+            people: toSubmittedReservationPeople(people),
           }),
           contactExtras: ({ people }) => ({
             officeSelection: {
               kind: "people",
-              people: toSubmittedOfficePeople(people),
+              people: toSubmittedReservationPeople(people),
             },
           }),
         }}

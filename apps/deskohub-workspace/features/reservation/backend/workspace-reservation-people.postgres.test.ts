@@ -17,10 +17,10 @@ import {
   checkoutAttemptKeySchema,
   checkoutSessionKeySchema,
 } from "@/features/checkout/checkout-identifiers";
-import { InviteeEmail } from "@/features/office/office-people";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { ReservationInviteeEmailKeys } from "@/features/reservation-invitees/backend/reservation-invitee-email-keys.service";
-import { sealOfficePeople } from "@/features/reservation-invitees/backend/reservation-invitees.service";
+import { sealReservationPeople } from "@/features/reservation-invitees/backend/reservation-invitees.service";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import { fixtureReservationAuthorId } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -38,7 +38,7 @@ const keys = ReservationInviteeEmailKeys.OverSealedStateKeys.pipe(
 
 const sealed = (contactAttends: boolean, ...localParts: string[]) =>
   Effect.runPromise(
-    sealOfficePeople(
+    sealReservationPeople(
       {
         contactAttends,
         invitees: localParts.map((part) =>
@@ -76,7 +76,7 @@ describe.skipIf(!testDatabase)("Office people in the draft transaction", () => {
     );
 
   const draftInput = (
-    officePeople?: CreateWorkspaceReservationDraftInput["officePeople"]
+    reservationPeople?: CreateWorkspaceReservationDraftInput["reservationPeople"]
   ): CreateWorkspaceReservationDraftInput => {
     const checkoutSessionKey = checkoutSessionKeySchema.make(
       `session:${crypto.randomUUID()}`
@@ -97,7 +97,7 @@ describe.skipIf(!testDatabase)("Office people in the draft transaction", () => {
       checkoutSessionLockKey: BigInt(Math.floor(Math.random() * 2 ** 48)),
       acceptedCheckoutSessionKeys: [checkoutSessionKey],
       acceptedCheckoutAttemptKeys: [checkoutAttemptKey],
-      ...(officePeople && { officePeople }),
+      ...(reservationPeople && { reservationPeople }),
     };
   };
 
@@ -105,7 +105,8 @@ describe.skipIf(!testDatabase)("Office people in the draft transaction", () => {
     const [reservation] = await Effect.runPromise(
       testDatabase.db
         .select({
-          officeContactAttends: workspaceReservations.officeContactAttends,
+          reservationContactAttends:
+            workspaceReservations.reservationContactAttends,
         })
         .from(workspaceReservations)
         .where(eq(workspaceReservations.id, id))
@@ -118,7 +119,7 @@ describe.skipIf(!testDatabase)("Office people in the draft transaction", () => {
         .orderBy(asc(reservationInvitees.position))
     );
     return {
-      contactAttends: reservation?.officeContactAttends,
+      contactAttends: reservation?.reservationContactAttends,
       positions: invitees.map(({ position }) => position),
     };
   };
