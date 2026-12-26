@@ -684,11 +684,33 @@ test("the manual preview tasks worker template builds the hold cleanup runtime w
     await activeSnapshotKey(api)
   );
   // Without the worker providers the runtime has no Dotypos to release with.
-  const withoutProviders = await buildOn(
-    resolvedEnvironment("tasks-worker", { ...target, workerInvokers }),
-    ReservationHoldCleanupLive
+  // Run in a fresh process so the process-wide shared ContainerDotypos from
+  // earlier builds in this process cannot mask missing Dotypos configuration.
+  const withoutProvidersEnvironment = resolvedEnvironment("tasks-worker", {
+    ...target,
+    workerInvokers,
+  });
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `
+        import { Effect, Exit, Layer } from "effect";
+        import { ReservationHoldCleanupLive } from ${JSON.stringify(new URL("./reservation-hold-cleanup-routes.ts", import.meta.url).pathname)};
+        const exit = await Effect.runPromiseExit(Effect.scoped(Layer.build(ReservationHoldCleanupLive)));
+        process.exit(Exit.isFailure(exit) ? 0 : 1);
+      `,
+    ],
+    {
+      env: { PATH: process.env.PATH ?? "", ...withoutProvidersEnvironment },
+      stderr: "pipe",
+    }
   );
-  expect(withoutProviders._tag).toBe("Failure");
+  const [exitCode, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stderr).text(),
+  ]);
+  expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
 });
 
 // The manual preview's synthetic paid reservation with one invited person.
