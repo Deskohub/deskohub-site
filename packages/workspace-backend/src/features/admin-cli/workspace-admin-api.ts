@@ -333,6 +333,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               acknowledgeRefundedPayment: payload.acknowledgeRefundedPayment,
               reservationId: params.reservationId,
               sendRestorationEmail: payload.sendRestorationEmail,
+              ...(payload.declineOwedRestorationEmail && {
+                declineOwedRestorationEmail: true,
+              }),
             })
             .pipe(
               Effect.map(({ invoice, ...result }) => ({

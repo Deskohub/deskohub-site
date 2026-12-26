@@ -304,6 +304,7 @@ const makeRestoration = (
                           id: reservationId,
                           cancelledAt,
                           restoredAt: Temporal.Now.instant(),
+                          restorationEmailOwed: false,
                         })
                       )
                     )
@@ -311,9 +312,15 @@ const makeRestoration = (
                 : Effect.succeed("already_confirmed" as const);
             }),
             Effect.map((outcome) => ({
-              outcome,
-              email: "not_requested" as const,
-              access: "not_needed" as const,
+              result: {
+                outcome,
+                email: "not_requested" as const,
+                access: "not_needed" as const,
+              },
+              verdict:
+                outcome === "restored"
+                  ? ("changed" as const)
+                  : ("unchanged" as const),
             })),
             Effect.orDie
           ),
@@ -893,6 +900,7 @@ describe.skipIf(!testDatabase)(
               "cancellation time"
             ),
             restoredAt: Temporal.Now.instant(),
+            restorationEmailOwed: false,
           });
         });
 

@@ -366,6 +366,7 @@ export const loadFixtureReservation = (
     withdrawal: null,
     canRestore: false,
     restoration: null,
+    restorationOwed: null,
     timeline: [
       {
         id: "fixture-checkout",

@@ -153,7 +153,7 @@ export interface IReservationAccessService {
   /**
    * In the transaction that confirms a cancelled reservation again: locks its
    * grant and plans its access (`getRestoredReservationAccess`). An `issue`
-   * plan reopens the expired grant as `pending`, or creates a `pending` one
+   * plan reopens the grant as a fresh `pending` one, or creates a `pending` one
    * for the reservation's span when it has none, so the reservation commits
    * with a grant that `issueRestoredAccess`, or the administration retry,
    * then issues. Lock the grant before the reservation row, as cancellation
@@ -654,10 +654,9 @@ export class ReservationAccessService extends Context.Service<
           const access = getRestoredReservationAccess(grant, input, input.now);
           if (access !== "issue") return access;
 
-          // Only an expired grant plans `issue`.
           const prepared = yield* (
             grant
-              ? repository.reopenExpired({
+              ? repository.reopenForRestoration({
                   id: grant.id,
                   reservationId: input.reservationId,
                   reopenedAt: input.now,

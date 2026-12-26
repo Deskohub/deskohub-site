@@ -1077,7 +1077,7 @@ describe("reservation detail contract", () => {
   // before restoring reservations.
   const ReleasedAdministrationReservationDetail =
     AdministrationReservationDetail.mapFields(
-      Struct.omit(["canRestore", "restoration"])
+      Struct.omit(["canRestore", "restoration", "restorationOwed"])
     );
   const detail = {
     reservation: {
@@ -1154,6 +1154,7 @@ describe("reservation detail contract", () => {
 
     expect(decoded.canRestore).toBe(false);
     expect(decoded.restoration).toBeNull();
+    expect(decoded.restorationOwed).toBeNull();
   });
 });
 

@@ -9,6 +9,7 @@ import {
   getAdministrationPaymentStateLabel,
 } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
+import { getAdministrationReservationNote } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import { getClaimReleaseReasonLabel } from "@deskohub/workspace-domain/features/discounts/admin/claim-release-reason";
 import { discountLabelFor } from "@deskohub/workspace-domain/features/discounts/discount-label";
 import {
@@ -62,32 +63,36 @@ export const customerActivityIn = (
   const { favoriteReservationProduct } = activity.stats;
   return {
     ...activity,
-    reservations: activity.reservations.map((reservation) => ({
-      ...reservation,
-      typeLabel: getAdministrationReservationProductTitle(
-        reservation.product,
-        locale
-      ),
-      status: {
-        ...reservation.status,
-        label: customerReservationStatusLabel(reservation.status.code, locale),
-      },
-      statusNote:
-        reservation.statusNoteCode &&
-        customerReservationStatusNoteLabel(reservation.statusNoteCode, locale),
-      ...(reservation.withdrawal && {
-        withdrawal: {
-          ...reservation.withdrawal,
-          refundAmount: inCurrencyUnits(reservation.withdrawal.refundAmount),
-          refundAmountDue: inCurrencyUnits(
-            reservation.withdrawal.refundAmountDue
+    reservations: activity.reservations.map((reservation) => {
+      const note = getAdministrationReservationNote(reservation);
+      return {
+        ...reservation,
+        typeLabel: getAdministrationReservationProductTitle(
+          reservation.product,
+          locale
+        ),
+        status: {
+          ...reservation.status,
+          label: customerReservationStatusLabel(
+            reservation.status.code,
+            locale
           ),
         },
-      }),
-      latestPayment:
-        reservation.latestPayment &&
-        paymentAttemptIn(reservation.latestPayment, locale),
-    })),
+        statusNote: note && customerReservationStatusNoteLabel(note, locale),
+        ...(reservation.withdrawal && {
+          withdrawal: {
+            ...reservation.withdrawal,
+            refundAmount: inCurrencyUnits(reservation.withdrawal.refundAmount),
+            refundAmountDue: inCurrencyUnits(
+              reservation.withdrawal.refundAmountDue
+            ),
+          },
+        }),
+        latestPayment:
+          reservation.latestPayment &&
+          paymentAttemptIn(reservation.latestPayment, locale),
+      };
+    }),
     transactions: activity.transactions.map(({ attempt, reservation }) => ({
       attempt: paymentAttemptIn(attempt, locale),
       reservation: {
