@@ -1,3 +1,4 @@
+import type { CustomerUnlimitedAutoRenewal } from "@deskohub/workspace-customer-api";
 import { customerPassesAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { offersUnlimitedAutoRenewal } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
@@ -46,6 +47,11 @@ const start = (request: Request) =>
     Effect.andThen(() => accountHandoff(request))
   );
 
+const stopReason = ({ reason, failure }: CustomerUnlimitedAutoRenewal) => {
+  const stopped = reason ?? failure;
+  return stopped && { stop_reason: stopped };
+};
+
 // Only disclose the state of memberships the verified customer owns.
 // Provider identifiers, billing records and payment credentials stay private.
 const status = (request: Request) =>
@@ -63,6 +69,8 @@ const status = (request: Request) =>
         ...(renewal.nextRenewalOn && {
           next_renewal_on: renewal.nextRenewalOn,
         }),
+        ...(renewal.inProgress && { in_progress: true }),
+        ...stopReason(renewal),
       })),
     }))
   );
@@ -91,6 +99,15 @@ export const openSubscriptionTool = defineSignedInAgentTool({
           pass_id: Schema.String,
           status: Schema.Literals(["pending", "cancelled"]),
           next_renewal_on: Schema.optionalKey(Schema.String),
+          in_progress: Schema.optionalKey(Schema.Boolean),
+          stop_reason: Schema.optionalKey(
+            Schema.Literals([
+              "customer",
+              "replaced",
+              "payment-failed",
+              "not-renewed",
+            ])
+          ),
         })
       )
     ),

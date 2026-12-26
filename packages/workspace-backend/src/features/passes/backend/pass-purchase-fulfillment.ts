@@ -4,7 +4,18 @@ import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { getEntryPackEndDate } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { getUnlimitedPassEndDate } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { Context, Effect, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
@@ -14,7 +25,7 @@ import {
   passAdministrationChanges,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
+  unlimitedRenewalAgreements,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { SealedStateKeys } from "../../../shared/sealed-state-keys.service";
@@ -182,32 +193,34 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
               orderId,
               purchase.product
             )) === true;
-          const [renewal] = purchase.autoRenew
+          const [renewal] = purchase.renewalAgreementId
             ? yield* db
                 .select({
-                  termsHash: unlimitedAutoRenewalAuthorizations.termsHash,
-                  acceptedAt: unlimitedAutoRenewalAuthorizations.acceptedAt,
-                  nextRenewalOn:
-                    unlimitedAutoRenewalAuthorizations.nextRenewalOn,
-                  value: unlimitedAutoRenewalAuthorizations.amountValue,
-                  exponent: unlimitedAutoRenewalAuthorizations.amountExponent,
-                  currency: unlimitedAutoRenewalAuthorizations.currency,
+                  termsHash: unlimitedRenewalAgreements.termsHash,
+                  acceptedAt: unlimitedRenewalAgreements.acceptedAt,
+                  value: unlimitedRenewalAgreements.amountValue,
+                  exponent: unlimitedRenewalAgreements.amountExponent,
+                  currency: unlimitedRenewalAgreements.currency,
                 })
-                .from(unlimitedAutoRenewalAuthorizations)
+                .from(unlimitedRenewalAgreements)
                 .where(
                   and(
                     eq(
-                      unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-                      activePaymentAttemptId
+                      unlimitedRenewalAgreements.id,
+                      purchase.renewalAgreementId
                     ),
-                    isNotNull(
-                      unlimitedAutoRenewalAuthorizations.providerContractId
+                    // Turned off while its charge was under way, it renews no
+                    // more. A retried email has to say the same, so a later
+                    // stop doesn't change it.
+                    or(
+                      isNull(unlimitedRenewalAgreements.endedAt),
+                      gt(unlimitedRenewalAgreements.endedAt, paidAt)
                     )
                   )
                 )
             : [];
           yield* sendEntryPackPurchaseEmail({
-            renewal,
+            renewal: renewal && { ...renewal, nextRenewalOn: validUntil },
             purchase: { ...purchase, holderAccountId, validFrom, validUntil },
             price: snapshot,
             paymentAttemptId: activePaymentAttemptId,

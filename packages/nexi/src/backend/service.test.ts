@@ -1533,7 +1533,10 @@ describe("NexiService patient order lookup", () => {
 describe("NexiService verifyPaymentOutcome evidence", () => {
   const verify = (
     order: Schema.Json,
-    input: { readonly currency?: "CZK" | "EUR" } = { currency: "CZK" }
+    input: {
+      readonly currency?: "CZK" | "EUR";
+      readonly securityToken?: string | null;
+    } = { currency: "CZK" }
   ) =>
     runWithService(
       Effect.gen(function* () {
@@ -1599,6 +1602,31 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
     expect(emptyToken.mismatches).toEqual([]);
     expect(otherToken.status).toBe("failure");
     expect(otherToken.mismatches).toEqual(["securityToken"]);
+  });
+
+  test("compares no security token for a payment without a payment page", async () => {
+    const order = {
+      securityToken: "nexi-own-token",
+      orderStatus: {
+        order: { orderId: "order-id", amount: "5000", currency: "CZK" },
+      },
+      operations: [
+        {
+          operationId: "capture-id",
+          operationType: "CAPTURE",
+          operationResult: "EXECUTED",
+          operationAmount: "5000",
+          operationCurrency: "CZK",
+        },
+      ],
+    };
+    expect(
+      await verify(order, { currency: "CZK", securityToken: null })
+    ).toMatchObject({ status: "success", mismatches: [] });
+    expect(await verify(order)).toMatchObject({
+      status: "failure",
+      mismatches: ["securityToken"],
+    });
   });
 
   test("fails a payment whose last operation type is a failure status in any case", async () => {

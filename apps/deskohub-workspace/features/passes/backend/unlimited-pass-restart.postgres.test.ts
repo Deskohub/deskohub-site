@@ -6,6 +6,7 @@ import {
   type DotyposService,
   DotyposUncertain,
 } from "@deskohub/dotypos";
+import { NexiContractIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   makeUnlimitedDraftProvider,
@@ -20,7 +21,7 @@ import {
   orders,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
+  unlimitedRenewalAgreements,
 } from "@/db/schema";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
@@ -362,10 +363,12 @@ it("leaves a purchase made by a running renewal alone", async () => {
       const source = yield* begin(startIn(35));
       const paymentAttemptId = yield* startPayment(source.orderId);
       const renewal = yield* begin(startDate);
-      yield* db.insert(unlimitedAutoRenewalAuthorizations).values({
-        paymentAttemptId,
-        scheduledOrderId: renewal.orderId,
-        holderVersion: 1,
+      yield* db.insert(unlimitedRenewalAgreements).values({
+        id: "running-renewal",
+        accountId: buyer.accountId,
+        acceptedAttemptId: paymentAttemptId,
+        providerContractId: NexiContractIdSchema.make("ursynthetic"),
+        renewalOrderId: renewal.orderId,
         nextRenewalOn: startDate,
         amountValue: 599_000,
         amountExponent: 2,
@@ -375,6 +378,10 @@ it("leaves a purchase made by a running renewal alone", async () => {
         quoteFingerprint: "b".repeat(64),
         acceptedAt: Temporal.Now.instant(),
       });
+      yield* db
+        .update(passPurchases)
+        .set({ renewalAgreementId: "running-renewal" })
+        .where(eq(passPurchases.id, renewal.orderId));
       expect(yield* Effect.flip(begin(startDate))).toMatchObject({
         reason: "purchase-conflict",
       });

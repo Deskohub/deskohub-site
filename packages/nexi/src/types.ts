@@ -453,7 +453,8 @@ export interface VerifyPaymentOutcomeInput {
   /** Integer minor-unit/scaled amount string, matching the submitted order amount. */
   readonly amount: string;
   readonly currency?: NexiCurrency;
-  readonly securityToken: string;
+  /** Null for a payment without a payment page, which has no token to compare. */
+  readonly securityToken: string | null;
   /**
    * Bounds the order lookup, retries included. Without it, retryable failures
    * are retried until the retry policy gives up.

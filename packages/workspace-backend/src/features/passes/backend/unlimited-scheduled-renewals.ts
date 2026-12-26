@@ -9,9 +9,9 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
+import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getUnlimitedPassPrice } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { catalogCoffeeAmountMinor } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
-import { getUnlimitedPassEndDate } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   moneyEquals,
@@ -23,26 +23,19 @@ import {
   type PlainDate,
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import {
-  and,
-  asc,
-  eq,
-  exists,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-} from "drizzle-orm";
-import { Data, Effect, Schema } from "effect";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { Data, Effect, Predicate, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
-  unlimitedAutoRenewalAuthorizations as authorizations,
+  unlimitedRenewalAgreements as agreements,
   customerAccounts,
+  unlimitedRenewalNotices as notices,
   orders,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalReminderDeliveries as reminders,
+  type UnlimitedRenewalProblem,
 } from "../../../db/schema";
+import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import {
   CustomerAccountSections,
   HeldCustomerAccount,
@@ -55,17 +48,29 @@ import { NexiAmountFromWorkspaceMoney } from "../../checkout/backend/payment/nex
 import { nexiCurrencyOverride } from "../../checkout/backend/payment/nexi-currency";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
 import { makeDiscountCommitment } from "../../discounts/commitment";
-import { getPassPurchasePriceFingerprint } from "./entry-pack-quote";
+import {
+  hasUnlimitedPassFirstDayEnded,
+  settlePassPurchase,
+  unconfirmedRenewalChargeCode,
+} from "./entry-pack-settlement";
 import { readPassDesksToKeep } from "./pass-desks";
+import { readUnlimitedPassDays } from "./settle-unlimited-pass-days";
 import { readUnlimitedAutoRenewalDisclosure } from "./unlimited-auto-renewal";
 import {
-  eligibleUnlimitedRenewalSource,
-  unlimitedRenewalIntentOpen,
+  claimRenewalOrder,
+  endMissedRenewals,
+} from "./unlimited-auto-renewal-ledger";
+import {
+  isRenewablePass,
+  isRenewalAgreementOpen,
+  renewalAmount,
+  selectRenewingPasses,
 } from "./unlimited-auto-renewals";
 import { withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
 import {
   createUnlimitedPassHolds,
   reconfirmUnlimitedPassHolds,
+  releaseUnlimitedPassDays,
 } from "./unlimited-pass-holds";
 import {
   findPendingUnlimitedRenewal,
@@ -75,115 +80,194 @@ import {
 import { renewalBilling } from "./unlimited-renewal-billing";
 import { settleUnlimitedRenewalPayment } from "./unlimited-renewal-payment";
 
-class RenewalUnavailable extends Data.TaggedError("RenewalUnavailable") {}
+type RenewalAgreement = typeof agreements.$inferSelect;
 
-const dueRenewals = Effect.fnUntraced(function* (
-  today: PlainDate,
-  orderId?: OrderId
-) {
-  const { db } = yield* WorkspaceDatabase;
-  return yield* db
-    .select({
-      purchase: passPurchases,
-      authorization: authorizations,
-      customerId: orders.dotyposCustomerId,
-    })
-    .from(authorizations)
-    .innerJoin(
-      paymentAttempts,
-      eq(paymentAttempts.id, authorizations.paymentAttemptId)
-    )
-    .innerJoin(
-      orders,
-      and(
-        eq(orders.id, paymentAttempts.orderId),
-        eq(orders.activePaymentAttemptId, paymentAttempts.id)
-      )
-    )
-    .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
-    .innerJoin(
-      customerAccounts,
-      eq(customerAccounts.id, passPurchases.buyerAccountId)
-    )
-    .innerJoin(
-      reminders,
-      and(
-        eq(reminders.paymentAttemptId, authorizations.paymentAttemptId),
-        eq(reminders.renewalOn, authorizations.nextRenewalOn),
-        eq(reminders.state, "sent")
-      )
-    )
-    .where(
-      and(
-        eligibleUnlimitedRenewalSource,
-        unlimitedRenewalIntentOpen,
-        eq(paymentAttempts.provider, "nexi"),
-        eq(authorizations.nextRenewalOn, today),
-        eq(passPurchases.validUntil, today),
-        eq(customerAccounts.dotyposCustomerId, orders.dotyposCustomerId),
-        isNotNull(authorizations.providerContractId),
-        isNull(authorizations.scheduledOrderId),
-        orderId ? eq(orders.id, orderId) : undefined
-      )
-    )
-    .orderBy(asc(authorizations.acceptedAt));
-});
+/** Why a renewal wasn't charged at this try. */
+class RenewalUnavailable extends Data.TaggedError("RenewalUnavailable")<{
+  readonly problem: UnlimitedRenewalProblem;
+}> {}
 
-const inRenewalWindow = (now: Temporal.Instant, today: PlainDate) => {
-  const local = now.toZonedDateTimeISO(
-    workspaceSiteConstants.location.timeZone
-  );
-  return (
-    local.toPlainDate().toString() === today &&
-    local.hour === 0 &&
-    local.minute < 10
-  );
+/**
+ * A renewal is tried from midnight until this hour in Prague, before the
+ * member's new day begins. Nobody is charged for a renewal during the day.
+ */
+const renewalWindowEndHour = 6;
+
+/** Long enough for the next runs to finish bookings that one run left undone. */
+const renewalHoldLifetime = { minutes: 30 } as const;
+
+/** How long one run keeps starting renewals. The next run takes the rest. */
+const startingBudget = { minutes: 2 } as const;
+
+const inRenewalWindow = (now: Temporal.Instant, today: PlainDate) =>
+  getCurrentWorkspaceDate(now).toString() === today &&
+  now.toZonedDateTimeISO(workspaceSiteConstants.location.timeZone).hour <
+    renewalWindowEndHour;
+
+const problemOf = (error: Error): UnlimitedRenewalProblem => {
+  if (error instanceof RenewalUnavailable) return error.problem;
+  const tag = Predicate.hasProperty(error, "_tag") ? String(error._tag) : "";
+  switch (tag) {
+    case "UnlimitedPassCapacityUnavailable":
+      return "desk-unavailable";
+    case "UnlimitedPassAdmissionError":
+      return "pass-changed";
+    case "UnlimitedPassHoldsUnavailable":
+    case "TimeoutError":
+      return "dotypos-unavailable";
+    default:
+      return tag.startsWith("Dotypos") ? "dotypos-unavailable" : "other";
+  }
 };
 
+/**
+ * Gives up an order that was never charged, so the renewal can take another.
+ * Its bookings are cancelled now if Dotypos answers, else by the pass
+ * reconciliation.
+ */
+const abandonRenewalOrder = Effect.fn("abandonRenewalOrder")(function* (
+  orderId: OrderId
+) {
+  const { db, transaction } = yield* WorkspaceDatabase;
+  yield* Effect.gen(function* () {
+    const purchase = yield* transaction(
+      Effect.gen(function* () {
+        yield* db
+          .update(orders)
+          .set({ paymentState: "expired", updatedAt: yield* currentInstant })
+          .where(
+            and(
+              eq(orders.id, orderId),
+              eq(orders.paymentState, "not_started"),
+              isNull(orders.activePaymentAttemptId)
+            )
+          );
+        yield* settlePassPurchase(orderId);
+        const [ended] = yield* db
+          .select()
+          .from(passPurchases)
+          .where(
+            and(eq(passPurchases.id, orderId), eq(passPurchases.status, "void"))
+          );
+        return ended;
+      })
+    );
+    if (purchase) yield* releaseUnlimitedPassDays(purchase);
+  }).pipe(
+    WorkspaceLockSections.passPurchaseFulfillment(orderId),
+    WorkspaceLockSections.unlimitedPassRecovery(orderId)
+  );
+});
+
+/**
+ * Keeps the order an interrupted try left if its bookings can still be
+ * finished, and gives it up otherwise. Runs before the account section, which
+ * a pass's recovery section may not be entered from.
+ */
+const settleInterruptedOrder = Effect.fn("settleInterruptedRenewalOrder")(
+  function* (orderId: OrderId) {
+    const { db } = yield* WorkspaceDatabase;
+    const now = yield* currentInstant;
+    const [purchase] = yield* db
+      .select({ holdsExpireAt: passPurchases.holdsExpireAt })
+      .from(passPurchases)
+      .where(
+        and(
+          eq(passPurchases.id, orderId),
+          eq(passPurchases.status, "pending_payment")
+        )
+      );
+    const days = yield* readUnlimitedPassDays(orderId);
+    const canFinish =
+      purchase?.holdsExpireAt &&
+      Temporal.Instant.compare(now, purchase.holdsExpireAt) < 0 &&
+      days.every(
+        ({ reservationState, failureCode }) =>
+          failureCode !== ambiguousPassDayHoldCode &&
+          (reservationState === "held" || reservationState === "creating_hold")
+      );
+    if (!canFinish) yield* abandonRenewalOrder(orderId);
+  }
+);
+
+/** Everything the charge needs, with the desk held in Dotypos for all days. */
 const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
   today: PlainDate,
-  sourceId: OrderId,
-  orderId: OrderId
+  agreementId: string
 ) {
   const { accountId, email } = yield* HeldCustomerAccount;
   const { db, transaction } = yield* WorkspaceDatabase;
-  const [source] = yield* dueRenewals(today, sourceId);
-  if (!source || source.purchase.buyerAccountId !== accountId) return;
-  const { purchase, authorization, customerId } = source;
-  const contractId = authorization.providerContractId;
   const now = yield* currentInstant;
-  if (yield* findPendingUnlimitedRenewal(sourceId, accountId, now)) return;
-  const selection = yield* readUnlimitedPassRenewal(sourceId, accountId, now);
-  const disclosure = yield* readUnlimitedAutoRenewalDisclosure(purchase);
-  const handler = (yield* OrderPaymentHandlers).byKind["pass-purchase"];
+  const [renewing] = yield* selectRenewingPasses(db).where(
+    and(
+      eq(agreements.id, agreementId),
+      eq(agreements.accountId, accountId),
+      eq(agreements.nextRenewalOn, today),
+      isRenewalAgreementOpen,
+      isNull(agreements.chargeStartedAt),
+      isRenewablePass,
+      eq(paymentAttempts.provider, "nexi"),
+      eq(passPurchases.validUntil, today),
+      eq(customerAccounts.dotyposCustomerId, orders.dotyposCustomerId)
+    )
+  );
+  if (!renewing)
+    return yield* new RenewalUnavailable({ problem: "pass-changed" });
+  const { agreement, purchase, paidAttemptId, orderCustomerId } = renewing;
+  const [reminder] = yield* db
+    .select({ state: notices.state })
+    .from(notices)
+    .where(
+      and(
+        eq(notices.agreementId, agreementId),
+        eq(notices.kind, "reminder"),
+        eq(notices.renewalOn, today),
+        eq(notices.state, "sent")
+      )
+    );
+  if (!reminder)
+    return yield* new RenewalUnavailable({ problem: "reminder-not-sent" });
+
+  const [interrupted] = agreement.renewalOrderId
+    ? yield* db
+        .select()
+        .from(passPurchases)
+        .where(eq(passPurchases.id, agreement.renewalOrderId))
+    : [];
   if (
-    !handler ||
-    !contractId ||
-    !selection ||
-    selection.startDate !== today ||
-    !disclosure ||
-    disclosure.termsHash !== authorization.termsHash ||
-    !moneyEquals(disclosure.amount, {
-      value: authorization.amountValue,
-      exponent: authorization.amountExponent,
-      currency: authorization.currency,
-    })
+    !interrupted &&
+    (yield* findPendingUnlimitedRenewal(purchase.id, accountId, now))
   )
-    return yield* new RenewalUnavailable();
+    return yield* new RenewalUnavailable({ problem: "checkout-open" });
+  const selection = yield* readUnlimitedPassRenewal(
+    purchase.id,
+    accountId,
+    now
+  );
+  if (!selection || selection.startDate !== today)
+    return yield* new RenewalUnavailable({ problem: "pass-changed" });
+  const disclosure = yield* readUnlimitedAutoRenewalDisclosure(purchase);
+  if (
+    !disclosure ||
+    disclosure.termsHash !== agreement.termsHash ||
+    !moneyEquals(disclosure.amount, renewalAmount(agreement))
+  )
+    return yield* new RenewalUnavailable({ problem: "terms-or-price-changed" });
   const previous = yield* (yield* AccountingDocumentSnapshots).findPassPurchase(
-    authorization.paymentAttemptId
+    paidAttemptId
   );
   if (
     previous?.product.kind !== "unlimited" ||
     previous.product.tier !== selection.tier ||
     Boolean(previous.coffeeAmountMinor) !== Boolean(purchase.unlimitedCoffee)
   )
-    return yield* new RenewalUnavailable();
+    return yield* new RenewalUnavailable({ problem: "pass-changed" });
   const profile = yield* (yield* CustomerDotyposAdapter).readCustomerProfile(
-    customerId
+    orderCustomerId
   );
   const billing = profile && renewalBilling(previous.billing, profile.billing);
-  if (!profile || !billing) return yield* new RenewalUnavailable();
+  if (!profile || !billing)
+    return yield* new RenewalUnavailable({ problem: "billing-incomplete" });
   const customerName = [profile.firstName, profile.lastName]
     .filter(Boolean)
     .join(" ");
@@ -191,6 +275,21 @@ const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
     kind: "person" as const,
     legalName: customerName,
   };
+
+  const customerReference = getSavedCardCustomerReference(accountId);
+  const listed = yield* (yield* NexiService).listCustomerContracts({
+    customerId: customerReference,
+    correlationId: NexiCorrelationIdSchema.make(randomUUID()),
+  });
+  if (
+    !listed.some(
+      ({ contractId, contractType }) =>
+        contractId === agreement.providerContractId &&
+        contractType === "MIT_SCHEDULED"
+    )
+  )
+    return yield* new RenewalUnavailable({ problem: "card-missing" });
+
   const product = { kind: "unlimited", tier: selection.tier } as const;
   const price = getUnlimitedPassPrice(product);
   const coffeeAmountMinor = catalogCoffeeAmountMinor(purchase.unlimitedCoffee);
@@ -201,100 +300,127 @@ const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
     totalDiscount: moneyWithValue(0, price),
     discounts: [],
   };
-  const preferredDeskIds = yield* readPassDesksToKeep(sourceId);
-  if (selection.tier !== "open-space" && preferredDeskIds.length === 0)
-    return yield* new RenewalUnavailable();
-  const customerReference = getSavedCardCustomerReference(accountId);
-  const nexi = yield* NexiService;
-  const listed = yield* nexi.listCustomerContracts({
-    customerId: customerReference,
-    correlationId: NexiCorrelationIdSchema.make(randomUUID()),
+  const placeOrder = Effect.gen(function* () {
+    const preferredDeskIds = yield* readPassDesksToKeep(purchase.id);
+    if (selection.tier !== "open-space" && preferredDeskIds.length === 0)
+      return yield* new RenewalUnavailable({ problem: "desk-unavailable" });
+    const abandoned = yield* db
+      .select({ id: passPurchases.id })
+      .from(passPurchases)
+      .where(
+        and(
+          eq(passPurchases.renewalAgreementId, agreementId),
+          eq(passPurchases.validFrom, today),
+          eq(passPurchases.status, "void")
+        )
+      );
+    const orderId = orderIdSchema.make(randomUUID());
+    const party = { accountId, customerId: orderCustomerId };
+    return yield* withUnlimitedPassCapacity(
+      {
+        selection,
+        startDate: Temporal.PlainDate.from(today),
+        preferredDeskIds,
+        abandonedOrderIds: new Set(abandoned.map(({ id }) => id)),
+      },
+      ({ days, pinnedDesk }) =>
+        transaction(
+          Effect.gen(function* () {
+            if (pinnedDesk && !preferredDeskIds.includes(pinnedDesk.id))
+              return yield* new RenewalUnavailable({
+                problem: "desk-unavailable",
+              });
+            const createdAt = yield* currentInstant;
+            const successor = yield* recordUnlimitedPassOrder({
+              orderId,
+              buyer: party,
+              holder: party,
+              createdAt,
+              selection,
+              locale: purchase.locale,
+              renewsPassId: purchase.id,
+              autoRenew: true,
+              renewal: {
+                agreementId,
+                deskName: pinnedDesk?.name?.trim() || null,
+                holdsExpireAt: createdAt.add(renewalHoldLifetime),
+              },
+              quote: {
+                ...quote,
+                ...(coffeeAmountMinor && { unlimitedCoffee: true as const }),
+              },
+              days: days.map((day) => ({
+                ...day,
+                serviceDate: plainDateStringSchema.make(
+                  day.serviceDate.toString()
+                ),
+              })),
+            });
+            if (
+              !(yield* claimRenewalOrder({
+                agreementId,
+                orderId,
+                renewalOn: today,
+              }))
+            )
+              return yield* new RenewalUnavailable({ problem: "pass-changed" });
+            return successor;
+          })
+        )
+    );
   });
-  if (
-    !listed.some(
-      (c) => c.contractId === contractId && c.contractType === "MIT_SCHEDULED"
-    )
-  )
-    return yield* new RenewalUnavailable();
-  const amount = disclosure.amount;
+  const next = interrupted ?? (yield* placeOrder);
+  yield* createUnlimitedPassHolds(next);
+  yield* reconfirmUnlimitedPassHolds(next);
+  return {
+    orderId: next.id,
+    contractId: agreement.providerContractId,
+    customerReference,
+    amount: disclosure.amount,
+    locale: purchase.locale,
+    commitment: makeDiscountCommitment({
+      product,
+      firstServiceDate: today,
+      applications: [],
+    }),
+    snapshot: {
+      orderId: next.id,
+      dotyposCustomerId: orderCustomerId,
+      locale: purchase.locale,
+      supplier: workspaceAccountingSupplier,
+      buyer,
+      billing,
+      delivery: { email },
+      product,
+      serviceDate: today,
+      quote,
+      ...(coffeeAmountMinor !== null && { coffeeAmountMinor }),
+    },
+  };
+});
+
+/**
+ * Admits the renewal's one charge and sends it once. The stored attempt is the
+ * claim: a crash or a lost answer after it can still be a paid order, so only
+ * the lookup at Nexi is repeated.
+ */
+const chargeRenewal = Effect.fn("chargeUnlimitedRenewal")(function* (
+  today: PlainDate,
+  prepared: Effect.Success<ReturnType<typeof prepareRenewal>>
+) {
+  const handler = (yield* OrderPaymentHandlers).byKind["pass-purchase"];
+  const nexi = yield* NexiService;
+  const { orderId, contractId, customerReference, amount, locale } = prepared;
   const currency = yield* nexiCurrencyOverride;
   const providerAmount = yield* Schema.encodeEffect(
     NexiAmountFromWorkspaceMoney
   )(currency ? { ...amount, currency } : amount);
-  const party = { accountId, customerId };
-  const locale = purchase.locale;
-  const next = yield* withUnlimitedPassCapacity(
-    { selection, startDate: Temporal.PlainDate.from(today), preferredDeskIds },
-    ({ days, pinnedDesk }) =>
-      transaction(
-        Effect.gen(function* () {
-          if (pinnedDesk && !preferredDeskIds.includes(pinnedDesk.id))
-            return yield* new RenewalUnavailable();
-          const successor = yield* recordUnlimitedPassOrder({
-            orderId,
-            buyer: party,
-            holder: party,
-            createdAt: now,
-            selection,
-            locale,
-            renewsPassId: sourceId,
-            autoRenew: true,
-            quote: {
-              ...quote,
-              ...(coffeeAmountMinor && { unlimitedCoffee: true as const }),
-            },
-            days: days.map((day) => ({
-              ...day,
-              serviceDate: plainDateStringSchema.make(
-                day.serviceDate.toString()
-              ),
-            })),
-          });
-          const [claim] = yield* db
-            .update(authorizations)
-            .set({ scheduledOrderId: orderId })
-            .where(
-              and(
-                eq(
-                  authorizations.paymentAttemptId,
-                  authorization.paymentAttemptId
-                ),
-                eq(authorizations.providerContractId, contractId),
-                eq(authorizations.nextRenewalOn, today),
-                unlimitedRenewalIntentOpen,
-                isNull(authorizations.scheduledOrderId)
-              )
-            )
-            .returning({ id: authorizations.paymentAttemptId });
-          if (!claim) return yield* new RenewalUnavailable();
-          return successor;
-        })
-      )
-  );
-  yield* createUnlimitedPassHolds(next);
-  yield* reconfirmUnlimitedPassHolds(next);
+  const startedAt = yield* currentInstant;
+  if (!handler || !inRenewalWindow(startedAt, today))
+    return yield* new RenewalUnavailable({ problem: "other" });
   const providerOrderId = NexiOrderIdSchema.make(
     `ur${randomBytes(8).toString("hex")}`
   );
-  const beforeAdmission = yield* currentInstant;
-  if (
-    !inRenewalWindow(beforeAdmission, today) ||
-    !next.holdsExpireAt ||
-    Temporal.Instant.compare(beforeAdmission, next.holdsExpireAt) >= 0
-  )
-    return yield* new RenewalUnavailable();
-  const [stillOpen] = yield* db
-    .select({ id: authorizations.paymentAttemptId })
-    .from(authorizations)
-    .where(
-      and(
-        eq(authorizations.scheduledOrderId, orderId),
-        unlimitedRenewalIntentOpen,
-        eq(authorizations.nextRenewalOn, today),
-        eq(authorizations.providerContractId, contractId)
-      )
-    );
-  if (!stillOpen) return yield* new RenewalUnavailable();
   const attempt = yield* handler.admitProvider({
     orderId,
     locale,
@@ -304,40 +430,11 @@ const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
     details: {
       approvedAfterAttemptId: null,
       recordConsent: Effect.void,
-      commitment: makeDiscountCommitment({
-        product,
-        firstServiceDate: today,
-        applications: [],
-      }),
-      renewal: {
-        providerContractId: contractId,
-        acceptedAt: authorization.acceptedAt,
-        quoteFingerprint: getPassPurchasePriceFingerprint(
-          quote,
-          coffeeAmountMinor
-        ),
-        disclosure: {
-          ...disclosure,
-          nextRenewalOn: getUnlimitedPassEndDate(today),
-        },
-      },
-      snapshot: {
-        orderId,
-        dotyposCustomerId: customerId,
-        locale,
-        supplier: workspaceAccountingSupplier,
-        buyer,
-        billing,
-        delivery: { email },
-        product,
-        serviceDate: today,
-        quote,
-        ...(coffeeAmountMinor !== null && { coffeeAmountMinor }),
-      },
+      commitment: prepared.commitment,
+      renewal: { kind: "charged", providerContractId: contractId },
+      snapshot: prepared.snapshot,
     },
   });
-  // The committed order and attempt above are the sole dispatch claim.
-  // Even a lost response can represent a paid order. Only GET is repeated.
   yield* nexi
     .createMerchantInitiatedPayment({
       orderId: providerOrderId,
@@ -351,9 +448,138 @@ const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
         Effect.logWarning("Scheduled payment needs reconciliation")
       )
     );
-  return { orderId, providerOrderId, attemptId: attempt.id, amount };
+  return { orderId, providerOrderId, attemptId: attempt.id, amount, startedAt };
 });
 
+/**
+ * Settles the charges already sent. One Nexi hasn't answered for when its
+ * pass's first day is over can no longer give that pass, so it is written off:
+ * the customer may buy a pass again, and a payment found later is refunded.
+ */
+const settleStartedCharges = Effect.fn("settleStartedRenewalCharges")(
+  function* (input: { now: Temporal.Instant; limit: number }) {
+    const { db } = yield* WorkspaceDatabase;
+    const pending = yield* db
+      .select({
+        orderId: orders.id,
+        attempt: paymentAttempts,
+        startedAt: agreements.chargeStartedAt,
+        pass: { tier: passPurchases.tier, validFrom: passPurchases.validFrom },
+      })
+      .from(agreements)
+      .innerJoin(orders, eq(orders.id, agreements.renewalOrderId))
+      .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
+      .innerJoin(
+        paymentAttempts,
+        eq(paymentAttempts.id, orders.activePaymentAttemptId)
+      )
+      .where(
+        and(
+          eq(orders.paymentState, "pending"),
+          eq(paymentAttempts.provider, "nexi"),
+          inArray(paymentAttempts.state, ["created", "pending"])
+        )
+      )
+      .orderBy(asc(orders.updatedAt))
+      .limit(input.limit);
+    const handler = (yield* OrderPaymentHandlers).byKind["pass-purchase"];
+    for (const { orderId, attempt, startedAt, pass } of pending) {
+      if (!attempt.providerOrderId || !startedAt) continue;
+      yield* settleUnlimitedRenewalPayment({
+        orderId,
+        attemptId: attempt.id,
+        providerOrderId: NexiOrderIdSchema.make(attempt.providerOrderId),
+        amount: {
+          value: attempt.amountValue,
+          currency: attempt.currency,
+          exponent: attempt.amountExponent,
+        },
+        startedAt,
+      }).pipe(
+        Effect.flatMap((outcome) =>
+          handler &&
+          outcome === "pending" &&
+          hasUnlimitedPassFirstDayEnded(pass, input.now)
+            ? handler.markTerminal({
+                orderId,
+                id: attempt.id,
+                state: "expired",
+                failureCode: unconfirmedRenewalChargeCode,
+              })
+            : Effect.void
+        ),
+        Effect.catch(() =>
+          Effect.logWarning("Scheduled payment remains unresolved")
+        )
+      );
+      // Rotate inconclusive reads behind other pending orders on the next run.
+      yield* db
+        .update(orders)
+        .set({ updatedAt: input.now })
+        .where(
+          and(
+            eq(orders.id, orderId),
+            eq(orders.paymentState, "pending"),
+            eq(orders.activePaymentAttemptId, attempt.id)
+          )
+        );
+    }
+  }
+);
+
+const renewAgreement = Effect.fn("renewUnlimitedAgreement")(function* (
+  today: PlainDate,
+  { id, accountId, renewalOrderId }: RenewalAgreement
+) {
+  const { db } = yield* WorkspaceDatabase;
+  const accounts = yield* CustomerAccountSections;
+  const isStillDue = and(
+    eq(agreements.id, id),
+    eq(agreements.nextRenewalOn, today),
+    isRenewalAgreementOpen,
+    isNull(agreements.chargeStartedAt)
+  );
+  yield* db
+    .update(agreements)
+    .set({ renewalTriedAt: yield* currentInstant })
+    .where(isStillDue);
+  // Slow Dotypos reads end a try before the charge exists, never after.
+  const settled = renewalOrderId
+    ? settleInterruptedOrder(renewalOrderId).pipe(Effect.timeout("90 seconds"))
+    : Effect.void;
+  yield* settled.pipe(
+    Effect.andThen(
+      accounts.withActiveAccount(
+        accountId,
+        prepareRenewal(today, id).pipe(
+          Effect.timeout("90 seconds"),
+          Effect.flatMap((prepared) => chargeRenewal(today, prepared))
+        ),
+        { recheck: "active" }
+      )
+    ),
+    Effect.flatMap(settleUnlimitedRenewalPayment),
+    Effect.catch(
+      Effect.fnUntraced(function* (error) {
+        const problem = problemOf(error);
+        yield* Effect.logWarning(
+          "Scheduled Unlimited renewal could not complete",
+          { agreementId: id, problem }
+        );
+        yield* db
+          .update(agreements)
+          .set({ renewalProblem: problem })
+          .where(isStillDue);
+      })
+    )
+  );
+});
+
+/**
+ * One scheduler run. It settles the charges already sent, then tries each
+ * renewal due today until the window closes. A renewal still uncharged by
+ * then ends, and its customer and staff are told.
+ */
 export const runScheduledUnlimitedRenewals = Effect.fn(
   "runScheduledUnlimitedRenewals"
 )(function* (input: {
@@ -361,101 +587,40 @@ export const runScheduledUnlimitedRenewals = Effect.fn(
   limit: number;
   salesOpen: boolean;
 }) {
-  const { db } = yield* WorkspaceDatabase;
-  const accounts = yield* CustomerAccountSections;
+  const { db, transaction } = yield* WorkspaceDatabase;
   const today = plainDateStringSchema.make(
     getCurrentWorkspaceDate(input.now).toString()
   );
-  const pending = yield* db
-    .select({ orderId: orders.id, attempt: paymentAttempts })
-    .from(authorizations)
-    .innerJoin(orders, eq(orders.id, authorizations.scheduledOrderId))
-    .innerJoin(
-      paymentAttempts,
-      eq(paymentAttempts.id, orders.activePaymentAttemptId)
-    )
+  yield* settleStartedCharges(input);
+  const inWindow = inRenewalWindow(input.now, today);
+  yield* transaction(
+    endMissedRenewals({ at: input.now, today, todayMissed: !inWindow })
+  );
+  if (!input.salesOpen || !inWindow) return;
+
+  const due = yield* db
+    .select()
+    .from(agreements)
     .where(
       and(
-        eq(orders.paymentState, "pending"),
-        eq(paymentAttempts.provider, "nexi"),
-        inArray(paymentAttempts.state, ["created", "pending"])
+        isRenewalAgreementOpen,
+        isNotNull(agreements.currentPassId),
+        eq(agreements.nextRenewalOn, today),
+        isNull(agreements.chargeStartedAt)
       )
     )
-    .orderBy(asc(orders.updatedAt))
-    .limit(input.limit);
-  for (const { orderId, attempt } of pending) {
-    if (!attempt.providerOrderId) continue;
-    yield* settleUnlimitedRenewalPayment({
-      orderId,
-      attemptId: attempt.id,
-      providerOrderId: NexiOrderIdSchema.make(attempt.providerOrderId),
-      amount: {
-        value: attempt.amountValue,
-        currency: attempt.currency,
-        exponent: attempt.amountExponent,
-      },
-    }).pipe(
-      Effect.catch(() =>
-        Effect.logWarning("Scheduled payment remains unresolved")
-      )
+    .orderBy(
+      sql`${agreements.renewalTriedAt} asc nulls first`,
+      asc(agreements.acceptedAt)
     );
-    // Rotate inconclusive reads behind other pending orders on the next run.
-    yield* db
-      .update(orders)
-      .set({ updatedAt: input.now })
-      .where(
-        and(
-          eq(orders.id, orderId),
-          eq(orders.paymentState, "pending"),
-          eq(orders.activePaymentAttemptId, attempt.id)
-        )
-      );
-  }
-  if (!input.salesOpen) return;
-  // The ten-minute scheduler may reconcile uncertain payments throughout
-  // the day, but only its midnight run can initiate a new charge.
-  if (!inRenewalWindow(input.now, today)) {
-    // A missed dispatch is final. In particular, a later capacity change or
-    // service restart must not turn a missed midnight into a daytime charge.
-    const paidSource = db
-      .select({ id: paymentAttempts.id })
-      .from(paymentAttempts)
-      .where(
-        and(
-          eq(paymentAttempts.id, authorizations.paymentAttemptId),
-          eq(paymentAttempts.state, "paid")
-        )
-      );
-    yield* db
-      .update(authorizations)
-      .set({ cancelledAt: input.now })
-      .where(
-        and(
-          unlimitedRenewalIntentOpen,
-          isNotNull(authorizations.providerContractId),
-          isNull(authorizations.scheduledOrderId),
-          lte(authorizations.nextRenewalOn, today),
-          exists(paidSource)
-        )
-      );
-    return;
-  }
-  for (const { purchase } of yield* dueRenewals(today)) {
-    if (!inRenewalWindow(yield* currentInstant, today)) break;
-    const orderId = orderIdSchema.make(randomUUID());
-    yield* accounts
-      .withActiveAccount(
-        purchase.buyerAccountId,
-        prepareRenewal(today, purchase.id, orderId),
-        { recheck: "active" }
-      )
-      .pipe(
-        Effect.flatMap((payment) =>
-          payment ? settleUnlimitedRenewalPayment(payment) : Effect.void
-        ),
-        Effect.catch(() =>
-          Effect.logWarning("Scheduled Unlimited renewal could not complete")
-        )
-      );
+  const startUntil = input.now.add(startingBudget);
+  for (const agreement of due) {
+    const now = yield* currentInstant;
+    if (
+      !inRenewalWindow(now, today) ||
+      Temporal.Instant.compare(now, startUntil) >= 0
+    )
+      break;
+    yield* renewAgreement(today, agreement);
   }
 });

@@ -6,7 +6,6 @@ import {
   EmailServiceTag,
 } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
-import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Layer } from "effect";
@@ -18,29 +17,17 @@ import {
 } from "./unlimited-renewal-failure-email";
 
 const orderId = orderIdSchema.make("11111111-1111-4111-8111-111111111111");
-const paymentAttemptId = paymentAttemptIdSchema.make(
-  "22222222-2222-4222-8222-222222222222"
-);
+const agreementId = "22222222-2222-4222-8222-222222222222";
 const renewalOn = plainDateStringSchema.make("2027-03-31");
 const checkoutUrl = "https://workspace.example/en-US/passes/unlimited";
 
 describe("sendUnlimitedRenewalFailureEmail", () => {
   test.each([
-    [
-      "en-US",
-      "We won't retry the charge automatically",
-      "Start new checkout",
-      "CZK",
-    ],
-    [
-      "cs-CZ",
-      "Platbu nebudeme automaticky opakovat",
-      "Zahájit nový nákup",
-      "Kč",
-    ],
+    ["en-US", "CZK"],
+    ["cs-CZ", "Kč"],
   ] as const)(
     "sends the %s renewal failure and new checkout",
-    async (locale, expectedNoRetry, expectedCheckout, expectedCurrency) => {
+    async (locale, expectedCurrency) => {
       const sent: EmailMessage[] = [];
       const recipientEmail = testEmailAddress("renewal-failure");
       const emailLayer = Layer.mergeAll(
@@ -68,7 +55,8 @@ describe("sendUnlimitedRenewalFailureEmail", () => {
       const result = await Effect.runPromise(
         sendUnlimitedRenewalFailureEmail({
           orderId,
-          paymentAttemptId,
+          agreementId,
+          outcome: "payment-failed",
           renewalOn,
           amount: { value: 599000, exponent: 2, currency: "CZK" },
           recipient: { email: recipientEmail, name: "Ada Lovelace" },
@@ -89,21 +77,22 @@ describe("sendUnlimitedRenewalFailureEmail", () => {
         name: "Ada Lovelace",
       });
       expect(message?.idempotencyKey).toBe(
-        unlimitedRenewalFailureEmailIdempotencyKey(orderId)
+        unlimitedRenewalFailureEmailIdempotencyKey(
+          agreementId,
+          renewalOn,
+          "payment-failed"
+        )
       );
       expect(message?.tags).toEqual([
         unlimitedRenewalFailureEmailKind.category,
       ]);
       expect(message?.metadata).toMatchObject({
         orderId,
-        paymentAttemptId,
         renewalOn,
       });
       expect(message?.sensitiveContent).toBe(true);
-      expect(message?.text).toContain(expectedNoRetry);
       expect(message?.text).toContain("31");
       expect(message?.html).toContain(expectedCurrency);
-      expect(message?.html).toContain(expectedCheckout);
       expect(message?.html).toContain(checkoutUrl);
     }
   );

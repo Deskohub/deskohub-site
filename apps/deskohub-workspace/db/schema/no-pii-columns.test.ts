@@ -111,6 +111,10 @@ const allowedColumns = new Map([
     "public.workspace_reservations.active_customer_email_delivery_open_space_tables",
     "Open Space table labels retained for email delivery retries",
   ],
+  [
+    "public.pass_purchases.renewed_desk_name",
+    "desk label retained for the renewal receipt's retries",
+  ],
   // An administrator's login email recorded as provenance on what they did,
   // so it stays readable after the account is deleted.
   [

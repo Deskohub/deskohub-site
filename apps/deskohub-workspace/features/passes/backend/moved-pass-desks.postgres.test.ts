@@ -507,18 +507,19 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             "update pass_purchases set auto_renew = true where id = $1",
             [passId]
           );
+          const agreementId = crypto.randomUUID();
           await pool.query(
-            `insert into unlimited_auto_renewal_authorizations
-               (payment_attempt_id, provider_contract_id, holder_version, next_renewal_on,
-                amount_value, amount_exponent, currency, terms_path, terms_hash,
+            `insert into unlimited_renewal_agreements
+               (id, accepted_attempt_id, account_id, current_pass_id, provider_contract_id,
+                next_renewal_on, amount_value, amount_exponent, currency, terms_path, terms_hash,
                 quote_fingerprint, accepted_at)
-             values ($1, 'synthetic-contract', 0, $2, 599000, 2, 'CZK', '/terms', $3, $3, now())`,
-            [attemptId, validUntil, termsHash]
+             values ($1, $2, $3, $4, 'synthetic-contract', $5, 599000, 2, 'CZK', '/terms', $6, $6, now())`,
+            [agreementId, attemptId, accountId, passId, validUntil, termsHash]
           );
           await pool.query(
-            `insert into unlimited_auto_renewal_reminder_deliveries
-               (payment_attempt_id, renewal_on, state, sent_at) values ($1, $2, 'sent', now())`,
-            [attemptId, validUntil]
+            `insert into unlimited_renewal_notices
+               (agreement_id, kind, renewal_on, state, sent_at) values ($1, 'reminder', $2, 'sent', now())`,
+            [agreementId, validUntil]
           );
           const now = Temporal.PlainDate.from(validUntil)
             .toZonedDateTime("Europe/Prague")
@@ -578,7 +579,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             "select id from pass_purchases where renews_pass_id = $1",
             [passId]
           );
-          return rows[0] ? desksOf(rows[0].id) : "not renewed";
+          if (!rows[0]) return "not renewed";
+          renewalId = orderIdSchema.make(rows[0].id);
+          return desksOf(renewalId);
         },
       };
     };
@@ -820,13 +823,27 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     );
 
-    test("is named on the card from the first day of a renewal that had to change it", async () => {
-      const pass = await holdPass();
-      await pass.occupy(original, at(40));
-      expect(await pass.renew()).toEqual(["15"]);
-      const firstDay = Temporal.Instant.from(`${at(30)}T11:00:00Z`);
-      expect(await pass.renewalCard(firstDay)).toBe("Desk 15");
-    });
+    test.each([
+      ["the holder's extension", "renew"],
+      ["an automatic renewal", "renewAutomatically"],
+    ] as const)(
+      "is named on the card from the first day of %s that had to change it",
+      async (_label, renew) => {
+        const pass = await holdPass();
+        // An automatic renewal keeps a desk the pass had, so staff used 15 once.
+        await pass.staffMove(moved, 3);
+        await pass.occupy(original, at(40));
+        expect(await pass[renew]()).toEqual(["15"]);
+        for (const time of [
+          `${at(29)}T23:30:00Z`,
+          `${at(30)}T11:00:00Z`,
+          `${at(59)}T11:00:00Z`,
+        ])
+          expect(await pass.renewalCard(Temporal.Instant.from(time))).toBe(
+            "Desk 15"
+          );
+      }
+    );
 
     test("is free to change in the holder's extension only when none of the pass's desks is free", async () => {
       const pass = await holdPass();

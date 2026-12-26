@@ -43,6 +43,7 @@ export const sendUnlimitedAutoRenewalCancellationEmail = Effect.fn(
   readonly locale: Locale;
   readonly cancelledAt: Temporal.Instant;
   readonly lastPaidDay: PlainDate;
+  readonly chargeUnderWay: boolean;
 }) {
   const mailer = yield* EmailServiceTag;
   const { defaultFrom } = yield* EmailConfigTag;
@@ -52,6 +53,7 @@ export const sendUnlimitedAutoRenewalCancellationEmail = Effect.fn(
       orderId={input.orderId}
       cancelledAt={input.cancelledAt}
       lastPaidDay={input.lastPaidDay}
+      chargeUnderWay={input.chargeUnderWay}
     />
   );
 

@@ -38,7 +38,11 @@ export const isMockPaymentCapability = Schema.is(mockPaymentCapabilitySchema);
 const hashCapability = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 
-const hasMatchingCapability = (session: MockPaymentSession, token: string) =>
+const hasMatchingCapability = (
+  session: MockPaymentSession,
+  token: string | null
+) =>
+  token !== null &&
   isMatchingSecret(hashCapability(token), session.capabilityHash);
 
 const hasPaymentActivity = (session: MockPaymentSession) =>

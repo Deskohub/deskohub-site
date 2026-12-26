@@ -16,8 +16,16 @@ import { WorkspaceEmailDetails } from "./_components/workspace-email-details";
 import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
 import type { WorkspaceEmailDetail } from "./workspace-email-detail";
 
+/** What the customer is told happened to the renewal and to their money. */
+export type UnlimitedRenewalFailureOutcome =
+  | "payment-failed"
+  | "not-charged"
+  | "unconfirmed"
+  | "refund";
+
 export type UnlimitedRenewalFailureEmailProps = {
   readonly locale: Locale;
+  readonly outcome: UnlimitedRenewalFailureOutcome;
   readonly orderId: OrderId;
   readonly renewalOn: PlainDate;
   readonly amount: Money;
@@ -26,8 +34,31 @@ export type UnlimitedRenewalFailureEmailProps = {
 
 export const unlimitedRenewalFailureEmailSubject = ({
   locale,
-}: Pick<UnlimitedRenewalFailureEmailProps, "locale">) =>
-  m.unlimitedRenewalPaymentFailedEmailSubject({}, { locale });
+  outcome,
+}: Pick<UnlimitedRenewalFailureEmailProps, "locale" | "outcome">) =>
+  outcomeCopy[outcome].subject({}, { locale });
+
+const outcomeCopy = {
+  "payment-failed": {
+    subject: m.unlimitedRenewalPaymentFailedEmailSubject,
+    body: m.unlimitedRenewalPaymentFailedEmailBody,
+  },
+  "not-charged": {
+    subject: m.unlimitedRenewalNotRenewedEmailSubject,
+    body: m.unlimitedRenewalNotRenewedEmailBody,
+  },
+  unconfirmed: {
+    subject: m.unlimitedRenewalNotRenewedEmailSubject,
+    body: m.unlimitedRenewalUnconfirmedEmailBody,
+  },
+  refund: {
+    subject: m.unlimitedRenewalRefundedEmailSubject,
+    body: m.unlimitedRenewalRefundedEmailBody,
+  },
+} satisfies Record<
+  UnlimitedRenewalFailureOutcome,
+  Record<"subject" | "body", typeof m.unlimitedRenewalPaymentFailedEmailBody>
+>;
 
 export const unlimitedRenewalFailureDetails = ({
   locale,
@@ -53,18 +84,18 @@ export const unlimitedRenewalFailureDetails = ({
   ];
 };
 
-/** A transactional notice for a renewal Nexi definitively declined or cancelled. */
+/** Tells the customer that a planned renewal didn't happen. */
 export function UnlimitedRenewalFailureEmail(
   props: UnlimitedRenewalFailureEmailProps
 ) {
-  const { locale, checkoutUrl } = props;
+  const { locale, checkoutUrl, outcome } = props;
   const subject = unlimitedRenewalFailureEmailSubject(props);
 
   return (
     <WorkspaceEmailLayout locale={locale} preview={subject}>
       <WorkspaceEmailHeading>{subject}</WorkspaceEmailHeading>
       <WorkspaceEmailBody>
-        {m.unlimitedRenewalPaymentFailedEmailBody({}, { locale })}
+        {outcomeCopy[outcome].body({}, { locale })}
       </WorkspaceEmailBody>
       <WorkspaceEmailDetails details={unlimitedRenewalFailureDetails(props)} />
       <Section className="mt-6 text-center">

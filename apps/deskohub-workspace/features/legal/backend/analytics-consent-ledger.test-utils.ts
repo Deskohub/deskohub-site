@@ -23,6 +23,7 @@ export const analyticsConsentLedgerOf = (
     record: () => Effect.die("not used"),
     mirror: () => Effect.die("not used"),
     listForAccount: () => Effect.die("not used"),
+    privacyNoticeVersion: () => Effect.die("not used"),
     currentDecision: (accountId) => {
       const consent = consentOf(accountId);
       if (consent === "unavailable") {

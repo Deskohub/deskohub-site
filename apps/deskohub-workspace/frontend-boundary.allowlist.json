@@ -556,6 +556,7 @@
   "features/passes/backend/unlimited-pass-recovery.ts",
   "features/passes/backend/unlimited-pass-start-dates.ts",
   "features/passes/backend/unlimited-pass-window.ts",
+  "features/passes/backend/unlimited-renewal.test-utils.ts",
   "features/pricing/backend/team-table-price-list.server.ts",
   "features/public-pages/backend/llms-txt.server.ts",
   "features/public-pages/backend/public-page-markdown.server.ts",

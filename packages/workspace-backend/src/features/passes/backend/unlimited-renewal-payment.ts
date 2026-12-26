@@ -5,9 +5,16 @@ import {
   NexiService,
 } from "@deskohub/nexi";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import {
+  getProviderOrderAbandonmentCutoff,
+  hasProviderPaymentActivity,
+} from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
-import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import {
+  currentInstant,
+  currentPreciseInstant,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Schema } from "effect";
 import { NexiAmountFromWorkspaceMoney } from "../../checkout/backend/payment/nexi-amount.codec";
 import { nexiCurrencyOverride } from "../../checkout/backend/payment/nexi-currency";
@@ -24,6 +31,8 @@ export const settleUnlimitedRenewalPayment = Effect.fn(
     readonly attemptId: PaymentAttemptId;
     readonly providerOrderId: string;
     readonly amount: Money;
+    /** When the charge was admitted, just before it was sent to Nexi. */
+    readonly startedAt: Temporal.Instant;
   }) {
     const handler = (yield* OrderPaymentHandlers).byKind["pass-purchase"];
     if (!handler) return "pending" as const;
@@ -52,7 +61,29 @@ export const settleUnlimitedRenewalPayment = Effect.fn(
         correlationId: NexiCorrelationIdSchema.make(order.correlationId),
       })
       .pipe(Effect.result);
+    // The charge is sent once, right after its admission. If Nexi still has no
+    // trace of it by now, the request never arrived and took no money.
+    const mayStillArrive =
+      Temporal.Instant.compare(
+        yield* currentInstant,
+        getProviderOrderAbandonmentCutoff(input.startedAt)
+      ) < 0;
+    const endLostCharge = () =>
+      handler
+        .markTerminal({
+          orderId: input.orderId,
+          id: input.attemptId,
+          state: "expired",
+          failureCode: "nexi_payment_never_arrived",
+        })
+        .pipe(Effect.as("failed" as const));
     if (lookup._tag === "Failure") {
+      if (
+        !mayStillArrive &&
+        lookup.failure._tag === "ExternalAPIError" &&
+        lookup.failure.statusCode === 404
+      )
+        return yield* endLostCharge();
       yield* Effect.logWarning(
         "Unlimited renewal payment lookup is inconclusive"
       );
@@ -75,6 +106,16 @@ export const settleUnlimitedRenewalPayment = Effect.fn(
       );
       return "pending" as const;
     }
+
+    if (
+      !mayStillArrive &&
+      !hasProviderPaymentActivity({
+        operationCount: providerOrder.operations.length,
+        authorizedAmount: providerOrder.authorizedAmount,
+        capturedAmount: providerOrder.capturedAmount,
+      })
+    )
+      return yield* endLostCharge();
 
     const executedPayment = providerOrder.operations.find(
       (operation) =>

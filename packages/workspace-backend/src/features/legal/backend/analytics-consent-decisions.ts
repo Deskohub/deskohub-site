@@ -30,12 +30,6 @@ export type AccountAnalyticsDecisionForDevice = {
   readonly decidedAt: Temporal.Instant;
 };
 
-/**
- * The version of the privacy notice now published in a locale; undefined
- * for a locale without one.
- */
-export type PrivacyNoticeVersion = (locale: Locale) => string | undefined;
-
 /** The analytics preference account preferences show. */
 export type AnalyticsPreferenceState =
   | { readonly status: "signed-out" }
@@ -95,20 +89,17 @@ export const recordBannerChoice = Effect.fn(
  */
 export const silentGrantInstant = Effect.fn(
   "AnalyticsConsent.silentGrantInstant"
-)(function* (
-  accountId: CustomerAccountId,
-  privacyNoticeVersion: PrivacyNoticeVersion
-) {
+)(function* (accountId: CustomerAccountId) {
   const ledger = yield* AnalyticsConsentLedger;
-  return Option.map(
-    Option.filter(
-      yield* ledger.currentDecision(accountId),
-      (current) =>
-        current.decision === "grant" &&
-        current.documentHash === privacyNoticeVersion(current.locale)
-    ),
-    (grant) => grant.decidedAt
-  );
+  const current = yield* ledger.currentDecision(accountId);
+  if (
+    Option.isNone(current) ||
+    current.value.decision !== "grant" ||
+    current.value.documentHash !==
+      (yield* ledger.privacyNoticeVersion(current.value.locale))
+  )
+    return Option.none<Temporal.Instant>();
+  return Option.some(current.value.decidedAt);
 });
 
 /**
@@ -191,19 +182,14 @@ export const resolveSignedInSilentGrant = Effect.fn(
   "AnalyticsConsent.resolveSilentGrant"
 )(function* ({
   deviceHoldsConsentCookie,
-  privacyNoticeVersion,
 }: {
   readonly deviceHoldsConsentCookie: boolean;
-  readonly privacyNoticeVersion: PrivacyNoticeVersion;
 }) {
   const session = yield* activeSession;
   if (Option.isNone(session) || deviceHoldsConsentCookie) {
     return Option.none<Temporal.Instant>();
   }
-  return yield* silentGrantInstant(
-    session.value.accountId,
-    privacyNoticeVersion
-  );
+  return yield* silentGrantInstant(session.value.accountId);
 });
 
 /**

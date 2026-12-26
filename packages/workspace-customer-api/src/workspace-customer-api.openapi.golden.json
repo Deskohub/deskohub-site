@@ -5197,7 +5197,7 @@
             }
           }
         },
-        "description": "Stops future automatic charges for the signed-in customer's Unlimited pass while preserving the paid period."
+        "description": "Stops future automatic charges for the signed-in customer's Unlimited pass while preserving the paid period. A charge that had already begun may still buy one more period, or is refunded in full."
       }
     },
     "/api/customer/passes/unlimited/start-dates": {
@@ -8639,6 +8639,10 @@
             "type": "string",
             "enum": ["customer", "replaced"]
           },
+          "failure": {
+            "type": "string",
+            "enum": ["payment-failed", "not-renewed"]
+          },
           "nextRenewalOn": {
             "$ref": "#/components/schemas/CustomerPlainDate"
           },
@@ -8646,6 +8650,9 @@
             "$ref": "#/components/schemas/Money"
           },
           "canChangeCard": {
+            "type": "boolean"
+          },
+          "inProgress": {
             "type": "boolean"
           },
           "termsPath": {

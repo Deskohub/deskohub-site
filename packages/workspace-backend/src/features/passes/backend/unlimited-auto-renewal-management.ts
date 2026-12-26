@@ -1,6 +1,5 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
-import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   currentInstant,
   plainDateStringSchema,
@@ -9,17 +8,14 @@ import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
-  unlimitedAutoRenewalAuthorizations as authorizations,
-  orders,
+  unlimitedRenewalAgreements as agreements,
   passPurchases,
 } from "../../../db/schema";
 import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
 import { requireVerifiedSession } from "../../account/backend/verified-customer-session";
 import { sendUnlimitedAutoRenewalCancellationEmail } from "./unlimited-auto-renewal-cancellation-email";
-import {
-  ownedUnlimitedAutoRenewals,
-  unlimitedRenewalIntentOpen,
-} from "./unlimited-auto-renewals";
+import { endRenewalForCustomer } from "./unlimited-auto-renewal-ledger";
+import { isRenewalChargeUnderWay } from "./unlimited-auto-renewals";
 
 const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
   function* (accountId: CustomerAccountId, orderId: OrderId) {
@@ -29,70 +25,58 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
       accountId,
       transaction(
         Effect.gen(function* () {
-          // Payment and pass lifecycle mutations lock this row before changing the pass.
-          const [order] = yield* db
-            .select({ id: orders.id })
-            .from(orders)
-            .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
+          // Any pass of the agreement stops it. The agreement's row decides
+          // between this and a renewal that starts its charge meanwhile.
+          const [renewal] = yield* db
+            .select({ agreement: agreements })
+            .from(passPurchases)
+            .innerJoin(
+              agreements,
+              eq(agreements.id, passPurchases.renewalAgreementId)
+            )
             .where(
               and(
-                eq(orders.id, orderId),
-                eq(orders.kind, "pass-purchase"),
-                eq(passPurchases.buyerAccountId, accountId),
-                eq(passPurchases.holderAccountId, accountId)
+                eq(passPurchases.id, orderId),
+                eq(agreements.accountId, accountId)
               )
             )
-            .for("no key update", { of: orders });
-          if (!order) return { status: "unavailable" as const };
-          const query = yield* ownedUnlimitedAutoRenewals(accountId, orderId);
-          const [renewal] = yield* query;
+            .for("no key update", { of: agreements });
+          const agreement = renewal?.agreement;
           // A replacement may have its own renewal. An old dialog cannot stop it.
-          if (!renewal || renewal.prepaidSuccessorOrderId)
+          if (!agreement?.currentPassId || agreement.endReason === "replaced")
             return { status: "unavailable" as const };
-          if (!renewal.cancelledAt) {
-            const cancelledAt = yield* currentInstant;
-            const today = getCurrentWorkspaceDate(cancelledAt);
-            if (Temporal.PlainDate.compare(renewal.nextRenewalOn, today) <= 0) {
-              return { status: "unavailable" as const };
-            }
-            const [changed] = yield* db
-              .update(authorizations)
-              .set({ cancelledAt })
-              .where(
-                and(
-                  eq(authorizations.paymentAttemptId, renewal.paymentAttemptId),
-                  unlimitedRenewalIntentOpen
-                )
-              )
-              .returning({ paymentAttemptId: authorizations.paymentAttemptId });
-            if (!changed) {
-              // Settlement can replace the authorization while this update waits.
-              // Only a prior cancellation of this same intent is idempotent.
-              const [current] = yield* query;
-              if (
-                current?.paymentAttemptId === renewal.paymentAttemptId &&
-                current.cancelledAt &&
-                !current.prepaidSuccessorOrderId
-              )
-                return { status: "already-cancelled" as const };
-              return { status: "unavailable" as const };
-            }
-            const end = Temporal.PlainDate.from(
-              renewal.accessEndsOn ?? renewal.validUntil
-            );
-            const lastPaidDay = plainDateStringSchema.make(
+          if (agreement.endedAt)
+            return { status: "already-cancelled" as const };
+          const cancelledAt = yield* currentInstant;
+          yield* endRenewalForCustomer(agreement.id, cancelledAt);
+          const [renewing] = yield* db
+            .select({
+              pass: passPurchases,
+              isChargeUnderWay: isRenewalChargeUnderWay(db),
+            })
+            .from(agreements)
+            .innerJoin(
+              passPurchases,
+              eq(passPurchases.id, agreements.currentPassId)
+            )
+            .where(eq(agreements.id, agreement.id));
+          if (!renewing)
+            return yield* Effect.die("The renewing pass is missing.");
+          const { pass, isChargeUnderWay } = renewing;
+          const end = Temporal.PlainDate.from(
+            pass.accessEndsOn ?? pass.validUntil
+          );
+          return {
+            status: "cancelled" as const,
+            orderId: pass.id,
+            paymentAttemptId: agreement.acceptedAttemptId,
+            cancelledAt,
+            lastPaidDay: plainDateStringSchema.make(
               end.subtract({ days: 1 }).toString()
-            );
-            return {
-              status: "cancelled" as const,
-              orderId: renewal.orderId,
-              paymentAttemptId: renewal.paymentAttemptId,
-              cancelledAt,
-              lastPaidDay,
-              locale: renewal.locale,
-            };
-          }
-          return { status: "already-cancelled" as const };
+            ),
+            chargeUnderWay: isChargeUnderWay,
+            locale: pass.locale,
+          };
         })
       ),
       { passPurchaseOrderId: orderId }
@@ -133,6 +117,7 @@ export const cancelSessionUnlimitedAutoRenewal = Effect.fn(
       locale: session.localePreference ?? result.locale,
       cancelledAt: result.cancelledAt,
       lastPaidDay: result.lastPaidDay,
+      chargeUnderWay: result.chargeUnderWay,
     }).pipe(
       Effect.catch((error) =>
         Effect.logWarning(

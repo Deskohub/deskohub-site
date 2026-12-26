@@ -5,7 +5,6 @@ import type {
   AnalyticsConsentDecisionSource,
   AnalyticsConsentMirrorSource,
 } from "@deskohub/workspace-domain/features/legal/analytics-consent-decision";
-import { getLegalDocumentVersion } from "@deskohub/workspace-domain/features/legal/legal-document-version";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { asc, desc, eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";
@@ -22,6 +21,8 @@ import {
   readLimitSentinel,
   requireWithinReadLimit,
 } from "../../../shared/backend/read-limit";
+import { WorkspaceFeatureFlagSourcesLoader } from "../../feature-flags/backend/workspace-feature-flag.service";
+import { publishedPrivacyNoticeVersion } from "./published-privacy-notice";
 
 /** The analytics consent ledger could not be read or written. */
 export class AnalyticsConsentUnavailable extends Data.TaggedError(
@@ -67,6 +68,8 @@ export type StoredAnalyticsConsentDecision = {
 };
 
 export interface IAnalyticsConsentLedger {
+  /** The version of the locale's privacy notice a decision made now is given under. */
+  readonly privacyNoticeVersion: (locale: Locale) => Effect.Effect<string>;
   /**
    * Appends the decision, made at the current instant, against the current
    * privacy notice of the locale. Returns the instant it stored, so a copy
@@ -113,9 +116,6 @@ export interface IAnalyticsConsentLedger {
 const unavailable = (cause: unknown) =>
   new AnalyticsConsentUnavailable({ cause });
 
-const privacyDocumentVersion = (locale: Locale) =>
-  getLegalDocumentVersion(locale, "privacy-policy");
-
 /**
  * An account's analytics consent decisions, appended in the order they are
  * made known and never changed. The account's latest decision by its own
@@ -126,21 +126,32 @@ export class AnalyticsConsentLedger extends Context.Service<
   AnalyticsConsentLedger,
   IAnalyticsConsentLedger
 >()("@deskohub-workspace/legal/AnalyticsConsentLedger") {
-  static withPrivacyDocument = (documentHash: (locale: Locale) => string) =>
+  private static withPrivacyNotice = (
+    noticeVersion: (locale: Locale) => Effect.Effect<string>
+  ) =>
     Layer.effect(
       this,
       Effect.gen(function* () {
         const { db, transaction } = yield* WorkspaceDatabase;
+        const flagSources = yield* WorkspaceFeatureFlagSourcesLoader;
+        const privacyNoticeVersion = (locale: Locale) =>
+          noticeVersion(locale).pipe(
+            Effect.provideService(
+              WorkspaceFeatureFlagSourcesLoader,
+              flagSources
+            )
+          );
 
         const storedDecision = (
           input: AnalyticsConsentDecisionInput & {
             readonly source: AnalyticsConsentDecisionSource;
           },
+          documentHash: string,
           decidedAt: Temporal.Instant
         ) => ({
           accountId: input.accountId,
           decision: input.decision,
-          documentHash: documentHash(input.locale),
+          documentHash,
           locale: input.locale,
           decidedAt,
           source: input.source,
@@ -209,59 +220,59 @@ export class AnalyticsConsentLedger extends Context.Service<
         );
 
         return {
-          record: Effect.fn("AnalyticsConsentLedger.record")(
-            (input) =>
-              underLedgerLock(input.accountId, (now) => {
-                const decidedAt = toStoredInstant(now);
-                return append(storedDecision(input, decidedAt)).pipe(
-                  Effect.as(decidedAt)
-                );
-              }),
-            Effect.mapError(unavailable)
-          ),
-          mirror: Effect.fn("AnalyticsConsentLedger.mirror")(
-            (input) =>
-              underLedgerLock(
-                input.accountId,
-                Effect.fnUntraced(function* (now) {
-                  const latest = yield* latestDecisionTime(input.accountId);
-                  // A future date would outrank every later decision, and
-                  // dating it now would let each replay of the same copy
-                  // outrank them again, so it counts as undated.
-                  // A date is checked against now as given, then compared as
-                  // the database stores it, so a stored decision and a copy of
-                  // its own instant compare equal.
-                  const decidedAt = Option.match(
-                    Option.map(
-                      Option.filter(
-                        input.decidedAt,
-                        (instant) => Temporal.Instant.compare(instant, now) <= 0
-                      ),
-                      toStoredInstant
+          privacyNoticeVersion,
+          // Both writes read the notice's version before they take the lock.
+          record: Effect.fn("AnalyticsConsentLedger.record")(function* (input) {
+            const documentHash = yield* privacyNoticeVersion(input.locale);
+            return yield* underLedgerLock(input.accountId, (now) => {
+              const decidedAt = toStoredInstant(now);
+              return append(
+                storedDecision(input, documentHash, decidedAt)
+              ).pipe(Effect.as(decidedAt));
+            });
+          }, Effect.mapError(unavailable)),
+          mirror: Effect.fn("AnalyticsConsentLedger.mirror")(function* (input) {
+            const documentHash = yield* privacyNoticeVersion(input.locale);
+            return yield* underLedgerLock(
+              input.accountId,
+              Effect.fnUntraced(function* (now) {
+                const latest = yield* latestDecisionTime(input.accountId);
+                // A future date would outrank every later decision, and
+                // dating it now would let each replay of the same copy
+                // outrank them again, so it counts as undated.
+                // A date is checked against now as given, then compared as
+                // the database stores it, so a stored decision and a copy of
+                // its own instant compare equal.
+                const decidedAt = Option.match(
+                  Option.map(
+                    Option.filter(
+                      input.decidedAt,
+                      (instant) => Temporal.Instant.compare(instant, now) <= 0
                     ),
-                    {
-                      // An undated decision seeds only an empty ledger.
-                      onNone: () =>
-                        Option.isNone(latest)
-                          ? Option.some(now)
-                          : Option.none(),
-                      onSome: (dated) =>
-                        // Only a decision newer than every recorded one is taken.
-                        !Option.exists(
-                          latest,
-                          (made) => Temporal.Instant.compare(dated, made) <= 0
-                        )
-                          ? Option.some(dated)
-                          : Option.none(),
-                    }
-                  );
-                  if (Option.isNone(decidedAt)) return false;
-                  yield* append(storedDecision(input, decidedAt.value));
-                  return true;
-                })
-              ),
-            Effect.mapError(unavailable)
-          ),
+                    toStoredInstant
+                  ),
+                  {
+                    // An undated decision seeds only an empty ledger.
+                    onNone: () =>
+                      Option.isNone(latest) ? Option.some(now) : Option.none(),
+                    onSome: (dated) =>
+                      // Only a decision newer than every recorded one is taken.
+                      !Option.exists(
+                        latest,
+                        (made) => Temporal.Instant.compare(dated, made) <= 0
+                      )
+                        ? Option.some(dated)
+                        : Option.none(),
+                  }
+                );
+                if (Option.isNone(decidedAt)) return false;
+                yield* append(
+                  storedDecision(input, documentHash, decidedAt.value)
+                );
+                return true;
+              })
+            );
+          }, Effect.mapError(unavailable)),
           currentDecision: Effect.fn("AnalyticsConsentLedger.currentDecision")(
             function* (accountId) {
               const [current] = yield* db
@@ -294,14 +305,15 @@ export class AnalyticsConsentLedger extends Context.Service<
       })
     );
 
-  /** The ledger for a privacy document, on the Workspace database. */
-  static liveForPrivacyDocument = (documentHash: (locale: Locale) => string) =>
-    this.withPrivacyDocument(documentHash).pipe(
-      Layer.provide(WorkspaceDatabase.Default)
-    );
+  /** The ledger for notice versions the caller already knows. */
+  static withPrivacyDocument = (documentHash: (locale: Locale) => string) =>
+    this.withPrivacyNotice((locale) => Effect.sync(() => documentHash(locale)));
 
-  /** The ledger for the privacy document served in each locale, preview included. */
-  static Default = this.withPrivacyDocument(privacyDocumentVersion);
+  /**
+   * The ledger for the privacy notice each locale's page shows. The runtime
+   * supplies the feature-flag sources its release gate reads.
+   */
+  static Default = this.withPrivacyNotice(publishedPrivacyNoticeVersion);
 
-  static Live = this.liveForPrivacyDocument(privacyDocumentVersion);
+  static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }

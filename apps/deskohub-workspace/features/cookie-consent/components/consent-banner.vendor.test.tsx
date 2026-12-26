@@ -282,6 +282,10 @@ describe("silent grant", () => {
             Effect.provide(
               Layer.mergeAll(
                 Layer.succeed(AnalyticsConsentLedger, {
+                  privacyNoticeVersion: (locale) =>
+                    Effect.succeed(
+                      getLegalDocumentVersion(locale, "privacy-policy")
+                    ),
                   record: () => Effect.die("unused"),
                   mirror: () => Effect.die("unused"),
                   currentDecision: () => Effect.succeed(current),

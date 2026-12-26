@@ -1,3 +1,3 @@
 import "server-only";
 
-export { recordUnlimitedAutoRenewalAuthorization } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";
+export { recordUnlimitedRenewalAgreement } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";

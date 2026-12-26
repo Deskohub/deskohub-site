@@ -106,11 +106,13 @@ export const listCurrentCustomerUnlimitedAutoRenewals = Effect.fn(
         status: renewal.status,
         termsPath: renewal.termsPath,
         ...(renewal.reason && { reason: renewal.reason }),
+        ...(renewal.failure && { failure: renewal.failure }),
         ...(renewal.status === "pending" && {
           nextRenewalOn: renewal.nextRenewalOn,
           amount: renewal.amount,
           ...(renewal.canChangeCard && { canChangeCard: true }),
         }),
+        ...(renewal.inProgress && { inProgress: true }),
       })
     ),
   };

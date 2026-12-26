@@ -19,9 +19,18 @@ export const CustomerUnlimitedAutoRenewal = Schema.Struct({
   orderId: CustomerPassId,
   status: Schema.Literals(["pending", "cancelled"]),
   reason: Schema.optionalKey(Schema.Literals(["customer", "replaced"])),
+  /** Why renewal stopped without the customer's doing. */
+  failure: Schema.optionalKey(
+    Schema.Literals(["payment-failed", "not-renewed"])
+  ),
   nextRenewalOn: Schema.optionalKey(CustomerPlainDate),
   amount: Schema.optionalKey(Money),
   canChangeCard: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The renewal date has come and the next pass isn't active yet. After a stop,
+   * the charge had begun before it and can still buy that pass.
+   */
+  inProgress: Schema.optionalKey(Schema.Boolean),
   /** The accepted localized terms route, including the renewal section. */
   termsPath: Schema.String,
 }).annotate({ identifier: "CustomerUnlimitedAutoRenewal" });
@@ -63,6 +72,6 @@ export const customerPassRenewalEndpoints = [
     }
   ).annotate(
     OpenApi.Description,
-    "Stops future automatic charges for the signed-in customer's Unlimited pass while preserving the paid period."
+    "Stops future automatic charges for the signed-in customer's Unlimited pass while preserving the paid period. A charge that had already begun may still buy one more period, or is refunded in full."
   ),
 ] as const;

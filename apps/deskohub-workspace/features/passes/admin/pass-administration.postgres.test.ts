@@ -904,19 +904,19 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           [passId]
         );
         await database.pool.query(
-          `insert into unlimited_auto_renewal_authorizations
-          (payment_attempt_id, holder_version, next_renewal_on, amount_value, amount_exponent, currency, terms_path, terms_hash, quote_fingerprint, accepted_at)
-          values ($1, 1, $2, 349000, 2, 'CZK', '/terms#section-16', $3, $3, now())`,
-          [attemptId, originalEnd, hash]
+          `insert into unlimited_renewal_agreements
+          (accepted_attempt_id, account_id, current_pass_id, provider_contract_id, next_renewal_on, amount_value, amount_exponent, currency, terms_path, terms_hash, quote_fingerprint, accepted_at)
+          values ($1, $4, $5, 'synthetic-contract', $2, 349000, 2, 'CZK', '/terms#section-16', $3, $3, now())`,
+          [attemptId, originalEnd, hash, passHolder, passId]
         );
         return { passId, attemptId };
       };
 
-      const readAuthorization = async (attemptId: string) => {
+      const readAgreement = async (attemptId: string) => {
         const result = await database.pool.query(
-          `select next_renewal_on::text as next_renewal_on, cancelled_at
-          from unlimited_auto_renewal_authorizations
-          where payment_attempt_id = $1`,
+          `select next_renewal_on::text as next_renewal_on, end_reason
+          from unlimited_renewal_agreements
+          where accepted_attempt_id = $1`,
           [attemptId]
         );
         return result.rows[0];
@@ -942,9 +942,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(
         (await run(completePassChange(extension), provider)).completedAt
       ).not.toBeNull();
-      expect(await readAuthorization(editedAttemptId)).toEqual({
+      expect(await readAgreement(editedAttemptId)).toEqual({
         next_renewal_on: extendedEnd,
-        cancelled_at: null,
+        end_reason: null,
       });
 
       const shortening = await run(
@@ -964,9 +964,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(
         (await run(completePassChange(shortening), provider)).completedAt
       ).not.toBeNull();
-      const afterShorten = await readAuthorization(editedAttemptId);
+      const afterShorten = await readAgreement(editedAttemptId);
       expect(afterShorten.next_renewal_on).toBe(extendedEnd);
-      expect(afterShorten.cancelled_at).not.toBeNull();
+      expect(afterShorten.end_reason).toBe("staff");
 
       const { passId: cancelledPassId, attemptId: cancelledAttemptId } =
         await seedPaidAutoRenewingPass(recipient);
@@ -987,9 +987,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(
         (await run(completePassChange(cancellation), provider)).completedAt
       ).not.toBeNull();
-      const afterCancel = await readAuthorization(cancelledAttemptId);
+      const afterCancel = await readAgreement(cancelledAttemptId);
       expect(afterCancel.next_renewal_on).toBe(originalEnd);
-      expect(afterCancel.cancelled_at).not.toBeNull();
+      expect(afterCancel.end_reason).toBe("staff");
     });
   }
 );

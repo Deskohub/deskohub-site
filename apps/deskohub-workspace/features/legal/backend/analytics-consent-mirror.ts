@@ -9,13 +9,14 @@ import {
   recordSignedInDeviceChoice,
   resolveSignedInSilentGrant,
 } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-decisions";
-import { publishedPrivacyNoticeVersion } from "@deskohub/workspace-backend/features/legal/backend/app-analytics-consent";
 import {
   cookieAnalyticsChoiceOf,
   type DeviceAnalyticsConsent,
 } from "@deskohub/workspace-backend/features/legal/backend/device-analytics-consent";
+import { publishedPrivacyNoticeVersion } from "@deskohub/workspace-backend/features/legal/backend/published-privacy-notice";
 import { Effect, Option } from "effect";
-import { getLegalDocumentVersion } from "@/features/legal/document-version";
+// Registers the flag sources the published notice's release gate reads.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { getConsentCookieValuesFromCookie } from "@/shared/utils/consent-cookie";
 
@@ -26,6 +27,8 @@ export {
   type DeviceAnalyticsConsent,
   mirrorDeviceAnalyticsConsent,
 } from "@deskohub/workspace-backend/features/legal/backend/device-analytics-consent";
+
+export { publishedPrivacyNoticeVersion };
 
 /**
  * Records the choice the account just saved in the banner as its decision
@@ -43,13 +46,14 @@ export const recordBannerAnalyticsConsent = Effect.fn(
 });
 
 /** The version of the privacy notice now published in each site locale. */
-export const publishedPrivacyNoticeVersions = () =>
-  Object.fromEntries(
-    locales.map((locale) => [
-      locale,
-      getLegalDocumentVersion(locale, "privacy-policy"),
-    ])
-  );
+export const publishedPrivacyNoticeVersions = Effect.forEach(
+  locales,
+  (locale) =>
+    Effect.map(
+      publishedPrivacyNoticeVersion(locale),
+      (version) => [locale, version] as const
+    )
+).pipe(Effect.map(Object.fromEntries<string>));
 
 /** Whether the request's device holds any consent cookie, of any revision. */
 export const deviceHoldsConsentCookie = (cookieHeader: string) =>
@@ -74,7 +78,6 @@ export const resolveSilentAnalyticsGrant = Effect.fnUntraced(function* () {
   const cookieHeader = yield* requestCookieHeader;
   return yield* resolveSignedInSilentGrant({
     deviceHoldsConsentCookie: deviceHoldsConsentCookie(cookieHeader),
-    privacyNoticeVersion: publishedPrivacyNoticeVersion,
   });
 });
 
