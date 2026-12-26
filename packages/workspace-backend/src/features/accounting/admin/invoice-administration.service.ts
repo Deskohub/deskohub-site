@@ -154,6 +154,7 @@ import {
   normalizeManualInvoiceLines,
 } from "../manual-invoice";
 import {
+  mergeOwedInvoiceEmails,
   type OwedInvoiceEmails,
   owedEmailsAfterDelivery,
   owedEmailsAfterFailure,
@@ -929,10 +930,14 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
           })
       )
     );
+    const originalNeedsAttention = yield* needsAttention(stored.id);
     const retried = {
       changed: result.status === "delivered" && result.changed,
-      needsAttention: yield* needsAttention(stored.id),
+      needsAttention: originalNeedsAttention,
     };
+    const owedOutcomes: OwedInvoiceEmails[] = [
+      owedEmailsOf(result, originalNeedsAttention),
+    ];
     let partialNotices: InvoiceNoticeSummary | null = null;
     if ((stored.partialCredits?.length ?? 0) > 0) {
       const partialRetry = yield* cancellation.retryNotices(stored.id).pipe(
@@ -945,16 +950,12 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
         partialNotices = partialRetry.notices;
         if (partialRetry.changed) retried.changed = true;
         if (partialRetry.notices.needsAttention) retried.needsAttention = true;
+        owedOutcomes.push(partialRetry.owed);
       }
     }
-    const owed =
-      result.status === "delivered" || partialNotices !== null
-        ? owedEmailsAfterDelivery({
-            changed: retried.changed,
-            needsAttention: retried.needsAttention,
-          })
-        : "none_owed";
-    yield* reportOwedEmails(yield* orStillSending(owed));
+    yield* reportOwedEmails(
+      yield* orStillSending(mergeOwedInvoiceEmails(owedOutcomes))
+    );
     return {
       invoiceId: AdministrationInvoiceId.make(id),
       ...retried,

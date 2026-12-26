@@ -61,6 +61,7 @@ import { InvoiceEmailDeliveryRepository } from "./invoice-email-delivery.reposit
 import { isChainTail } from "./invoice-reads";
 import { getInvoiceTotal } from "./invoice-settlement";
 import {
+  mergeOwedInvoiceEmails,
   type OwedInvoiceEmails,
   owedEmailsAfterDelivery,
   owedEmailsAfterFailure,
@@ -899,28 +900,29 @@ export class InvoiceCancellationService extends Context.Service<
 
           let anyChanged = false;
           const updatedNotices: InvoiceNoticeSummary[] = [];
+          const owedOutcomes: OwedInvoiceEmails[] = [];
           for (const credit of partialCredits) {
             if (credit.notices.needsAttention) {
               const delivery = yield* retryPartialCreditNoticesInternal(credit);
               anyChanged ||= delivery.changed;
               updatedNotices.push(delivery.notices);
+              owedOutcomes.push(delivery.owed);
             } else {
               updatedNotices.push(credit.notices);
+              owedOutcomes.push("none_owed");
             }
           }
           if (record) {
             const delivery = yield* retryCancellationNoticesInternal(record);
             anyChanged ||= delivery.changed;
             updatedNotices.push(delivery.notices);
+            owedOutcomes.push(delivery.owed);
           }
           const notices = mergeNoticeSummaries(updatedNotices);
           return {
             changed: anyChanged,
             notices,
-            owed: owedEmailsAfterDelivery({
-              changed: anyChanged,
-              needsAttention: notices.needsAttention,
-            }),
+            owed: mergeOwedInvoiceEmails(owedOutcomes),
           };
         }
       );

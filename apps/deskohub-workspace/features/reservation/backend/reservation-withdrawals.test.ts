@@ -52,7 +52,7 @@ const cancelWith = async (
                 reconcileForWithdrawal: () => Effect.void,
               }),
               Layer.mock(ReservationCancellation, {
-                cancelWith: (input) =>
+                cancel: (input) =>
                   Effect.sync(() => {
                     requested.push(input);
                     return { outcome: "already_cancelled" } as const;
