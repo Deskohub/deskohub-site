@@ -531,6 +531,20 @@ test.each([
   }
 );
 
+test("does not read back or change the device when the save finds nobody signed in", async () => {
+  saveAccountAnalyticsPreference.mockImplementationOnce(() =>
+    Promise.resolve({ data: null })
+  );
+  accountHolds(true);
+
+  expect(await toggleAndSettle({ granted: false })).toEqual({
+    checked: false,
+    failed: true,
+    applied: [],
+  });
+  expect(readSignedInAccountAnalyticsPreference).not.toHaveBeenCalled();
+});
+
 test.each(["pending", "unavailable", "anonymous"] as const)(
   "takes a withdrawal but no grant from a lost answer while the session check is %s",
   async (status) => {

@@ -341,6 +341,20 @@ describe("AccountAnalyticsConsentMirror", () => {
     expect(occasions).toEqual(["hydration"]);
   });
 
+  test("records no banner save when the consent cookie was cleared before a banner announcement", async () => {
+    saveConsentCookie("2026-11-02T09:30:00.000Z");
+    identity = signedIn("account-a");
+    await mountMirror();
+    occasions = [];
+
+    act(() => {
+      clearConsentCookie();
+      announceVisitorConsentChange();
+    });
+
+    expect(occasions).toEqual([]);
+  });
+
   test("records no banner save while signed out, and mirrors it at sign-in", async () => {
     await mountMirror();
 
