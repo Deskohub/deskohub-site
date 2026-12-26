@@ -1,4 +1,5 @@
 import {
+  customerLifecycle,
   type DotyposCustomerId,
   type DotyposReservationId,
   DotyposService,
@@ -24,6 +25,7 @@ import {
 import {
   cancelDotyposReservation,
   getDotyposLayer,
+  settleDotyposCleanupWrite,
 } from "../integrations/dotypos";
 import {
   recordReservationIntent,
@@ -75,6 +77,18 @@ export const createSyntheticCustomerProfile = (
     )
   );
 
+const hasSameTags = (
+  actual: readonly string[] | null | undefined,
+  expected: readonly string[]
+) => {
+  const current = [...(actual ?? [])].sort();
+  const wanted = [...expected].sort();
+  return (
+    current.length === wanted.length &&
+    current.every((tag, index) => tag === wanted[index])
+  );
+};
+
 export const expireSyntheticCustomerProfile = (
   config: DatasourceConfig,
   customerId: DotyposCustomerId,
@@ -82,9 +96,23 @@ export const expireSyntheticCustomerProfile = (
 ): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
     const dotypos = yield* DotyposService;
-    yield* dotypos.patchCustomer(customerId, {
-      expireDate: new Date(Date.now() - 60_000).toISOString(),
-      ...(options.clearTags ? { tags: [] } : {}),
+    yield* settleDotyposCleanupWrite({
+      isSettled: dotypos.getCustomer(customerId).pipe(
+        Effect.map(
+          Option.match({
+            onNone: () => true,
+            onSome: (customer) =>
+              customerLifecycle(customer, new Date()) !== "active" &&
+              (!options.clearTags || (customer.tags ?? []).length === 0),
+          })
+        )
+      ),
+      write: Effect.suspend(() =>
+        dotypos.patchCustomer(customerId, {
+          expireDate: new Date(Date.now() - 60_000).toISOString(),
+          ...(options.clearTags ? { tags: [] } : {}),
+        })
+      ),
     });
     log("Synthetic Dotypos profile expired");
   }).pipe(
@@ -101,7 +129,17 @@ export const setSyntheticCustomerProfileTags = (
 ): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
     const dotypos = yield* DotyposService;
-    yield* dotypos.patchCustomer(customerId, { tags });
+    yield* settleDotyposCleanupWrite({
+      isSettled: dotypos.getCustomer(customerId).pipe(
+        Effect.map(
+          Option.match({
+            onNone: () => true,
+            onSome: (customer) => hasSameTags(customer.tags, tags),
+          })
+        )
+      ),
+      write: dotypos.patchCustomer(customerId, { tags }),
+    });
     log("Synthetic Dotypos profile tags set");
   }).pipe(
     Effect.provide(getDotyposLayer(config)),
