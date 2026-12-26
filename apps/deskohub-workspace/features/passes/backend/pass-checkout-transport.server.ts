@@ -16,7 +16,6 @@ import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
-import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -44,6 +43,10 @@ import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
+import {
+  revalidateInvalidatedTagsAfterResponse,
+  updateInvalidatedTags,
+} from "@/shared/backend/cache-invalidation";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -163,18 +166,6 @@ const customerCaller = (locale: BeginEntryPackCheckoutInput["locale"]) =>
     RequestCaller.customer(headers, locale)
   );
 
-/** A Server Action updates the tags a backend step invalidated in place. */
-const updateInvalidated = <A>({
-  result,
-  invalidated,
-}: {
-  readonly result: A;
-  readonly invalidated: readonly string[];
-}) => {
-  for (const tag of invalidated) updateTag(tag);
-  return result;
-};
-
 /**
  * A buyer the backend refuses to recognise answers as signed out, as an
  * inactive session does on this deployment. A review account, which the
@@ -263,7 +254,8 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   ).pipe(
-    Effect.map((response) => updateInvalidated(response).checkout),
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map(({ checkout }) => checkout),
     refusedCaller("buyer-profile-required")
   );
   return result;
@@ -298,7 +290,8 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   ).pipe(
-    Effect.map((response) => updateInvalidated(response).checkout),
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map(({ checkout }) => checkout),
     refusedCaller("buyer-profile-required")
   );
   return result;
@@ -333,7 +326,8 @@ export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   ).pipe(
-    Effect.map((response) => updateInvalidated(response).checkout),
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map(({ checkout }) => checkout),
     refusedCaller("unavailable")
   );
   return result;
@@ -379,7 +373,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   ).pipe(
-    Effect.map(updateInvalidated),
+    Effect.flatMap(updateInvalidatedTags),
     Effect.tap(deliverPaymentEffects),
     Effect.map(({ checkout }) => checkout),
     refusedCaller("unavailable")
@@ -392,7 +386,8 @@ export type PassPurchaseStatusViewer = "buyer" | "site";
 /**
  * The pass purchase status through `PassesCheckout.refreshPurchaseStatus`.
  * Refreshing it can settle a payment, which the backend leaves here to
- * deliver.
+ * deliver. Each read's stale tags are refreshed after the response, even when
+ * a later step fails.
  */
 export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
   orderId: OrderId,
@@ -412,18 +407,13 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
         provider,
       }),
     "protected-reservation"
-  );
+  ).pipe(revalidateInvalidatedTagsAfterResponse);
   const first = yield* refresh;
-  yield* deliverPaymentEffects(first.result);
-  if (first.result.fulfillments.length === 0) {
-    return { status: first.result.status, invalidated: first.invalidated };
-  }
+  yield* deliverPaymentEffects(first);
+  if (first.fulfillments.length === 0) return first.status;
   // The refresh settled a payment that this deployment just delivered, so
   // the status page reads the delivered purchase.
   const delivered = yield* refresh;
-  yield* deliverPaymentEffects(delivered.result);
-  return {
-    status: delivered.result.status,
-    invalidated: [...first.invalidated, ...delivered.invalidated],
-  };
+  yield* deliverPaymentEffects(delivered);
+  return delivered.status;
 });

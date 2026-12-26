@@ -69,15 +69,11 @@ mock.module("./resend-reservation-invitation", () => ({
   )({ resendAvailableAt: Temporal.Instant.from("2026-09-10T08:05:00Z") }),
 }));
 
-const expiredTags: string[] = [];
-const cacheModule = await import("@/shared/backend/cache-invalidation");
-mock.module("@/shared/backend/cache-invalidation", () => ({
-  ...cacheModule,
-  expireCacheTag: (tag: string) =>
-    Effect.sync(() => {
-      expiredTags.push(tag);
-    }),
-}));
+const revalidateTag = mock(
+  (_tag: string, _profile: { readonly expire: number }) => undefined
+);
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({ ...nextCache, revalidateTag }));
 
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 type RpcClient = Effect.Success<
@@ -126,7 +122,7 @@ afterAll(() => {
 beforeEach(() => {
   localCalls.length = 0;
   remoteCalls.length = 0;
-  expiredTags.length = 0;
+  revalidateTag.mockClear();
 });
 
 describe("reservation invitees over the Workspace backend", () => {
@@ -151,7 +147,9 @@ describe("reservation invitees over the Workspace backend", () => {
         payload: { orderId, emails: [email] },
       },
     ]);
-    expect(expiredTags).toEqual(["workspace-reservation-records"]);
+    expect(revalidateTag.mock.calls).toEqual([
+      ["workspace-reservation-records", { expire: 1 }],
+    ]);
     expect(localCalls).toEqual([]);
   });
 
@@ -172,7 +170,7 @@ describe("reservation invitees over the Workspace backend", () => {
         payload: { orderId, inviteeId },
       },
     ]);
-    expect(expiredTags).toEqual([]);
+    expect(revalidateTag).not.toHaveBeenCalled();
   });
 
   test("answers a remote failure as failed", async () => {

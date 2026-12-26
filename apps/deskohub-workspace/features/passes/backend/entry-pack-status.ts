@@ -13,7 +13,6 @@ import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { Locale } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import { expireCacheTag } from "@/shared/backend/cache-invalidation";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
@@ -109,13 +108,12 @@ export const loadEntryPackStatusPage = Effect.fn(
         )
       );
     }
-    const { status, invalidated } = yield* loadPassPurchaseStatusRemotely(
+    const status = yield* loadPassPurchaseStatusRemotely(
       orderId,
       "site",
       locale,
       preview
     );
-    yield* Effect.forEach(invalidated, expireCacheTag, { discard: true });
     return fromWire(status);
   },
   (effect, _orderId, requestHeaders) =>
