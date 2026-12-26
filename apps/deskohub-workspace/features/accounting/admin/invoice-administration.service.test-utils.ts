@@ -10,6 +10,7 @@ import { InvoiceCancellationService } from "../backend/invoice-cancellation.serv
 /** What a live invoice carries for cancellation, archive and replacement. */
 export const liveInvoiceStanding = {
   cancellation: null,
+  partialCredits: [],
   archivedAt: null,
   replacesInvoiceId: null,
   replacedByInvoiceId: null,
@@ -32,6 +33,8 @@ export const liveInvoiceCancellationFakes = Layer.mergeAll(
         customerNotice: "not_owed",
         reservation: "none",
         passStaysActive: null,
+        partialCreditAllowed: false,
+        suggestedCreditAmount: null,
       }),
   }),
   Layer.mock(InvoiceCancellationRepository, {

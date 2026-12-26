@@ -106,6 +106,10 @@ const detailFromWire = (detail: typeof AdminInvoiceDetail.Type) =>
         cancellationPlan: detail.cancellationPlan && {
           ...detail.cancellationPlan,
           passStaysActive: detail.cancellationPlan.passStaysActive ?? null,
+          partialCreditAllowed:
+            detail.cancellationPlan.partialCreditAllowed ?? false,
+          suggestedCreditAmount:
+            detail.cancellationPlan.suggestedCreditAmount ?? null,
         },
         buyer,
         settlement: settlementFromWire(detail.settlement),
@@ -460,7 +464,7 @@ export const creditAdministrationInvoice = (
         Effect.flatMap(updateInvalidatedTags),
         Effect.catchTags({
           AdminInvoiceNotFound: notFound(input.invoiceId),
-          AdminInvoiceCancellationRejected: cancellationRejection(
+          AdminInvoicePartialCreditRejected: cancellationRejection(
             input.invoiceId
           ),
         })

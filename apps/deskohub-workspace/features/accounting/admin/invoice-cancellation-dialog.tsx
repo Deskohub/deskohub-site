@@ -376,7 +376,7 @@ function InvoiceCancellationForm({
                   setMode("full");
                 }}
                 type="button"
-                variant={mode === "full" ? "default" : "secondary"}
+                variant={mode === "full" ? "primary" : "secondary"}
               >
                 {m.accountingInvoiceCreditModeFull({}, { locale })}
               </Button>
@@ -388,7 +388,7 @@ function InvoiceCancellationForm({
                   setMode("partial");
                 }}
                 type="button"
-                variant={mode === "partial" ? "default" : "secondary"}
+                variant={mode === "partial" ? "primary" : "secondary"}
               >
                 {m.accountingInvoiceCreditModePartial({}, { locale })}
               </Button>
