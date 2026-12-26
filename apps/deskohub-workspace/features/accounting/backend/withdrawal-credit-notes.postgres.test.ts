@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
+import { NexiContractIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { FulfillmentLedger } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
@@ -20,11 +21,13 @@ import { WithdrawalRepository } from "@deskohub/workspace-backend/features/withd
 import { WithdrawalService } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.service";
 import { WithdrawalEmails } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-emails.service";
 import { WithdrawalRecording } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-recording";
+import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { getUnlimitedPassWithdrawal } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect, Exit, Layer } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   contractWithdrawals,
@@ -32,11 +35,13 @@ import {
   orders,
   passPurchases,
   paymentAttempts,
+  unlimitedRenewalAgreements,
   workspaceReservations,
 } from "@/db/schema";
 import { CustomerAccountSections } from "@/features/account";
 import { renderCorrectiveDocumentPdfFile } from "@/features/accounting/backend/corrective-document-pdf";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
+import { redeemPassPromotions } from "@/shared/testing/redeemed-promotions.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { InvoiceRepository } from "./invoice.repository";
@@ -796,6 +801,382 @@ describe.skipIf(!database)(
       expect(reloaded?.cancellation).toBeNull();
       expect(reloaded?.partialCredits).toHaveLength(1);
       expect(reloaded?.partialCredits[0]?.creditedAmount).toBe("1750.00");
+    });
+
+    test("withdrawn Unlimited pass commits renewal end, discount release, and refund before credit note and recovers after initial document failure", async () => {
+      const paid = { value: 350_000, exponent: 2, currency: "CZK" } as const;
+      const harness = makeRecordingNoticeHarness();
+      const makeUnlimitedLayer = (options?: {
+        readonly failDocument?: boolean;
+      }) => {
+        const invoiceCancellationLayer = options?.failDocument
+          ? Layer.mock(InvoiceCancellationService, {
+              reconcileForPassWithdrawal: () =>
+                Effect.fail(
+                  new InvoiceCancellationError({
+                    code: "persistence_failed",
+                    invoiceId: null,
+                    message: "Synthetic transient credit-note failure",
+                  })
+                ),
+            })
+          : harness.serviceLayer;
+        return UnlimitedPassWithdrawals.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              kit.layer(),
+              WithdrawalRepository.Default.pipe(Layer.provide(database.layer)),
+              invoiceCancellationLayer,
+              WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
+              Layer.mock(UnlimitedPassWithdrawalContracts, {}),
+              Layer.mock(DotyposService, {
+                getReservationsByIds: () => Effect.succeed([]),
+              })
+            )
+          ),
+          Layer.provideMerge(
+            WithdrawalRepository.Default.pipe(Layer.provide(database.layer))
+          )
+        );
+      };
+
+      const seedRenewalAgreement = async (input: {
+        readonly passId: typeof passPurchases.$inferSelect.id;
+        readonly buyer: typeof passPurchases.$inferSelect.buyerAccountId;
+        readonly submittedAt: Temporal.Instant;
+      }) => {
+        const [orderRow] = await Effect.runPromise(
+          db
+            .select({ attemptId: orders.activePaymentAttemptId })
+            .from(orders)
+            .where(eq(orders.id, input.passId))
+            .limit(1)
+        );
+        if (!orderRow?.attemptId)
+          throw new Error("Missing pass payment attempt");
+        await Effect.runPromise(
+          db.insert(unlimitedRenewalAgreements).values({
+            acceptedAttemptId: orderRow.attemptId,
+            accountId: input.buyer,
+            currentPassId: input.passId,
+            providerContractId: NexiContractIdSchema.make(
+              `ur${randomUUID().replaceAll("-", "").slice(0, 12)}`
+            ),
+            nextRenewalOn: plainDateStringSchema.make("2099-01-31"),
+            amountValue: paid.value,
+            amountExponent: paid.exponent,
+            currency: paid.currency,
+            termsPath: "/en-US/terms-and-conditions#section-16",
+            termsHash: "a".repeat(64),
+            quoteFingerprint: "b".repeat(64),
+            acceptedAt: input.submittedAt.subtract({ hours: 48 }),
+          })
+        );
+        return orderRow.attemptId;
+      };
+
+      // 1. Full withdrawal before start: cancellation, renewal end, discount release, and refund mark
+      // commit first, survive an initial credit-note failure, and retry issues the full cancellation once.
+      const fullSubmittedAt = Temporal.Instant.from("2098-12-30T10:00:00Z");
+      const fullPass = await kit.issuePassInvoice({
+        product: "unlimited",
+        status: "active",
+        validFrom: "2099-01-01",
+        validUntil: "2099-01-31",
+      });
+      const fullBuyer = await preparePassForWithdrawal(
+        fullPass.orderId,
+        fullSubmittedAt
+      );
+      const fullAttemptId = await seedRenewalAgreement({
+        passId: fullPass.orderId,
+        buyer: fullBuyer,
+        submittedAt: fullSubmittedAt,
+      });
+      const fullPromotions = await redeemPassPromotions(database, {
+        orderId: fullPass.orderId,
+        paymentAttemptId: fullAttemptId,
+        promotion: "discount",
+      });
+      expect(await fullPromotions.canUseInvitation()).toBe(false);
+
+      const { withdrawal: fullRecorded } = await Effect.runPromise(
+        Effect.flatMap(WithdrawalRepository, (repo) =>
+          repo.record({
+            contract: { kind: "unlimited-pass", id: fullPass.orderId },
+            accountId: fullBuyer,
+            locale: "en-US",
+            contractLabel: "Synthetic full Unlimited pass",
+            statementName: "Synthetic Pass Buyer",
+            submittedAt: fullSubmittedAt,
+            periodEndsAt: fullSubmittedAt.add({ hours: 24 * 14 }),
+            paidAmount: paid,
+            refundAmount: paid,
+            refundBasis: { kind: "full" },
+          })
+        ).pipe(Effect.provide(makeUnlimitedLayer({ failDocument: true })))
+      );
+
+      // First settlement attempt fails during credit-note issuance.
+      const firstFullExit = await Effect.runPromiseExit(
+        Effect.flatMap(UnlimitedPassWithdrawals, (family) =>
+          family.cancel({
+            contractId: fullPass.orderId,
+            withdrawalId: fullRecorded.id,
+            accountId: fullBuyer,
+            submittedAt: fullSubmittedAt,
+            refundAmount: paid,
+            refundBasis: { kind: "full" },
+          })
+        ).pipe(Effect.provide(makeUnlimitedLayer({ failDocument: true })))
+      );
+      expect(Exit.isFailure(firstFullExit)).toBe(true);
+
+      // Pass withdrawal, renewal agreement end, discount release, and refund obligation stay committed.
+      const [fullPassAfterFail] = await Effect.runPromise(
+        db
+          .select({ status: passPurchases.status })
+          .from(passPurchases)
+          .where(eq(passPurchases.id, fullPass.orderId))
+      );
+      expect(fullPassAfterFail?.status).toBe("withdrawn");
+      const [fullAttemptAfterFail] = await Effect.runPromise(
+        db
+          .select({
+            refundState: paymentAttempts.refundState,
+            refundTargetValue: paymentAttempts.refundTargetValue,
+          })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, fullAttemptId))
+      );
+      expect(fullAttemptAfterFail).toEqual({
+        refundState: "required",
+        refundTargetValue: paid.value,
+      });
+      const [fullAgreement] = await Effect.runPromise(
+        db
+          .select({
+            endedAt: unlimitedRenewalAgreements.endedAt,
+            endReason: unlimitedRenewalAgreements.endReason,
+          })
+          .from(unlimitedRenewalAgreements)
+          .where(
+            eq(unlimitedRenewalAgreements.acceptedAttemptId, fullAttemptId)
+          )
+      );
+      expect(fullAgreement).toEqual({
+        endedAt: fullSubmittedAt,
+        endReason: "withdrawn",
+      });
+      const expectedReleasedClaims = [
+        {
+          state: "released",
+          releaseReason: "customer_withdrawal",
+          releasedAt: new Date(fullSubmittedAt.epochMilliseconds).toISOString(),
+        },
+        {
+          state: "released",
+          releaseReason: "customer_withdrawal",
+          releasedAt: new Date(fullSubmittedAt.epochMilliseconds).toISOString(),
+        },
+      ];
+      expect(await fullPromotions.claims()).toEqual(expectedReleasedClaims);
+      expect(await fullPromotions.canUseInvitation()).toBe(true);
+      const invoiceBeforeRetry = await kit.run(
+        Effect.flatMap(InvoiceRepository, (repo) => repo.findById(fullPass.id))
+      );
+      expect(invoiceBeforeRetry?.cancellation).toBeNull();
+
+      // Retry with working InvoiceCancellationService creates the full cancellation in canonical lock order.
+      const cancelFull = () =>
+        Effect.runPromise(
+          Effect.flatMap(UnlimitedPassWithdrawals, (family) =>
+            family.cancel({
+              contractId: fullPass.orderId,
+              withdrawalId: fullRecorded.id,
+              accountId: fullBuyer,
+              submittedAt: fullSubmittedAt,
+              refundAmount: paid,
+              refundBasis: { kind: "full" },
+            })
+          ).pipe(Effect.provide(makeUnlimitedLayer()))
+        );
+      await cancelFull();
+      const fullCancellation = await kit.run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.find(fullPass.id)
+        )
+      );
+      expect(fullCancellation).toMatchObject({
+        cause: "customer_withdrawal",
+        source: "customer-withdrawal",
+        withdrawalId: fullRecorded.id,
+        actor: { accountId: null, email: null },
+      });
+      // Idempotent replay keeps the exact same corrective document number.
+      await cancelFull();
+      const fullCancellationReplay = await kit.run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.find(fullPass.id)
+        )
+      );
+      expect(fullCancellationReplay?.correctiveDocumentNumber).toBe(
+        fullCancellation?.correctiveDocumentNumber
+      );
+
+      // 2. Partial withdrawal after start: ends renewal agreement, keeps promotions redeemed,
+      // marks partial refund before credit note, survives initial credit-note failure, and retry issues partial credit note once.
+      const partialSubmittedAt = Temporal.Instant.from("2099-01-01T10:00:00Z");
+      const partialPass = await kit.issuePassInvoice({
+        product: "unlimited",
+        status: "active",
+        validFrom: "2099-01-01",
+        validUntil: "2099-01-31",
+      });
+      const partialBuyer = await preparePassForWithdrawal(
+        partialPass.orderId,
+        partialSubmittedAt
+      );
+      await Effect.runPromise(
+        db
+          .update(legalEvidenceEvents)
+          .set({ acknowledgements: { earlyPerformanceConsent: true } })
+          .where(eq(legalEvidenceEvents.orderId, partialPass.orderId))
+      );
+      const partialAttemptId = await seedRenewalAgreement({
+        passId: partialPass.orderId,
+        buyer: partialBuyer,
+        submittedAt: partialSubmittedAt,
+      });
+      const partialPromotions = await redeemPassPromotions(database, {
+        orderId: partialPass.orderId,
+        paymentAttemptId: partialAttemptId,
+        promotion: "voucher",
+      });
+      const { refund: partialRefund } = getUnlimitedPassWithdrawal({
+        startDate: plainDateStringSchema.make("2099-01-01"),
+        withdrawalDate: plainDateStringSchema.make("2099-01-01"),
+        paid,
+      });
+
+      const { withdrawal: partialRecorded } = await Effect.runPromise(
+        Effect.flatMap(WithdrawalRepository, (repo) =>
+          repo.record({
+            contract: { kind: "unlimited-pass", id: partialPass.orderId },
+            accountId: partialBuyer,
+            locale: "en-US",
+            contractLabel: "Synthetic partial Unlimited pass",
+            statementName: "Synthetic Pass Buyer",
+            submittedAt: partialSubmittedAt,
+            periodEndsAt: partialSubmittedAt.add({ hours: 24 * 14 }),
+            paidAmount: paid,
+            refundAmount: partialRefund,
+            refundBasis: {
+              kind: "partial",
+              unit: "day",
+              unstarted: 29,
+              total: 30,
+            },
+          })
+        ).pipe(Effect.provide(makeUnlimitedLayer({ failDocument: true })))
+      );
+
+      const firstPartialExit = await Effect.runPromiseExit(
+        Effect.flatMap(UnlimitedPassWithdrawals, (family) =>
+          family.cancel({
+            contractId: partialPass.orderId,
+            withdrawalId: partialRecorded.id,
+            accountId: partialBuyer,
+            submittedAt: partialSubmittedAt,
+            refundAmount: partialRefund,
+            refundBasis: {
+              kind: "partial",
+              unit: "day",
+              unstarted: 29,
+              total: 30,
+            },
+          })
+        ).pipe(Effect.provide(makeUnlimitedLayer({ failDocument: true })))
+      );
+      expect(Exit.isFailure(firstPartialExit)).toBe(true);
+
+      const [partialAttemptAfterFail] = await Effect.runPromise(
+        db
+          .select({
+            refundState: paymentAttempts.refundState,
+            refundTargetValue: paymentAttempts.refundTargetValue,
+          })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, partialAttemptId))
+      );
+      expect(partialAttemptAfterFail).toEqual({
+        refundState: "required",
+        refundTargetValue: partialRefund.value,
+      });
+      const [partialAgreement] = await Effect.runPromise(
+        db
+          .select({
+            endedAt: unlimitedRenewalAgreements.endedAt,
+            endReason: unlimitedRenewalAgreements.endReason,
+          })
+          .from(unlimitedRenewalAgreements)
+          .where(
+            eq(unlimitedRenewalAgreements.acceptedAttemptId, partialAttemptId)
+          )
+      );
+      expect(partialAgreement).toEqual({
+        endedAt: partialSubmittedAt,
+        endReason: "withdrawn",
+      });
+      expect(await partialPromotions.claims()).toEqual([
+        { state: "redeemed", releaseReason: null, releasedAt: null },
+        { state: "redeemed", releaseReason: null, releasedAt: null },
+      ]);
+      expect(await partialPromotions.canUseInvitation()).toBe(false);
+
+      // Retry creates the partial credit note once while leaving the original invoice valid.
+      await Effect.runPromise(
+        Effect.flatMap(UnlimitedPassWithdrawals, (family) =>
+          family.cancel({
+            contractId: partialPass.orderId,
+            withdrawalId: partialRecorded.id,
+            accountId: partialBuyer,
+            submittedAt: partialSubmittedAt,
+            refundAmount: partialRefund,
+            refundBasis: {
+              kind: "partial",
+              unit: "day",
+              unstarted: 29,
+              total: 30,
+            },
+          })
+        ).pipe(Effect.provide(makeUnlimitedLayer()))
+      );
+      const partialInvoice = await kit.run(
+        Effect.flatMap(InvoiceRepository, (repo) =>
+          repo.findById(partialPass.id)
+        )
+      );
+      expect(partialInvoice?.cancellation).toBeNull();
+      expect(partialInvoice?.partialCredits).toHaveLength(1);
+      const partialCreditSummary = partialInvoice?.partialCredits[0];
+      expect(partialCreditSummary).toMatchObject({
+        cause: "customer_withdrawal",
+        creditedAmount: `${(partialRefund.value / 100).toFixed(2)}`,
+      });
+      if (!partialCreditSummary) throw new Error("Missing partial credit");
+      const partialCreditRecord = await kit.run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.findPartialCredit(partialCreditSummary.id)
+        )
+      );
+      expect(partialCreditRecord).toMatchObject({
+        cause: "customer_withdrawal",
+        source: "customer-withdrawal",
+        withdrawalId: partialRecorded.id,
+        actor: { accountId: null, email: null },
+        creditedAmount: `${(partialRefund.value / 100).toFixed(2)}`,
+      });
     });
 
     test("manual invoice partial credits: idempotency, remaining balance, full cancellation of remainder, and immutability trigger", async () => {
