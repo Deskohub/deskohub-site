@@ -1470,16 +1470,28 @@ describe("getQuote", () => {
     expect(product).not.toHaveProperty("earlySetup");
   });
 
-  test("refuses early setup for a family without one", async () => {
-    const api = makeCustomerApiTestServer({ bookingCatalog: pricedCatalog() });
+  test.each([
+    {
+      family: "cowork",
+      query: `family=cowork&tier=open-space&date=${workspaceDateFromToday(2)}`,
+    },
+    {
+      family: "office",
+      query: `family=office&seats=1&date=${workspaceDateFromToday(2)}`,
+    },
+  ])("refuses early setup for $family, which has none", async ({ query }) => {
+    const quote = (suffix = "") =>
+      makeCustomerApiTestServer({
+        bookingCatalog: pricedCatalog({
+          releases: officeOpen,
+          inventory: officeInventory,
+        }),
+      }).handle(
+        customerApiRequest({ method: "GET", path: quotePath(query + suffix) })
+      );
 
-    const response = await api.handle(
-      customerApiRequest({
-        method: "GET",
-        path: `${coworkToday}&earlySetup=true`,
-      })
-    );
-
+    expect((await quote()).status).toBe(200);
+    const response = await quote("&earlySetup=true");
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       _tag: "CustomerBookingSelectionInvalid",

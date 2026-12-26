@@ -14,10 +14,7 @@ import {
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Match, Option, Schema } from "effect";
 import { EntryPackUnavailableError } from "../passes/backend/entry-pack-redemption";
-import type {
-  BookingSelectionInput,
-  QuoteSelection,
-} from "../reservation/backend/booking-selection";
+import type { BookingSelectionInput } from "../reservation/backend/booking-selection";
 import {
   TeamTableAvailabilityClosed,
   WorkspaceTableUnavailableError,
@@ -91,8 +88,8 @@ const isSelectionInvalid = <E>(
 
 /**
  * Answers a selection the booking pages wouldn't accept with its public
- * error, keeps a field the contract itself refuses (such as early setup for
- * another family), and answers every other failure, such as a price that
+ * error, keeps a field the endpoint itself refuses (such as an ordinary
+ * quote's `table` family), and answers every other failure, such as a price that
  * can't be quoted, as unavailable: a Calendar sale that can't be read is
  * retried, never answered as a changed price. Every endpoint that resolves a
  * booking selection ends in it.
@@ -149,20 +146,3 @@ export const answerBookingSelectionFailure = (operation: string) =>
 
 export const answerTeamTableSelectionFailure = (operation: string) =>
   answerSelectionFailure(operation, () => new CustomerTeamTableUnavailable());
-
-/**
- * Adds the early setup a meeting-room booking asked for, at no cost, as
- * `start_reservation` does. Other families offer none.
- */
-export const withEarlySetup = (
-  selection: QuoteSelection,
-  earlySetup: boolean | undefined
-): Effect.Effect<
-  QuoteSelection["reservation"],
-  CustomerBookingSelectionInvalid
-> => {
-  if (earlySetup !== true) return Effect.succeed(selection.reservation);
-  return selection.reservation.kind === "meeting-room"
-    ? Effect.succeed({ ...selection.reservation, earlySetup: true })
-    : Effect.fail(new CustomerBookingSelectionInvalid({ field: "earlySetup" }));
-};
