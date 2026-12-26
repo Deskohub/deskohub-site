@@ -5377,8 +5377,11 @@ describe("DotyposService paginated list responses", () => {
       )
     );
 
+    const summaryLogs = logs.filter(
+      ({ message }) => messageParts(message)[0] !== "dotypos_http_request"
+    );
     expect(
-      logs.map(({ message, annotations }) => [
+      summaryLogs.map(({ message, annotations }) => [
         messageParts(message)[0],
         annotations,
       ])
@@ -5391,6 +5394,11 @@ describe("DotyposService paginated list responses", () => {
         { reservationCount: 2, pageCount: 3 },
       ],
     ]);
+    expect(
+      logs.filter(
+        ({ message }) => messageParts(message)[0] === "dotypos_http_request"
+      )
+    ).toHaveLength(6);
     expect(logText(logs)).not.toContain(providerPayloadMarker);
   });
 

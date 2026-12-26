@@ -6,6 +6,7 @@ import {
 } from "@deskohub/dotypos";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
 import { ReservationWriteInvalidation } from "./dotypos-reservation-write-invalidation";
+import { shareAcrossRequests } from "./share-across-requests";
 
 const dotyposRuntime = Layer.effect(
   DotyposRuntimeConfig,
@@ -31,7 +32,10 @@ const dotyposRuntime = Layer.effect(
   })
 );
 
-export const ContainerDotypos = ReservationWriteInvalidation.pipe(
-  Layer.provide(DotyposService.Live),
-  Layer.provide(dotyposRuntime)
+/** One Dotypos adapter, and its token cache, for the whole process. */
+export const ContainerDotypos = shareAcrossRequests(
+  ReservationWriteInvalidation.pipe(
+    Layer.provide(DotyposService.Live),
+    Layer.provide(dotyposRuntime)
+  )
 );
