@@ -503,6 +503,52 @@ for (const [name, id, scenario, state] of [
     60_000
   );
 
+for (const [name, id, payOutcome, state] of [
+  [
+    "blames Nexi when Pay leaves the button enabled after finalize_payment returns 503",
+    "pay-finalize-503",
+    "finalize-503",
+    "provider_server_error",
+  ],
+  [
+    "keeps a stuck Pay button as our failure when no finalize_payment request was sent",
+    "pay-stall-no-request",
+    "stall-no-request",
+    "pay_enabled",
+  ],
+  [
+    "keeps a stuck Pay button as our failure when finalize_payment returns 400",
+    "pay-finalize-400",
+    "finalize-400",
+    "pay_enabled",
+  ],
+  [
+    "keeps a stuck Pay button as our failure when only an unrelated Nexi endpoint returns 503",
+    "pay-stall-unrelated-503",
+    "stall-unrelated-503",
+    "pay_enabled",
+  ],
+  [
+    "keeps a stuck Pay button as our failure when a later finalize_payment returns 200",
+    "pay-finalize-503-then-200",
+    "finalize-503-then-200",
+    "pay_enabled",
+  ],
+] as const)
+  browserTest(
+    name,
+    async () => {
+      const result = await exercise(
+        id,
+        { payOutcome },
+        { providerTransition: 2500 }
+      );
+      expectFailure(result, `nexi_hosted_pay_${state}`, true);
+      expect(result.state.actions).toEqual(["continue", "pay"]);
+    },
+    60_000
+  );
+
 browserTest(
   "crosses an empty snapshot document and accepts a direct provider return",
   async () => {

@@ -35,6 +35,7 @@ test("leaves every other failure to stop the run", () => {
     failureWith("nexi_hosted_continue_card_entry_incomplete"),
     failureWith("nexi_hosted_continue_card_entry_ready"),
     failureWith("nexi_hosted_pay_card_entry_ready"),
+    failureWith("nexi_hosted_pay_pay_enabled"),
     failureWith("nexi_hosted_pay_snapshot_unavailable"),
     failureWith("nexi_payment_session_refused"),
     failureWith("checkout_payment_not_started"),

@@ -425,6 +425,58 @@ test("blames Nexi for a stuck card form only for what its own server failed at",
   expect(code({ failedFields: ["CARDHOLDER_NAME"] })).toBe("card_entry_ready");
 });
 
+test("blames Nexi for a stuck Pay control only after a finalize_payment 5xx on Nexi's own page", () => {
+  const paySnapshot = '- button "Pay" [ref=e134]';
+  const stuckPay = classifyNexiHostedPage(
+    observe({
+      payFinalizationServerError: true,
+      snapshot: paySnapshot,
+    })
+  );
+  expect(stuckPay).toEqual({
+    control: "pay",
+    enabled: true,
+    kind: "control",
+    providerServerError: true,
+  });
+  expect(toNexiHostedPageStateCode(stuckPay)).toBe("provider_server_error");
+  expect(isTerminalNexiHostedPageState(stuckPay)).toBe(false);
+
+  // Without finalize_payment 5xx, on our own host, or on another control, keep the control state.
+  expect(
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          payFinalizationServerError: false,
+          serverErrors: 1,
+          snapshot: paySnapshot,
+        })
+      )
+    )
+  ).toBe("pay_enabled");
+  expect(
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          payFinalizationServerError: true,
+          snapshot: paySnapshot,
+          url: "https://workspace.example.test/en-US/checkout/pay",
+        })
+      )
+    )
+  ).toBe("pay_enabled");
+  expect(
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          payFinalizationServerError: true,
+          snapshot: '- button "Authentication successful" [ref=e20]',
+        })
+      )
+    )
+  ).toBe("challenge_enabled");
+});
+
 test("detects a disabled Nexi control even when Playwright omits its ref", () => {
   const nodes = parseNexiSnapshot(
     [

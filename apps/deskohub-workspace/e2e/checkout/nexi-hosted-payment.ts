@@ -63,6 +63,7 @@ const continueAbsentAfterMs = 15_000;
 
 type NexiPaymentResponseCounts = {
   readonly cardDataRejections: number;
+  readonly payFinalizationServerError: boolean;
   readonly serverErrors: number;
 };
 
@@ -104,12 +105,17 @@ const responsePage = (response: Response): Page | undefined => {
 const acquireNexiPaymentResponseTracker = (rootPage: Page | undefined) => {
   if (!rootPage) {
     return Effect.succeed<NexiPaymentResponseTracker>({
-      read: () => ({ cardDataRejections: 0, serverErrors: 0 }),
+      read: () => ({
+        cardDataRejections: 0,
+        payFinalizationServerError: false,
+        serverErrors: 0,
+      }),
     });
   }
   return Effect.acquireRelease(
     Effect.sync(() => {
       let cardDataRejections = 0;
+      let payFinalizationServerError = false;
       let serverErrors = 0;
       let disposed = false;
       const context = rootPage.context();
@@ -133,15 +139,14 @@ const acquireNexiPaymentResponseTracker = (rootPage: Page | undefined) => {
         if (!url) return;
         const status = response.status();
         if (isNexiServerErrorResponse(url, status)) serverErrors += 1;
-        if (
-          isNexiBuildApiUrl(url) &&
-          isNexiCardDataRejection({
-            endpoint: toNexiBuildEndpoint(url),
-            method: response.request().method(),
-            status,
-          })
-        )
-          cardDataRejections += 1;
+        if (isNexiBuildApiUrl(url)) {
+          const endpoint = toNexiBuildEndpoint(url);
+          const method = response.request().method();
+          if (isNexiCardDataRejection({ endpoint, method, status }))
+            cardDataRejections += 1;
+          if (endpoint === "finalize-payment" && method === "POST")
+            payFinalizationServerError = status >= 500;
+        }
       };
 
       const trackPage = (target: Page, countAllResponses: boolean) => {
@@ -209,7 +214,11 @@ const acquireNexiPaymentResponseTracker = (rootPage: Page | undefined) => {
       };
 
       const tracker: NexiPaymentResponseTracker = {
-        read: () => ({ cardDataRejections, serverErrors }),
+        read: () => ({
+          cardDataRejections,
+          payFinalizationServerError,
+          serverErrors,
+        }),
       };
       return { dispose, tracker };
     }),
@@ -370,12 +379,14 @@ const observeNexiHostedPage = (
         );
     const networkLog = yield* readNetworkLog(page.session);
     const responses = parseNexiBuildResponses(networkLog);
-    const { cardDataRejections, serverErrors } = page.responses.read();
+    const { cardDataRejections, payFinalizationServerError, serverErrors } =
+      page.responses.read();
     const observation: NexiHostedPageObservation = {
       cardDataRejections,
       cardFormFaults: findNexiCardFormFaults(networkLog),
       challengeScriptMissing: lacksNexiChallengeScript(networkLog),
       isReturnUrl,
+      payFinalizationServerError,
       responses,
       serverErrors,
       snapshot,

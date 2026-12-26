@@ -46,6 +46,13 @@ export type HostedScenario = {
     readonly empty?: boolean;
     readonly field: "expiration_date" | "security_code";
   };
+  /** What happens when the driver activates the Pay button. */
+  readonly payOutcome?:
+    | "finalize-503"
+    | "finalize-400"
+    | "finalize-503-then-200"
+    | "stall-no-request"
+    | "stall-unrelated-503";
   /** Simulates a Nexi card-form field_settings response and missing iframe input. */
   readonly cardFieldFault?: {
     readonly field: "cardholder_email" | "cardholder_name";
@@ -156,6 +163,20 @@ export const hostedPaymentServer = Bun.serve({
       await state.slow503Release;
       return new Response("{}", {
         status: 503,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname === "/fe/build/finalize_payment") {
+      const attempt = Number(url.searchParams.get("attempt") ?? "1");
+      let status = 503;
+      if (state.options.payOutcome === "finalize-400") status = 400;
+      else if (
+        state.options.payOutcome === "finalize-503-then-200" &&
+        attempt >= 2
+      )
+        status = 200;
+      return new Response("{}", {
+        status,
         headers: { "content-type": "application/json" },
       });
     }
@@ -315,6 +336,23 @@ export const hostedPaymentServer = Bun.serve({
           }
           location.href = '/hpp/nexi/' + outcome + '${query}';
         } else if (action === 'pay') {
+          const payOutcome = ${JSON.stringify(state.options.payOutcome ?? null)};
+          if (payOutcome === 'finalize-503' || payOutcome === 'finalize-400') {
+            await fetch('/fe/build/finalize_payment${query}&attempt=1', {method:'POST'});
+            return;
+          }
+          if (payOutcome === 'finalize-503-then-200') {
+            await fetch('/fe/build/finalize_payment${query}&attempt=1', {method:'POST'});
+            await fetch('/fe/build/finalize_payment${query}&attempt=2', {method:'POST'});
+            return;
+          }
+          if (payOutcome === 'stall-no-request') {
+            return;
+          }
+          if (payOutcome === 'stall-unrelated-503') {
+            await fetch('/fe/build/state${query}');
+            return;
+          }
           if (${state.options.evictPriorRequests === true}) await floodRequests();
           if (${state.options.serverError === "during-payment"}) await fetch('/fe/build/state${query}');
           location.href = '${state.options.snapshotGap ? "/gap" : "/hpp/nexi/challenge"}${query}';
