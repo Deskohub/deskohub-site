@@ -8,6 +8,7 @@ import {
   chromium,
   expect as expectInBrowser,
   type Page,
+  type Route,
 } from "@playwright/test";
 import { m } from "@/features/i18n";
 import { browserModuleStubPlugin } from "@/shared/testing/browser-module-stubs.test-utils";
@@ -17,8 +18,8 @@ const harnessOrigin = "http://analytics-preference.test";
 const locale = "en-US" as const;
 
 // The session check, the consent library and every consent component run as
-// they do on the site; only the Server Actions are stubs. A save answers for
-// the account the server has signed in.
+// they do on the site; only the Server Actions are stubs, which each test
+// answers as requests to /actions/<name>.
 const moduleStubs: Readonly<Record<string, string>> = {
   "next/navigation": `
     export const useParams = () => ({ locale: "en-US" });
@@ -28,10 +29,16 @@ const moduleStubs: Readonly<Record<string, string>> = {
     export const unstable_rethrow = () => undefined;
   `,
   "@/features/legal/actions": `
-    export const saveAccountAnalyticsPreference = async () => ({
-      data: { accountId: "account-a", decidedAt: new Date().toISOString() },
-    });
-    export const recordDeviceAnalyticsConsent = async () => ({ data: null });
+    const call = async (action, input) =>
+      (await fetch("/actions/" + action, {
+        method: "POST",
+        body: JSON.stringify(input),
+      })).json();
+    export const saveAccountAnalyticsPreference = (input) => call("save", input);
+    export const readSignedInAccountAnalyticsPreference = (input) =>
+      call("read", input);
+    export const recordDeviceAnalyticsConsent = (input) =>
+      call("record", input);
     export const resolveSilentAnalyticsGrantForDevice = async () => ({
       data: null,
     });
@@ -71,6 +78,11 @@ const accountSwitch = (page: Page) =>
     exact: true,
     name: m.analyticsPreferenceTitle({}, { locale }),
   });
+const marketingSwitch = (page: Page) =>
+  page.getByRole("switch", {
+    exact: true,
+    name: m.cookieSettingsMarketingTitle({}, { locale }),
+  });
 const deviceSwitch = (page: Page) =>
   page.getByRole("switch", {
     exact: true,
@@ -96,6 +108,11 @@ const signedInSession = () => ({
   },
 });
 
+const savedNow = () => ({
+  accountId: "account-a",
+  decidedAt: new Date().toISOString(),
+});
+
 test.skipIf(!chromiumAvailable).each([
   { failure: "is rate limited", fail: "429" },
   { failure: "loses its connection", fail: "offline" },
@@ -111,6 +128,11 @@ test.skipIf(!chromiumAvailable).each([
       const answerLateChecks = Promise.withResolvers<void>();
       await context.route(`${harnessOrigin}/**`, async (route) => {
         const { pathname } = new URL(route.request().url());
+        if (pathname.startsWith("/actions/")) {
+          return route.fulfill({
+            json: { data: pathname === "/actions/save" ? savedNow() : null },
+          });
+        }
         if (pathname !== "/api/auth/get-session") {
           return route.fulfill({
             body: '<!doctype html><html lang="en"><div id="root"></div></html>',
@@ -164,5 +186,98 @@ test.skipIf(!chromiumAvailable).each([
     } finally {
       await context.close();
     }
+  }
+);
+
+/**
+ * Opens the page for an account whose preference is on, on a device that
+ * accepts analytics. `answerSave` answers the account's next save; `recorded`
+ * lists what the device asked the account to record since.
+ */
+const withAcceptedAnalytics = async (
+  answerSave: (route: Route) => Promise<void>,
+  run: (page: Page, recorded: readonly string[]) => Promise<void>
+) => {
+  if (!browser) throw new Error("The browser has not been launched.");
+  const context = await browser.newContext();
+  try {
+    const recorded: string[] = [];
+    // The account decides here, so a read answers what a save recorded.
+    let accountGranted = true;
+    await context.route(`${harnessOrigin}/**`, async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === "/api/auth/get-session") {
+        return route.fulfill({ json: signedInSession() });
+      }
+      if (pathname === "/actions/save") {
+        accountGranted = false;
+        return answerSave(route);
+      }
+      if (pathname === "/actions/read") {
+        return route.fulfill({
+          json: { data: { accountId: "account-a", granted: accountGranted } },
+        });
+      }
+      if (pathname === "/actions/record") {
+        recorded.push(route.request().postData() ?? "");
+        return route.fulfill({ json: { data: null } });
+      }
+      return route.fulfill({
+        body: '<!doctype html><html lang="en"><div id="root"></div></html>',
+        contentType: "text/html",
+      });
+    });
+    const page = await context.newPage();
+    const firstCheck = page.waitForResponse("**/api/auth/get-session**");
+    await page.goto(`${harnessOrigin}/?granted`);
+    await page.addScriptTag({ content: script, type: "module" });
+    await firstCheck;
+    await deviceSwitch(page).click();
+    await expectInBrowser(deviceSwitch(page)).toBeChecked();
+    await expectInBrowser.poll(() => recorded.length).toBe(1);
+    recorded.length = 0;
+    await run(page, recorded);
+  } finally {
+    await context.close();
+  }
+};
+
+test.skipIf(!chromiumAvailable)(
+  "a recorded withdrawal stops analytics on the device although its answer was lost",
+  () =>
+    withAcceptedAnalytics(
+      (route) => route.abort("connectionreset"),
+      async (page) => {
+        await accountSwitch(page).click();
+
+        await expectInBrowser(deviceSwitch(page)).not.toBeChecked();
+        await expectInBrowser(accountSwitch(page)).toBeEnabled();
+        await expectInBrowser(accountSwitch(page)).not.toBeChecked();
+      }
+    )
+);
+
+test.skipIf(!chromiumAvailable)(
+  "changing another cookie category while a withdrawal is saved grants nothing again",
+  () => {
+    const answered = Promise.withResolvers<void>();
+    return withAcceptedAnalytics(
+      async (route) => {
+        await answered.promise;
+        await route.fulfill({ json: { data: savedNow() } });
+      },
+      async (page, recorded) => {
+        await accountSwitch(page).click();
+        await marketingSwitch(page).click();
+        await expectInBrowser(marketingSwitch(page)).toBeChecked();
+        answered.resolve();
+
+        await expectInBrowser(deviceSwitch(page)).not.toBeChecked();
+        await expectInBrowser(accountSwitch(page)).toBeEnabled();
+        await page.waitForLoadState("networkidle");
+        await expectInBrowser(marketingSwitch(page)).toBeChecked();
+        expect(recorded).toEqual([]);
+      }
+    );
   }
 );

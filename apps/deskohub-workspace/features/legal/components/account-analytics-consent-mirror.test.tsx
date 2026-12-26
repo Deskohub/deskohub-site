@@ -282,6 +282,55 @@ describe("AccountAnalyticsConsentMirror", () => {
     expect(occasions).toEqual(["banner_save"]);
   });
 
+  test("records only the saves that change the analytics choice", async () => {
+    saveConsentCookie("2026-11-02T09:30:00.000Z");
+    identity = signedIn("account-a");
+    await mountMirror();
+    occasions = [];
+
+    // Another category changes while analytics stays accepted, as it may while
+    // the account's withdrawal is being saved.
+    act(() => vendorSave(["necessary", "analytics", "marketing"]));
+    expect(occasions).toEqual([]);
+
+    act(() => vendorSave(["necessary", "marketing"]));
+    expect(occasions).toEqual(["banner_save"]);
+
+    act(() => vendorSave(["necessary"]));
+    expect(occasions).toEqual(["banner_save"]);
+
+    act(() => vendorSave(["necessary", "analytics"]));
+    expect(occasions).toEqual(["banner_save", "banner_save"]);
+  });
+
+  test.each([
+    { categories: ["necessary", "analytics"] },
+    { categories: ["necessary"] },
+  ])(
+    "records the answer to a newer banner although it repeats $categories",
+    async ({ categories }) => {
+      writeConsentCookie(categories, "2026-11-02T09:30:00.000Z");
+      bindVisitorConsentRevision(revision + 1);
+      identity = signedIn("account-a");
+      await mountMirror();
+      occasions = [];
+
+      act(() => {
+        // biome-ignore lint/suspicious/noDocumentCookie: The test saves the consent cookie the newer banner would.
+        document.cookie = `cc_cookie=${encodeURIComponent(
+          JSON.stringify({
+            categories,
+            revision: revision + 1,
+            lastConsentTimestamp: "2026-11-07T10:00:00.000Z",
+          })
+        )}; path=/`;
+        announceVisitorConsentChange();
+      });
+
+      expect(occasions).toEqual(["banner_save"]);
+    }
+  );
+
   test("ignores the banner's page-load announcement of an unchanged choice", async () => {
     saveConsentCookie("2026-11-02T09:30:00.000Z");
     identity = signedIn("account-a");
@@ -290,6 +339,20 @@ describe("AccountAnalyticsConsentMirror", () => {
     act(() => announceVisitorConsentChange());
 
     expect(occasions).toEqual(["hydration"]);
+  });
+
+  test("records no banner save when the consent cookie was cleared before a banner announcement", async () => {
+    saveConsentCookie("2026-11-02T09:30:00.000Z");
+    identity = signedIn("account-a");
+    await mountMirror();
+    occasions = [];
+
+    act(() => {
+      clearConsentCookie();
+      announceVisitorConsentChange();
+    });
+
+    expect(occasions).toEqual([]);
   });
 
   test("records no banner save while signed out, and mirrors it at sign-in", async () => {

@@ -42,7 +42,22 @@ const saveAccountAnalyticsPreference = mock(
   (_input: { readonly granted: boolean }) => savePreference()
 );
 
+type ReadResult = {
+  readonly data?: {
+    readonly accountId: string;
+    readonly granted: boolean;
+  } | null;
+  readonly serverError?: string;
+};
+
+// What the account holds when a save's answer is lost; by default nobody is
+// signed in, so no save is confirmed.
+const readPreference = (): Promise<ReadResult> =>
+  Promise.resolve({ data: null });
+const readSignedInAccountAnalyticsPreference = mock(readPreference);
+
 mock.module("@/features/legal/actions", () => ({
+  readSignedInAccountAnalyticsPreference,
   saveAccountAnalyticsPreference,
 }));
 
@@ -118,6 +133,8 @@ afterEach(() => {
   document.cookie = "cc_cookie=; Path=/; Max-Age=0";
   saveAccountAnalyticsPreference.mockReset();
   saveAccountAnalyticsPreference.mockImplementation(savePreference);
+  readSignedInAccountAnalyticsPreference.mockReset();
+  readSignedInAccountAnalyticsPreference.mockImplementation(readPreference);
   applyAccountDecision.mockReset();
 });
 afterAll(async () => {
@@ -414,6 +431,182 @@ test.each([
     expect(await toggleDuring({ granted: true }, run)).toEqual([]);
   }
 );
+
+test("never grants analytics on a device whose session check found nobody signed in", async () => {
+  // The check settled before the save, so no account change is counted.
+  identity = { status: "anonymous" };
+
+  expect(await toggleDuring({ granted: false }, () => undefined)).toEqual([]);
+});
+
+const lostAnswers = [
+  {
+    failure: "a lost connection",
+    respond: () => Promise.reject(new Error("Synthetic transport failure")),
+  },
+  {
+    failure: "a server error",
+    respond: () => Promise.resolve({ serverError: "Synthetic save failure" }),
+  },
+];
+
+const accountHolds = (granted: boolean, accountId = "account-a") =>
+  readSignedInAccountAnalyticsPreference.mockImplementation(() =>
+    Promise.resolve({ data: { accountId, granted } })
+  );
+
+/** Toggles the preference and waits until the switch answers again. */
+const toggleAndSettle = async ({ granted }: { readonly granted: boolean }) => {
+  const view = renderRow({ status: "available", granted });
+  fireEvent.click(getSwitch(view));
+  await waitFor(() => {
+    expect(getSwitch(view).hasAttribute("disabled")).toBe(false);
+    expect(
+      `${view.getByRole("status").textContent}${view.getByRole("alert").textContent}`
+    ).not.toBe("");
+  });
+  return {
+    checked: getSwitch(view).getAttribute("aria-checked") === "true",
+    failed: view.getByRole("alert").textContent !== "",
+    applied: applyAccountDecision.mock.calls.map(([decision]) => decision),
+  };
+};
+
+test.each(lostAnswers)(
+  "applies a recorded choice to the device after $failure, dated when it was sent",
+  async ({ respond }) => {
+    for (const granted of [false, true]) {
+      applyAccountDecision.mockClear();
+      saveAccountAnalyticsPreference.mockImplementationOnce(respond);
+      accountHolds(granted);
+      const before = Date.now();
+
+      const outcome = await toggleAndSettle({ granted: !granted });
+
+      expect(outcome).toMatchObject({
+        checked: granted,
+        failed: false,
+        applied: [{ analytics: granted, change: "preference" }],
+      });
+      const decidedAt = Date.parse(outcome.applied[0]?.decidedAt ?? "");
+      expect(decidedAt).toBeGreaterThanOrEqual(before);
+      expect(decidedAt).toBeLessThanOrEqual(Date.now());
+      cleanup();
+    }
+  }
+);
+
+test.each([
+  {
+    held: "still holds the earlier choice",
+    read: () =>
+      Promise.resolve({ data: { accountId: "account-a", granted: true } }),
+  },
+  {
+    held: "is another one, which had withdrawn",
+    read: () =>
+      Promise.resolve({ data: { accountId: "account-b", granted: false } }),
+  },
+  {
+    held: "signed out",
+    read: () => Promise.resolve({ data: null }),
+  },
+  {
+    held: "can't be read either",
+    read: () => Promise.reject(new Error("Synthetic transport failure")),
+  },
+])(
+  "reports a lost withdrawal as unsaved when the account $held",
+  async ({ read }) => {
+    saveAccountAnalyticsPreference.mockImplementationOnce(() =>
+      Promise.reject(new Error("Synthetic transport failure"))
+    );
+    readSignedInAccountAnalyticsPreference.mockImplementation(read);
+
+    expect(await toggleAndSettle({ granted: true })).toEqual({
+      checked: true,
+      failed: true,
+      applied: [],
+    });
+  }
+);
+
+test("does not read back or change the device when the save finds nobody signed in", async () => {
+  saveAccountAnalyticsPreference.mockImplementationOnce(() =>
+    Promise.resolve({ data: null })
+  );
+  accountHolds(true);
+
+  expect(await toggleAndSettle({ granted: false })).toEqual({
+    checked: false,
+    failed: true,
+    applied: [],
+  });
+  expect(readSignedInAccountAnalyticsPreference).not.toHaveBeenCalled();
+});
+
+test.each(["pending", "unavailable", "anonymous"] as const)(
+  "takes a withdrawal but no grant from a lost answer while the session check is %s",
+  async (status) => {
+    identity = { status };
+    for (const granted of [false, true]) {
+      applyAccountDecision.mockClear();
+      saveAccountAnalyticsPreference.mockImplementationOnce(() =>
+        Promise.reject(new Error("Synthetic transport failure"))
+      );
+      accountHolds(granted);
+
+      const { checked, applied } = await toggleAndSettle({ granted: !granted });
+
+      expect(checked).toBe(granted);
+      expect(applied.map(({ analytics }) => analytics)).toEqual(
+        granted ? [] : [false]
+      );
+      cleanup();
+    }
+  }
+);
+
+test("withdraws after a lost answer although the visitor left the page meanwhile", async () => {
+  const lost = Promise.withResolvers<ActionResult>();
+  saveAccountAnalyticsPreference.mockImplementationOnce(() => lost.promise);
+  accountHolds(false);
+  const view = renderRow({ status: "available", granted: true });
+  fireEvent.click(getSwitch(view));
+  await waitFor(() =>
+    expect(saveAccountAnalyticsPreference).toHaveBeenCalledTimes(1)
+  );
+
+  view.unmount();
+  lost.reject(new Error("Synthetic transport failure"));
+
+  await waitFor(() => expect(applyAccountDecision).toHaveBeenCalledTimes(1));
+  expect(applyAccountDecision.mock.calls[0]?.[0].analytics).toBe(false);
+});
+
+test("stays busy until the account's preference was read back", async () => {
+  const readBack = Promise.withResolvers<ReadResult>();
+  saveAccountAnalyticsPreference.mockImplementationOnce(() =>
+    Promise.reject(new Error("Synthetic transport failure"))
+  );
+  readSignedInAccountAnalyticsPreference.mockImplementation(
+    () => readBack.promise
+  );
+  const view = renderRow({ status: "available", granted: true });
+  fireEvent.click(getSwitch(view));
+  await waitFor(() =>
+    expect(readSignedInAccountAnalyticsPreference).toHaveBeenCalledTimes(1)
+  );
+
+  expect(getSwitch(view).hasAttribute("disabled")).toBe(true);
+  expect(getSwitch(view).getAttribute("aria-checked")).toBe("false");
+  expect(view.getByRole("alert").textContent).toBe("");
+  expect(applyAccountDecision).not.toHaveBeenCalled();
+
+  readBack.resolve({ data: { accountId: "account-a", granted: false } });
+  await waitForSavedFeedback(view);
+  expect(getSwitch(view).getAttribute("aria-checked")).toBe("false");
+});
 
 test("reverts to the last saved decision, not the initial one", async () => {
   const view = renderRow({ status: "available", granted: false });
