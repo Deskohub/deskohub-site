@@ -60,17 +60,7 @@ const asFetch = (
     { preconnect: globalThis.fetch.preconnect }
   );
 
-const unusedDatabase = Layer.succeed(WorkspaceDatabase, {
-  get db(): never {
-    throw new Error("Unexpected database read during tables availability test");
-  },
-  transaction: () =>
-    Effect.die(
-      new Error(
-        "Unexpected database transaction during tables availability test"
-      )
-    ),
-});
+const unusedDatabase = Layer.mock(WorkspaceDatabase, {});
 
 const availabilityClient = () =>
   RpcTest.makeClient(ReservationAvailabilityRpcs).pipe(
