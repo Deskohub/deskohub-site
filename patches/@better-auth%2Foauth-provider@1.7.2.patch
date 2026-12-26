@@ -146,7 +146,36 @@ index 42c943d..07ba27b 100644
  				throw new APIError$1("UNAUTHORIZED", {
  					error_description: "client assertion signature verification failed",
  					error: "invalid_client"
-@@ -3000,11 +3072,22 @@ async function deleteConsentEndpoint(ctx, opts) {
+@@ -2148,19 +2220,26 @@ async function registerClientMetadataDocument(ctx, opts, input) {
+ 		}
+ 	}
+ }
+-function isUniqueConstraintError(error) {
+-	if (!error || typeof error !== "object") return false;
++// Workspace patch (better-auth/better-auth#12357, fixed by 1.7.32): ORM
++// adapters such as Drizzle wrap the driver error in `cause`. Follow `cause`
++// (cycle-safe) before checking messages so Drizzle's `Failed query:` wrapper
++// doesn't hide Postgres `23505` or falsely match query params.
++function isUniqueConstraintError(error, seen = /* @__PURE__ */ new Set()) {
++	if (!error || typeof error !== "object" || seen.has(error)) return false;
++	seen.add(error);
+ 	const candidate = error;
+ 	const code = String(candidate.code ?? candidate.errno ?? "");
+ 	if ([
+ 		"1062",
+ 		"11000",
+ 		"23505",
+ 		"ER_DUP_ENTRY",
+ 		"P2002",
+ 		"SQLITE_CONSTRAINT_UNIQUE"
+ 	].includes(code)) return true;
+ 	if (candidate.name === "MongoServerError" && candidate.code === 11e3) return true;
++	if (candidate.cause && typeof candidate.cause === "object") return isUniqueConstraintError(candidate.cause, seen);
++	if (candidate.code != null || candidate.errno != null) return false;
+ 	return typeof candidate.message === "string" && /(?:duplicate|unique constraint|unique key)/i.test(candidate.message);
+ }
+ async function createOAuthClientEndpoint(ctx, opts, settings) {
+@@ -3000,11 +3079,22 @@ async function deleteConsentEndpoint(ctx, opts) {
  		error: "not_found"
  	});
  	if (consent.userId !== session.user.id) throw new APIError("UNAUTHORIZED");
@@ -172,7 +201,7 @@ index 42c943d..07ba27b 100644
  		}]
  	});
  }
-@@ -3957,6 +4040,18 @@ const schema = {
+@@ -3957,6 +4047,18 @@ const schema = {
  			type: "string[]",
  			required: false
  		},
@@ -191,7 +220,7 @@ index 42c943d..07ba27b 100644
  		expiresAt: { type: "date" },
  		createdAt: { type: "date" },
  		revoked: {
-@@ -4061,6 +4156,18 @@ const schema = {
+@@ -4061,6 +4163,18 @@ const schema = {
  				},
  				index: true
  			},
@@ -210,7 +239,7 @@ index 42c943d..07ba27b 100644
  			expiresAt: { type: "date" },
  			createdAt: { type: "date" },
  			revoked: {
-@@ -4404,7 +4511,11 @@ const oauthProvider = (options) => {
+@@ -4404,7 +4518,11 @@ const oauthProvider = (options) => {
  		onRequest: handleIssuerMetadataRequest,
  		init: async (ctx) => {
  			if (ctx.options.secondaryStorage && ctx.options.session?.storeSessionInDatabase !== true) throw new BetterAuthError("OAuth Provider requires `session.storeSessionInDatabase: true` when using secondaryStorage");
@@ -223,7 +252,7 @@ index 42c943d..07ba27b 100644
  			logEnforcePerClientResourcesResolution(opts);
  			if (!opts.disableJwtPlugin) {
  				const jwtPluginOptions = getJwtPlugin(ctx)?.options;
-@@ -5395,7 +5506,16 @@ function findRegisteredRedirectUri(registered, requested) {
+@@ -5395,7 +5513,16 @@ function findRegisteredRedirectUri(registered, requested) {
  		if (!req) return false;
  		try {
  			const reg = new URL(url);
@@ -241,7 +270,7 @@ index 42c943d..07ba27b 100644
  		} catch {
  			return false;
  		}
-@@ -5646,7 +5766,11 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -5646,7 +5773,11 @@ async function authorizeEndpoint(ctx, opts, settings) {
  		sessionId: session.session.id,
  		authTime: new Date(session.session.createdAt).getTime(),
  		referenceId,
@@ -254,7 +283,7 @@ index 42c943d..07ba27b 100644
  	});
  }
  function serializeAuthorizationQuery(query) {
-@@ -5674,7 +5798,8 @@ async function redirectWithAuthorizationCode(ctx, opts, verificationValue) {
+@@ -5674,7 +5805,8 @@ async function redirectWithAuthorizationCode(ctx, opts, verificationValue) {
  			sessionId: verificationValue?.sessionId,
  			referenceId: verificationValue.referenceId,
  			authTime: verificationValue.authTime,
@@ -264,7 +293,7 @@ index 42c943d..07ba27b 100644
  		})
  	};
  	await ctx.context.internalAdapter.createVerificationValue({
-@@ -5713,4 +5838,4 @@ async function signParams(ctx, opts, flags) {
+@@ -5713,4 +5845,4 @@ async function signParams(ctx, opts, flags) {
  	return params.toString();
  }
  //#endregion

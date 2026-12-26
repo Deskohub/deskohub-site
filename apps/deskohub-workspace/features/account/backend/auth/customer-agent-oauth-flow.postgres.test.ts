@@ -1055,6 +1055,131 @@ describe.skipIf(!testDatabase)(
       ).toBe("invalid-token");
     });
 
+    test("sends two simultaneous first authorizations of an unknown agent to consent", async () => {
+      const agent = makeAgent();
+      let arrivals = 0;
+      let releaseBoth!: () => void;
+      const bothArrived = new Promise<void>((resolve) => {
+        releaseBoth = resolve;
+      });
+      const synchronizedTransport: typeof agent.clientMetadataTransport =
+        async (input) => {
+          const response = await agent.clientMetadataTransport(input);
+          arrivals += 1;
+          if (arrivals === 2) releaseBoth();
+          await bothArrived;
+          return response;
+        };
+
+      const sentLinks: CapturedMagicLink[] = [];
+      const firstAuth = makeTestAuth({
+        sentLinks,
+        clientMetadataTransport: synchronizedTransport,
+      });
+      const secondAuth = makeTestAuth({
+        sentLinks,
+        clientMetadataTransport: synchronizedTransport,
+      });
+      const firstCustomer = await signIn(firstAuth, sentLinks);
+      const secondCustomer = await signIn(secondAuth, sentLinks);
+
+      const [first, second] = await Promise.all([
+        authorizeRequest(firstAuth, firstCustomer.cookie, agent, {
+          scope: AGENT_SCOPE,
+        }),
+        authorizeRequest(secondAuth, secondCustomer.cookie, agent, {
+          scope: AGENT_SCOPE,
+        }),
+      ]);
+
+      expect(arrivals).toBe(2);
+      const firstConsent = redirectOf(first.response);
+      const secondConsent = redirectOf(second.response);
+      expect(firstConsent.pathname).toBe("/auth/consent");
+      expect(secondConsent.pathname).toBe("/auth/consent");
+      expect(firstConsent.searchParams.get("client_id")).toBe(agent.clientId);
+      expect(secondConsent.searchParams.get("client_id")).toBe(agent.clientId);
+
+      const pool = requireTestDatabase(testDatabase).pool;
+      const clients = await pool.query<{ count: number }>(
+        `select count(*)::int as count
+           from auth.oauth_client
+          where client_id = $1`,
+        [agent.clientId]
+      );
+      const links = await pool.query<{ count: number }>(
+        `select count(*)::int as count
+           from auth.oauth_client_resource
+          where client_id = $1`,
+        [agent.clientId]
+      );
+      expect(clients.rows[0]?.count).toBe(1);
+      expect(links.rows[0]?.count).toBe(1);
+    });
+
+    test("still fails when registering an unknown agent hits another database error", async () => {
+      const base = `https://client.example/duplicate-${crypto.randomUUID()}`;
+      const clientId = `${base}/oauth-client.json`;
+      const redirectUri = `${base}/callback`;
+      const document = {
+        client_id: clientId,
+        client_name: CLIENT_NAME,
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+      };
+      const postgres = requireTestDatabase(testDatabase);
+      const database = observedPool(postgres.pool);
+      const sentLinks: CapturedMagicLink[] = [];
+      let queriesAfterFetch = 0;
+      const auth = makeTestAuth({
+        sentLinks,
+        postgres: { ...postgres, pool: database.pool },
+        clientMetadataTransport: async () => {
+          queriesAfterFetch = database.observed.queries.length;
+          return Response.json(document, {
+            headers: { "cache-control": "max-age=300" },
+          });
+        },
+      });
+      const customer = await signIn(auth, sentLinks);
+      const constraint = `test_reject_client_${crypto.randomUUID().replaceAll("-", "")}`;
+      await postgres.pool.query(
+        `alter table auth.oauth_client
+           add constraint ${constraint}
+           check (client_id <> '${clientId}')
+           not valid`
+      );
+      try {
+        const { response } = await authorizeRequest(
+          auth,
+          customer.cookie,
+          { clientId, redirectUri },
+          { scope: AGENT_SCOPE }
+        );
+        expect(response.status).toBe(500);
+      } finally {
+        await postgres.pool.query(
+          `alter table auth.oauth_client
+             drop constraint if exists ${constraint}`
+        );
+      }
+
+      const clients = await postgres.pool.query<{ count: number }>(
+        `select count(*)::int as count
+           from auth.oauth_client
+          where client_id = $1`,
+        [clientId]
+      );
+      expect(clients.rows[0]?.count).toBe(0);
+      expect(
+        database.observed.queries
+          .slice(queriesAfterFetch)
+          .filter((sql) => /from "auth"\."oauth_client"/.test(sql))
+      ).toEqual([]);
+    });
+
     // The provider looks the MCP resource up for every token's audience; the
     // resource row stays cached so a warm instance doesn't read it per check.
     test("checks a warm token without looking its resource up again", async () => {
