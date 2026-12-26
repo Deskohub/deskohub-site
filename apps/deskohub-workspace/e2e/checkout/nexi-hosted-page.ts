@@ -159,13 +159,18 @@ export const hasNexiControl = (
       scoreAccessibleName(node.name, nexiHostedControlNames[control]) > 0
   );
 
-export type NexiCardFieldTarget = {
-  readonly enabled: boolean;
-  // The iframe to enter before acting on the field, or undefined when the
-  // field is part of the main document.
-  readonly frameRef?: string;
-  readonly ref: string;
-};
+export type NexiCardFieldTarget =
+  | {
+      readonly enabled: boolean;
+      // The iframe to enter before acting on the field.
+      readonly frameRef: string;
+      readonly ref?: string;
+    }
+  | {
+      readonly enabled: boolean;
+      readonly frameRef?: undefined;
+      readonly ref: string;
+    };
 
 export const findNexiCardField = (
   nodes: readonly NexiSnapshotNode[],
@@ -174,28 +179,26 @@ export const findNexiCardField = (
   const node = nodes.find(
     (candidate) =>
       candidate.role === "textbox" &&
-      candidate.ref !== undefined &&
+      (candidate.frameRef !== undefined || candidate.ref !== undefined) &&
       scoreAccessibleName(candidate.name, nexiCardFieldNames[field]) === 2
   );
-  if (!node?.ref) return undefined;
-  return {
-    enabled: !node.disabled,
-    ...(node.frameRef ? { frameRef: node.frameRef } : {}),
-    ref: node.ref,
-  };
+  if (!node) return undefined;
+  if (node.frameRef) {
+    return {
+      enabled: !node.disabled,
+      frameRef: node.frameRef,
+      ...(node.ref ? { ref: node.ref } : {}),
+    };
+  }
+  return node.ref ? { enabled: !node.disabled, ref: node.ref } : undefined;
 };
 
 // Card details are saved by POST; Nexi leaves the form inert after any failed
 // save, whether it rejects the data or fails server-side.
-export const countNexiCardDataRejections = (
-  responses: readonly NexiBuildResponse[]
-) =>
-  responses.filter(
-    (response) =>
-      response.endpoint === "card-data" &&
-      response.method === "POST" &&
-      response.status >= 400
-  ).length;
+export const isNexiCardDataRejection = (response: NexiBuildResponse) =>
+  response.endpoint === "card-data" &&
+  response.method === "POST" &&
+  response.status >= 400;
 
 export const formatNexiBuildFailures = (
   responses: readonly NexiBuildResponse[]

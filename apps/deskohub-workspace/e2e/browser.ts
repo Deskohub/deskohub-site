@@ -152,6 +152,12 @@ export const waitForPageText = ({
 /**
  * The page body's interactive aria snapshot (`ai` mode) with registered
  * secrets redacted. Each Playwright wait is bounded by 60 s.
+ *
+ * When a same-origin iframe's initial `about:blank` context was accessed
+ * before its document committed, Chromium reuses that execution context and
+ * Playwright's AI snapshot keeps reading the stale empty `about:blank`
+ * document. For any empty top-level iframe in the AI snapshot, fall back to a
+ * default-mode snapshot of that iframe's live `body`.
  */
 export const readPageSnapshot = (
   session: E2EBrowserSession
@@ -160,9 +166,102 @@ export const readPageSnapshot = (
     .use("read interactive browser snapshot", async (page) => {
       const body = page.locator("body");
       await body.waitFor({ state: "attached", timeout: 60_000 });
-      return body.ariaSnapshot({ mode: "ai", timeout: 60_000 });
+      const snapshot = await body.ariaSnapshot({ mode: "ai", timeout: 60_000 });
+      return fillEmptyIframeSnapshots(page, snapshot);
     })
     .pipe(Effect.map(redact));
+
+const topLevelIframeSnapshotLine = /^(\s*)-\s+iframe\b.*\bref=(e\d+)\b.*$/;
+
+type EmptyIframeSpan = {
+  readonly blankEnd: number;
+  readonly indent: number;
+  readonly index: number;
+  readonly ref: string;
+};
+
+const findEmptyIframeSpans = (
+  lines: readonly string[]
+): readonly EmptyIframeSpan[] => {
+  const spans: EmptyIframeSpan[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = lines[index]?.match(topLevelIframeSnapshotLine);
+    if (!match?.[2]) continue;
+    const indent = match[1]?.length ?? 0;
+    let cursor = index + 1;
+    let hasChild = false;
+    while (cursor < lines.length) {
+      const next = lines[cursor] ?? "";
+      if (next.trim() === "") {
+        cursor += 1;
+        continue;
+      }
+      const nextIndent = next.length - next.trimStart().length;
+      if (nextIndent > indent) hasChild = true;
+      break;
+    }
+    if (!hasChild) {
+      spans.push({ blankEnd: cursor, indent, index, ref: match[2] });
+    }
+  }
+  return spans;
+};
+
+const readLiveIframeSnapshot = async (
+  page: Page,
+  ref: string
+): Promise<string> => {
+  const handle = await locateSnapshotRef(page, ref)
+    .elementHandle({ timeout: 1_000 })
+    .catch(() => null);
+  if (!handle) return "";
+  try {
+    const frame = await handle.contentFrame().catch(() => null);
+    if (!frame) return "";
+    return await frame
+      .locator("body")
+      .ariaSnapshot({ timeout: 2_000 })
+      .catch(() => "");
+  } finally {
+    await handle.dispose().catch(() => undefined);
+  }
+};
+
+const fillEmptyIframeSnapshots = async (
+  page: Page,
+  snapshot: string
+): Promise<string> => {
+  const lines = snapshot.split("\n");
+  const spans = findEmptyIframeSpans(lines);
+  if (spans.length === 0) return snapshot;
+
+  const liveSnapshots = await Promise.all(
+    spans.map(({ ref }) => readLiveIframeSnapshot(page, ref))
+  );
+  if (liveSnapshots.every((text) => text.trim() === "")) return snapshot;
+
+  const output: string[] = [];
+  let spanIndex = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    const span = spans[spanIndex];
+    if (span && index === span.index) {
+      const live = liveSnapshots[spanIndex]?.trim() ?? "";
+      spanIndex += 1;
+      const line = lines[index] ?? "";
+      if (live) {
+        output.push(line.endsWith(":") ? line : `${line}:`);
+        const childIndent = " ".repeat(span.indent + 2);
+        for (const childLine of live.split("\n")) {
+          output.push(`${childIndent}${childLine}`);
+        }
+        index = span.blankEnd - 1;
+        continue;
+      }
+    }
+    output.push(lines[index] ?? "");
+  }
+  return output.join("\n");
+};
 
 /**
  * The element a `readPageSnapshot` line names by its `[ref=…]`, through
@@ -367,11 +466,6 @@ export const readActivePage = (
     return page;
   });
 
-type NetworkLogWindow = {
-  readonly entries: readonly string[];
-  readonly total: number;
-};
-
 /**
  * The session's request and response log, one entry per line. The session
  * redacts each entry.
@@ -380,34 +474,6 @@ export const readNetworkLog = (
   session: E2EBrowserSession
 ): Effect.Effect<string> =>
   session.diagnostics.pipe(Effect.map(({ requests }) => requests.join("\n")));
-
-/**
- * The retained tail of the session's request log together with its monotonic
- * total entry count, so callers can read only entries added since a cursor
- * even after earlier entries leave the ring buffer.
- */
-export const readNetworkLogWindow = (
-  session: E2EBrowserSession
-): Effect.Effect<NetworkLogWindow> =>
-  session.diagnostics.pipe(
-    Effect.map(({ requests, totalRequests }) => ({
-      entries: requests,
-      total: totalRequests,
-    }))
-  );
-
-/** Returns the retained request-log lines added at or after `cursor`. */
-export const sliceNetworkLogSince = (
-  window: NetworkLogWindow,
-  cursor: number
-): { readonly log: string; readonly nextCursor: number } => {
-  const firstRetained = Math.max(0, window.total - window.entries.length);
-  const start = Math.max(0, cursor - firstRetained);
-  return {
-    log: window.entries.slice(start).join("\n"),
-    nextCursor: window.total,
-  };
-};
 
 /**
  * The active page's URL with registered secrets redacted, or `undefined`

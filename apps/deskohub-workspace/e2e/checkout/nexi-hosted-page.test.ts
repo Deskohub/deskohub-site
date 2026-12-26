@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { parseNexiBuildResponses } from "./nexi-build-api";
 import {
   classifyNexiHostedPage,
-  countNexiCardDataRejections,
   findNexiCardField,
   findNexiControl,
   formatNexiBuildFailures,
   hasNexiControl,
+  isNexiCardDataRejection,
   isTerminalNexiHostedPageState,
   type NexiHostedPageObservation,
   parseNexiSnapshot,
@@ -96,6 +96,30 @@ test("locates each hosted card field and the iframe that owns it", () => {
   });
   // A sibling outside an iframe is not attributed to the preceding iframe.
   expect(nodes.find((node) => node.ref === "e76")?.frameRef).toBeUndefined();
+});
+
+test("locates a framed card field from a default-mode iframe snapshot without child refs", () => {
+  const nodes = parseNexiSnapshot(
+    [
+      '- textbox "Card number"',
+      "- iframe [ref=e47]:",
+      '  - textbox "CVV":',
+      "    - /placeholder: e.g. 123",
+      "- iframe [ref=e36]:",
+      '  - textbox "Expiration date" [disabled]:',
+    ].join("\n")
+  );
+
+  // An unframed textbox without a ref has no locator target.
+  expect(findNexiCardField(nodes, "card_number")).toBeUndefined();
+  expect(findNexiCardField(nodes, "security_code")).toEqual({
+    enabled: true,
+    frameRef: "e47",
+  });
+  expect(findNexiCardField(nodes, "expiration_date")).toEqual({
+    enabled: false,
+    frameRef: "e36",
+  });
 });
 
 test("matches Nexi controls by role and accessible name, not substrings", () => {
@@ -194,7 +218,7 @@ test("keeps only Nexi hosted-field API statuses from the session log", () => {
     { endpoint: "validate-and-pay", method: "GET", status: 500 },
     { endpoint: "gdi-result", method: "GET", status: 200 },
   ]);
-  expect(countNexiCardDataRejections(responses)).toBe(1);
+  expect(responses.filter(isNexiCardDataRejection)).toHaveLength(1);
   expect(formatNexiBuildFailures(responses)).toBe(
     "Nexi build API failures: card-data HTTP 400, state HTTP 500, validate-and-pay HTTP 500"
   );
@@ -205,17 +229,15 @@ test("keeps only Nexi hosted-field API statuses from the session log", () => {
 
 test("counts only failed card-data saves as rejections", () => {
   expect(
-    countNexiCardDataRejections(
-      parseNexiBuildResponses(
-        [
-          "500 POST https://xpaysandbox.nexigroup.com/fe/build/text/",
-          "400 GET https://xpaysandbox.nexigroup.com/fe/build/text/",
-          "200 POST https://xpaysandbox.nexigroup.com/fe/build/text/",
-          "400 POST https://example.com/fe/build/text/",
-        ].join("\n")
-      )
-    )
-  ).toBe(1);
+    parseNexiBuildResponses(
+      [
+        "500 POST https://xpaysandbox.nexigroup.com/fe/build/text/",
+        "400 GET https://xpaysandbox.nexigroup.com/fe/build/text/",
+        "200 POST https://xpaysandbox.nexigroup.com/fe/build/text/",
+        "400 POST https://example.com/fe/build/text/",
+      ].join("\n")
+    ).filter(isNexiCardDataRejection)
+  ).toHaveLength(1);
 });
 
 test("classifies the card form, including the inert form after a rejected save", () => {

@@ -140,6 +140,61 @@ browserTest(
   60_000
 );
 
+for (const field of ["security_code", "expiration_date"] as const)
+  browserTest(
+    `fills a slow same-origin ${field} iframe after sibling postMessage triggered initial about:blank`,
+    async () => {
+      const result = await exercise(
+        `slow-${field}`,
+        { slowCardField: { field } },
+        { providerTransition: 6_000 }
+      );
+      expectSuccess(result);
+      expect([...result.state.fields.keys()].sort()).toEqual([
+        "card_number",
+        "cardholder_email",
+        "cardholder_name",
+        "expiration_date",
+        "security_code",
+      ]);
+      expect(result.state.fields.get(field)).toEqual({
+        nonempty: true,
+        typed: false,
+        correct: true,
+      });
+      expect(result.state.actions).toEqual(actions);
+    },
+    60_000
+  );
+
+for (const [label, slowCardField] of [
+  [
+    "keeps a slow disabled security_code iframe as our card_entry_incomplete failure",
+    { disabled: true, field: "security_code" as const },
+  ],
+  [
+    "keeps a slow empty security_code iframe without 5xx as our card_entry_incomplete failure",
+    { empty: true, field: "security_code" as const },
+  ],
+] as const)
+  browserTest(
+    label,
+    async () => {
+      const result = await exercise(
+        `slow-fail-${slowCardField.field}-${"disabled" in slowCardField ? "disabled" : "empty"}`,
+        { slowCardField },
+        { providerTransition: 2500 }
+      );
+      expectFailure(
+        result,
+        "nexi_hosted_card_entry_card_entry_incomplete",
+        true
+      );
+      expect(result.state.fields.has("security_code")).toBe(false);
+    },
+    60_000
+  );
+
 browserTest(
   "types into a hosted field when fill does not stick",
   async () => {
@@ -280,15 +335,54 @@ for (const [name, scenario, state] of [
     },
     "unknown",
   ],
+  [
+    "counts a Nexi 503 even when more than 500 request-log entries arrive before the next poll",
+    {
+      evictAfterServerError: true,
+      stuckAfterChallenge: "nexi-page",
+    },
+    "provider_server_error",
+  ],
+  [
+    "ignores a Nexi 503 on another tab in the same browser session",
+    {
+      otherTabServerError: true,
+      stuckAfterChallenge: "nexi-page",
+    },
+    "unknown",
+  ],
+  [
+    "ignores a Nexi 503 whose request began before this payment started",
+    {
+      prePaymentInFlightServerError: true,
+      stuckAfterChallenge: "nexi-page",
+    },
+    "unknown",
+  ],
+  [
+    "counts a Nexi 503 on a popup opened by this payment",
+    {
+      popupServerError: true,
+      stuckAfterChallenge: "nexi-page",
+    },
+    "provider_server_error",
+  ],
 ] as const)
   browserTest(
     name,
     async () => {
-      const result = await exercise(
-        `${scenario.serverError}-${scenario.stuckAfterChallenge}-${"evictPriorRequests" in scenario ? "evicted" : "retained"}`,
-        scenario,
-        { providerTransition: 2500 }
-      );
+      const id = [
+        "serverError" in scenario ? scenario.serverError : "none",
+        scenario.stuckAfterChallenge,
+        "evictPriorRequests" in scenario ? "evicted" : "",
+        "evictAfterServerError" in scenario ? "between-polls" : "",
+        "otherTabServerError" in scenario ? "other-tab" : "",
+        "prePaymentInFlightServerError" in scenario ? "pre-flight" : "",
+        "popupServerError" in scenario ? "popup-503" : "",
+      ]
+        .filter(Boolean)
+        .join("-");
+      const result = await exercise(id, scenario, { providerTransition: 2500 });
       expectFailure(result, `nexi_hosted_return_${state}`, true);
       expect(result.state.actions).toEqual(["continue", "pay", "challenge"]);
     },

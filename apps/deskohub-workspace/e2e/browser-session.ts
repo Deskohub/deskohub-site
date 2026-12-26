@@ -42,15 +42,11 @@ export type BrowserPageFunction<Arg, A> = Exclude<
   string
 >;
 
-type E2EBrowserDiagnosticKind = "console" | "errors" | "requests";
-
 /** What the session captured from every page of its context, redacted. */
 type E2EBrowserDiagnostics = {
   readonly console: readonly string[];
   readonly errors: readonly string[];
   readonly requests: readonly string[];
-  /** Total entries ever recorded in `requests`, including entries dropped at the cap. */
-  readonly totalRequests: number;
 };
 
 /** A signed session cookie for one HTTPS origin; its value is never logged. */
@@ -131,7 +127,7 @@ export type E2EBrowserSession = {
     directory: string
   ) => Effect.Effect<void, WorkspaceE2EError>;
   readonly clearDiagnostics: (
-    kind: E2EBrowserDiagnosticKind
+    kind: keyof E2EBrowserDiagnostics
   ) => Effect.Effect<void>;
   /**
    * Closes the context so Playwright flushes its HAR, writes the sanitized
@@ -198,7 +194,6 @@ type SessionState = {
     readonly console: string[];
     readonly errors: string[];
     readonly requests: string[];
-    totalRequests: number;
   };
   /** Each origin's probe; a failed probe is removed, a settled one kept. */
   readonly previewAccess: Map<
@@ -326,7 +321,7 @@ const open = Effect.fn("E2EBrowserSession.open")(function* (options: {
   });
   const state: SessionState = {
     active: initialPage,
-    diagnostics: { console: [], errors: [], requests: [], totalRequests: 0 },
+    diagnostics: { console: [], errors: [], requests: [] },
     previewAccess: new Map(),
     registeredPages: new WeakSet(),
   };
@@ -352,7 +347,6 @@ const open = Effect.fn("E2EBrowserSession.open")(function* (options: {
     console: state.diagnostics.console.map(redact),
     errors: state.diagnostics.errors.map(redact),
     requests: state.diagnostics.requests.map(redact),
-    totalRequests: state.diagnostics.totalRequests,
   }));
 
   return {
@@ -639,17 +633,16 @@ const registerPage = (
       .findLast((candidate) => !candidate.isClosed());
     if (replacement) setActive(state, replacement);
   });
-  const recordRequest = (value: string) => {
-    pushDiagnostic(diagnostics.requests, value);
-    diagnostics.totalRequests += 1;
-  };
-  page.on("request", (request) => recordRequest(formatRequest(request)));
+  page.on("request", (request) =>
+    pushDiagnostic(diagnostics.requests, formatRequest(request))
+  );
   page.on("response", (response) => {
-    recordRequest(formatResponse(response));
-    recordNexiBuildFailure(recordRequest, response);
+    pushDiagnostic(diagnostics.requests, formatResponse(response));
+    recordNexiBuildFailure(diagnostics.requests, response);
   });
   page.on("requestfailed", (request) =>
-    recordRequest(
+    pushDiagnostic(
+      diagnostics.requests,
       `${formatRequest(request)} failed: ${request.failure()?.errorText ?? "unknown"}`
     )
   );
@@ -668,10 +661,7 @@ const pushDiagnostic = (entries: string[], value: string) => {
 // A failed Nexi hosted-field call states its reason only in the response
 // body. Record the provider codes alone, never the URL or body, so the driver
 // can name the rejection while the run continues.
-const recordNexiBuildFailure = (
-  recordRequest: (value: string) => void,
-  response: Response
-) => {
+const recordNexiBuildFailure = (requests: string[], response: Response) => {
   const status = response.status();
   if (status < 400) return;
   const url = URL.parse(response.url());
@@ -681,7 +671,8 @@ const recordNexiBuildFailure = (
       const summary = summarizeNexiBuildFailureBody(text);
       const codes = summary ? listNexiBuildFailureCodes(summary) : [];
       if (codes.length === 0) return;
-      recordRequest(
+      pushDiagnostic(
+        requests,
         formatNexiBuildFailureLine({
           codes,
           endpoint: toNexiBuildEndpoint(url),
