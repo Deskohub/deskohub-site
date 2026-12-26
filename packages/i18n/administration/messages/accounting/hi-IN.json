@@ -57,6 +57,7 @@
   "accountingInvoiceRetryDelivery": "फिर से भेजें",
   "accountingInvoiceRetryingDelivery": "फिर से भेजा जा रहा है…",
   "accountingInvoiceRetryDeliveryError": "इनवॉइस फिर से भेजा नहीं जा सका।",
+  "accountingInvoiceRetryAlreadyAccepted": "Email प्रदाता इस इनवॉइस का email पहले की सामग्री के साथ स्वीकार कर चुका है, इसलिए उसने बदली हुई सामग्री वाला email फिर से भेजने से इनकार कर दिया। प्राप्तकर्ता के पास यह संभवतः पहुँच चुका है: पहले उनसे पूछ लें। पहली कोशिश के 24 घंटे तक इसे फिर से भेजना अस्वीकार होगा; उसके बाद एक और प्रति भेजी जाएगी।",
   "accountingInvoiceDetailEyebrow": "इनवॉइस",
   "accountingInvoiceDetailDescription": "{customerName} · {total}",
   "accountingInvoiceDetailPdfTitle": "इनवॉइस {invoiceNumber} का PDF",

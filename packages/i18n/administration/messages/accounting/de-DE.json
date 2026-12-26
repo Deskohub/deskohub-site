@@ -57,6 +57,7 @@
   "accountingInvoiceRetryDelivery": "Erneut senden",
   "accountingInvoiceRetryingDelivery": "Wird erneut gesendet …",
   "accountingInvoiceRetryDeliveryError": "Die Rechnung konnte nicht erneut gesendet werden.",
+  "accountingInvoiceRetryAlreadyAccepted": "Der E-Mail-Anbieter hat diese Rechnungs-E-Mail bereits mit früherem Inhalt angenommen und die geänderte Wiederholung deshalb abgelehnt. Der Empfänger hat sie höchstwahrscheinlich: Fragen Sie dort zuerst nach. In den ersten 24 Stunden nach dem ersten Versuch wird eine Wiederholung abgelehnt, danach wird eine weitere Kopie gesendet.",
   "accountingInvoiceDetailEyebrow": "Rechnung",
   "accountingInvoiceDetailDescription": "{customerName} · {total}",
   "accountingInvoiceDetailPdfTitle": "PDF der Rechnung {invoiceNumber}",

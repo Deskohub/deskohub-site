@@ -11,6 +11,8 @@ import { Array as Arr, Data, Option, Result } from "effect";
 import {
   type AvailabilityQuery,
   type DateChoice,
+  type OpeningSelection,
+  openingDate,
   SelectionIncomplete,
 } from "./booking-selection";
 import { addDays, type PragueDate, pragueToday } from "./prague-date";
@@ -68,11 +70,11 @@ export const meetingRoomDraftFromSelection = (
     selection,
     earlySetup,
   }: {
-    readonly selection: CustomerBookingSelection;
+    readonly selection: OpeningSelection;
     readonly earlySetup?: boolean;
   },
   offerings: ReadonlyArray<CustomerOffering>,
-  { earliest, latest }: CustomerBookableDates
+  bookableDates: CustomerBookableDates
 ): Option.Option<MeetingRoomDraft> => {
   if (selection.family !== "meeting-room") return Option.none();
   const duration = Option.fromNullishOr(selection.duration).pipe(
@@ -84,10 +86,7 @@ export const meetingRoomDraftFromSelection = (
   );
   const hourly = Option.exists(duration, (chosen) => !isWholeDay(chosen));
   return Option.some({
-    date: Option.liftPredicate(
-      selection.date,
-      (date) => date >= earliest && date <= latest
-    ),
+    date: openingDate(selection, bookableDates),
     duration,
     startTime: hourly
       ? Option.fromNullishOr(selection.startTime)

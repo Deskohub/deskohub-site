@@ -6,7 +6,6 @@ import {
   ReservationInviteeRpcs,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
-import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { rpcCustomerAuthentication } from "../account/backend/rpc-customer-authentication";
@@ -15,17 +14,15 @@ import {
   CustomerReservationLayers,
   type CustomerReservationServiceLayers,
 } from "../customer-api/customer-reservation-layers";
-import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
+import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import { addAuthorizedReservationInvitees } from "./backend/add-reservation-invitees";
 import { resendAuthorizedReservationInvitation } from "./backend/resend-reservation-invitation";
 
 /** The order, the caller's locale and the order's access cookie it sent. */
 const callerOrder = Effect.fnUntraced(function* (rawOrderId: string) {
-  const { locale, cookie } = yield* Caller;
+  const { locale } = yield* Caller;
   const orderId = workspaceReservationIdSchema.make(rawOrderId);
-  const accessCookie = Cookies.parseHeader(cookie ?? "")[
-    getReservationAccessCookieName(orderId)
-  ];
+  const accessCookie = yield* callerAccessCookie(orderId);
   return { orderId, locale, accessCookie };
 });
 

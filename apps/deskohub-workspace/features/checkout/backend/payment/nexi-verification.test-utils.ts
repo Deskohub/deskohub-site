@@ -19,6 +19,7 @@ export const nexiVerificationFixture = (
     orderId: NexiOrderIdSchema.make("provider-order-id"),
     operationId: NexiOperationIdSchema.make("operation-id"),
     operationCount: 1,
+    operationsHoldNoMoney: false,
     amount: "35000",
     currency: "CZK",
     authorizedAmount: undefined,

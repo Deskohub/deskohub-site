@@ -3,7 +3,9 @@ import "@/shared/polyfills/temporal";
 import {
   getProviderOrderAbandonmentCutoff,
   getProviderOrderAbandonmentState,
+  getUnfinishedBankStepCutoff,
   hasProviderPaymentActivity,
+  hasProviderPaymentMoney,
 } from "./provider-order-abandonment";
 
 const providerOrderCreatedAt = Temporal.Instant.from(
@@ -63,6 +65,33 @@ describe("getProviderOrderAbandonmentState", () => {
         order: emptyOrder,
       })
     ).toBe("not_empty");
+  });
+});
+
+describe("getUnfinishedBankStepCutoff", () => {
+  const createdAt = providerOrderCreatedAt.subtract({ minutes: 5 });
+
+  test("keeps the hold for 24 hours after the provider order was created", () => {
+    expect(
+      getUnfinishedBankStepCutoff({ providerOrderCreatedAt, createdAt })
+    ).toEqual(Temporal.Instant.from("2026-08-02T10:00:00.000Z"));
+  });
+
+  test("counts from the attempt when the provider order time is missing", () => {
+    expect(
+      getUnfinishedBankStepCutoff({ providerOrderCreatedAt: null, createdAt })
+    ).toEqual(Temporal.Instant.from("2026-08-02T09:55:00.000Z"));
+  });
+});
+
+describe("hasProviderPaymentMoney", () => {
+  test("needs a nonzero authorized or captured amount", () => {
+    expect(hasProviderPaymentMoney({})).toBe(false);
+    expect(
+      hasProviderPaymentMoney({ authorizedAmount: "0", capturedAmount: "0.00" })
+    ).toBe(false);
+    expect(hasProviderPaymentMoney({ authorizedAmount: "35000" })).toBe(true);
+    expect(hasProviderPaymentMoney({ capturedAmount: "0.01" })).toBe(true);
   });
 });
 

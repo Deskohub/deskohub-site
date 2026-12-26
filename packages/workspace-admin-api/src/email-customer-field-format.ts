@@ -18,6 +18,7 @@ export const EmailValueFormat = Schema.Literals([
   "refund-state",
   "promotion-claim-state",
   "amount",
+  "basis-points",
 ]);
 export type EmailValueFormat = typeof EmailValueFormat.Type;
 
@@ -69,6 +70,7 @@ const paymentFormats = {
  */
 const customerFieldFormats: FieldFormats<AdministrationCustomerDetail> = {
   profile: {
+    discountGroups: { basisPoints: "basis-points" },
     codes: {
       ...promotionFormats,
       serviceDateFrom: "date",

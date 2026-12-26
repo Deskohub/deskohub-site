@@ -87,6 +87,7 @@ import {
   type NonTerminalPaymentAttemptState,
   PaymentLifecycleStateError,
   type PaymentLifecycleTransition,
+  paymentUnfinishedAtBankStepFailureCode,
   publicPaymentWindowExpiredFailureCode,
 } from "./payment-lifecycle-state";
 import { PaymentTerminalTransitions } from "./payment-terminal-transitions";
@@ -247,10 +248,17 @@ export interface IPaymentLifecycleRepository {
     PaymentLifecycleTransition,
     PaymentLifecycleRepositoryError
   >;
-  /** Expire both exposed methods and release the order's accepted claims once. */
+  /**
+   * Expire both exposed methods and release the order's accepted claims once.
+   * A payment that still arrives on either is recovered, or only refunded when
+   * `failureCode` says the bank step stayed unfinished.
+   */
   readonly expirePublicPaymentWindow: (input: {
     readonly orderId: OrderId;
     readonly checkedAt: Temporal.Instant;
+    readonly failureCode?:
+      | typeof publicPaymentWindowExpiredFailureCode
+      | typeof paymentUnfinishedAtBankStepFailureCode;
   }) => Effect.Effect<boolean, PaymentLifecycleRepositoryError>;
   readonly markTerminal: (input: {
     readonly id: PaymentAttemptId;
@@ -293,12 +301,13 @@ const windowIncludesAttempt = (
 
 const releaseWindowClaims = Effect.fnUntraced(function* (
   paymentAttemptId: PaymentAttemptId,
-  releasedAt: Temporal.Instant
+  releasedAt: Temporal.Instant,
+  releaseReason: string = publicPaymentWindowExpiredFailureCode
 ) {
   const claim = {
     paymentAttemptId,
     releasedAt,
-    releaseReason: publicPaymentWindowExpiredFailureCode,
+    releaseReason,
   };
   yield* PromotionClaims.release(claim);
   yield* ReferralInvitationLedger.release(claim);
@@ -376,7 +385,8 @@ const admitLatePublicSettlement = Effect.fnUntraced(function* (
     .update(paymentAttempts)
     .set({
       state: "expired",
-      failureCode: publicPaymentWindowExpiredFailureCode,
+      // Recovery only refunds an attempt cleanup gave up on.
+      failureCode: sql`case when ${paymentAttempts.failureCode} = ${paymentUnfinishedAtBankStepFailureCode} then ${paymentAttempts.failureCode} else ${publicPaymentWindowExpiredFailureCode} end`,
       updatedAt: input.paidAt,
     })
     .where(
@@ -1510,6 +1520,7 @@ export class PaymentLifecycleRepository extends Context.Service<
       )(function* ({
         orderId,
         checkedAt,
+        failureCode = publicPaymentWindowExpiredFailureCode,
       }: Parameters<
         IPaymentLifecycleRepository["expirePublicPaymentWindow"]
       >[0]) {
@@ -1565,7 +1576,7 @@ export class PaymentLifecycleRepository extends Context.Service<
               .update(paymentAttempts)
               .set({
                 state: "expired",
-                failureCode: publicPaymentWindowExpiredFailureCode,
+                failureCode,
                 updatedAt: checkedAt,
               })
               .where(
@@ -1578,14 +1589,15 @@ export class PaymentLifecycleRepository extends Context.Service<
               .update(workspaceReservations)
               .set({
                 paymentState: "expired",
-                failureCode: publicPaymentWindowExpiredFailureCode,
+                failureCode,
                 updatedAt: checkedAt,
               })
               .where(eq(workspaceReservations.id, workspaceReservationId));
             if (reservation.activePaymentAttemptId) {
               yield* releaseWindowClaims(
                 reservation.activePaymentAttemptId,
-                checkedAt
+                checkedAt,
+                failureCode
               );
             }
             return true;

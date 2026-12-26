@@ -8,6 +8,7 @@ import {
   AdminInvoiceCancellationRejected,
   AdminInvoiceCreationInProgress,
   AdminInvoiceCustomerRejected,
+  AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceNotFound,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesRpcs,
@@ -46,6 +47,7 @@ type WireRefusal =
   | AdminInvoiceCancellationRejected
   | AdminInvoiceCreationInProgress
   | AdminInvoiceCustomerRejected
+  | AdminInvoiceEmailAlreadyAccepted
   | AdminInvoiceNotFound
   | AdminInvoiceReservationCancellationRejected;
 
@@ -54,6 +56,7 @@ const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
   error instanceof AdminInvoiceCancellationRejected ||
   error instanceof AdminInvoiceCreationInProgress ||
   error instanceof AdminInvoiceCustomerRejected ||
+  error instanceof AdminInvoiceEmailAlreadyAccepted ||
   error instanceof AdminInvoiceNotFound ||
   error instanceof AdminInvoiceReservationCancellationRejected;
 
@@ -248,7 +251,11 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
           usingInvoices((invoices) => invoices.retry(invoiceId))
         ).pipe(
           Effect.provide(sources),
-          Effect.catchTag("InvoiceAdministrationNotFoundError", notFound),
+          Effect.catchTags({
+            InvoiceAdministrationNotFoundError: notFound,
+            InvoiceEmailAlreadyAcceptedError: ({ message }) =>
+              Effect.fail(new AdminInvoiceEmailAlreadyAccepted({ message })),
+          }),
           refusedOrUnavailable
         ),
       "AdminInvoices.previewInvoiceCancellation": Effect.fn(

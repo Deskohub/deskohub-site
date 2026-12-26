@@ -22,6 +22,7 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import type { IProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";
+import { holdReleaseDotypos } from "./hold-release-dotypos.test-utils";
 import {
   expiredPaymentTransitionFixture,
   pendingNexiAttemptFixture,
@@ -216,6 +217,7 @@ describe("ReservationHoldCleanupService", () => {
     };
     const reservations = {
       selectExpiredHolds,
+      selectOverdueHoldCreations: mock(() => Effect.succeed([])),
       findById: mock(() => Effect.succeed(activeReservation)),
       recordHoldCleanupSkipped,
       claimCancellation,
@@ -354,12 +356,13 @@ describe("ReservationHoldCleanupService", () => {
                 markCancelled,
               }),
               analytics.layer,
-              Layer.mock(DotyposService, {
-                getReservationStatus: mock(() =>
-                  Effect.succeed("NEW" as const)
-                ),
-                cancelReservation,
-              })
+              Layer.mock(
+                DotyposService,
+                holdReleaseDotypos({
+                  getReservationStatus: () => Effect.succeed("NEW"),
+                  cancelReservation,
+                })
+              )
             )
           )
         )
@@ -553,6 +556,7 @@ describe("ReservationHoldCleanupService", () => {
               }),
               Layer.mock(WorkspaceReservationRepository, {
                 selectExpiredHolds: mock(() => Effect.succeed(orders)),
+                selectOverdueHoldCreations: mock(() => Effect.succeed([])),
                 findById: mock((id) =>
                   Effect.succeed(
                     orders.find((order) => order.id === id) ?? null
@@ -568,10 +572,10 @@ describe("ReservationHoldCleanupService", () => {
                 markCancellationFailed,
               }),
               analytics.layer,
-              Layer.mock(DotyposService, {
-                getReservationStatus,
-                cancelReservation,
-              })
+              Layer.mock(
+                DotyposService,
+                holdReleaseDotypos({ getReservationStatus, cancelReservation })
+              )
             )
           )
         )

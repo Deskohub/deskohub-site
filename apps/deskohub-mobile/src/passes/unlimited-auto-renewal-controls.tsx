@@ -126,13 +126,18 @@ export function UnlimitedAutoRenewalControls({
   const renewalError = AsyncResult.isFailure(renewals)
     ? viewErrorOf(renewals.cause)
     : undefined;
+  const withheld =
+    renewalError?._tag === "FeatureUnavailable" ||
+    renewalError?._tag === "NotFound";
   // The warning belongs beside the renewal's own button. Without its card,
-  // it stands alone, and there is nothing left to press.
+  // it stands alone, and there is nothing left to press. A withheld list
+  // draws no cards, although its result still holds the one read before.
   const unlisted =
     unsettled !== undefined &&
-    !Option.exists(AsyncResult.value(renewals), (current) =>
-      current.renewals.some(({ orderId }) => orderId === unsettled.passId)
-    );
+    (withheld ||
+      !Option.exists(AsyncResult.value(renewals), (current) =>
+        current.renewals.some(({ orderId }) => orderId === unsettled.passId)
+      ));
   const unlistedWarning = (
     <Notice
       tone="warning"
@@ -143,11 +148,7 @@ export function UnlimitedAutoRenewalControls({
       }
     />
   );
-  if (
-    renewalError?._tag === "FeatureUnavailable" ||
-    renewalError?._tag === "NotFound"
-  )
-    return unlistedWarning;
+  if (withheld) return unlistedWarning;
 
   return (
     <>

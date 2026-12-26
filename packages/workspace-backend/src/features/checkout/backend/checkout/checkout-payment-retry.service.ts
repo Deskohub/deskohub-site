@@ -36,6 +36,7 @@ import {
   type PaymentAttempt,
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
+import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   findOrderCoworkStay,
@@ -74,8 +75,9 @@ export { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
  * was cancelled for another reason than its unpaid hold
  * (`reservation_cancelled`) or has ended (`reservation_ended`); its details
  * can't be rebuilt from the records that own them, it was payable by QR too,
- * whose one payment window admits no retry, or its Entry pack can't cover it
- * again (`details_unavailable`);
+ * whose one payment window admits no retry, its hold was given up after an
+ * unfinished bank step, or its Entry pack can't cover it again
+ * (`details_unavailable`);
  * or its records disagree in a way a person must look at (`needs_review`).
  */
 type PaymentRetryRefusalReason =
@@ -381,6 +383,11 @@ export const makeCheckoutPaymentRetry = <R>(
         const { order, attempt } = input;
         // The Pay page refuses it, so its hold is never booked again.
         if (yield* qrPayments.findPaymentWindow(order.id)) {
+          return refused("details_unavailable");
+        }
+        // Money that still arrives on it is only refunded, and the provider
+        // may show it open for good, so it is never asked.
+        if (attempt.failureCode === paymentUnfinishedAtBankStepFailureCode) {
           return refused("details_unavailable");
         }
         const snapshot = yield* snapshots

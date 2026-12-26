@@ -24,7 +24,7 @@ import MapPin from "lucide-react-native/icons/map-pin";
 import RotateCcw from "lucide-react-native/icons/rotate-ccw";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
-import { bookKindHref, reservationsHref } from "../../booking/booking-routes";
+import { reservationsHref } from "../../booking/booking-routes";
 import { AsyncView } from "../../customer-api/async-view";
 import { isSameWorkspaceDay } from "../../i18n/date-time-format";
 import { useAppLocale } from "../../i18n/locale-context";
@@ -85,6 +85,7 @@ import {
 import { invitedReservationOfOrderAtom } from "./invited-reservations";
 import { orderStatusAtoms } from "./order-status-state";
 import { reservationOfOrderAtom } from "./order-ticket-view";
+import { repeatBookingHref } from "./rebooking";
 import {
   isTeamTableProduct,
   reservationKindTitle,
@@ -92,7 +93,6 @@ import {
 } from "./reservation-labels";
 import type { ReservationListRow } from "./reservation-list-model";
 import { reservationsListAtom } from "./reservations-list-state";
-import { teamTableRebookingHref } from "./team-table-rebooking";
 import { useRefreshOncePinShows } from "./use-refresh-once-pin-shows";
 
 /** The PIN the loading state holds room for: the shortest the lock issues. */
@@ -109,6 +109,7 @@ interface AccessBooking
   /** When the PIN works, as the lists give it. */
   readonly window: Option.Option<AccessWindow>;
   readonly seats?: ReservationListRow["seats"];
+  readonly bookedSelection?: ReservationListRow["bookedSelection"];
   /** The booker's name on an invited person's screen. */
   readonly bookedBy: Option.Option<string>;
 }
@@ -130,6 +131,7 @@ const accessBookingOf = (
     Option.map(own, (row) => ({
       product: row.product,
       seats: row.seats,
+      bookedSelection: row.bookedSelection,
       startsAt: row.startsAt,
       endsAt: row.endsAt,
       window: listedAccessWindow(row),
@@ -327,14 +329,6 @@ function AccessDetails({
   const teamTable =
     access.tableName !== undefined ||
     (product !== undefined && isTeamTableProduct(product));
-  const bookAgain = teamTable
-    ? teamTableRebookingHref({
-        product: product?.kind === "other" ? product.teamTable : undefined,
-        seats: found?.seats,
-        startsAt: found?.startsAt,
-        endsAt: found?.endsAt,
-      })
-    : bookKindHref(product?.kind);
   return (
     <AccessLayout
       refreshing={refreshing}
@@ -358,7 +352,9 @@ function AccessDetails({
         <Button
           icon={RotateCcw}
           label={m.reservations_book_again({}, { locale })}
-          onPress={() => router.push(bookAgain)}
+          onPress={() =>
+            router.push(repeatBookingHref({ ...found, teamTable }))
+          }
         />
       ) : (
         <WindowAndPlace
