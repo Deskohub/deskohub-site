@@ -72,17 +72,19 @@ const PassCheckoutTerms = Schema.Array(
     locale,
     termsAndConditions: paymentDocument,
     operatingRules: paymentDocument,
-    unlimitedAutoRenewalOffered: Schema.Boolean,
+    unlimitedAutoRenewalOffered: Schema.optionalKey(Schema.Boolean),
   })
 );
 
-const release = Schema.Struct({
-  coworkPasses: Schema.Boolean,
-  calendarSales: Schema.Boolean,
-  customerDiscounts: Schema.Boolean,
-  discountCodes: Schema.Boolean,
-  referrals: Schema.Boolean,
-});
+const release = Schema.optionalKey(
+  Schema.Struct({
+    coworkPasses: Schema.Boolean,
+    calendarSales: Schema.Boolean,
+    customerDiscounts: Schema.Boolean,
+    discountCodes: Schema.Boolean,
+    referrals: Schema.Boolean,
+  })
+);
 
 /** The buyer's profile as the checkout encoded it, read in this phone region. */
 const BuyerProfile = Schema.Struct({

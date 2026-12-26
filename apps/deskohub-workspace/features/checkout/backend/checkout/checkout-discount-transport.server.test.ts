@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { beforeEach, expect, mock, test } from "bun:test";
 import {
   BackendUnavailable,
   type WorkspaceCacheTag,
@@ -8,8 +8,6 @@ import {
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Result, type Schema } from "effect";
-import { DiscountReleaseGateService } from "@/features/discounts/discount-release-gate.service";
-import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { suppliedWorkspaceRpcClient } from "@/shared/testing/workspace-rpc-client.test-utils";
@@ -17,16 +15,6 @@ import { suppliedWorkspaceRpcClient } from "@/shared/testing/workspace-rpc-clien
 const updateTag = mock((_tag: string) => undefined);
 const nextCache = await import("next/cache");
 mock.module("next/cache", () => ({ ...nextCache, updateTag }));
-
-const originalGates = DiscountReleaseGateService.Live;
-DiscountReleaseGateService.Live = DiscountReleaseGateService.fromDecisions({
-  calendarSales: false,
-  customerDiscounts: false,
-  discountCodes: true,
-});
-afterAll(() => {
-  DiscountReleaseGateService.Live = originalGates;
-});
 
 let answer: Effect.Effect<
   {
@@ -57,7 +45,6 @@ const run = (change: keyof typeof changes) =>
       Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
       Effect.provide(
         Layer.mergeAll(
-          ReferralReleaseGate.fromDecision(true),
           Layer.mock(RememberedReferral, {}),
           suppliedWorkspaceRpcClient({
             applyDiscountCode: () => answer,
