@@ -28,7 +28,7 @@ const makeTable = (input: TableFields = {}): DotyposTable =>
       id: coworkTableId,
       name: input.id ?? "Synthetic cowork table",
       seats: "4",
-      tags: ["cowork:basic"],
+      tags: ["cowork:open-space"],
       ...input,
     })
   );
@@ -225,7 +225,7 @@ describe("getFaqOccupancyStats", () => {
           id: "cowork-two",
           seats: "3",
           locationName: "Room B",
-          tags: ["other", "cowork:meeting-room"],
+          tags: ["other", "cowork:reserved-desk"],
         }),
         makeTable({
           id: "tier-only",

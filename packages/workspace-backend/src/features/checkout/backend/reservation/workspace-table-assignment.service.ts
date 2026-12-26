@@ -53,6 +53,7 @@ import {
   getTableBookingOccupancyById,
   type OccupancyWindow,
   type TableBooking,
+  toOccupancyWindow,
   workspaceBookingSeatCount,
 } from "./workspace-table-occupancy";
 import {
@@ -135,8 +136,7 @@ const getRequestedTableBooking = (
   }).pipe(
     Option.map(({ tableId, interval, seats }) => ({
       tableId,
-      startsAt: interval.startsAt.epochMilliseconds,
-      endsAt: interval.endsAt.epochMilliseconds,
+      ...toOccupancyWindow(interval),
       seats,
     }))
   );

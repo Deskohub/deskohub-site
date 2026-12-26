@@ -9,7 +9,10 @@ import {
   type TableBooking,
   workspaceBookingSeatCount,
 } from "../../checkout/backend/reservation/workspace-table-occupancy";
-import { decodeBookedReservation } from "./booked-reservation";
+import {
+  decodeBookedReservation,
+  isActiveReservation,
+} from "./booked-reservation";
 
 export type OpenSpaceMoveCapacityClaim = Omit<
   TableBooking,
@@ -61,7 +64,7 @@ export const getUnobservedOpenSpaceMoveBookings = (
       [];
     const matches = matchById ? [matchById, ...matchByMarker] : matchByMarker;
     if (matches.length === 0) continue;
-    if (record.status !== "NEW" && record.status !== "CONFIRMED") continue;
+    if (!isActiveReservation(record)) continue;
     const { interval } = decodeBookedReservation(record);
     if (Option.isNone(interval)) continue;
     for (const claim of matches) {
