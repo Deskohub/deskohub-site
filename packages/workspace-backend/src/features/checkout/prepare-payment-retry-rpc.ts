@@ -5,10 +5,12 @@ import {
   PayStateRejected,
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
@@ -32,6 +34,7 @@ import { PaymentRetryProviderCheck } from "./backend/checkout/payment-retry-prov
 import { PaymentRetryHoldService } from "./backend/holds/payment-retry-hold.service";
 import type { ReservationHoldCleanupScheduleService } from "./backend/holds/reservation-hold-cleanup-queue.service";
 import { UnpaidHoldRelease } from "./backend/holds/unpaid-hold-release.service";
+import { testPaymentsAllowed } from "./backend/payment/payment-provider-selection";
 import { AttemptPromotionCodesRepository } from "./backend/repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "./backend/repositories/payment-attempt.repository";
@@ -41,6 +44,11 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntimeFor,
 } from "./checkout-discount-runtime";
+import { isCheckoutRefusal } from "./checkout-refusal";
+import {
+  type CheckoutRelease,
+  decideCheckoutRelease,
+} from "./checkout-release-decision";
 import {
   collectHoldCleanup,
   enqueueCollectedHoldCleanup,
@@ -70,7 +78,7 @@ export const paymentRetryServices = <
   authentication,
   cleanup,
 }: {
-  readonly release: (typeof PreparePaymentRetryRequest.Type)["release"];
+  readonly release: CheckoutRelease;
   readonly mockPayments: boolean;
   readonly connectionFallback?: boolean;
   readonly authorize: Effect.Effect<AuthorizePaymentRetry, never, R>;
@@ -91,14 +99,11 @@ export const paymentRetryServices = <
     Layer.provide(
       Layer.mergeAll(
         UnpaidHoldRelease.Default,
-        WorkspaceTableAssignmentService.Default,
+        WorkspaceTableAssignmentService.WithoutPassDayMoves,
         OpenSpaceTableMoves.Default,
         TeamTableHoldClaims.Default,
         cleanup,
-        Layer.succeed(CoworkPassesReleaseGate, {
-          isOpen: Effect.succeed(release.coworkPasses),
-          decision: Effect.succeed(release.coworkPasses),
-        })
+        CoworkPassesReleaseGate.fromDecision(release.coworkPasses)
       )
     ),
     Layer.provide(checkoutReservationAvailabilityRuntime(release))
@@ -114,17 +119,10 @@ export const paymentRetryServices = <
           checkoutProviderLookup(mockPayments).pipe(
             Effect.map(({ lookup }) => lookup)
           ),
-          Config.String("WORKSPACE_DEPLOYMENT_STAGE")
-            .pipe(
-              Config.withDefault(""),
-              Effect.map(
-                (stage) =>
-                  stage === "preview" &&
-                  mockPayments &&
-                  connectionFallback === true
-              )
-            )
-            .pipe(Effect.catch(() => Effect.succeed(false)))
+          Effect.map(
+            testPaymentsAllowed,
+            (allowed) => allowed && mockPayments && connectionFallback === true
+          )
         ),
         AttemptPromotionCodesRepository.Default,
         QrPaymentRepository.Default,
@@ -149,6 +147,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
   const orderId = workspaceReservationIdSchema.make(input.orderId);
   const accessCookie = yield* callerAccessCookie(orderId);
   const schedules: ReservationHoldCleanupSchedule[] = [];
+  const release = yield* decideReleaseForCaller(decideCheckoutRelease);
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const retries = yield* CheckoutPaymentRetryService;
@@ -157,7 +156,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
     }).pipe(
       Effect.provide(
         paymentRetryServices({
-          release: input.release,
+          release,
           mockPayments: input.mockPayments === true,
           connectionFallback: input.connectionFallback === true,
           authorize: reservationPaymentAuthorization,
@@ -166,7 +165,14 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
         }).pipe(Layer.provide(reservationPaymentAccount))
       ),
       Effect.tap(() => enqueueCollectedHoldCleanup(schedules)),
-      Effect.mapError(() => new PayStateRejected())
+      answerFailure(
+        () => new PayStateRejected(),
+        // Without a cause, the reservation's hold is still being released.
+        (error) =>
+          isCheckoutRefusal(error) ||
+          (error._tag === "PaymentRetryUnavailableError" &&
+            error.cause === undefined)
+      )
     )
   );
 });

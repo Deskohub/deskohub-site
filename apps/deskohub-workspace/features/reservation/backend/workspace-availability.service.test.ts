@@ -17,6 +17,7 @@ import {
   References,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import "@/shared/polyfills/temporal";
 import {
   GoogleCalendarWorkspaceLimitationsService,
@@ -165,6 +166,7 @@ const runWithInventory = async <A>(
         Layer.provide(makeAdvisoryInventory(input)),
         Layer.provide(
           Layer.mergeAll(
+            CoworkPassesReleaseGate.fromDecision(false),
             TeamTableReleaseGate.fromDecision(input.teamTableOpen ?? false),
             Layer.succeed(TeamTableInventory, (records) =>
               Effect.succeed(
@@ -2821,6 +2823,41 @@ describe("WorkspaceAvailabilityService overnight Reserved Desk stays", () => {
 
     expect(overnight.unavailableDates).toEqual([]);
     expect(overnight.unavailableCoworkTiers).not.toContain("reserved-desk");
+  });
+
+  test("offers a day at a shared table one overnight guest leaves as another arrives", async () => {
+    const sharedTable = makeTable({
+      id: "shared-1",
+      tags: ["cowork:open-space"],
+      seats: "2",
+    });
+    const guest = (startDate: string, endDate: string) =>
+      makeReservation({
+        tableId: "shared-1",
+        status: "CONFIRMED",
+        startDate,
+        endDate,
+      });
+    const leaving = guest("2099-06-09T10:00:00Z", "2099-06-10T10:00:00Z");
+    const arriving = guest("2099-06-10T10:00:00Z", "2099-06-11T10:00:00Z");
+    const getDay = (reservations: readonly Reservation[]) =>
+      getAvailability({
+        date: testDate,
+        entryTier: "open-space",
+        tables: [sharedTable],
+        reservations,
+      });
+
+    expect((await getDay([leaving, arriving])).unavailableDates).toEqual([]);
+    expect(
+      (
+        await getDay([
+          leaving,
+          arriving,
+          guest("2099-06-10T09:00:00Z", "2099-06-10T11:00:00Z"),
+        ])
+      ).unavailableDates
+    ).toEqual([testDate]);
   });
 
   test("closes the arrival date when the next date is fully occupied", async () => {

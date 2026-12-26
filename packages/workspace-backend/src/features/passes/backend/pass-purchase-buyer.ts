@@ -1,5 +1,6 @@
 import type { PassPurchaseBuyer } from "@deskohub/workspace-domain/features/passes/pass-purchase-details";
 import { Effect } from "effect";
+import { logStandingOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { CustomerAccountContactService } from "../../account/backend/customer-account-contact.service";
 
@@ -31,6 +32,7 @@ export const readPassPurchaseBuyer = Effect.fn("readPassPurchaseBuyer")(
           : ({ kind: "unavailable" } satisfies PassPurchaseBuyer);
       }
       default:
+        yield* logStandingOutage(standing);
         return { kind: "unavailable" } satisfies PassPurchaseBuyer;
     }
   }

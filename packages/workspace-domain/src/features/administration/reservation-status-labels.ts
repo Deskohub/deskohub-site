@@ -40,6 +40,25 @@ export const reservationStatusNoteLabels = {
 export type AdministrationReservationStatusNote =
   keyof typeof reservationStatusNoteLabels;
 
+export const reservationRestorationNoteLabels = {
+  confirmed_in_dotypos: "Confirmed in Dotypos",
+  restoration_unfinished: "Restoration unfinished",
+} as const;
+
+/**
+ * What a restore left unfinished. It travels apart from the status note,
+ * because a website released before these codes rejects a status note code it
+ * doesn't know, and with it the whole list or detail.
+ */
+export type AdministrationReservationRestorationNote =
+  keyof typeof reservationRestorationNoteLabels;
+
+/** The note staff read beside a reservation's status: a restoration note first. */
+export const getAdministrationReservationNote = (reservation: {
+  readonly restorationNoteCode?: AdministrationReservationRestorationNote;
+  readonly statusNoteCode: AdministrationReservationStatusNote | null;
+}) => reservation.restorationNoteCode ?? reservation.statusNoteCode;
+
 export const lifecycleConditionLabels = {
   late_payment_recovery_in_progress: "Late payment recovery in progress",
   late_payment_recovery_review: "Late payment recovery needs review",

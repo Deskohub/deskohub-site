@@ -250,11 +250,18 @@ function Harness({
 
   return (
     <ReservationCheckoutForm
-      {...(appliedPackId && { entryPackId: appliedPackId })}
-      applyEntryPack={(id) => {
-        if (id !== availablePackId || id === appliedPackId) return false;
-        setAppliedPackId(id);
-        return true;
+      space={{
+        checkoutExtras: () => ({
+          ...(appliedPackId && { entryPackId: appliedPackId }),
+        }),
+        siteTool: {
+          applyEntryPack: (id) => {
+            if (id !== availablePackId || id === appliedPackId) return false;
+            setAppliedPackId(id);
+            return true;
+          },
+          entryPackId: appliedPackId,
+        },
       }}
       advertisedPrice={{
         isError: priceError,

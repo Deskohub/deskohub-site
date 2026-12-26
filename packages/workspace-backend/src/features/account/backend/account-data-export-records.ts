@@ -10,6 +10,7 @@ import {
   isCustomerAccountAccessDenial,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { WithdrawalRecord } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { AccountDataExportSectionContents } from "@deskohub/workspace-rpc";
 import { Context, Data, Effect, Layer, Schema } from "effect";
@@ -31,7 +32,6 @@ import type {
   ReservationAccessGrantStatus,
   ReservationAccessIssuedPin,
 } from "../../reservation-access/backend/reservation-access.repository";
-import type { AccountWithdrawalRecord } from "../../withdrawal/backend/account-withdrawal-records";
 import type { CustomerAccountSession } from "../auth/customer-account-session";
 import type { LinkedCustomerAccount } from "../customer-account";
 import type { AccountExportDocument } from "./account-export-invoice-documents";
@@ -92,14 +92,19 @@ export class AccountDataExportLoadError extends Data.TaggedError(
   readonly kind: AccountDataExportFailureKind;
 }> {}
 
-/** Logs the step's fixed values, never its cause, and fails with them. */
+/**
+ * Logs the step's fixed values and what failed, and fails with the values
+ * alone. The caller gets no cause, so this line is the only one that has it.
+ */
 export const failAccountDataExportLoad = (
   code: AccountDataExportFailureCode,
-  kind: AccountDataExportFailureKind
+  kind: AccountDataExportFailureKind,
+  cause?: unknown
 ) =>
   Effect.logError("Account data export could not be assembled", {
     failureCode: code,
     failureKind: kind,
+    ...(cause !== undefined && { cause }),
   }).pipe(
     Effect.andThen(Effect.fail(new AccountDataExportLoadError({ code, kind })))
   );
@@ -208,7 +213,7 @@ export const authorizeAccountDataExport: Effect.Effect<
     > =>
       isCustomerAccountAccessDenial(error)
         ? Effect.fail(new AccountDataExportUnavailableError())
-        : failAccountDataExportLoad("account.authority", "unreadable")
+        : failAccountDataExportLoad("account.authority", "unreadable", error)
   )
 );
 
@@ -283,7 +288,7 @@ export interface IAccountDataExportSources {
   ) => Effect.Effect<readonly ReservationAccessIssuedPin[], unknown>;
   readonly withdrawals: (
     input: AccountScope
-  ) => Effect.Effect<readonly AccountWithdrawalRecord[], unknown>;
+  ) => Effect.Effect<readonly WithdrawalRecord[], unknown>;
   readonly passkeys: (
     input: AccountScope
   ) => Effect.Effect<readonly AccountExportPasskey[], unknown>;
@@ -541,7 +546,9 @@ export class AccountDataExportRecords extends Context.Service<
           }),
           "withdrawals.json": toSectionJson(accountWithdrawals),
         }).pipe(
-          Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
+          Effect.catch((cause) =>
+            failAccountDataExportLoad("archive", "unreadable", cause)
+          )
         );
 
         const documents = toArchiveDocuments(invoiceDocuments);
@@ -621,7 +628,8 @@ const readSection = <A>(
     Effect.catch((error) =>
       failAccountDataExportLoad(
         code,
-        error instanceof ReadLimitExceededError ? "over-limit" : "unreadable"
+        error instanceof ReadLimitExceededError ? "over-limit" : "unreadable",
+        error
       )
     )
   );

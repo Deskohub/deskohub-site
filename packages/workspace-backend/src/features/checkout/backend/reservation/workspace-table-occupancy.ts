@@ -4,7 +4,11 @@ import type {
   DotyposReservationInterval,
   DotyposTableId,
 } from "@deskohub/dotypos";
-import { decodeBookedReservation } from "@deskohub/workspace-backend/features/reservation/backend/booked-reservation";
+import {
+  type BookedInterval,
+  decodeBookedReservation,
+  isActiveReservation,
+} from "@deskohub/workspace-backend/features/reservation/backend/booked-reservation";
 import type { ReservationInterval } from "@deskohub/workspace-domain/features/reservation/reservation-interval";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { plainDateSpanToInstants } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -28,6 +32,15 @@ export type OccupancyWindow = {
   readonly endsAt: number;
 };
 
+/** Whole milliseconds that cover an interval, so rounding never frees a seat early. */
+export const toOccupancyWindow = ({
+  startsAt,
+  endsAt,
+}: BookedInterval): OccupancyWindow => ({
+  startsAt: startsAt.epochMilliseconds,
+  endsAt: Number((endsAt.epochNanoseconds + 999_999n) / 1_000_000n),
+});
+
 export const getWorkspaceTableOccupancyById = (
   reservations: readonly ReservationRecord[],
   input: ReservationInterval | Temporal.PlainDate
@@ -46,44 +59,78 @@ export const toTableBookings = (
   reservations: readonly ReservationRecord[]
 ): readonly TableBooking[] =>
   reservations.flatMap((reservation) => {
-    if (reservation.status !== "NEW" && reservation.status !== "CONFIRMED") {
-      return [];
-    }
+    if (!isActiveReservation(reservation)) return [];
     const tableId = reservation._tableId;
     if (!tableId) return [];
 
     const booked = decodeBookedReservation(reservation);
     return Option.all({ startsAt: booked.start, endsAt: booked.end }).pipe(
-      Option.map(({ startsAt, endsAt }) => ({
+      Option.map((bounds) => ({
         tableId,
-        startsAt: startsAt.epochMilliseconds,
-        endsAt: endsAt.epochMilliseconds,
+        ...toOccupancyWindow(bounds),
         seats: Option.getOrElse(booked.seats, () => 1),
       })),
       Option.toArray
     );
   });
 
+/**
+ * The most seats taken at the same time at one table. A seat is free again at
+ * the instant its booking ends, so guests who follow each other share one. A
+ * booking whose end doesn't follow its start counts the whole time.
+ */
+export const getPeakSeats = (
+  bookings: readonly Pick<TableBooking, "startsAt" | "endsAt" | "seats">[]
+) => {
+  let taken = 0;
+  const changes: { readonly at: number; readonly seats: number }[] = [];
+  for (const { startsAt, endsAt, seats } of bookings) {
+    if (endsAt <= startsAt) taken += seats;
+    else changes.push({ at: startsAt, seats }, { at: endsAt, seats: -seats });
+  }
+  changes.sort((left, right) => left.at - right.at || left.seats - right.seats);
+
+  let peak = taken;
+  for (const { seats } of changes) {
+    taken += seats;
+    peak = Math.max(peak, taken);
+  }
+  return peak;
+};
+
+/**
+ * The seats each table can't offer for a whole window. Only tables with a
+ * booking in it have an entry. An exclusive booking takes every seat.
+ *
+ * This is a peak, so it can't be adjusted by adding or subtracting a booking's
+ * seats. Count again from the changed bookings instead.
+ */
 export const getTableBookingOccupancyById = (
   bookings: readonly TableBooking[],
   window: OccupancyWindow
-) => {
-  const occupancyByTableId = new Map<DotyposTableId, number>();
+): ReadonlyMap<DotyposTableId, number> => {
+  // Bookings that all touch one window and overlap in pairs share an instant
+  // inside it, so the peak needs no clipping to the window.
+  const overlapping = Map.groupBy(
+    bookings.filter(
+      ({ startsAt, endsAt }) =>
+        startsAt < window.endsAt && endsAt > window.startsAt
+    ),
+    ({ tableId }) => tableId
+  );
 
-  for (const booking of bookings) {
-    if (booking.startsAt < window.endsAt && booking.endsAt > window.startsAt) {
-      if (booking.exclusive) {
-        occupancyByTableId.set(booking.tableId, Number.POSITIVE_INFINITY);
-        continue;
-      }
-      occupancyByTableId.set(
-        booking.tableId,
-        (occupancyByTableId.get(booking.tableId) ?? 0) + booking.seats
-      );
-    }
-  }
-
-  return occupancyByTableId;
+  return new Map(
+    Array.from(
+      overlapping,
+      ([tableId, held]) =>
+        [
+          tableId,
+          held.some(({ exclusive }) => exclusive)
+            ? Number.POSITIVE_INFINITY
+            : getPeakSeats(held),
+        ] as const
+    )
+  );
 };
 
 export const getOccupancyWindow = (

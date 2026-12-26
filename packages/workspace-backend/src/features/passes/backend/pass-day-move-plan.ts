@@ -13,7 +13,7 @@ import {
   getTableBookingOccupancyById,
   type OccupancyWindow,
   type TableBooking,
-  workspaceBookingSeatCount,
+  toTableBookings,
 } from "../../checkout/backend/reservation/workspace-table-occupancy";
 import {
   decodeTableCandidates,
@@ -22,6 +22,7 @@ import {
   isWorkspaceCoworkTableCandidate,
   type WorkspaceTableCandidate,
 } from "../../checkout/backend/reservation/workspace-table-selection";
+import type { ReservationRecord } from "../../reservation/backend/reservation-record";
 import { matchesUnlimitedPassDayHold } from "./match-unlimited-pass-day-hold";
 import type { PendingPassDayCapacity } from "./pending-pass-day-capacity";
 
@@ -30,7 +31,10 @@ export type MovablePassDay = {
   readonly passId: OrderId;
   readonly serviceDate: PlainDate;
   readonly sourceReservationId: DotyposReservationId;
+  /** The seat Dotypos holds, which can still span earlier opening hours. */
   readonly booking: TableBooking;
+  /** The hours the replacement seat would be booked for. */
+  readonly serviceDay: OccupancyWindow;
 };
 
 export type PassDayMovePlan = {
@@ -39,10 +43,8 @@ export type PassDayMovePlan = {
 };
 
 export const findMovablePassDays = (
-  reservations: readonly (Parameters<typeof matchesUnlimitedPassDayHold>[0] & {
-    readonly id: DotyposReservationId;
-    readonly status?: string | null;
-  })[],
+  reservations: readonly (Parameters<typeof matchesUnlimitedPassDayHold>[0] &
+    ReservationRecord)[],
   claims: readonly PendingPassDayCapacity[],
   today: Temporal.PlainDate
 ): readonly MovablePassDay[] => {
@@ -75,19 +77,14 @@ export const findMovablePassDays = (
     ) {
       return [];
     }
-    return [
-      {
-        reservationId: movableReservationId,
-        passId: claim.passId,
-        serviceDate,
-        sourceReservationId: providerReservationId,
-        booking: {
-          ...getOccupancyWindow(interval),
-          tableId: claim.tableId,
-          seats: workspaceBookingSeatCount,
-        },
-      },
-    ];
+    return toTableBookings([record]).map((booking) => ({
+      reservationId: movableReservationId,
+      passId: claim.passId,
+      serviceDate,
+      sourceReservationId: providerReservationId,
+      booking,
+      serviceDay: getOccupancyWindow(interval),
+    }));
   });
 };
 
@@ -126,15 +123,22 @@ export const planPassDayMove = ({
   for (const source of sources) {
     const { startsAt, endsAt, tableId } = source.booking;
     const candidate = sourceByTable.get(tableId);
-    const occupiedSeats = occupancy.get(tableId) ?? 0;
+    const held = bookings.findIndex(
+      (booking) =>
+        booking.tableId === tableId &&
+        booking.startsAt === startsAt &&
+        booking.endsAt === endsAt &&
+        booking.seats === source.booking.seats &&
+        !booking.exclusive
+    );
     if (
       !candidate ||
       startsAt >= window.endsAt ||
       endsAt <= window.startsAt ||
-      occupiedSeats < source.booking.seats ||
+      held < 0 ||
       !hasCandidateCapacity(
         [candidate],
-        new Map([[tableId, occupiedSeats - source.booking.seats]]),
+        getTableBookingOccupancyById(bookings.toSpliced(held, 1), window),
         seats,
         requireEmpty
       )
@@ -143,7 +147,7 @@ export const planPassDayMove = ({
     }
     const allDayOccupancy = getTableBookingOccupancyById(
       bookings,
-      source.booking
+      source.serviceDay
     );
     for (const target of destinations) {
       if (target.id === tableId) continue;

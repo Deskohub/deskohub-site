@@ -1,3 +1,6 @@
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { unreleasedTeamTables } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { dotyposHoldFixture } from "./workspace-reservation.test-utils";
 import "@/shared/polyfills/temporal";
@@ -1262,6 +1265,12 @@ describe.skipIf(!postgresDatabase)(
               providerReservationId: null,
             };
             const availability = WorkspaceAvailabilityService.Default.pipe(
+              Layer.provide(
+                Layer.merge(
+                  unreleasedTeamTables,
+                  CoworkPassesReleaseGate.fromDecision(false)
+                )
+              ),
               Layer.provide(AdvisoryAvailabilityInventory.Provider),
               Layer.provide(
                 Layer.mergeAll(
@@ -1485,6 +1494,7 @@ describe.skipIf(!postgresDatabase)(
           dotyposReservationId: dotypos.createdHolds[0],
         });
         const cleanup = ReservationHoldCleanupService.Default.pipe(
+          Layer.provide(noSharedPaymentWindow),
           Layer.provide(UnpaidHoldRelease.Default),
           Layer.provide(
             Layer.mergeAll(

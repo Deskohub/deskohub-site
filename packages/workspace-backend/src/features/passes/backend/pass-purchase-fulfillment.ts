@@ -177,11 +177,7 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
               ? getUnlimitedPassEndDate(validFrom)
               : getEntryPackEndDate(validFrom, snapshot.product.size);
           const earlyStartRequested =
-            (yield* readPassEarlyPerformanceConsent(
-              db,
-              orderId,
-              purchase.product
-            )) === true;
+            (yield* readPassEarlyPerformanceConsent(db, orderId)) === true;
           const [renewal] = purchase.autoRenew
             ? yield* db
                 .select({
@@ -416,8 +412,10 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
     if (next === "blocked") return;
     yield* fulfillGift(orderId).pipe(
       Effect.when(Effect.succeed(next === "buyer-and-gift")),
-      Effect.catch(() =>
-        Effect.logWarning("Entry pack gift fulfillment could not complete")
+      Effect.catch((cause) =>
+        Effect.logWarning("Entry pack gift fulfillment could not complete", {
+          cause,
+        })
       )
     );
     yield* fulfillBuyer(orderId);

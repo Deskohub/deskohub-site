@@ -28,13 +28,17 @@ const documents = new Map<string, string>();
 const requests: string[] = [];
 // What the status page's retry request is answered with.
 let retryAnswer = "";
+const retryVercelId = "fra1::iad1::synthetic-request";
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch: (request) => {
     const url = new URL(request.url);
     requests.push(url.pathname);
-    if (request.method === "POST") return new Response(retryAnswer);
+    if (request.method === "POST")
+      return new Response(retryAnswer, {
+        headers: { "x-vercel-id": retryVercelId },
+      });
     return new Response(documents.get(url.pathname) ?? "<main></main>", {
       headers: { "content-type": "text/html" },
     });
@@ -245,6 +249,48 @@ for (const { afterSandboxRejection, answer, blamesNexi, name } of [
       blamesNexi ? "nexi_rejected_payment_unsettled" : "ours"
     );
   });
+}
+
+for (const outage of [true, false]) {
+  browserTest(
+    `explains a failed retry by its own log at once: Nexi ${outage ? "couldn't" : "could"} answer`,
+    async () => {
+      retryAnswer = `0:{"a":"$@1"}\n1:{"serverError":"Synthetic failure"}\n`;
+      documents.set(
+        statusPath,
+        `<button id="checkout-status-try-payment-again">Try payment again</button><script>
+        const button = document.querySelector('button');
+        button.__reactProps$test = { onClick() {} };
+        button.addEventListener('click', () => fetch(location.href, { method: 'POST' }));
+      </script>`
+      );
+      const asked: (string | undefined)[] = [];
+      const startedAt = performance.now();
+      const result = await runBrowserStep({
+        browser: requireBrowser(),
+        prepare: open(statusPath),
+        drive: ({ session }) =>
+          retryPaymentInPlace({
+            afterSandboxRejection: true,
+            findOutage: (_access, { vercelId }) =>
+              Effect.sync(() => {
+                asked.push(vercelId);
+                return outage;
+              }),
+            label: "rejected payment",
+            orderId,
+            session,
+            timeouts: { uiTransition: 20_000 },
+          }).pipe(Effect.flip),
+      });
+      passed(result);
+      expect(asked).toEqual([retryVercelId]);
+      expect(findNexiSandboxFailure(result.value)).toBe(
+        outage ? "nexi_order_lookup_unavailable" : undefined
+      );
+      expect(performance.now() - startedAt).toBeLessThan(10_000);
+    }
+  );
 }
 
 for (const mode of [

@@ -17,7 +17,6 @@ import {
   reservationAccessPins,
   workspaceReservations,
 } from "@/db/schema";
-import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
@@ -123,9 +122,9 @@ describe.skipIf(!withTriggers).each([
     const cancel = Effect.flatMap(
       WorkspaceReservationRepository,
       (reservations) =>
-        reservations.claimAdministrationCancellation({
-          audit: makeTestReservationAuditAttempt(),
+        reservations.claimRequestedCancellation({
           id: reservationId,
+          cause: "operator",
           staleCancellingBefore: Temporal.Now.instant(),
         })
     );

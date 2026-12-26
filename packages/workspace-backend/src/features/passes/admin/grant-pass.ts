@@ -15,10 +15,7 @@ import {
 } from "../../../db/database.service";
 import { orders, passPurchases } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
-import {
-  findPurchaseLoginEmail,
-  holdPassHolderAccount,
-} from "../../account/backend/customer-account-by-email";
+import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
 import { withUnlimitedPassCapacity } from "../backend/unlimited-pass-capacity";
@@ -26,6 +23,7 @@ import { recordUnlimitedPassOrder } from "../backend/unlimited-pass-orders";
 import { resolvePassHolderCustomer } from "../backend/unlimited-pass-purchase";
 import type { PassChangeRequest } from "./pass-change";
 import {
+  admitNewHolder,
   insertPassChange,
   PassChangeRefused,
   readPassChangeReplay,
@@ -35,17 +33,19 @@ type GrantRequest = PassChangeRequest & {
   readonly change: Extract<PassChangeRequest["change"], { _tag: "grant" }>;
 };
 
+/** `newLoginEmail` is the address of a holder who has no login yet. */
 export const grantPass = Effect.fn("grantPass")(function* (
   input: GrantRequest,
   locale: SupportedLocale,
-  recipientName?: string
+  recipientName?: string,
+  newLoginEmail?: string
 ) {
   const actor = yield* CurrentAdministrator;
   const { transaction } = yield* WorkspaceDatabase;
 
   return yield* Effect.gen(function* () {
     const existing = yield* transaction(
-      readPassChangeReplay(input, actor.accountId)
+      readPassChangeReplay(input, actor.accountId, newLoginEmail)
     );
     if (existing) return existing;
     const { holderAccountId, selection } = input.change;
@@ -58,11 +58,13 @@ export const grantPass = Effect.fn("grantPass")(function* (
     )
       return yield* new PassChangeRefused({ reason: "invalid-validity" });
 
-    const email = yield* findPurchaseLoginEmail(holderAccountId);
+    const email =
+      newLoginEmail ?? (yield* findPurchaseLoginEmail(holderAccountId));
     if (!email)
       return yield* new PassChangeRefused({ reason: "holder-unavailable" });
     const customerId = yield* resolvePassHolderCustomer({
       accountId: holderAccountId,
+      newLoginEmail,
       email,
       recipientName,
     });
@@ -87,10 +89,11 @@ export const grantPass = Effect.fn("grantPass")(function* (
         (plan) =>
           transaction(
             Effect.gen(function* () {
+              const change = yield* admitNewHolder(input.change, newLoginEmail);
               yield* recordUnlimitedPassOrder({
                 orderId: input.passId,
                 buyer: { accountId: actor.accountId, customerId },
-                holder: { accountId: holderAccountId, customerId },
+                holder: { accountId: change.holderAccountId, customerId },
                 createdAt: now,
                 complimentary: true,
                 locale,
@@ -103,7 +106,12 @@ export const grantPass = Effect.fn("grantPass")(function* (
                   tableId,
                 })),
               });
-              return yield* insertPassChange(input, actor, now, "pending");
+              return yield* insertPassChange(
+                { ...input, change },
+                actor,
+                now,
+                "pending"
+              );
             })
           ).pipe(WorkspaceLockSections.passPurchaseFulfillment(input.passId))
       );
@@ -112,8 +120,7 @@ export const grantPass = Effect.fn("grantPass")(function* (
     return yield* transaction(
       Effect.gen(function* () {
         const { db } = yield* WorkspaceTransaction;
-        if (!(yield* holdPassHolderAccount(holderAccountId)))
-          return yield* new PassChangeRefused({ reason: "holder-unavailable" });
+        const change = yield* admitNewHolder(input.change, newLoginEmail);
         yield* db.insert(orders).values({
           id: input.passId,
           kind: "pass-purchase",
@@ -127,12 +134,13 @@ export const grantPass = Effect.fn("grantPass")(function* (
           .values({
             id: input.passId,
             buyerAccountId: actor.accountId,
-            holderAccountId,
+            holderAccountId: change.holderAccountId,
             product: "entry-pack",
             tier: selection.tier,
             entryCount: selection.size,
             status: "active",
-            giftIssuedAt: actor.accountId === holderAccountId ? null : now,
+            giftIssuedAt:
+              actor.accountId === change.holderAccountId ? null : now,
             ...getEntryPackValidity(now, selection.size),
             quote: yield* Schema.encodeEffect(passPurchaseQuoteCodec)(quote),
             locale,
@@ -142,7 +150,12 @@ export const grantPass = Effect.fn("grantPass")(function* (
         if (!purchase)
           return yield* new PassChangeRefused({ reason: "changed" });
         yield* queueInitialEntryPackGift(purchase, now);
-        return yield* insertPassChange(input, actor, now, "completed");
+        return yield* insertPassChange(
+          { ...input, change },
+          actor,
+          now,
+          "completed"
+        );
       })
     ).pipe(WorkspaceLockSections.passPurchaseFulfillment(input.passId));
   }).pipe(WorkspaceLockSections.unlimitedPassRecovery(input.passId));

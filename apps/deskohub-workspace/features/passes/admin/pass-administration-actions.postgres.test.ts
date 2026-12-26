@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import {
+  DotyposCustomerSchema,
   type DotyposOperation,
   DotyposTableSchema,
   DotyposUnavailable,
@@ -34,6 +35,7 @@ import { orderIdSchema } from "@/features/order";
 import { getWorkspaceDate } from "@/features/reservation/reservation-date";
 import { currencyCZK } from "@/shared/money/currencies";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
+import { overlapNewLogins } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
@@ -101,6 +103,21 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     const { service } = provider;
     const dotypos = DotyposServiceMock({
       ...service,
+      // Every seeded holder is linked, so only a new address is looked up.
+      findCustomer: () => Effect.succeed({ _tag: "NotFound", matches: [] }),
+      createCustomer: ({ email, firstName }) =>
+        Effect.succeed(
+          Schema.decodeUnknownSync(DotyposCustomerSchema)({
+            id: "4163",
+            _cloudId: "1",
+            email,
+            firstName,
+            points: "0",
+            flags: "0",
+            display: true,
+            deleted: false,
+          })
+        ),
       createReservation: (input) =>
         unlessRefused("createReservation", service.createReservation(input)),
       listReservations: (input) =>
@@ -538,6 +555,235 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       }
     });
 
+    describe("the login of a recipient who has none", () => {
+      const newAddress = () =>
+        testEmailAddress(`pass-new-${crypto.randomUUID().slice(0, 8)}`);
+      const loginsOf = async (email: string) =>
+        (
+          await database.pool.query(
+            `select id from auth."user" where email = $1`,
+            [email]
+          )
+        ).rows;
+      const countAccounts = async () =>
+        (
+          await database.pool.query(
+            "select count(*)::int as count from customer_accounts"
+          )
+        ).rows[0]?.count;
+      const seedUnverifiedLogin = async (email: string) => {
+        const id = customerAccountIdSchema.make(crypto.randomUUID());
+        await database.pool.query(
+          "insert into customer_accounts (id) values ($1)",
+          [id]
+        );
+        await database.pool.query(
+          `insert into auth."user" (id, email, name) values ($1, $2, '')`,
+          [id, email]
+        );
+        return id;
+      };
+      const pack = { kind: "entry-pack", tier: "open-space", size: 5 };
+
+      /** Changes staff may ask for with an address, each refused. */
+      const refusedChanges = {
+        "an Unlimited grant without a free desk": async () => ({
+          reason: "capacity",
+          change: {
+            _tag: "grant",
+            selection: { tier: "reserved-desk", startDate: day(5) },
+            recipientName: "Synthetic Recipient",
+          },
+        }),
+        "an Entry pack reassignment after its first use": async () => {
+          const holder = await seedHolder();
+          const { passId } = await seedPass(holder.id, {
+            product: "entry-pack",
+            from: 0,
+            until: 50,
+          });
+          await claimEntry(passId, holder.id, 3, "reserved");
+          return {
+            reason: "first-use",
+            change: {
+              _tag: "reassign",
+              passId,
+              expectedHolderAccountId: holder.id,
+              expectedHolderVersion: 0,
+            },
+          };
+        },
+        "an Unlimited reassignment of a pass that changed": async () => {
+          const holder = await seedHolder();
+          const { passId } = await seedPass(holder.id, {
+            product: "unlimited",
+            from: 5,
+            until: 35,
+          });
+          return {
+            reason: "changed",
+            change: {
+              _tag: "reassign",
+              passId,
+              expectedHolderAccountId: holder.id,
+              expectedHolderVersion: 7,
+              recipientName: "Synthetic Recipient",
+            },
+          };
+        },
+      };
+
+      test.each(Object.entries(refusedChanges))(
+        "is not left behind by %s",
+        async (_name, arrange) => {
+          const { reason, change: asked } = await arrange();
+          const email = newAddress();
+          const accounts = await countAccounts();
+
+          expect(await change({ ...asked, email })).toMatchObject(
+            refusalOf(reason)
+          );
+
+          expect(await loginsOf(email)).toEqual([]);
+          expect(await countAccounts()).toBe(accounts);
+
+          // A login that was there already is not the refused change's to remove.
+          const existing = await seedUnverifiedLogin(email);
+          expect(await change({ ...asked, email })).toMatchObject(
+            refusalOf(reason)
+          );
+          expect(await loginsOf(email)).toEqual([{ id: existing }]);
+        }
+      );
+
+      test("holds the pass that was granted or reassigned to it", async () => {
+        const [first, second] = [newAddress(), newAddress()];
+        const granted = await change({
+          _tag: "grant",
+          email: first,
+          selection: pack,
+          recipientName: "Synthetic Recipient",
+        });
+        expect(granted).toMatchObject({ success: { status: "completed" } });
+        const { passId } = granted.success;
+        const holderOf = async () =>
+          (
+            await database.pool.query(
+              "select holder_account_id as id from pass_purchases where id = $1",
+              [passId]
+            )
+          ).rows;
+        const [holder] = await loginsOf(first);
+        expect(await holderOf()).toEqual([holder]);
+
+        const reassigned = await change({
+          _tag: "reassign",
+          passId,
+          email: second,
+          expectedHolderAccountId: holder.id,
+          expectedHolderVersion: 0,
+        });
+        expect(reassigned).toMatchObject({ success: { status: "completed" } });
+        expect(await holderOf()).toEqual(await loginsOf(second));
+      });
+
+      test("is shared by two grants to the same address at once", async () => {
+        const email = newAddress();
+        const grant = {
+          _tag: "grant",
+          email,
+          selection: pack,
+          recipientName: "Synthetic Recipient",
+        };
+        const results = await Promise.all([change(grant), change(grant)]);
+
+        const logins = await loginsOf(email);
+        expect(logins).toHaveLength(1);
+        for (const result of results) {
+          expect(result).toMatchObject({ success: { status: "completed" } });
+          const { rows } = await database.pool.query(
+            `select pass.holder_account_id as id, record.change->>'holderAccountId' as named
+             from pass_purchases pass
+             join pass_administration_changes record on record.pass_id = pass.id
+             where pass.id = $1`,
+            [result.success.passId]
+          );
+          expect(rows).toEqual([{ id: logins[0]?.id, named: logins[0]?.id }]);
+        }
+      });
+
+      const unlimited = {
+        tier: "open-space",
+        startDate: day(40),
+        coffee: false,
+      };
+      const reassignmentOf = (passId: string, holder: string) => ({
+        _tag: "reassign",
+        passId,
+        expectedHolderAccountId: holder,
+        expectedHolderVersion: 0,
+        recipientName: "Synthetic Recipient",
+      });
+
+      /** Changes that give a pass to an address, all of which succeed. */
+      const givingChanges = {
+        "an Entry pack grant": async () => ({
+          _tag: "grant",
+          selection: pack,
+          recipientName: "Synthetic Recipient",
+        }),
+        "an Unlimited grant": async () => ({
+          _tag: "grant",
+          selection: unlimited,
+          recipientName: "Synthetic Recipient",
+        }),
+        "an Entry pack reassignment": async () => {
+          const holder = await seedHolder();
+          const { passId } = await seedPass(holder.id, {
+            product: "entry-pack",
+            from: 0,
+            until: 50,
+          });
+          return reassignmentOf(passId, holder.id);
+        },
+        "an Unlimited reassignment": async () => {
+          const holder = await seedHolder();
+          return reassignmentOf(
+            await grantUnlimited(holder.email, 5),
+            holder.id
+          );
+        },
+      };
+
+      test.each(Object.entries(givingChanges))(
+        "answers %s sent twice at once with the one change it made",
+        async (_name, arrange) => {
+          const email = newAddress();
+          const request = {
+            requestId: crypto.randomUUID(),
+            reason: "Fixture change",
+            change: { ...(await arrange()), email },
+          };
+          const send = () => run(Effect.result(changePass(request, "en-US")));
+          const both = await overlapNewLogins(database.pool, () =>
+            Promise.all([send(), send()])
+          );
+
+          for (const answer of [...both, await send()]) {
+            expect(answer).toMatchObject({ success: { status: "completed" } });
+          }
+          const { rows } = await database.pool.query(
+            `select pass.holder_account_id as id from pass_purchases pass
+             join auth."user" login on login.id = pass.holder_account_id
+             where login.email = $1`,
+            [email]
+          );
+          expect(await loginsOf(email)).toHaveLength(1);
+          expect(rows).toEqual(await loginsOf(email));
+        }
+      );
+    });
+
     describe("what the record of a pass change says", () => {
       /** One request, which staff may repeat; each run answers its record. */
       const recordedChange = (input) => {
@@ -776,32 +1022,26 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         }
       );
 
-      test("a reassignment refused once its days had moved is pending while it is tried again", async () => {
+      test("a reassignment refused once its days had moved is pending until it is undone", async () => {
         const { holder, recipient, passId, reassign } = await reassigning();
         const lastDay = after(29, "reassignReservationCustomerIfMatches");
-        let overlap = "";
         meanwhile = (operation) =>
           lastDay(operation)
-            ? Effect.promise(async () => {
-                overlap = (
-                  await seedPass(recipient.id, {
+            ? Effect.asVoid(
+                Effect.promise(() =>
+                  seedPass(recipient.id, {
                     product: "unlimited",
                     from: 10,
                     until: 40,
                   })
-                ).passId;
-              })
+                )
+              )
             : Effect.void;
         expect(await reassign()).toBe("pending");
-        expect(await storedChange(passId)).toEqual(underWay);
-        expect(await reassign()).toBe("pending");
+        expect(await storedChange(passId)).toEqual(undoing);
+        expect(await reassign()).toBe(failed);
+        expect((await storedChange(passId)).status).toBe("failed");
         expect((await passOf(passId)).holder).toBe(holder.id);
-        await database.pool.query(
-          "update pass_purchases set status = 'void' where id = $1",
-          [overlap]
-        );
-        expect(await reassign()).toBe("succeeded");
-        expect((await passOf(passId)).holder).toBe(recipient.id);
       });
 
       test("an extension waits for Dotypos, then is made once", async () => {

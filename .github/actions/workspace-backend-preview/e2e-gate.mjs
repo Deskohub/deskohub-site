@@ -13,9 +13,7 @@ import {
 import { readValidatedE2EOrigin } from "./e2e-target.mjs";
 import { pilotGenerationKey, pilotTargetKey } from "./run-proof.mjs";
 import { verifyVercel } from "./target.mjs";
-
-const immutableWorkspaceHost =
-  /^deskohub-workspace(?:-site)?-[a-z0-9]{9}-[a-z0-9-]+\.vercel\.app$/;
+import { immutableWorkspaceDeploymentHost } from "./workspace-deployment-host.mjs";
 
 export async function checkPreviewBinding(input, request = fetch) {
   const origin = URL.canParse(input.origin ?? "") ? new URL(input.origin) : undefined;
@@ -23,7 +21,7 @@ export async function checkPreviewBinding(input, request = fetch) {
     !origin ||
     origin.origin !== input.origin ||
     origin.protocol !== "https:" ||
-    !immutableWorkspaceHost.test(origin.hostname) ||
+    !immutableWorkspaceDeploymentHost.test(origin.hostname) ||
     !input.bypass ||
     !/^[0-9a-f]{40}$/.test(input.sha ?? "")
   ) {

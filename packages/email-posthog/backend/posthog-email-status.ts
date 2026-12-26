@@ -1,3 +1,4 @@
+import { readRetryAfter } from "@deskohub/provider-request/retry-after";
 import { Data, Duration, Effect, Match, Redacted, Schema } from "effect";
 import {
   FetchHttpClient,
@@ -10,7 +11,6 @@ import {
   postHogAppHost,
   postHogEmailAttemptTimeout,
 } from "./posthog-email-connection";
-import { readRetryAfter } from "./posthog-email-response";
 
 /** What happened to an email PostHog queued. */
 export type PostHogEmailStatus =

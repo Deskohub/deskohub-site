@@ -15,6 +15,10 @@ import {
 } from "@deskohub/igloohome";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import {
+  recordOperatorCancellation,
+  recordOperatorCancellationClaim,
+} from "@deskohub/workspace-backend/features/administration/reservation-cancellation-record";
+import {
   WorkspaceReservationRepository,
   WorkspaceReservationSessionTakenError,
   WorkspaceReservationStateError,
@@ -1176,7 +1180,10 @@ describe.skipIf(!testDatabase)(
 
       const restore = (
         id: WorkspaceReservationId,
-        input: { readonly cancelledAt?: Temporal.Instant } = {}
+        input: {
+          readonly cancelledAt?: Temporal.Instant;
+          readonly restorationEmailOwed?: boolean;
+        } = {}
       ) =>
         run((repository) =>
           Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
@@ -1186,6 +1193,7 @@ describe.skipIf(!testDatabase)(
                 id,
                 cancelledAt: input.cancelledAt ?? cancelledAt,
                 restoredAt,
+                restorationEmailOwed: input.restorationEmailOwed ?? false,
               })
             )
           )
@@ -1339,6 +1347,7 @@ describe.skipIf(!testDatabase)(
                 id,
                 cancelledAt,
                 restoredAt,
+                restorationEmailOwed: false,
               })
             )
           ).pipe(Effect.flip)
@@ -1358,6 +1367,7 @@ describe.skipIf(!testDatabase)(
           id,
           cancelledAt,
           restoredAt,
+          restorationEmailOwed: false,
           audit: makeTestReservationAuditAttempt(),
         };
 
@@ -1468,27 +1478,56 @@ describe.skipIf(!testDatabase)(
                     id,
                     cancelledAt: reservation.reservationCancelledAt,
                     restoredAt,
+                    restorationEmailOwed: false,
                   })
                 );
               })
             );
             yield* Deferred.await(restoreStarted);
             const audit = makeTestReservationAuditAttempt();
-            const claimed = yield* repository.claimAdministrationCancellation({
-              audit,
-              id,
-              staleCancellingBefore: Temporal.Now.instant(),
-            });
+            const claimed = yield* transaction(
+              repository
+                .claimRequestedCancellation({
+                  cause: "operator",
+                  id,
+                  staleCancellingBefore: Temporal.Now.instant(),
+                })
+                .pipe(
+                  Effect.tap((claimed) =>
+                    claimed
+                      ? recordOperatorCancellationClaim({
+                          audit,
+                          claimed,
+                          forcedPendingPayment: false,
+                        })
+                      : Effect.void
+                  )
+                )
+            );
             if (!claimed)
               return yield* Effect.die("Expected a cancellation claim.");
-            yield* repository.markAdministrationCancelled({
-              audit,
-              bookedDay: Temporal.PlainDate.from("2099-01-01"),
-              id,
-              cancelledAt: Temporal.Now.instant(),
-              claimedAt: claimed.updatedAt,
-              failureCode: null,
-            });
+            const cancelledAt = Temporal.Now.instant();
+            yield* transaction(
+              repository
+                .completeRequestedCancellation({
+                  id,
+                  cancelledAt,
+                  claimedAt: claimed.updatedAt,
+                  failureCode: null,
+                })
+                .pipe(
+                  Effect.andThen(
+                    recordOperatorCancellation({
+                      audit,
+                      id,
+                      cancelledAt,
+                      bookedDay: Temporal.PlainDate.from("2099-01-01"),
+                      cancelledInDotyposInTime: false,
+                      cancelledInTimeAnswer: null,
+                    })
+                  )
+                )
+            );
             yield* Deferred.succeed(readCancellation, undefined);
             return yield* Fiber.join(restoring);
           })
@@ -1550,18 +1589,60 @@ describe.skipIf(!testDatabase)(
         });
       });
 
-      describe("cancellation history", () => {
-        const hasRecordedCancellation = (id: WorkspaceReservationId) =>
-          run((repository) => repository.hasRecordedCancellation(id));
+      describe("owed restoration email", () => {
+        const settle = (id: WorkspaceReservationId, sentAt = at(7)) =>
+          run((repository) =>
+            repository.settleOwedRestorationEmail({
+              id,
+              cancellationEmailSentAt: sentAt,
+            })
+          );
 
-        test("knows a booked reservation was cancelled, also once it is restored", async () => {
+        test("keeps the cancellation email's record until the restoration email is settled", async () => {
+          const id = await insertRestorable();
+          const restored = await restore(id, { restorationEmailOwed: true });
+          expect(restored?.reservation).toMatchObject({
+            reservationState: "confirmed",
+            reservationCancelledAt: null,
+            cancellationEmailSentAt: at(7),
+          });
+          const before = await readReservation(id);
+
+          expect(await settle(id, at(6))).toBe(false);
+          expect(await settle(id)).toBe(true);
+          expect(await readReservation(id)).toEqual({
+            ...before,
+            cancellationEmailSentAt: null,
+          });
+          expect(await settle(id)).toBe(false);
+        });
+
+        test("ends with a new cancellation, and is never settled on a cancelled booking", async () => {
+          const recancelled = await cancel({
+            reservationConfirmedAt: at(1),
+            cancellationEmailSentAt: at(3),
+          });
+          const cancelled = await insertRestorable();
+
+          expect(
+            (await readReservation(recancelled))?.cancellationEmailSentAt
+          ).toBeNull();
+          expect(await settle(cancelled)).toBe(false);
+        });
+      });
+
+      describe("cancellation history", () => {
+        const lastCancelledAt = (id: WorkspaceReservationId) =>
+          run((repository) => repository.findLastCancelledAt(id));
+
+        test("knows when a booked reservation was cancelled, also once it is restored", async () => {
           const id = await cancel({ reservationConfirmedAt: at(1) });
 
-          expect(await hasRecordedCancellation(id)).toBe(true);
+          expect(await lastCancelledAt(id)).toEqual(cancelledAt);
           expect((await restore(id))?.reservation.reservationState).toBe(
             "confirmed"
           );
-          expect(await hasRecordedCancellation(id)).toBe(true);
+          expect(await lastCancelledAt(id)).toEqual(cancelledAt);
         });
 
         test("knows of no cancellation for an unbooked cancellation or a booking", async () => {
@@ -1585,8 +1666,8 @@ describe.skipIf(!testDatabase)(
             )
           );
 
-          expect(await hasRecordedCancellation(unbooked)).toBe(false);
-          expect(await hasRecordedCancellation(booked)).toBe(false);
+          expect(await lastCancelledAt(unbooked)).toBeNull();
+          expect(await lastCancelledAt(booked)).toBeNull();
         });
       });
 
@@ -1616,6 +1697,7 @@ describe.skipIf(!testDatabase)(
                   id,
                   cancelledAt,
                   restoredAt,
+                  restorationEmailOwed: false,
                 });
                 expect(restored?.reservation.reservationState).toBe(
                   "confirmed"
@@ -1638,11 +1720,9 @@ describe.skipIf(!testDatabase)(
           )
         );
         expect(retraction).toBe("retracted");
-
-        const audit = makeTestReservationAuditAttempt();
         const claimed = await run((repository) =>
-          repository.claimAdministrationCancellation({
-            audit,
+          repository.claimRequestedCancellation({
+            cause: "operator",
             id,
             staleCancellingBefore: at(10),
           })
@@ -1651,9 +1731,7 @@ describe.skipIf(!testDatabase)(
         const cancelledAgainAt = at(40);
         assert(claimed);
         await run((repository) =>
-          repository.markAdministrationCancelled({
-            audit,
-            bookedDay: Temporal.PlainDate.from("2099-01-01"),
+          repository.completeRequestedCancellation({
             id,
             cancelledAt: cancelledAgainAt,
             claimedAt: claimed.updatedAt,

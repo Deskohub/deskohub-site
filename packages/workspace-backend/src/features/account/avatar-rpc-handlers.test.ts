@@ -16,7 +16,9 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
+import { releasedWhile } from "../feature-flags/backend/fixed-release-switches.test-utils";
 import { makeAvatarRpcHandlers } from "./avatar-rpc-handlers";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
 import {
@@ -138,7 +140,12 @@ const avatarClient = RpcTest.makeClient(AvatarRpcs);
 
 const run = <A, E>(
   calls: Calls,
-  options: Parameters<typeof dependencies>[1],
+  {
+    released = () => true,
+    ...options
+  }: Parameters<typeof dependencies>[1] & {
+    readonly released?: () => boolean;
+  },
   use: (client: Effect.Success<typeof avatarClient>) => Effect.Effect<A, E>
 ) =>
   Effect.runPromise(
@@ -147,7 +154,13 @@ const run = <A, E>(
       Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
-          makeAvatarRpcHandlers(dependencies(calls, options)),
+          makeAvatarRpcHandlers(dependencies(calls, options)).pipe(
+            Layer.provide([
+              releasedWhile((key) => key === "account_avatars" && released()),
+              // The release audience reads it only for a signed-in caller.
+              unusedWorkspaceDatabase,
+            ])
+          ),
           CallerContextLive,
           Layer.succeed(RequireCustomer, (effect) =>
             Effect.provideService(effect, CurrentCustomerSession, {
@@ -173,7 +186,7 @@ describe("Avatar.prepareUpload", () => {
   test("signs a converted upload into the account's own staging folder", async () => {
     const calls = newCalls();
     const ticket = await run(calls, {}, (client) =>
-      client["Avatar.prepareUpload"]({ released: true })
+      client["Avatar.prepareUpload"]({})
     );
     expect(ticket.token).toMatch(/^[0-9a-f-]{36}$/);
     expect(ticket.fields).toMatchObject({
@@ -187,10 +200,10 @@ describe("Avatar.prepareUpload", () => {
     expect(calls.locked).toBe(1);
   });
 
-  test("refuses a withheld release before any media work", async () => {
+  test("refuses a withheld release before any media work, whatever the website answered", async () => {
     const calls = newCalls();
-    const failure = await run(calls, {}, (client) =>
-      Effect.flip(client["Avatar.prepareUpload"]({ released: false }))
+    const failure = await run(calls, { released: () => false }, (client) =>
+      Effect.flip(client["Avatar.prepareUpload"]({ released: true }))
     );
     expect(failure).toMatchObject({
       _tag: "AvatarUnavailable",
@@ -199,10 +212,24 @@ describe("Avatar.prepareUpload", () => {
     expect(calls.operations).toEqual([]);
   });
 
+  test("refuses the next call once the release is turned off", async () => {
+    const calls = newCalls();
+    let open = true;
+    const failure = await run(calls, { released: () => open }, (client) =>
+      Effect.gen(function* () {
+        yield* client["Avatar.prepareUpload"]({});
+        open = false;
+        return yield* Effect.flip(client["Avatar.prepareUpload"]({}));
+      })
+    );
+    expect(failure).toMatchObject({ reason: "withheld" });
+    expect(calls.operations).toHaveLength(1);
+  });
+
   test("refuses a signed-out session as the account sections do", async () => {
     const calls = newCalls();
     const failure = await run(calls, { signedIn: false }, (client) =>
-      Effect.flip(client["Avatar.prepareUpload"]({ released: true }))
+      Effect.flip(client["Avatar.prepareUpload"]({}))
     );
     expect(failure).toMatchObject({
       _tag: "AccountAccessRefused",
@@ -213,7 +240,7 @@ describe("Avatar.prepareUpload", () => {
   test("fails closed without a deployment namespace", async () => {
     const calls = newCalls();
     const failure = await run(calls, { namespace: Option.none() }, (client) =>
-      Effect.flip(client["Avatar.prepareUpload"]({ released: true }))
+      Effect.flip(client["Avatar.prepareUpload"]({}))
     );
     expect(failure).toMatchObject({
       _tag: "AvatarUnavailable",
@@ -227,7 +254,7 @@ describe("Avatar.commitUpload", () => {
   test("promotes the account's converted upload onto the live avatar", async () => {
     const calls = newCalls();
     const { result, invalidated } = await run(calls, {}, (client) =>
-      client["Avatar.commitUpload"]({ released: true, token })
+      client["Avatar.commitUpload"]({ token })
     );
     expect(result).toMatchObject({
       status: "uploaded",
@@ -245,7 +272,6 @@ describe("Avatar.commitUpload", () => {
     const calls = newCalls();
     const { result } = await run(calls, {}, (client) =>
       client["Avatar.commitUpload"]({
-        released: true,
         token: "../other-account/0b6c3f7e",
       })
     );
@@ -263,7 +289,7 @@ describe("Avatar.commitUpload", () => {
       const { result } = await run(
         calls,
         { staged: Effect.succeed(asset(overrides)) },
-        (client) => client["Avatar.commitUpload"]({ released: true, token })
+        (client) => client["Avatar.commitUpload"]({ token })
       );
       expect(result).toEqual({ status: "rejected", reason });
       expect(calls.operations).toEqual([
@@ -285,7 +311,7 @@ describe("Avatar.commitUpload", () => {
           })
         ),
       },
-      (client) => client["Avatar.commitUpload"]({ released: true, token })
+      (client) => client["Avatar.commitUpload"]({ token })
     );
     expect(missing.result).toEqual({
       status: "rejected",
@@ -302,7 +328,7 @@ describe("Avatar.commitUpload", () => {
           })
         ),
       },
-      (client) => client["Avatar.commitUpload"]({ released: true, token })
+      (client) => client["Avatar.commitUpload"]({ token })
     );
     expect(outage.result).toEqual({ status: "retryable" });
   });
@@ -312,7 +338,7 @@ describe("Avatar.remove", () => {
   test("destroys the live avatar and the account's staging under the lock", async () => {
     const calls = newCalls();
     const { result, invalidated } = await run(calls, {}, (client) =>
-      client["Avatar.remove"]({ released: true })
+      client["Avatar.remove"]({})
     );
     expect(result).toEqual({ status: "removed" });
     expect(invalidated).toEqual([]);

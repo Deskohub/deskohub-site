@@ -7,6 +7,7 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
     paths:
+      - .github/workflows/deploy-workspace-production.yml
       - .github/workflows/mobile-ci.yml
       - .github/workflows/mobile-ota.yml
       - apps/deskohub-mobile/**
@@ -28,6 +29,7 @@ on:
   push:
     branches: [main]
     paths:
+      - .github/workflows/deploy-workspace-production.yml
       - .github/workflows/mobile-ci.yml
       - .github/workflows/mobile-ota.yml
       - apps/deskohub-mobile/**

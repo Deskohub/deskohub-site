@@ -7,6 +7,7 @@ import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/feat
 import {
   AdminPassChangeRefused,
   AdminPassesUnavailable,
+  BackendUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Layer } from "effect";
 import { orderIdSchema } from "@/features/order";
@@ -98,7 +99,13 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
     _preview: Parameters<typeof rpcModule.withWorkspaceRpcClient>[1],
     run: (
-      client: Pick<RpcClient, "changeAdministrationPass">
+      client: Pick<
+        RpcClient,
+        | "changeAdministrationPass"
+        | "listAdministrationHeldPassChanges"
+        | "listAdministrationHeldPassWithdrawals"
+        | "listAdministrationUnreleasedPasses"
+      >
     ) => Effect.Effect<unknown, unknown>
   ) =>
     run({
@@ -106,12 +113,20 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
         remoteCalls.push(payload);
         return remoteResult;
       },
+      listAdministrationHeldPassChanges: () => remoteResult,
+      listAdministrationHeldPassWithdrawals: () => remoteResult,
+      listAdministrationUnreleasedPasses: () => remoteResult,
     }),
 }));
 
 const { PassChangeRefused } = await import("./pass-change-records");
-const { changeAdministrationPass } = await import(
-  "./pass-change-transport.server"
+const {
+  changeAdministrationPass,
+  listAdministrationHeldPassChanges,
+  listAdministrationUnreleasedPasses,
+} = await import("./pass-change-transport.server");
+const { listAdministrationHeldPassWithdrawals } = await import(
+  "./pass-withdrawals-transport.server"
 );
 
 afterAll(() => {
@@ -185,6 +200,32 @@ describe("pass changes over the Workspace backend", () => {
     );
 
     expect(exit).toEqual(Exit.fail(new AdminPassesUnavailable()));
+  });
+});
+
+describe("held-up lists over the Workspace backend", () => {
+  const lists = [
+    listAdministrationHeldPassChanges("en-US"),
+    listAdministrationHeldPassWithdrawals("en-US"),
+    listAdministrationUnreleasedPasses("en-US"),
+  ];
+  beforeEach(() => {
+    transport = "rpc";
+  });
+
+  test("are empty on an older backend that doesn't have them", async () => {
+    remoteResult = Effect.fail(
+      new BackendUnavailable({ reason: "unsupported" })
+    );
+    for (const list of lists)
+      expect(await Effect.runPromise(list)).toMatchObject({ total: 0 });
+  });
+
+  test("fail when the backend can't answer", async () => {
+    const failure = new BackendUnavailable({ reason: "protocol" });
+    remoteResult = Effect.fail(failure);
+    for (const list of lists)
+      expect(await Effect.runPromiseExit(list)).toEqual(Exit.fail(failure));
   });
 });
 

@@ -106,7 +106,8 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-fio-account-poll",
-    producers: ["tasks-worker", "api"],
+    // The late-payments job wakes reads for QR windows that closed.
+    producers: ["tasks-worker", "api", "scheduler-worker"],
     queueId: "workspace-fio-account-poll",
     handlerPath: "/api/queues/workspace/fio-account-poll",
     transportLifetime: bounded(Duration.hours(24)),
@@ -117,9 +118,9 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-late-payment-recovery",
-    // The reservation-holds sweep on the scheduler worker, the API's status
-    // refresh and administrator restorations, and the payment webhooks on
-    // the webhooks service publish it too.
+    // The reservation-holds and late-payments jobs on the scheduler worker,
+    // the API's status refresh and administrator restorations, and the
+    // payment webhooks on the webhooks service publish it too.
     producers: ["tasks-worker", "scheduler-worker", "api", "webhooks"],
     queueId: "workspace-late-payment-recovery",
     handlerPath: "/api/queues/workspace/late-payment-recovery",

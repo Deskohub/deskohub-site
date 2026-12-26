@@ -15,9 +15,12 @@ export class AvatarUnavailable extends Schema.TaggedError<AvatarUnavailable>()(
 
 const AvatarError = Schema.Union([AccountAccessRefused, AvatarUnavailable]);
 
-/** The website's avatar release decision for this request. */
+/**
+ * The backend decides the avatar release itself and ignores `released`, which
+ * websites from before that still send.
+ */
 export const AvatarReleaseRequest = Schema.Struct({
-  released: Schema.Boolean,
+  released: Schema.optionalKey(Schema.Boolean),
 });
 
 /**
@@ -32,7 +35,7 @@ const AvatarUploadTicket = Schema.Struct({
 });
 
 export const AvatarCommitRequest = Schema.Struct({
-  released: Schema.Boolean,
+  released: Schema.optionalKey(Schema.Boolean),
   token: Schema.NonEmptyString,
 });
 

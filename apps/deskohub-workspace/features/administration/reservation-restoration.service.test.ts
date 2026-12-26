@@ -245,7 +245,8 @@ type Fakes = {
   readonly reservations: readonly WorkspaceReservation[];
   readonly findById: WorkspaceReservationRepository["Service"]["findById"];
   readonly findCurrentByCheckoutSessionKey: WorkspaceReservationRepository["Service"]["findCurrentByCheckoutSessionKey"];
-  readonly hasRecordedCancellation: WorkspaceReservationRepository["Service"]["hasRecordedCancellation"];
+  readonly findLastCancelledAt: WorkspaceReservationRepository["Service"]["findLastCancelledAt"];
+  readonly settleOwedRestorationEmail: WorkspaceReservationRepository["Service"]["settleOwedRestorationEmail"];
   readonly markAdministrationRestored: WorkspaceReservationRepository["Service"]["markAdministrationRestored"];
   readonly getReservationWithoutCustomer: DotyposService["Service"]["getReservationWithoutCustomer"];
   readonly restoreCancelledReservation: DotyposService["Service"]["restoreCancelledReservation"];
@@ -260,6 +261,7 @@ type Fakes = {
   readonly getRestorationBooking: typeof realGetRestorationBooking;
   readonly acknowledgeRefundedPayment: boolean;
   readonly sendRestorationEmailRequested: boolean;
+  readonly declineOwedRestorationEmail: boolean;
   /** Fails the next SQL statement after the reservation write: the cancellation event's retraction. */
   readonly failRetraction: boolean;
 };
@@ -284,12 +286,14 @@ const restoreWith = async (overrides: Partial<Fakes> = {}) => {
     | "reservations"
     | "acknowledgeRefundedPayment"
     | "sendRestorationEmailRequested"
+    | "declineOwedRestorationEmail"
     | "failRetraction"
   > = {
     findById: () =>
       Effect.succeed((queue.length > 1 ? queue.shift() : queue[0]) ?? null),
     findCurrentByCheckoutSessionKey: () => Effect.succeed(null),
-    hasRecordedCancellation: () => Effect.succeed(true),
+    findLastCancelledAt: () => Effect.succeed(cancelledAt),
+    settleOwedRestorationEmail: () => Effect.succeed(true),
     markAdministrationRestored: () =>
       Effect.succeed({
         reservation: confirmedReservation,
@@ -334,7 +338,8 @@ const restoreWith = async (overrides: Partial<Fakes> = {}) => {
     findCurrentByCheckoutSessionKey: mock(
       fakes.findCurrentByCheckoutSessionKey
     ),
-    hasRecordedCancellation: mock(fakes.hasRecordedCancellation),
+    findLastCancelledAt: mock(fakes.findLastCancelledAt),
+    settleOwedRestorationEmail: mock(fakes.settleOwedRestorationEmail),
     markAdministrationRestored: mock(
       traced("markAdministrationRestored", markAdministrationRestored)
     ),
@@ -376,6 +381,7 @@ const restoreWith = async (overrides: Partial<Fakes> = {}) => {
       reservationId: id,
       acknowledgeRefundedPayment: overrides.acknowledgeRefundedPayment ?? false,
       sendRestorationEmail: overrides.sendRestorationEmailRequested ?? true,
+      declineOwedRestorationEmail: overrides.declineOwedRestorationEmail,
     });
   }).pipe(
     Effect.provide(
@@ -401,7 +407,8 @@ const restoreWith = async (overrides: Partial<Fakes> = {}) => {
               findById: calls.findById,
               findCurrentByCheckoutSessionKey:
                 calls.findCurrentByCheckoutSessionKey,
-              hasRecordedCancellation: calls.hasRecordedCancellation,
+              findLastCancelledAt: calls.findLastCancelledAt,
+              settleOwedRestorationEmail: calls.settleOwedRestorationEmail,
               markAdministrationRestored: calls.markAdministrationRestored,
             }),
             Layer.mock(WorkspaceReservationService, {
@@ -477,7 +484,8 @@ const restored = async (overrides: Partial<Fakes> = {}) => {
   if (run.result._tag === "Failure") {
     throw new Error(`restore refused: ${run.result.failure.reason}`);
   }
-  return { ...run, value: run.result.success };
+  const { result: value, verdict } = run.result.success;
+  return { ...run, value, verdict };
 };
 
 const refused = async (overrides: Partial<Fakes> = {}) => {
@@ -520,6 +528,7 @@ test("restores an upcoming reservation: checks the table, confirms Dotypos, reco
     id,
     cancelledAt,
     restoredAt: expect.any(Temporal.Instant),
+    restorationEmailOwed: true,
   });
   expect(run.calls.prepareRestoredAccess).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -599,7 +608,7 @@ test("refuses a reservation Workspace can't restore as it records it", async () 
       },
       {
         reservations: [confirmedReservation],
-        hasRecordedCancellation: () => Effect.succeed(false),
+        findLastCancelledAt: () => Effect.succeed(null),
       },
     ])
   ).toEqual([
@@ -1081,21 +1090,140 @@ test("a confirmed reservation Dotypos holds differently was not restored by Work
             })
           ),
       },
-      {
-        reservations: [confirmedReservation],
-        getReservationWithoutCustomer: () =>
-          Effect.succeed(dotyposReservation({ status: "CONFIRMED" })),
-        getRestorationBooking: () =>
-          Effect.fail(
-            new TestRestorationBookingChanged({ message: "changed" })
-          ),
-      },
     ])
   ).toEqual([
     { code: "not_restorable", reason: "changed_in_dotypos" },
     { code: "not_restorable", reason: "changed_in_dotypos" },
-    { code: "not_restorable", reason: "changed_in_dotypos" },
   ]);
+});
+
+/** A finished restore whose email is still owed, retried. */
+const owedEmail = {
+  reservations: [
+    {
+      ...confirmedReservation,
+      cancellationEmailSentAt: cancelledReservation.cancellationEmailSentAt,
+    },
+  ],
+  getReservationWithoutCustomer: () =>
+    Effect.succeed(dotyposReservation({ status: "CONFIRMED" })),
+} satisfies Partial<Fakes>;
+
+test("a retried restore sends the email its restore still owes, with the door access as it now stands", async () => {
+  const issued = await restored({
+    ...owedEmail,
+    loadGrant: () => Effect.succeed(accessGrant()),
+  });
+  const waiting = await restored({
+    ...owedEmail,
+    loadGrant: () => Effect.succeed(accessGrant({ state: "pending" })),
+  });
+  const over = await restored({
+    ...owedEmail,
+    loadGrant: () =>
+      Effect.succeed(
+        accessGrant({ accessEndsAt: Temporal.Instant.from(ended.endDate) })
+      ),
+  });
+
+  for (const [run, accessReissued] of [
+    [issued, true],
+    [waiting, false],
+    [over, false],
+  ] as const) {
+    expect(run.value).toEqual({
+      outcome: "already_confirmed",
+      email: "sent",
+      access: "not_needed",
+    });
+    expect(run.verdict).toBe("changed");
+    expect(run.calls.sendRestorationEmail).toHaveBeenCalledWith({
+      reservation: details,
+      cancelledAt,
+      accessReissued,
+      entryRetaken: false,
+    });
+    expect(run.calls.settleOwedRestorationEmail).toHaveBeenCalledWith({
+      id,
+      cancellationEmailSentAt: cancelledReservation.cancellationEmailSentAt,
+    });
+    expect(run.calls.restoreCancelledReservation).not.toHaveBeenCalled();
+    expect(run.calls.issueRestoredAccess).not.toHaveBeenCalled();
+  }
+});
+
+test("a retried restore keeps an email that failed again owed, and ends one staff decline", async () => {
+  const failed = await restored({
+    ...owedEmail,
+    sendRestorationEmail: () => Effect.fail(emailError()),
+  });
+  const undecided = await restored({
+    ...owedEmail,
+    sendRestorationEmailRequested: false,
+  });
+  const declined = await restored({
+    ...owedEmail,
+    sendRestorationEmailRequested: false,
+    declineOwedRestorationEmail: true,
+  });
+  const declinedTwice = await restored({
+    ...owedEmail,
+    sendRestorationEmailRequested: false,
+    declineOwedRestorationEmail: true,
+    settleOwedRestorationEmail: () => Effect.succeed(false),
+  });
+  const unrecorded = await refused({
+    ...owedEmail,
+    sendRestorationEmailRequested: false,
+    declineOwedRestorationEmail: true,
+    settleOwedRestorationEmail: () => Effect.fail(queryError()),
+  });
+
+  expect(failed).toMatchObject({
+    value: { outcome: "already_confirmed", email: "failed" },
+    verdict: { failed: "RestorationEmailNotSent" },
+  });
+  expect(failed.calls.settleOwedRestorationEmail).not.toHaveBeenCalled();
+  expect(declined).toMatchObject({
+    value: { outcome: "already_confirmed", email: "not_requested" },
+    verdict: "changed",
+  });
+  expect(declined.calls.sendRestorationEmail).not.toHaveBeenCalled();
+  expect(declinedTwice.verdict).toBe("unchanged");
+  expect(undecided).toMatchObject({
+    value: { outcome: "already_confirmed", email: "not_requested" },
+    verdict: "unchanged",
+  });
+  expect(undecided.calls.settleOwedRestorationEmail).not.toHaveBeenCalled();
+  expect(unrecorded).toMatchObject({
+    code: "restoration_failed",
+    reason: "record_failed",
+  });
+});
+
+test("a booking a late payment confirmed after its cancellation email owes no restoration email", async () => {
+  const run = await restored({
+    ...owedEmail,
+    reservations: [
+      {
+        ...confirmedReservation,
+        cancellationEmailSentAt: cancelledReservation.cancellationEmailSentAt,
+        reservationConfirmedAt: Temporal.Instant.from("2026-08-11T10:00:00Z"),
+      },
+    ],
+  });
+
+  expect(run.verdict).toBe("unchanged");
+  expect(run.calls.sendRestorationEmail).not.toHaveBeenCalled();
+});
+
+test("a sent restoration email that can't be recorded still counts as sent", async () => {
+  const run = await restored({
+    settleOwedRestorationEmail: () => Effect.fail(queryError()),
+  });
+
+  expect(run.value.email).toBe("sent");
+  expect(run.logs).toContainEqual(expect.objectContaining({ level: "Warn" }));
 });
 
 test("finishes a restore that confirmed Dotypos but crashed before recording it", async () => {

@@ -1,4 +1,10 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  isCurrentPaymentSubmitAcceptance,
+  listPaymentSubmitDocuments,
+  makePaymentSubmitDocumentEvidence,
+} from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { acceptedUnlimitedTerms } from "@deskohub/workspace-backend/features/passes/backend/accepted-unlimited-terms";
 import { renderToStaticMarkup } from "react-dom/server";
 import { locales, m } from "@/features/i18n";
@@ -17,11 +23,6 @@ import { getLegalDocument } from "./content";
 import { getServedLegalDocument } from "./content.server";
 import { getLegalDocumentVersion } from "./document-version";
 import { legalPageMarkdown } from "./legal-page-markdown";
-import {
-  getPaymentSubmitLegalDocuments,
-  getPaymentSubmitLegalEvidence,
-  isCurrentPaymentSubmitLegalAcceptance,
-} from "./payment-submit-evidence";
 import { supportsUnlimitedAutoRenewalTerms } from "./unlimited-auto-renewal-terms";
 
 const documentKey = "terms-and-conditions";
@@ -247,7 +248,9 @@ describe.each([
   });
 
   test("records the served terms and house rules and rejects older acceptance", () => {
-    const publishedAcceptance = getPaymentSubmitLegalDocuments(locale);
+    const publishedAcceptance = listPaymentSubmitDocuments(
+      getPublishedPaymentDocuments(locale, false)
+    );
     const publishedHash = getLegalDocumentVersion(locale, documentKey);
     expect(publishedHash).toBe(
       hashLegalDocument(getLegalDocument(locale, documentKey))
@@ -259,7 +262,8 @@ describe.each([
     expect(draftHash).toBe(
       hashLegalDocument(getServedLegalDocument(locale, documentKey, enabled))
     );
-    const draftAcceptance = getPaymentSubmitLegalDocuments(locale, enabled);
+    const draft = getPublishedPaymentDocuments(locale, true);
+    const draftAcceptance = listPaymentSubmitDocuments(draft);
     expect(draftAcceptance).toContainEqual({
       key: documentKey,
       path: `/${locale}/${documentKey}`,
@@ -274,29 +278,19 @@ describe.each([
       ),
       hashAlgorithm: "sha256",
     });
-    expect(
-      isCurrentPaymentSubmitLegalAcceptance(locale, draftAcceptance, enabled)
-    ).toBe(true);
-    expect(
-      isCurrentPaymentSubmitLegalAcceptance(
-        locale,
-        publishedAcceptance,
-        enabled
-      )
-    ).toBe(false);
-    const evidence = getPaymentSubmitLegalEvidence(
-      {
-        locale,
-        acceptedAt: "2026-11-26T12:00:00Z",
-        earlyPerformanceConsent: false,
-      },
-      enabled
+    expect(isCurrentPaymentSubmitAcceptance(draft, draftAcceptance)).toBe(true);
+    expect(isCurrentPaymentSubmitAcceptance(draft, publishedAcceptance)).toBe(
+      false
     );
+    const evidence = makePaymentSubmitDocumentEvidence(draft, {
+      locale,
+      acceptedAt: "2026-11-26T12:00:00Z",
+      earlyPerformanceConsent: false,
+    });
     expect(evidence[draftHash]?.documentHash).toBe(draftHash);
     expect(evidence[publishedHash]).toBeUndefined();
 
     expect(getLegalDocumentVersion(locale, documentKey)).toBe(publishedHash);
-    expect(getPaymentSubmitLegalDocuments(locale)).toEqual(publishedAcceptance);
   });
 });
 

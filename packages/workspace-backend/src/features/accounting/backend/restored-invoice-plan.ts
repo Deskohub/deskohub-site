@@ -1,5 +1,8 @@
 import { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";
-import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import {
+  type PaymentAttemptId,
+  paymentAttemptIdSchema,
+} from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
@@ -78,21 +81,51 @@ export const makeRestoredInvoicePlanner = ({
   });
 
 /**
+ * Whether the payment attempt froze a buyer to invoice, so its finished
+ * booking is owed an invoice. An unopenable record answers false: none issues.
+ */
+const makeInvoiceRequestReader = (
+  accountingSnapshots: AccountingDocumentSnapshots["Service"]
+) =>
+  Effect.fn("RestoredInvoicePlans.isRequestedAtPayment")(function* (
+    paymentAttemptId: PaymentAttemptId
+  ) {
+    const source = yield* accountingSnapshots
+      .find(paymentAttemptId)
+      .pipe(Effect.catchTag("AccountingRecordUnavailable", unreadable));
+    return (
+      source !== "unreadable" &&
+      Boolean(
+        source?.billing &&
+          getReservationInvoiceBuyer({
+            billing: source.billing,
+            customerName: source.buyer.legalName,
+          })
+      )
+    );
+  });
+
+/**
  * What restoring a reservation owes for its latest invoice, over the
  * accounting records alone, for readers that issue nothing.
  */
 export class RestoredInvoicePlans extends Context.Service<
   RestoredInvoicePlans,
-  { readonly plan: ReturnType<typeof makeRestoredInvoicePlanner> }
+  {
+    readonly plan: ReturnType<typeof makeRestoredInvoicePlanner>;
+    readonly isRequestedAtPayment: ReturnType<typeof makeInvoiceRequestReader>;
+  }
 >()("@deskohub-workspace/accounting/RestoredInvoicePlans") {
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
+      const accountingSnapshots = yield* AccountingDocumentSnapshots;
       return {
         plan: makeRestoredInvoicePlanner({
-          accountingSnapshots: yield* AccountingDocumentSnapshots,
+          accountingSnapshots,
           invoices: yield* InvoiceRepository,
         }),
+        isRequestedAtPayment: makeInvoiceRequestReader(accountingSnapshots),
       };
     })
   );

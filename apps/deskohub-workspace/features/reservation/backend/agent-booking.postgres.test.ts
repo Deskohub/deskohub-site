@@ -1,3 +1,4 @@
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { dotyposHoldFixture } from "./workspace-reservation.test-utils";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
@@ -61,7 +62,6 @@ import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate"
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewAccounts, ReviewSandbox } from "@/features/review-accounts";
-import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import {
@@ -225,7 +225,7 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
   const services = Layer.mergeAll(
     database.layer,
     TeamTableReleaseGate.fromDecision(false),
-    Layer.mock(OpenSpaceTableMoves, {}),
+    unusedTeamTableHolds,
     WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
     makeCustomerAccountSections({ session: {}, activityState: "active" }).layer,
     Layer.mergeAll(
@@ -526,7 +526,7 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
     );
     expect(other).toMatchObject({
       _tag: "Failure",
-      failure: { details: { code: "selection_unavailable" } },
+      failure: { details: { code: "entry_pack_unavailable" } },
     });
     expect(await claims()).toEqual(firstClaims);
     expect(dotypos.createReservation.mock.calls.length).toBe(creates + 1);

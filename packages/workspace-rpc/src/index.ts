@@ -161,6 +161,7 @@ export {
 export {
   AdminCustomerPasses,
   AdminCustomerPassesRequest,
+  AdminHeldPassChanges,
   AdminHeldPassWithdrawals,
   AdminPassChangeRefused,
   AdminPassChangeRequest,
@@ -178,6 +179,7 @@ export {
   AdminPassWithdrawalRetryResult,
   AdminReservationPassLink,
   AdminReservationPassLinksRequest,
+  AdminUnreleasedPasses,
 } from "./admin-passes";
 export {
   AdminPaymentsRpcs,
@@ -247,6 +249,7 @@ export {
   decodeCallerHeaders,
   InvalidCallerHeaders,
   layerCallerContextClient,
+  maxCallerVisitorIdLength,
   RequireAdministrator,
   RequireCustomer,
 } from "./caller";

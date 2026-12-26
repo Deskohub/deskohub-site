@@ -63,6 +63,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { currencyCZK } from "@/shared/money/currencies";
+import { redeemPassPromotions } from "@/shared/testing/redeemed-promotions.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { PassTier } from "../pass-offer";
@@ -244,12 +245,7 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       [
         id,
         acceptedAt,
-        earlyPerformanceConsent
-          ? {
-              earlyPerformanceConsent: true,
-              unlimitedPassEarlyStartRequested: true,
-            }
-          : {},
+        earlyPerformanceConsent ? { earlyPerformanceConsent: true } : {},
       ]
     );
     const product = { kind: "unlimited", tier } as const;
@@ -709,6 +705,51 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     ]);
   });
 
+  test("names both bookings of a day whose copy staff edited, until one is cancelled", async () => {
+    await pool.query("delete from contract_withdrawals");
+    const pass = await withdrawHoursAgo(50);
+    const date = "2027-04-01";
+    await pool.query(
+      `update workspace_reservations set reservation_state = 'cancelled'
+       where pass_id = $1 and service_date >= '2027-03-29' and service_date <> $2`,
+      [pass.id, date]
+    );
+    const generation = crypto.randomUUID();
+    (await bookingOn(pass.id, date))({
+      status: "NEW",
+      note: formatPassDayMarker(
+        pass.id,
+        Temporal.PlainDate.from(date),
+        generation
+      ),
+    });
+    const [first] = [...dotypos.reservations.values()].filter(({ note }) =>
+      note?.includes(generation)
+    );
+    if (!first) throw new Error("Expected the booking");
+    const id = DotyposReservationIdSchema.make(crypto.randomUUID());
+    dotypos.reservations.set(id, { ...first, id, seats: "2" });
+    await pool.query(
+      `update workspace_reservations set reservation_state = 'creating_hold',
+         dotypos_reservation_id = null, pass_day_hold_generation = $2,
+         pass_day_hold_requested_at = now() - interval '50 hours'
+       where pass_id = $1 and service_date = $3`,
+      [pass.id, generation, date]
+    );
+
+    for (const _attempt of [1, 2])
+      expect(await retry(pass.id)).toMatchObject({
+        outcome: "failed",
+        withdrawal: {
+          isHeldUp: true,
+          days: [{ date, reason: "two-bookings", bookedOn: [date, date] }],
+        },
+      });
+    dotypos.reservations.set(first.id, { ...first, status: "CANCELLED" });
+    expect((await retry(pass.id)).outcome).toBe("settled");
+    expect(dotypos.reservations.get(id)?.status).toBe("CANCELLED");
+  });
+
   test("keeps a held-up withdrawal visible while Dotypos can't be read or the pass is changing", async () => {
     await pool.query("delete from contract_withdrawals");
     const pass = await withdrawHoursAgo(2);
@@ -811,20 +852,18 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     );
   });
 
-  test("rolls back the cutoff and refund when the withdrawal statement cannot be recorded", async () => {
+  test("rolls back the cutoff, refund and promotions when the withdrawal statement cannot be recorded", async () => {
     const pass = await seedPass();
-    const statement = await statementFor(pass, secondDay);
+    const { claims } = await redeemPassPromotions(testDatabase, {
+      orderId: pass.id,
+      paymentAttemptId: pass.attempt,
+      promotion: "voucher",
+    });
+    const statement = await statementFor(pass, beforeStart);
     const error = await run(
       Effect.flip(
-        recordWithdrawal({
-          ...statement,
-          refundBasis: {
-            kind: "partial",
-            unit: "day",
-            unstarted: 30,
-            total: 30,
-          },
-        })
+        // Postgres refuses a zero byte, so only the statement's insert fails.
+        recordWithdrawal({ ...statement, contractLabel: "\u0000" })
       )
     );
     expect(error._tag).toBe("EffectDrizzleQueryError");
@@ -834,6 +873,8 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       refund_state: "not_required",
       refund_target_value: null,
     });
+    const kept = { state: "redeemed", releaseReason: null, releasedAt: null };
+    expect(await claims()).toEqual([kept, kept]);
   });
 
   test("refuses a previously quoted pass once its status changes", async () => {
@@ -1094,5 +1135,64 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     expect(Temporal.Instant.from(rows[0]?.cancelled_at ?? "").toString()).toBe(
       earlierCancelledAt
     );
+  });
+
+  test.each([
+    ["discount", amount],
+    ["voucher", amount],
+    ["voucher", currencyCZK(0)],
+  ] as const)(
+    "gives a %s and the first-booking invitation back once after a full withdrawal of a pass paid %o",
+    async (promotion, paid) => {
+      const pass = await seedPass(paid);
+      const { claims, canUseInvitation } = await redeemPassPromotions(
+        testDatabase,
+        { orderId: pass.id, paymentAttemptId: pass.attempt, promotion }
+      );
+      expect(await canUseInvitation()).toBe(false);
+      const statement = await statementFor(pass, beforeStart);
+      const recorded = await Promise.all([
+        record(statement),
+        record(statement),
+      ]);
+      expect(recorded.filter(({ recorded }) => recorded)).toHaveLength(1);
+      const released = {
+        state: "released",
+        releaseReason: "customer_withdrawal",
+        releasedAt: new Date(beforeStart.epochMilliseconds).toISOString(),
+      };
+      expect(await claims()).toEqual([released, released]);
+      expect(await canUseInvitation()).toBe(true);
+
+      await record({ ...statement, submittedAt: secondDay });
+      expect(await claims()).toEqual([released, released]);
+    }
+  );
+
+  test.each([amount, currencyCZK(0)])(
+    "keeps the promotions of a pass paid %o used after a partial withdrawal",
+    async (paid) => {
+      const pass = await seedPass(paid);
+      const { claims, canUseInvitation } = await redeemPassPromotions(
+        testDatabase,
+        {
+          orderId: pass.id,
+          paymentAttemptId: pass.attempt,
+          promotion: "voucher",
+        }
+      );
+      const statement = await statementFor(pass, secondDay);
+      expect(statement.refundBasis.kind).toBe("partial");
+      await record(statement);
+      const kept = { state: "redeemed", releaseReason: null, releasedAt: null };
+      expect(await claims()).toEqual([kept, kept]);
+      expect(await canUseInvitation()).toBe(false);
+    }
+  );
+
+  test("refuses a full-refund statement of a zero-payment pass once its service started", async () => {
+    const pass = await seedPass(currencyCZK(0));
+    const statement = await statementFor(pass, beforeStart);
+    await expectRefused({ ...statement, submittedAt: secondDay });
   });
 });

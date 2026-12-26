@@ -1,22 +1,20 @@
 import { providerOrderAbandonmentTimeoutMinutes } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import { endedUnpaidPaymentStates } from "@deskohub/workspace-domain/features/order/order";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   and,
   asc,
   eq,
-  exists,
   inArray,
-  isNotNull,
   isNull,
   lt,
   lte,
   ne,
   notExists,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
   entryPackGiftInvitations,
@@ -24,21 +22,31 @@ import {
   passPurchases,
   paymentAttempts,
   unlimitedAutoRenewalAuthorizations,
-  workspaceReservations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
+import { LatePaymentMoneyService } from "../../checkout/backend/payment/late-payment-money.service";
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "../../checkout/backend/payment/payment-provider";
+import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "../../checkout/backend/payment/provider-payment-finalization.service";
+import {
+  isProviderPaymentAttempt,
+  toPaymentAttempt,
+} from "../../checkout/backend/repositories/payment-attempt.repository";
+import { hasUnsettledNotification } from "../../checkout/backend/repositories/unsettled-payment-notification";
 import { OpenSpaceTableMoves } from "../../team-table/backend/open-space-table-moves";
 import { reconcileTeamTableHolds } from "../../team-table/backend/reconcile-team-table-holds";
 import { reconcilePassChanges } from "../admin/complete-pass-change";
 import { entryPackGiftInvitationDue } from "./entry-pack-gift";
-import { settlePassPurchase } from "./entry-pack-settlement";
-import { hasPendingPassChange } from "./pass-administration-pending";
+import {
+  requireFullPassRefund,
+  settlePassPurchase,
+} from "./entry-pack-settlement";
+import { checkPassPayment, isEndedPaymentCheckDue } from "./pass-payment-check";
 import { unfinishedPassFulfillmentStates } from "./unfinished-pass-purchase";
 import { PassDayMoves } from "./unlimited-pass-day-moves";
 import { releaseUnlimitedPassDays } from "./unlimited-pass-holds";
+import { isUnlimitedPassReleaseDue } from "./unlimited-pass-release-due";
 
 /** Retries paid fulfillment and resolves abandoned attempts from provider facts. */
 export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
@@ -62,14 +70,19 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
     const providerCreatedBefore = input.now.subtract({
       minutes: providerOrderAbandonmentTimeoutMinutes,
     });
+    const pageIsOverdue = lte(
+      sql`coalesce(${paymentAttempts.providerOrderCreatedAt}, ${paymentAttempts.createdAt})`,
+      providerCreatedBefore
+    );
     // Move each claimed row to the back before calling providers. This also
     // gives an interrupted or inconclusive run a finite retry delay.
-    const { expired, unfulfilled, recoveries } = yield* transaction(
+    const { expired, ended, unfulfilled, recoveries } = yield* transaction(
       Effect.gen(function* () {
         const expired = yield* db
           .select({
             orderId: orders.id,
             paymentAttemptId: paymentAttempts.id,
+            isOverdue: sql<boolean>`${pageIsOverdue}`,
           })
           .from(orders)
           .innerJoin(
@@ -101,18 +114,34 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
               inArray(paymentAttempts.state, ["created", "pending"]),
               lte(orders.updatedAt, retryBefore),
               or(
-                lte(
-                  paymentAttempts.providerOrderCreatedAt,
-                  providerCreatedBefore
-                ),
-                and(
-                  isNull(paymentAttempts.providerOrderCreatedAt),
-                  lte(paymentAttempts.createdAt, providerCreatedBefore)
-                )
+                hasUnsettledNotification(db, { now: input.now }),
+                pageIsOverdue
               )
             )
           )
           .orderBy(asc(orders.updatedAt), asc(orders.id))
+          .limit(input.limit)
+          .for("no key update", { of: orders, skipLocked: true });
+        const ended = yield* db
+          .select({
+            orderId: orders.id,
+            paymentAttemptId: paymentAttempts.id,
+          })
+          .from(paymentAttempts)
+          .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
+          .where(
+            and(
+              eq(orders.kind, "pass-purchase"),
+              inArray(paymentAttempts.provider, providers.activeProviders),
+              lte(orders.updatedAt, retryBefore),
+              isEndedPaymentCheckDue(db, input.now)
+            )
+          )
+          .orderBy(
+            asc(orders.updatedAt),
+            asc(orders.id),
+            asc(paymentAttempts.id)
+          )
           .limit(input.limit)
           .for("no key update", { of: orders, skipLocked: true });
         const unfulfilled = yield* db
@@ -213,19 +242,22 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
           )
           .limit(Math.min(input.limit, 2))
           .for("no key update", { of: orders, skipLocked: true });
-        const claimed = [...expired, ...unfulfilled, ...recoveries].map(
-          ({ orderId }) => orderId
-        );
+        const claimed = [
+          ...expired,
+          ...ended,
+          ...unfulfilled,
+          ...recoveries,
+        ].map(({ orderId }) => orderId);
         if (claimed.length > 0) {
           yield* db
             .update(orders)
             .set({ updatedAt: input.now })
             .where(inArray(orders.id, claimed));
         }
-        return { expired, unfulfilled, recoveries };
+        return { expired, ended, unfulfilled, recoveries };
       })
     );
-    for (const { orderId, paymentAttemptId } of expired) {
+    for (const { orderId, paymentAttemptId, isOverdue } of expired) {
       yield* Effect.gen(function* () {
         const result = yield* finalization.finalizePendingProviderPayment({
           orderId,
@@ -242,6 +274,26 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             fromAttemptStates: ["pending"],
           });
         }
+        if (
+          isOverdue &&
+          (result === "pending" || result === "verification_mismatch")
+        ) {
+          const verification = yield* checkPassPayment(handler, {
+            orderId,
+            paymentAttemptId,
+            checkedAt: input.now,
+          });
+          // A payment that never matched pays for nothing once it went back.
+          if (verification?.moneyReturned === "fully") {
+            yield* handler.markTerminal({
+              orderId,
+              id: paymentAttemptId,
+              state: "failed",
+              failureCode: "payment_money_returned",
+              providerStatus: verification.providerStatus,
+            });
+          }
+        }
       }).pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Pass payment reconciliation failed", {
@@ -251,8 +303,25 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
         )
       );
     }
+    for (const { orderId, paymentAttemptId } of ended) {
+      yield* checkPassPayment(handler, {
+        orderId,
+        paymentAttemptId,
+        checkedAt: input.now,
+      }).pipe(
+        Effect.timeout("90 seconds"),
+        Effect.catch((cause) =>
+          Effect.logWarning("Ended pass payment could not be checked", {
+            orderId,
+            paymentAttemptId,
+            cause,
+          })
+        )
+      );
+    }
     for (const recovery of recoveries) {
-      yield* handler.resumeRecovery(recovery).pipe(
+      yield* recordReturnedMoney(recovery.paymentAttemptId).pipe(
+        Effect.andThen(handler.resumeRecovery(recovery)),
         Effect.timeout("90 seconds"),
         Effect.catch(() =>
           Effect.logWarning(
@@ -272,38 +341,85 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
       );
     }
     return {
-      paymentsChecked: expired.length,
+      paymentsChecked: expired.length + ended.length,
       fulfillmentRetried: unfulfilled.length,
       recoveriesRetried: recoveries.length,
     };
   }
 );
 
+/**
+ * Records a refund Nexi made since a recovery stopped, so that the recovery
+ * can't grant a pass whose money went back. When Nexi doesn't say how much did,
+ * staff owe the whole refund. Fails when Nexi doesn't answer.
+ */
+const recordReturnedMoney = Effect.fn("passPurchase.recordReturnedMoney")(
+  function* (paymentAttemptId: typeof paymentAttempts.$inferSelect.id) {
+    const { db, transaction } = yield* WorkspaceDatabase;
+    const refunds = yield* PaymentRefundService;
+    const money = yield* LatePaymentMoneyService;
+    const [row] = yield* db
+      .select({ attempt: paymentAttempts, correlationId: orders.correlationId })
+      .from(paymentAttempts)
+      .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
+      .where(eq(paymentAttempts.id, paymentAttemptId));
+    const attempt = row && toPaymentAttempt(row.attempt);
+    if (row && attempt && isProviderPaymentAttempt(attempt)) {
+      const refund = yield* refunds.reconcileAttempt({
+        attempt,
+        correlationId: row.correlationId,
+      });
+      if (
+        refund === "no_refund" &&
+        (yield* money.check(paymentAttemptId)) === "partly_returned"
+      ) {
+        yield* transaction(
+          Effect.gen(function* () {
+            const [current] = yield* db
+              .select()
+              .from(paymentAttempts)
+              .where(eq(paymentAttempts.id, paymentAttemptId))
+              .for("update");
+            if (current)
+              yield* requireFullPassRefund(current, yield* currentInstant);
+          })
+        );
+      }
+    }
+  },
+  Effect.provide(LatePaymentMoneyService.Default)
+);
+
+/**
+ * Each step finds its own work, so one that fails doesn't hold back the ones
+ * after it. The run still fails, with the cause of every failed step.
+ */
 export const runPassPurchaseReconciliation = Effect.fn(
   "runPassPurchaseReconciliation"
 )(function* (input: {
   readonly now: Temporal.Instant;
   readonly limit: number;
 }) {
-  const summary = yield* reconcilePassPurchases(input);
-  const releasesChecked = yield* reconcileUnlimitedPassReleases(input);
   const moves = yield* PassDayMoves;
-  const reseatsChecked = yield* moves.reconcile(input.limit);
   const tableMoves = yield* OpenSpaceTableMoves;
-  const openSpaceMoveBatchesChecked = yield* tableMoves.reconcile(
-    Math.min(input.limit, 2)
-  );
-  yield* reconcileTeamTableHolds({
-    ...input,
-    limit: Math.min(input.limit, 2),
-  });
-  const changesChecked = yield* reconcilePassChanges(Math.min(input.limit, 2));
+  const limit = Math.min(input.limit, 2);
+  const steps = {
+    purchases: yield* Effect.exit(reconcilePassPurchases(input)),
+    releases: yield* Effect.exit(reconcileUnlimitedPassReleases(input)),
+    reseats: yield* Effect.exit(moves.reconcile(input.limit)),
+    tableMoves: yield* Effect.exit(tableMoves.reconcile(limit)),
+    teamTableHolds: yield* Effect.exit(
+      reconcileTeamTableHolds({ ...input, limit })
+    ),
+    changes: yield* Effect.exit(reconcilePassChanges(limit)),
+  };
+  yield* Exit.asVoidAll(Object.values(steps));
   return {
-    ...summary,
-    releasesChecked,
-    reseatsChecked,
-    openSpaceMoveBatchesChecked,
-    changesChecked,
+    ...(yield* steps.purchases),
+    releasesChecked: yield* steps.releases,
+    reseatsChecked: yield* steps.reseats,
+    openSpaceMoveBatchesChecked: yield* steps.tableMoves,
+    changesChecked: yield* steps.changes,
   };
 });
 
@@ -337,33 +453,7 @@ export const reconcileUnlimitedPassReleases = Effect.fn(
       )
     )
   );
-  const releaseDue = and(
-    sql`not ${hasPendingPassChange(db, passPurchases.id)}`,
-    or(
-      eq(passPurchases.status, "void"),
-      and(
-        inArray(passPurchases.status, ["withdrawn", "cancelled"]),
-        isNotNull(passPurchases.accessEndsOn)
-      )
-    ),
-    exists(
-      db
-        .select({ id: workspaceReservations.id })
-        .from(workspaceReservations)
-        .where(
-          and(
-            eq(workspaceReservations.passId, passPurchases.id),
-            notInArray(workspaceReservations.reservationState, [
-              "cancelled",
-              "hold_expired",
-            ]),
-            sql`(${passPurchases.accessEndsOn} is null or ${workspaceReservations.serviceDate} >= ${passPurchases.accessEndsOn}
-              or ${workspaceReservations.reservationState} = 'cancelling')`
-          )
-        )
-    )
-  );
-  const due = or(expiryDue, releaseDue);
+  const due = or(expiryDue, isUnlimitedPassReleaseDue(db));
   const batch = yield* db
     .select({ id: passPurchases.id })
     .from(passPurchases)

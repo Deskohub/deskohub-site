@@ -5,7 +5,7 @@ import {
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "../../db/database.service";
+import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import {
   QueueMessageSendError,
@@ -13,10 +13,14 @@ import {
   QueuePublisher,
 } from "../../shared/backend/queue/queue-publisher";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
+import { CheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import { OrderPaymentHandlers } from "./backend/payment/order-payment-handlers.service";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
 import { PaymentLifecycleRepository } from "./backend/repositories/payment-lifecycle.repository";
-import { orderHandlers, queueServices } from "./checkout-payment-runtime";
+import {
+  paymentFinalizationRuntime,
+  type ReservationFulfillmentRun,
+} from "./checkout-payment-runtime";
 
 const orderId = orderIdSchema.make("01a24fb1-f37f-75c0-a1e4-8189ed2a94ca");
 const reservationId = reservationIdForOrder(orderId);
@@ -35,33 +39,31 @@ const rejectingPublisher = (attempts: QueuePublication[]) =>
 
 const reservationHandler = (
   publisher: Layer.Layer<QueuePublisher>,
-  fulfillReservation?: (
-    orderId: WorkspaceReservationId
-  ) => Effect.Effect<void, Error>
+  fulfillReservation: "queued" | ReservationFulfillmentRun
 ) =>
-  Effect.flatMap(OrderPaymentHandlers, ({ byKind }) =>
-    Effect.fromNullishOr(byKind.reservation)
-  ).pipe(
-    Effect.provide(
-      orderHandlers(publisher, { fulfillReservation }).pipe(
-        Layer.provide(queueServices(publisher)),
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.succeed(WorkspaceDatabase, {
-              get db(): never {
-                throw new Error("Order handlers read the database");
-              },
-              transaction: () =>
-                Effect.die(new Error("Order handlers used the database")),
-            }),
-            Layer.mock(WorkspaceReservationRepository)({}),
-            Layer.mock(PaymentLifecycleRepository)({}),
-            Layer.mock(LatePaymentRecoveryRepository)({})
+  Effect.gen(function* () {
+    const payments = yield* paymentFinalizationRuntime({
+      provider: "nexi",
+      publisher,
+      analytics: Layer.mock(CheckoutAnalytics)({}),
+      fulfillReservation,
+    });
+    const { byKind } = yield* OrderPaymentHandlers.pipe(
+      Effect.provide(
+        payments.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              unusedWorkspaceDatabase,
+              Layer.mock(WorkspaceReservationRepository)({}),
+              Layer.mock(PaymentLifecycleRepository)({}),
+              Layer.mock(LatePaymentRecoveryRepository)({})
+            )
           )
         )
       )
-    )
-  );
+    );
+    return yield* Effect.fromNullishOr(byKind.reservation);
+  }).pipe(Effect.provide(unusedWorkspaceDatabase));
 
 test("an in-process fulfillment run takes over when Cloud Tasks rejects the paid-fulfillment enqueue", async () => {
   const attempts: QueuePublication[] = [];
@@ -101,11 +103,11 @@ test("an in-process fulfillment run fulfills a zero-total payment without the qu
   expect(fulfilled).toEqual([reservationId]);
 });
 
-test("without an in-process run, fulfillment goes to the collected queue messages", async () => {
+test("a queued channel sends fulfillment to the collected queue messages", async () => {
   const publications: QueuePublication[] = [];
   await Effect.runPromise(
     Effect.flatMap(
-      reservationHandler(collectQueuePublications(publications)),
+      reservationHandler(collectQueuePublications(publications), "queued"),
       (handler) => handler.fulfill(orderId)
     )
   );
@@ -114,7 +116,10 @@ test("without an in-process run, fulfillment goes to the collected queue message
     {
       topic: "workspace-paid-fulfillment",
       message: { orderId },
-      options: { idempotencyKey: `paid-fulfillment:${orderId}` },
+      options: {
+        idempotencyKey: `paid-fulfillment:${orderId}`,
+        retentionSeconds: 24 * 60 * 60,
+      },
     },
   ]);
 });

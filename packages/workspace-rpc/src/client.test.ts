@@ -345,6 +345,21 @@ describe("Workspace RPC HTTP client", () => {
     }
   });
 
+  test("tells a method an older backend doesn't have from other defects", async () => {
+    const server = makeTestServer();
+    try {
+      const failure = await runClient(
+        (client) => Effect.flip(client.listAdministrationHeldPassChanges()),
+        (request) => server.handler(request)
+      );
+      expect(failure).toEqual(
+        new BackendUnavailable({ reason: "unsupported" })
+      );
+    } finally {
+      await server.dispose();
+    }
+  });
+
   test("preserves unexpected RPC defects with an opaque diagnostic", async () => {
     const server = makeTestServer(
       EmailPreferencesRpcs.toLayer({

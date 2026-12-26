@@ -14,7 +14,7 @@ import {
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Data, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer, Predicate } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import type { WorkspaceReservationDetailsMalformedError } from "../../reservation/backend/stored-reservation-details";
@@ -58,6 +58,13 @@ type ReservationInvoiceProcessingError =
 class PostOrderInvoiceUnavailableError extends Data.TaggedError(
   "PostOrderInvoiceUnavailableError"
 )<{ readonly message: string }> {}
+
+/** Whether the reservation can't have the invoice, rather than it failing. */
+export const isPostOrderInvoiceRefusal = <E>(error: E) =>
+  error instanceof PostOrderInvoiceUnavailableError ||
+  (Predicate.isTagged(error, "InvoiceEligibilityError") &&
+    Predicate.hasProperty(error, "reason") &&
+    error.reason === "reservation_cancelled");
 
 type InvoiceIssueRequest = Parameters<IInvoiceRepository["issue"]>[0];
 

@@ -21,7 +21,10 @@ import {
   getAdministrationReservationProduct,
   getAdministrationReservationProductTitle,
 } from "@deskohub/workspace-domain/features/administration/reservation-product";
-import type { AdministrationReservationStatusNote } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
+import type {
+  AdministrationReservationRestorationNote,
+  AdministrationReservationStatusNote,
+} from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { MarketingConsentStatus } from "@deskohub/workspace-domain/features/legal/marketing-consent-status";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -45,6 +48,10 @@ import {
   workspaceReservations,
 } from "../../db/schema";
 import { pendingFioRefundOfFoundTransfer } from "../checkout/backend/repositories/fio-payment-settlement.repository";
+import {
+  type UnsettledPaymentProblem,
+  unsettledPaymentProblem,
+} from "../checkout/backend/repositories/unsettled-provider-money";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import {
@@ -71,7 +78,10 @@ import {
   isAdministrationDateInRange,
   isHeldFromPreviousDateWithEarlySetup,
 } from "./reservation-booked-date";
-import { getReservationStatusNote } from "./reservation-notices";
+import {
+  getReservationRestorationNote,
+  getReservationStatusNote,
+} from "./reservation-notices";
 import {
   getAdministrationReservationStatus,
   getAdministrationReservationStatusNoteFields,
@@ -125,6 +135,8 @@ export type AdministrationReservationSummary = {
   readonly status: ReturnType<typeof getAdministrationReservationStatus>;
   readonly statusNote: string | null;
   readonly statusNoteCode: AdministrationReservationStatusNote | null;
+  /** What a restore left unfinished, shown in place of the status note. */
+  readonly restorationNoteCode?: AdministrationReservationRestorationNote;
   readonly createdAt: string;
   readonly latestPayment: AdministrationPaymentAttempt | null;
   readonly updatedAt: string;
@@ -206,6 +218,7 @@ export type SafeReservationRow = WithStoredReservationDetails<
   Pick<
     WorkspaceReservationRow,
     | "id"
+    | "passId"
     | "activePaymentAttemptId"
     | "dotyposCustomerId"
     | "dotyposReservationId"
@@ -231,6 +244,7 @@ export type SafeReservationRow = WithStoredReservationDetails<
 
 export const safeReservationSelection = {
   id: workspaceReservations.id,
+  passId: workspaceReservations.passId,
   activePaymentAttemptId: workspaceReservations.activePaymentAttemptId,
   dotyposCustomerId: workspaceReservations.dotyposCustomerId,
   dotyposReservationId: workspaceReservations.dotyposReservationId,
@@ -262,6 +276,7 @@ export type SafePaymentAttemptRow = {
   readonly provider: typeof paymentAttempts.$inferSelect.provider;
   readonly state: PaymentAttemptState;
   readonly failureCode: string | null;
+  readonly unsettledProblem: UnsettledPaymentProblem | null;
   readonly refundState: PaymentRefundState;
   readonly refundTargetValue: number | null;
   readonly refundedAmountValue: number | null;
@@ -297,6 +312,7 @@ export const safePaymentAttemptSelection = {
   provider: paymentAttempts.provider,
   state: paymentAttempts.state,
   failureCode: paymentAttempts.failureCode,
+  unsettledProblem: unsettledPaymentProblem,
   refundState: paymentAttempts.refundState,
   refundTargetValue: paymentAttempts.refundTargetValue,
   refundedAmountValue: paymentAttempts.refundedAmountValue,
@@ -429,6 +445,12 @@ export const toReservationSummary = ({
     ),
     Option.flatMap(({ setupStart, start }) => Option.all({ setupStart, start }))
   );
+  const noteEvidence = {
+    booking: live.reservation,
+    refunded: attemptRows.some(
+      (attempt) => getAttemptRefund(attempt).refundState === "refunded"
+    ),
+  };
   return {
     id: row.id,
     ...(withdrawal && {
@@ -466,12 +488,8 @@ export const toReservationSummary = ({
     purpose: row.reservationPurpose,
     status: getAdministrationReservationStatus(row),
     ...getAdministrationReservationStatusNoteFields(
-      getReservationStatusNote(row, {
-        dotyposStatus: live.reservation?.status,
-        refunded: attemptRows.some(
-          (attempt) => getAttemptRefund(attempt).refundState === "refunded"
-        ),
-      })
+      getReservationStatusNote(row, noteEvidence),
+      getReservationRestorationNote(row, noteEvidence)
     ),
     createdAt: toIsoString(row.createdAt),
     latestPayment,

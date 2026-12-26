@@ -13,6 +13,7 @@ import {
 import {
   paymentProviderSettings,
   selectCheckoutPaymentProvider,
+  testPaymentsAllowed,
 } from "./payment-provider-selection";
 
 const makeConfiguredNexiPaymentProvider = Effect.flatMap(
@@ -25,7 +26,8 @@ const isMockPaymentPreview = Effect.map(
   ({ mockPreview }) => mockPreview
 );
 
-const unavailableMockProvider: PaymentProviderAdapter = {
+/** Answers for a stored test payment where test payments are off. */
+export const unavailableMockProvider: PaymentProviderAdapter = {
   unconfirmedSessionFailureCode: "mock_payment_session_unconfirmed",
   prepareSession: () =>
     Effect.fail(
@@ -43,6 +45,19 @@ const unavailableMockProvider: PaymentProviderAdapter = {
       new PaymentProviderError({ message: "Test payments are unavailable." })
     ),
 };
+
+/**
+ * The test payment adapter where this stage allows test payments, else none.
+ * Backend calls get the adapter only from here, so production has no way to
+ * one.
+ */
+export const testPaymentProvider = Effect.flatMap(
+  testPaymentsAllowed,
+  (allowed) =>
+    allowed
+      ? makeMockPaymentProvider(Effect.succeed(true))
+      : Effect.succeed(undefined)
+);
 
 const NexiPaymentProviders = Layer.effect(
   PaymentProviders,

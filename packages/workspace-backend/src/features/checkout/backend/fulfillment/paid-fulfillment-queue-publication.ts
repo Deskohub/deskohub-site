@@ -38,10 +38,10 @@ export class PaidFulfillmentQueueService extends QueueService {
           yield* paidFulfillmentTopic.publish(input).pipe(
             Effect.provideService(QueuePublisher, publisher),
             Effect.mapError(
-              (error) =>
+              (cause) =>
                 new PaidFulfillmentQueueError({
                   message: "Paid fulfillment could not be enqueued.",
-                  cause: error.cause,
+                  cause,
                 })
             )
           );

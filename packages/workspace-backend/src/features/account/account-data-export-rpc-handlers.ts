@@ -4,6 +4,7 @@ import {
   AccountDataExportUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { ContainerAccountDataExportSources } from "./account-data-export-container-sources";
 import {
   AccountDataExportLoadError,
@@ -30,23 +31,29 @@ const accountDataExportRecords = AccountDataExportRecords.Default.pipe(
 /**
  * The export's failures as their typed wire errors. Anything else, such as
  * records that couldn't be built, is a load failure of the account's
- * authority; nothing else crosses.
+ * authority; nothing else crosses. A load error was logged, with its cause,
+ * where the read failed.
  */
-const answerFailure = (error: { readonly _tag: string }) => {
-  if (error instanceof AccountDataExportUnavailableError) {
-    return new AccountDataExportUnavailable();
-  }
-  if (error instanceof AccountDataExportLoadError) {
+const orExportFailure = answerFailure(
+  (error: { readonly _tag: string }) => {
+    if (error instanceof AccountDataExportUnavailableError) {
+      return new AccountDataExportUnavailable();
+    }
+    if (error instanceof AccountDataExportLoadError) {
+      return new AccountDataExportLoadFailed({
+        code: error.code,
+        kind: error.kind,
+      });
+    }
     return new AccountDataExportLoadFailed({
-      code: error.code,
-      kind: error.kind,
+      code: "account.authority",
+      kind: "unreadable",
     });
-  }
-  return new AccountDataExportLoadFailed({
-    code: "account.authority",
-    kind: "unreadable",
-  });
-};
+  },
+  (error) =>
+    error instanceof AccountDataExportUnavailableError ||
+    error instanceof AccountDataExportLoadError
+);
 
 export const AccountDataExportRpcHandlers = AccountDataExportRpcs.toLayer(
   AccountDataExportRpcs.of({
@@ -54,7 +61,7 @@ export const AccountDataExportRpcHandlers = AccountDataExportRpcs.toLayer(
       authorizeAccountDataExport.pipe(
         Effect.asVoid,
         Effect.provide(accountDataExportAuthority),
-        Effect.mapError(answerFailure)
+        orExportFailure
       ),
     "AccountDataExport.snapshot": () =>
       Effect.flatMap(
@@ -67,7 +74,7 @@ export const AccountDataExportRpcHandlers = AccountDataExportRpcs.toLayer(
           documents,
         })),
         Effect.provide(accountDataExportRecords),
-        Effect.mapError(answerFailure)
+        orExportFailure
       ),
   })
 );
