@@ -105,7 +105,11 @@ import { cancellationBlockingDeliveries } from "../reservation-cancellation-poli
 import { accessUpdateFailedCondition } from "./access-update-failure";
 import { makeAvailabilityClaims } from "./availability-claims";
 import { dotyposWatchedReservationStates } from "./dotypos-cancellation";
-import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
+import {
+  explainedFailureColumns,
+  holdOutcomeColumns,
+  replacedDraftColumns,
+} from "./hold-outcome";
 import type { LocalTableCapacityClaim } from "./open-space-move-capacity";
 import {
   appendReservationAuditEvent,
@@ -471,6 +475,15 @@ export interface IWorkspaceReservationRepository {
     /** The `updatedAt` the caller read. */
     readonly attemptedAt: Temporal.Instant;
   }) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  /**
+   * Ends a draft before a changed submission books under another reservation.
+   * Dotypos holds nothing for a draft, and `claimHoldCreation` takes only a
+   * draft, so of a request that would still make its hold and the one that
+   * replaces it exactly one wins. Does nothing once the draft is claimed.
+   */
+  readonly replaceDraft: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<void, EffectDrizzleQueryError | SqlError.SqlError>;
   /** Ends an unconfirmed creation for which Dotypos never showed a booking. */
   readonly expireHoldCreation: (input: {
     readonly id: WorkspaceReservationId;
@@ -1940,6 +1953,30 @@ export class WorkspaceReservationRepository extends Context.Service<
             .returning({ id: workspaceReservations.id });
           return updated.length > 0;
         }),
+        replaceDraft: Effect.fn("workspaceReservations.replaceDraft")(
+          function* (id) {
+            const { db } = yield* WorkspaceTransaction;
+            const now = Temporal.Now.instant();
+            const [replaced] = yield* db
+              .update(workspaceReservations)
+              .set({
+                reservationState: "hold_expired",
+                ...replacedDraftColumns,
+                reservationHoldExpiredAt: now,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(workspaceReservations.id, id),
+                  eq(workspaceReservations.reservationState, "draft")
+                )
+              )
+              .returning({ id: workspaceReservations.id });
+            // The replaced draft never books anyone; its people go with it.
+            if (replaced) yield* deleteOfficeInvitees(id);
+          },
+          transaction
+        ),
         expireHoldCreation: Effect.fn(
           "workspaceReservations.expireHoldCreation"
         )(function* (input) {
