@@ -6,6 +6,7 @@ import {
   type CreateDotyposReservationInput,
   DotyposRejected,
   type DotyposReservation,
+  DotyposReservationIdSchema,
   DotyposService,
   DotyposTableIdSchema,
   DotyposUnavailable,
@@ -18,7 +19,7 @@ import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/featu
 import { asc, eq, inArray } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Schedule, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { workspaceReservations } from "@/db/schema";
+import { paymentAttempts, workspaceReservations } from "@/db/schema";
 import { customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
@@ -29,13 +30,18 @@ import {
   UnpaidHoldRelease,
 } from "@/features/checkout/backend/holds";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
+import { LatePaymentRecoveryRepository } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
 import {
   checkoutAttemptIdSchema,
   checkoutSessionIdSchema,
+  paymentAttemptIdSchema,
 } from "@/features/checkout/checkout-identifiers";
 import { checkoutDetailsSchema } from "@/features/checkout/schemas/checkout-details";
+import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import {
@@ -224,6 +230,7 @@ describe.skipIf(!postgresDatabase)(
         recordCheckoutAnalytics().layer
       );
       const holds = ReservationHolds.Default.pipe(
+        Layer.provide(unusedTeamTableHolds),
         Layer.provide(
           Layer.mergeAll(
             shared,
@@ -250,6 +257,7 @@ describe.skipIf(!postgresDatabase)(
         )
       );
       const cleanup = ReservationHoldCleanupService.Default.pipe(
+        Layer.provide(noSharedPaymentWindow),
         Layer.provide(UnpaidHoldRelease.Default),
         Layer.provide(
           Layer.mergeAll(
@@ -1012,6 +1020,108 @@ describe.skipIf(!postgresDatabase)(
           ).toHaveLength(1);
         }
       );
+
+      test("neither it nor the nightly sweep cancels the booking a late payment is confirming", async () => {
+        const world = makeWorld(["lost"]);
+        const request = await newRequest();
+        await loseReply(world, request);
+        await world.hold(request).pipe(Effect.runPromise);
+        const held = await onlyRowOf(request.booking.author);
+        const [original] = world.active();
+        const attemptId = paymentAttemptIdSchema.make(crypto.randomUUID());
+        await postgres.db
+          .insert(paymentAttempts)
+          .values({
+            id: attemptId,
+            orderId: standaloneReservationOrderId(held.id),
+            workspaceReservationId: held.id,
+            provider: "nexi",
+            providerOrderId: attemptId,
+            state: "failed",
+            failureCode: "nexi_payment_failed",
+            amountValue: 29_000,
+            amountExponent: 2,
+            currency: "CZK",
+          })
+          .pipe(Effect.runPromise);
+        await postgres.db
+          .update(workspaceReservations)
+          .set({ paymentState: "failed", activePaymentAttemptId: attemptId })
+          .where(eq(workspaceReservations.id, held.id))
+          .pipe(Effect.runPromise);
+        const recover = <A, E>(
+          use: (
+            recoveries: LatePaymentRecoveryRepository["Service"]
+          ) => Effect.Effect<A, E>
+        ) =>
+          Effect.flatMap(LatePaymentRecoveryRepository, use).pipe(
+            Effect.provide(
+              LatePaymentRecoveryRepository.Default.pipe(
+                Layer.provide(postgres.layer)
+              )
+            ),
+            Effect.runPromise
+          );
+        /** Every job that cancels unpaid bookings, long after the deadline. */
+        const cleanUpEverything = async () => {
+          await world.cleanUp(held).pipe(Effect.runPromise);
+          await world.sweep(after(held, { hours: 3 }));
+          await world.sweep(after(held, { hours: 30 }));
+        };
+
+        try {
+          await world.cleanUp(held).pipe(Effect.runPromise);
+          expect(world.active()).toEqual([]);
+          const settlement = {
+            paymentAttemptId: attemptId,
+            workspaceReservationId: held.id,
+          };
+          await recover((recoveries) =>
+            recoveries.start({
+              ...settlement,
+              verifiedPaidAt: Temporal.Now.instant(),
+            })
+          );
+          await recover((recoveries) =>
+            recoveries.claim({
+              paymentAttemptId: attemptId,
+              staleProcessingBefore: Temporal.Now.instant(),
+            })
+          );
+          // Recovery books the same order again, before it can record that.
+          const replacement = {
+            ...requireValue(original),
+            id: DotyposReservationIdSchema.make(crypto.randomUUID()),
+            status: "CONFIRMED",
+          } satisfies DotyposReservation;
+          world.dotypos.reservations.set(replacement.id, replacement);
+          await cleanUpEverything();
+          expect(world.active()).toEqual([replacement]);
+
+          await recover((recoveries) =>
+            recoveries.completeWithReplacement({
+              ...settlement,
+              recoveredDotyposReservationId: replacement.id,
+              reservationState: "confirmed",
+              completedAt: Temporal.Now.instant(),
+            })
+          );
+          await cleanUpEverything();
+          expect(world.active()).toEqual([replacement]);
+          expect(await onlyRowOf(request.booking.author)).toMatchObject({
+            reservationState: "confirmed",
+            paymentState: "paid",
+            dotyposReservationId: replacement.id,
+          });
+        } finally {
+          for (const statement of [
+            "delete from late_payment_recoveries where workspace_reservation_id = $1",
+            "update workspace_reservations set active_payment_attempt_id = null where id = $1",
+            "delete from payment_attempts where workspace_reservation_id = $1",
+          ])
+            await postgres.pool.query(statement, [held.id]);
+        }
+      });
 
       test("finds a request that was cut off while Dotypos answered", async () => {
         const posted = await Effect.runPromise(Deferred.make<void>());

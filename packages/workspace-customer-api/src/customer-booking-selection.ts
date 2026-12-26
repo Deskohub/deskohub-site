@@ -152,7 +152,11 @@ export const CustomerBookingSelectionQuery = Schema.Struct({
  */
 export class CustomerSelectionUnavailable extends Schema.TaggedError<CustomerSelectionUnavailable>()(
   "CustomerSelectionUnavailable",
-  { reason: Schema.Literals(["availability_changed", "checkout_conflict"]) }
+  {
+    reason: Schema.Literals(["availability_changed", "checkout_conflict"]),
+    /** The space may be free, but the chosen Entry pack can't cover it. */
+    entryPackUnavailable: Schema.optionalKey(Schema.Literal(true)),
+  }
 ) {
   static schema = this.pipe(HttpApiSchema.status("Conflict"));
 }

@@ -99,7 +99,7 @@ type ReservationRestorationNotice = {
 };
 
 /** What the restore did about the invoice cancelled with the reservation. */
-const getRestorationInvoiceNotices = (
+export const getRestorationInvoiceNotices = (
   invoice: ReservationRestorationResult["invoice"],
   locale: Locale
 ): readonly ReservationRestorationNotice[] => {
@@ -149,9 +149,9 @@ const getReservationRestorationNotices = (
   locale: Locale
 ): readonly ReservationRestorationNotice[] => [
   {
-    status: "success",
+    status: result.email === "failed" ? "warning" : "success",
     message:
-      result.outcome === "already_confirmed"
+      result.outcome === "already_confirmed" && result.email !== "failed"
         ? m.administrationReservationRestorationAlreadyRestored({}, { locale })
         : {
             failed: m.administrationReservationRestorationEmailFailed,

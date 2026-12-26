@@ -251,7 +251,7 @@ const passPurchaseTool = {
   name: "start_pass_purchase",
   title: "Start a Deskohub Workspace entry pack or membership purchase",
   description:
-    "Prepares the selected entry pack or Unlimited membership for the signed-in customer. An Unlimited membership purchase covers 30 days. Reuse the purchase_request_id and product when retrying. Give the customer the pay_url to finish any missing details, review the terms and start-date consent, and pay on the signed-in website. If payment already started, give them the status_url instead.",
+    "Prepares the selected entry pack or Unlimited membership for the signed-in customer. An Unlimited membership purchase covers 30 days. Starting a new Unlimited purchase ends the customer's earlier unpaid one, whose pay_url then stops working. Reuse the purchase_request_id and product when retrying. Give the customer the pay_url to finish any missing details, review the terms and start-date consent, and pay on the signed-in website. If payment already started, give them the status_url instead.",
   input: purchaseInput,
   output: purchaseOutput,
   readOnly: false,

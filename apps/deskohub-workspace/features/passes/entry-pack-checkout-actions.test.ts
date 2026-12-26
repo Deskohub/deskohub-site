@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getLocale } from "@deskohub/i18n/paraglide/runtime";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { Effect, Layer, Result, Schema } from "effect";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
@@ -99,6 +101,7 @@ mock.module(
 );
 
 const amount = currencyCZK(115_000);
+let changedTerms: Locale | undefined;
 const observedLocales = mock((_locale: Locale) => {});
 const observeProviders = mock((_providers: readonly string[]) => {});
 const purchase = await import("./backend/entry-pack-purchase");
@@ -136,6 +139,13 @@ mock.module("./backend/entry-pack-purchase", () => ({
           reason: "unavailable",
         });
       }
+      if (changedTerms) {
+        return yield* new purchase.EntryPackPurchaseError({
+          reason: "terms-changed",
+          locale: changedTerms,
+          earlyStartRequired: true,
+        });
+      }
       return { status: "pending", statusUrl: "/fixture/status" };
     }),
 }));
@@ -156,6 +166,18 @@ const beginUnlimited = mock(
 mock.module("./backend/unlimited-pass-purchase", () => ({
   ...unlimited,
   beginUnlimitedPassPurchase: beginUnlimited,
+}));
+
+let renewalOffered = false;
+const renewalGate = await import(
+  "./backend/cowork-unlimited-auto-renewal-release-gate"
+);
+mock.module("./backend/cowork-unlimited-auto-renewal-release-gate", () => ({
+  ...renewalGate,
+  CoworkUnlimitedAutoRenewalReleaseGateForRun:
+    renewalGate.CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(
+      Effect.sync(() => renewalOffered)
+    ),
 }));
 
 const { beginEntryPackCheckout, beginUnlimitedCheckout, payEntryPackCheckout } =
@@ -241,6 +263,50 @@ test("Details issues an order and in-place Pay uses its verified locale without 
   expect(malformed.validationErrors?.fieldErrors.orderId).toBeDefined();
   expect(readOwnedLocale).toHaveBeenCalledTimes(lookups);
 });
+
+test.each(["cs-CZ", "en-US"] as const)(
+  "with automatic renewal offered, Pay shows and accepts the current %s terms",
+  async (locale) => {
+    renewalOffered = true;
+    try {
+      const orderId = crypto.randomUUID();
+      const begin = await withoutReferer(() =>
+        beginEntryPackCheckout({
+          locale,
+          orderId,
+          buyerEmail,
+          product: { kind: "entry-pack", tier: "open-space", size: 5 },
+        })
+      );
+      const current = listPaymentSubmitDocuments(
+        getPublishedPaymentDocuments(locale, true)
+      );
+      expect(begin.data).toMatchObject({
+        status: "ready",
+        disclosure: { documents: current },
+      });
+
+      changedTerms = locale;
+      const pay = await withoutReferer(() =>
+        payEntryPackCheckout({
+          locale,
+          orderId,
+          accepted: true,
+          acceptedDocuments: [],
+          displayedPriceFingerprint: "a".repeat(64),
+          billing: { purpose: "personal", invoice: "none" },
+        })
+      );
+      expect(pay.data).toMatchObject({
+        status: "terms_changed",
+        disclosure: { documents: current },
+      });
+    } finally {
+      renewalOffered = false;
+      changedTerms = undefined;
+    }
+  }
+);
 
 test("Continue from an open Entry Pack handoff returns to status after payment", async () => {
   const orderId = orderIdSchema.make(crypto.randomUUID());

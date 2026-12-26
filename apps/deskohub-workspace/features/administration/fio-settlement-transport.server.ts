@@ -7,13 +7,13 @@ import {
 } from "@deskohub/workspace-backend/features/administration/fio-manual-refund";
 import type { FioStaffSettlement as FioStaffSettlementWire } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
-import { updateTag } from "next/cache";
 import {
   FioPaymentSettlementRepository,
   type FioStaffSettlement,
 } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { type OrderId, orderIdSchema } from "@/features/order/order";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import { administrationFioSettlements } from "./fio-settlement-layer.server";
 
@@ -91,12 +91,8 @@ export const recordFioManualRefund = (
     ),
     (client) =>
       client.recordFioManualRefund({ settlementId }).pipe(
-        Effect.tap(({ invalidated }) =>
-          Effect.sync(() => {
-            for (const tag of invalidated) updateTag(tag);
-          })
-        ),
-        Effect.map(({ result }) => ({
+        Effect.flatMap(updateInvalidatedTags),
+        Effect.map((result) => ({
           orderId:
             result.orderId === undefined
               ? null

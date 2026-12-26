@@ -9,6 +9,7 @@ import {
 } from "@deskohub/dotypos";
 import { Cause, Effect, Exit, Layer, Predicate } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
@@ -166,6 +167,7 @@ const cancelOrderHold = async (
   }).pipe(
     Effect.provide(
       ReservationHoldCleanupService.Default.pipe(
+        Layer.provide(noSharedPaymentWindow),
         Layer.provide(UnpaidHoldRelease.Default),
         Layer.provide(makeRecordingAdvisoryLock().layer),
         Layer.provide(
@@ -431,9 +433,7 @@ describe("ReservationHoldCleanupService.cancelOrderHold trace", () => {
     const { outcome, trace } = await cancelOrderHold(
       cancellingCollaborators({
         finalization: {
-          finalizePendingProviderPayment: succeed(
-            "provider_verification_failed"
-          ),
+          finalizePendingProviderPayment: succeed("pending"),
         },
       }),
       {}
@@ -719,6 +719,7 @@ describe("ReservationHoldCleanupService.cancelOrderHold trace", () => {
         "call reservations.claimCancellation(id=0198c1a2-61c4-7e64-83f3-b3b69dc0dac5, expectedHold=<Object>, cause=hold_expired)",
         "Debug Reservation hold cancellation claim completed (claimedFromNew=true) {abandonmentCutoff,activePaymentAttemptId,checkedAt,dotyposReservationId,fulfillmentState,holdExpiresAt,orderId,paymentState,providerFinalizationResult,reservationId,reservationState} in unpaidHoldRelease.release",
         "Warn Reservation hold cancellation skipped: missing Dotypos reservation {abandonmentCutoff,activePaymentAttemptId,checkedAt,dotyposReservationId,fulfillmentState,holdExpiresAt,orderId,paymentState,providerFinalizationResult,reservationId,reservationState} in unpaidHoldRelease.release",
+        "call reservations.findById(0198c1a2-61c4-7e64-83f3-b3b69dc0dac5)",
       ]
     `);
   });
@@ -749,6 +750,7 @@ describe("ReservationHoldCleanupService.cancelOrderHold trace", () => {
         "call reservations.claimCancellation(id=0198c1a2-61c4-7e64-83f3-b3b69dc0dac5, expectedHold=<Object>, cause=hold_expired)",
         "Debug Reservation hold cancellation claim completed (claimedFromNew=true) {abandonmentCutoff,activePaymentAttemptId,checkedAt,dotyposReservationId,fulfillmentState,holdExpiresAt,orderId,paymentState,providerFinalizationResult,reservationId,reservationState} in unpaidHoldRelease.release",
         "Warn Reservation hold cancellation skipped: reservation paid {abandonmentCutoff,activePaymentAttemptId,checkedAt,dotyposReservationId,fulfillmentState,holdExpiresAt,orderId,paymentState,providerFinalizationResult,reservationId,reservationState} in unpaidHoldRelease.release",
+        "call reservations.findById(0198c1a2-61c4-7e64-83f3-b3b69dc0dac5)",
       ]
     `);
   });
@@ -899,6 +901,7 @@ describe("ReservationHoldCleanupService.cancelOrderHold trace", () => {
         "call dotypos.setReservationStatusIfMatches(reservationId=dotypos-reservation-id, expectedBooking=<Object>, expectedNoteLine=Synthetic hold, expectedCurrentStatus=NEW, status=CANCELLED)",
         "call reservations.markCancelled(id=0198c1a2-61c4-7e64-83f3-b3b69dc0dac5, claimedAt=<Instant>, cancelledAt=<Instant>, holdExpiredAt=<Instant>)",
         "Warn Reservation hold cancellation marker skipped: reservation state changed (orderId=0198c1a2-61c4-7e64-83f3-b3b69dc0dac5) {abandonmentCutoff,activePaymentAttemptId,checkedAt,dotyposReservationId,fulfillmentState,holdExpiresAt,orderId,paymentState,providerFinalizationResult,reservationId,reservationState} in reservationHoldCleanup.cancelOrderHold",
+        "call reservations.findById(0198c1a2-61c4-7e64-83f3-b3b69dc0dac5)",
       ]
     `);
   });

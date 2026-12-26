@@ -47,6 +47,7 @@ import {
   type AdministrationDiscountMutationType,
   type AdministrationDotyposCustomerIdType,
   type AdministrationDotyposReservationIdType,
+  type AdministrationHeldPassChangesType,
   type AdministrationHeldPassWithdrawalsType,
   type AdministrationInvoiceArchiveResultType,
   type AdministrationInvoiceCancellationInputType,
@@ -289,6 +290,12 @@ interface IWorkspaceAdminApiClient {
     | CliResourceNotFound
     | CliSessionUnauthorized
     | CliServiceUnavailable
+  >;
+  readonly listHeldPassChanges: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>
+  ) => Effect.Effect<
+    AdministrationHeldPassChangesType,
+    CliApiRequestError | CliSessionUnauthorized | CliServiceUnavailable
   >;
   readonly listHeldPassWithdrawals: (
     accessToken: Redacted.Redacted<CliAccessTokenType>
@@ -1224,6 +1231,16 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           ),
           Effect.mapError(sanitizeResourceError)
         )
+    ),
+    listHeldPassChanges: Effect.fn(
+      "WorkspaceAdminApiClient.listHeldPassChanges"
+    )((accessToken: Redacted.Redacted<CliAccessTokenType>) =>
+      makeClient(accessToken).pipe(
+        Effect.flatMap((authorized) =>
+          authorized.administration.listHeldPassChanges({})
+        ),
+        Effect.mapError(sanitizeSessionError)
+      )
     ),
     listHeldPassWithdrawals: Effect.fn(
       "WorkspaceAdminApiClient.listHeldPassWithdrawals"

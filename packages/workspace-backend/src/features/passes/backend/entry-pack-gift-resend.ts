@@ -1,5 +1,6 @@
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { Effect } from "effect";
+import { logStandingOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
@@ -19,6 +20,7 @@ export const queueCurrentBuyerGiftResend = Effect.fn(
     (standing.kind !== "linked" && standing.kind !== "unlinked") ||
     standing.reviewMarker !== "absent"
   ) {
+    yield* logStandingOutage(standing);
     return "unavailable" as const;
   }
   const { accountId } = standing.session;

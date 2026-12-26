@@ -384,11 +384,12 @@ function makeProviderPaymentFinalizationServiceLayer(
               verifiedPaidAt: paidSuccess.timestamp,
             })
             .pipe(
-              Effect.mapError(() =>
+              Effect.mapError((cause) =>
                 lifecycleStateError(
                   "startRecovery",
                   { type: "paymentAttemptId", id: attempt.id },
-                  "Verified card payment recovery could not be scheduled."
+                  "Verified card payment recovery could not be scheduled.",
+                  cause
                 )
               )
             );
@@ -590,11 +591,12 @@ function makeProviderPaymentFinalizationServiceLayer(
                     requeue: true,
                   })
                   .pipe(
-                    Effect.mapError(() =>
+                    Effect.mapError((cause) =>
                       lifecycleStateError(
                         "resumeRecovery",
                         { type: "paymentAttemptId", id: paymentAttemptId },
-                        "Verified card payment recovery could not be rescheduled."
+                        "Verified card payment recovery could not be rescheduled.",
+                        cause
                       )
                     )
                   );

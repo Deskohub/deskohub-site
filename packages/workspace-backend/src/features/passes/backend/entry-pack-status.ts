@@ -13,6 +13,7 @@ import { and, eq, isNotNull, or } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { orders, passPurchases, paymentAttempts } from "../../../db/schema";
+import { logAccountOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import { findPurchaseLoginEmail } from "../../account/backend/customer-account-by-email";
 import {
@@ -97,7 +98,10 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
   viewer: "buyer" | "site" = "site"
 ) {
   const account = yield* CurrentCustomerAccount;
-  const session = yield* Effect.option(account.requireActive);
+  const session = yield* account.requireActive.pipe(
+    Effect.tapError((failure) => logAccountOutage("not_found", failure)),
+    Effect.option
+  );
   if (Option.isNone(session)) {
     const standing = yield* Effect.option(account.peek);
     const kind = Option.getOrUndefined(standing)?.kind;
@@ -123,10 +127,10 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
         verificationDeadline,
       })
       .pipe(
-        Effect.catch(() =>
-          Effect.logWarning("Entry pack payment refresh failed").pipe(
-            Effect.as(undefined)
-          )
+        Effect.catch((cause) =>
+          Effect.logWarning("Entry pack payment refresh failed", {
+            cause,
+          }).pipe(Effect.as(undefined))
         )
       );
     checkedPayment = true;

@@ -1,5 +1,4 @@
 import { NexiCurrencySchema } from "@deskohub/nexi";
-import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { isEarlyPerformanceRequestRequired } from "@deskohub/workspace-domain/features/legal/early-performance";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
@@ -9,7 +8,6 @@ import {
   retryingQueuePublisher,
 } from "../../shared/backend/queue/collected-queue-publisher";
 import {
-  QueueMessageSendError,
   type QueuePublication,
   QueuePublisher,
 } from "../../shared/backend/queue/queue-publisher";
@@ -31,20 +29,18 @@ import {
 } from "./backend/analytics/checkout-analytics.service";
 import { makeCheckoutServiceLayer } from "./backend/checkout/checkout.service";
 import { CheckoutError } from "./backend/checkout/checkout-error";
+import type { CheckoutPricingService } from "./backend/checkout/checkout-pricing.service";
 import { PayableCheckout } from "./backend/checkout/payable-checkout.service";
 import { PaymentPageProviderStatus } from "./backend/checkout/payment-page-provider-status";
 import { FioAccountPollRepository } from "./backend/fio/fio-account-poll.repository";
 import { FioAccounts } from "./backend/fio/fio-accounts.service";
-import { FioPollWake } from "./backend/fio/fio-poll-wake.service";
-import {
-  PaidFulfillmentQueueError,
-  PaidFulfillmentQueueService,
-} from "./backend/fulfillment/paid-fulfillment-queue.service";
+import { fioPollWake } from "./backend/fio/fio-poll-queue";
+import { PaidFulfillmentQueueService } from "./backend/fulfillment/paid-fulfillment-queue-publication";
 import {
   checkoutWebhooksOrigin,
   makeCheckoutCallbackUrls,
 } from "./backend/payment/checkout-callback-urls";
-import { makeMockPaymentProvider } from "./backend/payment/mock-payment-provider";
+import { LatePaymentRecoveryQueueService } from "./backend/payment/late-payment-recovery-queue.service";
 import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
 import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
 import {
@@ -57,7 +53,14 @@ import {
   type PaymentProviderMode,
   PaymentProviders,
 } from "./backend/payment/payment-provider";
-import { selectCheckoutPaymentProvider } from "./backend/payment/payment-provider-selection";
+import {
+  selectCheckoutPaymentProvider,
+  testPaymentsAllowed,
+} from "./backend/payment/payment-provider-selection";
+import {
+  testPaymentProvider,
+  unavailableMockProvider,
+} from "./backend/payment/payment-providers";
 import { makeStartPaymentSession } from "./backend/payment/payment-session";
 import { makeReservationOrderPaymentHandler } from "./backend/payment/reservation-order-payment-handler";
 import { LatePaymentRecoveryRepository } from "./backend/repositories/late-payment-recovery.repository";
@@ -69,85 +72,19 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
+import type { CheckoutRelease } from "./checkout-release-decision";
 import {
   checkoutNexiService,
   reservationPaymentAccount,
 } from "./reopen-payment-page-rpc";
 
-/** Enqueues fulfillment of a paid order, once per order and replaced invoice. */
-export const enqueuePaidFulfillment = ({
-  orderId,
-  replacesInvoiceId,
-}: {
-  readonly orderId: WorkspaceReservationId;
-  readonly replacesInvoiceId?: string | undefined;
-}) =>
-  Effect.flatMap(QueuePublisher, (publisher) =>
-    publisher.publish({
-      topic: "workspace-paid-fulfillment",
-      message: { orderId },
-      options: {
-        idempotencyKey: replacesInvoiceId
-          ? `paid-fulfillment:${orderId}:replacing:${replacesInvoiceId}`
-          : `paid-fulfillment:${orderId}`,
-      },
-    })
-  ).pipe(
-    Effect.asVoid,
-    Effect.mapError(
-      (cause) =>
-        new PaidFulfillmentQueueError({
-          message: "Paid fulfillment could not be enqueued.",
-          cause,
-        })
-    )
-  );
-
-/** Wakes the Fio account poll for one delivery. */
-export const publishFioPollWake = (job: {
-  readonly accountKey: string;
-  readonly deliveryId: string;
-}) =>
-  Effect.flatMap(QueuePublisher, (publisher) =>
-    publisher.publish({
-      topic: "workspace-fio-account-poll",
-      message: job,
-      options: { idempotencyKey: job.deliveryId },
-    })
-  ).pipe(
-    Effect.timeoutOrElse({
-      duration: Duration.seconds(5),
-      orElse: () =>
-        new QueueMessageSendError({ topic: "workspace-fio-account-poll" }),
-    })
-  );
-
-/** Enqueues recovery of a payment that settled after its order lapsed. */
-export const enqueueLatePaymentRecovery = ({
-  paymentAttemptId,
-}: {
-  readonly paymentAttemptId: PaymentAttemptId;
-}) =>
-  Effect.flatMap(QueuePublisher, (publisher) =>
-    publisher.publish({
-      topic: "workspace-late-payment-recovery",
-      message: { paymentAttemptId },
-      options: {
-        idempotencyKey: `late-payment-recovery:${paymentAttemptId}`,
-      },
-    })
-  ).pipe(Effect.asVoid);
-
-export const queueServices = (publisher: Layer.Layer<QueuePublisher>) =>
-  Layer.merge(
-    Layer.succeed(PaidFulfillmentQueueService, {
-      enqueue: (input) =>
-        enqueuePaidFulfillment(input).pipe(Effect.provide(publisher)),
-    }),
-    FioPollWake.withPublication((job) =>
-      publishFioPollWake(job).pipe(Effect.provide(publisher))
-    ).pipe(Layer.provide(FioAccountPollRepository.Default))
-  );
+/** The queues a payment step follows up on, over one publisher. */
+const paymentQueues = (publisher: Layer.Layer<QueuePublisher>) =>
+  Layer.mergeAll(
+    PaidFulfillmentQueueService.Default,
+    LatePaymentRecoveryQueueService.Default,
+    fioPollWake.pipe(Layer.provide(FioAccountPollRepository.Default))
+  ).pipe(Layer.provide(publisher));
 
 /** Fulfills a paid reservation order in the calling process. */
 export type ReservationFulfillmentRun = (
@@ -155,38 +92,52 @@ export type ReservationFulfillmentRun = (
 ) => Effect.Effect<void, Error>;
 
 /**
- * The order payment handlers. Reservations always settle here; pass
- * purchases only where their runtime passes in a handler for them.
- *
- * Without `fulfillReservation`, the reservation handler's own fulfillment
- * enqueues the order, for runtimes whose caller publishes the collected
- * messages. A process that publishes to Cloud Tasks itself passes a run, so
- * a zero-total payment fulfills synchronously and a rejected enqueue falls
- * back to fulfillment that does not depend on the same queue.
+ * The real differences between the surfaces that take payments. Everything
+ * else checkout, payment status and settlement run with is assembled here, so
+ * no surface can leave a payment service out or build it another way.
  */
-export const orderHandlers = <E = never, R = never>(
-  publisher: Layer.Layer<QueuePublisher>,
-  options: {
-    readonly passPurchase?: Effect.Effect<
-      NonNullable<HandlersByKind["pass-purchase"]>,
-      E,
-      R
-    >;
-    readonly fulfillReservation?: ReservationFulfillmentRun;
-  } = {}
-) =>
+export interface PaymentChannel<AE, AR, PE = never, PR = never> {
+  /** What the caller asks for; test payments still need a test stage. */
+  readonly provider: PaymentProviderMode;
+  /** Collects follow-up messages for the caller, or sends them at once. */
+  readonly publisher: Layer.Layer<QueuePublisher>;
+  readonly analytics: Layer.Layer<CheckoutAnalytics, AE, AR>;
+  /**
+   * How a paid reservation is fulfilled when its queue message isn't enough:
+   * a zero-total payment, or a rejected enqueue. `"queued"` enqueues it, for
+   * a publisher that collects the messages or, as for a webhook, whose
+   * failure the provider answers with another delivery. A process that
+   * publishes to Cloud Tasks itself passes a run that doesn't depend on the
+   * same queue.
+   */
+  readonly fulfillReservation: "queued" | ReservationFulfillmentRun;
+  /** Settles pass purchases, where this surface can meet one. */
+  readonly passPurchase?: Effect.Effect<
+    NonNullable<HandlersByKind["pass-purchase"]>,
+    PE,
+    PR
+  >;
+}
+
+/** The order payment handlers: reservations always, pass purchases if given. */
+const orderHandlers = <PE, PR>({
+  fulfillReservation,
+  passPurchase,
+}: Pick<
+  PaymentChannel<never, never, PE, PR>,
+  "fulfillReservation" | "passPurchase"
+>) =>
   Layer.effect(
     OrderPaymentHandlers,
     Effect.gen(function* () {
-      const { passPurchase, fulfillReservation } = options;
-      const fulfillment = yield* PaidFulfillmentQueueService;
+      const fulfillments = yield* PaidFulfillmentQueueService;
+      const recoveries = yield* LatePaymentRecoveryQueueService;
       const reservation = yield* makeReservationOrderPaymentHandler({
         fulfill:
-          fulfillReservation ??
-          ((orderId: WorkspaceReservationId) =>
-            fulfillment.enqueue({ orderId })),
-        enqueueRecovery: (input: { paymentAttemptId: PaymentAttemptId }) =>
-          enqueueLatePaymentRecovery(input).pipe(Effect.provide(publisher)),
+          fulfillReservation === "queued"
+            ? (orderId) => fulfillments.enqueue({ orderId })
+            : fulfillReservation,
+        enqueueRecovery: recoveries.enqueue,
       });
       const passHandler = passPurchase ? yield* passPurchase : undefined;
       const context = yield* Effect.context<WorkspaceDatabase>();
@@ -199,13 +150,9 @@ export const orderHandlers = <E = never, R = never>(
     })
   );
 
+/** The provider mode a request gets: what it asks for on a test stage only. */
 export const checkoutPaymentMode = (requested: PaymentProviderMode) =>
-  Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-    Config.withDefault(""),
-    Effect.map((stage) =>
-      stage === "preview" || stage === "sandbox" ? requested : "nexi"
-    )
-  );
+  Effect.map(testPaymentsAllowed, (allowed) => (allowed ? requested : "nexi"));
 
 export const getProviderRuntime = Effect.fnUntraced(function* (
   requested: PaymentProviderMode
@@ -263,15 +210,13 @@ export const getProviderRuntime = Effect.fnUntraced(function* (
         Effect.flatMap((provider) => provider.verify(input))
       ),
   };
-  const mock =
-    mode === "nexi"
-      ? undefined
-      : yield* makeMockPaymentProvider(Effect.succeed(true));
+  const mock = mode === "nexi" ? undefined : yield* testPaymentProvider;
   const providers = Layer.succeed(PaymentProviders, {
     activeProviders: mock ? ["nexi", "mock"] : ["nexi"],
     selectForCustomer: (customer, retried) =>
       Effect.succeed(selectCheckoutPaymentProvider(mode, customer, retried)),
-    forAttempt: (provider) => (provider === "mock" && mock ? mock : nexi),
+    forAttempt: (provider) =>
+      provider === "nexi" ? nexi : (mock ?? unavailableMockProvider),
   });
   return { providers, mode, timeout };
 });
@@ -303,102 +248,130 @@ export const getCheckoutUrls = Effect.gen(function* () {
   return { paymentSession, reservationStatusPath, urls };
 });
 
+const accountingSnapshots = AccountingDocumentSnapshots.Default.pipe(
+  Layer.provide(AccountingSnapshotKeyService.Default)
+);
+
+/** The stored orders, attempts and recoveries every payment step reads. */
+export const paymentRecords = Layer.mergeAll(
+  PaymentLifecycleRepository.Default,
+  WorkspaceReservationRepository.Default,
+  PaymentAttemptRepository.Default,
+  QrPaymentRepository.Default,
+  LatePaymentRecoveryRepository.Default
+).pipe(Layer.provideMerge(accountingSnapshots));
+
 /**
- * What finalizing a provider payment outside checkout needs: the payment
- * providers, the order payment handlers, and the provider status lookups.
- * Queue messages are collected into `publications` for the caller to
- * publish, and `timeout` bounds one provider request.
+ * What settles a payment on any surface: the payment providers, the order
+ * payment handlers, the queues they follow up on, provider status lookups
+ * and analytics. `timeout` bounds one provider request.
  */
-export const paymentFinalizationRuntime = (input: {
-  readonly provider: PaymentProviderMode;
-  readonly analytics: ICheckoutAnalytics;
-  readonly publications: QueuePublication[];
-}) =>
-  Effect.map(getProviderRuntime(input.provider), ({ providers, timeout }) => {
-    const publisher = collectQueuePublications(input.publications);
+export const paymentFinalizationRuntime = <AE, AR, PE = never, PR = never>(
+  channel: PaymentChannel<AE, AR, PE, PR>
+) =>
+  Effect.map(getProviderRuntime(channel.provider), (runtime) => {
+    const timeout = Duration.millis(runtime.timeout);
     return {
-      timeout: Duration.millis(timeout),
+      timeout,
       layer: Layer.mergeAll(
-        orderHandlers(publisher),
-        PaymentPageProviderStatus.withVerificationTimeout(
-          Duration.millis(timeout)
-        ),
-        Layer.succeed(CheckoutAnalytics, input.analytics)
+        orderHandlers(channel),
+        PaymentPageProviderStatus.withVerificationTimeout(timeout),
+        channel.analytics
       ).pipe(
-        Layer.provide(queueServices(publisher)),
-        Layer.provideMerge(providers)
+        Layer.provideMerge(paymentQueues(channel.publisher)),
+        Layer.provideMerge(runtime.providers)
       ),
     };
   });
 
-export const checkoutPaymentRuntime = (input: {
-  readonly provider: PaymentProviderMode;
-  readonly release: Parameters<typeof checkoutDiscountRuntime>[0] & {
-    readonly coworkPasses: boolean;
-  };
-  readonly legalEvidence: Parameters<
-    typeof makeCheckoutServiceLayer
-  >[0]["legalEvidence"];
-  readonly analytics: ICheckoutAnalytics;
-  /** Collects the queue messages the caller publishes after the call. */
-  readonly publications: QueuePublication[];
+/**
+ * The checkout service with every payment service it runs on. A surface
+ * passes its payment channel and what it knows about the customer: who is
+ * signed in, what the order costs, and whether passes are released.
+ */
+export const checkoutServices = <
+  AE,
+  AR,
+  CE,
+  CR,
+  PricingE,
+  PricingR,
+  ReleaseE,
+  ReleaseR,
+>(input: {
+  readonly channel: PaymentChannel<AE, AR>;
+  readonly signedInCustomer: Layer.Layer<CustomerAccountSections, CE, CR>;
+  readonly pricing: Layer.Layer<CheckoutPricingService, PricingE, PricingR>;
+  readonly passRelease: Layer.Layer<
+    CoworkPassesReleaseGate,
+    ReleaseE,
+    ReleaseR
+  >;
 }) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const { providers, timeout } = yield* getProviderRuntime(input.provider);
+      const payments = yield* paymentFinalizationRuntime(input.channel);
       const urls = yield* getCheckoutUrls;
-      const publisher = collectQueuePublications(input.publications);
-      const snapshot = AccountingDocumentSnapshots.Default.pipe(
-        Layer.provide(AccountingSnapshotKeyService.Default)
-      );
-      const checkout = makeCheckoutServiceLayer({
+      return makeCheckoutServiceLayer({
         ...urls,
         earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-        legalEvidence: input.legalEvidence,
         accountingSnapshot: makeAccountingDocumentSnapshot,
       }).pipe(
         Layer.provide(
           Layer.mergeAll(
             LegalEvidenceEventRepository.Default,
             SavedCardContractRepository.Default,
-            CustomerAccountSections.Default,
-            Layer.succeed(CheckoutAnalytics, input.analytics),
-            orderHandlers(publisher),
-            PaymentPageProviderStatus.withVerificationTimeout(
-              Duration.millis(timeout)
-            ),
-            checkoutDiscountRuntime(input.release),
-            Layer.succeed(CoworkPassesReleaseGate, {
-              isOpen: Effect.succeed(input.release.coworkPasses),
-              decision: Effect.succeed(input.release.coworkPasses),
-            })
+            input.signedInCustomer,
+            input.pricing,
+            input.passRelease
           )
         ),
-        Layer.provideMerge(PayableCheckout.Default),
-        Layer.provide(queueServices(publisher)),
-        Layer.provideMerge(PaymentLifecycleRepository.Default),
-        Layer.provideMerge(snapshot)
-      );
-      return Layer.mergeAll(
-        checkout,
-        CustomerAccountReservationOwnership.Default,
-        FioAccounts.Default
-      ).pipe(
-        Layer.provideMerge(reservationPaymentAccount),
         Layer.provideMerge(
-          Layer.mergeAll(
-            WorkspaceReservationRepository.Default,
-            PaymentAttemptRepository.Default,
-            QrPaymentRepository.Default,
-            LatePaymentRecoveryRepository.Default
-          )
+          Layer.merge(PayableCheckout.Default, FioAccounts.Default)
         ),
-        Layer.provideMerge(providers),
+        Layer.provideMerge(payments.layer),
+        Layer.provideMerge(paymentRecords),
         Layer.provideMerge(SealedStateKeys.Default),
-        Layer.provide(checkoutAccountAuthentication),
         Layer.provide(ContainerDotypos)
       );
     })
+  );
+
+/** A website step's channel: its messages and analytics leave after the step. */
+export const websitePaymentChannel = (input: {
+  readonly provider: PaymentProviderMode;
+  readonly analytics: ICheckoutAnalytics;
+  /** Collects the queue messages the caller publishes after the call. */
+  readonly publications: QueuePublication[];
+}) => ({
+  provider: input.provider,
+  publisher: collectQueuePublications(input.publications),
+  analytics: Layer.succeed(CheckoutAnalytics, input.analytics),
+  fulfillReservation: "queued" as const,
+});
+
+/** The website's checkout, for the customer its session names. */
+export const checkoutPaymentRuntime = (
+  input: Parameters<typeof websitePaymentChannel>[0] & {
+    readonly release: CheckoutRelease;
+  }
+) =>
+  Layer.merge(
+    checkoutServices({
+      channel: websitePaymentChannel(input),
+      signedInCustomer: CustomerAccountSections.Default.pipe(
+        Layer.provide(checkoutAccountAuthentication)
+      ),
+      pricing: checkoutDiscountRuntime(input.release),
+      passRelease: CoworkPassesReleaseGate.fromDecision(
+        input.release.coworkPasses
+      ),
+    }),
+    CustomerAccountReservationOwnership.Default
+  ).pipe(
+    Layer.provideMerge(reservationPaymentAccount),
+    Layer.provide(SealedStateKeys.Default),
+    Layer.provide(ContainerDotypos)
   );
 
 /**
@@ -414,8 +387,13 @@ export const paymentSettlementRuntime = (input: {
 }) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const { providers } = yield* getProviderRuntime(input.provider);
-      const publisher = retryingQueuePublisher(yield* QueuePublisher);
+      const payments = yield* paymentFinalizationRuntime({
+        provider: input.provider,
+        publisher: retryingQueuePublisher(yield* QueuePublisher),
+        analytics: Layer.succeed(CheckoutAnalytics, input.analytics),
+        fulfillReservation: "queued",
+        passPurchase: makeWorkerPassPurchaseOrderPaymentHandler,
+      });
       const dotyposConfigured = yield* Config.option(
         Config.String("DOTYPOS_API_URL")
       );
@@ -423,25 +401,8 @@ export const paymentSettlementRuntime = (input: {
         input.provider === "mock" && Option.isNone(dotyposConfigured)
           ? Layer.empty
           : ContainerDotypos;
-      return orderHandlers(publisher, {
-        passPurchase: makeWorkerPassPurchaseOrderPaymentHandler,
-      }).pipe(
-        Layer.provide(queueServices(publisher)),
-        Layer.provideMerge(PaymentLifecycleRepository.Default),
-        Layer.provide(
-          AccountingDocumentSnapshots.Default.pipe(
-            Layer.provide(AccountingSnapshotKeyService.Default)
-          )
-        ),
-        Layer.provideMerge(
-          Layer.mergeAll(
-            WorkspaceReservationRepository.Default,
-            PaymentAttemptRepository.Default,
-            LatePaymentRecoveryRepository.Default,
-            Layer.succeed(CheckoutAnalytics, input.analytics)
-          )
-        ),
-        Layer.provideMerge(providers),
+      return payments.layer.pipe(
+        Layer.provideMerge(paymentRecords),
         Layer.provide(dotypos)
       );
     })

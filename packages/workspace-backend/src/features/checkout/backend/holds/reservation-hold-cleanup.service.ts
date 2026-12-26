@@ -4,16 +4,8 @@ import {
   findReservationOrderId,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import {
-  Context,
-  Data,
-  Effect,
-  Layer,
-  Match,
-  Option,
-  Predicate,
-  Result,
-} from "effect";
+import { unconfirmedHoldCreationLifetime } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
+import { Context, Data, Effect, Layer, Match, Predicate, Result } from "effect";
 import { toStoredInstant } from "../../../../db/instant";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
@@ -67,9 +59,6 @@ export class HoldCreationUnconfirmed extends Data.TaggedClass(
 )<{
   readonly recheckAt: Temporal.Instant;
 }> {}
-
-/** How long after a lost reply a booking may still appear in Dotypos. */
-const unconfirmedHoldCreationLifetime = { hours: 24 } as const;
 
 /** The least a cleanup waits before it looks for a lost booking again. */
 const shortestRecheckMilliseconds = 60_000;
@@ -189,9 +178,7 @@ function makeReservationHoldCleanupServiceLayer(
     Effect.gen(function* () {
       const reservations = yield* WorkspaceReservationRepository;
       const paymentLifecycle = yield* PaymentLifecycleRepository;
-      const qrPayments = Option.getOrUndefined(
-        yield* Effect.serviceOption(QrPaymentRepository)
-      );
+      const qrPayments = yield* QrPaymentRepository;
       const finalization = yield* ProviderPaymentFinalizationService;
       const holdRelease = yield* UnpaidHoldRelease;
       const checkoutAnalytics = yield* CheckoutAnalytics;
@@ -360,6 +347,13 @@ function makeReservationHoldCleanupServiceLayer(
             "Reservation hold cancellation skipped: payment outcome unconfirmed"
           );
           yield* recordSkippedCleanupAttempt(input);
+          // The provider didn't answer, so the cleanup queue asks it again.
+          if (result === "provider_verification_failed") {
+            return yield* new ReservationHoldCleanupError({
+              message: "The payment provider could not be asked.",
+              cause: result,
+            });
+          }
           return "skipped" as const;
         }
         return undefined;
@@ -586,18 +580,17 @@ function makeReservationHoldCleanupServiceLayer(
           yield* Effect.logDebug(
             "Reservation hold cancellation active reservation loaded"
           );
-          const window =
-            qrPayments && active
-              ? yield* qrPayments
-                  .findPaymentWindow(input.orderId)
-                  .pipe(
-                    Effect.mapError(
-                      ReservationHoldCleanupError.fromError(
-                        "Payment window could not be loaded."
-                      )
+          const window = active
+            ? yield* qrPayments
+                .findPaymentWindow(input.orderId)
+                .pipe(
+                  Effect.mapError(
+                    ReservationHoldCleanupError.fromError(
+                      "Payment window could not be loaded."
                     )
                   )
-              : undefined;
+                )
+            : undefined;
           const sharedHold =
             window &&
             active?.reservationHoldExpiresAt &&
@@ -628,17 +621,15 @@ function makeReservationHoldCleanupServiceLayer(
 
           if (sharedHold) {
             let bankStepUnfinished = false;
-            const card =
-              qrPayments &&
-              (yield* qrPayments
-                .findCardAttempt(input.orderId)
-                .pipe(
-                  Effect.mapError(
-                    ReservationHoldCleanupError.fromError(
-                      "Card attempt could not be loaded."
-                    )
+            const card = yield* qrPayments
+              .findCardAttempt(input.orderId)
+              .pipe(
+                Effect.mapError(
+                  ReservationHoldCleanupError.fromError(
+                    "Card attempt could not be loaded."
                   )
-                ));
+                )
+              );
             if (card) {
               const requeueRecovery =
                 active.paymentState === "expired" &&

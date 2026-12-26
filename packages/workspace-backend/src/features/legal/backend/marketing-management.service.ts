@@ -17,7 +17,10 @@ export type MarketingManagementErrorReason =
 
 export class MarketingManagementError extends Data.TaggedError(
   "MarketingManagementError"
-)<{ readonly reason: MarketingManagementErrorReason }> {}
+)<{
+  readonly reason: MarketingManagementErrorReason;
+  readonly cause?: unknown;
+}> {}
 
 export interface IMarketingManagementService {
   readonly issue: (
@@ -61,7 +64,7 @@ export class MarketingManagementService extends Context.Service<
             expiresAt: now.add({ hours: linkLifetimeDays * 24 }),
             revokedAt: null,
           })
-          .pipe(Effect.mapError(() => unavailableError()));
+          .pipe(Effect.mapError(unavailableError));
 
         return token;
       });
@@ -110,7 +113,7 @@ export class MarketingManagementService extends Context.Service<
 
             return { token: sessionToken, expiresAt };
           })
-        ).pipe(Effect.mapError(() => unavailableError()));
+        ).pipe(Effect.mapError(unavailableError));
 
         if (exchanged === null) return yield* invalidCredentialError();
 
@@ -144,7 +147,7 @@ export class MarketingManagementService extends Context.Service<
             )
           )
           .limit(1)
-          .pipe(Effect.mapError(() => unavailableError()));
+          .pipe(Effect.mapError(unavailableError));
 
         if (!session) return yield* invalidCredentialError();
         return session.dotyposCustomerId;
@@ -168,7 +171,7 @@ export class MarketingManagementService extends Context.Service<
             )
           )
           .returning({ tokenHash: customerMarketingManagementTokens.tokenHash })
-          .pipe(Effect.mapError(() => unavailableError()));
+          .pipe(Effect.mapError(unavailableError));
 
         if (revoked.length > 0) return;
 
@@ -177,7 +180,7 @@ export class MarketingManagementService extends Context.Service<
           .from(customerMarketingManagementTokens)
           .where(eq(customerMarketingManagementTokens.tokenHash, tokenHash))
           .limit(1)
-          .pipe(Effect.mapError(() => unavailableError()));
+          .pipe(Effect.mapError(unavailableError));
 
         if (existing && existing.purpose !== "session") {
           return yield* invalidCredentialError();
@@ -196,7 +199,7 @@ export class MarketingManagementService extends Context.Service<
 
 const makeToken = Effect.try({
   try: () => randomBytes(tokenByteLength).toString("base64url"),
-  catch: () => unavailableError(),
+  catch: (cause) => unavailableError(cause),
 });
 
 const parseToken = (rawToken: string): string | null => {
@@ -226,5 +229,5 @@ const earliestInstant = (
 const invalidCredentialError = () =>
   new MarketingManagementError({ reason: "invalid_credential" });
 
-const unavailableError = () =>
-  new MarketingManagementError({ reason: "unavailable" });
+const unavailableError = (cause: unknown) =>
+  new MarketingManagementError({ reason: "unavailable", cause });

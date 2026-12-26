@@ -1,5 +1,5 @@
 import { ProviderRetryPolicy } from "@deskohub/provider-request";
-import type { Duration } from "effect";
+import { Duration } from "effect";
 
 /**
  * Nexi reads and contract deactivation retry transient failures with a
@@ -11,6 +11,30 @@ export const nexiRetryPolicy = ProviderRetryPolicy.make({
   baseDelay: "100 millis",
   maxRetries: 3,
 });
+
+/**
+ * An order lookup no customer waits on retries for about 13 seconds, longer
+ * than most of the short spells in which Nexi answers every request with 503.
+ */
+export const nexiPatientRetryPolicy = ProviderRetryPolicy.make({
+  label: "Nexi patient lookup",
+  baseDelay: "100 millis",
+  maxRetries: 7,
+});
+
+/** The longest `Retry-After` a patient lookup waits out. */
+export const nexiPatientLookupMaxRequestedDelay = Duration.seconds(20);
+
+/**
+ * Bounds a patient lookup, retries included. Where the per-attempt timeout is
+ * long, as against the Nexi sandbox, it still allows what an ordinary lookup
+ * may take.
+ */
+export const getNexiPatientLookupDeadline = (apiTimeout: Duration.Input) =>
+  Duration.max(
+    Duration.seconds(30),
+    getNexiRequestWorstCaseDuration(apiTimeout)
+  );
 
 /** The Nexi request policy of a deployment's per-attempt timeout. */
 export const getNexiRequestPolicy = (apiTimeout: Duration.Input) =>

@@ -103,6 +103,8 @@ const reservationFields = {
   ),
   retrySelectionSource: Schema.optional(bookedSelectionSourceSchema),
   paymentPageReopenable: Schema.optional(Schema.Literal(true)),
+  paymentRetryUnavailable: Schema.optional(Schema.Literal(true)),
+  paymentUnfinishedAtBankStep: Schema.optional(Schema.Literal(true)),
   bookedSelectionSource: Schema.optional(bookedSelectionSourceSchema),
 };
 

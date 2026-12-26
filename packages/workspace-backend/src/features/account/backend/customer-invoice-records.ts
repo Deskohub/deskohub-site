@@ -1,7 +1,9 @@
+import type { DotyposCustomerId } from "@deskohub/dotypos";
 import {
   type CustomerAccountAccessError,
   isCustomerAccountAccessDenial,
 } from "@deskohub/workspace-domain/features/account/customer-account";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Context, Data, Effect, Layer } from "effect";
 import { makeCorrectiveDocumentReads } from "../../accounting/corrective-document-reads";
 import type { CorrectiveDocument } from "../../accounting/corrective-document-schema";
@@ -50,12 +52,17 @@ export class CustomerInvoicesLoadError extends Data.TaggedError(
   readonly code: CustomerInvoiceLoadFailureCode;
 }> {}
 
-/** Logs the step's fixed code, never its cause, and fails with it. */
+/**
+ * Logs the step's fixed code and what failed, and fails with the code alone.
+ * The caller gets no cause, so this line is the only one that has it.
+ */
 export const failCustomerInvoicesLoad = (
-  code: CustomerInvoiceLoadFailureCode
+  code: CustomerInvoiceLoadFailureCode,
+  cause?: unknown
 ) =>
   Effect.logError("Customer invoices could not be loaded", {
     failureCode: code,
+    ...(cause !== undefined && { cause }),
   }).pipe(Effect.andThen(Effect.fail(new CustomerInvoicesLoadError({ code }))));
 
 /**
@@ -63,7 +70,7 @@ export const failCustomerInvoicesLoad = (
  * linked Dotypos customer, re-reading its activity so a deletion request or
  * a removed login stops it.
  */
-export const authorizeCustomerInvoices = (
+const authorizeCustomerInvoices = (
   links: Pick<CustomerAccountLinkRepository["Service"], "findActivityState">
 ): Effect.Effect<
   LinkedCustomerAccount,
@@ -84,7 +91,7 @@ export const authorizeCustomerInvoices = (
           ? Effect.fail(
               new CustomerInvoicesUnavailableError({ account: error })
             )
-          : failCustomerInvoicesLoad("account.authority")
+          : failCustomerInvoicesLoad("account.authority", error)
     )
   );
 
@@ -117,30 +124,44 @@ interface ICustomerInvoiceRecords {
   >;
 }
 
-/**
- * A signed-in customer's own issued invoice records. Every operation
- * re-authorizes the session and reads only its customer's invoices.
- */
-export class CustomerInvoiceRecords extends Context.Service<
-  CustomerInvoiceRecords,
-  ICustomerInvoiceRecords
->()("@deskohub/workspace-backend/account/CustomerInvoiceRecords") {
-  static Default = Layer.effect(
-    this,
-    Effect.gen(function* () {
-      const currentAccount = yield* CurrentCustomerAccount;
-      const links = yield* CustomerAccountLinkRepository;
-      const invoices = yield* makeInvoiceReads;
-      const correctives = yield* makeCorrectiveDocumentReads;
+interface CustomerInvoiceReads<InvoiceFailure, DocumentFailure> {
+  readonly links: Pick<
+    CustomerAccountLinkRepository["Service"],
+    "findActivityState"
+  >;
+  readonly listForCustomer: (
+    dotyposCustomerId: DotyposCustomerId
+  ) => Effect.Effect<readonly Invoice[], InvoiceFailure>;
+  readonly findForCustomer: (
+    dotyposCustomerId: DotyposCustomerId,
+    invoiceId: string
+  ) => Effect.Effect<Invoice | null, InvoiceFailure>;
+  readonly findCorrectiveDocument: (
+    invoiceId: InvoiceId
+  ) => Effect.Effect<CorrectiveDocument | null, DocumentFailure>;
+}
+
+/** The session's authorized invoice records over the given stored reads. */
+export const makeCustomerInvoiceRecords = <InvoiceFailure, DocumentFailure>({
+  links,
+  listForCustomer,
+  findForCustomer,
+  findCorrectiveDocument,
+}: CustomerInvoiceReads<InvoiceFailure, DocumentFailure>) =>
+  Effect.map(
+    CurrentCustomerAccount,
+    (currentAccount): ICustomerInvoiceRecords => {
       const authorize = authorizeCustomerInvoices(links).pipe(
         Effect.provideService(CurrentCustomerAccount, currentAccount)
       );
 
       const list = authorize.pipe(
         Effect.flatMap((account) =>
-          invoices
-            .listForCustomer(account.dotyposCustomerId)
-            .pipe(Effect.catch(() => failCustomerInvoicesLoad("invoice.read")))
+          listForCustomer(account.dotyposCustomerId).pipe(
+            Effect.catch((cause) =>
+              failCustomerInvoicesLoad("invoice.read", cause)
+            )
+          )
         ),
         Effect.withSpan("CustomerInvoiceRecords.list")
       );
@@ -149,9 +170,14 @@ export class CustomerInvoiceRecords extends Context.Service<
         invoiceId: string
       ) {
         const account = yield* authorize;
-        const invoice = yield* invoices
-          .findForCustomer(account.dotyposCustomerId, invoiceId)
-          .pipe(Effect.catch(() => failCustomerInvoicesLoad("invoice.read")));
+        const invoice = yield* findForCustomer(
+          account.dotyposCustomerId,
+          invoiceId
+        ).pipe(
+          Effect.catch((cause) =>
+            failCustomerInvoicesLoad("invoice.read", cause)
+          )
+        );
         if (!invoice) return yield* new CustomerInvoiceNotFoundError();
         return invoice;
       });
@@ -163,13 +189,11 @@ export class CustomerInvoiceRecords extends Context.Service<
         if (!invoice.cancellation) {
           return yield* new CustomerInvoiceNotFoundError();
         }
-        const document = yield* correctives
-          .findForInvoice(invoice.id)
-          .pipe(
-            Effect.catch(() =>
-              failCustomerInvoicesLoad("corrective-document.read")
-            )
-          );
+        const document = yield* findCorrectiveDocument(invoice.id).pipe(
+          Effect.catch((cause) =>
+            failCustomerInvoicesLoad("corrective-document.read", cause)
+          )
+        );
         // A cancellation always has its corrective document; a missing one
         // can't be served, so it fails like an unreadable one.
         if (!document) {
@@ -178,11 +202,30 @@ export class CustomerInvoiceRecords extends Context.Service<
         return document;
       });
 
-      return {
-        list,
-        find,
-        correctiveDocument,
-      } satisfies ICustomerInvoiceRecords;
+      return { list, find, correctiveDocument };
+    }
+  );
+
+/**
+ * A signed-in customer's own issued invoice records. Every operation
+ * re-authorizes the session and reads only its customer's invoices.
+ */
+export class CustomerInvoiceRecords extends Context.Service<
+  CustomerInvoiceRecords,
+  ICustomerInvoiceRecords
+>()("@deskohub/workspace-backend/account/CustomerInvoiceRecords") {
+  static Default = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const links = yield* CustomerAccountLinkRepository;
+      const invoices = yield* makeInvoiceReads;
+      const correctives = yield* makeCorrectiveDocumentReads;
+      return yield* makeCustomerInvoiceRecords({
+        links,
+        listForCustomer: invoices.listForCustomer,
+        findForCustomer: invoices.findForCustomer,
+        findCorrectiveDocument: correctives.findForInvoice,
+      });
     })
   );
 }

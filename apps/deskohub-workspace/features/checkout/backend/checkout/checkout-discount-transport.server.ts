@@ -6,13 +6,13 @@ import {
 } from "@deskohub/workspace-domain/features/checkout/pay-state-discount-code-result";
 import { BackendUnavailable } from "@deskohub/workspace-rpc";
 import { Effect, Schema } from "effect";
-import { updateTag } from "next/cache";
 import { env } from "@/env";
 import { DiscountReleaseGateService } from "@/features/discounts/discount-release-gate.service";
 import { normalizeSubmittedPromotionCode } from "@/features/discounts/promotion-code";
 import type { Locale } from "@/features/i18n";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -51,15 +51,14 @@ export const applyRemoteDiscountCode = Effect.fnUntraced(function* (
 ) {
   const caller = yield* discountCaller(locale);
   const release = yield* checkoutDiscountRelease("apply_discount_code");
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const result = yield* withWorkspaceRpcClient(
     caller,
     preview,
     (client) =>
       client.applyDiscountCode({ payStateToken, submittedCode, release }),
     "protected-reservation",
     getDiscountCodeChangeDeadline(env.VERCEL_ENV)
-  );
-  for (const tag of invalidated) updateTag(tag);
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
   const decoded = yield* Schema.decodeUnknownEffect(
     applyDiscountCodeResultSchema
   )(result).pipe(
@@ -87,14 +86,13 @@ export const clearRemoteDiscountCode = Effect.fnUntraced(function* (
 ) {
   const caller = yield* discountCaller(locale);
   const release = yield* checkoutDiscountRelease("apply_discount_code");
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const result = yield* withWorkspaceRpcClient(
     caller,
     preview,
     (client) => client.clearDiscountCode({ payStateToken, release }),
     "protected-reservation",
     getDiscountCodeChangeDeadline(env.VERCEL_ENV)
-  );
-  for (const tag of invalidated) updateTag(tag);
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
   return yield* Schema.decodeUnknownEffect(clearDiscountCodeResultSchema)(
     result
   ).pipe(Effect.mapError(() => new BackendUnavailable({ reason: "protocol" })));

@@ -3,7 +3,10 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 
-export const ReferralRequest = Schema.Struct({ released: Schema.Boolean });
+export const ReferralRequest = Schema.Struct({
+  /** Ignored: the backend decides its switches itself. Older websites send it. */
+  released: Schema.optionalKey(Schema.Boolean),
+});
 
 export const ReferralSummaryRequest = Schema.Struct({
   ...ReferralRequest.fields,

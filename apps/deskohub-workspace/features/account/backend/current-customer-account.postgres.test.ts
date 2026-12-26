@@ -411,22 +411,20 @@ describe.skipIf(!suiteDatabase)(
         expect(await storedLink(account.accountId)).toBeNull();
       });
 
-      test("peek reports a failed link read as unavailable without its cause", async () => {
+      test("peek reports a failed link read as unavailable and carries its cause", async () => {
         const account = await seedAccount();
         const session = sessionOf(account);
+        const cause = new SqlError.SqlError({
+          reason: new SqlError.UnknownError({
+            cause: new Error("synthetic connection refused"),
+            message: "synthetic connection refused",
+            operation: "connect",
+          }),
+        });
         const { layer } = makeCurrentAccount({
           sessions: [session],
           links: Layer.mock(CustomerAccountLinkRepository, {
-            find: () =>
-              Effect.fail(
-                new SqlError.SqlError({
-                  reason: new SqlError.UnknownError({
-                    cause: new Error("synthetic connection refused"),
-                    message: "synthetic connection refused",
-                    operation: "connect",
-                  }),
-                })
-              ),
+            find: () => Effect.fail(cause),
           }),
         });
 
@@ -436,9 +434,8 @@ describe.skipIf(!suiteDatabase)(
           kind: "unavailable",
           session,
           reviewMarker: "absent",
-          failure: customerAccountUnavailable("account-link.read"),
+          failure: customerAccountUnavailable("account-link.read", cause),
         });
-        expect(JSON.stringify(standing)).not.toContain("synthetic");
       });
 
       test("peek never enters the account section", async () => {

@@ -8,6 +8,7 @@ import {
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -29,6 +30,7 @@ import type { WorkspaceReservationId } from "@/features/reservation/persistence-
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
@@ -92,10 +94,12 @@ describe.skipIf(!testDatabase)(
     ).pipe(Layer.provide(testDatabase.layer));
 
     const recoveryLayer = LatePaymentRecoveryService.Default.pipe(
+      Layer.provide(unusedTeamTableHolds),
       Layer.provide(UnpaidHoldRelease.Default),
       Layer.provideMerge(
         Layer.mergeAll(
           repositories,
+          latePaymentMoneyAnswering(),
           WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
           Layer.mock(DotyposService, dotypos),
           Layer.mock(AccountingDocumentSnapshots, {
@@ -481,6 +485,7 @@ describe.skipIf(!testDatabase)(
         Layer.provide(
           Layer.mergeAll(
             repositories,
+            latePaymentMoneyAnswering(),
             WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
             provider,
             TeamTableHoldClaims.Default.pipe(

@@ -13,7 +13,6 @@ import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { E2EDatabase } from "../integrations/database.service";
-import { verifyUnlimitedRecoveryBuyer } from "../playwright-checkout/unlimited-pass-recovery-evidence";
 import {
   findLinkedDotyposCustomerId,
   removeSyntheticAccountLink,
@@ -120,15 +119,10 @@ describe.skipIf(!testDatabase)(
       expect(await readDeletedAt(accountId)).toBe(firstDeletedAt);
     });
 
-    test("resumes an original buyer tombstoned before its login was removed", async () => {
+    test("removes the login of an account tombstoned before its login was removed", async () => {
       const accountId = `agent-eval-${crypto.randomUUID()}`;
       await insertAuthUser(accountId);
       const { db } = requireValue(testDatabase, "disposable Postgres");
-      const [login] = await Effect.runPromise(
-        db.select().from(authUser).where(eq(authUser.id, accountId))
-      );
-      if (!login) throw new Error("Synthetic buyer login missing");
-
       await CustomerAccountRepository.use((accounts) =>
         accounts.tombstone(
           customerAccountIdSchema.make(accountId),
@@ -143,16 +137,8 @@ describe.skipIf(!testDatabase)(
       expect(firstDeletedAt).toBeString();
       expect(await authUserExists(accountId)).toBe(true);
 
-      const buyer = verifyUnlimitedRecoveryBuyer({
-        authEmail: login.email,
-        customerId: "original-provider-profile",
-        linkedCustomerId: null,
-        recipient: login.email,
-        tombstoned: true,
-      });
-      expect(buyer.expireProfile).toBe(false);
-      expect(buyer.removeLogin).toBe(true);
-      if (buyer.removeLogin) await removeAccount(accountId);
+      await removeAccount(accountId);
+
       expect(await authUserExists(accountId)).toBe(false);
       expect(await readDeletedAt(accountId)).toBe(firstDeletedAt);
     });

@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, type Mock, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
@@ -122,13 +123,16 @@ const runSubmitReservation = async (options?: {
   const locale = options?.locale ?? input.locale;
   const effect = withReservationSubmitVerification(
     { locale, savedCardId: options?.savedCardId },
-    submitWorkspaceReservation({
-      ...input,
-      payStateToken,
-      locale,
-      ...(options?.method && { method: options.method }),
-      ...(options?.savedCardId && { savedCardId: options.savedCardId }),
-    })
+    submitWorkspaceReservation(
+      {
+        ...input,
+        payStateToken,
+        locale,
+        ...(options?.method && { method: options.method }),
+        ...(options?.savedCardId && { savedCardId: options.savedCardId }),
+      },
+      getPublishedPaymentDocuments(locale, false)
+    )
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -479,6 +483,7 @@ describe("submitWorkspaceReservation", () => {
         earlyPerformanceConsent: true,
         method: "qr",
         fio: { accountKey: "synthetic-key" },
+        documents: getPublishedPaymentDocuments("en-US", false),
       },
       "en-US"
     );
@@ -526,6 +531,7 @@ describe("submitWorkspaceReservation", () => {
         payStateToken: input.payStateToken,
         legalConsent: true,
         earlyPerformanceConsent: true,
+        documents: getPublishedPaymentDocuments("en-US", false),
       },
       "en-US"
     );

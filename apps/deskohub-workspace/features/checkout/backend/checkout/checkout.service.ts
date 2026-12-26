@@ -11,7 +11,6 @@ import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting
 import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import { payableCheckoutFromReservations } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { isEarlyPerformanceRequestRequired } from "@/features/legal/early-performance";
-import { getPaymentSubmitLegalEvidence } from "@/features/legal/payment-submit-evidence";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
@@ -35,7 +34,6 @@ const checkoutService = makeCheckoutServiceLayer({
   reservationStatusPath: getReservationStatusPath,
   paymentSession: startPaymentSession,
   earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-  legalEvidence: getPaymentSubmitLegalEvidence,
   accountingSnapshot: makeAccountingDocumentSnapshot,
 });
 

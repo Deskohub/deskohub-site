@@ -55,7 +55,7 @@ export class ReservationAdministrationService extends AdministrationService {
         Layer.provide(AccountingSnapshotKeyService.Default)
       ),
       ReservationAccessService.Live,
-      WorkspaceTableAssignmentService.Default.pipe(
+      WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
         Layer.provide(WorkspaceReservationRepository.Default),
         Layer.provide(WorkspaceDotyposLayer)
       )

@@ -9,7 +9,7 @@
 - The expired-hold query always runs live.
 - Cache only the `ReservationRecord` projection (`toReservationRecord`, `features/reservation/backend/reservation-record.ts`), never customer IDs or notes. Key snapshots by the normalized Prague-midnight range.
 - Every Dotypos create, update, cancel, or restore through `WorkspaceDotyposLayer`, conditional or not, calls `expireCacheTag` on the availability reservations tag and the [reservation records](#reservation-records) tag. It uses `expire: 1` because `expire: 0` makes a calling Server Action re-render the page. Hold confirmation and a customer change leave occupancy unchanged, so they expire only the reservation records tag. `ReservationWriteInvalidation` lists every Dotypos write, and a new one fails typecheck until it is listed there.
-- Invalidation is best effort and never fails the write. `revalidateTag` can't run during render, so writes from render paths, or made outside the app, show up within the reservations profile lifetime.
+- Invalidation is best effort and never fails the write. `revalidateTag` can't run during render, so in-process writes from render paths, or writes made outside the app, show up within the reservations profile lifetime. A status page that settles an order through the backend refreshes the tags after its response instead (`revalidateInvalidatedTagsAfterResponse`).
 - Mark a failed snapshot load uncacheable with `cacheLife({ expire: 0 })` before it rejects.
 - Reference a `"use cache"` function only inside a callback, never as a value during module evaluation. The compiler turns it into a binding assigned later, so an eager reference is `undefined` and fails the build during page-data collection.
 - Cowork selection queries request only the selected date; only the calendar range query spans the booking horizon.
@@ -26,6 +26,16 @@ A reservation page restored from signed Pay state shows availability as it will 
 ## Pay page outages
 
 `loadPayableCheckout` in the Pay page (`app/[locale]/(site)/(minimal-header)/checkout/pay/page.tsx`) tells an answer from an outage. `isOrderUnconfirmed` classifies every load failure exhaustively. A refused order or token, or a reservation Dotypos no longer has, shows the expired link with a restart. A Dotypos, database, backend, or configuration outage shows `CheckoutPayUnconfirmed`, which offers no payment and links to the same Pay URL. Never show an outage as an expired link.
+
+One outage still shows the expired link: a missing or invalid key ring (`CHECKOUT_PAY_STATE_KEYS`) fails as `SealedStateTokenError`, the same error as a bad token, so the page can't tell them apart (`page.test.tsx`, "restarts an order when its key ring can't be read").
+
+An unchecked discount code is kept by signing a new Pay state (`keepUncheckedCode`), which needs the hold deadline. A Pay state signed without `holdExpiresAt` reads it from the database, so while the database is down that code can't be kept. Neither can one whose check outlives the action's deadline, about 55 seconds in production: Dotypos retries can run longer.
+
+## Payment documents
+
+Read the terms and operating rules a payment shows, checks, and records from `PaymentSubmitDocuments` (`features/checkout/backend/checkout/payment-submit-documents.ts`). Its live layer, `publishedPaymentDocuments` (`features/legal/published-payment-documents.ts`), picks the version from the automatic renewal release gate on each read. Never call `getLegalDocumentVersion` for these documents without that decision: a page that shows one version while Pay checks another refuses every payment.
+
+Read them once per payment request and pass that copy on: `CheckoutService` records the `documents` its caller checked and never reads the gate itself, because a second read can answer differently and record a version the customer didn't accept. Website reservation Pay sends the versions it showed as `acceptedDocuments`; `readAcceptedPaymentDocuments` compares them, and a mismatch returns `terms_changed` so Pay asks again.
 
 ## Reservation records
 
@@ -71,6 +81,7 @@ Each family has one selection link, built with `defineSelectionLink` (`features/
 - What one space adds to the shared checkout goes in `ReservationCheckoutForm`'s `space` (`ReservationSpace`): the price shown when it isn't the advertised one, what checkout and the email check receive beside the reservation and contact, what a refused offer does, and the site tool's extras. The desk, office and Team Table forms fill it; the meeting room needs none. Don't give the shared form an input for one space.
 - `contact` (`checkoutContactQueryParam`, `features/reservation/reservation-checkout-contact.ts`) carries what a signed-out visitor typed (name, email, phone, billing, marketing consent) through sign-in. `sealCheckoutContact` seals it with `checkoutContactReturnState` (`makeAuthReturnState`, purpose `checkout-contact`, 30 minutes) into the sign-in's return path, and the page loader opens it. Only that purpose opens it; an expired or foreign token is ignored.
 - A failed, cancelled, or expired payment's status page links "Try again" to the original selection. `loadRetrySelection` (`checkout-status.service.ts`) builds the status's `retrySelection` on the server with the family link's `fromStored`, from the stored details plus the Dotypos interval, and the page links it with `getSelectionPath`. A historical cowork tier gives no selection. A Dotypos reservation stays readable after hold cleanup cancels it. Without the interval the link opens the family page without a selection.
+- `paymentRetryUnavailable` on the status closes "Try payment again" where the server always refuses it: an order released at the bank step, or one with a payment window (payable by card or QR). An order has one window row, and cleanup and settlement measure it by that window's end, so a second attempt would count as over at once. The field is optional: released apps ignore it, still offer the retry and show the refusal.
 - After a Pay return the URL carries `payState` plus the edited selection. The family link's `restore` lets any of its selection parameters beside the token replace the whole restored selection, keeping the token's checkout session, replacement token, contact, and discount intent. The Pay page's edit link carries the token alone, so it still restores the signed selection.
 
 ## Contact step and customer mode
