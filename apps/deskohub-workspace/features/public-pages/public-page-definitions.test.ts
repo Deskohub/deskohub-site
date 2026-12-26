@@ -37,10 +37,11 @@ const legalDocumentKeys = [
   "marketing-communications",
 ] as const satisfies ReadonlyArray<LegalDocumentKey>;
 
-const revisedLegalPages = [
-  ["/terms-and-conditions", "2026-12-07"],
-  ["/operating-rules", "2026-12-07"],
-] as const;
+/** Legal pages published before the day their latest revision takes effect. */
+const scheduledLegalDocuments = [
+  "terms-and-conditions",
+  "operating-rules",
+] as const satisfies ReadonlyArray<LegalDocumentKey>;
 
 // The legal pages print their date in each locale's long form; English uses
 // the day-first form.
@@ -120,10 +121,7 @@ describe("public page content dates", () => {
         expect(date.toString()).toBe(isoDate);
         const scheduledLegalRevision =
           isoDate === contentDate &&
-          revisedLegalPages.some(
-            ([page, effectiveDate]) =>
-              page === pathname && effectiveDate === isoDate
-          );
+          scheduledLegalDocuments.some((key) => pathname === `/${key}`);
         if (!scheduledLegalRevision) {
           expect(Temporal.PlainDate.compare(date, today)).toBeLessThanOrEqual(
             0
@@ -133,13 +131,19 @@ describe("public page content dates", () => {
     }
   });
 
-  test.each(revisedLegalPages)(
-    "date %s in every locale by its latest pass terms revision",
-    (pathname, effectiveDate) => {
+  test.each(scheduledLegalDocuments)(
+    "date %s in every locale by its document's latest revision",
+    (documentKey) => {
       for (const locale of locales) {
         expect(
-          getPublicPageContentDate(publicPageDefinitions[pathname], locale)
-        ).toBe(effectiveDate);
+          longDate(
+            getPublicPageContentDate(
+              publicPageDefinitions[`/${documentKey}`],
+              locale
+            ),
+            locale
+          )
+        ).toBe(getLegalDocument(locale, documentKey).updatedAt);
       }
     }
   );

@@ -89,6 +89,11 @@ interface PaymentVerificationDetails {
   readonly providerOrderStatus?: string;
   readonly mismatches: readonly string[];
   readonly hasActivity: boolean;
+  /**
+   * The provider reports money authorized or captured, or a payment state that
+   * doesn't rule it out.
+   */
+  readonly mayHoldMoney: boolean;
   /** The provider confirms that this session ended and can no longer settle. */
   readonly closedWithoutPayment?: true;
 }

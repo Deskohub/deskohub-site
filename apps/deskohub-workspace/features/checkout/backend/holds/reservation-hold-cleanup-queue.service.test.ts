@@ -18,6 +18,7 @@ import { workspaceReservationFixture } from "@/features/reservation/backend/work
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
+import { holdReleaseDotypos } from "./hold-release-dotypos.test-utils";
 import type { IReservationHoldCleanupService } from "./reservation-hold-cleanup.service";
 import {
   type ReservationHoldCleanupSchedulePayload,
@@ -176,10 +177,13 @@ const deliverToCleanup = async (
             Layer.mock(ProviderPaymentFinalizationService, {}),
             Layer.mock(PaymentLifecycleRepository, {}),
             Layer.mock(CheckoutAnalytics, silentCheckoutAnalytics),
-            Layer.mock(DotyposService, {
-              getReservationStatus: mock(() => Effect.succeed("NEW" as const)),
-              cancelReservation: mock(() => Effect.void),
-            })
+            Layer.mock(
+              DotyposService,
+              holdReleaseDotypos({
+                getReservationStatus: () => Effect.succeed("NEW"),
+                cancelReservation: () => Effect.void,
+              })
+            )
           )
         )
       )
@@ -795,10 +799,13 @@ describe("ReservationHoldCleanupScheduleService", () => {
                 Layer.mock(ProviderPaymentFinalizationService, {}),
                 Layer.mock(PaymentLifecycleRepository, {}),
                 Layer.mock(CheckoutAnalytics, silentCheckoutAnalytics),
-                Layer.mock(DotyposService, {
-                  getReservationStatus: mock(getReservationStatus),
-                  cancelReservation,
-                })
+                Layer.mock(
+                  DotyposService,
+                  holdReleaseDotypos({
+                    getReservationStatus,
+                    cancelReservation,
+                  })
+                )
               )
             )
           )

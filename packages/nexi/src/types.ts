@@ -462,6 +462,8 @@ export interface ProviderPaymentFacts {
   readonly orderId: NexiOrderId;
   readonly operationId?: NexiOperationId;
   readonly operationCount: number;
+  /** Every operation was declined or is known to be unfinished. */
+  readonly operationsHoldNoMoney: boolean;
   readonly amount?: string;
   readonly currency?: string;
   readonly authorizedAmount?: string;

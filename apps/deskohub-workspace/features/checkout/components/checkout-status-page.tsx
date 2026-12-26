@@ -1,6 +1,11 @@
 import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checkout/access-update";
-import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
-import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import {
+  getSelectionPath,
+  type ReservationSelection,
+} from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
 import { Undo2 } from "lucide-react";
 import Link from "next/link";
@@ -172,36 +177,34 @@ const getSupportContactMessage = (
   return message({ reservationDetails }, { locale });
 };
 
-const getRepeatReservationSearchParams = (
+/** What a finished reservation booked, without its date and time. */
+const getRepeatSelection = (
   status: CheckoutStatusViewModel
-): URLSearchParams | undefined => {
+): ReservationSelection | undefined => {
   if (status.status !== "fulfilled" || !status.summary) return undefined;
 
   return Match.value(status.summary).pipe(
     Match.discriminatorsExhaustive("kind")({
-      cowork: ({ coffee, entryTier, monitorOption }) =>
-        new URLSearchParams({
-          entryTier,
-          coffee: String(coffee),
-          ...(monitorOption && { monitorOption }),
-        }),
-      "meeting-room": () => undefined,
+      cowork: (summary) => {
+        const booked = coworkSelectionLink.fromStored(summary);
+        return booked && { ...booked, date: undefined };
+      },
+      // Early setup goes with the start time.
+      "meeting-room": (summary) => {
+        const booked = meetingRoomSelectionLink.fromStored(summary);
+        return (
+          booked && {
+            ...booked,
+            startDateTime: undefined,
+            earlySetup: undefined,
+          }
+        );
+      },
       table: ({ seats }) =>
-        seats === undefined
-          ? undefined
-          : new URLSearchParams({ seats: String(seats) }),
-      office: ({ reservedFrom, reservedUntil, seats }) => {
-        const selection = getOfficeReservationSelection({
-          startsAt: reservedFrom,
-          endsAt: reservedUntil,
-          seats,
-        });
-        return selection
-          ? new URLSearchParams({
-              dayCount: String(selection.dayCount),
-              seats: String(selection.seats),
-            })
-          : undefined;
+        seats === undefined ? undefined : { kind: "table" as const, seats },
+      office: (summary) => {
+        const booked = officeSelectionLink.fromStored(summary);
+        return booked && { ...booked, startsOn: undefined };
       },
     })
   );
@@ -217,18 +220,16 @@ const getReserveAgainPath = (
   locale: Locale,
   {
     offersRetry,
-    repeatSearchParams,
+    repeatSelection,
   }: {
     readonly offersRetry: boolean;
-    readonly repeatSearchParams: URLSearchParams | undefined;
+    readonly repeatSelection: ReservationSelection | undefined;
   }
 ) => {
   if (status.status === "not_found") return getCoworkReservationPath(locale);
-  if (!offersRetry) {
-    return getReservationStartPath(locale, status.kind, repeatSearchParams);
-  }
-  return status.retrySelection
-    ? getSelectionPath(locale, status.retrySelection)
+  const selection = offersRetry ? status.retrySelection : repeatSelection;
+  return selection
+    ? getSelectionPath(locale, selection)
     : getReservationStartPath(locale, status.kind);
 };
 
@@ -388,11 +389,10 @@ export function CheckoutStatusPage({
       : undefined;
   const offersRetry =
     checkoutStatusTraits[status.status].offersReservationRetry;
-  const repeatReservationSearchParams =
-    getRepeatReservationSearchParams(status);
+  const repeatSelection = getRepeatSelection(status);
   const reserveAgainPath = getReserveAgainPath(status, locale, {
     offersRetry,
-    repeatSearchParams: repeatReservationSearchParams,
+    repeatSelection,
   });
   const offersNewReservation =
     checkoutStatusTraits[status.status].offersNewReservation;
@@ -510,7 +510,7 @@ export function CheckoutStatusPage({
               }
               reserveAgainLabel={getReserveAgainLabel(
                 offersRetry,
-                !!repeatReservationSearchParams,
+                !!repeatSelection,
                 locale
               )}
               reserveAgainPath={reserveAgainPath}

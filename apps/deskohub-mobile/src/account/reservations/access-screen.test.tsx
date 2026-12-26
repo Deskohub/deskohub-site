@@ -28,7 +28,10 @@ import { accessDateTimeText } from "./access-window-text";
 import { invitedReservationsAtom } from "./invited-reservations";
 import { orderStatusAtoms } from "./order-status-state";
 import { reservationProductTitle } from "./reservation-labels";
-import { reservationGroups } from "./reservation-list-model";
+import {
+  type ReservationListRow,
+  reservationGroups,
+} from "./reservation-list-model";
 import { reservationsListAtom } from "./reservations-list-state";
 import { AutomaticRefresh } from "./status-refresh-rules";
 
@@ -168,7 +171,7 @@ test("before its day the screen says when the PIN shows and keeps the booking's 
   }
 });
 
-test("a Team Table booking keeps its access times before the day and its seats once it ends", () => {
+test("a booking keeps its access times before the day and its choices once it ends", () => {
   const now = new Date();
   const at = DateTime.makeUnsafe(now);
   const orderId = sampleOrderIds.teamTable;
@@ -190,14 +193,14 @@ test("a Team Table booking keeps its access times before the day and its seats o
   });
   const show = (
     access: Parameters<typeof accessScreenStateOf>[0],
-    countdown = AccessWindowState.Ended()
+    booking: ReservationListRow = row
   ) => {
     const registry = AtomRegistry.make({
       initialValues: [
         Atom.initialValue(reservationAccessAtom(orderId), access),
         Atom.initialValue(
           accessCountdownAtom(accessWindowKey(window)),
-          AsyncResult.success(Option.some(countdown))
+          AsyncResult.success(Option.some(AccessWindowState.Ended()))
         ),
         Atom.initialValue(invitedReservationsAtom, AsyncResult.initial(true)),
         Atom.initialValue(
@@ -206,7 +209,7 @@ test("a Team Table booking keeps its access times before the day and its seats o
             groups: reservationGroups(
               {
                 ...sampleWorkspaceData("linked", now).history,
-                current: [row],
+                current: [booking],
               },
               at
             ),
@@ -243,16 +246,37 @@ test("a Team Table booking keeps its access times before the day and its seats o
       m.reservations_access_from({}, locale)
     );
 
-    const ended = show(AsyncResult.success({ code: "482915", ...window }));
-    const again = findAll(ended, "Pressable").find((button) =>
-      findAll(button, "Text").some(
-        (label) => textOf(label) === m.reservations_book_again({}, locale)
-      )
-    );
-    const press = again?.props.onPress;
-    if (typeof press !== "function") throw new Error("Expected Book again");
-    press();
-    expect(push).toHaveBeenCalledWith(teamTableSeatsHref(3));
+    const bookAgain = (booking: ReservationListRow) => {
+      const ended = show(
+        AsyncResult.success({ code: "482915", ...window }),
+        booking
+      );
+      const again = findAll(ended, "Pressable").find((button) =>
+        findAll(button, "Text").some(
+          (label) => textOf(label) === m.reservations_book_again({}, locale)
+        )
+      );
+      const press = again?.props.onPress;
+      if (typeof press !== "function") throw new Error("Expected Book again");
+      press();
+    };
+    bookAgain(row);
+    expect(push).toHaveBeenLastCalledWith(teamTableSeatsHref(3));
+
+    bookAgain({
+      ...row,
+      product: { kind: "office" },
+      seats: null,
+      bookedSelection: {
+        selection: {
+          family: "office",
+          date: "2026-11-20",
+          endDate: "2026-11-22",
+          seats: 4,
+        },
+      },
+    });
+    expect(push).toHaveBeenLastCalledWith("/book/office?dayCount=3");
   } finally {
     router.mockRestore();
   }

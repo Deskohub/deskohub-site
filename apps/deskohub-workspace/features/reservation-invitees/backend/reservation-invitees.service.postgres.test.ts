@@ -59,6 +59,7 @@ import { ReservationAccessRepository } from "@/features/reservation-access/backe
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { syntheticSealedStateKeyRing } from "@/shared/testing/sealed-state-keys.test-utils";
 import { captureDatabaseQueryLogsWithExit } from "@/shared/testing/workspace-database-query-log.test-utils";
 import {
@@ -313,8 +314,10 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await run(
       WorkspaceReservationRepository.use((repository) =>
         Effect.gen(function* () {
-          expect(yield* repository.claimHoldCreation(rejected)).toBe(true);
-          yield* repository.releaseHoldCreation(rejected);
+          const claimedAt = requireValue(
+            yield* repository.claimHoldCreation(rejected)
+          );
+          yield* repository.releaseHoldCreation({ id: rejected, claimedAt });
           expect((yield* repository.findById(rejected))?.reservationState).toBe(
             "draft"
           );
@@ -982,6 +985,57 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     expect(sent).toEqual(["invitation"]);
     expect(await notices()).toHaveLength(1);
   });
+
+  test.each(["request-changed", "replay-expired"] as const)(
+    "a deliberate resend sends a new email after an invitation ended uncertain (%s)",
+    async (uncertainty) => {
+      const {
+        acceptedCount,
+        attempts,
+        delivery,
+        drain,
+        notices,
+        resend,
+        sent,
+        tick,
+      } = await prepareGuestNotices();
+      delivery.loseProcessAfterAcceptance = true;
+      await expect(resend()).rejects.toThrow(
+        "Synthetic process loss after provider acceptance"
+      );
+      delivery.loseProcessAfterAcceptance = false;
+      if (uncertainty === "request-changed") delivery.bookerName = "Sam";
+      else delivery.simulateExpiredProviderKey = true;
+
+      expect(
+        await drain(uncertainty === "request-changed" ? tick(2) : tick(25 * 60))
+      ).toMatchObject({ delivered: 0, uncertain: 1 });
+      const [uncertain] = await notices();
+      expect(uncertain).toMatchObject({ uncertainty });
+      // Never told as sent, and never repeated on its own.
+      expect(await acceptedCount()).toBe(0);
+      expect(await drain(tick(26 * 60))).toMatchObject({ delivered: 0 });
+      expect(sent).toEqual(["invitation"]);
+
+      delivery.outage = true;
+      await expect(resend()).rejects.toThrow();
+      expect(await acceptedCount()).toBe(0);
+      expect(sent).toEqual(["invitation"]);
+      delivery.outage = false;
+      expect(await drain(tick(27 * 60))).toMatchObject({ delivered: 1 });
+
+      expect(sent).toEqual(["invitation", "invitation"]);
+      expect(await acceptedCount()).toBe(1);
+      expect(attempts.at(-1)?.noticeId).not.toBe(uncertain?.id);
+      expect(
+        (await notices()).find(({ id }) => id === uncertain?.id)
+      ).toMatchObject({ uncertainty });
+      await expect(resend()).rejects.toMatchObject({
+        _tag: "InvitationResendRefused",
+        refusal: { reason: "cooldown" },
+      });
+    }
+  );
 
   test("a worker recovers an interrupted resend that adopted an ended office's automatic notice", async () => {
     const {

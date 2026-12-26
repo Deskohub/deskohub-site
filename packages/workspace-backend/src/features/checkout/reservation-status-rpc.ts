@@ -1,13 +1,11 @@
 import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
-  Caller,
   CheckoutStatusUnavailable,
   type PaymentAnalytics,
   type RefreshReservationStatusRequest,
 } from "@deskohub/workspace-rpc";
 import { Context, Effect, Layer, Schema } from "effect";
-import { Cookies } from "effect/http";
 import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
@@ -20,8 +18,8 @@ import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
+import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backend/google-calendar-workspace-limitations.service";
-import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
 import { ReservationRecords } from "../reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -160,11 +158,8 @@ export const makeRefreshReservationStatusRpc = <E, R>(
   Effect.fnUntraced(function* (
     input: typeof RefreshReservationStatusRequest.Type
   ) {
-    const { cookie } = yield* Caller;
     const orderId = workspaceReservationIdSchema.make(input.orderId);
-    const accessCookie = Cookies.parseHeader(cookie ?? "")[
-      getReservationAccessCookieName(orderId)
-    ];
+    const accessCookie = yield* callerAccessCookie(orderId);
     const analytics: (typeof PaymentAnalytics.Type)[] = [];
     const publications: QueuePublication[] = [];
     const lookup = {
