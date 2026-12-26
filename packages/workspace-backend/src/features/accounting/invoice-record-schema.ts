@@ -38,9 +38,9 @@ export const invoiceRecordSchema = Schema.Struct({
       correctiveDocumentNumber: correctiveDocumentNumberSchema,
     })
   ),
-  partialCredits: Schema.optionalKey(
-    Schema.Array(invoicePartialCreditFactSchema)
-  ).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+  partialCredits: Schema.Array(invoicePartialCreditFactSchema).pipe(
+    Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
+  ),
   archivedAt: Schema.NullOr(instantFromIsoStringSchema),
   replacesInvoiceId: Schema.NullOr(invoiceIdSchema),
   replacedByInvoiceId: Schema.NullOr(invoiceIdSchema),

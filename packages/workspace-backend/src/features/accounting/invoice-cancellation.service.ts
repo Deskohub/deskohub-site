@@ -711,7 +711,7 @@ export class InvoiceCancellationService extends Context.Service<
             changed: false,
             record: existingPartial,
             claims: [],
-          };
+          } satisfies WithdrawalInvoiceRecording;
         }
         if (invoice.cancellation !== null) {
           const existingCancellation = yield* findCancellation(invoice.id);
@@ -722,7 +722,7 @@ export class InvoiceCancellationService extends Context.Service<
               changed: false,
               record: existingCancellation,
               claims: [],
-            };
+            } satisfies WithdrawalInvoiceRecording;
           }
           return null;
         }
@@ -753,7 +753,7 @@ export class InvoiceCancellationService extends Context.Service<
             kind: "full_cancellation",
             invoiceNumber: invoice.invoiceNumber,
             ...recording,
-          };
+          } satisfies WithdrawalInvoiceRecording;
         }
 
         const recording = yield* cancellations
@@ -770,7 +770,7 @@ export class InvoiceCancellationService extends Context.Service<
           kind: "partial_credit",
           invoiceNumber: invoice.invoiceNumber,
           ...recording,
-        };
+        } satisfies WithdrawalInvoiceRecording;
       });
 
       const recordForWithdrawal = Effect.fn(
