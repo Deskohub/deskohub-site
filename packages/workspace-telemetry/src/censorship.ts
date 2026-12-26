@@ -322,13 +322,26 @@ const censorStackTrace = (stack: string, message: string): string => {
 const isEffectDrizzleQueryError = <T>(
   value: T
 ): value is T & EffectDrizzleQueryError =>
-  Predicate.isObject(value) &&
-  "_tag" in value &&
-  value._tag === "EffectDrizzleQueryError" &&
-  "params" in value &&
-  Array.isArray(value.params);
+  Result.getOrElse(
+    Result.try(
+      () =>
+        Predicate.isObject(value) &&
+        "_tag" in value &&
+        value._tag === "EffectDrizzleQueryError" &&
+        "params" in value &&
+        Array.isArray(value.params)
+    ),
+    () => false
+  );
 
 type LogValueCensorship = WeakMap<object, unknown>;
+
+// A logged value can be anything a library threw: a field its type promises
+// may be missing, and an accessor or a proxy may throw when it is read.
+const readField = (value: Error | LogAnnotations, key: string): unknown =>
+  Result.getOrUndefined(
+    Result.try((): unknown => Reflect.get(value, key, value))
+  );
 
 // Censors a value that holds other values one step at a time: it yields each
 // held value and gets its censored form back, so deep nesting grows a heap
@@ -557,17 +570,21 @@ const nativeStackGetter = Object.getOwnPropertyDescriptor(
 )?.get;
 
 // An error's own stack trace: a data property or the engine's own accessor,
-// never an accessor that other code defined. The engine's getter formats the
-// trace through `Error.prepareStackTrace`, which can throw.
-const findOwnStack = (value: Error): unknown => {
-  const property = Object.getOwnPropertyDescriptor(value, "stack");
-  if (property === undefined) return undefined;
-  if ("value" in property) return property.value;
-  const getter = property.get;
-  return getter !== undefined && getter === nativeStackGetter
-    ? Result.getOrUndefined(Result.try(() => getter.call(value)))
-    : undefined;
-};
+// never an accessor that other code defined. Both engines can format the
+// trace only when it is read, from the error's name and message or through
+// `Error.prepareStackTrace`, and that can throw.
+const findOwnStack = (value: Error): unknown =>
+  Result.getOrUndefined(
+    Result.try((): unknown => {
+      const property = Object.getOwnPropertyDescriptor(value, "stack");
+      if (property === undefined) return undefined;
+      if ("value" in property) return property.value;
+      const getter = property.get;
+      return getter !== undefined && getter === nativeStackGetter
+        ? getter.call(value)
+        : undefined;
+    })
+  );
 
 const censorErrorClassification = (
   value: Error | PlainFailure["failure"],
@@ -599,7 +616,7 @@ function* censorNativeError(
 ): CensorSteps {
   const result: MutableLogAnnotations = {
     // Any code can set `name`, so it passes the same filter as `_tag`.
-    errorType: censorErrorClassificationValue(value.name),
+    errorType: censorErrorClassificationValue(readField(value, "name")),
     message: CENSORED_LOG_VALUE,
   };
   seen.set(value, result);
@@ -607,11 +624,15 @@ function* censorNativeError(
 
   const stack = findOwnStack(value);
   if (Predicate.isString(stack)) {
-    result.stack = censorStackTrace(stack, value.message);
+    const message = readField(value, "message");
+    result.stack = censorStackTrace(
+      stack,
+      Predicate.isString(message) ? message : ""
+    );
   }
 
   if ("cause" in value) {
-    result.cause = yield* censorFailure(value.cause);
+    result.cause = yield* censorFailure(readField(value, "cause"));
   }
 
   const errors = findOwnDataProperty(value, "errors");
@@ -671,10 +692,10 @@ function* censorPlainFailure(
 // The message a record's stack trace starts with: its exception message, or
 // else its message.
 const findRecordStackMessage = (value: LogAnnotations) => {
-  if (Predicate.isString(value["exception.message"])) {
-    return value["exception.message"];
-  }
-  return Predicate.isString(value.message) ? value.message : undefined;
+  const exceptionMessage = readField(value, "exception.message");
+  if (Predicate.isString(exceptionMessage)) return exceptionMessage;
+  const message = readField(value, "message");
+  return Predicate.isString(message) ? message : undefined;
 };
 
 function* censorRecord(
@@ -683,15 +704,14 @@ function* censorRecord(
 ): CensorSteps {
   const result: MutableLogAnnotations = {};
   seen.set(value, result);
-  const databaseQuery = Predicate.isString(value.query)
-    ? value.query
-    : undefined;
+  const query = readField(value, "query");
+  const databaseQuery = Predicate.isString(query) ? query : undefined;
   const stackMessage = findRecordStackMessage(value);
 
-  for (const [key, nestedValue] of Object.entries(value)) {
+  for (const key of Object.keys(value)) {
     result[key] = yield* censorLogRecordValue(
       key,
-      nestedValue,
+      readField(value, key),
       seen,
       databaseQuery,
       stackMessage
@@ -756,8 +776,33 @@ const censorWithoutSteps = <T>(value: T, seen: LogValueCensorship): unknown => {
   return Cause.isCause(value) ? censorCauseInternal(value, seen) : value;
 };
 
+// The next step of a value, which a value that can't be read ends censored.
+const takeCensorStep = <T>(
+  steps: CensorSteps,
+  censored: T
+): IteratorResult<unknown, unknown> =>
+  Result.getOrElse(
+    Result.try(() => steps.next(censored)),
+    () => ({ done: true, value: CENSORED_LOG_VALUE })
+  );
+
+// The steps for a held value, or its censored form when it needs none or
+// can't be read.
+const startHeldValue = <T>(
+  value: T,
+  seen: LogValueCensorship
+): { readonly steps: CensorSteps } | { readonly censored: unknown } =>
+  Result.getOrElse(
+    Result.try(() => {
+      const steps = findCensorSteps(value, seen);
+      return steps ? { steps } : { censored: censorWithoutSteps(value, seen) };
+    }),
+    () => ({ censored: CENSORED_LOG_VALUE })
+  );
+
 // Runs censor steps to completion, starting the steps of each value they
-// yield and resuming them with its censored form.
+// yield and resuming them with its censored form. Never throws: logging a
+// failure must not replace it with another one.
 const runCensorSteps = (
   steps: CensorSteps,
   seen: LogValueCensorship
@@ -767,35 +812,44 @@ const runCensorSteps = (
   let censored: unknown;
 
   while (current) {
-    const step = current.next(censored);
+    const step = takeCensorStep(current, censored);
     if (step.done) {
       censored = step.value;
       current = suspended.pop();
       continue;
     }
 
-    const nested = findCensorSteps(step.value, seen);
-    if (nested) {
+    const held = startHeldValue(step.value, seen);
+    if ("steps" in held) {
       suspended.push(current);
-      current = nested;
+      current = held.steps;
     } else {
-      censored = censorWithoutSteps(step.value, seen);
+      censored = held.censored;
     }
   }
 
   return censored;
 };
 
+function* censorHeldValue<T>(value: T): CensorSteps {
+  return yield value;
+}
+
 const censorLogValueInternal = <T>(
   value: T,
   seen: LogValueCensorship
-): unknown => {
-  const steps = findCensorSteps(value, seen);
-  return steps ? runCensorSteps(steps, seen) : censorWithoutSteps(value, seen);
-};
+): unknown => runCensorSteps(censorHeldValue(value), seen);
 
 export const censorLogValue = <T>(value: T): unknown =>
   censorLogValueInternal(value, new WeakMap());
+
+// A defect can be any thrown value, so only a structured error keeps its
+// shape; a plain object could be a whole payload.
+function* censorDefect<T>(defect: T): CensorSteps {
+  return isStructuredErrorCause(defect) || defect instanceof Config.ConfigError
+    ? yield* censorFailure(defect)
+    : CENSORED_LOG_VALUE;
+}
 
 const isStructuredErrorCause = (cause: unknown): boolean =>
   Cause.isCause(cause) ||
@@ -817,15 +871,8 @@ const censorCauseInternal = (
         Cause.makeFailReason(runCensorSteps(censorFailure(reason.error), seen))
       );
     } else if (Cause.isDieReason(reason)) {
-      // A defect can be any thrown value, so only a structured error keeps
-      // its shape; a plain object could be a whole payload.
       reasons.push(
-        Cause.makeDieReason(
-          isStructuredErrorCause(reason.defect) ||
-            reason.defect instanceof Config.ConfigError
-            ? runCensorSteps(censorFailure(reason.defect), seen)
-            : CENSORED_LOG_VALUE
-        )
+        Cause.makeDieReason(runCensorSteps(censorDefect(reason.defect), seen))
       );
     } else {
       reasons.push(reason);
@@ -918,7 +965,8 @@ const toOtelValue = <T>(value: T): AnyValue => {
   }
 
   return Result.try(() => JSON.stringify(value)).pipe(
-    Result.getOrElse(() => String(value))
+    Result.orElse(() => Result.try(() => String(value))),
+    Result.getOrElse(() => CENSORED_LOG_VALUE)
   );
 };
 

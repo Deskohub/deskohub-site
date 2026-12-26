@@ -78,11 +78,32 @@ stays the place where the choice is made; the account copies it.
   that way keeps the earlier save's timestamp, so a later mirror takes it only
   while that timestamp is newer than the account's latest decision.
 - A banner save while signed in is a decision made now, not a mirror; it
-  never waits on the ordering rule.
+  never waits on the ordering rule. Only a save that answers the banner or
+  changes the analytics choice is one. A change to another category records
+  nothing: Next runs it after a preference save still in flight, while the
+  cookie can still accept analytics, so it would grant again what that save
+  withdrew.
 - The banner appears late, once the session is known, so it takes focus only
   when nobody is using the page. Over an open pop-up or a field in use it
   shows without focus and a status region announces it (`isVisitorBusy` in
   `consent-banner.tsx`). Don't make pop-ups guard against it one by one.
+- A confirmed account decision reaches the device through
+  `expectAccountDecision` (`features/legal/device-account-decision.ts`), never
+  a session check of the caller's own: the server already verified the
+  account, so a pending or failed check (a 429, a lost connection) holds
+  nothing back; an account change since the request does. The visitor's own
+  withdrawal yields only to analytics newly accepted in that tab, or to
+  another account verified since. Apply it from the action's promise, since
+  the hook's callbacks never run after the visitor leaves the page. The native
+  app's counterpart is `takeAccountDecision`.
+- A preference save without a clear answer (a lost connection, a server
+  error) may still have been recorded, so the site and the app read the
+  preference back and treat the save as done when the account holds the
+  requested value, dated when the save was sent. On the site the read also
+  names its account: another account's preference confirms nothing, and a
+  grant reaches the device only when the session check had verified that
+  account at the click. When the read fails too, the device stays as it was
+  until its next signed-in page load.
 - A device without a well-formed consent cookie records nothing; an
   unreadable cookie is never read as a withdrawal.
 - Recording never changes what the visitor sees and never blocks sign-in or

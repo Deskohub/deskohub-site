@@ -26,6 +26,15 @@ export type HostedScenario = {
   readonly stuckAfterChallenge?: "nexi-page" | "own-page";
   /** When Nexi answers one of its page's calls with a 503. */
   readonly serverError?: "before-payment" | "during-payment";
+  /** Simulates a Nexi card-form field_settings response and missing iframe input. */
+  readonly cardFieldFault?: {
+    readonly field: "cardholder_email" | "cardholder_name";
+    readonly omitInput: boolean;
+    readonly status?: number;
+    readonly timing?: "before-payment" | "during-payment";
+  };
+  /** Renders the Continue button disabled, as Nexi does while the form is incomplete. */
+  readonly continueDisabled?: boolean;
 };
 
 type HostedState = {
@@ -102,13 +111,37 @@ export const hostedPaymentServer = Bun.serve({
         headers: { "content-type": "application/json" },
       });
     }
+    if (url.pathname.startsWith("/fe/build/field_settings/")) {
+      const fault = state.options.cardFieldFault;
+      const requestedId = url.pathname.split("/").at(-1);
+      const status =
+        fault && requestedId === fault.field.toUpperCase() && fault.status
+          ? fault.status
+          : 200;
+      return new Response("{}", {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    }
     if (url.pathname === "/field") {
       const entry = fieldNames.find(
         ([key]) => key === url.searchParams.get("field")
       );
       if (!entry) return new Response(null, { status: 404 });
       const [field, label] = entry;
+      const fault = state.options.cardFieldFault;
+      const isFaultedField = fault?.field === field;
+      const fetchSettings =
+        isFaultedField &&
+        fault.status !== undefined &&
+        fault.timing !== "before-payment"
+          ? `fetch('/fe/build/field_settings/${field.toUpperCase()}${query}&lang=0');`
+          : "";
+      if (isFaultedField && fault.omitInput) {
+        return html(`<script>${fetchSettings}</script>`);
+      }
       return html(`<input aria-label="${label}"><script>
+        ${fetchSettings}
         const input = document.querySelector('input');
         let typed = false;
         input.addEventListener('keydown', () => { typed = true; });
@@ -152,7 +185,7 @@ export const hostedPaymentServer = Bun.serve({
     const views = new Map([
       [
         "card",
-        `${frameMarkup}<button data-action="continue">Continue</button>`,
+        `${frameMarkup}<button data-action="continue" ${state.options.continueDisabled ? "disabled" : ""}>Continue</button>`,
       ],
       [
         "saved",
@@ -238,6 +271,22 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
       const query = `?scenario=${id}`;
       const checkoutPageUrl = `${hostedOrigin}/checkout${query}`;
       let page: Page = checkoutPage;
+      if (
+        options.cardFieldFault?.timing === "before-payment" &&
+        options.cardFieldFault.status !== undefined
+      ) {
+        const fieldId = options.cardFieldFault.field.toUpperCase();
+        await page.goto(`${hostedOrigin}/hpp/nexi/previous${query}`);
+        await page.evaluate(
+          async ({ fieldId, query }) => {
+            const response = await fetch(
+              `/fe/build/field_settings/${fieldId}${query}&lang=0`
+            );
+            await response.text();
+          },
+          { fieldId, query }
+        );
+      }
       if (options.popup) {
         await checkoutPage.goto(checkoutPageUrl);
         const opened = context.waitForEvent("page", { timeout: 10_000 });
@@ -252,10 +301,25 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
           `${hostedOrigin}/hpp/nexi/${options.savedCard ? "saved" : "card"}${query}`
         );
       }
+      const omittedField = options.cardFieldFault?.omitInput
+        ? options.cardFieldFault.field
+        : undefined;
       for (const frame of page.frames().slice(1)) {
+        if (
+          omittedField &&
+          new URL(frame.url()).searchParams.get("field") === omittedField
+        )
+          continue;
         await frame
           .locator("input")
           .waitFor({ state: "visible", timeout: 10_000 });
+      }
+      if (
+        options.cardFieldFault?.status !== undefined &&
+        options.cardFieldFault.timing !== "before-payment"
+      ) {
+        // Ensure the iframe's field_settings response has settled before the driver polls.
+        await page.waitForLoadState("networkidle", { timeout: 10_000 });
       }
       if (options.rejectionBaseline) {
         const response = page.waitForResponse(

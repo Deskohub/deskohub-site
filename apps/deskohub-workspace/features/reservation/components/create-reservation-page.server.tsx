@@ -5,11 +5,9 @@ import type {
   PreloadedAdvertisedPrice,
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
-import { getOfficeReservationDayCount } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import {
   type CheckoutOfficeSelection,
   checkoutContactQueryParam,
-  matchesHeldOfficeSelection,
   type ReservationCheckoutContact,
 } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { getReservationCustomerQueryMode } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
@@ -22,7 +20,7 @@ import {
   type ReservationCheckoutFormValues,
 } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
-import { Effect, Match, Option } from "effect";
+import { Effect, Option } from "effect";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -30,15 +28,12 @@ import { AgentBookingBanner } from "@/features/ai-assistants/components/agent-bo
 import { AgentBookingWhenEnabled } from "@/features/ai-assistants/components/agent-booking-when-enabled";
 import { payStateTokenQueryParam } from "@/features/checkout/backend/checkout";
 import { restorePayState } from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
+import type { SignedPayState } from "@/features/checkout/backend/checkout/pay-state";
 import {
   checkoutOfficeSelectionForVisitorServices,
   findCheckoutOfficeSelectionForVisitor,
 } from "@/features/checkout/backend/checkout/pay-state-checkout-view";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
-import {
-  getOfficeEditPriceSummary,
-  type HeldOfficePrice,
-} from "@/features/checkout/checkout-summary-office";
 import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
 import {
   type CanonicalPromotionCode,
@@ -89,6 +84,16 @@ const isReservationForKind = <Kind extends ReservationKind>(
   kind: Kind
 ): reservation is ReservationForKind<Kind> => reservation.kind === kind;
 
+type PayStateForKind<Kind extends ReservationKind> = Extract<
+  SignedPayState,
+  { readonly reservation: { readonly kind: Kind } }
+>;
+
+const isPayStateForKind = <Kind extends ReservationKind>(
+  payState: SignedPayState,
+  kind: Kind
+): payState is PayStateForKind<Kind> => payState.reservation.kind === kind;
+
 /** What a page's family decides from, after the request loads. */
 type ReservationPageRequest<Kind extends ReservationKind, PageData> = {
   /** Who reaches the contact-details step. */
@@ -111,8 +116,8 @@ type RestoredReservation<Kind extends ReservationKind> = {
     readonly reservationId: WorkspaceReservationId;
   };
   readonly checkoutSessionId?: CheckoutSessionId;
-  readonly heldOfficePrice?: HeldOfficePrice;
   readonly officeSelection?: CheckoutOfficeSelection;
+  readonly payState: PayStateForKind<Kind>;
   readonly reservation: ReservationForKind<Kind>;
   readonly replacementToken: string;
   readonly submittedCode?: CanonicalPromotionCode;
@@ -141,11 +146,12 @@ export type ReservationPageRestoration<Values> =
   | { readonly kind: "replaced"; readonly content: ReactNode };
 
 /** The data a family's form opens with. */
-export type ReservationPageForm<PageData, Values> = {
+export type ReservationPageForm<PageData, Values, HeldPrice = undefined> = {
   readonly checkoutCustomer: ReservationCheckoutCustomerForm;
   readonly checkoutOfficeSelection?: CheckoutOfficeSelection;
   readonly checkoutSessionId?: CheckoutSessionId;
-  readonly heldOfficePrice?: HeldOfficePrice;
+  /** The price a reopened hold keeps, as its family's `holdPrice` gives it. */
+  readonly heldPrice?: HeldPrice;
   readonly initialAdvertisedPrices: ReadonlyArray<PreloadedAdvertisedPrice>;
   readonly initialAvailability: ReadonlyArray<PreloadedWorkspaceAvailability>;
   readonly initialValues: Values;
@@ -157,10 +163,10 @@ export type ReservationPageForm<PageData, Values> = {
 };
 
 /** What a reservation page renders inside its content boundary. */
-type ReservationPageContent<PageData, Values> =
+type ReservationPageContent<PageData, Values, HeldPrice> =
   | {
       readonly kind: "form";
-      readonly form: ReservationPageForm<PageData, Values>;
+      readonly form: ReservationPageForm<PageData, Values, HeldPrice>;
       /** The offerings the page's structured data lists. */
       readonly offerings: ReadonlyArray<PublicPriceListOffering>;
     }
@@ -170,6 +176,7 @@ type ReservationPageDefinition<
   Kind extends ReservationKind,
   PageData,
   Values extends ReservationCheckoutFormValues,
+  HeldPrice = undefined,
 > = {
   /**
    * The pages above this one, ending with it, when a landing page leads
@@ -212,6 +219,22 @@ type ReservationPageDefinition<
       readonly entryPack: RestoredReservation<Kind>["entryPack"];
     }
   ) => ReservationPageRestoration<Values>;
+  /**
+   * The price a Pay edit keeps showing from its verified hold, or none once
+   * the form opens on another booking. A family without it shows current
+   * prices.
+   */
+  readonly holdPrice?: (
+    hold: Pick<RestoredReservation<Kind>, "payState"> & {
+      readonly selection: CheckoutOfficeSelection;
+    },
+    opened: {
+      readonly contactEmail?: string;
+      /** The attendees an email verification brought back, if one did. */
+      readonly draft?: CheckoutOfficeSelection;
+      readonly values: Values;
+    }
+  ) => HeldPrice | undefined;
   /** The prices and availability the form reads first for its values. */
   readonly preload: (
     values: Values,
@@ -227,7 +250,7 @@ type ReservationPageDefinition<
     scope: ReservationPageScope<PageData>
   ) => ReadonlyArray<PublicPriceListOffering>;
   readonly renderForm: (
-    form: ReservationPageForm<PageData, Values>
+    form: ReservationPageForm<PageData, Values, HeldPrice>
   ) => ReactNode;
   /** Resolves visitor-specific data before selecting and preloading the form. */
   readonly loadFormPageData?: (
@@ -270,7 +293,12 @@ export const loadRestoredReservation = Effect.fn(
   if (!payState) return undefined;
   const { reservation } = payState;
   // The token opens only for this family; another family restores nothing.
-  if (!isReservationForKind(reservation, kind)) return undefined;
+  if (
+    !isReservationForKind(reservation, kind) ||
+    !isPayStateForKind(payState, kind)
+  ) {
+    return undefined;
+  }
 
   const usesPeopleSelection =
     payState.reservation.kind === "office" ||
@@ -299,19 +327,8 @@ export const loadRestoredReservation = Effect.fn(
           reservationId: payState.orderId,
         },
       }),
-    heldOfficePrice: Match.value(payState).pipe(
-      Match.when(
-        { reservation: { kind: "office" } },
-        ({ reservation, quote }): HeldOfficePrice => ({
-          startsOn: reservation.startsOn,
-          endsOn: reservation.endsOn,
-          seats: reservation.seats,
-          summary: getOfficeEditPriceSummary(quote),
-        })
-      ),
-      Match.orElse(() => undefined)
-    ),
     officeSelection,
+    payState,
     reservation,
     replacementToken: token,
     // Restored requested intent (or the applied code on older tokens) wins
@@ -369,7 +386,8 @@ export function createReservationPage<
   const Kind extends ReservationKind,
   Values extends ReservationCheckoutFormValues,
   PageData = undefined,
->(definition: ReservationPageDefinition<Kind, PageData, Values>) {
+  HeldPrice = undefined,
+>(definition: ReservationPageDefinition<Kind, PageData, Values, HeldPrice>) {
   const generateMetadata = publicPageMetadata(definition.pathname);
 
   async function Page({ searchParams }: LocalizedReservationPageProps) {
@@ -417,11 +435,17 @@ async function ReservationPageRequestContent<
   Kind extends ReservationKind,
   PageData,
   Values extends ReservationCheckoutFormValues,
+  HeldPrice,
 >({
   definition,
   searchParams,
 }: {
-  readonly definition: ReservationPageDefinition<Kind, PageData, Values>;
+  readonly definition: ReservationPageDefinition<
+    Kind,
+    PageData,
+    Values,
+    HeldPrice
+  >;
   readonly searchParams: Promise<SearchParamsRecord>;
 }) {
   await connection();
@@ -574,8 +598,9 @@ const loadReservationPageSelection = Effect.fnUntraced(function* <
   Kind extends ReservationKind,
   PageData,
   Values extends ReservationCheckoutFormValues,
+  HeldPrice,
 >(
-  definition: ReservationPageDefinition<Kind, PageData, Values>,
+  definition: ReservationPageDefinition<Kind, PageData, Values, HeldPrice>,
   request: ReservationPageRequest<Kind, PageData>,
   scope: ReservationPageScope<PageData>
 ) {
@@ -624,8 +649,9 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
     Kind extends ReservationKind,
     PageData,
     Values extends ReservationCheckoutFormValues,
+    HeldPrice,
   >(
-    definition: ReservationPageDefinition<Kind, PageData, Values>,
+    definition: ReservationPageDefinition<Kind, PageData, Values, HeldPrice>,
     request: ReservationPageRequest<Kind, PageData>
   ) {
     const { checkoutAccount, locale, pageData, restoredReservation } = request;
@@ -644,7 +670,7 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
       return {
         kind: "replaced",
         content: selection.content,
-      } satisfies ReservationPageContent<PageData, Values>;
+      } satisfies ReservationPageContent<PageData, Values, HeldPrice>;
     }
 
     const { checkoutCustomer: seededCustomer, initialValues } =
@@ -672,23 +698,22 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
       selection.kind === "restored" || definition.kind === "table"
         ? restoredReservation?.officeSelection
         : undefined;
-    const heldOfficePrice =
-      restoredOfficeSelection && restoredReservation?.heldOfficePrice;
-    const draft = request.checkoutOfficeSelection;
     // The verified draft carries attendance. Dates come from the restored form selection.
-    const draftMatchesHold =
-      draft &&
-      restoredOfficeSelection &&
-      heldOfficePrice &&
-      "startsOn" in initialValues &&
-      initialValues.startsOn === heldOfficePrice.startsOn &&
-      "dayCount" in initialValues &&
-      initialValues.dayCount ===
-        getOfficeReservationDayCount(heldOfficePrice) &&
-      matchesHeldOfficeSelection(restoredOfficeSelection, draft, {
-        seats: heldOfficePrice.seats,
-        contactEmail: request.checkoutContact?.email,
-      });
+    const draft = request.checkoutOfficeSelection;
+    const heldPrice =
+      restoredReservation && restoredOfficeSelection
+        ? definition.holdPrice?.(
+            {
+              payState: restoredReservation.payState,
+              selection: restoredOfficeSelection,
+            },
+            {
+              contactEmail: request.checkoutContact?.email,
+              draft,
+              values: initialValues,
+            }
+          )
+        : undefined;
 
     const replacementToken = restoredReservation?.replacementToken;
     const preload = definition.preload(initialValues, scope);
@@ -708,12 +733,12 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
       kind: "form",
       form: {
         checkoutCustomer,
-        checkoutOfficeSelection: draftMatchesHold
+        // A kept price belongs to the hold's own attendees.
+        checkoutOfficeSelection: heldPrice
           ? restoredOfficeSelection
           : (draft ?? restoredOfficeSelection),
         checkoutSessionId: restoredReservation?.checkoutSessionId,
-        heldOfficePrice:
-          !draft || draftMatchesHold ? heldOfficePrice : undefined,
+        heldPrice,
         initialAdvertisedPrices,
         initialAvailability,
         initialValues,
@@ -728,6 +753,6 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
         initialAdvertisedPrices,
         scope
       ),
-    } satisfies ReservationPageContent<PageData, Values>;
+    } satisfies ReservationPageContent<PageData, Values, HeldPrice>;
   }
 );
