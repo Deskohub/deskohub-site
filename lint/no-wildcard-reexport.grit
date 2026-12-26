@@ -5,7 +5,7 @@ file($name, $body) where {
   $name <: r".*(?:apps/deskohub-workspace|packages)/.*\.(?:ts|tsx|mts|cts)$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
   not $name <: r".*/generated/.*",
-  $body <: r"(?s).*\bexport\b.*",
+  $body <: r"(?s).*\bexport\s*(?:type\s*)?(?:\*|/[/*]).*",
   $body <: contains bubble {
     or {
       `export * from $source` as $statement,

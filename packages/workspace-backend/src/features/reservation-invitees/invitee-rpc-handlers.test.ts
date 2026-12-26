@@ -12,8 +12,8 @@ import {
 } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { RpcTest } from "effect/rpc";
-import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { CacheInvalidation } from "../../shared/cache-invalidation";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
@@ -91,12 +91,7 @@ const emailKeys = ReservationInviteeEmailKeys.of({
 
 // The mocked operations above read none of these services.
 const invitationServices = Layer.mergeAll(
-  Layer.succeed(WorkspaceDatabase, {
-    get db(): never {
-      throw new Error("Synthetic database outage");
-    },
-    transaction: () => Effect.die(new Error("Synthetic database outage")),
-  }),
+  unusedWorkspaceDatabase,
   Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
   Layer.mock(WorkspaceReservationRepository)({}),
   Layer.mock(WorkspaceReservationService)({}),

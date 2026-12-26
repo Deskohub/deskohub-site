@@ -10,7 +10,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "./postgres-advisory-lock";
 
 /**
  * Connections per function instance. With Better Auth's pool (2,
- * `authDatabasePool`) the two open at most 10, as the one pool they shared did.
+ * `openAuthDatabasePool`) the two open at most 10, as the one pool they shared did.
  * Sections take at most half of the Workspace's (`WorkspaceDatabaseAdvisoryLock`).
  */
 const workspaceDatabaseConnections = 8;
