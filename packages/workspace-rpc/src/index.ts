@@ -249,6 +249,7 @@ export {
   decodeCallerHeaders,
   InvalidCallerHeaders,
   layerCallerContextClient,
+  maxCallerVisitorIdLength,
   RequireAdministrator,
   RequireCustomer,
 } from "./caller";

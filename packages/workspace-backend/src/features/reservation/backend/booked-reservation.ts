@@ -11,6 +11,17 @@ import { reservationIntervalSchema } from "@deskohub/workspace-domain/features/r
 import { dotyposReservationSeatsSchema } from "@deskohub/workspace-domain/features/reservation/reservation-seats";
 import { instantFromIsoStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 
+/**
+ * Whether a booking still holds its table in Dotypos: an unconfirmed hold does,
+ * a cancelled one doesn't.
+ */
+export const isActiveReservation = <
+  Reservation extends Pick<DotyposReservation, "status">,
+>(
+  reservation: Reservation
+): reservation is Reservation & { readonly status: "NEW" | "CONFIRMED" } =>
+  reservation.status === "NEW" || reservation.status === "CONFIRMED";
+
 /** A booked span whose end follows its start. */
 export type BookedInterval = {
   readonly startsAt: Temporal.Instant;

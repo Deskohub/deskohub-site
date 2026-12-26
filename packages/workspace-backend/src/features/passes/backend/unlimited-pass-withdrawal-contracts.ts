@@ -11,7 +11,10 @@ import {
 } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
-import type { WithdrawalAssessment } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-assessment";
+import type {
+  WithdrawalAssessment,
+  WithdrawalRefundBasis,
+} from "@deskohub/workspace-domain/features/withdrawal/withdrawal-assessment";
 import { currencyCZK } from "@deskohub/workspace-domain/shared/money/currencies";
 import {
   type Money,
@@ -29,6 +32,7 @@ import {
 } from "../../../db/database.service";
 import { passPurchases } from "../../../db/schema";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
+import { releaseWithdrawnPromotions } from "../../withdrawal/backend/withdrawn-promotions";
 import {
   type WithdrawableContract,
   type WithdrawableContractReader,
@@ -41,6 +45,7 @@ import {
   paidPassAmount,
   readPaidPassForWithdrawal,
   readPassEarlyPerformanceConsent,
+  sameRefundBasis,
 } from "./pass-withdrawal-payment";
 import { cancelUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
 
@@ -117,6 +122,7 @@ export const recordUnlimitedPassWithdrawal = Effect.fn(
   readonly submittedAt: Temporal.Instant;
   readonly paidAmount: Money;
   readonly refundAmount: Money;
+  readonly refundBasis: WithdrawalRefundBasis;
 }) {
   const { db } = yield* WorkspaceTransaction;
   const [pass] = yield* readPaidPassForWithdrawal(
@@ -136,8 +142,7 @@ export const recordUnlimitedPassWithdrawal = Effect.fn(
   }
   const earlyPerformanceConsent = yield* readPassEarlyPerformanceConsent(
     db,
-    input.orderId,
-    "unlimited"
+    input.orderId
   );
   if (earlyPerformanceConsent === undefined) return;
   const terms = assessUnlimitedPassWithdrawal({
@@ -150,7 +155,8 @@ export const recordUnlimitedPassWithdrawal = Effect.fn(
   const { accessEndsOn, refundAmount: refund, periodEndsAt } = terms;
   if (
     !sameMoneyUnit(refund, input.refundAmount) ||
-    refund.value !== input.refundAmount.value
+    refund.value !== input.refundAmount.value ||
+    !sameRefundBasis(terms.refundBasis, input.refundBasis)
   ) {
     return;
   }
@@ -159,6 +165,12 @@ export const recordUnlimitedPassWithdrawal = Effect.fn(
     .set({ status: "withdrawn", accessEndsOn })
     .where(eq(passPurchases.id, input.orderId));
   yield* markPassWithdrawalRefund(pass.attemptId, refund, input.submittedAt);
+  if (terms.refundBasis.kind === "full") {
+    yield* releaseWithdrawnPromotions({
+      paymentAttemptId: pass.attemptId,
+      releasedAt: input.submittedAt,
+    });
+  }
   yield* cancelUnlimitedAutoRenewalAuthorization(
     pass.attemptId,
     input.submittedAt
@@ -200,7 +212,7 @@ export class UnlimitedPassWithdrawalContracts extends Context.Service<
             }
             const business = snapshot.billing.purpose === "business";
             const earlyPerformanceConsent =
-              yield* readPassEarlyPerformanceConsent(db, id.value, "unlimited");
+              yield* readPassEarlyPerformanceConsent(db, id.value);
             if (earlyPerformanceConsent === undefined) return Option.none();
             return Option.some<WithdrawableContract>({
               ref: { kind, id: id.value },

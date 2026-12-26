@@ -31,6 +31,7 @@ export class PaymentLifecycleStateError extends Data.TaggedError(
   readonly operation: string;
   readonly paymentReference: PaymentLifecycleReference;
   readonly message: string;
+  readonly cause?: unknown;
 }> {}
 
 export const publicPaymentWindowExpiredFailureCode =
@@ -66,12 +67,14 @@ export type NonTerminalPaymentAttemptState = Extract<
 export const lifecycleStateError = (
   operation: string,
   paymentReference: PaymentLifecycleReference,
-  message: string
+  message: string,
+  cause?: unknown
 ) =>
   new PaymentLifecycleStateError({
     operation: `PaymentLifecycleRepository.${operation}`,
     paymentReference,
     message,
+    cause,
   });
 
 /** Reads the reservation's customer, whose first-booking lock comes next. */

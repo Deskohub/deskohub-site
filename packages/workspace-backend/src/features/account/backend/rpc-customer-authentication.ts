@@ -24,14 +24,15 @@ export const rpcCustomerAuthentication = Effect.gen(function* () {
           headers,
           query: { disableRefresh: true, disableCookieCache: true },
         }),
-      catch: () => customerAccountUnavailable("authentication.session"),
+      catch: (cause) =>
+        customerAccountUnavailable("authentication.session", cause),
     }).pipe(
       Effect.flatMap((session) =>
         decodeCustomerAccountSession(session).pipe(
-          Effect.mapError(({ reason }) =>
-            reason === "unavailable"
-              ? customerAccountUnavailable("authentication.session")
-              : new CustomerAccountAccessError({ reason })
+          Effect.mapError((error) =>
+            error.reason === "unavailable"
+              ? customerAccountUnavailable("authentication.session", error)
+              : new CustomerAccountAccessError({ reason: error.reason })
           )
         )
       )

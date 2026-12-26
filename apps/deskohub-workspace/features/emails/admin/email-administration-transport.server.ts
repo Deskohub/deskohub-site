@@ -15,11 +15,10 @@ import {
   EmailNotFound,
   EmailPublicationInvalid,
 } from "@deskohub/workspace-backend/features/emails/backend/email-persistence.service";
-import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Match, Option } from "effect";
-import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 
 const library = EmailLibrary.Default.pipe(
@@ -41,16 +40,6 @@ const refusals = {
   CallerUnauthenticated: refusedAdministrator,
   CallerForbidden: refusedAdministrator,
 };
-
-/** The backend's mutation answer, with the cache tags it invalidated expired here. */
-const expiring = <A>(answer: {
-  readonly result: A;
-  readonly invalidated: ReadonlyArray<WorkspaceCacheTag>;
-}) =>
-  Effect.sync(() => {
-    for (const tag of answer.invalidated) updateTag(tag);
-    return answer.result;
-  });
 
 /** The reusable emails that aren't archived, by title. */
 export const listReusableEmails = (locale: SupportedLocale) =>
@@ -107,7 +96,7 @@ export const createReusableEmail = (locale: SupportedLocale, title: string) =>
     local((emails) => emails.create(title)),
     (client) =>
       client.createReusableEmail({ title }).pipe(
-        Effect.flatMap(expiring),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.map(({ emailId }) => ({ emailId: EmailId.make(emailId) })),
         Effect.catchTags(refusals)
       )
@@ -133,7 +122,7 @@ export const writeReusableEmail = (
         Effect.flatMap((draft) =>
           client.writeReusableEmail({ ...input, draft })
         ),
-        Effect.flatMap(expiring),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.catchTags({
           ...refusals,
           AdminEmailNotFound: () =>

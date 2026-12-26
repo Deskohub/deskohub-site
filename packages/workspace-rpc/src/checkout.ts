@@ -20,14 +20,29 @@ export class PayStateRejected extends Schema.TaggedError<PayStateRejected>()(
   {}
 ) {}
 
+/*
+ * The backend decides its release switches itself and ignores every `release`
+ * answer below. Websites from before that still send one.
+ */
+
+const discountRelease = Schema.Struct({
+  calendarSales: Schema.Boolean,
+  customerDiscounts: Schema.Boolean,
+  discountCodes: Schema.Boolean,
+  referrals: Schema.Boolean,
+});
+
+const checkoutRelease = Schema.Struct({
+  ...discountRelease.fields,
+  coworkPasses: Schema.Boolean,
+  office: Schema.Boolean,
+  teamTable: Schema.Boolean,
+  overnight: Schema.Boolean,
+});
+
 const discountCodeFields = {
   payStateToken: Schema.NonEmptyString,
-  release: Schema.Struct({
-    calendarSales: Schema.Boolean,
-    customerDiscounts: Schema.Boolean,
-    discountCodes: Schema.Boolean,
-    referrals: Schema.Boolean,
-  }),
+  release: Schema.optionalKey(discountRelease),
 };
 
 export const ApplyCheckoutDiscountCodeRequest = Schema.Struct({
@@ -40,13 +55,7 @@ export const ClearCheckoutDiscountCodeRequest =
 
 export const PreparePayStateRequest = Schema.Struct({
   submission: Schema.JsonObject,
-  release: Schema.Struct({
-    ...discountCodeFields.release.fields,
-    coworkPasses: Schema.Boolean,
-    office: Schema.Boolean,
-    teamTable: Schema.Boolean,
-    overnight: Schema.Boolean,
-  }),
+  release: Schema.optionalKey(checkoutRelease),
   referralCode: Schema.optionalKey(Schema.String),
   analyticsConsent: Schema.optionalKey(
     Schema.Struct({
@@ -65,7 +74,7 @@ export const PreparePaymentRetryRequest = Schema.Struct({
   orderId: Schema.NonEmptyString,
   mockPayments: Schema.optionalKey(Schema.Literal(true)),
   connectionFallback: Schema.optionalKey(Schema.Literal(true)),
-  release: PreparePayStateRequest.fields.release,
+  release: Schema.optionalKey(checkoutRelease),
 });
 
 const PaymentRetryStart = Schema.Union([
@@ -94,7 +103,7 @@ const PaymentRetryStart = Schema.Union([
 const paymentMethod = Schema.Literals(["card", "qr"]);
 const paymentProvider = Schema.Literals(["nexi", "mock", "fallback"]);
 const paymentRelease = Schema.Struct({
-  ...PreparePayStateRequest.fields.release.fields,
+  ...checkoutRelease.fields,
   qrPayments: Schema.optionalKey(Schema.Boolean),
 });
 const paymentDocument = Schema.Struct({
@@ -116,7 +125,7 @@ export const SubmitReservationRequest = Schema.Struct({
   ),
   method: Schema.optionalKey(paymentMethod),
   provider: paymentProvider,
-  release: paymentRelease,
+  release: Schema.optionalKey(paymentRelease),
   referralCode: Schema.optionalKey(Schema.String),
   documents: paymentDocuments,
 });
@@ -126,7 +135,7 @@ export const ContinueReservationPaymentRequest = Schema.Struct({
   documents: paymentDocuments,
   method: paymentMethod,
   provider: paymentProvider,
-  release: paymentRelease,
+  release: Schema.optionalKey(paymentRelease),
 });
 
 const paymentAnalyticsAttempt = Schema.Struct({
@@ -140,6 +149,11 @@ const paymentAnalyticsAttempt = Schema.Struct({
   }),
 });
 
+/**
+ * Payment analytics for the website to record. The backend now sends its own
+ * and answers every booking payment with an empty list; the field stays while
+ * a website can still meet a backend from before that.
+ */
 export const PaymentAnalytics = Schema.Union([
   Schema.Struct({
     kind: Schema.Literals(["started", "completed"]),
@@ -243,7 +257,7 @@ export const RefreshReservationStatusRequest = Schema.Struct({
   returnOutcome: Schema.Literals(["success", "cancelled", "unknown"]),
   includeSupportContact: Schema.optionalKey(Schema.Boolean),
   provider: paymentProvider,
-  release: Schema.Struct({ seatingMap: Schema.Boolean }),
+  release: Schema.optionalKey(Schema.Struct({ seatingMap: Schema.Boolean })),
 });
 
 /** A hosted payment's return, to find the app screen its checkout came from. */
@@ -300,9 +314,8 @@ const NexiWebhookResult = Schema.Struct({
 
 /**
  * The backend publishes any queued work even when it refuses a Nexi
- * notification. The caller still records analytics captured before refusal.
- * `unsupported_order_kind` means the backend had no handler and wrote
- * nothing. Every current order kind settles on the backend.
+ * notification. `unsupported_order_kind` means the backend had no handler and
+ * wrote nothing. Every current order kind settles on the backend.
  */
 export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()(
   "NexiWebhookRefused",

@@ -51,10 +51,13 @@ const makeAresClient = (httpClient: HttpClient.HttpClient): AresClient =>
       ),
   });
 
-const reportUnavailable = Effect.logWarning("ARES company lookup failed").pipe(
-  Effect.annotateLogs({ registry: "ares.gov.cz" }),
-  Effect.andThen(Effect.fail(new AresLookupFailure({ reason: "Unavailable" })))
-);
+const reportUnavailable = <E>(cause: E) =>
+  Effect.logWarning("ARES company lookup failed", { cause }).pipe(
+    Effect.annotateLogs({ registry: "ares.gov.cz" }),
+    Effect.andThen(
+      Effect.fail(new AresLookupFailure({ reason: "Unavailable" }))
+    )
+  );
 
 /**
  * The generated record schema extended with a verified-subject check: the
@@ -112,7 +115,7 @@ export class AresLookupService extends Context.Service<
             Effect.catchTag(
               "VratEkonomickySubjekt404",
               () => Effect.fail(new AresLookupFailure({ reason: "NotFound" })),
-              () => reportUnavailable
+              reportUnavailable
             )
           );
 

@@ -7,18 +7,12 @@ import {
 } from "@deskohub/dotypos";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Data, Duration, Effect, Option, Schema } from "effect";
+import { Data, Duration, Effect, Option, Result } from "effect";
+import {
+  decodeTableSeatCapacity,
+  isWorkspaceCoworkTable,
+} from "../../checkout/backend/reservation/workspace-table-selection";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
-
-const coworkTableTagPrefix = "cowork:";
-
-const positiveIntegerSeatCountSchema = Schema.FiniteFromString.pipe(
-  Schema.check(Schema.isInt(), Schema.isGreaterThan(0))
-);
-
-const decodeSeatCount = Schema.decodeUnknownEffect(
-  positiveIntegerSeatCountSchema
-);
 
 interface PreviousCompleteMonth {
   readonly startsAt: Temporal.Instant;
@@ -181,26 +175,17 @@ const getCoworkSeatCapacity = Effect.fn("getCoworkSeatCapacity")(function* (
 });
 
 const hasCoworkTableTag = (table: DotyposTable) =>
-  table.tags?.some((tag) => tag.startsWith(coworkTableTagPrefix)) ?? false;
+  isWorkspaceCoworkTable(new Set(table.tags));
 
 const decodeRelevantTableSeats = (table: DotyposTable) =>
-  decodeSeatCount(table.seats).pipe(
-    Effect.mapError(
+  Effect.fromResult(
+    Result.mapError(
+      decodeTableSeatCapacity(table),
       (cause) =>
         new FaqOccupancyError({
           message: "Cowork-tagged Dotypos table has an invalid seat capacity.",
           cause,
         })
-    ),
-    Effect.flatMap((seats) =>
-      Number.isSafeInteger(seats)
-        ? Effect.succeed(seats)
-        : Effect.fail(
-            new FaqOccupancyError({
-              message:
-                "Cowork-tagged Dotypos table has an invalid seat capacity.",
-            })
-          )
     )
   );
 

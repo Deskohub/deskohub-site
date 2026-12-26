@@ -1,4 +1,4 @@
-import { Data } from "effect";
+import { Data, Predicate } from "effect";
 
 const sealedStateTokenErrorTag = "SealedStateTokenError";
 
@@ -21,6 +21,23 @@ export class SealedStateTokenError extends Data.TaggedError(
 }> {
   static readonly _tag = sealedStateTokenErrorTag;
 }
+
+const rejectedTokenCodes: ReadonlySet<unknown> = new Set<
+  SealedStateTokenError["code"]
+>(["invalid-token", "unknown-kid", "expired"]);
+
+/**
+ * Whether a caller's sealed token was rejected, rather than the key ring
+ * failing: the token is malformed, someone else's or expired. It reads the
+ * token errors that repeat this code, the Pay state's and the advertised
+ * price's, too.
+ */
+export const isRejectedToken = <E>(failure: E) =>
+  (Predicate.isTagged(failure, sealedStateTokenErrorTag) ||
+    Predicate.isTagged(failure, "PayStateTokenError") ||
+    Predicate.isTagged(failure, "AdvertisedPriceStateTokenError")) &&
+  Predicate.hasProperty(failure, "code") &&
+  rejectedTokenCodes.has(failure.code);
 
 const sealedStateTooLargeErrorTag = "SealedStateTooLargeError";
 

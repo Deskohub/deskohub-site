@@ -6,7 +6,6 @@ import {
   checkoutSummarySchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
 import { Effect, Layer, Schema } from "effect";
-import { updateTag } from "next/cache";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
 import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
@@ -23,6 +22,7 @@ import { checkoutSubmissionError } from "@/features/reservation/actions/submit-w
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -77,7 +77,7 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
   const headers = yield* currentRequestHeaders;
   const referralCode = yield* RememberedReferral.browserCode;
   const context = yield* paymentInput(documents);
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const result = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(headers, locale),
     preview,
     (client) =>
@@ -88,8 +88,7 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
       }),
     "protected-reservation",
     checkoutSubmitDeadline
-  );
-  for (const tag of invalidated) updateTag(tag);
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
   yield* capturePaymentAnalytics(result.analytics);
   const checkout = result.checkout;
   if (checkout.status === "spot_unavailable") {
@@ -145,14 +144,13 @@ export const continueReservationPaymentRemotely = Effect.fnUntraced(function* (
   const context = yield* paymentInput(
     yield* readPublishedPaymentDocuments(locale)
   );
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const result = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(headers, locale),
     preview,
     (client) => client.continueReservationPayment({ ...input, ...context }),
     "protected-reservation",
     checkoutSubmitDeadline
-  );
-  for (const tag of invalidated) updateTag(tag);
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
   yield* capturePaymentAnalytics(result.analytics);
   return result.checkout;
 });

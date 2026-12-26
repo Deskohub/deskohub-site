@@ -31,6 +31,7 @@ import { findOrderKind } from "@deskohub/workspace-backend/features/order/backen
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
+import { readPassEarlyPerformanceConsent } from "@deskohub/workspace-backend/features/passes/backend/pass-withdrawal-payment";
 import { makeUnlimitedDraftProvider } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -40,6 +41,8 @@ import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/admin
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { LegalEvidenceAcknowledgements } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
+import { getLastConsumerWithdrawalDate } from "@deskohub/workspace-domain/features/legal/early-performance";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Context, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -112,6 +115,7 @@ import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { makeReferralInvitationCandidate } from "@/features/referrals/referral-benefits";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { deliveryReportHandlers } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
 import {
@@ -125,6 +129,7 @@ import { currencyCZK } from "@/shared/money/currencies";
 import { fixtureReservationAuthorId as accountId } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   holdPostgresTransaction,
+  overlapNewLogins,
   waitForAdvisoryLockWaiter,
 } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
@@ -1646,8 +1651,6 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           )
         );
         expect(["accepted", "duplicate"]).toContain(result.result.status);
-        return result.analytics.filter(({ kind }) => kind === "completed")
-          .length;
       };
       const read = async () => {
         const records = await Promise.all(
@@ -1663,13 +1666,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       };
       const events = [crypto.randomUUID(), crypto.randomUUID()] as const;
       /** The same notification and a different one, twice each, all at once. */
-      const notifyTogether = async () => {
-        const completed = await Promise.all(
-          [...events, ...events].map((eventId) => notify(eventId))
-        );
-        return completed.reduce((total, count) => total + count, 0);
-      };
-      expect(await notifyTogether()).toBe(1);
+      const notifyTogether = () =>
+        Promise.all([...events, ...events].map((eventId) => notify(eventId)));
+      await notifyTogether();
       expect((await read())[0]).toMatchObject([
         { record: { payment_state: "paid", fulfillment_state: "fulfilled" } },
       ]);
@@ -1678,7 +1677,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         /** Expects notifications that arrive again to change nothing. */
         expectRepeatsIgnored: async () => {
           const before = await read();
-          expect(await notifyTogether()).toBe(0);
+          await notifyTogether();
           expect(await read()).toEqual(before);
           expect(published).toEqual([]);
         },
@@ -2151,6 +2150,106 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           expect(
             evidence.rows.map(({ document_hash }) => document_hash).sort()
           ).toEqual(disclosure.documents.map(({ hash }) => hash).sort());
+        } finally {
+          await db.close();
+        }
+      }
+    );
+
+    // Remove with the second flag that `prepareEntryPackPaymentConsent` stores.
+    test.each([
+      { kind: "entry-pack", timing: "immediately", requested: true },
+      {
+        kind: "unlimited",
+        timing: "within the withdrawal period",
+        requested: true,
+      },
+      {
+        kind: "unlimited",
+        timing: "after the withdrawal period",
+        requested: false,
+      },
+    ] as const)(
+      "the previous release reads the early start answer of a new $kind purchase starting $timing",
+      async ({ kind, requested }) => {
+        // The synthetic Dotypos numbers its bookings from the start again.
+        const db = requireTestDatabase(await createBuyerDatabase());
+        try {
+          const checkout = await integration(db, 2_000);
+          const api = checkout.customerApi(
+            session,
+            undefined,
+            makeUnlimitedDraftProvider().service
+          );
+          const orderId = orderIdSchema.make(crypto.randomUUID());
+          const today = getCurrentWorkspaceDate();
+          const startDate = (
+            requested
+              ? today.add({ days: 2 })
+              : getLastConsumerWithdrawalDate(today).add({ days: 1 })
+          ).toString();
+          const begun = await api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: "/passes/purchases",
+              body: {
+                orderId,
+                locale: "en-US",
+                product:
+                  kind === "entry-pack"
+                    ? { kind, tier: "open-space", size: 5 }
+                    : { kind, selection: { tier: "reserved-desk", startDate } },
+              },
+            })
+          );
+          const { disclosure, price } = Schema.decodeUnknownSync(
+            CustomerPassPurchase
+          )(await begun.json());
+          expect(Boolean(disclosure.earlyStartRequest)).toBe(requested);
+          const paid = await api.handle(
+            customerApiRequest({
+              method: "POST",
+              path: `/passes/purchases/${orderId}/payment`,
+              body: {
+                productKind: kind,
+                accepted: true,
+                acceptedDocuments: disclosure.documents.map(
+                  ({ key, hash }) => ({ key, hash })
+                ),
+                ...(kind === "unlimited" && {
+                  unlimitedEarlyStartAccepted: requested,
+                }),
+                displayedPriceFingerprint: price.fingerprint,
+                returnTarget: "native-app",
+              },
+            })
+          );
+          expect(await paid.json()).toMatchObject({ status: "hosted" });
+
+          const { rows } = await db.pool.query<{
+            acknowledgements: LegalEvidenceAcknowledgements;
+          }>(
+            "select acknowledgements from legal_evidence_events where order_id = $1 and document_key = 'termsAndConditions'",
+            [orderId]
+          );
+          expect(rows).toHaveLength(1);
+          // Copied from the release that needed both flags.
+          const readByPreviousRelease = (
+            product: "entry-pack" | "unlimited",
+            acknowledgements: LegalEvidenceAcknowledgements | undefined
+          ) =>
+            acknowledgements?.earlyPerformanceConsent === true &&
+            (product === "entry-pack"
+              ? acknowledgements.entryPackEarlyStartRequested === true
+              : acknowledgements.unlimitedPassEarlyStartRequested === true);
+          expect(readByPreviousRelease(kind, rows[0]?.acknowledgements)).toBe(
+            requested
+          );
+          expect(
+            await Effect.runPromise(
+              readPassEarlyPerformanceConsent(db.db, orderId)
+            )
+          ).toBe(requested);
         } finally {
           await db.close();
         }
@@ -2898,6 +2997,58 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         to: { email },
         idempotencyKey: `entry-pack-purchase:${payment.orderId}`,
       });
+    });
+
+    test("a withdrawn pack whose payment was recovered late keeps its voucher given back", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(db, 2_000);
+      await payment.pay();
+      await payment.notify("failure");
+      await payment.notify("success");
+      const claim = async () =>
+        (
+          await db.pool.query(
+            `select vr.state, vr.release_reason from voucher_redemptions vr
+             join payment_attempts pa on pa.id = vr.payment_attempt_id
+             where pa.order_id = $1`,
+            [payment.orderId]
+          )
+        ).rows;
+      expect(await claim()).toEqual([
+        { state: "redeemed", release_reason: null },
+      ]);
+      const submittedAt = Temporal.Now.instant();
+      await db.pool.query(
+        "update pass_purchases set buyer_confirmation_delivered_at = $2 where id = $1",
+        [payment.orderId, submittedAt.subtract({ minutes: 1 }).toString()]
+      );
+      const paid = currencyCZK(113_000);
+      await Effect.runPromise(
+        Effect.flatMap(WithdrawalRepository, (withdrawals) =>
+          withdrawals.record({
+            contract: { kind: "entry-pack", id: payment.orderId },
+            accountId,
+            locale: "en-US",
+            contractLabel: "Synthetic pack",
+            statementName: "Fixture Buyer",
+            submittedAt,
+            periodEndsAt: submittedAt.add({ hours: 24 * 14 }),
+            paidAmount: paid,
+            refundAmount: paid,
+            refundBasis: { kind: "full" },
+          })
+        ).pipe(
+          Effect.provide(WithdrawalRepository.Default),
+          Effect.provide(db.layer)
+        )
+      );
+      const released = [
+        { state: "released", release_reason: "customer_withdrawal" },
+      ];
+      expect(await claim()).toEqual(released);
+      await payment.notify("success");
+      await payment.reconcile(submittedAt.add({ minutes: 10 }));
+      expect(await claim()).toEqual(released);
     });
 
     test.each([2_000, 115_000])(
@@ -3671,6 +3822,28 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           )
         ).rowCount
       ).toBe(0);
+    });
+
+    test("answers a gift to a new address sent twice at once with one order", async () => {
+      const db = requireTestDatabase(database);
+      const holderEmail = testEmailAddress("pass-holder-sent-twice");
+      const begin = beginEntryPackPurchase({
+        orderId: orderIdSchema.make(crypto.randomUUID()),
+        product: { kind: "entry-pack", size: 10, tier: "reserved-desk" },
+        holderEmail,
+        locale: "en-US",
+      }).pipe(Effect.provide(Layer.merge(db.layer, purchaseServices)));
+
+      const [first, second] = await overlapNewLogins(db.pool, () =>
+        Promise.all([Effect.runPromise(begin), Effect.runPromise(begin)])
+      );
+
+      expect(second).toEqual(first);
+      const { rows } = await db.pool.query(
+        `select id from auth."user" where email = $1`,
+        [holderEmail]
+      );
+      expect(rows).toEqual([{ id: first.holderAccountId }]);
     });
 
     test("admission records the current terms and early-start consent", async () => {

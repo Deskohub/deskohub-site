@@ -231,6 +231,42 @@ describe("invoice administration over the Workspace backend", () => {
     expect(localLayer).not.toHaveBeenCalled();
   });
 
+  test.each([
+    {
+      action: "resend",
+      send: () => retryAdministrationInvoice({ invoiceId }),
+      result: { changed: true, needsAttention: false },
+    },
+    {
+      action: "cancellation",
+      send: () =>
+        cancelAdministrationInvoice({
+          invoiceId,
+          confirmedCustomerNotice: true,
+          reservation: { sendCancellationEmail: false },
+        }),
+      result: {
+        invoiceId,
+        outcome: "cancelled",
+        cancellation: { correctiveDocumentNumber: "D2026000001" },
+        reservation: null,
+      },
+    },
+    {
+      action: "archive",
+      send: () => archiveAdministrationInvoice({ invoiceId }),
+      result: { changed: true },
+    },
+  ])("replays the cache tags of a remote $action", async ({ send, result }) => {
+    remoteResult = Effect.succeed({
+      result,
+      invalidated: ["reservations", "records"],
+    });
+
+    expect(await send()).toHaveProperty("data");
+    expect(updateTag.mock.calls).toEqual([["reservations"], ["records"]]);
+  });
+
   test("words a remote customer refusal like the local one", async () => {
     remoteResult = Effect.fail(
       new AdminInvoiceCustomerRejected({

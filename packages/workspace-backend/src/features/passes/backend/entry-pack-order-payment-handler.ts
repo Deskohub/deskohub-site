@@ -777,9 +777,10 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
     fulfill,
     scheduleFulfillment: ({ orderId }) =>
       fulfill(orderId).pipe(
-        Effect.catch(() =>
+        Effect.catch((cause) =>
           Effect.logWarning("Entry pack fulfillment could not complete", {
             orderId,
+            cause,
           })
         )
       ),

@@ -232,8 +232,8 @@ export class CustomerAccountSections extends Context.Service<
           work.pipe(Effect.mapError((error) => new SectionFailure({ error })))
         ).pipe(
           Effect.provideService(WorkspaceDatabaseAdvisoryLock, advisoryLock),
-          Effect.catchTag("SqlError", () =>
-            Effect.fail(customerAccountUnavailable("account-link.lock"))
+          Effect.catchTag("SqlError", (cause) =>
+            Effect.fail(customerAccountUnavailable("account-link.lock", cause))
           ),
           Effect.catchTag("CustomerAccountSectionFailure", (failure) =>
             Effect.fail(failure.error)

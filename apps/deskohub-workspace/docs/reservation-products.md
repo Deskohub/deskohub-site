@@ -72,6 +72,11 @@ Prague wall-clock time, so a night across a daylight-saving change lasts 23 or
   unaffected. Customers who don't choose a stay, including those on older app
   versions, book a day stay.
 
+A shared table has room for a booking when its seats cover the most people there
+at the same time during that booking. Guests who follow each other use one seat:
+when one overnight guest leaves at 12:00 and another arrives, they take one seat
+that day, not two.
+
 Historical entry tiers (basic, plus, profi) remain decodable for stored
 reservations and reporting but are no longer saleable. A whole-cowork discount
 applies to the base price of both current offers, and a discount may instead

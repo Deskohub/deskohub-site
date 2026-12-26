@@ -17,13 +17,13 @@ export const applyDiscountCodeToPayState = Effect.fnUntraced(function* (
   return yield* applyCode(input).pipe(
     Effect.provideService(DiscountCodeCheckoutContext, {
       rememberReferral: (code) =>
-        remembered
-          .remember(code)
-          .pipe(
-            Effect.catchTag("RememberedReferralError", () =>
-              Effect.logWarning("Accepted referral code was not remembered")
-            )
-          ),
+        remembered.remember(code).pipe(
+          Effect.catchTag("RememberedReferralError", (cause) =>
+            Effect.logWarning("Accepted referral code was not remembered", {
+              cause,
+            })
+          )
+        ),
       loadPayStateHoldExpiry: (state) =>
         loadPayStateHoldExpiry(state).pipe(
           Effect.provideService(WorkspaceReservationRepository, reservations)

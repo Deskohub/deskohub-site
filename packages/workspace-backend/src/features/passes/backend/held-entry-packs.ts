@@ -1,5 +1,6 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { HeldEntryPack } from "@deskohub/workspace-domain/features/passes/held-entry-pack";
+import { getPassStatusOn } from "@deskohub/workspace-domain/features/passes/pass";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -20,14 +21,15 @@ export const getHeldEntryPackStatus = (
   pack: HeldEntryPack,
   today: PlainDate
 ) => {
-  switch (pack.status) {
+  const status = getPassStatusOn(pack, today);
+  switch (status) {
+    // A pack starts on the day it was bought or granted.
+    case "scheduled":
+      return "active";
     case "active":
-      return Temporal.PlainDate.compare(today, pack.validUntil) >= 0
-        ? "expired"
-        : "active";
     case "depleted":
     case "expired":
-      return pack.status;
+      return status;
     case "pending_payment":
     case "cancelled":
     case "withdrawn":

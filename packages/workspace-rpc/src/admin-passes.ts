@@ -290,6 +290,7 @@ export const AdminPassDetail = Schema.Struct({
       acknowledgements: Schema.NullOr(
         Schema.Struct({
           earlyPerformanceConsent: Schema.optionalKey(Schema.Literal(true)),
+          /** The flags of one product are read by older websites only. */
           entryPackEarlyStartRequested: Schema.optionalKey(
             Schema.Literal(true)
           ),

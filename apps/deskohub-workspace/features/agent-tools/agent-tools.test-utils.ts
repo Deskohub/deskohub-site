@@ -316,6 +316,7 @@ export const makeAgentToolTestServices = ({
         Layer.mergeAll(
           advisoryInventory,
           tableGate,
+          CoworkPassesReleaseGate.fromDecision(false),
           Layer.succeed(TeamTableInventory, (records, claims) =>
             Effect.succeed([
               ...getUnclassifiedTeamTableBookings(records, claims),

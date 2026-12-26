@@ -45,6 +45,7 @@ import { canonicalPromotionCodeSchema } from "@/features/discounts/persistence-c
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { currencyCZK } from "@/shared/money/currencies";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import { connectUnreachableWorkspaceDatabase } from "@/shared/testing/unreachable-workspace-database.test-utils";
 import {
   collectDatabaseQueryLogs,
@@ -305,6 +306,61 @@ const insertDiscountedBooking = async (input: {
     );
     subtotal -= application.amountValue;
   }
+};
+
+/** A paid Entry pack of the customer, withdrawn from in full when asked. */
+const insertPaidPass = async (
+  dotyposCustomerId: DotyposCustomerId,
+  input: {
+    readonly withdrawnInFull?: boolean;
+    readonly discount?: {
+      readonly publicDiscountId: string;
+      readonly amountValue: number;
+    };
+  } = {}
+) => {
+  const { db, pool } = requireTestDatabase(testDatabase);
+  const orderId = uniqueId();
+  await pool.query(
+    `insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state,
+       paid_at, fulfilled_at)
+     values ($1, 'pass-purchase', $2, 'paid', 'fulfilled', now(), now())`,
+    [orderId, dotyposCustomerId]
+  );
+  // The discount covered the whole price, so the payment stays internal.
+  const attemptId = `referral-pass-attempt-${uniqueId()}`;
+  await pool.query(
+    `insert into payment_attempts (id, order_id, provider, state, amount_value,
+       amount_exponent, currency) values ($1, $2, 'internal', 'paid', 0, 2, 'CZK')`,
+    [attemptId, orderId]
+  );
+  if (input.discount) {
+    await pool.query(
+      `insert into discount_applications (payment_attempt_id, sequence, public_discount_id, label, adjustment, product_identity, subtotal_before_value, subtotal_before_exponent, subtotal_before_currency, applied_amount_value, applied_amount_exponent, applied_amount_currency, subtotal_after_value, subtotal_after_exponent, subtotal_after_currency, provenance)
+       values ($1, 0, $2, 'Synthetic', '{}', '{}', $3, 2, 'CZK', $3, 2, 'CZK', 0, 2, 'CZK', '{}')`,
+      [attemptId, input.discount.publicDiscountId, input.discount.amountValue]
+    );
+  }
+  if (input.withdrawnInFull) {
+    await Effect.runPromise(
+      insertContractWithdrawal(db, { kind: "entry-pack", contractId: orderId })
+    );
+  }
+};
+
+const deletePasses = async (customerIds: readonly DotyposCustomerId[]) => {
+  const { pool } = requireTestDatabase(testDatabase);
+  const passes = `select id from orders where kind = 'pass-purchase' and dotypos_customer_id = any($1)`;
+  await pool.query(
+    `delete from contract_withdrawals where contract_id in (${passes})`,
+    [customerIds]
+  );
+  await pool.query(
+    `delete from discount_applications where payment_attempt_id in
+       (select id from payment_attempts where order_id in (${passes}))`,
+    [customerIds]
+  );
+  await pool.query(`delete from orders where id in (${passes})`, [customerIds]);
 };
 
 const deleteBookings = async (customerIds: readonly DotyposCustomerId[]) => {
@@ -964,6 +1020,14 @@ describe.skipIf(!testDatabase)("ReferralService on disposable Postgres", () => {
         { publicDiscountId: referrerDiscountId, amountValue: 700 },
       ],
     });
+    // A pass counts like a booking until the customer withdraws in full.
+    await insertPaidPass(referrerCustomerId, {
+      discount: { publicDiscountId: referrerDiscountId, amountValue: 2000 },
+    });
+    await insertPaidPass(referrerCustomerId, {
+      withdrawnInFull: true,
+      discount: { publicDiscountId: referrerDiscountId, amountValue: 600 },
+    });
     await insertDiscountedBooking({
       dotyposCustomerId: otherCustomer,
       attempt: "paid",
@@ -1000,11 +1064,12 @@ describe.skipIf(!testDatabase)("ReferralService on disposable Postgres", () => {
         eligibleInviteeCount: 1,
         discount: "5",
         savings: [
-          { value: 12234, exponent: 2, currency: "CZK" },
+          { value: 14234, exponent: 2, currency: "CZK" },
           { value: 200, exponent: 2, currency: "EUR" },
         ],
       });
     } finally {
+      await deletePasses([referrerCustomerId]);
       await deleteBookings([
         referrerCustomerId,
         recentInvitee,
@@ -2310,6 +2375,45 @@ describe.skipIf(!testDatabase)(
           );
         } finally {
           await deleteBookings([expiredCustomerId]);
+          await context.cleanup();
+        }
+      }
+    );
+
+    test.each([
+      { pass: "paid", under: "their own", verdict: "ineligible" },
+      { pass: "paid", under: "an expired", verdict: "ineligible" },
+      { pass: "fully withdrawn", under: "their own", verdict: "accepted" },
+      { pass: "fully withdrawn", under: "an expired", verdict: "accepted" },
+    ])(
+      "decides by a $pass pass under $under record",
+      async ({ pass, under, verdict }) => {
+        const context = await createVerdictContext();
+        const expiredCustomerId = uniqueDotyposId();
+        const passCustomerId =
+          under === "an expired"
+            ? expiredCustomerId
+            : context.invitee.dotyposCustomerId;
+        const layer = makeReferralLayer(
+          context.invitee,
+          undefined,
+          undefined,
+          undefined,
+          returningCustomers(context, expiredCustomerId)
+        );
+        try {
+          await insertPaidPass(passCustomerId, {
+            withdrawnInFull: pass === "fully withdrawn",
+          });
+          const { code } = context.referrer;
+          expect(
+            outcomeOf(await evaluateAtCheckout(context, code, layer))
+          ).toBe(verdict === "accepted" ? "eligible" : verdict);
+          expect(outcomeOf(await acceptAtAccount(context, code, layer))).toBe(
+            verdict
+          );
+        } finally {
+          await deletePasses([passCustomerId]);
           await context.cleanup();
         }
       }

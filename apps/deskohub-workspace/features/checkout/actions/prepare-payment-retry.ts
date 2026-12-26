@@ -1,12 +1,12 @@
 "use server";
 
 import { Effect, Layer } from "effect";
-import { updateTag } from "next/cache";
 import { CheckoutPaymentRetryService } from "@/features/checkout/backend/checkout/checkout-payment-retry.service";
 import { paymentRelease } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { m } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -43,7 +43,7 @@ const preparePaymentRetryAction = defineWorkspaceAction(
       input.locale
     );
     const { mockEnabled, mode } = yield* paymentProviderSettings;
-    const { result, invalidated } = yield* withWorkspaceRpcClient(
+    const result = yield* withWorkspaceRpcClient(
       caller,
       preview,
       (client) =>
@@ -56,8 +56,7 @@ const preparePaymentRetryAction = defineWorkspaceAction(
         }),
       "protected-reservation",
       "40 seconds"
-    );
-    for (const tag of invalidated) updateTag(tag);
+    ).pipe(Effect.flatMap(updateInvalidatedTags));
     return result.retry;
   }, Effect.provide(ReferralReleaseGateRequest))
 );

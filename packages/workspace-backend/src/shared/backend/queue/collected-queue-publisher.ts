@@ -1,5 +1,9 @@
-import { Effect, Layer, Schedule } from "effect";
-import { type QueuePublication, QueuePublisher } from "./queue-publisher";
+import { type Duration, Effect, Layer, Schedule } from "effect";
+import {
+  QueueMessageSendError,
+  type QueuePublication,
+  QueuePublisher,
+} from "./queue-publisher";
 import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
 /**
@@ -15,10 +19,14 @@ export const collectQueuePublications = (publications: QueuePublication[]) =>
       }),
   });
 
-/** Publishes one message, trying again a few times before it fails. */
+/**
+ * Publishes one message, trying again a few times before it fails. `within`
+ * bounds all of its tries together.
+ */
 const publishWithRetries =
   (
-    publisher: QueuePublisher["Service"]
+    publisher: QueuePublisher["Service"],
+    within?: Duration.Duration
   ): QueuePublisher["Service"]["publish"] =>
   (publication) =>
     publisher.publish(publication).pipe(
@@ -26,6 +34,17 @@ const publishWithRetries =
         schedule: Schedule.exponential("100 millis"),
         times: 3,
       }),
+      (tries) =>
+        within === undefined
+          ? tries
+          : tries.pipe(
+              Effect.timeout(within),
+              Effect.catchTag("TimeoutError", (cause) =>
+                Effect.fail(
+                  new QueueMessageSendError({ topic: publication.topic, cause })
+                )
+              )
+            ),
       Effect.tapError((cause) =>
         Effect.logError("Queue message could not be published", {
           topic: publication.topic,
@@ -36,10 +55,16 @@ const publishWithRetries =
 
 /**
  * Sends each publication at once with the same retries, so the step that
- * produced it fails when its message can't be queued.
+ * produced it fails when its message can't be queued. `within` bounds all of
+ * a message's tries together, for a step a customer waits on.
  */
-export const retryingQueuePublisher = (publisher: QueuePublisher["Service"]) =>
-  Layer.succeed(QueuePublisher, { publish: publishWithRetries(publisher) });
+export const retryingQueuePublisher = (
+  publisher: QueuePublisher["Service"],
+  { within }: { readonly within?: Duration.Duration } = {}
+) =>
+  Layer.succeed(QueuePublisher, {
+    publish: publishWithRetries(publisher, within),
+  });
 
 /**
  * Publishes collected queue messages under their original idempotency keys.

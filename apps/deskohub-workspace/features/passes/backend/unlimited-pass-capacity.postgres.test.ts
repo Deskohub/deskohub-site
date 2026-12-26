@@ -111,7 +111,7 @@ test.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         )
       ).pipe(
         Effect.flip,
-        Effect.provide(WorkspaceTableAssignmentService.Default),
+        Effect.provide(WorkspaceTableAssignmentService.WithoutPassDayMoves),
         Effect.provide(services),
         Effect.runPromise
       );

@@ -112,6 +112,7 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
         input: RecordedRpcInput
       ) => Effect.Effect<object>;
       preparePaymentRetry: (input: RecordedRpcInput) => Effect.Effect<object>;
+      reopenPaymentPage: () => Effect.Effect<object>;
     }) => Effect.Effect<object>
   ) =>
     invoke({
@@ -130,6 +131,7 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
           rpcRequests.push({ method: "preparePaymentRetry", input });
           return reply;
         }),
+      reopenPaymentPage: () => Effect.sync(() => reply),
     }),
 }));
 const workspaceBackendPreview = await import(
@@ -408,4 +410,19 @@ test("a remote payment retry applies its tags without scheduling hold cleanup", 
     workspaceCacheTags.reservations,
   ]);
   expect(queue.published()).toEqual([]);
+});
+
+test("reopening a payment page applies its tags", async () => {
+  reply = {
+    result: { status: "unavailable" },
+    invalidated: [workspaceCacheTags.reservationRecords],
+  };
+  const { reopenPaymentPage } = await import(
+    "@/features/checkout/actions/reopen-payment-page"
+  );
+  const result = await reopenPaymentPage({ orderId, locale: "cs-CZ" });
+  expect(result).toMatchObject({ data: { status: "unavailable" } });
+  expect(updateTag.mock.calls.flat()).toEqual([
+    workspaceCacheTags.reservationRecords,
+  ]);
 });

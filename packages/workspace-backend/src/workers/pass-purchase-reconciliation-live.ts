@@ -103,10 +103,11 @@ const invitations = ReservationInvitations.Default.pipe(
   )
 );
 
-const tableAssignment = WorkspaceTableAssignmentService.Default.pipe(
-  Layer.provide(reservations),
-  Layer.provide(WorkspaceDotyposLayer)
-);
+const tableAssignment =
+  WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
+    Layer.provide(reservations),
+    Layer.provide(WorkspaceDotyposLayer)
+  );
 
 const paymentRefunds = PaymentRefundService.Default.pipe(
   Layer.provide(PaymentRefundRepository.Default),

@@ -703,9 +703,10 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
       ],
       ({ day, release }) =>
         release.pipe(
-          Effect.catch(() =>
+          Effect.catch((cause) =>
             Effect.logWarning(
-              "Unlimited pass day release needs reconciliation"
+              "Unlimited pass day release needs reconciliation",
+              { cause }
             ).pipe(Effect.as(false))
           ),
           Effect.map((ended) => (ended ? [] : [day.serviceDate]))

@@ -38,6 +38,7 @@ import {
 import {
   PreviewCandidate,
   PreviewDotyposVariable,
+  PreviewFeatureFlagOverrides,
   PreviewGoogleCalendarSettings,
   PreviewGoogleCalendarVariable,
   PreviewPaymentFulfillmentKeys,
@@ -322,6 +323,20 @@ export const previewHoldCleanupQueueSettings = (env: NodeJS.ProcessEnv) => {
   return queue;
 };
 
+/**
+ * The release switches the pilot backend opens or closes: the JSON map its
+ * website reads as `POSTHOG_FEATURE_FLAG_OVERRIDES`. A backend without one
+ * keeps every switch closed, since previews never ask PostHog.
+ */
+export const previewFeatureFlagOverrideSettings = (env: NodeJS.ProcessEnv) => {
+  const overrides = env.PREVIEW_FEATURE_FLAG_OVERRIDES || undefined;
+  if (overrides === undefined) return undefined;
+  return parse(
+    Schema.fromJsonString(PreviewFeatureFlagOverrides),
+    "The preview feature flag overrides must be a JSON object of booleans"
+  )(overrides);
+};
+
 /** The protected opt-ins one deploy applies, validated together. */
 const previewOptInSettings = (env: NodeJS.ProcessEnv) => ({
   apiCalendar: previewApiCalendarSettings(env),
@@ -329,6 +344,7 @@ const previewOptInSettings = (env: NodeJS.ProcessEnv) => ({
   automationQueue: previewAutomationQueueSettings(env),
   paymentQueues: previewPaymentQueueSettings(env),
   holdCleanupQueue: previewHoldCleanupQueueSettings(env),
+  featureFlagOverrides: previewFeatureFlagOverrideSettings(env),
 });
 
 /** Validate every protected opt-in before the branch lease and publication. */
@@ -368,6 +384,7 @@ export const previewCandidateFrom = (
     automationQueue,
     paymentQueues,
     holdCleanupQueue,
+    featureFlagOverrides,
   } = previewOptInSettings(env);
   return parse(
     PreviewCandidate,
@@ -435,6 +452,7 @@ export const previewCandidateFrom = (
     ...optional("automationQueue", automationQueue),
     ...optional("paymentQueues", paymentQueues),
     ...optional("holdCleanupQueue", holdCleanupQueue),
+    ...optional("featureFlagOverrides", featureFlagOverrides),
     ...optional(
       "accountingSnapshotKey",
       anySet({

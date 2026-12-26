@@ -42,6 +42,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { makeMemoryQueue } from "@/shared/backend/queue/memory-queue.test-utils";
 import {
   QueueMessageSendError,
@@ -174,6 +175,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       Layer.mock(FioPollWake, { wake: () => Effect.void })
     ).pipe(Layer.provideMerge(layer));
     const recovery = LatePaymentRecoveryService.Default.pipe(
+      Layer.provide(unusedTeamTableHolds),
       Layer.provide(UnpaidHoldRelease.Default),
       Layer.provide(
         Layer.mergeAll(

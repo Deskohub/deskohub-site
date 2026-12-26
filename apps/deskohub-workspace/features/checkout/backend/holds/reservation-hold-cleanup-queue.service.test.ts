@@ -14,6 +14,7 @@ import type {
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Logger } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
@@ -165,6 +166,7 @@ const deliverToCleanup = async (
   ).pipe(
     Effect.provide(
       ReservationHoldCleanupService.Default.pipe(
+        Layer.provide(noSharedPaymentWindow),
         Layer.provide(UnpaidHoldRelease.Default),
         Layer.provide(lock.layer),
         Layer.provideMerge(
@@ -783,6 +785,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       ).pipe(
         Effect.provide(
           ReservationHoldCleanupService.Default.pipe(
+            Layer.provide(noSharedPaymentWindow),
             Layer.provide(UnpaidHoldRelease.Default),
             Layer.provide(makeRecordingAdvisoryLock().layer),
             Layer.provideMerge(

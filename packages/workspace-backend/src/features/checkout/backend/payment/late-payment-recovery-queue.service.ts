@@ -63,10 +63,10 @@ export class LatePaymentRecoveryQueueService extends Context.Service<
             yield* latePaymentRecoveryTopic.publish(input).pipe(
               Effect.provideService(QueuePublisher, publisher),
               Effect.mapError(
-                (error) =>
+                (cause) =>
                   new LatePaymentRecoveryQueueError({
                     message: "Late-payment recovery could not be enqueued.",
-                    cause: error.cause,
+                    cause,
                   })
               )
             );
