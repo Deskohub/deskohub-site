@@ -152,4 +152,31 @@ test("reads what Nexi's server failed at for the card form from its last answers
     browserCheckFailed: false,
     failedFields: [],
   });
+  expect(
+    findNexiCardFormFaults(
+      [
+        `503 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_EMAIL?lang=0`,
+        `503 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_NAME?lang=0`,
+        `200 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_NAME?lang=0`,
+        `400 GET ${sandbox}/fe/build/field_settings/CARD_NUMBER?lang=0`,
+      ].join("\n")
+    )
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: ["CARDHOLDER_EMAIL"],
+  });
+  expect(
+    findNexiCardFormFaults(
+      [
+        `200 GET ${sandbox}/hpp/nexi/first-session?operationId=1`,
+        `503 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_EMAIL?lang=0`,
+        check(503),
+        `200 GET ${sandbox}/hpp/nexi/second-session?operationId=2`,
+        `200 GET ${sandbox}/fe/build/field_settings/CARD_NUMBER?lang=0`,
+      ].join("\n")
+    )
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+  });
 });
