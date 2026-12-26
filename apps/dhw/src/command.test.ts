@@ -14,6 +14,7 @@ import {
   AdministrationInvoiceId,
   AdministrationLegacyUsername,
   AdministrationOverview,
+  AdministrationPassId,
   AdministrationReservationActivity,
   type AdministrationReservationDetailType,
   type AdministrationReservationRestorationResultType,
@@ -365,6 +366,41 @@ describe("dhw mutation commands", () => {
     expect(JSON.parse(output.join(""))).toEqual(page);
   });
 
+  test("prints the operator's answer beside the cancellation it decided", async () => {
+    const reservationId = "01980000-0000-7000-8000-000000000001";
+    const event = {
+      id: crypto.randomUUID(),
+      actorAccountId: "account",
+      source: "dhw-cli",
+      beforeState: "cancelling",
+      afterState: "cancelled",
+      reason: "cancellation_completed",
+      occurredAt: "2026-08-01T10:00:00Z",
+      correlationId: crypto.randomUUID(),
+      administrationActionId: null,
+      causedByEventId: crypto.randomUUID(),
+      schemaVersion: 1,
+    } as const;
+    const { layer, output } = makeCommandLayer({
+      getReservationAudit: () =>
+        Effect.succeed({
+          reservationId,
+          events: [
+            { ...event, cancelledInTime: false },
+            { ...event, cancelledInTime: null },
+          ],
+          nextBefore: null,
+        }),
+    });
+    await runCommand(["reservations", "audit", reservationId], layer).pipe(
+      Effect.runPromise
+    );
+
+    const [answered, unasked] = output.join("\n").trim().split("\n");
+    expect(answered?.split("\t")).toHaveLength(6);
+    expect(unasked?.split("\t")).toHaveLength(5);
+  });
+
   test("prints global reservation activity as JSON", async () => {
     const activity = Schema.decodeUnknownSync(
       AdministrationReservationActivity
@@ -489,6 +525,82 @@ describe("dhw mutation commands", () => {
     expect(output).toEqual([JSON.stringify(result)]);
   });
 
+  const passId = AdministrationPassId.make(
+    "01980000-0000-7000-8000-000000000005"
+  );
+  const heldPassWithdrawal = {
+    passId,
+    product: "unlimited",
+    submittedAt: "2026-12-01T08:00:00Z",
+    refundAmount: { value: 450_000, exponent: 2, currency: "CZK" },
+    settlement: "needs_attention",
+    steps: [],
+    isHeldUp: true,
+    blocker: null,
+    days: [
+      {
+        date: "2026-12-10",
+        reason: "two-bookings",
+        bookedOn: ["2026-12-10", "2027-01-05"],
+      },
+      {
+        date: "2026-12-13",
+        reason: "not-cancelled",
+        bookedOn: ["2027-01-04"],
+      },
+      {
+        date: "2026-12-11",
+        reason: "moved-to-kept-day",
+        bookedOn: ["2026-12-03"],
+      },
+    ],
+    givenAwayDays: [{ date: "2026-12-12", bookedOn: ["2027-01-06"] }],
+  } as const;
+
+  test("lists each held-up pass withdrawal with the days that hold it up", async () => {
+    const { layer, output } = makeCommandLayer({
+      listHeldPassWithdrawals: () =>
+        Effect.succeed({ total: 1, withdrawals: [heldPassWithdrawal] }),
+    });
+
+    await runCommand(["passes", "held-withdrawals"], layer).pipe(
+      Effect.runPromise
+    );
+
+    const lines = output.join("\n");
+    expect(lines).toContain(passId);
+    for (const { date, reason, bookedOn } of heldPassWithdrawal.days) {
+      expect(lines).toContain(date);
+      expect(lines).toContain(reason);
+      for (const booked of bookedOn) expect(lines).toContain(booked);
+    }
+    expect(lines).toContain("2026-12-12");
+    expect(lines).toContain("2027-01-06");
+  });
+
+  test("retries only the confirmed pass withdrawal and prints its result", async () => {
+    const retries: string[] = [];
+    const result = {
+      outcome: "failed",
+      withdrawal: heldPassWithdrawal,
+    } as const;
+    const { layer, output } = makeCommandLayer({
+      retryPassWithdrawal: (_accessToken, id) =>
+        Effect.sync(() => {
+          retries.push(id);
+          return result;
+        }),
+    });
+
+    await runCommand(
+      ["--json", "passes", "retry-withdrawal", passId, "--yes"],
+      layer
+    ).pipe(Effect.runPromise);
+
+    expect(retries).toEqual([passId]);
+    expect(output).toEqual([JSON.stringify(result)]);
+  });
+
   test("confirms reservation cancellation and forwards the email choice", async () => {
     const cancellations: unknown[] = [];
     const { layer } = makeCommandLayer({
@@ -570,6 +682,78 @@ describe("dhw mutation commands", () => {
       { invoice: true, customerNotice: false },
       { invoice: false, customerNotice: false },
     ]);
+  });
+
+  describe("finishing a booking cancelled only in Dotypos", () => {
+    const bookingUpdatedAt = "2026-12-20T10:00:00.123456Z";
+    const cancelWith = (
+      dotyposCancellation: {
+        bookingUpdatedAt: string;
+        asksCancelledInTime: boolean;
+      } | null,
+      flags: readonly string[]
+    ) => {
+      const inputs: unknown[] = [];
+      const { layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({ invoice: null, dotyposCancellation } as never),
+        cancelReservation: (_accessToken, _id, input) =>
+          Effect.sync(() => {
+            inputs.push(input.dotyposCancellation);
+            return {
+              outcome: "cancelled",
+              email: "not_requested",
+              invoice: null,
+            } as const;
+          }),
+      });
+      return runCommand(
+        ["--json", "reservations", "cancel", reservationId, "--yes", ...flags],
+        layer
+      ).pipe(
+        Effect.result,
+        Effect.map((result) => ({ inputs, result })),
+        Effect.runPromise
+      );
+    };
+
+    test("names the booking as it was read", async () => {
+      const { inputs } = await cancelWith(
+        { bookingUpdatedAt, asksCancelledInTime: false },
+        []
+      );
+      expect(inputs).toEqual([{ bookingUpdatedAt }]);
+    });
+
+    test.each([
+      ["yes", true],
+      ["no", false],
+    ] as const)(
+      "sends the answer %s when the server asks",
+      async (flag, cancelledInTime) => {
+        const { inputs } = await cancelWith(
+          { bookingUpdatedAt, asksCancelledInTime: true },
+          ["--cancelled-in-time", flag]
+        );
+        expect(inputs).toEqual([{ bookingUpdatedAt, cancelledInTime }]);
+      }
+    );
+
+    test("cancels nothing without the answer", async () => {
+      const { inputs, result } = await cancelWith(
+        { bookingUpdatedAt, asksCancelledInTime: true },
+        []
+      );
+      expect(result).toMatchObject({
+        failure: { _tag: "InvalidMutationInputError" },
+      });
+      expect(inputs).toEqual([]);
+    });
+
+    test("sends nothing extra for a booking Dotypos still holds", async () => {
+      const { inputs } = await cancelWith(null, ["--cancelled-in-time", "yes"]);
+      expect(inputs).toEqual([undefined]);
+    });
   });
 
   test("restores a reservation with the refund acknowledgement and email choice", async () => {
@@ -2294,6 +2478,8 @@ const makeCommandLayer = ({
   authenticatedSession = session,
   revokeSession = () => Effect.succeed({ changed: false }),
   retryReservationWithdrawal = () => Effect.die("not used"),
+  listHeldPassWithdrawals = () => Effect.die("not used"),
+  retryPassWithdrawal = () => Effect.die("not used"),
   stateDirectory = `/tmp/dhw-command-test-${crypto.randomUUID()}`,
 }: {
   readonly backfillLegacyAdministrator?: WorkspaceAdminApiClient["Service"]["backfillLegacyAdministrator"];
@@ -2320,6 +2506,8 @@ const makeCommandLayer = ({
   readonly authenticatedSession?: CliSessionType;
   readonly revokeSession?: WorkspaceAdminApiClient["Service"]["revokeSession"];
   readonly retryReservationWithdrawal?: WorkspaceAdminApiClient["Service"]["retryReservationWithdrawal"];
+  readonly listHeldPassWithdrawals?: WorkspaceAdminApiClient["Service"]["listHeldPassWithdrawals"];
+  readonly retryPassWithdrawal?: WorkspaceAdminApiClient["Service"]["retryPassWithdrawal"];
   readonly stateDirectory?: string;
 } = {}) => {
   const mutations: unknown[] = [];
@@ -2337,6 +2525,8 @@ const makeCommandLayer = ({
     backfillReservationProductDetails,
     cancelReservation,
     retryReservationWithdrawal,
+    listHeldPassWithdrawals,
+    retryPassWithdrawal,
     restoreReservation,
     createInvoice,
     createStandaloneAccessCode: (

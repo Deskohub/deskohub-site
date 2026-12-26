@@ -111,6 +111,7 @@ const cancelPackBookings = Effect.fn("cancelPackBookings")(function* (
       )
     )
     .orderBy(asc(passEntryClaims.date));
+  // A cancelled pack takes no entry back, so the change releases each itself.
   for (const { id } of futureClaims) {
     yield* reservations.cancel({
       reservationId: id,

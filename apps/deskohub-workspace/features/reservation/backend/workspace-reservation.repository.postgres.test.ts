@@ -48,6 +48,7 @@ import { recordCustomerEvent } from "@/shared/backend/customer-events/customer-e
 import { rejectCustomerEventInserts } from "@/shared/backend/customer-events/customer-event-outbox.test-utils";
 import { retractCancellationEvent } from "@/shared/backend/customer-events/customer-event-retraction";
 import { ReadLimitExceededError } from "@/shared/backend/read-limit";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import {
   fixtureReservationAuthorId,
   type ReservationFixtureInput,
@@ -881,6 +882,66 @@ describe.skipIf(!testDatabase)(
         }
       );
 
+      test("runs a paid and confirmed booking until its access ends, wherever it moved", async () => {
+        const hours = (count: number) =>
+          Temporal.Now.instant().add({ hours: count });
+        const insertBooking = async (
+          stage: Parameters<typeof insertReservation>[0],
+          accessEndsAt?: Temporal.Instant
+        ) => {
+          const id = await insertReservation(stage);
+          if (accessEndsAt) {
+            await Effect.runPromise(
+              testDatabase.db.insert(reservationAccessGrants).values({
+                state: "pending",
+                workspaceReservationId: id,
+                deviceId: IgloohomeDeviceIdSchema.make("synthetic-keypad"),
+                scheduledAccessStartsAt: at(0),
+                accessStartsAt: at(0),
+                accessEndsAt,
+              })
+            );
+          }
+          return id;
+        };
+        const isRunning = (id: WorkspaceReservationId) =>
+          run((repository) => repository.isBookingRunning(id));
+
+        const booking = await insertBooking(confirmedPaid, hours(1));
+        expect(await isRunning(booking)).toBe(true);
+        for (const [accessEndsAt, running] of [
+          [hours(-1), false],
+          [hours(48), true],
+        ] as const) {
+          await Effect.runPromise(
+            testDatabase.db
+              .update(reservationAccessGrants)
+              .set({ accessEndsAt })
+              .where(
+                eq(reservationAccessGrants.workspaceReservationId, booking)
+              )
+          );
+          expect(await isRunning(booking)).toBe(running);
+        }
+
+        expect(await isRunning(await insertBooking(confirmedPaid))).toBe(false);
+        expect(
+          await isRunning(
+            await insertBooking(
+              { ...confirmedPaid, reservation: "cancelling" },
+              hours(1)
+            )
+          )
+        ).toBe(false);
+
+        // A withdrawn booking still reads confirmed until its cancellation.
+        const withdrawn = await insertBooking(confirmedPaid, hours(1));
+        await Effect.runPromise(
+          insertContractWithdrawal(testDatabase.db, { contractId: withdrawn })
+        );
+        expect(await isRunning(withdrawn)).toBe(false);
+      });
+
       test.each(["nexi", "mock"] as const)(
         "requires a refund of the paid %s attempt after operator cancellation",
         async (provider) => {
@@ -1424,6 +1485,7 @@ describe.skipIf(!testDatabase)(
               return yield* Effect.die("Expected a cancellation claim.");
             yield* repository.markAdministrationCancelled({
               audit,
+              bookedDay: Temporal.PlainDate.from("2099-01-01"),
               id,
               cancelledAt: Temporal.Now.instant(),
               claimedAt: claimed.updatedAt,
@@ -1593,6 +1655,7 @@ describe.skipIf(!testDatabase)(
         await run((repository) =>
           repository.markAdministrationCancelled({
             audit,
+            bookedDay: Temporal.PlainDate.from("2099-01-01"),
             id,
             cancelledAt: cancelledAgainAt,
             claimedAt: claimed.updatedAt,

@@ -83,6 +83,10 @@ import {
   type HttpApiGroup,
 } from "effect/http-api";
 import {
+  pragueMidnight,
+  pragueToday,
+} from "../../booking/selection/prague-date";
+import {
   fakeBookingGroup,
   fakeTeamTableGroup,
 } from "../../booking/testing/fake-booking-api";
@@ -988,11 +992,22 @@ const serverLayer = (workspace: FakeWorkspace) => {
           )
         )
         .handle("getReservationAccess", ({ params }) =>
-          Effect.flatMap(order(params.orderId), (found) =>
-            found.access === undefined
-              ? Effect.fail(new CustomerAccessCodeUnavailable())
-              : Effect.succeed(found.access)
-          )
+          Effect.flatMap(order(params.orderId), ({ access }) => {
+            if (access === undefined)
+              return Effect.fail(new CustomerAccessCodeUnavailable({}));
+            const shownFrom = pragueMidnight(
+              pragueToday(new Date(access.accessStartsAt))
+            );
+            return Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              now < shownFrom.getTime()
+                ? Effect.fail(
+                    new CustomerAccessCodeUnavailable({
+                      shownFrom: shownFrom.toISOString(),
+                    })
+                  )
+                : Effect.succeed(access)
+            );
+          })
         )
         .handle("getReservationInvoice", ({ params }) =>
           Effect.flatMap(order(params.orderId), (found) =>

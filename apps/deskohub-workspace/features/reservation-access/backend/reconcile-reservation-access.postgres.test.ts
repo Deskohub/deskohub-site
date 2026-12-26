@@ -22,13 +22,13 @@ import {
   AccessDeliveryRefresh,
   FulfillmentLedger,
 } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { workspaceReservations } from "@/db/schema";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import { ReservationAccessService } from "@/features/reservation-access/backend/reservation-access.service";
@@ -109,6 +109,7 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       Layer.mock(DotyposService, { getReservationsByIds })
     ).pipe(
       Layer.provideMerge(ReservationAccessRepository.WithSecureRandom),
+      Layer.provideMerge(WorkspaceReservationRepository.Default),
       Layer.provide(
         Layer.mock(IgloohomeService, { issueHourlyAlgoPin: issue })
       ),
@@ -172,6 +173,42 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
         ).rows[0]?.fulfillment_state,
     };
   };
+
+  test.each(["with", "without"] as const)(
+    "dates a cancellation made in Dotypos for a booking %s door access",
+    async (access) => {
+      const fixture = await setup();
+      if (access === "without") {
+        await database.pool.query(
+          "delete from reservation_access_grants where workspace_reservation_id = $1",
+          [fixture.id]
+        );
+      }
+      const readBooking = async () => {
+        const { rows } = await database.pool.query<{
+          seen: string | null;
+          updated_at: string;
+        }>(
+          "select dotypos_cancellation_seen_at::text as seen, updated_at::text from workspace_reservations where id = $1",
+          [fixture.id]
+        );
+        return rows[0];
+      };
+      const before = await readBooking();
+
+      fixture.change({ status: "CANCELLED" });
+      await fixture.reconcile();
+      await fixture.reconcile(now.add({ hours: 48 }));
+      const seen = await readBooking();
+      expect(Temporal.Instant.from(seen?.seen ?? "").equals(now)).toBe(true);
+      // Claims are stamped by it, so a sighting must not move it.
+      expect(seen?.updated_at).toBe(before?.updated_at);
+
+      fixture.change({ status: "CONFIRMED" });
+      await fixture.reconcile();
+      expect((await readBooking())?.seen).toBeNull();
+    }
+  );
 
   test("ignores an unknown Workspace reservation", async () => {
     const fixture = await setup();

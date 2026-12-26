@@ -143,12 +143,10 @@ mock.module("./pass-purchase-skeleton", () => ({
 mock.module("./choose/pass-choose", () => ({
   PassChoose: ({
     selection,
-    disabled = false,
   }: {
     selection: { tier: string; size: number };
-    disabled?: boolean;
   }) => (
-    <output id="choice" aria-disabled={disabled}>
+    <output id="choice">
       {selection.tier}/{selection.size}
     </output>
   ),
@@ -254,13 +252,6 @@ const catalog: CustomerPassCatalog = {
   ],
   unlimitedCoffeePrice: money(0),
 };
-
-/** The server's answers to resending an order whose first reply was lost. */
-const lockedRefusals = [
-  "holder-unavailable",
-  "buyer-profile-required",
-  "purchase-conflict",
-] as const;
 
 const button = async (id: string) => {
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -381,7 +372,6 @@ for (const { language, kind } of [
               expect(body).toMatchObject({
                 expectedBuyerAccountId: workspace.data.accountId,
               });
-              expect(payload.holderEmail).toBe(testEmailAddress("gift"));
               beginCalls.push(payload);
               quote = {
                 orderId: payload.orderId,
@@ -412,14 +402,13 @@ for (const { language, kind } of [
                 yield* Effect.promise(() => finishBegin.promise);
                 return HttpClientResponse.fromWeb(request, Response.json({}));
               }
-              const refusal = lockedRefusals[beginCalls.length - 2];
-              if (kind === "entry-pack" && refusal !== undefined) {
+              if (kind === "entry-pack" && beginCalls.length === 2) {
                 return HttpClientResponse.fromWeb(
                   request,
                   Response.json(
                     {
                       _tag: "CustomerPassPurchaseRefused",
-                      reason: refusal,
+                      reason: "holder-unavailable",
                     },
                     { status: 409 }
                   )
@@ -439,6 +428,9 @@ for (const { language, kind } of [
                 );
               }
               if (kind === "unlimited" && beginCalls.length === 3) {
+                return HttpClientResponse.fromWeb(request, Response.json({}));
+              }
+              if (kind === "unlimited" && beginCalls.length === 4) {
                 yield* Effect.promise(() => finishAcceptedBegin.promise);
               }
               return HttpClientResponse.fromWeb(request, Response.json(quote));
@@ -603,19 +595,15 @@ for (const { language, kind } of [
     await renderCheckout();
     expect((await button("continue")).disabled).toBe(false);
 
-    // The order may exist: the choice is locked, and the step says why.
-    const choice = () => ({
-      locked: container()
-        .querySelector("#choice")
-        ?.getAttribute("aria-disabled"),
-      explained: container().querySelector("#notice") !== null,
-    });
+    // The order may exist. Both steps say so, and Continue repeats it as sent.
     const notice = () => container().querySelector("#notice")?.textContent;
+    const unconfirmed = m.booking_checkout_unconfirmed(
+      {},
+      { locale: language }
+    );
     await press("back");
-    expect(choice()).toEqual({ locked: "true", explained: true });
-    const unconfirmedNotice = notice();
+    expect(notice()).toBe(unconfirmed);
     await press("continue");
-    await press("gift");
 
     workspace.signedIn = false;
     await press("continue");
@@ -633,48 +621,43 @@ for (const { language, kind } of [
     await press("continue");
     expect(beginCalls).toHaveLength(2);
     expect(beginCalls[0]).toEqual(beginCalls[1]);
+    expect(notice()).toBeTruthy();
+    expect(notice()).not.toBe(unconfirmed);
+    catalogAvailable = true;
+    await act(async () => {
+      registry.refresh(passCatalogAtom);
+      await settle(registry, passCatalogAtom);
+    });
 
     if (kind === "entry-pack") {
-      // The first request may still arrive, so the order stays locked. Asking
-      // to correct it or to try again would mislead: both steps say what to do.
-      const misleading = [
-        unconfirmedNotice,
-        m.pass_purchase_holder_invalid({}, { locale: language }),
-        m.pass_purchase_profile_invalid({}, { locale: language }),
-        m.booking_checkout_retry_service_unavailable({}, { locale: language }),
-      ];
-      const refusedNotices = new Set<string | null | undefined>();
-      for (const index of lockedRefusals.keys()) {
-        const refusedNotice = notice();
-        expect(refusedNotice).toBeTruthy();
-        expect(misleading).not.toContain(refusedNotice);
-        refusedNotices.add(refusedNotice);
-        await press("back");
-        expect(choice()).toEqual({ locked: "true", explained: true });
-        expect(notice()).toBe(refusedNotice);
-        await press("continue");
-        expect(notice()).toBe(refusedNotice);
-        await press("gift");
-        await press("continue");
-        expect(beginCalls).toHaveLength(index + 3);
-        expect(beginCalls.at(-1)).toEqual(beginCalls[0]);
-      }
-      expect(refusedNotices.size).toBe(lockedRefusals.length);
+      // The refusal asks for another recipient, and the form takes one.
+      await press("gift");
+      await press("continue");
+      expect(beginCalls).toHaveLength(3);
+      expect(beginCalls[2]?.orderId).not.toBe(beginCalls[1]?.orderId);
+      expect(beginCalls[2]?.holderEmail).toBe(testEmailAddress("change"));
+      expect(beginCalls[2]).not.toHaveProperty("supersedeOrderId");
     }
 
     if (kind === "unlimited") {
-      // A definite refusal explains itself and unlocks the choice.
-      expect(choice()).toEqual({ locked: "false", explained: true });
-      catalogAvailable = true;
-      await act(async () => {
-        registry.refresh(passCatalogAtom);
-        await settle(registry, passCatalogAtom);
-      });
       await press("continue");
       await press("continue");
       expect(beginCalls).toHaveLength(3);
       expect(beginCalls[2]?.orderId).not.toBe(beginCalls[1]?.orderId);
-      const accepted = beginCalls[2];
+      // The next order names the one that may have arrived, so the server
+      // retires it.
+      expect(beginCalls[2]?.supersedeOrderId).toBe(beginCalls[1]?.orderId);
+      expect(notice()).toBe(unconfirmed);
+
+      // This answer is lost too. Editing leaves that order for a new one.
+      await press("gift");
+      expect(notice()).toBeUndefined();
+      await press("continue");
+      expect(beginCalls).toHaveLength(4);
+      expect(beginCalls[3]?.orderId).not.toBe(beginCalls[2]?.orderId);
+      expect(beginCalls[3]?.supersedeOrderId).toBe(beginCalls[2]?.orderId);
+      expect(beginCalls[3]?.holderEmail).toBe(testEmailAddress("change"));
+      const accepted = beginCalls[3];
       if (!accepted) throw new Error("Expected the replacement purchase");
 
       routeFocused = false;
@@ -693,8 +676,8 @@ for (const { language, kind } of [
       });
       expect(startDateOrderIds).toContain(accepted.orderId);
       await press("continue");
-      expect(beginCalls).toHaveLength(4);
-      expect(beginCalls[3]).toEqual(accepted);
+      expect(beginCalls).toHaveLength(5);
+      expect(beginCalls[4]).toEqual(accepted);
     }
 
     expect((await button("continue")).disabled).toBe(true);

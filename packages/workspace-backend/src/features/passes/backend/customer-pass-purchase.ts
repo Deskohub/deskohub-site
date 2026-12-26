@@ -30,7 +30,6 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option, Schema } from "effect";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
-import type { CustomerAccountSession } from "../../account/backend/customer-authentication.service";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { findOrderKind } from "../../order/backend/order-kind";
@@ -94,21 +93,8 @@ const readPaymentDisclosure = Effect.fn("passes.readPaymentDisclosure")(
 
 const beginUnlimitedOrder = Effect.fn("passes.beginUnlimitedOrder")(function* (
   input: BeginPassPurchaseInput,
-  selection: UnlimitedPassSelection,
-  { accountId }: CustomerAccountSession
+  selection: UnlimitedPassSelection
 ) {
-  const { orderId, supersedeOrderId } = input;
-  if (
-    supersedeOrderId &&
-    supersedeOrderId.toLowerCase() !== orderId.toLowerCase() &&
-    !(yield* findOwnedPassPurchaseOrder(
-      supersedeOrderId,
-      accountId,
-      "unlimited"
-    ))
-  ) {
-    return yield* new EntryPackPurchaseError({ reason: "purchase-conflict" });
-  }
   const holderEmail =
     input.holderEmail === undefined
       ? undefined
@@ -160,7 +146,7 @@ const beginPassOrder = Effect.fn("passes.beginPassOrder")(function* (
     return yield* new EntryPackPurchaseError({ reason: "purchase-conflict" });
   }
   if (product.kind === "unlimited") {
-    return yield* beginUnlimitedOrder(input, product.selection, session);
+    return yield* beginUnlimitedOrder(input, product.selection);
   }
   if (input.supersedeOrderId) {
     return yield* new EntryPackPurchaseError({ reason: "purchase-conflict" });
@@ -308,17 +294,15 @@ export const startPurchase = Effect.fn("passes.startPurchase")(
 export const purchaseStartDates = Effect.fn("passes.purchaseStartDates")(
   function* (input: {
     readonly startsOn?: PlainDate;
+    /** Not read any more: the server finds the buyer's unpaid orders itself. */
     readonly supersedeOrderId?: OrderId;
   }) {
     yield* requirePassPurchasesEnabled();
     const actor = yield* CurrentCustomerAccount;
     const { accountId } = yield* actor.requireActive;
     return yield* readUnlimitedPassStartDates({
-      ...input,
+      ...(input.startsOn && { startsOn: input.startsOn }),
       buyerAccountId: accountId,
-      ...(input.supersedeOrderId && {
-        predecessorOrderIds: [input.supersedeOrderId],
-      }),
     });
   }
 );

@@ -79,15 +79,18 @@ import type { DiscountClaimError } from "../../discounts/errors";
 import { PromotionClaims } from "../../discounts/promotion-claims";
 import {
   checkEntryPackClaim,
+  checkReleasedEntryPackClaim,
   type EntryPackRedemption,
   type EntryPackUnavailableError,
   type EntryPackWithdrawalCancellation,
   type entryPackUnavailableFailureCode,
   findReservationEntryClaim,
   isEntryPackClaimCancelledByWithdrawal,
+  type ReturnedPackEntry,
   releaseReservedEntryPackClaim,
   reserveEntryPackClaim,
   reserveReleasedEntryPackClaim,
+  returnSpentEntryPackClaim,
 } from "../../passes/backend/entry-pack-redemption";
 import type { UnboundPassDayHold } from "../../passes/backend/pass-day-hold-ownership";
 import type { PendingPassDayCapacity } from "../../passes/backend/pending-pass-day-capacity";
@@ -102,6 +105,11 @@ import { staleProcessingCutoff } from "../fulfillment-run-staleness";
 import { cancellationBlockingDeliveries } from "../reservation-cancellation-policy";
 import { accessUpdateFailedCondition } from "./access-update-failure";
 import { makeAvailabilityClaims } from "./availability-claims";
+import {
+  dotyposWatchedReservationStates,
+  findCancellationRequestedAt,
+  isByEndOfDay,
+} from "./dotypos-cancellation";
 import type { LocalTableCapacityClaim } from "./open-space-move-capacity";
 import {
   appendReservationAuditEvent,
@@ -118,6 +126,7 @@ import {
   decodeWorkspaceReservation,
   findWithdrawnReservationsWithDatabase,
   findWorkspaceReservationByIdWithDatabase,
+  isWorkspaceBookingRunningWithDatabase,
   isWorkspaceReservationWithdrawnWithDatabase,
   selectCurrentWorkspaceReservationBySessionKey,
   type WorkspaceReservation,
@@ -134,10 +143,15 @@ export {
  * An operator's cancellation, a superseded checkout or one of unknown origin
  * never is.
  */
-export const retryReacquirableCancellationCauses = [
+const retryReacquirableCancellationCauses = [
   "hold_expired",
   "payment_retry",
 ] as const satisfies readonly ReservationCancellationCause[];
+
+/** Whether a payment retry may book a reservation cancelled for `cause` again. */
+export const isRetryReacquirableCancellation = (
+  cause: ReservationCancellationCause | null
+) => retryReacquirableCancellationCauses.some((own) => own === cause);
 
 /**
  * The order's active attempt is still `retriedAttemptId`, its payment ended
@@ -289,6 +303,10 @@ export interface IWorkspaceReservationRepository {
     WorkspaceReservation | null,
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
+  /** Whether a reservation is paid, confirmed and not over yet. */
+  readonly isBookingRunning: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
   /**
    * Whether a finished booking's new access details are not getting through
    * (`accessUpdateFailedCondition`).
@@ -386,6 +404,13 @@ export interface IWorkspaceReservationRepository {
   readonly checkEntryPackAvailable: (
     id: WorkspaceReservationId,
     entryPack: EntryPackRedemption
+  ) => Effect.Effect<
+    void,
+    EffectDrizzleQueryError | EntryPackUnavailableError | SqlError.SqlError
+  >;
+  /** Fails when the reservation's released Entry claim can't be taken again. */
+  readonly checkReleasedEntryPackAvailable: (
+    id: WorkspaceReservationId
   ) => Effect.Effect<
     void,
     EffectDrizzleQueryError | EntryPackUnavailableError | SqlError.SqlError
@@ -552,7 +577,10 @@ export interface IWorkspaceReservationRepository {
    * Records a requested cancellation the claim stamped `claimedAt` completed,
    * marking its paid Nexi payment for refund: the whole payment, or `refund`'s
    * target when less is owed. A full refund that releases promotions gives
-   * the payment's code, voucher and referral claims back.
+   * the payment's code, voucher and referral claims back. When staff started
+   * the cancellation by the end of `bookedDay`, or it is known to have been
+   * cancelled in Dotypos by then, the Entry pack entry that paid the booking
+   * goes back to its pack; returns it when it can be used again.
    */
   readonly markAdministrationCancelled: (
     input: Omit<
@@ -560,10 +588,34 @@ export interface IWorkspaceReservationRepository {
         IWorkspaceReservationRepository["completeRequestedCancellation"]
       >[0],
       "refund"
-    > & { readonly audit: ReservationAuditAttempt }
-  ) => ReturnType<
-    IWorkspaceReservationRepository["completeRequestedCancellation"]
+    > & {
+      readonly audit: ReservationAuditAttempt;
+      /** The Prague day the booking starts on, as Dotypos holds it. */
+      readonly bookedDay: Temporal.PlainDate;
+      /** Dotypos cancelled the booking by the end of `bookedDay`. */
+      readonly cancelledInDotyposInTime: boolean;
+      /** Staff's answer that decided it; null when they were not asked. */
+      readonly cancelledInTimeAnswer: boolean | null;
+    }
+  ) => Effect.Effect<
+    ReturnedPackEntry | null,
+    Effect.Error<
+      ReturnType<
+        IWorkspaceReservationRepository["completeRequestedCancellation"]
+      >
+    >
   >;
+  /**
+   * Records what a read of the Dotypos booking says about a cancellation made
+   * there: the first sighting while Workspace still holds the booking stays,
+   * and a booking Dotypos holds again clears it. Returns when the cancellation
+   * was first seen. Workspace's own cancellations are never sightings.
+   */
+  readonly recordDotyposCancellation: (input: {
+    readonly id: WorkspaceReservationId;
+    readonly cancelled: boolean;
+    readonly seenAt: Temporal.Instant;
+  }) => Effect.Effect<Temporal.Instant | null, EffectDrizzleQueryError>;
   readonly completeRequestedCancellation: (input: {
     readonly id: WorkspaceReservationId;
     readonly cancelledAt: Temporal.Instant;
@@ -1118,6 +1170,11 @@ const expireAccessGrant = Effect.fnUntraced(function* (
     .where(eq(reservationAccessGrants.id, grantId));
 });
 
+/**
+ * Moves the QR transfer that paid the attempt along with the attempt's
+ * refund. Cancelling the reservation also decides a transfer whose
+ * late-payment recovery stopped for a review.
+ */
 const updateWinningFioRefundDisposition = Effect.fnUntraced(function* (input: {
   readonly paymentAttemptId: PaymentAttemptId;
   readonly disposition: "winner" | "refund_required";
@@ -1130,9 +1187,9 @@ const updateWinningFioRefundDisposition = Effect.fnUntraced(function* (input: {
     .where(
       and(
         eq(fioPaymentSettlements.paymentAttemptId, input.paymentAttemptId),
-        eq(
+        inArray(
           fioPaymentSettlements.disposition,
-          requiresRefund ? "winner" : "refund_required"
+          requiresRefund ? ["winner", "review_required"] : ["refund_required"]
         ),
         exists(
           db
@@ -1229,6 +1286,9 @@ export class WorkspaceReservationRepository extends Context.Service<
 
       const findById = (id: WorkspaceReservationId) =>
         findWorkspaceReservationByIdWithDatabase(id, db);
+
+      const isBookingRunning = (id: WorkspaceReservationId) =>
+        isWorkspaceBookingRunningWithDatabase(id, db);
 
       const selectReservationWithdrawal = (id: WorkspaceReservationId) =>
         db
@@ -1556,6 +1616,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             )
         ),
         findById,
+        isBookingRunning,
         isAccessUpdateFailed: Effect.fn(
           "workspaceReservations.isAccessUpdateFailed"
         )(function* (id) {
@@ -1734,6 +1795,8 @@ export class WorkspaceReservationRepository extends Context.Service<
         findEntryPackClaim: (id) => findReservationEntryClaim(db, id),
         checkEntryPackAvailable: (id, entryPack) =>
           transaction(checkEntryPackClaim(id, entryPack)),
+        checkReleasedEntryPackAvailable: (id) =>
+          transaction(checkReleasedEntryPackClaim(id)),
         claimHoldCreation: Effect.fn("workspaceReservations.claimHoldCreation")(
           function* (id) {
             const updated = yield* db
@@ -1959,6 +2022,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                 reservationHoldExpiredAt: null,
                 reservationCancelledAt: null,
                 cancellationCause: null,
+                dotyposCancellationSeenAt: null,
                 failureCode: null,
                 activePaymentAttemptId: null,
                 updatedAt: Temporal.Now.instant(),
@@ -2056,18 +2120,55 @@ export class WorkspaceReservationRepository extends Context.Service<
           transaction
         ),
         completeRequestedCancellation,
+        recordDotyposCancellation: Effect.fn(
+          "workspaceReservations.recordDotyposCancellation"
+        )(function* ({ cancelled, id, seenAt }) {
+          yield* db
+            .update(workspaceReservations)
+            .set({ dotyposCancellationSeenAt: cancelled ? seenAt : null })
+            .where(
+              and(
+                eq(workspaceReservations.id, id),
+                cancelled
+                  ? and(
+                      isNull(workspaceReservations.dotyposCancellationSeenAt),
+                      isNull(workspaceReservations.passId),
+                      inArray(
+                        workspaceReservations.reservationState,
+                        dotyposWatchedReservationStates
+                      )
+                    )
+                  : isNotNull(workspaceReservations.dotyposCancellationSeenAt)
+              )
+            );
+          const [row] = yield* db
+            .select({ seenAt: workspaceReservations.dotyposCancellationSeenAt })
+            .from(workspaceReservations)
+            .where(eq(workspaceReservations.id, id));
+          return row?.seenAt ?? null;
+        }),
         markAdministrationCancelled: (input) =>
           transaction(
-            completeRequestedCancellation(input).pipe(
-              Effect.andThen(
-                appendReservationAuditEvent(input.audit, {
-                  reservationId: input.id,
-                  beforeState: "cancelling",
-                  afterState: "cancelled",
-                  reason: "cancellation_completed",
-                })
-              )
-            )
+            Effect.gen(function* () {
+              yield* completeRequestedCancellation(input);
+              yield* appendReservationAuditEvent(input.audit, {
+                reservationId: input.id,
+                beforeState: "cancelling",
+                afterState: "cancelled",
+                reason: "cancellation_completed",
+                cancelledInTime: input.cancelledInTimeAnswer,
+              });
+              // Staff ended the payment too, so no charge can use a held entry.
+              yield* releaseReservedEntryPackClaim(input.id);
+              const requestedAt = yield* findCancellationRequestedAt(
+                (yield* WorkspaceTransaction).db,
+                input.id
+              );
+              return input.cancelledInDotyposInTime ||
+                isByEndOfDay(requestedAt ?? input.cancelledAt, input.bookedDay)
+                ? yield* returnSpentEntryPackClaim(input.id)
+                : null;
+            })
           ),
         completeSupersessionAndCreateDraft: Effect.fn(
           "workspaceReservations.completeSupersessionAndCreateDraft"
@@ -2194,6 +2295,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                 reservationCancelledAt: null,
                 cancellationCause: null,
                 cancellationEmailSentAt: null,
+                dotyposCancellationSeenAt: null,
                 updatedAt: input.restoredAt,
               })
               .where(

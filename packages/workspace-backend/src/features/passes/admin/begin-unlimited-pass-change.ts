@@ -21,6 +21,7 @@ import {
 import { emptyPassTransferProgress } from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
+import { getPassDesksToKeep } from "../backend/pass-desks";
 import {
   endLostPassDays,
   judgeUnlimitedPassDays,
@@ -34,7 +35,6 @@ import {
 } from "../backend/unlimited-pass-capacity";
 import {
   makeUnlimitedPassDayRows,
-  readUnlimitedPassDesk,
   readUnlimitedPassSelection,
   requireUnlimitedPassWindow,
 } from "../backend/unlimited-pass-orders";
@@ -103,12 +103,8 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
   // A renewal takes the added days, so it would otherwise read as an overlap
   // or as missing capacity.
   yield* requireNoPassSuccessor(passId);
-  const desk = yield* readUnlimitedPassDesk(passId);
-  if (selection.tier !== "open-space" && !desk) {
-    return yield* new PassChangeRefused({ reason: "capacity" });
-  }
   // Another change may be moving these bookings, so none may be pending.
-  const { held, lost } = yield* transaction(
+  const { held, lost, unattached } = yield* transaction(
     Effect.andThen(
       ensureActiveUnlimited(passId),
       requireNoPendingPassChange(passId)
@@ -117,6 +113,15 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
     Effect.andThen(judgeUnlimitedPassDays(purchase)),
     WorkspaceLockSections.passPurchaseFulfillment(passId)
   );
+  const desks =
+    selection.tier === "open-space"
+      ? []
+      : getPassDesksToKeep(
+          [...held.map(({ day }) => day), ...unattached].toSorted((a, b) =>
+            a.serviceDate.localeCompare(b.serviceDate)
+          ),
+          new Map(held.map(({ booking }) => [booking.id, booking]))
+        );
   // A day whose booking the member kept has that booking already.
   const bookedDates = new Set<string>(held.map(({ day }) => day.serviceDate));
   const dates = getPlainDatesBetween(
@@ -198,7 +203,12 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
           return yield* new PassChangeRefused({ reason: "changed" });
         }
         yield* requireNoPendingPassChange(passId);
-        if (desk && plan.days.length > 0 && plan.pinnedDesk?.id !== desk) {
+        // A pass that lost every booked day has no desk to keep.
+        if (
+          plan.pinnedDesk &&
+          desks.length > 0 &&
+          !desks.includes(plan.pinnedDesk.id)
+        ) {
           return yield* new PassChangeRefused({ reason: "capacity" });
         }
         yield* requireUnlimitedPassWindow({
@@ -223,7 +233,7 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
     {
       selection,
       dates,
-      preferredDeskId: desk,
+      preferredDeskIds: desks,
       lostReservationIds: new Set(
         lost.map(({ day }) => day.dotyposReservationId)
       ),

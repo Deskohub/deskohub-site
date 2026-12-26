@@ -160,6 +160,7 @@ export {
 export {
   AdminCustomerPasses,
   AdminCustomerPassesRequest,
+  AdminHeldPassWithdrawals,
   AdminPassChangeRefused,
   AdminPassChangeRequest,
   AdminPassChangeResult,
@@ -171,6 +172,9 @@ export {
   AdminPassPage,
   AdminPassRequest,
   AdminPassSummary,
+  AdminPassWithdrawal,
+  AdminPassWithdrawalNotFound,
+  AdminPassWithdrawalRetryResult,
   AdminReservationPassLink,
   AdminReservationPassLinksRequest,
 } from "./admin-passes";

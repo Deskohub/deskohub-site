@@ -21,6 +21,7 @@ import { CustomerProfileService } from "@/features/account/backend/customer-prof
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
+import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -119,7 +120,8 @@ export const accountUnlimitedPassHoldingsWithTransport = Effect.fnUntraced(
           Layer.mergeAll(
             CurrentCustomerAccount.Live,
             WorkspaceDatabase.Default,
-            SharedAvailabilityInventoryLive
+            SharedAvailabilityInventoryLive,
+            WorkspaceDotyposLayer
           )
         )
       );
@@ -162,8 +164,8 @@ export const accountUnlimitedPassHoldingsWithTransport = Effect.fnUntraced(
 );
 
 /**
- * The Unlimited Pass start dates. The caller checks the release first; the
- * signed-in buyer's unpaid predecessors release their holds.
+ * The Unlimited Pass start dates. The caller checks the release first. The
+ * places a signed-in buyer's own unfinished purchases hold count as free.
  */
 export const unlimitedPassStartDatesWithTransport = Effect.fnUntraced(
   function* (input: {
@@ -174,20 +176,12 @@ export const unlimitedPassStartDatesWithTransport = Effect.fnUntraced(
     const { transport, preview } = yield* passesBackend;
     if (transport === "local") {
       const actor = yield* CurrentCustomerAccount;
-      const session = input.predecessorOrderIds.size
-        ? yield* actor.requireActive.pipe(
-            Effect.catchTag(
-              "CustomerAccountAccessError",
-              () => Effect.undefined
-            )
-          )
-        : undefined;
+      const session = yield* actor.requireActive.pipe(
+        Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined)
+      );
       return yield* readUnlimitedPassStartDates({
         ...(input.startsOn && { startsOn: input.startsOn }),
-        ...(session && {
-          buyerAccountId: session.accountId,
-          predecessorOrderIds: input.predecessorOrderIds,
-        }),
+        ...(session && { buyerAccountId: session.accountId }),
       });
     }
 

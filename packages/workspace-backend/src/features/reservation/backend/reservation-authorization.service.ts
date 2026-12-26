@@ -9,9 +9,10 @@ import { CustomerAccountReservationOwnership } from "../../account/backend/custo
 import { ReservationInvitees } from "../../reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "../../review-accounts/backend/review-sandbox.service";
 import {
-  openReservationAccessCookie,
-  type ReservationAccessCookieOptions,
-} from "./reservation-access-cookie";
+  type HeldReservationLink,
+  openHeldReservationLink,
+} from "./held-reservation-link";
+import { openReservationAccessCookie } from "./reservation-access-cookie";
 import { openReservationAccessToken } from "./reservation-access-token";
 import { ReservationAuthorizationUnavailableError } from "./reservation-authorization-error";
 import {
@@ -90,6 +91,8 @@ export type ReservationAuthorizationInput = {
   /** The invitation cookie an invited person's link was exchanged for. */
   readonly invitationCookie?: string;
   readonly invitationToken?: ReservationInvitationToken;
+  /** What a cookie older than a day counts for. */
+  readonly heldLink?: HeldReservationLink;
   readonly locale: Locale;
   readonly orderId: WorkspaceReservationId;
   readonly permission: ReservationPermission;
@@ -122,48 +125,54 @@ export interface IReservationAuthorizationService {
 
 const capabilityIsValid = Effect.fn(
   "ReservationAuthorizationService.capabilityIsValid"
-)(function* (
+)(function* <E, R>(
   input: ReservationAuthorizationInput,
-  options: ReservationAccessCookieOptions = {}
+  isBookingRunning: Effect.Effect<boolean, E, R>
 ) {
-  if (input.accessCookie) {
-    const cookie = yield* openReservationAccessCookie(
-      { value: input.accessCookie, orderId: input.orderId },
-      options
-    ).pipe(Effect.result);
-    if (Result.isSuccess(cookie)) return true;
+  const { accessCookie, accessToken, orderId, locale, heldLink } = input;
+  if (accessCookie) {
+    const cookie = yield* openHeldReservationLink({
+      open: (options) =>
+        openReservationAccessCookie({ value: accessCookie, orderId }, options),
+      heldLink,
+      isBookingRunning,
+    });
+    if (Option.isSome(cookie)) return true;
   }
 
-  if (input.accessToken) {
-    const token = yield* openReservationAccessToken(
-      {
-        token: input.accessToken,
-        orderId: input.orderId,
-        locale: input.locale,
-      },
-      options
-    ).pipe(Effect.result);
-    if (Result.isSuccess(token)) return true;
-  }
-
-  return false;
+  return accessToken
+    ? yield* openReservationAccessToken({
+        token: accessToken,
+        orderId,
+        locale,
+      }).pipe(Effect.isSuccess)
+    : false;
 });
 
 /** The invitee an invitation cookie or link names, if one opens. */
 const openedInvitation = Effect.fn(
   "ReservationAuthorizationService.openedInvitation"
-)(function* (input: ReservationAuthorizationInput) {
-  if (input.invitationCookie) {
-    const cookie = yield* openReservationInvitationCookie({
-      value: input.invitationCookie,
-      orderId: input.orderId,
-    }).pipe(Effect.option);
+)(function* <E, R>(
+  input: ReservationAuthorizationInput,
+  isBookingRunning: Effect.Effect<boolean, E, R>
+) {
+  const { invitationCookie, orderId, heldLink } = input;
+  if (invitationCookie) {
+    const cookie = yield* openHeldReservationLink({
+      open: (options) =>
+        openReservationInvitationCookie(
+          { value: invitationCookie, orderId },
+          options
+        ),
+      heldLink,
+      isBookingRunning,
+    });
     if (Option.isSome(cookie)) return cookie;
   }
   if (input.invitationToken) {
     return yield* openReservationInvitationToken({
       token: input.invitationToken,
-      orderId: input.orderId,
+      orderId,
       locale: input.locale,
     }).pipe(Effect.option);
   }
@@ -191,7 +200,10 @@ export class ReservationAuthorizationService extends Context.Service<
         input: ReservationAuthorizationInput
       ) {
         if (!grants("invitee", input.permission)) return false;
-        const invitation = yield* openedInvitation(input);
+        const invitation = yield* openedInvitation(
+          input,
+          reservations.isBookingRunning(input.orderId)
+        );
         if (Option.isSome(invitation)) {
           if (
             yield* invitees.hasInvitation(
@@ -222,7 +234,10 @@ export class ReservationAuthorizationService extends Context.Service<
         authorizeReservationCustomer({
           orderId: input.orderId,
           capability: grants("capability", input.permission)
-            ? capabilityIsValid(input)
+            ? capabilityIsValid(
+                input,
+                reservations.isBookingRunning(input.orderId)
+              )
             : Effect.succeed(false),
           author: grants("author", input.permission),
           customer: grants("customer", input.permission),

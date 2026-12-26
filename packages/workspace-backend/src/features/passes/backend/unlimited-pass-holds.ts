@@ -1,7 +1,12 @@
-import { type DotyposReservation, DotyposService } from "@deskohub/dotypos";
+import {
+  type DotyposReservation,
+  DotyposService,
+  retryDotyposRead,
+} from "@deskohub/dotypos";
 import { passValidityEnd } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
 import {
   ambiguousPassDayHoldCode,
+  givenAwayPassDayCode,
   rejectedPassDayHoldCode,
 } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
@@ -15,7 +20,7 @@ import {
   currentInstant,
   type PlainDate,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, isNotNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { Data, Effect, Array as EffectArray, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { type passPurchases, workspaceReservations } from "../../../db/schema";
@@ -154,7 +159,7 @@ export const reconfirmUnlimitedPassHolds = Effect.fn(
       holds.map((hold) => hold.dotyposReservationId),
       { concurrency: 1 }
     )
-    .pipe(Effect.result);
+    .pipe(retryDotyposRead, Effect.result);
   if (hasUnlimitedPassFirstDayEnded(purchase, yield* currentInstant)) {
     return yield* new UnlimitedPassHoldsUnavailable({ reason: "changed" });
   }
@@ -420,15 +425,15 @@ export const createUnlimitedPassHolds = Effect.fn("createUnlimitedPassHolds")(
 );
 
 /**
- * Finds the bookings of days whose number was never stored and that staff have
- * since edited, by the marker only that attempt wrote. Staff may have moved a
+ * Finds the bookings of days whose number was never stored, even those staff
+ * have since edited, by the marker only that attempt wrote. Staff may have moved a
  * booking to any date and customer, so this reads everything from a week
  * before the first of those requests, which includes dates that have passed.
  */
-const findEditedPassDayHolds = Effect.fnUntraced(function* (
+export const findMarkedPassDayBookings = Effect.fnUntraced(function* (
   days: readonly PassDay[]
 ) {
-  const found = new Map<PassDay["id"], DotyposReservation>();
+  const found = new Map<PassDay["id"], readonly DotyposReservation[]>();
   const [firstRequest] = days
     .flatMap(({ passDayHoldRequestedAt }) => passDayHoldRequestedAt ?? [])
     .toSorted(Temporal.Instant.compare);
@@ -443,18 +448,37 @@ const findEditedPassDayHolds = Effect.fnUntraced(function* (
   });
   for (const { id, passId, serviceDate, passDayHoldGeneration } of days) {
     if (!passId || !passDayHoldGeneration) continue;
-    const [booking, duplicate] = records.filter((record) =>
-      hasUnlimitedPassDayMarker(
-        record,
-        passId,
-        Temporal.PlainDate.from(serviceDate),
-        passDayHoldGeneration
+    found.set(
+      id,
+      records.filter((record) =>
+        hasUnlimitedPassDayMarker(
+          record,
+          passId,
+          Temporal.PlainDate.from(serviceDate),
+          passDayHoldGeneration
+        )
       )
     );
-    if (booking && !duplicate) found.set(id, booking);
   }
   return found;
 });
+
+/**
+ * The one booking whose cancellation ends the day. A day that got two bookings
+ * waits until staff cancelled all but one, and until Dotypos shows them all:
+ * a booking it leaves out may still hold a seat.
+ */
+const findBookingToRelease = (
+  { failureCode }: PassDay,
+  bookings: readonly DotyposReservation[]
+) => {
+  if (failureCode !== ambiguousPassDayHoldCode)
+    return bookings.length === 1 ? bookings[0] : undefined;
+  const live = bookings.filter(({ status }) => status !== "CANCELLED");
+  return bookings.length > 1 && live.length <= 1
+    ? (live[0] ?? bookings[0])
+    : undefined;
+};
 
 /**
  * Cancels the bookings of the days a change ends. With `booked` it is a
@@ -464,7 +488,8 @@ const findEditedPassDayHolds = Effect.fnUntraced(function* (
  *
  * Runs under the pass fulfillment section. Returns the dates still unresolved,
  * for staff to check: every day that did not end. An uncertain POST keeps its
- * day allocated until it is observed, and one with two bookings needs staff.
+ * day allocated until it is observed, and one with two bookings waits until
+ * staff cancel the extra ones.
  */
 export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
   function* (
@@ -593,18 +618,23 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
     const observed = Result.isSuccess(lookup)
       ? lookup.success.matches
       : undefined;
-    const edited = yield* findEditedPassDayHolds(
-      observable.filter(
+    const edited = yield* findMarkedPassDayBookings(
+      unattached.filter(
         (day) =>
-          day.passDayHoldRequestedAt && observed?.get(day.id)?.length === 0
+          day.passDayHoldRequestedAt &&
+          (day.failureCode === ambiguousPassDayHoldCode ||
+            observed?.get(day.id)?.length === 0)
       )
     );
     const releaseUnattached = Effect.fnUntraced(function* (day: PassDay) {
       if (!day.passDayHoldRequestedAt)
         return yield* endReleasedPassDay(day, undefined, yield* currentInstant);
       const matches = observed?.get(day.id) ?? [];
-      const booking = matches.length > 0 ? matches[0] : edited.get(day.id);
-      if (!booking || matches.length > 1) return false;
+      const booking = findBookingToRelease(
+        day,
+        matches.length > 0 ? matches : (edited.get(day.id) ?? [])
+      );
+      if (!booking) return false;
       // Keep the number even if the request is interrupted.
       const [claimed] = yield* db
         .update(workspaceReservations)
@@ -631,13 +661,7 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
             ? cancelBooking({ ...day, reservationState: "cancelling" })
             : Effect.succeed(false),
         })),
-        ...unattached.map((day) => ({
-          day,
-          release:
-            day.failureCode === ambiguousPassDayHoldCode
-              ? Effect.succeed(false)
-              : releaseUnattached(day),
-        })),
+        ...unattached.map((day) => ({ day, release: releaseUnattached(day) })),
       ],
       ({ day, release }) =>
         release.pipe(
@@ -657,8 +681,8 @@ export const releaseSettledPassDays = Effect.fn("releaseSettledPassDays")(
 
 /**
  * Settles the days of a pass no administrator is changing, then releases those
- * the member no longer has. Without a change record, only the log names a day
- * another customer has.
+ * the member no longer has. Without a change record, the day itself keeps that
+ * another customer has its booking. Returns the dates still unresolved.
  */
 export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
   function* (purchase: Purchase) {
@@ -668,16 +692,26 @@ export const releaseUnlimitedPassDays = Effect.fn("releaseUnlimitedPassDays")(
     ) {
       return yield* new UnlimitedPassHoldsUnavailable({ reason: "changed" });
     }
+    const { db } = yield* WorkspaceDatabase;
     const { settled } = yield* settleUnlimitedPassDays(
       purchase,
       {},
-      ({ givenAway }) =>
-        givenAway.length === 0
-          ? Effect.void
-          : Effect.logWarning(
-              "Unlimited pass day bookings belong to another customer",
-              { passId: purchase.id, dates: givenAway }
+      Effect.fnUntraced(function* ({ givenAway }) {
+        if (givenAway.length === 0) return;
+        yield* db
+          .update(workspaceReservations)
+          .set({ failureCode: givenAwayPassDayCode })
+          .where(
+            and(
+              eq(workspaceReservations.passId, purchase.id),
+              inArray(workspaceReservations.serviceDate, [...givenAway])
             )
+          );
+        yield* Effect.logWarning(
+          "Unlimited pass day bookings belong to another customer",
+          { passId: purchase.id, dates: givenAway }
+        );
+      })
     );
     return yield* releaseSettledPassDays(purchase, settled);
   },

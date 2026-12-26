@@ -409,7 +409,8 @@ export type AutomationPreviewState = typeof AutomationPreviewState.Type;
 /**
  * Why a run ended `skipped`: its recipient's skip reason, or
  * `already-sent-once` when a once-per-customer send found the customer
- * already claimed by another run of the campaign.
+ * already claimed by another run of the campaign, or when another customer
+ * with the same email address got the schedule's email.
  */
 export const automationRunSkipReasons = [
   ...AdministrationCampaignRecipientSkipReason.literals,
@@ -423,6 +424,7 @@ export type AutomationRunSkipReason = typeof AutomationRunSkipReason.Type;
 export const automationSendDeferralCauses = [
   "trigger-not-reached",
   "one-off-campaign-gap",
+  "shared-email-address",
 ] as const;
 export const AutomationSendDeferralCause = Schema.Literals(
   automationSendDeferralCauses
@@ -785,8 +787,10 @@ export const automationRunEventDetails = {
   woke: noDetail,
   /**
    * The send waits: the triggering visit moved later
-   * (`trigger-not-reached`), or the customer got a one-off
-   * campaign email too recently (`one-off-campaign-gap`).
+   * (`trigger-not-reached`), the customer got a one-off campaign email too
+   * recently (`one-off-campaign-gap`), or another customer with the same
+   * email address is being sent the schedule's email
+   * (`shared-email-address`).
    */
   deferred: Schema.Struct({
     cause: AutomationSendDeferralCause,

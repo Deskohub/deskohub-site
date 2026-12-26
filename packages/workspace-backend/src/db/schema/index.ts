@@ -46,7 +46,6 @@ export {
   type DiscountCode,
   type DiscountLabels,
   type DiscountProductTarget,
-  discountCodeCustomers,
   discountCodes,
   discountProductTargets,
   discounts,
@@ -66,6 +65,7 @@ export {
 export {
   emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationEngine,
+  emailCampaignAutomationFireAddresses,
   emailCampaignAutomationPreviewRows,
   emailCampaignAutomationPreviews,
   emailCampaignAutomationRunEvents,

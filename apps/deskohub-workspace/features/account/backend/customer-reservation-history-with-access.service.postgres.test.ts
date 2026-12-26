@@ -417,6 +417,45 @@ describe.skipIf(!testDatabase)(
       expect(entry.todayAccess?.code).toBe(accessCode);
     });
 
+    test("shows no door code before the day of a booking whose new access details are overdue", async () => {
+      const midnight = nextPragueMidnight(Temporal.Now.instant());
+      const seeded = await seedAccount([
+        {
+          label: "overdue",
+          startsAt: midnight.add({ hours: 25 }),
+          endsAt: midnight.add({ hours: 26 }),
+          stage: {
+            reservation: "confirmed",
+            payment: "paid",
+            fulfillment: "fulfilled",
+          },
+        },
+      ]);
+      const orderId = seeded.orders.get("overdue");
+      await testDatabase?.pool.query(
+        "update workspace_reservations set fulfillment_state = 'not_started', access_delivery_refresh_at = now() - interval '11 minutes' where id = $1",
+        [orderId]
+      );
+      const history = makeHistory({
+        reservations: seeded.reservations,
+        resolveCode: issued,
+      });
+
+      const entry = entryOf(
+        entriesOf(
+          await history.load({
+            accountId: seeded.accountId,
+            dotyposCustomerId: seeded.customerId,
+          })
+        ),
+        orderId
+      );
+
+      expect(entry.status).toBe("requires-attention");
+      expect(entry.todayAccess).toBeUndefined();
+      expect(history.resolveCustomerAccessCode).not.toHaveBeenCalled();
+    });
+
     test("leaves a booking whose code can't be shown without one and still lists the rest", async () => {
       const now = Temporal.Now.instant();
       const seeded = await seedAccount([

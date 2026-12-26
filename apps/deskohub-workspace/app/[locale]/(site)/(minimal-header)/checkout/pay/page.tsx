@@ -30,6 +30,7 @@ import {
   getPublicReservationPaymentAccount,
   publicReservationPaymentAccountServices,
 } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
+import { getReservationStatusPath } from "@/features/checkout/backend/checkout/reservation-status-url";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import {
   checkoutReferralAppliedQueryParam,
@@ -363,6 +364,10 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
         }
         key={earlyPerformanceRequestRequired ? "early-performance" : "standard"}
         payStateToken={state.changedKeys ? undefined : payStateToken}
+        paymentStatusUrl={getReservationStatusPath({
+          locale,
+          orderId: payableCheckout.checkout.reservation.id,
+        })}
         people={
           officePeople && {
             ...officePeople,

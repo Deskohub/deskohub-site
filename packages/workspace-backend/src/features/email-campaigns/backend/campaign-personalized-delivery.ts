@@ -6,8 +6,8 @@ import {
   WorkspaceTransaction,
 } from "@deskohub/workspace-backend/db/database.service";
 import {
-  discountCodes,
   emailCampaignRecipients,
+  promotionCodes,
 } from "@deskohub/workspace-backend/db/schema";
 import {
   type EmailDeliveryOutcome,
@@ -21,7 +21,6 @@ import { onceEmailContentLocale } from "@deskohub/workspace-backend/features/ema
 import type { CustomerValues } from "@deskohub/workspace-backend/features/emails/values/customer/customer-values.service";
 import { EmailDiscountValues } from "@deskohub/workspace-backend/features/emails/values/discount/email-discount-values.service";
 import { EmailRecipientPreparation } from "@deskohub/workspace-backend/features/emails/values/preparation/email-recipient-preparation.service";
-import { marketingConsentState } from "@deskohub/workspace-backend/features/legal/backend/marketing-consent-ledger";
 import type { CampaignSendId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import type {
   CampaignPurpose,
@@ -29,6 +28,7 @@ import type {
 } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { and, eq, exists, inArray, notExists, sql } from "drizzle-orm";
 import { Effect, Layer, Result } from "effect";
+import { sendConsentActive } from "./campaign-send-consent";
 
 export type FrozenCampaignEmail = {
   readonly emailId: EmailId;
@@ -60,13 +60,14 @@ const activeRecipientOffer = (db: WorkspaceDatabaseClient) =>
           eq(emailDiscountIssuances.preparationId, emailPreparations.id),
           notExists(
             db
-              .select({ id: discountCodes.id })
-              .from(discountCodes)
+              .select({ id: promotionCodes.id })
+              .from(promotionCodes)
               .where(
                 and(
-                  eq(discountCodes.code, emailDiscountIssuances.code),
+                  eq(promotionCodes.code, emailDiscountIssuances.code),
+                  eq(promotionCodes.kind, "discount"),
                   eq(emailDiscountIssuances.state, "issued"),
-                  eq(discountCodes.enabled, true)
+                  eq(promotionCodes.enabled, true)
                 )
               )
           )
@@ -99,7 +100,10 @@ export const readCampaignOfferEligibility = (
       customerId: emailPreparations.dotyposCustomerId,
       consenting:
         input.purpose === "marketing"
-          ? sql<boolean>`${marketingConsentState(emailPreparations.dotyposCustomerId)} = 'active'`
+          ? sql<boolean>`${sendConsentActive(db, {
+              sendId: input.sendId,
+              recipient: emailPreparations.dotyposCustomerId,
+            })}`
           : sql<boolean>`true`,
       requestable: sql<boolean>`${requestableOffer(db)}`,
       deliveryOutcome: emailPreparations.deliveryOutcome,

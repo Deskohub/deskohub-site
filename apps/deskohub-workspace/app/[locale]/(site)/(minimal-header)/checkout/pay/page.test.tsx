@@ -155,6 +155,7 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
     reservationCancelledAt: null,
     cancellationCause: null,
     cancellationEmailSentAt: null,
+    dotyposCancellationSeenAt: null,
     paidAt: null,
     fulfilledAt: null,
     fulfillmentFailedAt: null,
@@ -229,6 +230,7 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     earlyPerformanceRequestRequired,
     freshPayUrl,
     payStateToken,
+    paymentStatusUrl,
     people,
     startPaymentAction,
     variant,
@@ -237,6 +239,7 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     readonly earlyPerformanceRequestRequired: boolean;
     readonly freshPayUrl?: string;
     readonly payStateToken?: string;
+    readonly paymentStatusUrl?: string;
     readonly people?: OfficeCheckoutPeople;
     readonly startPaymentAction?: object;
     readonly variant: string;
@@ -246,6 +249,7 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
       data-fresh-pay-url={freshPayUrl}
       data-offers-qr={String(Boolean(startPaymentAction))}
       data-pay-state-token={payStateToken}
+      data-payment-status-url={paymentStatusUrl}
       data-booker-email={people?.contact.email}
       data-booker-name={people?.contact.name}
       data-invitee-email={people?.invitees[0]}
@@ -417,6 +421,9 @@ describe("LocalizedCheckoutPayPage", () => {
     expect(attributeOf(markup, "data-variant")).toBe("pay");
     expect(attributeOf(markup, "data-offers-qr")).toBe("false");
     expect(attributeOf(markup, "data-pay-state-token")).toBe(token);
+    expect(attributeOf(markup, "data-payment-status-url")).toStartWith(
+      "/cs-CZ/reservation/status/"
+    );
     expect(attributeOf(markup, "data-fresh-pay-url")).toBeUndefined();
     expect(attributeOf(markup, "data-enabled")).toBe("true");
     expect(attributeOf(markup, "data-referral-applied")).toBe("false");

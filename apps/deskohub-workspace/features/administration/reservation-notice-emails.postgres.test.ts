@@ -3,8 +3,10 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import {
+  type DotyposOperation,
   DotyposReservationSchema,
   DotyposService,
+  DotyposUnavailable,
   RestoreCancelledReservationResult,
 } from "@deskohub/dotypos";
 import {
@@ -14,15 +16,22 @@ import {
 import { makeEmailProviderFake } from "@deskohub/email/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { CustomerEmailLocaleService } from "@/features/account/backend/customer-email-locale.service";
 import { InvoiceCancellationService } from "@/features/accounting/backend/invoice-cancellation.service";
 import { makeInvoiceCancellationTestKit } from "@/features/accounting/backend/invoice-cancellation.test-utils";
+import { InvoiceCancellationNotices } from "@/features/accounting/backend/invoice-cancellation-notices";
+import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { WorkspaceCheckoutNetworkDetailsService } from "@/features/checkout/backend/fulfillment/network-details.service";
-import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
+import {
+  PaidFulfillmentQueueError,
+  PaidFulfillmentQueueService,
+} from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { PaymentRefundService } from "@/features/checkout/backend/payment/payment-refund.service";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
@@ -46,14 +55,25 @@ afterAll(() => testDatabase?.close());
 
 /**
  * One paid booking that staff cancel and restore through the real services,
- * reservation records and email service. Dotypos and the door are faked. The
+ * records, invoices and email service. Dotypos and the door are faked. The
  * email provider remembers each key as Resend does within 24 hours: a repeat
  * answers as accepted without mailing, and changed content is refused.
  */
-const setUp = async () => {
+const setUp = async (
+  options: {
+    /** Invoices the booking, for a buyer frozen at payment or named later. */
+    readonly invoice?: {
+      readonly billing?: ReservationBillingSelection;
+    };
+    /** The buyer an uninvoiced booking asked at payment to be invoiced. */
+    readonly requested?: ReservationBillingSelection;
+  } = {}
+) => {
   const database = requireTestDatabase(testDatabase);
   const kit = makeInvoiceCancellationTestKit(database);
-  const { reservation } = await kit.createPaidReservation();
+  const { reservation } = await (options.invoice
+    ? kit.issueReservationInvoice(options.invoice)
+    : kit.createPaidReservation({ billing: options.requested }));
   const actor = await kit.makeActor(`reservation-notices-${reservation.id}`);
   const dotyposReservationId = requireValue(
     reservation.dotyposReservationId,
@@ -88,14 +108,37 @@ const setUp = async () => {
     });
 
   const provider = makeEmailProviderFake();
-  const emails = WorkspaceReservationEmailService.Default.pipe(
-    Layer.provide(EmailServiceTag.Default),
-    Layer.provide(
-      Layer.mergeAll(
+  let queueAnswers = true;
+  const refusedByDotypos = new Set<DotyposOperation>();
+  const dotyposAnswers = (operation: DotyposOperation) =>
+    Effect.suspend(() =>
+      refusedByDotypos.has(operation)
+        ? Effect.fail(new DotyposUnavailable({ operation, reason: "server" }))
+        : Effect.void
+    );
+  const mail = EmailServiceTag.Default.pipe(
+    Layer.provideMerge(
+      Layer.merge(
         provider.layer,
         Layer.succeed(EmailConfigTag, {
           defaultFrom: { email: testEmailAddress("workspace") },
-        }),
+        })
+      )
+    )
+  );
+  const invoices = Layer.mergeAll(
+    InvoiceCancellationService.Default,
+    ReservationInvoiceService.Default.pipe(
+      Layer.provide(InvoiceEmailDeliveryService.Default)
+    )
+  ).pipe(
+    Layer.provide(InvoiceCancellationNotices.Default),
+    Layer.provide(mail)
+  );
+  const emails = WorkspaceReservationEmailService.Default.pipe(
+    Layer.provide(mail),
+    Layer.provide(
+      Layer.mergeAll(
         NoReservationInvitations,
         WorkspaceCheckoutNetworkDetailsService.Default,
         Layer.mock(CustomerEmailLocaleService, {
@@ -108,28 +151,40 @@ const setUp = async () => {
     ReservationAdministrationService.Default.pipe(
       Layer.provide(ReservationRestorationService.Default),
       Layer.provideMerge(emails),
+      Layer.provide(invoices),
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(DotyposService, {
             cancelReservation: () =>
-              Effect.sync(() => {
-                status = "CANCELLED";
-              }),
+              dotyposAnswers("cancelReservation").pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    status = "CANCELLED";
+                  })
+                )
+              ),
+            updateCustomerBillingDetails: () =>
+              dotyposAnswers("updateCustomerBillingDetails"),
             getReservationWithoutCustomer: () =>
               Effect.sync(dotyposReservation),
             restoreCancelledReservation: () =>
-              Effect.sync(() => {
-                status = "CONFIRMED";
-                return RestoreCancelledReservationResult.Restored({
-                  reservation: dotyposReservation(),
-                });
-              }),
+              dotyposAnswers("restoreCancelledReservation").pipe(
+                Effect.map(() => {
+                  status = "CONFIRMED";
+                  return RestoreCancelledReservationResult.Restored({
+                    reservation: dotyposReservation(),
+                  });
+                })
+              ),
           }),
-          Layer.mock(InvoiceCancellationService, {
-            planForReservation: () => Effect.succeed(null),
-            recordForReservation: () => Effect.succeed(null),
+          Layer.mock(PaidFulfillmentQueueService, {
+            enqueue: () =>
+              queueAnswers
+                ? Effect.void
+                : Effect.fail(
+                    new PaidFulfillmentQueueError({ message: "Queue is down." })
+                  ),
           }),
-          Layer.mock(PaidFulfillmentQueueService, {}),
           Layer.mock(PaymentRefundService, {
             reconcileReservationRefunds: () => Effect.succeed([]),
           }),
@@ -137,9 +192,6 @@ const setUp = async () => {
             loadGrant: () => Effect.succeed(null),
             prepareRestoredAccess: () => Effect.succeed("issue"),
             issueRestoredAccess: () => Effect.succeed("failed"),
-          }),
-          Layer.mock(ReservationInvoiceService, {
-            issueAfterFulfillment: () => Effect.void,
           }),
           Layer.mock(WorkspaceReservationService, {
             getReservation: () => Effect.sync(details),
@@ -151,12 +203,85 @@ const setUp = async () => {
       ),
       Layer.provide(WorkspaceReservationRepository.Default),
       Layer.provide(WorkspaceDatabaseAdvisoryLock.Default),
-      Layer.provide(kit.layer())
+      Layer.provideMerge(kit.layer())
     )
   );
+  /** Runs one administrator change and answers what its record says. */
+  const record = async <A, E>(
+    operation:
+      | "administration.cancelReservation"
+      | "administration.restoreReservation",
+    change: (
+      service: ReservationAdministrationService["Service"]
+    ) => Effect.Effect<A, E>
+  ) =>
+    (
+      await runtime.runPromise(
+        storedActionOf(
+          operation,
+          actor.administrator,
+          Effect.flatMap(ReservationAdministrationService, change)
+        )
+      )
+    ).record;
 
+  const change = {
+    actor,
+    reservationId: reservation.id,
+  };
   return {
     provider,
+    /** Dotypos refuses these operations from now on, and no others. */
+    refuseInDotypos: (...operations: DotyposOperation[]) => {
+      refusedByDotypos.clear();
+      for (const operation of operations) refusedByDotypos.add(operation);
+    },
+    stopQueue: () => {
+      queueAnswers = false;
+    },
+    recordCancel: () =>
+      record("administration.cancelReservation", (service) =>
+        service.cancel({
+          ...change,
+          sendCancellationEmail: true,
+          confirmedConsequences: {
+            invoice: options.invoice !== undefined,
+            customerNotice: false,
+          },
+        })
+      ),
+    recordRestore: () =>
+      record("administration.restoreReservation", (service) =>
+        service.restore({
+          ...change,
+          acknowledgeRefundedPayment: false,
+          sendRestorationEmail: true,
+        })
+      ),
+    /** Another run claims the cancellation, `seconds` ago. */
+    claimCancellation: (seconds: number) =>
+      kit.query(
+        `update workspace_reservations set reservation_state = 'cancelling',
+           updated_at = now() - make_interval(secs => $2) where id = $1`,
+        [reservation.id, seconds]
+      ),
+    /** The cancellation and what it leaves to finish later, as stored. */
+    stored: async () =>
+      (
+        await kit.query(
+          `select reservation_state as reservation, refund_state as refund
+           from workspace_reservations r join payment_attempts a
+             on a.id = r.active_payment_attempt_id where r.id = $1`,
+          [reservation.id]
+        )
+      )[0],
+    invoiceCount: async () =>
+      (
+        await kit.query(
+          "select id from invoices where workspace_reservation_id = $1",
+          [reservation.id]
+        )
+      ).length,
     cancel: () =>
       runtime.runPromise(
         Effect.flatMap(ReservationAdministrationService, (service) =>
@@ -195,6 +320,7 @@ const setUp = async () => {
           service.sendCancellationEmail({
             reservation: details(),
             cancelledAt: Temporal.Instant.from(cancelled_at),
+            returnedEntry: null,
           })
         )
       );
@@ -284,5 +410,146 @@ describe.skipIf(!testDatabase)(
         await booking.close();
       }
     });
+  }
+);
+
+const frozenBuyer: ReservationBillingSelection = {
+  purpose: "personal",
+  invoice: "requested",
+  address: {
+    line1: "Synthetic 1",
+    city: "Praha",
+    postalCode: "100 00",
+    country: "CZ",
+  },
+};
+
+describe.skipIf(!testDatabase)(
+  "What the record of a cancellation or restore says, on disposable Postgres",
+  () => {
+    const withBooking = async (
+      options: Parameters<typeof setUp>[0],
+      check: (booking: Awaited<ReturnType<typeof setUp>>) => Promise<void>
+    ) => {
+      const booking = await setUp(options);
+      try {
+        await check(booking);
+      } finally {
+        await booking.close();
+      }
+    };
+
+    test("a cancellation and a restore were made, and a repeat changed nothing", () =>
+      withBooking({ invoice: {} }, async (booking) => {
+        expect(await booking.recordCancel()).toBe("succeeded");
+        expect(await booking.recordCancel()).toBe("replayed");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.invoiceCount()).toBe(2);
+        expect(await booking.recordRestore()).toBe("replayed");
+        expect(await booking.invoiceCount()).toBe(2);
+      }));
+
+    test("a cancellation was made while the refund it asks for is still owed", () =>
+      withBooking({}, async (booking) => {
+        expect(await booking.recordCancel()).toBe("succeeded");
+        expect(await booking.stored()).toEqual({
+          reservation: "cancelled",
+          refund: "required",
+        });
+      }));
+
+    test("a cancellation another run holds failed, until that run is given up", () =>
+      withBooking({}, async (booking) => {
+        await booking.claimCancellation(0);
+        expect(await booking.recordCancel()).toBe(
+          "failed: ReservationAdministrationError"
+        );
+        await booking.claimCancellation(3600);
+        expect(await booking.recordCancel()).toBe("succeeded");
+      }));
+
+    test("a change whose emails all failed was still made", () =>
+      withBooking({ invoice: {} }, async (booking) => {
+        booking.provider.respondWith(() => "refuse");
+        expect(await booking.recordCancel()).toBe("succeeded");
+        expect(await booking.recordCancel()).toBe("replayed");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.recordRestore()).toBe("replayed");
+        expect(booking.provider.mailed()).toEqual([]);
+      }));
+
+    test("a change Dotypos refused failed, and its retry made it", () =>
+      withBooking({}, async (booking) => {
+        booking.refuseInDotypos("cancelReservation");
+        expect(await booking.recordCancel()).toBe(
+          "failed: ReservationAdministrationError"
+        );
+        booking.refuseInDotypos("restoreCancelledReservation");
+        expect(await booking.recordCancel()).toBe("succeeded");
+        expect(await booking.recordRestore()).toBe(
+          "failed: ReservationAdministrationError"
+        );
+        booking.refuseInDotypos();
+        expect(await booking.recordRestore()).toBe("succeeded");
+      }));
+
+    test("a repeated restore follows the invoice the cancellation withheld", () =>
+      withBooking({ requested: frozenBuyer }, async (booking) => {
+        await booking.recordCancel();
+        booking.refuseInDotypos("updateCustomerBillingDetails");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.recordRestore()).toBe(
+          "failed: RestoredInvoiceNotIssued"
+        );
+        expect(await booking.invoiceCount()).toBe(0);
+        booking.refuseInDotypos();
+        booking.provider.respondWith(() => "refuse");
+        expect(await booking.recordRestore()).toBe("succeeded");
+        expect(await booking.invoiceCount()).toBe(1);
+        expect(await booking.recordRestore()).toBe("replayed");
+      }));
+
+    describe.each([
+      ["post-order", {}],
+      ["payment", { billing: frozenBuyer }],
+    ] as const)(
+      "a repeated restore that owes a %s invoice",
+      (origin, invoice) => {
+        const restoredWithoutInvoice = (
+          check: Parameters<typeof withBooking>[1]
+        ) =>
+          withBooking({ invoice }, async (booking) => {
+            await booking.recordCancel();
+            booking.refuseInDotypos("updateCustomerBillingDetails");
+            expect(await booking.recordRestore()).toBe("succeeded");
+            expect(await booking.invoiceCount()).toBe(1);
+            await check(booking);
+          });
+
+        test("made it, also when its email failed", () =>
+          restoredWithoutInvoice(async (booking) => {
+            booking.refuseInDotypos();
+            booking.provider.respondWith(() => "refuse");
+            expect(await booking.recordRestore()).toBe("succeeded");
+            expect(await booking.invoiceCount()).toBe(2);
+            expect(await booking.recordRestore()).toBe("replayed");
+          }));
+
+        test("follows the invoice when it fails again", () =>
+          restoredWithoutInvoice(async (booking) => {
+            // The queue takes over an invoice whose buyer was frozen at payment.
+            expect(await booking.recordRestore()).toBe(
+              origin === "payment"
+                ? "pending"
+                : "failed: RestoredInvoiceNotIssued"
+            );
+            booking.stopQueue();
+            expect(await booking.recordRestore()).toBe(
+              "failed: RestoredInvoiceNotIssued"
+            );
+            expect(await booking.invoiceCount()).toBe(1);
+          }));
+      }
+    );
   }
 );

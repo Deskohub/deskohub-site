@@ -130,28 +130,6 @@ export const readUnlimitedPassRenewal = Effect.fn("readUnlimitedPassRenewal")(
   }
 );
 
-export const readUnlimitedPassDesk = Effect.fn("readUnlimitedPassDesk")(
-  function* (passId: OrderId) {
-    const { db } = yield* WorkspaceDatabase;
-    const [day] = yield* db
-      .select({ tableId: workspaceReservations.passDayTableId })
-      .from(workspaceReservations)
-      .innerJoin(
-        passPurchases,
-        eq(passPurchases.id, workspaceReservations.passId)
-      )
-      .where(
-        and(
-          eq(workspaceReservations.passId, passId),
-          ne(passPurchases.tier, "open-space")
-        )
-      )
-      .orderBy(workspaceReservations.serviceDate)
-      .limit(1);
-    return day?.tableId ?? undefined;
-  }
-);
-
 export const findPendingUnlimitedRenewal = Effect.fn(
   "findPendingUnlimitedRenewal"
 )(function* (

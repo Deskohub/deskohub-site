@@ -78,6 +78,37 @@
   "passesAudit": "Auditprotokoll",
   "passesWithdrawalSubmitted": "Widerruf eingereicht",
   "passesWithdrawalCompleted": "Stornierung nach Widerruf abgeschlossen",
+  "passesHeldWithdrawalsTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} Widerruf eines Passes hängt fest.",
+        "countPlural=other": "{formattedCount} Widerrufe von Pässen hängen fest."
+      }
+    }
+  ],
+  "passesHeldWithdrawalsDescription": "Der Kunde hat widerrufen, aber der Pass ist noch nicht storniert oder die E-Mails sind noch nicht verschickt. Öffnen Sie den Pass, um den Grund und die nächsten Schritte zu sehen.",
+  "passesHeldWithdrawalsItem": "{product}, widerrufen am {time}",
+  "passesWithdrawalHeldTitle": "Dieser Widerruf hängt fest.",
+  "passesWithdrawalHeldBody": "Er sollte längst abgeschlossen sein. Beheben Sie, was unten steht, und versuchen Sie es erneut. Steht dort nichts und hilft ein neuer Versuch nicht, wenden Sie sich an die Entwickler.",
+  "passesWithdrawalBlockedByChange": "Zuerst muss eine begonnene Änderung an diesem Pass abgeschlossen werden. Das System schließt sie selbst ab. Nennt der Abschnitt „Änderungen am Pass“ unten dazu Tage, prüfen Sie deren Reservierungen in Dotypos. Bleibt die Änderung offen, wenden Sie sich an die Entwickler.",
+  "passesWithdrawalDotyposUnavailable": "Dotypos ist gerade nicht erreichbar, daher ist nicht bekannt, welche Reservierungen noch offen sind. Laden Sie die Seite in ein paar Minuten neu.",
+  "passesWithdrawalDaysLeft": "Noch zu stornierende Reservierungen",
+  "passesWithdrawalBookedOn": "Aktuelles Datum in Dotypos: {dates}",
+  "passesWithdrawalDayNotCancelled": "Dotypos hat diese Reservierung noch nicht storniert. Das System versucht es weiter. Bleibt sie bestehen, stornieren Sie sie in Dotypos und versuchen Sie es erneut.",
+  "passesWithdrawalDayMovedToKept": "Das Team hat diese Reservierung auf den {date} verschoben, und dieser Tag bleibt dem Kunden. Der Widerruf wird abgeschlossen, sobald der Tag vorbei ist. Soll es schneller gehen, stornieren Sie die Reservierung in Dotypos und versuchen Sie es erneut.",
+  "passesWithdrawalDayTwoBookings": "Dotypos enthält für diesen Tag mehrere Reservierungen. Stornieren Sie die überzähligen in Dotypos und versuchen Sie es erneut.",
+  "passesWithdrawalDayNotFound": "Das System findet diese Reservierung in Dotypos nicht. Prüfen Sie den Tag in Dotypos, stornieren Sie eine übrig gebliebene Reservierung und bitten Sie die Entwickler, den Widerruf abzuschließen.",
+  "passesWithdrawalDayDeskMove": "Zuerst muss der Wechsel an einen anderen Tisch abgeschlossen werden. Sehen Sie im Verlauf der Platzwechsel nach. Muss der Platzwechsel geprüft werden, wenden Sie sich an die Entwickler.",
+  "passesWithdrawalKeptTitle": "In Dotypos belassene Reservierungen",
+  "passesWithdrawalKeptBody": "Diese Reservierungen gehören in Dotypos einem anderen Kunden, deshalb hat der Widerruf sie bestehen lassen. Ist das ein Fehler, stornieren Sie sie in Dotypos.",
+  "passesWithdrawalStepCancellation": "Stornierung des Passes",
+  "passesWithdrawalNotFound": "Zu diesem Pass gibt es keinen Widerruf.",
   "passesReservationPack": "Eintrittspaket",
   "passesReservationUnlimited": "Tag mit unbegrenztem Pass",
   "passesTerms": "AGB",

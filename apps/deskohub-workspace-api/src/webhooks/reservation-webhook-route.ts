@@ -1,5 +1,6 @@
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   logReservationReconciliationFailure,
   reconcileReservationAccess,
@@ -58,7 +59,8 @@ export class ReservationAccessReconciler extends Context.Service<
         ReservationAccessService.LiveOverDatabase,
         ReservationAccessRepository.WithSecureRandom,
         WorkspaceDotyposLayer,
-        WorkerReservationFulfillmentLive
+        WorkerReservationFulfillmentLive,
+        WorkspaceReservationRepository.Default
       ).pipe(Layer.provideMerge(WorkspaceDatabase.Default))
     )
   );

@@ -19,12 +19,11 @@ import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/con
 import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../../shared/frontend-invalidation-queue";
 import { WorkerPaymentProviders } from "../../../workers/payment-provider";
-import { RequireAdministratorLive } from "../../account/auth/rpc-session";
+import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
 import { ReservationAdministrationError } from "../../administration/reservation-administration-error";
-import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
 import { PaymentRefundRepository } from "../../checkout/backend/repositories/payment-refund.repository";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
@@ -365,5 +364,5 @@ export const HostedInvoiceSources = Layer.mergeAll(
  */
 export const AdminInvoicesRpcHandlers = Layer.mergeAll(
   adminInvoicesRpcHandlersOver(HostedInvoiceSources),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

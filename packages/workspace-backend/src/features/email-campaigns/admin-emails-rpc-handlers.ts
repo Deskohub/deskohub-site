@@ -9,8 +9,7 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { answerUnavailable } from "../../shared/answer-unavailable";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
-import { RequireAdministratorLive } from "../account/auth/rpc-session";
-import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
+import { RequireAdministratorDefault } from "../account/auth/rpc-session";
 import {
   EmailLibrary,
   emailDraftFromJson,
@@ -149,5 +148,5 @@ export const AdminEmailsRpcHandlers = Layer.merge(
     Layer.Services<typeof imagesLive>,
     Layer.Error<typeof imagesLive>
   >((effect) => Effect.provide(effect, imagesLive)),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 ).pipe(Layer.provide(EmailLibrary.Default));

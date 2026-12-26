@@ -210,15 +210,48 @@ const reservation = Option.some<ReservationListRow>({
   status: "confirmed",
   accessStartsAt: "2026-11-20T09:45:00Z",
 });
-const withdrawalViewOf = (shown: CustomerOrderState) =>
+const withdrawalViewOf = (
+  shown: CustomerOrderState,
+  now = "2026-11-20T08:00:00Z"
+) =>
   orderTicketView({
     order: shown,
     model: orderTicketModel(shown, "checking"),
     reservation,
     establishment: Option.none(),
-    now: DateTime.makeUnsafe("2026-11-20T08:00:00Z"),
+    now: DateTime.makeUnsafe(now),
     locale: "en-US",
   });
+
+test("the PIN hint names when the PIN shows until its day, then when it works", () => {
+  const time = (date: string, clock: string) =>
+    m.reservations_date_time({ date, time: clock }, { locale: "en-US" });
+  const hintAt = (now: string) => withdrawalViewOf(order, now).accessHint;
+
+  expect(hintAt("2026-11-19T22:59:59Z")).toBe(
+    m.reservations_pin_shown_from(
+      { time: time("Fri, Nov 20", "12:00 AM") },
+      { locale: "en-US" }
+    )
+  );
+  expect(hintAt("2026-11-19T23:00:00Z")).toBe(
+    m.reservations_pin_works_from(
+      { time: time("Fri, Nov 20", "10:45 AM") },
+      { locale: "en-US" }
+    )
+  );
+});
+
+test.each(["awaiting_delivery", "failed"] as const)(
+  "the PIN hint still names the day while new access details are %s",
+  (fulfillmentStatus) => {
+    const now = "2026-11-19T22:59:59Z";
+    const view = withdrawalViewOf({ ...order, fulfillmentStatus }, now);
+
+    expect(view.accessHint).toBeDefined();
+    expect(view.accessHint).toBe(withdrawalViewOf(order, now).accessHint);
+  }
+);
 
 describe("orderTicketView of a withdrawn order", () => {
   test("drops the countdown, the PIN hint and the calendar event", () => {

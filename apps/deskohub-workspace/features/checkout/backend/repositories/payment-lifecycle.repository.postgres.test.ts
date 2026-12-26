@@ -391,8 +391,6 @@ const createOrdinaryDiscountCode = async (
     requireDatabase()
       .db.insert(discountCodes)
       .values({
-        code,
-        enabled: true,
         promotionCodeId: promotion.id,
         discountId: storedDiscount.id,
         maxUses: 5,
@@ -4222,8 +4220,6 @@ describe.skipIf(!testDatabase)(
               });
               yield* db.insert(discountCodes).values({
                 id: codeId,
-                code,
-                enabled: true,
                 promotionCodeId,
                 discountId: storedDiscountId,
               });

@@ -4,17 +4,21 @@ import {
   AdminPassChangeRefused,
   AdminPassesRpcs,
   AdminPassesUnavailable,
+  AdminPassWithdrawalNotFound,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import type { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { answerUnavailable } from "../../../shared/answer-unavailable";
+import { collectCacheInvalidation } from "../../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../../account/auth/rpc-session";
-import { reservationAdministration } from "../../administration/admin-reservation-writes";
+import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
+import {
+  reservationAdministration,
+  reservationWithdrawalSettlement,
+} from "../../administration/admin-reservation-writes";
 import { AdministrationCustomerDirectory } from "../../administration/customer-directory.service";
 import { passReservationCancellerOver } from "../../administration/pass-reservation-cancellation";
-import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { GoogleCalendarWorkspaceLimitationsService } from "../../reservation/backend/google-calendar-workspace-limitations.service";
@@ -29,6 +33,11 @@ import {
   readAdminCustomerPasses,
   readReservationPassLinks,
 } from "./pass-reads";
+import { PassWithdrawalAdministration } from "./pass-withdrawal-administration.service";
+import {
+  listHeldPassWithdrawalSummaries,
+  PassWithdrawalNotFoundError,
+} from "./pass-withdrawals";
 
 /** Storage and Dotypos failures, and defects, read as the passes being unavailable. */
 const unavailableUnlessAnswered = answerUnavailable(
@@ -43,13 +52,14 @@ type PassChangeServices = Effect.Services<ReturnType<typeof changePass>>;
  * process without Dotypos or queue configuration still starts and answers
  * those calls as unavailable.
  */
-export const adminPassesRpcHandlersOver = <E, R, CE, CR>(
+export const adminPassesRpcHandlersOver = <E, R, CE, CR, WE, WR>(
   sources: Layer.Layer<AdministrationCustomerDirectory | DotyposService, E, R>,
   changes: Layer.Layer<
     Exclude<PassChangeServices, CurrentAdministrator | WorkspaceDatabase>,
     CE,
     CR
-  >
+  >,
+  withdrawals: Layer.Layer<PassWithdrawalAdministration, WE, WR>
 ) => {
   const withSources = <A, E2, R2>(effect: Effect.Effect<A, E2, R2>) =>
     unavailableUnlessAnswered(Effect.provide(effect, sources));
@@ -100,6 +110,22 @@ export const adminPassesRpcHandlersOver = <E, R, CE, CR>(
               : undefined
         )
       ),
+      "AdminPasses.listHeldWithdrawals": () =>
+        listHeldPassWithdrawalSummaries().pipe(unavailableUnlessAnswered),
+      "AdminPasses.retryWithdrawal": ({ passId }) =>
+        Effect.flatMap(PassWithdrawalAdministration, ({ retry }) =>
+          retry(passId)
+        ).pipe(
+          Effect.provide(withdrawals),
+          collectCacheInvalidation,
+          answerUnavailable(
+            () => new AdminPassesUnavailable(),
+            (failure) =>
+              failure instanceof PassWithdrawalNotFoundError
+                ? new AdminPassWithdrawalNotFound()
+                : undefined
+          )
+        ),
     })
   );
 };
@@ -130,7 +156,11 @@ export const AdminPassesRpcHandlers = Layer.mergeAll(
     AdministrationCustomerDirectory.Default.pipe(
       Layer.provideMerge(ContainerDotypos)
     ),
-    passChangeServices
+    passChangeServices,
+    PassWithdrawalAdministration.Default.pipe(
+      Layer.provide(reservationWithdrawalSettlement),
+      Layer.provide(ContainerDotypos)
+    )
   ),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

@@ -1586,7 +1586,9 @@ describe("NexiService request retries", () => {
       fetchMock
     );
 
-    expect(result).toMatchObject({ failure: { _tag: "NetworkError" } });
+    expect(result).toMatchObject({
+      failure: { _tag: "NetworkError", timedOut: true },
+    });
     // The first attempt and three retries each wait out the request timeout.
     expect(fetchMock.mock.calls).toHaveLength(4);
     expect(elapsedMilliseconds).toBeGreaterThan(4 * config.apiTimeout);

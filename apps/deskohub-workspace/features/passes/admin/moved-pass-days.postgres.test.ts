@@ -136,12 +136,19 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         readonly reservationId: string;
         readonly status: string;
       }) => false;
+      /** Runs before each time Workspace reads the bookings of the pass. */
+      let beforeRead = () => {};
       const base = Layer.mergeAll(
         database.layer,
         WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
         Layer.succeed(CurrentAdministrator, actor),
         Layer.succeed(DotyposService, {
           ...provider.service,
+          getReservationsByIds: (...input) =>
+            Effect.suspend(() => {
+              beforeRead();
+              return provider.service.getReservationsByIds(...input);
+            }),
           setReservationStatusIf: (input) =>
             refuses(input)
               ? Effect.fail(
@@ -265,6 +272,29 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         passId,
         refuse: (next: typeof refuses) => {
           refuses = next;
+        },
+        /** Staff act between the first and the second look at the bookings. */
+        afterFirstRead: (staffAct: () => void) => {
+          let reads = 0;
+          beforeRead = () => {
+            if (++reads === 2) staffAct();
+          };
+        },
+        /** Dotypos took the request for the last day twice and answered neither. */
+        duplicateLastBooking: async () => {
+          const copy = DotyposReservationIdSchema.make("8811");
+          provider.reservations.set(copy, { ...movedBooking(), id: copy });
+          await database.pool.query(
+            `update workspace_reservations
+             set reservation_state = 'creating_hold', dotypos_reservation_id = null
+             where id = $1`,
+            [last.id]
+          );
+          return (change: Partial<DotyposReservation>) => {
+            const booking = provider.reservations.get(copy);
+            assert(booking);
+            provider.reservations.set(copy, { ...booking, ...change });
+          };
         },
         /** How many bookings Dotypos shows for the member on a day of the pass. */
         seatsOn: (day: number) =>
@@ -408,6 +438,44 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await pass.finishWithdrawal()).toBe("Success");
       expect(await pass.reconcile()).toBe(0);
     });
+
+    test("is released by a withdrawal on the last day when staff moved it past the end", async () => {
+      const pass = await grantWithMovedDay();
+      pass.staffMoveTo(at(31));
+      await pass.withdraw(at(30));
+      pass.refuse(() => true);
+      expect(await pass.finishWithdrawal()).toBe("Failure");
+      expect(pass.movedBooking().status).toBe("CONFIRMED");
+
+      pass.refuse(() => false);
+      await pass.reconcile();
+      expect(await pass.finishWithdrawal()).toBe("Success");
+      expect(pass.movedBooking().status).toBe("CANCELLED");
+      expect(pass.booked()).toHaveLength(29);
+    });
+
+    test.each([
+      ["one of its two bookings", false],
+      ["both of its bookings", true],
+    ])(
+      "is released by a withdrawal once staff cancel %s",
+      async (_, cancelsBoth) => {
+        const pass = await grantWithMovedDay();
+        pass.staffMoveTo(at(29));
+        const editCopy = await pass.duplicateLastBooking();
+        await pass.withdraw(at(0));
+        await pass.reconcile();
+        await pass.reconcile();
+        expect(pass.booked()).toHaveLength(2);
+        expect(await pass.finishWithdrawal()).toBe("Failure");
+
+        editCopy({ status: "CANCELLED" });
+        if (cancelsBoth) pass.staffEdit({ status: "CANCELLED" });
+        await pass.reconcile();
+        expect(pass.booked()).toEqual([]);
+        expect(await pass.finishWithdrawal()).toBe("Success");
+      }
+    );
 
     test("is cancelled by a second shortening that ends before its new date", async () => {
       const pass = await grantWithMovedDay();
@@ -667,6 +735,34 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         await pass.setLength(29);
         expect(await pass.lastState()).toBe("cancelled");
         expect(await pass.namedDays(reason)).toEqual([at(29)]);
+      }
+    );
+
+    test.each([
+      ["ends the extension", false],
+      ["has to be tried again", true],
+    ])(
+      "is named to staff when only the rollback finds it given away and %s",
+      async (_, isInterrupted) => {
+        const pass = await grantWithMovedDay();
+        await pass.setLength(28);
+        const change = await pass.beginValidity(30);
+        if (isInterrupted) {
+          pass.refuse(() => true);
+          expect((await pass.complete(change)).completedAt).toBeNull();
+        }
+        await database.pool.query(
+          `update workspace_reservations set reservation_hold_expires_at = now() - interval '1 minute'
+           where pass_id = $1 and reservation_state in ('creating_hold', 'confirming')`,
+          [pass.passId]
+        );
+        pass.afterFirstRead(() => pass.staffEdit(losses[1][1]));
+        const { failedAt } = await pass.complete(change);
+        expect(failedAt === null).toBe(isInterrupted);
+        expect(await pass.namedDays("givenAway")).toEqual([at(29)]);
+        expect(await pass.namedDays("conflicts")).toEqual(
+          isInterrupted ? [at(28)] : []
+        );
       }
     );
 

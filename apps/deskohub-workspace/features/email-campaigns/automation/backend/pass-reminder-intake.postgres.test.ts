@@ -1,7 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
-import type { DotyposCustomerId } from "@deskohub/dotypos";
+import { type DotyposCustomerId, DotyposService } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer } from "effect";
 import { orderIdSchema } from "@/features/order";
@@ -171,8 +171,9 @@ describe.skipIf(!database)("pass reminder intake on PostgreSQL", () => {
       }),
       passReminderReads: PassReminderReads.Default.pipe(
         Layer.provide(
-          Layer.merge(
+          Layer.mergeAll(
             database.layer,
+            Layer.mock(DotyposService, {}),
             Layer.mock(AdvisoryAvailabilityInventory, {})
           )
         )

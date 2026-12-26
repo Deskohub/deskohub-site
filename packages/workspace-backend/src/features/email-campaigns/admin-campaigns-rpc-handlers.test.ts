@@ -21,6 +21,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
   crash,
@@ -47,6 +48,8 @@ import {
   type ICampaignOperations,
 } from "./backend/campaign-operations.service";
 import { OperationRequestLedger } from "./backend/operation-request-ledger.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const administrator = {
   id: Schema.decodeSync(customerAccountIdSchema)("synthetic-admin"),
@@ -88,9 +91,12 @@ const handlersAs = (session: Session, invoke: Invoke) =>
     ),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(session === "administrator"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(session === "administrator"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(

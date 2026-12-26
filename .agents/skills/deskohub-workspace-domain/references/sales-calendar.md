@@ -35,6 +35,12 @@ Load [the checkout skill's pricing reference](../../deskohub-workspace-checkout/
 - Keep the source cache locale-independent. Run feature-flag evaluation, booking-time eligibility, locale and product filtering, label resolution, checkout revalidation, and advertised-price token sealing outside it.
 - Definition mutations call `refreshCalendarDiscountSourceAfterMutation` (`features/discounts/admin/calendar-discount-source-maintenance.server.ts`), which expires the cache tag and primes it best-effort. Calendar edits rely on time-based revalidation, because Workspace doesn't own that mutation.
 
+## Administration sale list
+
+- `toAdminCalendarSale` (`features/discounts/admin/admin-calendar-sale.ts`) lists an all-day sale with its real last day, not Calendar's exclusive end date.
+- `readCalendarSale` is the only check of whether an event gives customers a sale. The list marks an associated sale that fails it with `withheldFromCustomers`; the admin site, `dhw` and MCP all receive the mark.
+- `GoogleCalendarService.listEvents` pads the requested range, so callers filter to the dates they name.
+
 ## Home-page banner
 
 `features/landing-page/landing-page-sale-banner.server.ts` shows the banner only when exactly one sale is active. With overlapping sales, it logs the count and omits the banner. Pricing still resolves and stacks overlapping sales independently.

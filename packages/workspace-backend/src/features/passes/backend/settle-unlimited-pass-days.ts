@@ -3,6 +3,7 @@ import {
   type DotyposReservation,
   type DotyposReservationId,
   DotyposService,
+  retryDotyposRead,
 } from "@deskohub/dotypos";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -52,11 +53,29 @@ export const readUnlimitedPassDays = Effect.fn("readUnlimitedPassDays")(
   }
 );
 
-/** Whether Workspace has ended the day, so no change to the pass concerns it. */
+type PassDayState = PassDay["reservationState"];
+
+/** The states of a day Workspace has ended, so no change to the pass concerns it. */
+export const endedPassDayStates: readonly PassDayState[] = [
+  "cancelled",
+  "hold_expired",
+];
+
 export const isEndedPassDay = ({
   reservationState,
 }: Pick<PassDay, "reservationState">) =>
-  reservationState === "cancelled" || reservationState === "hold_expired";
+  endedPassDayStates.includes(reservationState);
+
+/** The date Dotypos shows for the booking of a pass day, which staff may have changed. */
+export const passDayBookedOn = (
+  { serviceDate }: Pick<PassDay, "serviceDate">,
+  booking: DotyposReservation
+): PlainDate =>
+  Option.match(decodeBookedStart(booking), {
+    onNone: () => serviceDate,
+    onSome: (start) =>
+      plainDateStringSchema.make(getWorkspaceDate(start).toString()),
+  });
 
 /** The exclusive end of the dates the member keeps; none when they keep none. */
 export const passAccessEnd = ({
@@ -106,19 +125,18 @@ export const judgePassDayBooking = (
   { booked, recipientId }: SettleOptions = {}
 ): HeldPassDay | { readonly _tag: LostPassDayReason } => {
   if (!booking || booking.status === "CANCELLED") return { _tag: "cancelled" };
-  const bookedOn = Option.match(decodeBookedStart(booking), {
-    onNone: () => day.serviceDate,
-    onSome: (start) =>
-      plainDateStringSchema.make(getWorkspaceDate(start).toString()),
-  });
+  const bookedOn = passDayBookedOn(day, booking);
   const today = getWorkspaceDate(now).toString();
   const accessEnd = passAccessEnd(purchase);
-  // A past day of the pass is its history. A booking a change or an unpaid
-  // purchase made was never the member's, so it can still be cancelled.
+  // A past day of the pass is its history, unless staff moved its booking past
+  // the end: that visit may have taken place, so it is left alone. A booking a
+  // change or an unpaid purchase made was never the member's, so it can still
+  // be cancelled.
   const isHistory =
     day.serviceDate < today &&
     accessEnd !== undefined &&
-    day.serviceDate < accessEnd;
+    day.serviceDate < accessEnd &&
+    bookedOn < accessEnd;
   const isUngranted =
     booked?.has(day.serviceDate) === true ||
     purchase.status === "void" ||
@@ -137,14 +155,16 @@ export const judgePassDayBooking = (
     : { _tag: "held", day, booking, bookedOn };
 };
 
-const readBookings = Effect.fnUntraced(function* (
-  ids: readonly DotyposReservationId[]
+/** The live bookings of pass days by number. Fails when Dotypos cannot be read. */
+export const readPassDayBookings = Effect.fnUntraced(function* (
+  ids: readonly DotyposReservationId[],
+  /** `retried` when a brief Dotypos error must not end what the caller does. */
+  { retried = false }: { readonly retried?: boolean } = {}
 ) {
   const dotypos = yield* DotyposService;
   if (ids.length === 0) return new Map<string, DotyposReservation>();
-  const found = new Map(
-    yield* dotypos.getReservationsByIds(ids, { concurrency: 1 })
-  );
+  const list = dotypos.getReservationsByIds(ids, { concurrency: 1 });
+  const found = new Map(yield* retried ? retryDotyposRead(list) : list);
   // A list can omit a booking. Only its own address proves it is gone.
   for (const id of ids) {
     if (found.has(id)) continue;
@@ -178,7 +198,7 @@ export const judgeUnlimitedPassDays = Effect.fn("judgeUnlimitedPassDays")(
     const attached = active.filter(
       (day): day is AttachedPassDay => day.dotyposReservationId !== null
     );
-    const bookings = yield* readBookings(
+    const bookings = yield* readPassDayBookings(
       attached.map((day) => day.dotyposReservationId)
     );
     const now = yield* currentInstant;

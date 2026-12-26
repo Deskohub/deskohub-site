@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import type { AutomationFlowType } from "@deskohub/workspace-admin-api";
+import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Context, Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -377,6 +378,17 @@ describe.skipIf(!testDatabase)(
         );
         expect((await automationRow(first)).status).toBe("paused");
         await run(lifecycle((service) => service.archive(unlimited)));
+      });
+
+      test("records a repeated activation as having changed nothing", async () => {
+        const { campaignId } = await seedDraft();
+        const activate = recordedEndOf(
+          "automations.activateAutomation",
+          await previewPassReminder(campaignId, "EntryPackExpiring")
+        );
+        expect(await run(activate)).toEqual({ outcome: "succeeded" });
+        expect(await run(activate)).toEqual({ outcome: "replayed" });
+        await run(lifecycle((service) => service.archive(campaignId)));
       });
 
       test("serializes competing activation transactions for the same kind", async () => {

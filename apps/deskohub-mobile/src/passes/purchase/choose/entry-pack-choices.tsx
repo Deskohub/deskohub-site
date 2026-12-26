@@ -85,7 +85,6 @@ const sizeCardMinWidth = 140;
 export function EntryPackChoices({
   catalog,
   selection,
-  disabled = false,
   onChange,
   locale,
   openSpaceDayHours,
@@ -158,7 +157,6 @@ export function EntryPackChoices({
         label={sizeLabel}
         options={sizeOptions}
         selected={size}
-        disabled={disabled}
         direction={
           sizeCardWidth / fontScale >= sizeCardMinWidth ? "row" : "column"
         }
@@ -169,7 +167,6 @@ export function EntryPackChoices({
         label={seatLabel}
         options={seatOptions}
         selected={tier}
-        disabled={disabled}
         onSelect={(next) => onChange({ tier: next })}
       />
       {tier === "open-space" && (

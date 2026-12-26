@@ -61,8 +61,8 @@ export type PaymentRetryOutcome = Data.TaggedEnum<{
     readonly checkout: CustomerCheckout;
     readonly details: CustomerPaymentRetryDetails;
   };
-  /** The earlier payment may still settle: check again later, never book again. */
-  CheckLater: Record<never, never>;
+  /** The order has a payment, or may still get one: never book again now. */
+  CheckLater: { readonly reason: CustomerPaymentRetryRefusedReason };
   /** This order can't be paid any more: book the same selection again. */
   BookAgain: { readonly reason: CustomerPaymentRetryRefusedReason };
   NotFound: Record<never, never>;
@@ -73,8 +73,11 @@ export const PaymentRetryOutcome = Data.taggedEnum<PaymentRetryOutcome>();
 export const paymentRetryRefusal = (
   reason: CustomerPaymentRetryRefusedReason
 ): PaymentRetryOutcome =>
-  reason === "payment_settling"
-    ? PaymentRetryOutcome.CheckLater()
+  reason === "payment_settling" ||
+  reason === "payment_in_progress" ||
+  reason === "paid" ||
+  reason === "late_payment"
+    ? PaymentRetryOutcome.CheckLater({ reason })
     : PaymentRetryOutcome.BookAgain({ reason });
 
 /**

@@ -14,14 +14,11 @@ import { FetchHttpClient } from "effect/http";
 import { answerUnavailable } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../account/auth/rpc-session";
+import { RequireAdministratorDefault } from "../account/auth/rpc-session";
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AccountingStorage } from "../accounting/accounting-storage";
 import { RestoredInvoicePlans } from "../accounting/backend/restored-invoice-plan";
-import type { AdministrationActionLog } from "../admin-cli/administration-action-log.service";
-import { recordAdministrationAction } from "../admin-cli/administration-action-record";
-import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import type { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { paymentAdministrationPerCall } from "./admin-payments-rpc-handlers";
@@ -120,11 +117,7 @@ const unavailableUnlessAnswered = answerUnavailable(
 export type AdminReservationWrites<E, R> = {
   readonly administration: Layer.Layer<ReservationAdministrationService, E, R>;
   readonly access: Layer.Layer<ReservationAccessAdministration, E, R>;
-  readonly withdrawals: Layer.Layer<
-    WithdrawalService | AdministrationActionLog,
-    E,
-    R
-  >;
+  readonly withdrawals: Layer.Layer<WithdrawalService, E, R>;
 };
 
 /** A refused cancellation or restore keeps its code and reason across the wire. */
@@ -267,10 +260,7 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
         };
       }, withAdministration),
       "AdminReservations.settleWithdrawal": ({ reservationId }) =>
-        recordAdministrationAction(
-          "administration.retryReservationWithdrawal",
-          retryReservationWithdrawal(reservationId)
-        ).pipe(
+        retryReservationWithdrawal(reservationId).pipe(
           Effect.provide(writes.withdrawals),
           collectCacheInvalidation,
           answerUnavailable(
@@ -310,5 +300,5 @@ export const AdminReservationsRpcHandlers = Layer.mergeAll(
     access: reservationAccessAdministration,
     withdrawals: reservationWithdrawalSettlement,
   }),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

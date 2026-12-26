@@ -36,7 +36,9 @@ Min(a, b) == IF a < b THEN a ELSE b
 \* expires_at is still in the future. qKept: payments the order keeps ("card"
 \* or a credit). qBank: what the customer sent. qRow: for a credit, its
 \* fio_payment_settlements disposition ("recovery" is recovery_pending,
-\* "refund" refund_required); for the card, the same outcome of its capture.
+\* "refund" refund_required, "review" review_required while the reservation
+\* stands, "endedReview" review_required once it is cancelled); for the card,
+\* the same outcome of its capture.
 \* qDecided: how often a credit reached recordVerifiedQrPayment.
 \* qRetry: a failed poll delivery Cloud Tasks retries. qLater: another QR
 \* checkout on the account started polling again. qFulfil: paid fulfillment
@@ -237,7 +239,8 @@ DailyBackstop ==
 
 \* checkout/backend/payment/late-payment-recovery.service.ts: the queued
 \* recovery books the reservation again and keeps the payment (a Fio row
-\* becomes winner, fulfillment runs inline), or marks it refund_required.
+\* becomes winner, fulfillment runs inline), marks it refund_required, or
+\* stops for a staff review. It may have cancelled the reservation by then.
 \* The claim and the settling transaction collapse into one step. Cloud Tasks
 \* retries a failed run, and a retried run eventually ends.
 RecoveryRuns(p) ==
@@ -252,7 +255,23 @@ RecoveryRuns(p) ==
      \/ /\ qRec' = [qRec EXCEPT ![p] = "refunded"]
         /\ qRow' = [qRow EXCEPT ![p] = "refund"]
         /\ UNCHANGED <<qPay, qKept, qFulfil>>
+     \/ /\ qRec' = [qRec EXCEPT ![p] = "review"]
+        /\ \E row \in {"review", "endedReview"} : qRow' = [qRow EXCEPT ![p] = row]
+        /\ UNCHANGED <<qPay, qKept, qFulfil>>
   /\ UNCHANGED <<qWindow, qBank, qDecided, qRetry, qLater, qTask>>
+
+\* Staff cancel a reservation whose late payment needs a review.
+\* completeRequestedCancellation marks the payment for refund, and
+\* updateWinningFioRefundDisposition (workspace-reservation.repository.ts)
+\* moves its Fio row along. Not fair: staff may leave the review open.
+StaffCancels(p) ==
+  /\ kind = "qr"
+  /\ UNCHANGED <<kind, pVars>>
+  /\ qRow[p] = "review"
+  /\ qRow' = [qRow EXCEPT ![p] =
+                IF Fault = "leaveReviewOnCancel" THEN "endedReview" ELSE "refund"]
+  /\ UNCHANGED <<qPay, qWindow, qKept, qBank, qDecided, qRetry, qLater,
+                 qFulfil, qRec, qTask>>
 
 \* ===========================================================================
 \* Entry-pack actions.
@@ -524,6 +543,7 @@ QNext ==
   \/ PollRedelivers
   \/ DailyBackstop
   \/ \E p \in Payers : RecoveryRuns(p)
+  \/ \E p \in Payers : StaffCancels(p)
 
 PNext ==
   \/ \E a \in Attempts : CustomerPays(a)
@@ -581,6 +601,7 @@ QrExactCreditHasExit ==
 \* are positive and order-linked. "wrong" includes amount and currency errors.
 ManualRefundAvailable(m) ==
   \/ qRow[m] = "refund"
+  \/ qRow[m] = "endedReview" /\ Fault # "leaveReviewOnCancel"
   \/ /\ qRow[m] = "discrepancy"
      /\ qBank[m] = "wrong"
      /\ Fault # "hideMismatchedCredit"
@@ -589,15 +610,21 @@ QrCreditHasExit ==
   \A m \in Credits :
     qRow[m] # "none" =>
       IF qBank[m] = "wrong" THEN ManualRefundAvailable(m)
-      ELSE qRow[m] \in {"winner", "recovery"} \/ ManualRefundAvailable(m)
+      ELSE qRow[m] \in {"winner", "recovery", "review", "endedReview"}
+             \/ ManualRefundAvailable(m)
+
+\* QR: once the reservation of a credit under review is cancelled, staff can
+\* record the credit's refund. Before that, StaffCancels leads there.
+QrReviewedCreditReturnable ==
+  \A m \in Credits : qRow[m] = "endedReview" => ManualRefundAvailable(m)
 
 \* QR: a kept credit gets paid fulfillment queued.
 QrKeptCreditFulfilled ==
   \A m \in Credits : (m \in qKept) ~> qFulfil
 
-\* QR: a late credit's recovery ends, recovered or refunded.
+\* QR: a late credit's recovery ends: recovered, refunded or left to staff.
 QrLateCreditResolves ==
-  \A m \in Credits : (qRec[m] = "pending") ~> (qRec[m] \in {"recovered", "refunded"})
+  \A m \in Credits : (qRec[m] = "pending") ~> (qRec[m] \in {"recovered", "refunded", "review"})
 
 \* Pack: at most one card payment is kept. Every other captured payment is
 \* marked for refund.

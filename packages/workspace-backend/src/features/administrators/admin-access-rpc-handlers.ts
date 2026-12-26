@@ -1,6 +1,6 @@
 import { Layer } from "effect";
 import { StandaloneAccessCodeRpcHandlers } from "../access-codes/standalone-access-code-rpc-handlers";
-import { RequireAdministratorLive } from "../account/auth/rpc-session";
+import { RequireAdministratorDefault } from "../account/auth/rpc-session";
 import { AdminCliSessionRpcHandlers } from "../admin-cli/admin-cli-session-rpc-handlers";
 import { AdministrationAccessRpcHandlers } from "./administration-access-rpc-handlers";
 import { AdministratorRosterRpcHandlers } from "./administrator-roster-rpc-handlers";
@@ -15,7 +15,8 @@ export const AdminAccessRpcHandlers = Layer.mergeAll(
   AdminCliSessionRpcHandlers,
   AdministratorRosterRpcHandlers,
   StandaloneAccessCodeRpcHandlers,
-  Layer.merge(AdministrationAccessRpcHandlers, RequireAdministratorLive).pipe(
+  AdministrationAccessRpcHandlers.pipe(
     Layer.provide(AccountRoleGrants.Default)
-  )
+  ),
+  RequireAdministratorDefault
 );

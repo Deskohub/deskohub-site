@@ -9,6 +9,7 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Data, Effect, Schema } from "effect";
 import { makeSignedClaims } from "../../../shared/backend/signed-claims";
+import { isWithinHeldLinkLifetime } from "./held-reservation-link";
 import {
   getReservationAccessTokenSecret,
   type ReservationAccessTokenError,
@@ -20,7 +21,8 @@ export const reservationAccessCookieMaxAgeMilliseconds =
   reservationAccessCookieMaxAgeSeconds * 1000;
 
 const reservationAccessCookiePurpose = "reservation-access-cookie";
-const reservationAccessCookieNamePrefix = "__Host-deskohub-reservation-access-";
+export const reservationAccessCookieNamePrefix =
+  "__Host-deskohub-reservation-access-";
 const reservationAccessCookieClaimsSchema = Schema.Struct({
   purpose: Schema.Literal(reservationAccessCookiePurpose),
   orderId: workspaceReservationIdSchema,
@@ -42,7 +44,10 @@ const reservationAccessCookieClaims = makeSignedClaims({
 export type ReservationAccessCookieOptions = Pick<
   ReservationAccessTokenOptions,
   "now" | "secret"
->;
+> & {
+  /** Opens a cookie for as long as the browser keeps it, not one day. */
+  readonly held?: boolean;
+};
 
 export type ReservationAccessCookieCapability = Pick<
   ReservationAccessCookieClaims,
@@ -90,11 +95,15 @@ const getCookieLifetimeError = (
     ReservationAccessCookieClaims,
     "issuedAtEpochMilliseconds" | "expiresAtEpochMilliseconds"
   >,
-  now: number
+  now: number,
+  held = false
 ) => {
+  const isOver = held
+    ? !isWithinHeldLinkLifetime(claims.issuedAtEpochMilliseconds, now)
+    : claims.expiresAtEpochMilliseconds <= now;
   if (
     claims.issuedAtEpochMilliseconds > now ||
-    claims.expiresAtEpochMilliseconds <= now ||
+    isOver ||
     claims.expiresAtEpochMilliseconds <= claims.issuedAtEpochMilliseconds ||
     claims.expiresAtEpochMilliseconds - claims.issuedAtEpochMilliseconds >
       reservationAccessCookieMaxAgeMilliseconds
@@ -207,7 +216,8 @@ export const openReservationAccessCookie = Effect.fn(
 
   const lifetimeError = getCookieLifetimeError(
     claims,
-    options.now?.() ?? Date.now()
+    options.now?.() ?? Date.now(),
+    options.held
   );
   if (lifetimeError) return yield* lifetimeError;
 
