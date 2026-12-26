@@ -136,3 +136,45 @@ test("forwards only scoped cookies and rejects merged transport cookies", async 
     )
   ).toBeInstanceOf(InvalidCallerHeaders);
 });
+
+describe("the caller's analytics consent", () => {
+  const consentHeader = "x-deskohub-visitor-analytics";
+  const caller = {
+    correlationId,
+    locale: "cs-CZ",
+    clientAddress: Option.none(),
+    userAgent: Option.none(),
+  } as const;
+
+  test.each([
+    ["a consenting device without an identifier", {}],
+    ["a consenting visitor", { visitorId: "synthetic,visitor;1 ě" }],
+  ])("carries %s", async (_name, analyticsConsent) => {
+    const encoded = await Effect.runPromise(
+      encodeCallerHeaders({ ...caller, analyticsConsent })
+    );
+    expect(encoded[consentHeader]).toBeDefined();
+    const decoded = await Effect.runPromise(decodeCallerHeaders(encoded));
+    expect(decoded.analyticsConsent).toEqual(analyticsConsent);
+  });
+
+  test("is absent unless the device consented", async () => {
+    const encoded = await Effect.runPromise(encodeCallerHeaders(caller));
+    expect(encoded).not.toHaveProperty(consentHeader);
+    expect(
+      await Effect.runPromise(decodeCallerHeaders(encoded))
+    ).not.toHaveProperty("analyticsConsent");
+  });
+
+  test("rejects a malformed or merged value", async () => {
+    for (const invalid of ["yes", "granted, granted", "granted;a b"]) {
+      expect(
+        await Effect.runPromise(
+          Effect.flip(
+            decodeCallerHeaders(Headers.set(headers, consentHeader, invalid))
+          )
+        )
+      ).toBeInstanceOf(InvalidCallerHeaders);
+    }
+  });
+});

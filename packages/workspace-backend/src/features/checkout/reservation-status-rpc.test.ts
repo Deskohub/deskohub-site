@@ -74,7 +74,6 @@ const request = {
   orderId,
   returnOutcome: "success",
   provider: "nexi",
-  release: { seatingMap: true },
 } satisfies typeof RefreshReservationStatusRequest.Type;
 
 const accessCookie = `${getReservationAccessCookieName(orderId)}=synthetic-access`;

@@ -2,9 +2,15 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
 import { previewServiceOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
-import { BackendUnavailable } from "@deskohub/workspace-rpc";
+import { CONSENT_COOKIE_NAME } from "@deskohub/workspace-domain/shared/utils/consent-cookie";
+import { POSTHOG_DISTINCT_ID_COOKIE } from "@deskohub/workspace-domain/shared/utils/posthog-session-cookies";
+import {
+  BackendUnavailable,
+  maxCallerVisitorIdLength,
+} from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Fiber, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
+import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
 import {
   authBackend,
   checkoutBackend,
@@ -181,6 +187,35 @@ test("protected reads forward only session and reservation capability cookies", 
   expect(caller.cookie).toBe(allowed.join("; "));
   expect(caller.locale).toBe("en-US");
   expect(Option.getOrUndefined(caller.userAgent)).toBe("Deskohub RPC test");
+});
+
+const visitorHeaders = (analytics: boolean, distinctId?: string) =>
+  new Headers({
+    cookie: [
+      `${CONSENT_COOKIE_NAME}=${encodeURIComponent(
+        JSON.stringify({
+          revision: getConsentBannerRevision(),
+          categories: analytics ? ["necessary", "analytics"] : ["necessary"],
+        })
+      )}`,
+      ...(distinctId ? [`${POSTHOG_DISTINCT_ID_COOKIE}=${distinctId}`] : []),
+    ].join("; "),
+  });
+
+test("customer calls name the visitor only when the device consented to analytics", () => {
+  const consentOf = (headers: Headers) =>
+    RequestCaller.customer(headers, "en-US").analyticsConsent;
+
+  expect(consentOf(visitorHeaders(true, "synthetic-visitor"))).toEqual({
+    visitorId: "synthetic-visitor",
+  });
+  expect(consentOf(visitorHeaders(true))).toEqual({});
+  expect(
+    consentOf(visitorHeaders(true, "v".repeat(maxCallerVisitorIdLength + 1)))
+  ).toEqual({});
+  expect(consentOf(visitorHeaders(false, "synthetic-visitor"))).toBeUndefined();
+  expect(consentOf(new Headers())).toBeUndefined();
+  expect(RequestCaller.public("en-US").analyticsConsent).toBeUndefined();
 });
 
 const developmentSecret = crypto.randomUUID();

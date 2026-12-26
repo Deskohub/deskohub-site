@@ -18,11 +18,13 @@ import {
 } from "../checkout/checkout-discount-runtime";
 import { ReferralRelease } from "../referrals/referral.service";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
+import { ReferralReleaseGateForRun } from "../referrals/referral-release-gate-run";
 import {
   makeRememberedReferral,
   RememberedReferral,
 } from "../referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
+import { decideReleaseForCaller } from "./auth/caller-release";
 import { RpcAccountDeletionEndpoint } from "./auth/container-account-deletion-endpoint";
 import { saveAccountLocalePreference } from "./auth/customer-locale-preference";
 import { callerSession } from "./auth/rpc-session";
@@ -64,27 +66,32 @@ const invalidProfile = Effect.mapError(
   () => new AccountAccessRefused({ reason: "unavailable" })
 );
 
-const releaseLayer = (released: boolean) => {
-  const decision = Effect.succeed(released);
-  return Layer.mergeAll(
-    Layer.succeed(ReferralReleaseGate, { isOpen: decision, decision }),
-    Layer.succeed(ReferralRelease, decision)
-  );
-};
-
-const profileLayer = (released: boolean) =>
-  Layer.mergeAll(
-    rpcCurrentCustomerAccount,
-    CustomerProfileService.Default.pipe(
-      Layer.provide(CustomerAccountSections.Default),
-      Layer.provide(CustomerAccountLinkRepository.Default),
-      Layer.provide(checkoutAccountAuthentication),
-      Layer.provide(CustomerDotyposAdapter.Default),
-      Layer.provide(ContainerDotypos)
+/** The referral release for the caller, decided once per save. */
+const referralRelease = Layer.unwrap(
+  Effect.map(
+    decideReleaseForCaller(
+      ReferralReleaseGate.isOpen.pipe(Effect.provide(ReferralReleaseGateForRun))
     ),
-    checkoutReferralService.pipe(Layer.provide(ContainerDotypos)),
-    ReferralSignupIntentRepository.Default
-  ).pipe(Layer.provideMerge(releaseLayer(released)));
+    (open) =>
+      Layer.merge(
+        ReferralReleaseGate.fromDecision(open),
+        Layer.succeed(ReferralRelease, Effect.succeed(open))
+      )
+  )
+);
+
+const profileLayer = Layer.mergeAll(
+  rpcCurrentCustomerAccount,
+  CustomerProfileService.Default.pipe(
+    Layer.provide(CustomerAccountSections.Default),
+    Layer.provide(CustomerAccountLinkRepository.Default),
+    Layer.provide(checkoutAccountAuthentication),
+    Layer.provide(CustomerDotyposAdapter.Default),
+    Layer.provide(ContainerDotypos)
+  ),
+  checkoutReferralService.pipe(Layer.provide(ContainerDotypos)),
+  ReferralSignupIntentRepository.Default
+).pipe(Layer.provideMerge(referralRelease));
 
 /**
  * The website keeps the remembered referral cookie: the code arrives in the
@@ -133,7 +140,7 @@ const accountDeletion = (outcome: CustomerAccountDeletionOutcome) =>
 
 export const AccountRpcHandlers = AccountRpcs.toLayer(
   AccountRpcs.of({
-    "Account.updateProfile": ({ released, phoneRegion, profile }) =>
+    "Account.updateProfile": ({ phoneRegion, profile }) =>
       Schema.decodeUnknownEffect(customerProfileSchemas(phoneRegion).save)(
         profile
       ).pipe(
@@ -141,13 +148,12 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         Effect.flatMap((save) =>
           collectCacheInvalidation(
             updateCurrentCustomerProfile(save).pipe(
-              Effect.provide(profileLayer(released))
+              Effect.provide(profileLayer)
             )
           ).pipe(Effect.mapError(accountAccessRefused))
         )
       ),
     "Account.completeProfile": Effect.fnUntraced(function* ({
-      released,
       phoneRegion,
       profile,
       rememberedReferralCode,
@@ -160,7 +166,7 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         completeCurrentCustomerProfile(save).pipe(
           Effect.provide(
             forwardedRememberedReferral(rememberedReferralCode, forgotten).pipe(
-              Layer.provideMerge(profileLayer(released))
+              Layer.provideMerge(profileLayer)
             )
           )
         )
