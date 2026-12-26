@@ -360,6 +360,19 @@ export type HostedCheckoutPaymentOptions = {
   readonly runStep: WorkspaceE2EStepRunner;
   readonly openSession: OpenE2EBrowserSession;
   readonly state: CheckoutFlowState;
+  /**
+   * Runs for the attempt about to be paid, after the provider accepted the
+   * card and just before it is asked to authorize the payment. An attempt
+   * never restarts once this started.
+   */
+  readonly beforeAuthorization?: (
+    row: HostedProviderSessionRow
+  ) => Effect.Effect<void, WorkspaceE2EError, E2EDatabase>;
+  /**
+   * Never moves the payment from Nexi to mock in fallback mode, neither when
+   * Nexi could not be reached nor after a rejected restart.
+   */
+  readonly realProviderOnly?: boolean;
 };
 
 type HostedPaymentRejection = {
@@ -372,8 +385,8 @@ type HostedPaymentRejection = {
 type OpenedHostedCheckout = {
   readonly provider: E2EPaymentProvider;
   readonly complete: (
-    onAuthorizationRequested: () => void
-  ) => Effect.Effect<void, WorkspaceE2EError>;
+    beforeAuthorization: Effect.Effect<void, WorkspaceE2EError, E2EDatabase>
+  ) => Effect.Effect<void, WorkspaceE2EError, E2EDatabase>;
   readonly restart: (
     rejected: HostedPaymentRejection,
     fallback?: boolean
@@ -438,7 +451,7 @@ export const completeHostedCheckoutPayment = (
           suffix: "-retry",
         });
         if (retry.kind === "completed") return retry.row;
-        if (config.paymentProvider !== "fallback") return yield* retry.error;
+        if (!mayFallBackToMock(options)) return yield* retry.error;
 
         const fellBack = yield* (steps.restart ?? runStep)({
           execute: retry.checkout.restart(retry, true),
@@ -506,9 +519,12 @@ const runHostedPaymentAttempt = (
 
     let authorizationRequested = false;
     const rejected = yield* check({
-      execute: checkout.complete(() => {
-        authorizationRequested = true;
-      }),
+      execute: checkout.complete(
+        Effect.suspend(() => {
+          authorizationRequested = true;
+          return options.beforeAuthorization?.(row) ?? Effect.void;
+        })
+      ),
       id: stepId("complete-hosted-payment"),
       timeoutMs: config.timeouts.hostedPayment,
     }).pipe(
@@ -540,6 +556,12 @@ const runHostedPaymentAttempt = (
     return { kind: "completed", row };
   });
 
+const mayFallBackToMock = ({
+  config,
+  realProviderOnly = false,
+}: Pick<HostedCheckoutPaymentOptions, "config" | "realProviderOnly">) =>
+  config.paymentProvider === "fallback" && !realProviderOnly;
+
 const openHostedCheckout = (
   options: HostedCheckoutPaymentOptions,
   paymentProvider: E2EPaymentProvider,
@@ -547,32 +569,33 @@ const openHostedCheckout = (
 ): Effect.Effect<OpenedHostedCheckout, WorkspaceE2EError, E2EDatabase> => {
   const { config, data, openSession, outcome } = options;
   return Effect.flatMap(openSession, (browser) => {
-    const launch = data.savedCard
-      ? submitPaymentAndWaitForHostedPage({
-          config,
-          paymentProvider,
-          session: browser,
-        })
-      : submitPaymentWithConnectionFallback(options.orderId, {
-          config,
-          paymentProvider,
-          session: browser,
-        });
-    return config.paymentProvider === "fallback" && suffix === "-retry"
+    const launch =
+      data.savedCard || options.realProviderOnly
+        ? submitPaymentAndWaitForHostedPage({
+            config,
+            paymentProvider,
+            session: browser,
+          })
+        : submitPaymentWithConnectionFallback(options.orderId, {
+            config,
+            paymentProvider,
+            session: browser,
+          });
+    return mayFallBackToMock(options) && suffix === "-retry"
       ? observeNexiHostedNavigation(browser, launch)
       : launch;
   }).pipe(
     (launch) => explainFailedPaymentStart(config, options.orderId, launch),
     Effect.map((hostedPaymentPage) => ({
       provider: hostedPaymentPage.provider,
-      complete: (onNexiAuthorizationRequested) =>
+      complete: (beforeAuthorization) =>
         Effect.flatMap(openSession, (session) =>
           completeHostedPayment({
+            beforeAuthorization,
             config,
             data,
             hostedPaymentPage,
             ...(outcome === undefined ? {} : { outcome }),
-            onNexiAuthorizationRequested,
             session,
           })
         ),

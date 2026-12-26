@@ -782,13 +782,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         acceptedDocuments: getEntryPackPaymentDisclosure("en-US").documents,
         submittedCode: code,
       };
-      const notify = async (payment: "failure" | "success", attempt = 0) => {
+      const notify = async (
+        payment: "failure" | "success",
+        attempt = 0,
+        eventId: string = crypto.randomUUID()
+      ) => {
         captured = payment === "success";
         abandoned = false;
         await Effect.runPromise(
           Effect.flatMap(NexiWebhookService, (webhook) =>
             webhook.processNotification({
-              eventId: crypto.randomUUID(),
+              eventId,
               securityToken: "synthetic-session",
               operation: {
                 orderId: providerOrders[attempt],
@@ -1481,50 +1485,116 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ]
       );
       const published: QueuePublication[] = [];
-      const result = await Effect.runPromise(
-        processMockPaymentWebhookRpc({
-          notification: { eventId: crypto.randomUUID(), paymentId, token },
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              db.layer,
-              WorkspaceDatabaseAdvisoryLock.makeLayer({
-                ...db.databasePool,
-                maxConnections: 2,
-              }),
-              dotypos ? Layer.succeed(DotyposService, dotypos) : Layer.empty,
-              collectQueuePublications(published)
+      const notify = async (eventId: string) => {
+        const { result } = await Effect.runPromise(
+          processMockPaymentWebhookRpc({
+            notification: { eventId, paymentId, token },
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                db.layer,
+                WorkspaceDatabaseAdvisoryLock.makeLayer({
+                  ...db.databasePool,
+                  maxConnections: 2,
+                }),
+                dotypos ? Layer.succeed(DotyposService, dotypos) : Layer.empty,
+                collectQueuePublications(published)
+              )
+            ),
+            Effect.provideService(
+              ConfigProvider.ConfigProvider,
+              ConfigProvider.fromUnknown({
+                WORKSPACE_DEPLOYMENT_STAGE: "preview",
+                WORKSPACE_PUBLIC_ORIGIN: "https://workspace-preview.vercel.app",
+                RESERVATION_ACCESS_TOKEN_SECRET:
+                  "synthetic-preview-reservation-access-secret",
+                ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PASS_TEST:
+                  "synthetic pass accounting key for PostgreSQL",
+              })
             )
-          ),
-          Effect.provideService(
-            ConfigProvider.ConfigProvider,
-            ConfigProvider.fromUnknown({
-              WORKSPACE_DEPLOYMENT_STAGE: "preview",
-              WORKSPACE_PUBLIC_ORIGIN: "https://workspace-preview.vercel.app",
-              RESERVATION_ACCESS_TOKEN_SECRET:
-                "synthetic-preview-reservation-access-secret",
-              ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PASS_TEST:
-                "synthetic pass accounting key for PostgreSQL",
-            })
           )
-        )
-      );
-      expect(result.result.result).toMatchObject({ status: "accepted" });
-      expect(result.result).not.toHaveProperty("publications");
-      const { rows } = await db.pool.query(
-        "select payment_state, fulfillment_state from orders where id = $1",
-        [orderId]
-      );
-      expect(rows).toEqual([
-        { payment_state: "paid", fulfillment_state: "fulfilled" },
+        );
+        expect(["accepted", "duplicate"]).toContain(result.result.status);
+        return result.analytics.filter(({ kind }) => kind === "completed")
+          .length;
+      };
+      const read = async () => {
+        const records = await Promise.all(
+          [
+            "select to_jsonb(o) as record from orders o where id = $1",
+            "select to_jsonb(p) as record from pass_purchases p where id = $1",
+            "select to_jsonb(a) - 'last_webhook_event_id' - 'updated_at' as record from payment_attempts a where order_id = $1",
+            "select to_jsonb(i) as record from invoices i where payment_attempt_id in (select id from payment_attempts where order_id = $1)",
+            "select to_jsonb(r) as record from workspace_reservations r where pass_id = $1 order by service_date",
+          ].map((query) => db.pool.query(query, [orderId]))
+        );
+        return records.map(({ rows }) => rows);
+      };
+      const events = [crypto.randomUUID(), crypto.randomUUID()] as const;
+      /** The same notification and a different one, twice each, all at once. */
+      const notifyTogether = async () => {
+        const completed = await Promise.all(
+          [...events, ...events].map((eventId) => notify(eventId))
+        );
+        return completed.reduce((total, count) => total + count, 0);
+      };
+      expect(await notifyTogether()).toBe(1);
+      expect((await read())[0]).toMatchObject([
+        { record: { payment_state: "paid", fulfillment_state: "fulfilled" } },
       ]);
+      expect(published).toEqual([]);
+      return {
+        /** Expects notifications that arrive again to change nothing. */
+        expectRepeatsIgnored: async () => {
+          const before = await read();
+          expect(await notifyTogether()).toBe(0);
+          expect(await read()).toEqual(before);
+          expect(published).toEqual([]);
+        },
+      };
     };
 
     test("settles an approved entry pack through mock webhook RPC in preview without Dotypos", async () => {
       const db = requireTestDatabase(database);
       const payment = await integration(db, 2_000);
       expect(await payment.pay()).toMatchObject({ status: "hosted" });
-      await approveMockWebhook(db, payment.orderId);
+      const settled = await approveMockWebhook(db, payment.orderId);
+      await settled.expectRepeatsIgnored();
+    });
+
+    test("sends one confirmation and one invoice when notifications repeat, overlap and arrive late", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(db, 2_000, undefined, requestedInvoice);
+      expect(await payment.pay()).toMatchObject({ status: "hosted" });
+      const eventId = crypto.randomUUID();
+      await Promise.all([
+        payment.notify("success", 0, eventId),
+        payment.notify("success"),
+        payment.notify("success", 0, eventId),
+      ]);
+      const deliveries = [...payment.deliveryAttempts];
+      expect(payment.mail).toHaveLength(1);
+      expect(payment.invoiceDeliveries.size).toBe(1);
+
+      await payment.notify("failure");
+      await payment.notify("success", 0, eventId);
+      await payment.notify("success");
+      expect(payment.attemptedKeys).toHaveLength(1);
+      expect(payment.deliveryAttempts).toEqual(deliveries);
+      const { rows } = await db.pool.query(
+        `select o.payment_state, a.state, a.refund_state,
+          (select count(*)::int from invoices i where i.payment_attempt_id = a.id) as invoices
+         from orders o join payment_attempts a on a.order_id = o.id where o.id = $1`,
+        [payment.orderId]
+      );
+      expect(rows).toEqual([
+        {
+          payment_state: "paid",
+          state: "paid",
+          refund_state: "not_required",
+          invoices: 1,
+        },
+      ]);
     });
 
     test("reconciliation rotates past an inconclusive Nexi order at batch size one", async () => {
@@ -1993,7 +2063,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         { id: first.orderId, status: "void" },
         { id: draft.orderId, status: "pending_payment" },
       ]);
-      await approveMockWebhook(db, draft.orderId, dotypos.service);
+      const approved = await approveMockWebhook(
+        db,
+        draft.orderId,
+        dotypos.service
+      );
       const settled = await db.pool.query(
         "select status from pass_purchases where id = $1",
         [draft.orderId]
@@ -2004,6 +2078,22 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           ({ status }) => status === "CONFIRMED"
         )
       ).toHaveLength(unlimitedPassDays);
+
+      const confirmedDays = [...dotypos.reservations.values()];
+      await approved.expectRepeatsIgnored();
+      // A renewal is the same order kind, linked to the pass it renews.
+      await db.pool.query(
+        "update pass_purchases set renews_pass_id = $1, auto_renew = true where id = $2",
+        [first.orderId, draft.orderId]
+      );
+      await approved.expectRepeatsIgnored();
+      // Staff ended the pass after it was paid.
+      await db.pool.query(
+        "update pass_purchases set status = 'cancelled', access_ends_on = valid_from where id = $1",
+        [draft.orderId]
+      );
+      await approved.expectRepeatsIgnored();
+      expect([...dotypos.reservations.values()]).toEqual(confirmedDays);
     });
 
     test("customer Pay verifies the buyer, current consent and price before opening Nexi", async () => {

@@ -202,7 +202,7 @@ const profileFormFieldOf = (
   return head !== undefined && isProfileFormField(head) ? head : undefined;
 };
 
-type ProfileSource = {
+export type ProfileSource = {
   readonly firstName: string;
   readonly lastName?: string | null | undefined;
   readonly phone?: string | null | undefined;
@@ -217,7 +217,7 @@ type ProfileSource = {
 /** An optional contract value as the text its form input edits. */
 const formText = (value: string | null | undefined): string => value ?? "";
 
-const toProfileFormValues = (
+export const toProfileFormValues = (
   profile: ProfileSource | null | undefined,
   referralCode = ""
 ): ProfileFormValues => {

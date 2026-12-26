@@ -160,7 +160,7 @@ const loadAgentTeamTableOfferings = ({
   loadTeamTableOfferings({ advertisedOn, locale }).pipe(
     Effect.flatMap((rows) =>
       Effect.forEach(
-        rows.filter((row) => row.discountsComplete),
+        rows,
         ({ product, name, price, advertisedPrice, followingHourPrice }) =>
           getShareableReservationUrl({
             kind: product.kind,
