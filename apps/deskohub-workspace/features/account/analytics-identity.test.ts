@@ -579,6 +579,45 @@ describe("analytics account identity", () => {
     ).toBe(true);
   });
 
+  test("counts account changes, not checks that are pending or fail", async () => {
+    const { countAnalyticsAccountChanges } = analyticsIdentity;
+    unsubscribe = analyticsIdentity.subscribeAnalyticsAccountIdentity(
+      () => undefined
+    );
+    await resolveNextRefetch(authenticatedSession("synthetic-account-a"));
+    const signedIn = countAnalyticsAccountChanges();
+
+    window.dispatchEvent(new Event("focus"));
+    expect(analyticsIdentity.getAnalyticsAccountIdentity().status).toBe(
+      "pending"
+    );
+    expect(countAnalyticsAccountChanges()).toBe(signedIn);
+    await resolveNextRefetch({
+      ...authenticatedSession("synthetic-account-a"),
+      error: new Error("synthetic failed check"),
+    });
+    expect(analyticsIdentity.getAnalyticsAccountIdentity().status).toBe(
+      "unavailable"
+    );
+    expect(countAnalyticsAccountChanges()).toBe(signedIn);
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "deskohub.account-session-change",
+        newValue: "synthetic-storage-signal",
+      })
+    );
+    const changedElsewhere = countAnalyticsAccountChanges();
+    expect(changedElsewhere).toBeGreaterThan(signedIn);
+
+    analyticsIdentity.beginAnalyticsAccountTransition();
+    const leaving = countAnalyticsAccountChanges();
+    expect(leaving).toBeGreaterThan(changedElsewhere);
+
+    analyticsIdentity.completeAnalyticsAccountSignOut();
+    expect(countAnalyticsAccountChanges()).toBeGreaterThan(leaving);
+  });
+
   test("notifies exactly once for confirmed sign-out", async () => {
     unsubscribe = analyticsIdentity.subscribeAnalyticsAccountIdentity(
       () => undefined

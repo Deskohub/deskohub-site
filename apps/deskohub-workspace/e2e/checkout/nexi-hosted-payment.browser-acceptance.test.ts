@@ -268,6 +268,84 @@ for (const [name, scenario, state] of [
     60_000
   );
 
+for (const [name, id, scenario, state] of [
+  [
+    "blames Nexi when cardholder email field_settings returns 503 and leaves its iframe empty",
+    "missing-email-503",
+    {
+      cardFieldFault: {
+        field: "cardholder_email",
+        omitInput: true,
+        status: 503,
+      },
+      continueDisabled: true,
+    },
+    "provider_server_error",
+  ],
+  [
+    "blames Nexi when cardholder name field_settings returns 503 and leaves its iframe empty",
+    "missing-name-503",
+    {
+      cardFieldFault: {
+        field: "cardholder_name",
+        omitInput: true,
+        status: 503,
+      },
+      continueDisabled: true,
+    },
+    "provider_server_error",
+  ],
+  [
+    "keeps a disabled Continue as our failure when a missing cardholder field got no 5xx",
+    "missing-email-404",
+    {
+      cardFieldFault: {
+        field: "cardholder_email",
+        omitInput: true,
+        status: 404,
+      },
+      continueDisabled: true,
+    },
+    "card_entry_ready",
+  ],
+  [
+    "keeps a disabled Continue as our failure when the 503 cardholder field still rendered",
+    "present-email-503",
+    {
+      cardFieldFault: {
+        field: "cardholder_email",
+        omitInput: false,
+        status: 503,
+      },
+      continueDisabled: true,
+    },
+    "card_entry_ready",
+  ],
+  [
+    "ignores a cardholder field_settings 503 from an earlier hosted session",
+    "earlier-email-503",
+    {
+      cardFieldFault: {
+        field: "cardholder_email",
+        omitInput: true,
+        status: 503,
+        timing: "before-payment",
+      },
+      continueDisabled: true,
+    },
+    "card_entry_ready",
+  ],
+] as const)
+  browserTest(
+    name,
+    async () => {
+      const result = await exercise(id, scenario, { providerTransition: 2500 });
+      expectFailure(result, `nexi_hosted_continue_${state}`, true);
+      expect(result.state.actions).toEqual([]);
+    },
+    60_000
+  );
+
 browserTest(
   "crosses an empty snapshot document and accepts a direct provider return",
   async () => {

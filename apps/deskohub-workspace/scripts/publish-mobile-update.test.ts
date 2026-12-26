@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { testEmailAddress } from "@deskohub/test-email";
 import { Schema } from "effect";
 import { runCommand } from "./shared/command";
 
@@ -108,7 +109,7 @@ afterEach(() => {
 });
 
 /** A project directory whose `expo` and `expo-updates` are the fixture CLI. */
-const fixtureProject = (directory: string) => {
+const fixtureProject = async (directory: string) => {
   const project = join(directory, "app");
   const bin = join(project, "node_modules", ".bin");
   mkdirSync(bin, { recursive: true });
@@ -120,22 +121,44 @@ const fixtureProject = (directory: string) => {
     );
     chmodSync(join(bin, cli), 0o755);
   }
-  return project;
+  const git = async (...args: readonly string[]) => {
+    const { exitCode, stdout, stderr } = await runCommand(["git", ...args], {
+      cwd: project,
+    });
+    if (exitCode !== 0) throw new Error(stderr);
+    return stdout.trim();
+  };
+  await git("init", "--quiet");
+  await git(
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    `user.email=${testEmailAddress("publish-mobile-update")}`,
+    "commit",
+    "--quiet",
+    "--allow-empty",
+    "--message=fixture"
+  );
+  return { project, commit: await git("rev-parse", "HEAD") };
 };
 
 const publish = async ({
   args = [],
   deployedKey = deployedKeys.matching,
   env = {},
+  readPublished = false,
 }: {
   readonly args?: readonly string[];
   readonly deployedKey?: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly readPublished?: boolean;
 } = {}) => {
   workDirectory = mkdtempSync(join(tmpdir(), "publish-mobile-update-"));
   const recordFile = join(workDirectory, "requests.jsonl");
   const certificate = join(workDirectory, "app-public-key.pem");
   writeFileSync(certificate, appKeys.publicKey);
+  const publishedFile = join(workDirectory, "published-apps.json");
+  const { project, commit } = await fixtureProject(workDirectory);
 
   const result = await runCommand(
     [
@@ -144,12 +167,13 @@ const publish = async ({
       httpFixturePath,
       scriptPath,
       "--project",
-      fixtureProject(workDirectory),
+      project,
       "--target",
       "https://workspace.test",
       "--certificate",
       certificate,
       ...args,
+      ...(readPublished ? ["--published", publishedFile] : []),
     ],
     {
       cwd: workspaceRoot,
@@ -181,6 +205,10 @@ const publish = async ({
   return {
     ...result,
     output,
+    commit,
+    published: existsSync(publishedFile)
+      ? JSON.parse(readFileSync(publishedFile, "utf8"))
+      : undefined,
     recorded,
     of: (kind: string) => recorded.filter((entry) => entry.kind === kind),
   };
@@ -237,6 +265,8 @@ describe("publish-mobile-update", () => {
         type: "update",
         platform: "android",
         runtimeVersion: "fixture-runtime-android",
+        // A later run compares its own commit with this one.
+        metadata: { commit: result.commit },
         launchAsset: expect.objectContaining({
           url: blobUrl(stored.androidBundle),
         }),
@@ -290,6 +320,56 @@ describe("publish-mobile-update", () => {
     );
     expect(result.of("expo").length).toBeGreaterThan(0);
     for (const call of result.of("expo")) expect(call.secrets).toEqual([]);
+  });
+
+  test.each([
+    { serves: "", published: { type: "none" } },
+    {
+      serves: JSON.stringify({ type: "update", commit: "a".repeat(40) }),
+      published: { type: "update", commit: "a".repeat(40) },
+    },
+    {
+      serves: JSON.stringify({ type: "update" }),
+      published: { type: "update", commit: null },
+    },
+    {
+      serves: JSON.stringify({ type: "rollBackToEmbedded" }),
+      published: {
+        type: "rollBackToEmbedded",
+        publishedAt: "1970-01-01T00:00:00.000Z",
+      },
+    },
+  ])(
+    "writes what installed apps receive now and publishes nothing ($published.type)",
+    async ({ serves, published }) => {
+      const result = await publish({
+        readPublished: true,
+        env: { PUBLISH_FIXTURE_SERVES: serves, BLOB_READ_WRITE_TOKEN: "" },
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(result.published).toEqual([
+        {
+          platform: "android",
+          runtimeVersion: "fixture-runtime-android",
+          published,
+        },
+        { platform: "ios", runtimeVersion: "fixture-runtime-ios", published },
+      ]);
+      expect(result.of("publish")).toHaveLength(0);
+      expect(result.of("blob-put")).toHaveLength(0);
+      expectNoSecrets(result.output);
+    }
+  );
+
+  test("writes nothing when the deployment's reply isn't signed for the app", async () => {
+    const result = await publish({
+      readPublished: true,
+      deployedKey: deployedKeys.other,
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.published).toBeUndefined();
   });
 
   test("exports only the requested platforms and leaves the export behind", async () => {

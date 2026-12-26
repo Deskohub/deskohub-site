@@ -11,6 +11,7 @@ import {
 } from "./contract";
 import type { PostHogFeatureFlagDefinition } from "./definitions";
 import {
+  makePostHogFeatureFlagSnapshot,
   renderPostHogFeatureFlagContract,
   renderPostHogFeatureFlagSnapshot,
 } from "./render";
@@ -212,31 +213,33 @@ describe("renderPostHogFeatureFlagSnapshot", () => {
   test("records each key's constant value and the read instant", async () => {
     const generatedAt = new Date("2026-11-09T12:34:56.789Z");
     const source = await Effect.runPromise(
-      renderPostHogFeatureFlagSnapshot({
-        definitions: [
-          {
-            constantEnabledValue: true,
-            key: "released",
-            payloads: {},
-            variants: [],
-          },
-          {
-            constantEnabledValue: false,
-            key: "withheld",
-            payloads: {},
-            variants: [],
-          },
-          { key: "targeted", payloads: {}, variants: [] },
-          {
-            constantEnabledValue: true,
-            key: "outside_contract",
-            payloads: {},
-            variants: [],
-          },
-        ],
-        generatedAt,
-        keys: ["withheld", "targeted", "released", "deleted_in_posthog"],
-      })
+      renderPostHogFeatureFlagSnapshot(
+        makePostHogFeatureFlagSnapshot({
+          definitions: [
+            {
+              constantEnabledValue: true,
+              key: "released",
+              payloads: {},
+              variants: [],
+            },
+            {
+              constantEnabledValue: false,
+              key: "withheld",
+              payloads: {},
+              variants: [],
+            },
+            { key: "targeted", payloads: {}, variants: [] },
+            {
+              constantEnabledValue: true,
+              key: "outside_contract",
+              payloads: {},
+              variants: [],
+            },
+          ],
+          generatedAt,
+          keys: ["withheld", "targeted", "released", "deleted_in_posthog"],
+        })
+      )
     );
 
     const snapshot = await importSnapshot(source);
@@ -258,18 +261,20 @@ describe("renderPostHogFeatureFlagSnapshot", () => {
       "workspace-account:synthetic-snapshot-secret"
     );
     const source = await Effect.runPromise(
-      renderPostHogFeatureFlagSnapshot({
-        definitions: [
-          {
-            exactDistinctIds: [syntheticDistinctId],
-            key: "account_targeted_gate",
-            payloads: {},
-            variants: [],
-          },
-        ],
-        generatedAt,
-        keys: ["account_targeted_gate"],
-      })
+      renderPostHogFeatureFlagSnapshot(
+        makePostHogFeatureFlagSnapshot({
+          definitions: [
+            {
+              exactDistinctIds: [syntheticDistinctId],
+              key: "account_targeted_gate",
+              payloads: {},
+              variants: [],
+            },
+          ],
+          generatedAt,
+          keys: ["account_targeted_gate"],
+        })
+      )
     );
 
     expect(source).not.toContain(syntheticDistinctId);
