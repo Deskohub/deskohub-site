@@ -23,7 +23,7 @@ const patchCustomerAgainst = async (input: {
   readonly appliedOnDrop: boolean;
   readonly conflictOnFirstPatch?: boolean;
   readonly dropPatches: number;
-  readonly dropSettleReads?: boolean;
+  readonly dropSettleReads?: number;
   readonly initialTags?: readonly string[];
   readonly run: (
     config: DatasourceConfig,
@@ -37,6 +37,7 @@ const patchCustomerAgainst = async (input: {
   let expireDate: string | null = null;
   let tags: readonly string[] = input.initialTags ?? ["campaign-tag"];
   let remainingPatchDrops = input.dropPatches;
+  let remainingSettleReadDrops = input.dropSettleReads ?? 0;
   let patchCount = 0;
 
   const customerBody = () =>
@@ -70,7 +71,8 @@ const patchCustomerAgainst = async (input: {
       request.method === "GET" &&
       path === `/clouds/cloud-id/customers/${customerId}`
     ) {
-      if (input.dropSettleReads && patchCount > 0) {
+      if (patchCount > 0 && remainingSettleReadDrops > 0) {
+        remainingSettleReadDrops -= 1;
         request.socket.destroy();
         return;
       }
@@ -232,10 +234,13 @@ test("setSyntheticCustomerProfileTags fails once the retry limit is exhausted", 
 });
 
 test("expireSyntheticCustomerProfile stops without repeating an outer PATCH when the settling read fails", async () => {
+  // DotyposService retries getCustomer up to 3 times (4 GETs). Drop only those
+  // 4 settling GETs so a broken outer retry would read the fresh ETag and issue
+  // a third PATCH instead of stopping on the unreadable status check.
   const result = await patchCustomerAgainst({
     appliedOnDrop: true,
     dropPatches: 1,
-    dropSettleReads: true,
+    dropSettleReads: 4,
     run: (config, customerId) =>
       expireSyntheticCustomerProfile(config, customerId),
   });
@@ -244,6 +249,10 @@ test("expireSyntheticCustomerProfile stops without repeating an outer PATCH when
   expect(
     result.requests.filter((request) => request.startsWith("PATCH "))
   ).toHaveLength(2);
+  // 1 initial ETag GET + 4 dropped settling GETs; no retry ETag GET.
+  expect(
+    result.requests.filter((request) => request.startsWith("GET "))
+  ).toHaveLength(5);
 });
 
 test("setSyntheticCustomerProfileTags stops immediately on a plain version conflict", async () => {
