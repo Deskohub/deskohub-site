@@ -11,6 +11,14 @@ import {
   needsAgentPassCatalog,
 } from "./customer-agent-catalog";
 
+const retryLater = Effect.sync(
+  () =>
+    new Response(null, {
+      status: 503,
+      headers: { "cache-control": "no-store", "retry-after": "5" },
+    })
+);
+
 /**
  * The customer MCP server uses stateless Streamable HTTP. The customer
  * catalog selects tools and instructions per client and sales release.
@@ -23,6 +31,8 @@ import {
  * customer tools, when its token carries the administration scope and its
  * account holds the administrator grant at that moment. When the grant
  * can't be checked the request is answered with 503, never with the tools.
+ * So is a request whose access token can't be checked for now: a 401 would
+ * tell the agent to sign the customer in again.
  */
 export const answerAgentToolsMcpWithCustomerTools = <R>(
   request: Request,
@@ -49,14 +59,13 @@ export const answerAgentToolsMcpWithCustomerTools = <R>(
         })
       );
     }),
-    Effect.catchTag("AdministrationAgentAccessUnavailable", () =>
-      Effect.succeed(
-        new Response(null, {
-          status: 503,
-          headers: { "cache-control": "no-store", "retry-after": "5" },
-        })
-      )
-    )
+    Effect.catchTags({
+      AdministrationAgentAccessUnavailable: () => retryLater,
+      CustomerAgentAuthorizationError: ({ failureCode }) =>
+        Effect.logError("An agent access token couldn't be checked", {
+          failureCode,
+        }).pipe(Effect.andThen(retryLater)),
+    })
   );
 
 export const answerAgentToolsMcp = (request: Request) =>

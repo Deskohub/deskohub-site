@@ -26,6 +26,7 @@ const defaultPollIntervalMs = 5_000;
 type WorkspaceE2EVercelLogEntry = {
   readonly id: string;
   readonly message: string;
+  readonly requestId: string;
   readonly timestampInMs: number;
   readonly truncated: boolean;
 };
@@ -84,7 +85,7 @@ const accountVercelFailures = {
   diagnosticCode: "auth_delivery_message_retrieve_failed",
 } as const satisfies Pick<VercelApiAccess, "diagnosticCode">;
 
-const accountVercelAccess = (config: WorkspaceE2EAccountConfig) => ({
+const accountVercelAccess = (config: PreviewLogAccess) => ({
   ...accountVercelFailures,
   expectedHost: config.expectedHost,
   vercelProjectId: config.vercelProjectId,
@@ -164,9 +165,15 @@ const decodeVercelLogPage = (
   };
 };
 
+type PreviewLogAccess = Pick<
+  WorkspaceE2EAccountConfig,
+  "expectedHost" | "vercelProjectId" | "vercelToken"
+>;
+
 const requestVercelLogPage = (
-  config: WorkspaceE2EAccountConfig,
+  config: PreviewLogAccess,
   deployment: VercelDeployment,
+  search: string,
   since: Date,
   endDate: number,
   page: number,
@@ -184,7 +191,7 @@ const requestVercelLogPage = (
     url.searchParams.set("startDate", `${since.getTime()}`);
     url.searchParams.set("endDate", `${endDate}`);
     url.searchParams.set("deploymentId", deployment.id);
-    url.searchParams.set("search", workspaceE2EPreviewE2ELogCode);
+    url.searchParams.set("search", search);
 
     const response = yield* requestVercel(
       accountVercelAccess(config),
@@ -212,8 +219,9 @@ const requestVercelLogPage = (
   );
 
 const runLogQuery = (
-  config: WorkspaceE2EAccountConfig,
+  config: PreviewLogAccess,
   deployment: VercelDeployment,
+  search: string,
   since: Date,
   timeoutMs: number
 ): Effect.Effect<
@@ -231,6 +239,7 @@ const runLogQuery = (
       const result = yield* requestVercelLogPage(
         config,
         deployment,
+        search,
         since,
         endDate,
         page,
@@ -248,6 +257,7 @@ const runLogQuery = (
           ...row.logs.map((log, logIndex) => ({
             id: `${row.requestId}:${logIndex}`,
             message: log.message,
+            requestId: row.requestId,
             timestampInMs: row.timestampInMs,
             truncated: row.messageTruncated || log.messageTruncated,
           }))
@@ -275,6 +285,32 @@ const runLogQuery = (
         ),
     })
   );
+
+/**
+ * The preview's log lines of the requests that contain `search`, asked for
+ * once. A line's `requestId` ends its response's `x-vercel-id` header.
+ */
+export const queryPreviewLogLines = Effect.fn("vercelLogRetrieval.queryLines")(
+  function* (
+    access: PreviewLogAccess,
+    search: string,
+    since: Date,
+    timeoutMs: number
+  ) {
+    const deployment = yield* resolveVercelDeployment(
+      accountVercelAccess(access),
+      timeoutMs
+    );
+    const entries = yield* runLogQuery(
+      access,
+      deployment,
+      search,
+      since,
+      timeoutMs
+    );
+    return entries.map(({ message, requestId }) => ({ message, requestId }));
+  }
+);
 
 type PreviewE2ELogLineParseResult =
   | { readonly kind: "match"; readonly text: string }
@@ -463,7 +499,13 @@ const listSyntheticLogEntryIds = (
     );
     const entries = yield* retryTransientVercelRequest(
       (timeoutMs) =>
-        runLogQuery(config, deployment, request.startedAt, timeoutMs),
+        runLogQuery(
+          config,
+          deployment,
+          workspaceE2EPreviewE2ELogCode,
+          request.startedAt,
+          timeoutMs
+        ),
       { ...bounds, operation: "query Vercel preview runtime logs" }
     ).pipe(
       Effect.catchTag("TransientVercelRequestFailure", ({ failure }) =>
@@ -501,7 +543,13 @@ const pollForLogMatch = (
       // provider failure once history has already answered without the entry.
       const entries = yield* retryTransientVercelRequest(
         (timeoutMs) =>
-          runLogQuery(config, deployment, bounds.startedAt, timeoutMs),
+          runLogQuery(
+            config,
+            deployment,
+            workspaceE2EPreviewE2ELogCode,
+            bounds.startedAt,
+            timeoutMs
+          ),
         {
           deadline: bounds.deadline,
           operation: "query Vercel preview runtime logs",

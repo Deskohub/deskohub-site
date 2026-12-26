@@ -5,6 +5,7 @@ import {
 } from "./definitions";
 import { PostHogFeatureFlagError } from "./errors";
 import {
+  makePostHogFeatureFlagSnapshot,
   renderPostHogFeatureFlagContract,
   renderPostHogFeatureFlagSnapshot,
 } from "./render";
@@ -40,7 +41,7 @@ export class PostHogFeatureFlagSnapshotFile extends Context.Service<
     Layer.succeed(this, makeGeneratedFile(outputFile));
 }
 
-const makeGeneratedFile = (
+export const makeGeneratedFile = (
   outputFile: string | URL
 ): IPostHogFeatureFlagGeneratedFile => {
   const path =
@@ -104,10 +105,10 @@ export const syncPostHogFeatureFlagContract = Effect.fn(
 }) {
   const featureFlags = yield* definitions;
   const content = yield* renderPostHogFeatureFlagContract(featureFlags);
-  const snapshot = yield* renderSnapshot(
+  const snapshot = yield* snapshotNow(
     featureFlags,
     featureFlags.map(({ key }) => key)
-  );
+  ).pipe(Effect.flatMap(renderPostHogFeatureFlagSnapshot));
   const existingContent = yield* contractFile.read;
   const status =
     existingContent === content ? ("unchanged" as const) : ("updated" as const);
@@ -120,7 +121,7 @@ export const syncPostHogFeatureFlagContract = Effect.fn(
 
 /**
  * Rewrites only the snapshot, for the keys of a contract that stays as it
- * is, such as the committed one during a build.
+ * is, such as the committed one during a build, and returns it.
  */
 export const refreshPostHogFeatureFlagSnapshot = Effect.fn(
   "refreshPostHogFeatureFlagSnapshot"
@@ -136,18 +137,18 @@ export const refreshPostHogFeatureFlagSnapshot = Effect.fn(
   readonly keys: readonly string[];
   readonly snapshotFile: IPostHogFeatureFlagGeneratedFile;
 }) {
-  const snapshot = yield* renderSnapshot(yield* definitions, keys);
-  yield* snapshotFile.write(snapshot);
-  return { flagCount: keys.length };
+  const snapshot = yield* snapshotNow(yield* definitions, keys);
+  yield* snapshotFile.write(yield* renderPostHogFeatureFlagSnapshot(snapshot));
+  return snapshot;
 });
 
-const renderSnapshot = (
+const snapshotNow = (
   definitions: readonly PostHogFeatureFlagDefinition[],
   keys: readonly string[]
 ) =>
   Clock.currentTimeMillis.pipe(
-    Effect.flatMap((now) =>
-      renderPostHogFeatureFlagSnapshot({
+    Effect.map((now) =>
+      makePostHogFeatureFlagSnapshot({
         definitions,
         generatedAt: new Date(now),
         keys,

@@ -1,18 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { PostHogFeatureFlagError } from "@deskohub/analytics-posthog/feature-flags/codegen";
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
+import { testEmailAddress } from "@deskohub/test-email";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { readJsonFile } from "@/shared/testing/json-file.test-utils";
+import { findReleaseFeatureFlagSnapshot } from "./production-build";
 import type {
   PostHogCliInput,
   PostHogCliOperation,
   ReadPostHogCliJson,
 } from "./sync-posthog-feature-flags";
 import {
+  applyReleaseFeatureFlagSnapshot,
   refreshPostHogFeatureFlagSnapshotForBuild,
   syncPostHogFeatureFlagsFromCli,
 } from "./sync-posthog-feature-flags";
@@ -342,6 +345,44 @@ describe("Workspace PostHog feature flag CLI synchronization", () => {
   });
 });
 
+const flagEditor = {
+  id: 1,
+  uuid: "00000000-0000-4000-8000-000000000001",
+  email: testEmailAddress("synthetic"),
+  hedgehog_config: null,
+};
+
+/** A management API definition with the given release groups. */
+const flagResponse = (
+  id: number,
+  key: string,
+  groups: readonly object[],
+  active = true
+) => ({
+  id,
+  key,
+  filters: { groups },
+  active,
+  archived: false,
+  deleted: false,
+  created_by: flagEditor,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  last_called_at: null,
+  last_modified_by: flagEditor,
+  ensure_experience_continuity: false,
+  experiment_set: [],
+  experiment_set_metadata: [],
+  surveys: null,
+  features: [],
+  can_edit: true,
+  usage_dashboard: 0,
+  user_access_level: null,
+  status: "ACTIVE",
+  is_used_in_replay_settings: false,
+  is_eligible_for_experiment: false,
+});
+
 describe("Workspace PostHog feature flag snapshot refresh during the build", () => {
   const committedSnapshot = "// snapshot committed with the contract\n";
   const buildEnvironment = {
@@ -354,12 +395,13 @@ describe("Workspace PostHog feature flag snapshot refresh during the build", () 
   const refresh = (
     snapshotFile: string,
     environment: Readonly<Record<string, string | undefined>>,
-    respond: () => Response
+    respond: () => Response,
+    keys: readonly string[] = ["accounts"]
   ) =>
     Effect.runPromise(
       refreshPostHogFeatureFlagSnapshotForBuild({
         environment,
-        keys: ["accounts"],
+        keys,
         snapshotFile,
       }).pipe(
         Effect.provideService(
@@ -407,6 +449,141 @@ describe("Workspace PostHog feature flag snapshot refresh during the build", () 
 
       expect(await Bun.file(snapshotFile).text()).toBe(committedSnapshot);
     });
+  });
+
+  describe("hands the snapshot to the backend release", () => {
+    const definitions = {
+      count: 3,
+      next: null,
+      previous: null,
+      results: [
+        flagResponse(1, "accounts", [{ properties: [] }]),
+        flagResponse(2, "visitors", [
+          { properties: [], rollout_percentage: 50 },
+        ]),
+        flagResponse(3, "withheld", [{ properties: [] }], false),
+      ],
+    };
+    const keys = ["accounts", "visitors", "withheld"];
+    const committed = {
+      generatedAt: "2026-12-01T08:00:00.000Z",
+      constantValues: { accounts: false, visitors: false, withheld: false },
+    };
+
+    /** What a release logs while `run` works. */
+    const logged = async (run: () => Promise<unknown>) => {
+      const log = spyOn(console, "log").mockImplementation(() => undefined);
+      try {
+        await run();
+        return log.mock.calls.map(([line]) => String(line));
+      } finally {
+        log.mockRestore();
+      }
+    };
+
+    /** The GitHub annotations the backend release shows. */
+    const apply = async (
+      snapshotFile: string,
+      handedOver: string | undefined
+    ) => {
+      const lines = await logged(() =>
+        Effect.runPromise(
+          applyReleaseFeatureFlagSnapshot({
+            committed,
+            handedOver,
+            keys,
+            snapshotFile,
+          })
+        )
+      );
+      return lines.filter((line) => line.startsWith("::"));
+    };
+
+    test("the image gets the switches the website build read", async () => {
+      await withTempOutput(async (outputFile) => {
+        const websiteFile = snapshotFileFor(outputFile);
+        const backendFile = join(dirname(outputFile), "backend-snapshot.ts");
+        writeFileSync(backendFile, committedSnapshot);
+
+        const buildLog = await logged(() =>
+          refresh(
+            websiteFile,
+            {
+              ...buildEnvironment,
+              POSTHOG_FEATURE_FLAG_OVERRIDES: '{"withheld":true}',
+            },
+            () => Response.json(definitions),
+            keys
+          )
+        );
+        // Vercel and Turbo prefix every line; other tasks log in between.
+        const vercelOutput = [
+          "Building…",
+          ...buildLog.map(
+            (line) => `deskohub-workspace:feature-flags:snapshot: ${line}\r`
+          ),
+          "deskohub-workspace:build:compile: done",
+        ].join("\n");
+        const warnings = await apply(
+          backendFile,
+          findReleaseFeatureFlagSnapshot(vercelOutput)
+        );
+
+        expect(warnings).toEqual([]);
+        expect(await import(backendFile)).toHaveProperty(
+          "postHogFeatureFlagSnapshot.constantValues",
+          { accounts: true, visitors: null, withheld: false }
+        );
+        expect(await Bun.file(backendFile).text()).toBe(
+          await Bun.file(websiteFile).text()
+        );
+      });
+    });
+
+    test("a website build that could not read PostHog hands over nothing", async () => {
+      await withTempOutput(async (outputFile) => {
+        const buildLog = await logged(() =>
+          refresh(
+            snapshotFileFor(outputFile),
+            buildEnvironment,
+            () => new Response(null, { status: 503 })
+          )
+        );
+        expect(
+          findReleaseFeatureFlagSnapshot(buildLog.join("\n"))
+        ).toBeUndefined();
+      });
+    });
+
+    for (const [name, handedOver] of [
+      ["nothing", undefined],
+      ["an empty value", ""],
+      ["a cut-off line", '{"generatedAt":"2026-12-24T08:00:00.000Z","consta'],
+      [
+        "an unknown read time",
+        JSON.stringify({ ...committed, generatedAt: "yesterday" }),
+      ],
+      [
+        "an incomplete set of switches",
+        JSON.stringify({ ...committed, constantValues: { accounts: true } }),
+      ],
+    ] as const) {
+      test(`keeps the committed snapshot and warns when handed ${name}`, async () => {
+        await withTempOutput(async (outputFile) => {
+          const snapshotFile = snapshotFileFor(outputFile);
+          writeFileSync(snapshotFile, committedSnapshot);
+
+          const warnings = await apply(snapshotFile, handedOver);
+
+          expect(await Bun.file(snapshotFile).text()).toBe(committedSnapshot);
+          expect(warnings).toHaveLength(1);
+          expect(warnings[0]).toStartWith("::warning ");
+          // The committed snapshot's read time and its last useful moment.
+          expect(warnings[0]).toContain("2026-12-01T08:00:00.000Z");
+          expect(warnings[0]).toContain("2026-12-08T08:00:00.000Z");
+        });
+      });
+    }
   });
 
   test("runs before the Vercel build compiles the Workspace", () => {

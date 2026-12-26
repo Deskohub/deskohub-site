@@ -106,6 +106,10 @@ describe("marketing Server Action edges", () => {
         operation: "legal.analytics-consent.save-preference",
         logInput: false,
       },
+      {
+        operation: "legal.analytics-consent.read-preference",
+        logInput: false,
+      },
     ]);
     for (const invalid of [
       { ...input, confirmed: false },

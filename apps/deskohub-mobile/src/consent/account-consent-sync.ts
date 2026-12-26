@@ -55,10 +55,22 @@ export const syncAccountAnalyticsConsent = Effect.fn(
   yield* Effect.sync(() => check.settle(accountId, sent));
 });
 
+/** Whether `decision` is a withdrawal made no earlier than the `stored` choice. */
+const withdrawsLater = (
+  decision: AnalyticsDecision,
+  stored: StoredConsent | undefined
+): boolean =>
+  !decision.analytics &&
+  stored?.kind === "decided" &&
+  stored.decidedAt !== undefined &&
+  Date.parse(decision.decidedAt) >= Date.parse(stored.decidedAt);
+
 /**
  * Takes the account's decision (from a sync's answer or a preference save)
  * as this device's choice, unless the device's choice changed since `sent`,
  * which is newer, or another account signed in; the next sync orders them.
+ * A withdrawal still applies over an earlier account decision that arrived
+ * meanwhile, such as a grant a sync was fetching.
  * The decision is the account's own, so its check then covers the stored
  * answer and analytics doesn't hold it for another sync.
  */
@@ -77,12 +89,11 @@ export const takeAccountDecision = Effect.fn(
 }) {
   const consent = yield* DeviceAnalyticsConsent;
   const check = yield* CurrentAccountConsentCheck;
-  if (
-    consentChoiceMark(consent.current()) !== consentChoiceMark(sent) ||
-    check.account() !== accountId
-  ) {
-    return;
-  }
+  const current = consent.current();
+  const changedMeanwhile =
+    consentChoiceMark(current) !== consentChoiceMark(sent) &&
+    !(consent.changedBy() === "account" && withdrawsLater(decision, current));
+  if (changedMeanwhile || check.account() !== accountId) return;
   // A newer sync mustn't interrupt between the two, or the decision applied
   // would stay held: that sync may have sent the choice it replaced.
   yield* Effect.promise(() => consent.applyAccountDecision(decision)).pipe(
