@@ -53,8 +53,6 @@ function configureCloudinarySdk(config: CloudinaryConfig) {
   });
 }
 
-export type { CloudinaryConfig } from "./config";
-
 /**
  * Server-side image upload input. Trusted internal values, so the shape is a
  * plain interface rather than a runtime-decoded schema.

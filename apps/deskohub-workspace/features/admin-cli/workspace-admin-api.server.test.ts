@@ -52,6 +52,7 @@ import {
   CurrentCliSession,
   dhwVersionHeader,
   reservationsMinimumDhwVersion,
+  teamTableMinimumDhwVersion,
   toAdministrationActorName,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
@@ -112,10 +113,7 @@ import {
   ReservationAdministrationService,
 } from "@/features/administration/reservation-administration.service";
 import { getAdministrationOverviewDateRanges } from "@/features/administration/reservation-date-range";
-import {
-  AdministratorRoster,
-  LegacyAdministratorBackfill,
-} from "@/features/administrators";
+import { AdministratorRoster } from "@/features/administrators";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
@@ -136,10 +134,6 @@ import {
 import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { featureFlagsByCohort } from "@/features/feature-flags/backend/release-cohorts.test-utils";
-import {
-  ReservationProductDetailsBackfill,
-  type ReservationProductDetailsBackfillBatch,
-} from "@/features/reservation/backend/reservation-product-details-backfill.service";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessService } from "@/features/reservation-access";
@@ -197,10 +191,6 @@ const UnusedAdministrationService = Layer.mock(AdministrationService, {});
 const UnusedReservationAdministration = Layer.mock(
   ReservationAdministrationService,
   {}
-);
-const UnusedReservationProductDetailsBackfill = Layer.succeed(
-  ReservationProductDetailsBackfill,
-  { runBatch: () => Effect.die("not expected") }
 );
 const UnusedReservationAccessAdministration = Layer.mock(
   ReservationAccessAdministration,
@@ -323,7 +313,6 @@ const callAdministrationApi = <A, E>(
     Effect.provide(ClaimEveryCliMutation),
     Effect.provide(services.invoices ?? UnusedInvoiceAdministration),
     Effect.provide(services.reservations ?? UnusedReservationAdministration),
-    Effect.provide(UnusedReservationProductDetailsBackfill),
     Effect.provide(services.discounts ?? UnusedDiscountAdministration),
     Effect.provide(services.customers ?? UnusedAdministrationCustomerDirectory),
     Effect.provide(SessionAdministratorAuthentication),
@@ -796,10 +785,8 @@ describe("Workspace Admin API", () => {
       DiscountMutationSettlement.Live,
       Layer.mock(AdministrationService, {}),
       Layer.mock(AdministratorRoster, {}),
-      Layer.mock(LegacyAdministratorBackfill, {}),
       Layer.mock(CampaignOperations, {}),
       UnusedReservationAdministration,
-      UnusedReservationProductDetailsBackfill,
       UnusedWithdrawalService,
       UnusedReservationAccessAdministration,
       UnusedDiscountAdministration,
@@ -821,6 +808,7 @@ describe("Workspace Admin API", () => {
           headers: {
             authorization: `Bearer ${bearer}`,
             "content-type": "application/json",
+            [dhwVersionHeader]: teamTableMinimumDhwVersion,
           },
         })
       );
@@ -893,65 +881,7 @@ describe("Workspace Admin API", () => {
     }
   });
 
-  test("runs one product-details backfill batch with the requested options", async () => {
-    const requests: unknown[] = [];
-    const batch: ReservationProductDetailsBackfillBatch = {
-      updated: 2,
-      alreadyComplete: 1,
-      unresolved: [
-        {
-          reservationId: workspaceReservationIdSchema.make("reservation-b"),
-          family: "office",
-          reason: "dotypos_seats_invalid",
-        },
-      ],
-      nextCursor: workspaceReservationIdSchema.make("reservation-c"),
-    };
-    const backfill = Layer.succeed(ReservationProductDetailsBackfill, {
-      runBatch: (input) => {
-        requests.push(input);
-        return Effect.succeed(batch);
-      },
-    });
-
-    const result = await Effect.gen(function* () {
-      const client = yield* HttpApiTest.groups(WorkspaceAdminApi, [
-        "administration",
-      ]);
-      return yield* client.administration.backfillReservationProductDetails({
-        payload: {
-          dryRun: true,
-          after: AdministrationWorkspaceReservationId.make("reservation-a"),
-        },
-      });
-    }).pipe(
-      Effect.provide(AdminCliAdministrationApiHandlers),
-      Effect.provide(DiscountMutationSettlement.Live),
-      Effect.provide(UnusedWithdrawalService),
-      Effect.provide(GrantedAdministrator),
-      Effect.provide(AuthorizedCliRequest),
-      Effect.provide(UnusedStandaloneAccessCodeAdministration),
-      Effect.provide(ClaimEveryCliMutation),
-      Effect.provide(UnusedInvoiceAdministration),
-      Effect.provide(UnusedReservationAdministration),
-      Effect.provide(backfill),
-      Effect.provide(UnusedDiscountAdministration),
-      Effect.provide(UnusedAdministrationCustomerDirectory),
-      Effect.provide(SessionAdministratorAuthentication),
-      Effect.provide(Layer.mock(AdministrationService, {})),
-      Effect.provide(UnusedReservationAccessAdministration),
-      Effect.provide(CliClientCompatibilityLive),
-      Effect.provide(UnrecordedAdministrationActions),
-      Effect.provide(NodeHttpServer.layerHttpServices),
-      Effect.scoped,
-      Effect.runPromise
-    );
-
-    expect(requests).toEqual([{ dryRun: true, after: "reservation-a" }]);
-    expect(result).toEqual(batch);
-  });
-
-  test("shows Team Table discount targets to assistants and keeps the released CLI view readable", async () => {
+  test("shows every channel the discount targets of reservations only", async () => {
     const id = AdministrationStoredDiscountId.make(
       "01980000-0000-7000-8000-000000000001"
     );
@@ -987,27 +917,22 @@ describe("Workspace Admin API", () => {
         }),
     });
 
-    const assistant = await callAdministrationApi(
-      (client) => client.getDiscountDashboard({}),
-      { discounts, channel: assistantChannel }
-    );
-    const legacyCli = await callAdministrationApi(
-      (client) => client.getDiscountDashboard({}),
-      { discounts }
-    );
+    for (const channel of [sessionChannel, assistantChannel]) {
+      const dashboard = await callAdministrationApi(
+        (client) => client.getDiscountDashboard({}),
+        { discounts, channel }
+      );
 
-    expect(assistant.discounts).toMatchObject([
-      {
-        id,
-        products: [
-          { kind: "cowork", tier: "reserved-desk" },
-          { kind: "table" },
-        ],
-      },
-    ]);
-    expect(legacyCli.discounts).toMatchObject([
-      { id, products: [{ kind: "cowork", tier: "reserved-desk" }] },
-    ]);
+      expect(dashboard.discounts).toMatchObject([
+        {
+          id,
+          products: [
+            { kind: "cowork", tier: "reserved-desk" },
+            { kind: "table" },
+          ],
+        },
+      ]);
+    }
   });
 
   test("lists discount groups and maps a failed service to unavailable", async () => {
@@ -1087,13 +1012,12 @@ describe("Workspace Admin API", () => {
       Effect.provide(ClaimEveryCliMutation),
       Effect.provide(UnusedInvoiceAdministration),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
       Effect.provide(failingAdministration),
       Effect.provide(UnusedReservationAccessAdministration),
-      Effect.provide(CliClientCompatibilityLive),
+      Effect.provide(UncheckedCliClientVersion),
       Effect.provide(UnrecordedAdministrationActions),
       Effect.provide(NodeHttpServer.layerHttpServices),
       Effect.scoped,
@@ -1111,7 +1035,9 @@ describe("Workspace Admin API", () => {
     ).toBe(true);
   });
 
-  test("excludes Team Table from reservation pagination only for released CLI clients", async () => {
+  test("lists and opens Team Table reservations for a CLI session", async () => {
+    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
+    if (!fixture) throw new Error("Missing reservation fixture");
     const listInputs: unknown[] = [];
     const page = {
       items: [],
@@ -1132,35 +1058,6 @@ describe("Workspace Admin API", () => {
           listInputs.push(input);
           return page;
         }),
-    });
-    const customerId = AdministrationDotyposCustomerId.make("customer-1");
-    await callAdministrationApi(
-      (client) =>
-        Effect.all([
-          client.listReservations({ query: { page: 2 } }),
-          client.listCustomerReservations({
-            params: { customerId },
-            query: { page: 3 },
-          }),
-        ]),
-      { administration }
-    );
-    await callAdministrationApi(
-      (client) => client.listReservations({ query: { type: "table" } }),
-      { administration, channel: assistantChannel }
-    );
-
-    expect(listInputs).toEqual([
-      { page: 2, excludedType: "table" },
-      { customerId, page: 3, excludedType: "table" },
-      { type: "table" },
-    ]);
-  });
-
-  test("offers a dhw update when a released CLI requests a Team Table detail", async () => {
-    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
-    if (!fixture) throw new Error("Missing reservation fixture");
-    const administration = Layer.mock(AdministrationService, {
       loadReservation: () =>
         Effect.succeed({
           ...fixture,
@@ -1172,21 +1069,25 @@ describe("Workspace Admin API", () => {
           },
         }),
     });
-    const params = { reservationId: fixture.reservation.id };
-    const refusal = await callAdministrationApi(
-      (client) => client.getReservation({ params }).pipe(Effect.flip),
+    const customerId = AdministrationDotyposCustomerId.make("customer-1");
+
+    const [detail] = await callAdministrationApi(
+      (client) =>
+        Effect.all([
+          client.getReservation({
+            params: { reservationId: fixture.reservation.id },
+          }),
+          client.listReservations({ query: { page: 2 } }),
+          client.listCustomerReservations({
+            params: { customerId },
+            query: { page: 3 },
+          }),
+        ]),
       { administration }
     );
-    expect(refusal).toBeInstanceOf(CliServiceUnavailable);
-    expect(refusal).toMatchObject({
-      message:
-        "This dhw version cannot read Team Table reservations. Run `dhw update`.",
-    });
-    const detail = await callAdministrationApi(
-      (client) => client.getReservation({ params }),
-      { administration, channel: assistantChannel }
-    );
+
     expect(detail.reservation.type).toBe("table");
+    expect(listInputs).toEqual([{ page: 2 }, { customerId, page: 3 }]);
   });
 
   test("names a pass invoice's product beside the source released dhw versions decode", async () => {
@@ -1406,7 +1307,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(ClaimEveryCliMutation),
       Effect.provide(UnusedAdministrationService),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
@@ -1569,7 +1469,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(UnusedInvoiceAdministration),
       Effect.provide(UnusedStandaloneAccessCodeAdministration),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
@@ -1698,7 +1597,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(authentication),
       Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
@@ -1822,7 +1720,6 @@ describe("Workspace Admin API", () => {
       Effect.provide(authentication),
       Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
@@ -1882,13 +1779,12 @@ describe("Workspace Admin API", () => {
       Effect.provide(UnusedInvoiceAdministration),
       Effect.provide(UnusedStandaloneAccessCodeAdministration),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(discounts),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
       Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAccessAdministration),
-      Effect.provide(CliClientCompatibilityLive),
+      Effect.provide(UncheckedCliClientVersion),
       Effect.provide(UnrecordedAdministrationActions),
       Effect.provide(NodeHttpServer.layerHttpServices),
       Effect.scoped,
@@ -1905,7 +1801,7 @@ describe("Workspace Admin API", () => {
     });
   });
 
-  test("selects the discount replacement scope the caller supports", async () => {
+  test("replaces only the reservation targets of a discount for every channel", async () => {
     const scopes: unknown[] = [];
     const discounts = Layer.mock(DiscountAdministration, {
       updateDiscount: (_input, scope) =>
@@ -1937,7 +1833,7 @@ describe("Workspace Admin API", () => {
       );
     }
 
-    expect(scopes).toEqual(["reservations-before-team-table", "reservations"]);
+    expect(scopes).toEqual(["reservations", "reservations"]);
   });
 
   test("passes a code update's service dates through and rejects ones the service refuses", async () => {
@@ -2872,9 +2768,7 @@ describe("customer and reservation administration endpoints", () => {
             DiscountMutationSettlement.Live,
             UnusedAdministrationService,
             Layer.mock(AdministratorRoster, {}),
-            Layer.mock(LegacyAdministratorBackfill, {}),
             Layer.mock(CampaignOperations, {}),
-            UnusedReservationProductDetailsBackfill,
             UnusedWithdrawalService,
             UnusedReservationAccessAdministration,
             UnusedDiscountAdministration,
@@ -3055,7 +2949,6 @@ describe("standalone access-code CLI endpoint", () => {
       Effect.provide(idempotency),
       Effect.provide(UnusedInvoiceAdministration),
       Effect.provide(UnusedReservationAdministration),
-      Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(authentication),

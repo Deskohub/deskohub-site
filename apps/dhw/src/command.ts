@@ -26,7 +26,6 @@ import {
   type AdministrationReservationDetailType,
   AdministrationReservationFamily,
   AdministrationReservationListStatusFilter,
-  type AdministrationReservationProductDetailsBackfillBatchType,
   AdministrationReservationQuery,
   type AdministrationReservationRestorationResultType,
   type AdministrationReservationSummaryType,
@@ -750,67 +749,6 @@ const reservationsRetryWithdrawalCommand = Command.make(
     )
 ).pipe(Command.withDescription("Retry a customer withdrawal now"));
 
-const reservationsBackfillProductDetailsCommand = Command.make(
-  "backfill-product-details",
-  {
-    dryRun: Flag.Boolean("dry-run").pipe(
-      Flag.withDefault(false),
-      Flag.withDescription("Report what would be filled without writing")
-    ),
-    yes: confirmationFlag,
-  },
-  ({ dryRun, yes }) =>
-    runAuthenticatedCommand((api, accessToken, json) =>
-      Effect.gen(function* () {
-        if (!dryRun) {
-          const confirmed = yield* confirmChange(
-            "administration.backfillReservationProductDetails",
-            yes,
-            json,
-            "Fill missing meeting-room and office product details from Dotypos?"
-          );
-          if (!confirmed) {
-            yield* reportCancellation(json);
-            return;
-          }
-        }
-        let updated = 0;
-        let alreadyComplete = 0;
-        const unresolved: AdministrationReservationProductDetailsBackfillBatchType["unresolved"][number][] =
-          [];
-        let after: AdministrationWorkspaceReservationIdType | null = null;
-        do {
-          const batch: AdministrationReservationProductDetailsBackfillBatchType =
-            yield* api.backfillReservationProductDetails(accessToken, {
-              dryRun,
-              after,
-            });
-          updated += batch.updated;
-          alreadyComplete += batch.alreadyComplete;
-          unresolved.push(...batch.unresolved);
-          after = batch.nextCursor;
-        } while (after !== null);
-
-        if (json) {
-          yield* Console.log(
-            JSON.stringify({ dryRun, updated, alreadyComplete, unresolved })
-          );
-          return;
-        }
-        yield* Console.log(
-          `${dryRun ? "Would fill" : "Filled"} ${updated}, already complete ${alreadyComplete}, unresolved ${unresolved.length}.`
-        );
-        for (const { family, reason, reservationId } of unresolved) {
-          yield* Console.log(`${reservationId}\t${family}\t${reason}`);
-        }
-      })
-    )
-).pipe(
-  Command.withDescription(
-    "Fill meeting-room and office product details of older reservations from Dotypos"
-  )
-);
-
 const reservationsRetryAccessCommand = Command.make(
   "retry-access",
   {
@@ -968,8 +906,6 @@ const reservationsOperationBindings = defineDhwOperationBindings({
   "administration.restoreReservation": reservationsRestoreCommand,
   "administration.retryReservationWithdrawal":
     reservationsRetryWithdrawalCommand,
-  "administration.backfillReservationProductDetails":
-    reservationsBackfillProductDetailsCommand,
   "administration.mutateReservationAccess.retry-failed":
     reservationsRetryAccessCommand,
   "administration.mutateReservationAccess.reissue":

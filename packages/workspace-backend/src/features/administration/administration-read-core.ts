@@ -8,7 +8,6 @@ import {
   type DotyposTableId,
 } from "@deskohub/dotypos";
 import { type NexiOrderId, NexiOrderIdSchema } from "@deskohub/nexi";
-import type { AdministrationReservationFamily } from "@deskohub/workspace-admin-api";
 import { getRefundAmountDue } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import {
   degradeProviderRead,
@@ -55,10 +54,7 @@ import {
 } from "../checkout/backend/repositories/unsettled-provider-money";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
-import {
-  StoredReservationDetails,
-  type WithStoredReservationDetails,
-} from "../reservation/backend/stored-reservation-details";
+import type { WithStoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import {
   type ContractWithdrawal,
   toContractWithdrawal,
@@ -102,10 +98,6 @@ const paymentAttemptStateLabels = {
 } as const;
 
 export type AdministrationSortDirection = "asc" | "desc";
-
-export type ReservationFamilyExclusion = {
-  readonly excludedType?: AdministrationReservationFamily;
-};
 
 export type AdministrationReservationSummary = {
   readonly id: WorkspaceReservationId;
@@ -573,13 +565,6 @@ export const toBookingSummary = ({
     updatedAt: booking.versionDate ?? null,
   };
 };
-
-export const excludeReservationFamily = (
-  family: AdministrationReservationFamily | undefined
-) =>
-  family === undefined
-    ? undefined
-    : sql`${StoredReservationDetails.kind} is distinct from ${family}`;
 
 // These timeline and operator notices refer to Nexi refunds. Fio
 // reconciliation is projected from the movement evidence instead.

@@ -27,7 +27,10 @@ const orUnavailable = answerUnavailable(() => new AdminEmailsUnavailable());
 const mutation = <A>(result: A) => ({ result, invalidated: [] });
 
 /** The handlers with each call scoped to the image service it provides. */
-const handlersWith = <Provided = never, ProvisionError = never>(
+export const adminEmailsRpcHandlersWith = <
+  Provided = never,
+  ProvisionError = never,
+>(
   withImages: <A, E, R>(
     effect: Effect.Effect<A, E, R>
   ) => Effect.Effect<
@@ -120,15 +123,6 @@ const handlersWith = <Provided = never, ProvisionError = never>(
     })
   );
 
-/** The handlers over the image service and email library already in context. */
-export const AdminEmailsRpcHandlersOver = Layer.unwrap(
-  Effect.map(CampaignImageService, (images) =>
-    handlersWith((effect) =>
-      Effect.provideService(effect, CampaignImageService, images)
-    )
-  )
-);
-
 /**
  * Cloudinary and the stage are read per call, so a container without them,
  * such as the sandbox, refuses this RPC as unavailable instead of stopping
@@ -144,7 +138,7 @@ const imagesLive = CampaignImageService.FromConfig.pipe(
  * calls read the host's database; nothing is configured at startup.
  */
 export const AdminEmailsRpcHandlers = Layer.merge(
-  handlersWith<
+  adminEmailsRpcHandlersWith<
     Layer.Services<typeof imagesLive>,
     Layer.Error<typeof imagesLive>
   >((effect) => Effect.provide(effect, imagesLive)),

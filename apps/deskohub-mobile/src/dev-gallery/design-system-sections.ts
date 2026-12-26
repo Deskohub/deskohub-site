@@ -52,5 +52,3 @@ export const gallerySections = [
   readonly title: string;
   readonly Section: ComponentType;
 }>;
-
-export type GallerySectionKey = (typeof gallerySections)[number]["key"];

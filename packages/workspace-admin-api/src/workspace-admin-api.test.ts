@@ -17,65 +17,73 @@ import {
 } from "./administration-operation";
 import { AdministrationCampaignLocale } from "./campaign-locale-and-purpose";
 import {
+  AdministrationActorEmail,
+  CliBuildTarget,
+  CliClientName,
+  CliSession,
+  CliSessionId,
+  toAdministrationActorName,
+} from "./cli-sessions";
+import { AdministrationCustomerSearchQuery } from "./customers";
+import {
   DhwVersion,
   MinimumDhwVersion,
   OutdatedDhwRefusal,
 } from "./dhw-version";
-import { AdministrationCampaignDetail } from "./email-campaigns";
 import {
-  AdminCliInfo,
-  AdministrationAccountId,
-  AdministrationActionRecord,
-  AdministrationActorEmail,
-  AdministrationAuthentication,
-  AdministrationCustomerProfile,
-  AdministrationCustomerQuery,
-  AdministrationCustomerReservationsQuery,
-  AdministrationCustomerSearchQuery,
-  AdministrationDiscountCode,
-  AdministrationDiscountCodeClaim,
-  AdministrationDiscountDashboard,
   AdministrationDiscountMutation,
   AdministrationDiscountMutationResult,
+} from "./discounts";
+import { AdministrationCampaignDetail } from "./email-campaigns";
+import {
+  AdministrationAccountId,
   AdministrationDotyposCustomerId,
   AdministrationDotyposDiscountGroupId,
-  AdministrationInvoiceCreateInput,
-  AdministrationInvoiceDetail,
-  AdministrationInvoiceListItem,
   AdministrationNexiOrderId,
-  AdministrationOperation,
-  AdministrationOrder,
-  AdministrationOverview,
-  AdministrationOverviewMetric,
   AdministrationPassId,
-  AdministrationPaymentAttempt,
   AdministrationPaymentAttemptId,
+} from "./identifiers";
+import { AdministrationInvoiceCreateInput } from "./invoices";
+import {
+  AdministrationOverviewMetric,
   AdministrationReservationAccessGrant,
   AdministrationReservationAccessMutation,
-  AdministrationReservationDetail,
-  AdministrationReservationLookupQuery,
-  AdministrationReservationProductDetailsBackfillBatch,
-  AdministrationReservationProductDetailsBackfillInput,
-  AdministrationReservationQuery,
-  AdministrationReservationSummary,
+} from "./reservations";
+import {
   AdministrationStandaloneAccessCodeCreateInput,
   AdministrationStandaloneAccessCodeCreateRequest,
   AdministrationStandaloneAccessCodeCreationOutcome,
   AdministrationStandaloneAccessCodePin,
   AdministrationStandaloneAccessCodeResult,
-  AdministrationVoucher,
   AdministrationWorkspaceSiteLocalWholeHourDateTime,
+  isStandaloneAccessCodeWindowWithinContractDuration,
+} from "./standalone-access-codes";
+import {
+  AdminCliInfo,
+  AdministrationActionRecord,
+  AdministrationAuthentication,
+  AdministrationCustomerProfile,
+  AdministrationCustomerQuery,
+  AdministrationCustomerReservationsQuery,
+  AdministrationDiscountCode,
+  AdministrationDiscountCodeClaim,
+  AdministrationDiscountDashboard,
+  AdministrationInvoiceDetail,
+  AdministrationInvoiceListItem,
+  AdministrationOperation,
+  AdministrationOrder,
+  AdministrationOverview,
+  AdministrationPaymentAttempt,
+  AdministrationReservationDetail,
+  AdministrationReservationLookupQuery,
+  AdministrationReservationQuery,
+  AdministrationReservationSummary,
+  AdministrationVoucher,
   administrationOperationGroup,
   administrationOperationGroupCheckingDhwFirst,
-  CliBuildTarget,
   CliClientCompatibility,
-  CliClientName,
-  CliSession,
-  CliSessionId,
   CurrentAdministrationCaller,
-  isStandaloneAccessCodeWindowWithinContractDuration,
   requiresDhw,
-  toAdministrationActorName,
 } from "./workspace-admin-api";
 
 const syntheticAddress = testEmailAddress("synthetic");
@@ -797,54 +805,6 @@ describe("administration contract", () => {
       [{ kind: "table" }, { kind: "table" }],
     ]) {
       expect(() => decodeProducts(products)).toThrow();
-    }
-  });
-
-  test("decodes strict reservation product-details backfill batches", () => {
-    const decodeInput = Schema.decodeUnknownSync(
-      AdministrationReservationProductDetailsBackfillInput,
-      administrationInputParseOptions
-    );
-    expect(decodeInput({ dryRun: true, after: null })).toEqual({
-      dryRun: true,
-      after: null,
-    });
-    expect(() => decodeInput({ dryRun: true })).toThrow();
-    expect(() =>
-      decodeInput({ dryRun: false, after: null, limit: 10 })
-    ).toThrow();
-
-    const decodeBatch = Schema.decodeUnknownSync(
-      AdministrationReservationProductDetailsBackfillBatch
-    );
-    const batch = {
-      updated: 1,
-      alreadyComplete: 2,
-      unresolved: [
-        {
-          reservationId: "reservation-a",
-          family: "meeting-room",
-          reason: "interval_not_in_catalog",
-        },
-      ],
-      nextCursor: "reservation-b",
-    };
-    expect<unknown>(decodeBatch(batch)).toEqual(batch);
-    for (const unresolved of [
-      {
-        reservationId: "reservation-a",
-        family: "cowork",
-        reason: "dotypos_seats_invalid",
-      },
-      {
-        reservationId: "reservation-a",
-        family: "office",
-        reason: "note_unparsed",
-      },
-    ]) {
-      expect(() =>
-        decodeBatch({ ...batch, unresolved: [unresolved] })
-      ).toThrow();
     }
   });
 

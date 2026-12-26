@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import "@/shared/polyfills/temporal";
 import {
+  getProviderOrderAbandonment,
   getProviderOrderAbandonmentCutoff,
-  getProviderOrderAbandonmentState,
   getUnfinishedBankStepCutoff,
   hasProviderPaymentActivity,
   hasProviderPaymentMoney,
@@ -13,25 +13,28 @@ const providerOrderCreatedAt = Temporal.Instant.from(
 );
 const emptyOrder = { operationCount: 0 };
 
-describe("getProviderOrderAbandonmentState", () => {
+describe("getProviderOrderAbandonment", () => {
   test("defers an empty order until the cutoff", () => {
     expect(
-      getProviderOrderAbandonmentState({
+      getProviderOrderAbandonment({
         checkedAt: providerOrderCreatedAt.add({ minutes: 29, seconds: 59 }),
         providerOrderCreatedAt,
         order: emptyOrder,
       })
-    ).toBe("deferred");
+    ).toEqual({
+      state: "deferred",
+      cutoff: getProviderOrderAbandonmentCutoff(providerOrderCreatedAt),
+    });
   });
 
   test("abandons an empty order from the cutoff on", () => {
     expect(
-      getProviderOrderAbandonmentState({
+      getProviderOrderAbandonment({
         checkedAt: getProviderOrderAbandonmentCutoff(providerOrderCreatedAt),
         providerOrderCreatedAt,
         order: emptyOrder,
       })
-    ).toBe("abandoned");
+    ).toEqual({ state: "abandoned" });
   });
 
   test("never abandons an order with payment activity", () => {
@@ -41,30 +44,30 @@ describe("getProviderOrderAbandonmentState", () => {
       { operationCount: 0, capturedAmount: "0.01" },
     ]) {
       expect(
-        getProviderOrderAbandonmentState({
+        getProviderOrderAbandonment({
           checkedAt: providerOrderCreatedAt.add({ hours: 1 }),
           providerOrderCreatedAt,
           order,
         })
-      ).toBe("not_empty");
+      ).toEqual({ state: "not_empty" });
     }
   });
 
   test("does not decide without a check time or provider order time", () => {
     expect(
-      getProviderOrderAbandonmentState({
+      getProviderOrderAbandonment({
         checkedAt: undefined,
         providerOrderCreatedAt,
         order: emptyOrder,
       })
-    ).toBe("not_empty");
+    ).toEqual({ state: "not_empty" });
     expect(
-      getProviderOrderAbandonmentState({
+      getProviderOrderAbandonment({
         checkedAt: providerOrderCreatedAt.add({ hours: 1 }),
         providerOrderCreatedAt: null,
         order: emptyOrder,
       })
-    ).toBe("not_empty");
+    ).toEqual({ state: "not_empty" });
   });
 });
 

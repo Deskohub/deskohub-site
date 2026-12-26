@@ -102,7 +102,6 @@ export const httpExchangePolicies: Readonly<
       "authorization",
       "content-type",
       "user-agent",
-      "x-dhw-team-table",
       "x-dhw-version",
     ]),
     requestHeaderPrefixes: [],

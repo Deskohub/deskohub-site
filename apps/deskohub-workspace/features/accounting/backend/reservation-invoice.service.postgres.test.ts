@@ -15,7 +15,7 @@ import { toDotyposCustomerBillingDetails } from "@deskohub/workspace-backend/fea
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { asc, eq } from "drizzle-orm";
 import { Deferred, Effect, Layer, Ref, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";

@@ -300,14 +300,6 @@ const conditionShape = <
     ...fields,
   });
 
-/** A condition without its `attribute` and `_tag`: what an entry defaults to. */
-type DefaultsOf<Shapes extends readonly Schema.Top[]> =
-  Shapes[number]["Type"] extends infer Condition
-    ? Condition extends unknown
-      ? Omit<Condition, "attribute" | "_tag">
-      : never
-    : never;
-
 const productField = Schema.optionalKey(ReservationProductFilter);
 
 type ProductFields<Product extends boolean> = Product extends true
@@ -770,8 +762,3 @@ export type AudienceConditionIn<
 > = {
   readonly [Attribute in keyof Catalogue]: Catalogue[Attribute]["conditions"][number]["Type"];
 }[keyof Catalogue];
-
-/** The condition defaults of one entry, for a new condition. */
-export type AudienceConditionDefaults<
-  Definition extends { readonly conditions: ConditionShapes },
-> = DefaultsOf<Definition["conditions"]>;

@@ -8,7 +8,7 @@ import {
   returnSpentEntryPackClaim,
 } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";

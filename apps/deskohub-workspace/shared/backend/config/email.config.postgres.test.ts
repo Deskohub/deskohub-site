@@ -7,7 +7,7 @@ import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
 import { ConfigProvider, Data, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { makeDatabaseClient } from "@/db/database-client";
+import { makeDatabaseClient } from "@/shared/testing/workspace-database-pool.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
 mock.module("server-only", () => ({}));
@@ -19,7 +19,12 @@ mock.module("resend", () => ({
   },
 }));
 
-const { makeWorkspaceEmailLayer } = await import("./email.config");
+const { makeWorkspaceEmailLayer } = await import(
+  "@deskohub/workspace-backend/shared/backend/config/email.config"
+);
+const { WorkspaceServerAnalyticsLayer } = await import(
+  "@/shared/backend/analytics/server-analytics.service"
+);
 const { campaignEmailKind, campaignTestEmailCategory } = await import(
   "@/features/email-campaigns/campaign-email-kind"
 );
@@ -112,6 +117,7 @@ describe.skipIf(!testDatabase)(
         ).pipe(
           Effect.provide(
             makeWorkspaceEmailLayer(databasePerBuild).pipe(
+              Layer.provide(WorkspaceServerAnalyticsLayer),
               Layer.provideMerge(databasePerBuild)
             )
           ),

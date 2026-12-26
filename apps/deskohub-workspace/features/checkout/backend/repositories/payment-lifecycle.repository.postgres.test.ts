@@ -20,7 +20,7 @@ import * as PgClient from "@effect/sql-pg/PgClient";
 import { eq, sql } from "drizzle-orm";
 import { Cause, Context, Effect, Exit, Layer, Predicate, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { type DatabasePool, makeDatabaseClient } from "@/db/database-client";
+import type { DatabasePool } from "@/db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   accountingDocumentSnapshots,
@@ -95,7 +95,10 @@ import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate"
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   holdPostgresTransaction,

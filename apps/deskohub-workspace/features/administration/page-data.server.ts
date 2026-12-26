@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { DotyposCustomerId } from "@deskohub/dotypos";
-import { Effect, Layer, Match, Option, Schema } from "effect";
+import { Effect, Layer, Match, Option } from "effect";
 import { cache } from "react";
 import type { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import {
@@ -11,10 +11,7 @@ import {
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { isAdminPassViewsOpen } from "@/features/passes/admin/pass-admin-access.server";
-import {
-  getSearchParamsDecoder,
-  type SearchParamsRecord,
-} from "@/shared/utils/search-params";
+import type { SearchParamsRecord } from "@/shared/utils/search-params";
 import {
   type AdministrationReservationListInput,
   AdministrationService,
@@ -25,13 +22,11 @@ import { customerListQuery } from "./customer-list-query";
 import { getAdministrationCustomerName } from "./customer-presentation";
 import {
   findAdministrationCustomer,
-  listAdministrationCustomerReservations,
   listAdministrationCustomers,
   readAdministrationCustomerActivity,
   readAdministrationCustomerReservationActivity,
 } from "./customer-transport.server";
 import { formatAdministrationDateTime } from "./formatters";
-import { listPageParam } from "./list-query";
 import { operationListQuery } from "./operation-list-query";
 import { orderListQuery } from "./order-list-query";
 import {
@@ -55,7 +50,6 @@ import {
   readAdministrationReservationOverview,
 } from "./reservation-reads-transport.server";
 import {
-  decodeDotyposCustomerRouteId,
   decodeDotyposReservationRouteId,
   decodeNexiOperationRouteId,
   decodeNexiOrderRouteId,
@@ -63,10 +57,6 @@ import {
 } from "./route-identifiers.server";
 
 export type AdministrationSearchParams = Promise<SearchParamsRecord>;
-
-const decodeCustomerReservationsPage = getSearchParamsDecoder(
-  Schema.Struct({ reservationsPage: listPageParam })
-);
 
 /** Runs an administration page read where the transport places it. */
 const runAdministration = <A, E>(
@@ -267,27 +257,6 @@ export const loadAdministrationCustomersPage = (
 ) => {
   const input = getAdministrationCustomerListInput(searchParams);
   return { input, result: loadAdministrationCustomerList(input) };
-};
-
-export const loadAdministrationCustomerReservations = async (
-  customerId: string,
-  searchParams: AdministrationSearchParams
-) => {
-  const locale = await getRequestLocale();
-  return runAdministrationPage(
-    "administration.customer-reservations",
-    Effect.gen(function* () {
-      const decodedCustomerId = yield* decodeDotyposCustomerRouteId(customerId);
-      const params = yield* Effect.promise(() => searchParams);
-      return yield* listAdministrationCustomerReservations(locale, {
-        customerId: decodedCustomerId,
-        // The page falls back to the first, so decoding never fails.
-        page: Option.getOrThrow(decodeCustomerReservationsPage(params))
-          .reservationsPage,
-      });
-    }),
-    Layer.empty
-  );
 };
 
 export const loadAdministrationCustomerActivity = cache(

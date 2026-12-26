@@ -16,6 +16,7 @@ import type {
   StoredWorkspaceReservationDetails,
   WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { failedHoldReleaseRetryAfter } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
 import type { ReservationPurpose } from "@deskohub/workspace-domain/features/reservation/reservation-purpose";
 import {
   and,
@@ -75,6 +76,7 @@ import {
   lockRecoveriesForCancellation,
   refundRecoveriesForCancellation,
 } from "../../checkout/backend/repositories/late-payment-recovery.repository";
+import { holdsUnsettledProviderMoney } from "../../checkout/backend/repositories/unsettled-provider-money";
 import type { DiscountClaimError } from "../../discounts/errors";
 import { PromotionClaims } from "../../discounts/promotion-claims";
 import {
@@ -105,7 +107,11 @@ import { cancellationBlockingDeliveries } from "../reservation-cancellation-poli
 import { accessUpdateFailedCondition } from "./access-update-failure";
 import { makeAvailabilityClaims } from "./availability-claims";
 import { dotyposWatchedReservationStates } from "./dotypos-cancellation";
-import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
+import {
+  explainedFailureColumns,
+  holdOutcomeColumns,
+  replacedDraftColumns,
+} from "./hold-outcome";
 import type { LocalTableCapacityClaim } from "./open-space-move-capacity";
 import {
   appendReservationAuditEvent,
@@ -155,6 +161,42 @@ export const isRetryReacquirableCancellation = (
   cause: ReservationCancellationCause | null
 ) => retryReacquirableCancellationCauses.some((own) => own === cause);
 
+/** No late payment of the reservation was ever recovered, or is being. */
+const hasNoLatePaymentRecovery = notExists(
+  sql`(select 1 from ${latePaymentRecoveries} where ${latePaymentRecoveries.workspaceReservationId} = ${workspaceReservations.id})`
+);
+
+/**
+ * No attempt of the reservation is open or was paid, holds money staff have to
+ * settle, or received a transfer, and no late payment was ever recovered.
+ */
+const hasNoOpenOrReceivedPayment = (db: WorkspaceDatabaseClient) =>
+  and(
+    notExists(
+      db
+        .select({ id: paymentAttempts.id })
+        .from(paymentAttempts)
+        .leftJoin(
+          fioPaymentSettlements,
+          eq(fioPaymentSettlements.paymentAttemptId, paymentAttempts.id)
+        )
+        .where(
+          and(
+            eq(
+              paymentAttempts.workspaceReservationId,
+              workspaceReservations.id
+            ),
+            or(
+              inArray(paymentAttempts.state, ["created", "pending", "paid"]),
+              holdsUnsettledProviderMoney,
+              isNotNull(fioPaymentSettlements.id)
+            )
+          )
+        )
+    ),
+    hasNoLatePaymentRecovery
+  );
+
 /**
  * The order's active attempt is still `retriedAttemptId`, its payment ended
  * without settling, and no late payment is being recovered for it.
@@ -177,9 +219,7 @@ const retriedAttemptEnded = (
       )
     ),
     inArray(workspaceReservations.paymentState, endedUnpaidPaymentStates),
-    notExists(
-      sql`(select 1 from ${latePaymentRecoveries} where ${latePaymentRecoveries.workspaceReservationId} = ${workspaceReservations.id})`
-    )
+    hasNoLatePaymentRecovery
   );
 
 /** The cancellation causes an unpaid-hold release records. */
@@ -471,6 +511,15 @@ export interface IWorkspaceReservationRepository {
     /** The `updatedAt` the caller read. */
     readonly attemptedAt: Temporal.Instant;
   }) => Effect.Effect<boolean, EffectDrizzleQueryError>;
+  /**
+   * Ends a draft before a changed submission books under another reservation.
+   * Dotypos holds nothing for a draft, and `claimHoldCreation` takes only a
+   * draft, so of a request that would still make its hold and the one that
+   * replaces it exactly one wins. Does nothing once the draft is claimed.
+   */
+  readonly replaceDraft: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<void, EffectDrizzleQueryError | SqlError.SqlError>;
   /** Ends an unconfirmed creation for which Dotypos never showed a booking. */
   readonly expireHoldCreation: (input: {
     readonly id: WorkspaceReservationId;
@@ -731,7 +780,7 @@ export interface IWorkspaceReservationRepository {
     readonly id: WorkspaceReservationId;
     readonly claimedAt: Temporal.Instant;
     readonly failureCode: string;
-    readonly holdOutcome: "cancellation_owed" | null;
+    readonly holdOutcome: "cancellation_owed" | "left_for_staff" | null;
   }) => Effect.Effect<
     void,
     EffectDrizzleQueryError | WorkspaceReservationStateError
@@ -777,6 +826,18 @@ export interface IWorkspaceReservationRepository {
     readonly WorkspaceReservation[],
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
+  /**
+   * Holds whose cancellation failed or was interrupted and which are still
+   * unreleased `failedHoldReleaseRetryAfter` past their deadline, the longest
+   * untried first: each try moves its hold to the back. Leaves out a
+   * cancellation staff or the customer asked for, a hold left for staff, and
+   * any booking that was confirmed, or has a payment open, received or under
+   * review. A row whose details can't be read is logged and passed over.
+   */
+  readonly selectFailedHoldReleases: (input: {
+    readonly now: Temporal.Instant;
+    readonly limit: number;
+  }) => Effect.Effect<readonly WorkspaceReservation[], EffectDrizzleQueryError>;
   readonly selectExpiredHoldDotyposReservationIds: (input: {
     readonly now: Temporal.Instant;
   }) => Effect.Effect<readonly DotyposReservationId[], EffectDrizzleQueryError>;
@@ -1940,6 +2001,30 @@ export class WorkspaceReservationRepository extends Context.Service<
             .returning({ id: workspaceReservations.id });
           return updated.length > 0;
         }),
+        replaceDraft: Effect.fn("workspaceReservations.replaceDraft")(
+          function* (id) {
+            const { db } = yield* WorkspaceTransaction;
+            const now = Temporal.Now.instant();
+            const [replaced] = yield* db
+              .update(workspaceReservations)
+              .set({
+                reservationState: "hold_expired",
+                ...replacedDraftColumns,
+                reservationHoldExpiredAt: now,
+                updatedAt: now,
+              })
+              .where(
+                and(
+                  eq(workspaceReservations.id, id),
+                  eq(workspaceReservations.reservationState, "draft")
+                )
+              )
+              .returning({ id: workspaceReservations.id });
+            // The replaced draft never books anyone; its people go with it.
+            if (replaced) yield* deleteOfficeInvitees(id);
+          },
+          transaction
+        ),
         expireHoldCreation: Effect.fn(
           "workspaceReservations.expireHoldCreation"
         )(function* (input) {
@@ -2712,6 +2797,61 @@ export class WorkspaceReservationRepository extends Context.Service<
             reservations,
             decodeWorkspaceReservation
           );
+        }),
+        selectFailedHoldReleases: Effect.fn(
+          "workspaceReservations.selectFailedHoldReleases"
+        )(function* (input) {
+          const reservations = yield* db
+            .select()
+            .from(workspaceReservations)
+            .where(
+              and(
+                isNull(workspaceReservations.passId),
+                inArray(workspaceReservations.reservationState, [
+                  "cancellation_failed",
+                  "cancelling",
+                ]),
+                // Every other outcome has its own rule or waits for staff.
+                isNull(workspaceReservations.holdOutcome),
+                // No cause: the failed attach of a new hold, or a cancellation
+                // from before causes were recorded.
+                or(
+                  isNull(workspaceReservations.cancellationCause),
+                  notInArray(workspaceReservations.cancellationCause, [
+                    "operator",
+                    "customer_withdrawal",
+                  ])
+                ),
+                isNull(workspaceReservations.reservationConfirmedAt),
+                inArray(workspaceReservations.paymentState, [
+                  "not_started",
+                  ...endedUnpaidPaymentStates,
+                ]),
+                hasNoOpenOrReceivedPayment(db),
+                lte(
+                  workspaceReservations.reservationHoldExpiresAt,
+                  input.now.subtract(failedHoldReleaseRetryAfter)
+                )
+              )
+            )
+            .orderBy(
+              asc(workspaceReservations.updatedAt),
+              asc(workspaceReservations.id)
+            )
+            .limit(input.limit)
+            .pipe(retryDatabaseRead);
+          const readable = yield* Effect.forEach(reservations, (row) =>
+            decodeWorkspaceReservation(row).pipe(
+              Effect.tapError((cause) =>
+                Effect.logError("Failed hold release passed over: unreadable", {
+                  orderId: row.id,
+                  cause,
+                })
+              ),
+              Effect.option
+            )
+          );
+          return readable.flatMap(Option.toArray);
         }),
         ...makeAvailabilityClaims(db),
         hasAttachedOpenSpaceMove: Effect.fn(

@@ -60,6 +60,11 @@ interface IDotyposHoldRelease {
      * cleanup tries it again.
      */
     readonly owesCancellation?: boolean;
+    /**
+     * Whether a `NEW` booking read under `require_new` is staff's to settle.
+     * With it, a refusal is final: the reservation is left for staff.
+     */
+    readonly isStaffs?: (booking: DotyposReservation) => boolean;
   }) => Effect.Effect<DotyposHoldReleaseOutcome, DotyposWriteFailure>;
 }
 
@@ -134,11 +139,12 @@ export class DotyposHoldRelease extends Context.Service<
       };
 
       const releaseIfNew = Effect.fnUntraced(function* (
-        id: DotyposReservationId
+        id: DotyposReservationId,
+        isStaffs?: (booking: DotyposReservation) => boolean
       ) {
         const record = yield* dotypos.getReservationWithoutCustomer(id);
         if (record.status === "CANCELLED") return "already_cancelled" as const;
-        if (record.status !== "NEW") {
+        if (record.status !== "NEW" || isStaffs?.(record)) {
           return { refused: record.status } satisfies DotyposHoldRefusal;
         }
         return yield* cancelAsRead(record);
@@ -147,9 +153,13 @@ export class DotyposHoldRelease extends Context.Service<
       const releaseUnderRule = Effect.fnUntraced(function* (input: {
         readonly dotyposReservationId: DotyposReservationId;
         readonly liveStatus: DotyposHoldLiveStatusRule;
+        readonly isStaffs?: (booking: DotyposReservation) => boolean;
       }) {
         if (input.liveStatus === "require_new") {
-          const release = releaseIfNew(input.dotyposReservationId);
+          const release = releaseIfNew(
+            input.dotyposReservationId,
+            input.isStaffs
+          );
           // A booking that changed under the cancel is read once more; one
           // that keeps changing is being worked on, so it stays.
           return yield* release.pipe(
@@ -189,7 +199,12 @@ export class DotyposHoldRelease extends Context.Service<
             })
           );
           if (!Predicate.isString(outcome)) {
-            yield* markReleaseFailed({ ...input, failure });
+            yield* markReleaseFailed({
+              ...input,
+              failure: input.isStaffs
+                ? { ...failure, holdOutcome: "left_for_staff" }
+                : failure,
+            });
           }
           return outcome;
         }),

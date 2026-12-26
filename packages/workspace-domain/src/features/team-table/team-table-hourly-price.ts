@@ -1,19 +1,7 @@
 import { type Money, moneyWithValue } from "../../shared/money/money";
-import {
-  getTableBaseAmount,
-  getTableUsageAmount,
-} from "../checkout/table-product-catalog";
+import { getTableUsageAmount } from "../checkout/table-product-catalog";
 
 const minutesPerHour = 60;
-
-/** What a Team Table of `seats` costs for a one-hour booking. */
-export const getTableFirstHourAmount = (seats: number): Money => {
-  const base = getTableBaseAmount(seats);
-  return moneyWithValue(
-    base.value + getTableUsageAmount(seats, minutesPerHour).value,
-    base
-  );
-};
 
 /** What each hour after the first adds for a Team Table of `seats`. */
 export const getTableFollowingHourAmount = (seats: number): Money =>

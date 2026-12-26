@@ -25,6 +25,7 @@ import {
   DotyposUncertain,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { deliverScheduledHoldCleanup } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { reconcileTeamTableHolds } from "@deskohub/workspace-backend/features/team-table/backend/reconcile-team-table-holds";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
@@ -47,7 +48,6 @@ import { payStateDefaultTtlMilliseconds } from "@/features/checkout/backend/chec
 import { deriveCheckoutAttemptKeys } from "@/features/checkout/backend/checkout/checkout-lookup-keys.server";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import {
-  processReservationHoldCleanupScheduleMessage,
   ReservationHoldCleanupScheduleService,
   ReservationHoldCleanupService,
   UnpaidHoldRelease,
@@ -1613,7 +1613,7 @@ describe.skipIf(!postgresDatabase)(
         const [queued] = requireValue(enqueueCleanup.mock.calls[0]);
         expect(queued.orderId).toBe(failed.id);
         expect(
-          await processReservationHoldCleanupScheduleMessage(
+          await deliverScheduledHoldCleanup(
             {
               orderId: queued.orderId,
               reservationHoldExpiresAtIso:
@@ -1826,26 +1826,201 @@ describe.skipIf(!postgresDatabase)(
         expect(holds.dotypos.createReservation).toHaveBeenCalledTimes(1);
       });
 
-      test("refuses a session whose current draft stays unsettled", async () => {
-        const author = await newAuthor();
-        const dotypos = makeDotypos();
-        dotypos.createReservation.mockImplementationOnce(() =>
-          Effect.fail(dotyposUnavailable("createReservation"))
+      describe("after a try that left a draft without a hold", () => {
+        /** A session whose latest try Dotypos refused, and its customer. */
+        const refusedInSession = async (dotypos = makeDotypos()) => {
+          const author = await newAuthor();
+          dotypos.createReservation.mockImplementationOnce(() =>
+            Effect.fail(dotyposUnavailable("createReservation"))
+          );
+          const holds = makeHolds({ dotypos });
+          const sessionId = newSessionId();
+          const customer = syntheticDotyposCustomerId();
+          const submission = () => holdRequest({ author, sessionId, customer });
+          const refused = submission();
+          await holds.holdFailure(refused);
+          return { author, holds, sessionId, refused, submission };
+        };
+
+        /** The bookings Dotypos holds: every one created and not cancelled. */
+        const liveIn = ({ createdHolds, cancelReservation }: Dotypos) =>
+          createdHolds.filter(
+            (id) => !cancelReservation.mock.calls.some(([gone]) => gone === id)
+          );
+
+        test.each([
+          ["Dotypos refused", undefined],
+          ["the entry pack was refused for", "entry_pack_unavailable"],
+        ] as const)(
+          "books a changed form at once past a draft %s",
+          async (_label, holdOutcome) => {
+            const { author, holds, submission } = await refusedInSession();
+            const [draft] = await rowsOf(author);
+            const draftId = requireValue(draft).id;
+            if (holdOutcome) {
+              await postgres.db
+                .update(workspaceReservations)
+                .set({ holdOutcome })
+                .where(eq(workspaceReservations.id, draftId))
+                .pipe(Effect.runPromise);
+            }
+
+            const startedAt = performance.now();
+            const hold = await holds.holdForAttempt(submission());
+
+            expect(performance.now() - startedAt).toBeLessThan(2000);
+            expect(hold.kind).toBe("created");
+            expect(await rowOf(draftId)).toMatchObject({
+              reservationState: "hold_expired",
+              holdOutcome: "replaced",
+              dotyposReservationId: null,
+            });
+          }
         );
-        const holds = makeHolds({ dotypos });
-        const sessionId = newSessionId();
-        // A failed hold creation leaves the session's current reservation a draft.
-        await holds.holdFailure(holdRequest({ author, sessionId }));
 
-        const failure = await holds
-          .hold(holdRequest({ author, sessionId }))
-          .pipe(Effect.flip, withInstantSleeps, Effect.runPromise);
+        test("keeps one hold however often the customer changes the form or goes back", async () => {
+          const { author, holds, refused, submission } =
+            await refusedInSession();
+          await holds.holdForAttempt(submission());
+          await holds.holdForAttempt(submission());
+          holds.dotypos.createReservation.mockImplementationOnce(() =>
+            Effect.fail(dotyposUnavailable("createReservation"))
+          );
+          await holds.holdFailure(submission());
+          await holds.holdForAttempt(submission());
+          await holds.holdForAttempt(refused);
 
-        expect(failure._tag).toBe("CheckoutAttemptUnavailableError");
-        expect(dotypos.createReservation).toHaveBeenCalledTimes(1);
-        const rows = await rowsOf(author);
-        expect(rows.map((row) => row.reservationState)).toEqual(["draft"]);
+          const held = (await rowsOf(author)).filter(
+            ({ reservationState }) => reservationState === "held"
+          );
+          expect(liveIn(holds.dotypos)).toEqual(
+            held.map((row) => requireValue(row.dotyposReservationId))
+          );
+          expect(held).toHaveLength(1);
+        });
+
+        test("makes no hold for the same form once a changed one replaced its draft", async () => {
+          const dotypos = makeDotypos();
+          const { author, refused, submission } =
+            await refusedInSession(dotypos);
+          const drafted = Effect.runSync(Latch.make());
+          const replaced = Effect.runSync(Latch.make());
+          const again = makeHolds({
+            dotypos,
+            observeReservations: (reservations) => ({
+              ...reservations,
+              claimHoldCreation: (id) =>
+                drafted.open.pipe(
+                  Effect.andThen(replaced.await),
+                  Effect.andThen(reservations.claimHoldCreation(id))
+                ),
+            }),
+          }).holdForAttempt(refused);
+          await drafted.await.pipe(Effect.runPromise);
+
+          const changed = await makeHolds({ dotypos }).holdForAttempt(
+            submission()
+          );
+          await replaced.open.pipe(Effect.runPromise);
+
+          expect(changed.kind).toBe("created");
+          expect(await again).toEqual({ kind: "contended" });
+          expect(liveIn(dotypos)).toHaveLength(1);
+          expect(
+            (await rowsOf(author)).map((row) => row.reservationState)
+          ).toEqual(["hold_expired", "held"]);
+        });
+
+        test("ends with one hold when the same and a changed form race", async () => {
+          for (let round = 0; round < 12; round += 1) {
+            const { author, holds, refused, submission } =
+              await refusedInSession();
+            const outcomes = await race(holds, refused, submission());
+
+            const held = (await rowsOf(author)).filter(
+              ({ reservationState }) => reservationState === "held"
+            );
+            expect(outcomes.some(Result.isSuccess)).toBe(true);
+            expect(liveIn(holds.dotypos)).toEqual(
+              held.map((row) => requireValue(row.dotyposReservationId))
+            );
+            expect(held).toHaveLength(1);
+          }
+        });
+
+        test("leaves another account's draft alone and books beside it", async () => {
+          const { author, holds, sessionId } = await refusedInSession();
+          const other = await newAuthor();
+          const request = holdRequest({ author: other, sessionId });
+
+          expect(await holds.holdForAttempt(request)).toMatchObject({
+            kind: "created",
+            checkoutSessionId: promoteCheckoutAttemptToSessionId(
+              request.checkout.attemptId
+            ),
+          });
+          expect(
+            (await rowsOf(author)).map((row) => row.reservationState)
+          ).toEqual(["draft"]);
+        });
       });
+
+      test("stops waiting for a hold still being made in time for the app to hear it", async () => {
+        const waitedOut = async (channel: "site" | "agent") => {
+          const author = await newAuthor();
+          const holds = makeHolds();
+          const sessionId = newSessionId();
+          const customer = syntheticDotyposCustomerId();
+          const agent = agentOf("https://agent.example/client", "selection");
+          const submission = () =>
+            holdRequest({
+              author,
+              sessionId,
+              customer,
+              ...(channel === "agent" && { agent }),
+            });
+          holds.dotypos.createReservation.mockImplementationOnce(() =>
+            Effect.fail(dotyposUnavailable("createReservation"))
+          );
+          await holds.holdFailure(submission());
+          // Another request is making the hold and hasn't heard back yet.
+          await postgres.db
+            .update(workspaceReservations)
+            .set({
+              reservationState: "creating_hold",
+              updatedAt: Temporal.Now.instant(),
+            })
+            .where(eq(workspaceReservations.authorAccountId, author))
+            .pipe(Effect.runPromise);
+
+          const startedAt = performance.now();
+          const failure = await holds.holdFailure(submission());
+          const waited = performance.now() - startedAt;
+
+          expect(failure).toMatchObject({
+            _tag: "CheckoutAttemptUnavailableError",
+            stillInProgress: true,
+          });
+          expect(holds.dotypos.createReservation).toHaveBeenCalledTimes(1);
+          expect(
+            (await rowsOf(author)).map((row) => row.reservationState)
+          ).toEqual(["creating_hold"]);
+          return waited;
+        };
+
+        // An agent's repeat waits twice, for its request and for its attempt.
+        // Real time, because the database answers in it.
+        const waits = await Promise.all([
+          waitedOut("site"),
+          waitedOut("agent"),
+        ]);
+
+        for (const waited of waits) {
+          expect(waited).toBeGreaterThan(5000);
+          // The app gives up after 15 seconds.
+          expect(waited).toBeLessThan(10_000);
+        }
+      }, 20_000);
 
       test("drafts nothing for an unavailable selection", async () => {
         const author = await newAuthor();
@@ -2043,7 +2218,7 @@ describe.skipIf(!postgresDatabase)(
         expect(holds.dotypos.cancelReservation).not.toHaveBeenCalled();
       });
 
-      test("moves into the attempt's own session when Dotypos no longer keeps the previous hold pending", async () => {
+      test("books past a hold Dotypos no longer keeps pending, in a session named after it", async () => {
         const { author, holds, previous, next } = await holdInSession();
         holds.dotypos.getReservationStatus.mockImplementationOnce(() =>
           Effect.succeed<DotyposReservationStatus>("CONFIRMED")
@@ -2053,9 +2228,7 @@ describe.skipIf(!postgresDatabase)(
 
         expect(hold).toMatchObject({
           kind: "created",
-          checkoutSessionId: promoteCheckoutAttemptToSessionId(
-            next.checkout.attemptId
-          ),
+          checkoutSessionId: `after-${previous.id}`,
         });
         expect(holds.dotypos.cancelReservation).not.toHaveBeenCalled();
         expect(await rowOf(previous.id)).toMatchObject({
@@ -2065,7 +2238,7 @@ describe.skipIf(!postgresDatabase)(
         expect(await rowsOf(author)).toHaveLength(2);
       });
 
-      test("moves into the attempt's own session when cancelling the previous hold fails", async () => {
+      test("books past a hold Dotypos fails to cancel, in a session named after it", async () => {
         const { author, holds, previous, next } = await holdInSession();
         holds.dotypos.cancelReservation.mockImplementationOnce(() =>
           Effect.fail(dotyposUnavailable("cancelReservation"))
@@ -2075,9 +2248,7 @@ describe.skipIf(!postgresDatabase)(
 
         expect(hold).toMatchObject({
           kind: "created",
-          checkoutSessionId: promoteCheckoutAttemptToSessionId(
-            next.checkout.attemptId
-          ),
+          checkoutSessionId: `after-${previous.id}`,
         });
         expect(await rowOf(previous.id)).toMatchObject({
           reservationState: "cancellation_failed",
@@ -2085,6 +2256,47 @@ describe.skipIf(!postgresDatabase)(
         });
         expect(await rowsOf(author)).toHaveLength(2);
       });
+
+      test.each([
+        ["still held in Dotypos", false],
+        ["cancelled by its cleanup", true],
+      ] as const)(
+        "keeps one hold however often the form changes after a failed cancellation, the first %s",
+        async (_label, cleanedUp) => {
+          const { author, holds, sessionId, customer, previous, next } =
+            await holdInSession();
+          const change = () => holdRequest({ author, sessionId, customer });
+          holds.dotypos.cancelReservation.mockImplementationOnce(() =>
+            Effect.fail(dotyposUnavailable("cancelReservation"))
+          );
+          await holds.holdForAttempt(next);
+          if (cleanedUp) {
+            // As hold cleanup leaves it: the cause and the failure stay.
+            await postgres.db
+              .update(workspaceReservations)
+              .set({
+                reservationState: "cancelled",
+                reservationCancelledAt: Temporal.Now.instant(),
+              })
+              .where(eq(workspaceReservations.id, previous.id))
+              .pipe(Effect.runPromise);
+          }
+
+          await holds.holdForAttempt(change());
+          const last = await holds.holdForAttempt(change());
+
+          expect(last).toMatchObject({
+            kind: "created",
+            earlierBookingReleased: true,
+          });
+          const held = (await rowsOf(author)).filter(
+            ({ reservationState }) => reservationState === "held"
+          );
+          expect(held.map(({ id }) => id)).toEqual([
+            last.kind === "created" ? last.reservationId : "",
+          ]);
+        }
+      );
 
       test("moves into the attempt's own session instead of superseding another account's hold", async () => {
         const { holds, sessionId, previous } = await holdInSession();
@@ -2107,6 +2319,107 @@ describe.skipIf(!postgresDatabase)(
           reservationState: "held",
         });
         expect(holds.dotypos.cancelReservation).not.toHaveBeenCalled();
+      });
+
+      test.each([
+        ["Dotypos didn't cancel", { cancellationCause: "checkout_superseded" }],
+        ["whose reply was lost", { holdOutcome: "left_for_staff" }],
+      ] as const)(
+        "another account never enters the session named after a hold %s",
+        async (_label, left) => {
+          const { author, holds, sessionId, previous, next } =
+            await holdInSession();
+          await postgres.db
+            .update(workspaceReservations)
+            .set({ reservationState: "cancellation_failed", ...left })
+            .where(eq(workspaceReservations.id, previous.id))
+            .pipe(Effect.runPromise);
+          const other = await newAuthor();
+          const request = holdRequest({ author: other, sessionId });
+
+          // The other account comes first, so it would find the session empty.
+          expect(await holds.holdForAttempt(request)).toMatchObject({
+            kind: "created",
+            checkoutSessionId: promoteCheckoutAttemptToSessionId(
+              request.checkout.attemptId
+            ),
+          });
+          expect(await holds.holdForAttempt(next)).toMatchObject({
+            kind: "created",
+            checkoutSessionId: `after-${previous.id}`,
+          });
+
+          const keys = [...(await rowsOf(author)), ...(await rowsOf(other))]
+            .filter(({ reservationState }) => reservationState === "held")
+            .map(({ checkoutSessionKey }) => checkoutSessionKey);
+          expect(new Set(keys).size).toBe(2);
+          expect(holds.dotypos.cancelReservation).not.toHaveBeenCalled();
+        }
+      );
+
+      test("changes to a Team Table past a draft left in the attempt's own session", async () => {
+        const holds = makeHolds({
+          teamPlan: () =>
+            Effect.succeed({
+              tableId: DotyposTableIdSchema.make("team-table"),
+              moves: [],
+            }),
+          providerReads: {
+            listActiveReservationsOverlapping: () => Effect.succeed([]),
+            getReservationWithoutCustomer: (id) =>
+              Effect.succeed(dotyposHoldFixture(id)),
+          },
+        });
+        const author = await newAuthor();
+        const sessionId = newSessionId();
+        const customer = syntheticDotyposCustomerId();
+        const paying = holdRequest({ author, sessionId, customer });
+        await holds.holdForAttempt(paying);
+        await setPaymentState(
+          requireValue((await rowsOf(author))[0]).id,
+          "pending"
+        );
+        holds.dotypos.createReservation.mockImplementationOnce(() =>
+          Effect.fail(dotyposUnavailable("createReservation"))
+        );
+        const refused = holdRequest({ author, sessionId, customer });
+        await holds.holdFailure(refused);
+        holds.dotypos.createReservation.mockImplementationOnce((input) =>
+          Effect.succeed(dotyposCreatedReservationFixture("team-hold", input))
+        );
+        const table = Schema.decodeUnknownSync(
+          reservationOrderIssuanceSchema("CZ")
+        )({
+          ...reservation,
+          kind: "table",
+          seats: 4,
+          startsAt: "2099-06-10T09:00:00Z",
+          endsAt: "2099-06-10T09:15:00Z",
+        });
+        if (table.kind !== "table") throw new Error("Expected a Team Table");
+        const quote = await getTableReservationQuote(table).pipe(
+          Effect.runPromise
+        );
+
+        const hold = await holds.holdForAttempt({
+          ...refused,
+          reservation: table,
+          checkoutDetails: getTableCheckoutDetails({
+            locale: "en-US",
+            reservation: table,
+            quote,
+            legalEvidence: {},
+          }),
+          recheckTeamTableAuthority: Effect.void,
+        });
+
+        const [, draft, ...others] = await rowsOf(author);
+        expect(hold).toMatchObject({
+          kind: "created",
+          checkoutSessionId: `after-${requireValue(draft).id}`,
+        });
+        expect(draft?.reservationState).toBe("hold_expired");
+        expect(others.map((row) => row.reservationState)).toEqual(["held"]);
       });
 
       test("supersedes the hold it left in the attempt's own session after moving there", async () => {
@@ -3005,6 +3318,85 @@ describe.skipIf(!postgresDatabase)(
         expect(holds.dotypos.cancelReservation.mock.calls).toEqual([
           [requireValue(requireValue(previous).dotyposReservationId)],
         ]);
+      });
+
+      test("keeps one hold for the client after Dotypos refused a selection", async () => {
+        const author = await newAuthor();
+        const holds = makeHolds();
+        const clientId = "https://agent.example/client";
+        const sessionId = newSessionId();
+        const customer = syntheticDotyposCustomerId();
+        const requestFor = (selection: string) => {
+          const agent = agentOf(clientId, selection);
+          return () => holdRequest({ author, sessionId, customer, agent });
+        };
+        const refuseNext = () =>
+          holds.dotypos.createReservation.mockImplementationOnce(() =>
+            Effect.fail(dotyposUnavailable("createReservation"))
+          );
+        const heldNow = async () =>
+          (await rowsOf(author)).filter(
+            ({ reservationState }) => reservationState === "held"
+          );
+        const first = requestFor("first");
+        const second = requestFor("second");
+        refuseNext();
+        await holds.holdFailure(first());
+        refuseNext();
+        await holds.holdFailure(second());
+
+        expect(await holds.holdForAttempt(requestFor("third")())).toMatchObject(
+          { kind: "created" }
+        );
+        expect(await heldNow()).toHaveLength(1);
+
+        // Back to a selection whose draft waits in a session of its own.
+        const back = second();
+        expect(await holds.holdForAttempt(back)).toMatchObject({
+          kind: "created",
+          earlierBookingReleased: true,
+        });
+        expect(await heldNow()).toEqual([
+          expect.objectContaining({
+            agentSelectionKey: back.booking.agent?.selectionKey,
+          }),
+        ]);
+      });
+
+      test("books a request again after a profile edit when Dotypos refused it in a rotated session", async () => {
+        const author = await newAuthor();
+        const holds = makeHolds();
+        const sessionId = newSessionId();
+        const agent = agentOf("https://agent.example/client", "selection");
+        const paid = await holds.holdForAttempt(
+          holdRequest({
+            author,
+            sessionId,
+            agent: agentOf("https://agent.example/client", "paid"),
+          })
+        );
+        await setPaymentState(
+          paid.kind === "created" ? paid.reservationId : "",
+          "paid"
+        );
+        holds.dotypos.createReservation.mockImplementationOnce(() =>
+          Effect.fail(dotyposUnavailable("createReservation"))
+        );
+        await holds.holdFailure(holdRequest({ author, sessionId, agent }));
+
+        const hold = await holds.holdForAttempt(
+          holdRequest({
+            author,
+            sessionId,
+            agent,
+            reservation: { ...reservation, name: "Edited Name" },
+          })
+        );
+
+        expect(hold.kind).toBe("created");
+        expect(
+          (await rowsOf(author)).map((row) => row.reservationState)
+        ).toEqual(["held", "hold_expired", "held"]);
       });
 
       test("holds a new selection when cancelling the client's rotated hold fails", async () => {

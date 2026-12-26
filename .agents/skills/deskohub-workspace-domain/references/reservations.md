@@ -28,7 +28,7 @@ The [reservation product specification](../../../../apps/deskohub-workspace/docs
 
 ## Persistence
 
-Dotypos owns live reservation facts. `StoredOfficeReservationDetails` records the purchased office identity `{ kind: "office", seats, dayCount }`. The `seats` and `dayCount` fields are optional for older rows and rows the backfill could not resolve. Meeting-room details add the optional purchased `duration` and the optional `earlySetup` flag, which says how to read the Dotypos interval (see [Meeting rooms](#meeting-rooms)). Project live booked timing and seats from Dotypos. Transient signed checkout details carry duration and seats into pricing and hold creation.
+Dotypos owns live reservation facts. `StoredOfficeReservationDetails` records the purchased office identity `{ kind: "office", seats, dayCount }`. The `seats` and `dayCount` fields are optional because a few older rows never recorded them. Meeting-room details add the optional purchased `duration` and the optional `earlySetup` flag, which says how to read the Dotypos interval (see [Meeting rooms](#meeting-rooms)). Project live booked timing and seats from Dotypos. Transient signed checkout details carry duration and seats into pricing and hold creation.
 
 Keep historical and provider-owned projections structural, so current purchase limits never make older data undecodable. Historical cowork tiers stay decodable.
 

@@ -181,7 +181,3 @@ export const accountHandoffs = {
     ),
   },
 } as const;
-
-export type AccountCapability = keyof typeof accountHandoffs;
-export type AccountOperation<Capability extends AccountCapability> =
-  keyof (typeof accountHandoffs)[Capability];

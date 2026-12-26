@@ -59,7 +59,7 @@ type ProviderOrderAbandonmentInput = {
   readonly order: ProviderOrderState;
 };
 
-/** Like `getProviderOrderAbandonmentState`, with a deferral's cutoff. */
+/** Whether an unpaid provider order may be abandoned, with a deferral's cutoff. */
 export const getProviderOrderAbandonment = (
   input: ProviderOrderAbandonmentInput
 ):
@@ -81,8 +81,3 @@ export const getProviderOrderAbandonment = (
     ? { state: "deferred", cutoff }
     : { state: "abandoned" };
 };
-
-export const getProviderOrderAbandonmentState = (
-  input: ProviderOrderAbandonmentInput
-): "abandoned" | "deferred" | "not_empty" =>
-  getProviderOrderAbandonment(input).state;

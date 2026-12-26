@@ -35,12 +35,6 @@ export const findViolatedConstraint = (
     })
   );
 
-/** Whether the statement gave up waiting for a lock (SQLSTATE 55P03, `lock_timeout`). */
-export const isLockWaitTimeout = (error: DatabaseQueryError): boolean =>
-  findSqlError(error).pipe(
-    Option.exists(({ reason }) => reason._tag === "LockTimeoutError")
-  );
-
 /** The SQLSTATE Postgres answered a failed statement with, such as `23505`. */
 export const findSqlState = (
   error: DatabaseQueryError

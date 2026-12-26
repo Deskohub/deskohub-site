@@ -220,6 +220,7 @@ describe("ReservationHoldCleanupService", () => {
     const reservations = {
       selectExpiredHolds,
       selectOverdueHoldCreations: mock(() => Effect.succeed([])),
+      selectFailedHoldReleases: mock(() => Effect.succeed([])),
       findById: mock(() => Effect.succeed(activeReservation)),
       recordHoldCleanupSkipped,
       claimCancellation,
@@ -567,6 +568,7 @@ describe("ReservationHoldCleanupService", () => {
               Layer.mock(WorkspaceReservationRepository, {
                 selectExpiredHolds: mock(() => Effect.succeed(orders)),
                 selectOverdueHoldCreations: mock(() => Effect.succeed([])),
+                selectFailedHoldReleases: mock(() => Effect.succeed([])),
                 findById: mock((id) =>
                   Effect.succeed(
                     orders.find((order) => order.id === id) ?? null

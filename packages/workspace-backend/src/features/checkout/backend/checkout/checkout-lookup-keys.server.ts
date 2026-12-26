@@ -31,10 +31,7 @@ export const deriveCheckoutSessionLockKey = (
 
 const checkoutSessionLockDomain = "deskohub-workspace/checkout-session-lock\0";
 
-export {
-  type CheckoutLookupKeys,
-  deriveCheckoutSessionKeys,
-} from "../checkout-lookup-keys";
+export { deriveCheckoutSessionKeys } from "../checkout-lookup-keys";
 
 export const deriveCheckoutAttemptKeys = Effect.fn(
   "checkoutLookupKeys.deriveAttemptKeys"

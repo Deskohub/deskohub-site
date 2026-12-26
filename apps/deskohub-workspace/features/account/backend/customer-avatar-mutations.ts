@@ -6,5 +6,4 @@ export {
   removeAccountAvatar,
   removeCurrentCustomerAvatar,
   uploadAccountAvatar,
-  uploadCurrentCustomerAvatar,
 } from "@deskohub/workspace-backend/features/account/backend/customer-avatar-mutations";

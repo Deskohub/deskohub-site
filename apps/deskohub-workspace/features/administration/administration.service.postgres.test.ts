@@ -99,7 +99,7 @@ describe.skipIf(!testDatabase)(
 
     afterAll(async () => {
       await testDatabase.pool.query(
-        "delete from webhook_events where event_id like $1",
+        "delete from webhook_events where provider_event_id like $1",
         [`%-${runId}`]
       );
       await testDatabase.pool.query(
@@ -505,12 +505,10 @@ describe.skipIf(!testDatabase)(
         }
 
         const activity = await run((administration) =>
-          administration.loadCustomerActivity(customerId, {
-            excludedType: kind === "table" ? "table" : undefined,
-          })
+          administration.loadCustomerActivity(customerId)
         );
 
-        expect(activity.reservations).toHaveLength(kind === "table" ? 0 : 3);
+        expect(activity.reservations).toHaveLength(3);
         expect(activity.stats.reservationCount).toBe(3);
         expect(activity.stats.revenue).toEqual([
           { value: 65_000, exponent: 2, currency: "CZK" },
@@ -1133,6 +1131,29 @@ describe.skipIf(!testDatabase)(
             lastActivityAt: lastPaidAt.toString(),
             reservationCount: 1,
           });
+        });
+
+        test("dates an unpaid booking that can't be cancelled by its deadline, not by its retries", async () => {
+          const stuck = makeCustomerId("pass-stuck");
+          const { id } = await Effect.runPromise(
+            workspaceFixtures(testDatabase.db).reservation({
+              stage: { reservation: "cancellation_failed" },
+              customer: stuck,
+              overrides: {
+                reservationHoldExpiresAt: firstPaidAt,
+                updatedAt: lastPaidAt,
+              },
+            })
+          );
+          reservationIds.push(id);
+
+          const exported = await run((administration) =>
+            administration.exportCustomers({})
+          );
+
+          expect(
+            exported.find(({ customerId }) => customerId === stuck)
+          ).toMatchObject({ lastActivityAt: firstPaidAt.toString() });
         });
 
         test("filters pass buyers by their marketing consent", async () => {
@@ -1863,6 +1884,48 @@ describe.skipIf(!testDatabase)(
         expect(activeDetail?.canCancel).toBe(true);
       });
     });
+
+    test.each([
+      ["was never made", null, []],
+      [
+        "ran out",
+        Temporal.Instant.from("2026-10-05T08:00:00Z"),
+        ["reservation_held", "hold_expired"],
+      ],
+    ] as const)(
+      "tells of an expired hold only when one existed: it %s",
+      async (_label, reservationCreatedAt, expected) => {
+        const { id } = await Effect.runPromise(
+          workspaceFixtures(testDatabase.db).reservation({
+            stage: { reservation: "hold_expired" },
+            customer: makeCustomerId("hold-expired-history"),
+            overrides: {
+              reservationCreatedAt,
+              reservationHoldExpiredAt: Temporal.Instant.from(
+                "2026-10-05T08:10:00Z"
+              ),
+              ...(!reservationCreatedAt && {
+                dotyposReservationId: null,
+                holdOutcome: "replaced" as const,
+              }),
+            },
+          })
+        );
+        reservationIds.push(id);
+
+        const detail = await run(
+          (administration) => administration.loadReservation(id),
+          { getReservation: () => Effect.succeed(Option.none()) }
+        );
+
+        const kinds = detail?.timeline.flatMap(({ event }) =>
+          event.kind === "reservation_held" || event.kind === "hold_expired"
+            ? [event.kind]
+            : []
+        );
+        expect(kinds).toEqual([...expected]);
+      }
+    );
 
     test("says what finishing a booking cancelled only in Dotypos needs", async () => {
       const confirmed = await insertReservation({
@@ -3009,25 +3072,20 @@ describe.skipIf(!testDatabase)(
       const loadDetail = (
         reservationId: WorkspaceReservationId,
         label: string,
-        listReservations: DotyposServiceOverrides["listReservations"],
-        excludedType?: "table"
+        listReservations: DotyposServiceOverrides["listReservations"]
       ) =>
-        run(
-          (administration) =>
-            administration.loadReservation(reservationId, { excludedType }),
-          {
-            getReservation: () =>
-              Effect.succeed(
-                Option.some({
-                  customer: null,
-                  reservation: liveBooking(label, makeCustomerId(label)),
-                })
-              ),
-            getTables: () =>
-              Effect.succeed([{ id: "table-desk", name: "Desk 4" }]),
-            listReservations,
-          }
-        );
+        run((administration) => administration.loadReservation(reservationId), {
+          getReservation: () =>
+            Effect.succeed(
+              Option.some({
+                customer: null,
+                reservation: liveBooking(label, makeCustomerId(label)),
+              })
+            ),
+          getTables: () =>
+            Effect.succeed([{ id: "table-desk", name: "Desk 4" }]),
+          listReservations,
+        });
 
       test("lists the other Workspace reservations Dotypos books on the same date", async () => {
         const reservationId = await insertBooked("same-date-own");
@@ -3054,12 +3112,6 @@ describe.skipIf(!testDatabase)(
           "same-date-own",
           listReservations
         );
-        const legacyDetail = await loadDetail(
-          reservationId,
-          "same-date-own",
-          listReservations,
-          "table"
-        );
 
         expect(detail?.booking).toMatchObject({
           id: bookingId("same-date-own"),
@@ -3069,9 +3121,6 @@ describe.skipIf(!testDatabase)(
         expect(detail?.sameDateReservations.map(({ id }) => id).sort()).toEqual(
           [sameDateId, tableId].sort()
         );
-        expect(legacyDetail?.sameDateReservations.map(({ id }) => id)).toEqual([
-          sameDateId,
-        ]);
       });
 
       test("lists no same-date reservations when the booking is the date's only one", async () => {
@@ -3203,7 +3252,7 @@ describe.skipIf(!testDatabase)(
         ids.push(
           await insertReservation({
             customerId,
-            details: index === 0 ? { kind: "office" } : openSpaceDetails,
+            details: openSpaceDetails,
             fulfillmentState: "fulfilled",
             label: `reservation-pages-${index}`,
             reservationState: "confirmed",
@@ -3225,36 +3274,6 @@ describe.skipIf(!testDatabase)(
       expect(second).toMatchObject({ page: 2, pageCount: 2, total: 11 });
       expect(second?.items.map(({ id }) => id)).toEqual(ids.slice(10));
       expect(beyond?.page).toBe(2);
-
-      const [history, list, conflicting] = await Promise.all([
-        run((administration) =>
-          administration.loadCustomerReservations({
-            customerId,
-            excludedType: "office",
-            page: 2,
-          })
-        ),
-        run((administration) =>
-          administration.listReservations({
-            customerId,
-            excludedType: "office",
-            pageSize: 1,
-          })
-        ),
-        run((administration) =>
-          administration.listReservations({
-            customerId,
-            excludedType: "office",
-            type: "office",
-          })
-        ),
-      ]);
-
-      expect(history).toMatchObject({ page: 1, pageCount: 1, total: 10 });
-      expect(history.items.map(({ id }) => id)).toEqual(ids.slice(1));
-      expect(list).toMatchObject({ page: 1, pageCount: 10, total: 10 });
-      expect(list.items.map(({ type }) => type)).toEqual(["cowork"]);
-      expect(conflicting).toMatchObject({ items: [], total: 0 });
     });
 
     test("pages no reservations for a customer without any", async () => {

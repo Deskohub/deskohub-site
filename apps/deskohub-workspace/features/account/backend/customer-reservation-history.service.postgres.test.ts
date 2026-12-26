@@ -23,8 +23,10 @@ import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { loadAccountPasses } from "@/features/account/account-passes.server";
-import { loadAccountUnlimitedPasses } from "@/features/account/account-unlimited-passes.server";
+import {
+  loadAccountPasses,
+  loadAccountUnlimitedPasses,
+} from "@/features/account/account-passes.test-utils";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import {

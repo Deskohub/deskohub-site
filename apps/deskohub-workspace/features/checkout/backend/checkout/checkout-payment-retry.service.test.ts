@@ -1,4 +1,5 @@
 import "@/shared/polyfills/temporal";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import "@/shared/testing/workspace-test-env";
 
@@ -19,7 +20,6 @@ import {
   type ReservationBillingSelection,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
 import {

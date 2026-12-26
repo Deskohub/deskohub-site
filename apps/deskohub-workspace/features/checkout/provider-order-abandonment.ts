@@ -1,7 +1,6 @@
 export {
   getProviderOrderAbandonment,
   getProviderOrderAbandonmentCutoff,
-  getProviderOrderAbandonmentState,
   getUnfinishedBankStepCutoff,
   hasProviderPaymentActivity,
   hasProviderPaymentMoney,

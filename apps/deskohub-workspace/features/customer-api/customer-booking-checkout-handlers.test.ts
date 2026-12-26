@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdvertisedPriceMismatchError } from "@deskohub/workspace-backend/features/checkout/backend/checkout/advertised-price-mismatch";
 import { EntryPackUnavailableError } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
+import { CheckoutAttemptUnavailableError } from "@deskohub/workspace-backend/features/reservation/backend/reservation-holds.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type CreateCustomerCheckout,
@@ -47,7 +48,7 @@ import {
   syntheticHoldExpiresAt,
   syntheticPayStateOrderId,
 } from "@/features/checkout/backend/checkout/signed-pay-state.test-utils";
-import { buildReservationQuote } from "@/features/checkout/reservation-quote";
+import { buildReservationQuote } from "@/features/checkout/reservation-quote.test-utils";
 import {
   canonicalPromotionCodeSchema,
   discountIdSchema,
@@ -623,10 +624,10 @@ describe("createCheckout", () => {
 
   test.each([
     [
-      "a conflicting submission",
+      "a try another request got ahead of",
       () => prepared({ status: "error", message: "conflict" }),
-      409,
-      { _tag: "CustomerSelectionUnavailable", reason: "checkout_conflict" },
+      503,
+      { _tag: "CustomerServiceUnavailable" },
     ],
     [
       "a table taken since the quote",
@@ -659,14 +660,33 @@ describe("createCheckout", () => {
       },
     ],
     [
-      "a conflict after the earlier booking was released",
+      "a try another request got ahead of after the earlier booking was released",
       () => prepared(released({ status: "error", message: "conflict" })),
+      503,
+      { _tag: "CustomerServiceUnavailable", earlierBookingReleased: true },
+    ],
+    [
+      "a try another request is still making a hold for",
+      () =>
+        Effect.fail(
+          new CheckoutAttemptUnavailableError({
+            reservation: workspaceReservationFixture({}),
+            stillInProgress: true,
+          })
+        ),
+      503,
+      { _tag: "CustomerServiceUnavailable" },
+    ],
+    [
+      "a try whose reservation ended",
+      () =>
+        Effect.fail(
+          new CheckoutAttemptUnavailableError({
+            reservation: workspaceReservationFixture({}),
+          })
+        ),
       409,
-      {
-        _tag: "CustomerSelectionUnavailable",
-        reason: "checkout_conflict",
-        earlierBookingReleased: true,
-      },
+      { _tag: "CustomerSelectionUnavailable", reason: "checkout_conflict" },
     ],
     [
       "a pass that can't cover it after the earlier booking was released",

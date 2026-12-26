@@ -27,10 +27,3 @@ export const ContainerCheckoutStatus = Layer.unwrap(
       )
   )
 );
-
-export type ContainerCheckoutStatusError = Layer.Error<
-  typeof ContainerCheckoutStatus
->;
-export type ContainerCheckoutStatusRequirements = Layer.Services<
-  typeof ContainerCheckoutStatus
->;

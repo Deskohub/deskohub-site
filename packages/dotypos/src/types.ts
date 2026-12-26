@@ -32,7 +32,6 @@ export const DotyposClientIdSchema = dotyposOpaqueId(
   "DotyposClientId",
   "Identifier of an OAuth client registered with Dotypos."
 );
-export type DotyposClientId = typeof DotyposClientIdSchema.Type;
 
 export const DotyposCloudIdSchema = dotyposOpaqueId(
   "DotyposCloudId",
@@ -50,19 +49,16 @@ export const DotyposEmployeeIdSchema = dotyposOpaqueId(
   "DotyposEmployeeId",
   "Opaque identifier assigned to a Dotypos employee."
 );
-export type DotyposEmployeeId = typeof DotyposEmployeeIdSchema.Type;
 
 export const DotyposSellerIdSchema = dotyposOpaqueId(
   "DotyposSellerId",
   "Opaque identifier assigned to a Dotypos seller."
 );
-export type DotyposSellerId = typeof DotyposSellerIdSchema.Type;
 
 export const DotyposTableGroupIdSchema = dotyposOpaqueId(
   "DotyposTableGroupId",
   "Opaque identifier assigned to a Dotypos table group."
 );
-export type DotyposTableGroupId = typeof DotyposTableGroupIdSchema.Type;
 
 export {
   type DotyposCustomerId,

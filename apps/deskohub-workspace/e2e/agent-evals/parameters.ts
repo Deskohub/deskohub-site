@@ -1,5 +1,5 @@
+import { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import {
-  getOfficeReservationIntervalInput,
   getOfficeReservationMaximumEndsOn,
   officeReservationDetailsSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";

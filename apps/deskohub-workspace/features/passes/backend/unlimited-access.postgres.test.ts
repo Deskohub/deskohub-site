@@ -34,7 +34,7 @@ import { getCoworkReservationInterval } from "@deskohub/workspace-domain/feature
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { loadAccountUnlimitedPasses } from "@/features/account/account-unlimited-passes.server";
+import { loadAccountUnlimitedPasses } from "@/features/account/account-passes.test-utils";
 import {
   CurrentCustomerAccount,
   requireVerifiedIdentity,

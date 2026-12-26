@@ -64,11 +64,9 @@ import {
   type AdministrationReservationActivityDate,
   type AdministrationReservationSummary,
   type AdministrationSortDirection,
-  excludeReservationFamily,
   getReservationActivityRange,
   getReservationProductLabel,
   getReservationTypeLabel,
-  type ReservationFamilyExclusion,
   type SafeReservationRow,
   safePaymentAttemptSelection,
   safeReservationSelection,
@@ -90,7 +88,7 @@ const customerReservationPageSize = 10;
 const customerActivityReservationLimit = 24;
 const customerActivityTransactionLimit = 50;
 
-export type CustomerReservationsInput = ReservationFamilyExclusion & {
+export type CustomerReservationsInput = {
   readonly customerId: DotyposCustomerId;
   readonly page?: number;
 };
@@ -239,7 +237,15 @@ const customerListEntries = (db: WorkspaceDatabaseClient) =>
         sql<boolean>`${successfulReservationCondition}`.as(
           "is_successful_reservation"
         ),
-      activityAt: workspaceReservations.updatedAt,
+      // The nightly retries of an unpaid hold's cancellation aren't activity.
+      activityAt:
+        sql`case when ${workspaceReservations.reservationState} in ('cancelling', 'cancellation_failed')
+          and ${workspaceReservations.reservationConfirmedAt} is null
+          and ${workspaceReservations.paymentState} <> 'paid'
+          then coalesce(${workspaceReservations.reservationHoldExpiresAt}, ${workspaceReservations.updatedAt})
+          else ${workspaceReservations.updatedAt} end`
+          .mapWith(workspaceReservations.updatedAt)
+          .as("activity_at"),
     })
     .from(workspaceReservations)
     .unionAll(
@@ -347,7 +353,9 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
     input: Pick<AdministrationCustomerListInput, "direction" | "sort">,
     where: SQL | undefined
   ) => {
-    const lastActivityAt = max(listEntries.activityAt);
+    const lastActivityAt = max(listEntries.activityAt).mapWith(
+      workspaceReservations.updatedAt
+    );
     const order = input.direction === "asc" ? asc : desc;
     return db
       .select({
@@ -444,10 +452,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
   const loadCustomerReservations = Effect.fn(
     "AdministrationService.loadCustomerReservations"
   )(function* (input: CustomerReservationsInput) {
-    const where = and(
-      eq(workspaceReservations.dotyposCustomerId, input.customerId),
-      excludeReservationFamily(input.excludedType)
-    );
+    const where = eq(workspaceReservations.dotyposCustomerId, input.customerId);
     const countRows = yield* db
       .select({ value: count() })
       .from(workspaceReservations)
@@ -478,7 +483,6 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
     "AdministrationService.loadCustomerActivity"
   )(function* <E = never>(
     customerId: DotyposCustomerId,
-    options?: ReservationFamilyExclusion,
     policy: ProviderReadPolicy<E> = degradeProviderRead
   ) {
     const { attemptRowsWithSentinel, marketingConsentRows, recentRows } =
@@ -487,12 +491,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
           recentRows: db
             .select(safeReservationSelection)
             .from(workspaceReservations)
-            .where(
-              and(
-                eq(workspaceReservations.dotyposCustomerId, customerId),
-                excludeReservationFamily(options?.excludedType)
-              )
-            )
+            .where(eq(workspaceReservations.dotyposCustomerId, customerId))
             .orderBy(desc(workspaceReservations.updatedAt))
             .limit(customerActivityReservationLimit + 1)
             .pipe(Effect.flatMap(StoredReservationDetails.decodeRows)),
@@ -544,9 +543,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
       marketingConsentRows[0]
     );
 
-    // A family filter can hide every reservation while payments and totals
-    // still belong in the customer's activity.
-    if (recentRows.length === 0 && options?.excludedType === undefined) {
+    if (recentRows.length === 0) {
       return {
         reservations: [],
         reservationHistoryTruncated: false,
@@ -773,7 +770,7 @@ export const makeAdministrationCustomerReads = Effect.fnUntraced(function* ({
     loadCustomerActivityStrict: Effect.fn(
       "AdministrationService.loadCustomerActivityStrict"
     )((customerId: DotyposCustomerId) =>
-      loadCustomerActivity(customerId, undefined, failProviderRead)
+      loadCustomerActivity(customerId, failProviderRead)
     ),
     loadCustomerReservationActivity,
   };

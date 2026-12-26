@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import { parseWorkspaceAvailabilityQuery } from "@/features/reservation/workspace-availability";
+import { workspaceAvailabilityReplacementHeader } from "@/features/reservation/workspace-availability-request";
 import { stubFetch } from "@/shared/testing/fetch-stub.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   getMeetingRoomStartTimesUrl,
   getWorkspaceAvailabilityUrl,
   loadWorkspaceAvailability,
-  workspaceAvailabilityReplacementHeader,
 } from "./workspace-availability-client";
 
 describe("getWorkspaceAvailabilityUrl", () => {

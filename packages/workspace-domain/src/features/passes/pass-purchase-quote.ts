@@ -21,8 +21,6 @@ export const unappliedDiscountCodeSchema = Schema.Struct({
   reason: Schema.Literals(["not-checked", "unavailable"]),
 });
 
-export type UnappliedDiscountCode = typeof unappliedDiscountCodeSchema.Type;
-
 /** The buyer's private pricing inputs and the applied code's discount ID. */
 export const passPurchaseQuoteCodec = Schema.Struct({
   ...discountQuoteCodec.fields,
