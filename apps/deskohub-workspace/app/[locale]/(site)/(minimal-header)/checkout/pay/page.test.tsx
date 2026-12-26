@@ -58,6 +58,11 @@ mock.module("@/features/account/backend/saved-card.service", () => ({
   loadCheckoutCards,
 }));
 let qrPaymentsEnabled = false;
+let fioAccountConfigured = false;
+let fioAccountHealthy = true;
+const isAccountHealthy = mock((_accountKey: string) =>
+  Effect.sync(() => fioAccountHealthy)
+);
 const paymentAccountModule = await import(
   "@/features/checkout/backend/checkout/public-reservation-payment-account"
 );
@@ -71,13 +76,54 @@ mock.module(
     publicReservationPaymentAccountServices: Layer.unwrap(
       Effect.sync(() =>
         Layer.merge(
-          FioAccounts.Default,
+          fioAccountConfigured
+            ? Layer.succeed(FioAccounts, {
+                getReceivingAccount: () => undefined,
+                getDefaultReceivingAccount: () => ({
+                  accountKey: "synthetic-fio-account",
+                  accountNumber: "2303459272",
+                  bankCode: "2010",
+                }),
+                getReceivingAccountDisplay: () => ({
+                  accountKey: "synthetic-fio-account",
+                  accountNumber: "2303459272",
+                  bankCode: "2010",
+                }),
+              })
+            : FioAccounts.Default,
           paymentAccountModule.QrPaymentsReleaseGate.fromDecision(
             qrPaymentsEnabled
           )
         )
       )
     ),
+    publicFioAccountHealthServices: Layer.succeed(
+      paymentAccountModule.FioAccountHealth,
+      { isAccountHealthy }
+    ),
+  })
+);
+const payStateAuthorModule = await import(
+  "@/features/checkout/backend/checkout/public-pay-state-author.server"
+);
+mock.module(
+  "@/features/checkout/backend/checkout/public-pay-state-author.server",
+  () => ({
+    ...payStateAuthorModule,
+    readPublicPayStatePayment: (
+      input: Parameters<
+        typeof payStateAuthorModule.readPublicPayStatePayment
+      >[0],
+      defaultAccount: Parameters<
+        typeof payStateAuthorModule.readPublicPayStatePayment
+      >[1]
+    ) =>
+      fioAccountConfigured && defaultAccount
+        ? Effect.succeed({
+            kind: "account" as const,
+            accountKey: defaultAccount.accountKey,
+          })
+        : payStateAuthorModule.readPublicPayStatePayment(input, defaultAccount),
   })
 );
 
@@ -434,6 +480,7 @@ describe("LocalizedCheckoutPayPage", () => {
     reservationPayable = true;
     discountCodeEntryEnabled = true;
     qrPaymentsEnabled = false;
+    fioAccountConfigured = false;
     const token = await sealCoworkPayState({ date: distantDate });
     const markup = await renderPayPage({ [payStateTokenQueryParam]: token });
 
@@ -466,6 +513,30 @@ describe("LocalizedCheckoutPayPage", () => {
       )
     );
   });
+
+  test.each([true, false])(
+    "offers QR payment only when the debounced Fio health check passes=%s",
+    async (healthy) => {
+      reservationPayable = true;
+      qrPaymentsEnabled = true;
+      fioAccountConfigured = true;
+      fioAccountHealthy = healthy;
+      isAccountHealthy.mockClear();
+      try {
+        const token = await sealCoworkPayState({ date: distantDate });
+        const markup = await renderPayPage({
+          [payStateTokenQueryParam]: token,
+        });
+        expect(attributeOf(markup, "data-variant")).toBe("pay");
+        expect(attributeOf(markup, "data-offers-qr")).toBe(String(healthy));
+        expect(isAccountHealthy).toHaveBeenCalledWith("synthetic-fio-account");
+      } finally {
+        qrPaymentsEnabled = false;
+        fioAccountConfigured = false;
+        fioAccountHealthy = true;
+      }
+    }
+  );
 
   test("asks for early performance on a stay inside the withdrawal period", async () => {
     reservationPayable = true;

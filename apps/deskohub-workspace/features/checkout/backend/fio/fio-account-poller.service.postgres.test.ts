@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
+import { FioAccountHealth } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import {
   PaidFulfillmentQueueError,
   PaidFulfillmentQueueService,
@@ -37,6 +38,7 @@ import {
   FioMovements,
   type FioPeriod,
   FioRejected,
+  FioUnavailable,
 } from "./fio-movements.service";
 import {
   type FioPollJob,
@@ -121,6 +123,12 @@ const createHarness = () => {
     }))
   ).pipe(Layer.provide(settlements));
   const polls = FioAccountPollRepository.Default;
+  const movements = Layer.mock(FioMovements, {
+    readPeriod: (period) => {
+      reads.push({ from: period.from, to: period.to });
+      return readPeriod(period);
+    },
+  });
   const worker = FioAccountPoller.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -130,14 +138,12 @@ const createHarness = () => {
         attempts,
         ingress,
         queue.layer,
-        Layer.mock(FioMovements, {
-          readPeriod: (period) => {
-            reads.push({ from: period.from, to: period.to });
-            return readPeriod(period);
-          },
-        })
+        movements
       )
     )
+  );
+  const health = FioAccountHealth.Default.pipe(
+    Layer.provide(Layer.mergeAll(db, polls, accounts, attempts, movements))
   );
   const wake = fioPollWake.pipe(Layer.provide(Layer.merge(polls, queue.layer)));
 
@@ -202,6 +208,13 @@ const createHarness = () => {
           Effect.provide(worker)
         )
       ),
+    checkHealth: () =>
+      Effect.runPromise(
+        Effect.flatMap(FioAccountHealth, (service) =>
+          service.isAccountHealthy(accountKey)
+        ).pipe(Effect.provide(health))
+      ),
+    accountKey,
     take: () =>
       Schema.decodeUnknownSync(fioPollJobSchema)(
         requireValue(queue.take(), "queued Fio poll").message
@@ -221,10 +234,15 @@ const createHarness = () => {
     state: async () =>
       (
         await pool.query(
-          "select covered_through::text, delivery_id, read_id, extract(epoch from read_not_before - clock_timestamp())::int as gate_seconds from fio_account_polls where account_key = $1",
+          "select covered_through::text, delivery_id, read_id, health_status, health_checked_at, consecutive_poll_failures, extract(epoch from read_not_before - clock_timestamp())::int as gate_seconds from fio_account_polls where account_key = $1",
           [accountKey]
         )
       ).rows[0],
+    expireHealthTtl: () =>
+      pool.query(
+        "update fio_account_polls set health_checked_at = clock_timestamp() - interval '20 minutes', read_not_before = clock_timestamp() - interval '1 second' where account_key = $1",
+        [accountKey]
+      ),
     due: () =>
       pool.query(
         "update fio_account_polls set read_not_before = clock_timestamp() - interval '1 second' where account_key = $1",
@@ -593,5 +611,175 @@ describe.skipIf(!database)("Fio polling against disposable Postgres", () => {
     expect((await h.state())?.covered_through).toBe("2025-01-02");
     expect((await h.state())?.delivery_id).toBeNull();
     expect(h.queue.pending()).toEqual([]);
+  });
+
+  test("health probe commits cooldown before calling Fio, holds no DB lock during HTTP, and prevents poller 409 collisions", async () => {
+    const h = createHarness();
+    const { pool } = requireTestDatabase(database);
+    const inHttp = Promise.withResolvers<void>();
+    const releaseHttp = Promise.withResolvers<void>();
+    h.setRead(() =>
+      Effect.promise(async () => {
+        inHttp.resolve();
+        await releaseHttp.promise;
+        return [];
+      })
+    );
+
+    const probePromise = h.checkHealth();
+    await inHttp.promise;
+
+    // While Fio HTTP is in flight, read_not_before is already committed and no row lock is held.
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      const { rows } = await client.query<{
+        readonly gate_seconds: number;
+      }>(
+        "select extract(epoch from read_not_before - clock_timestamp())::int as gate_seconds from fio_account_polls where account_key = $1 for update nowait",
+        [h.accountKey]
+      );
+      expect(rows[0]?.gate_seconds).toBeGreaterThanOrEqual(30);
+      await client.query("commit");
+    } finally {
+      client.release();
+    }
+
+    releaseHttp.resolve();
+    expect(await probePromise).toBe(true);
+    expect((await h.state())?.health_status).toBe("healthy");
+
+    // A live poll starting immediately afterward respects the shared 35s cooldown and does not call Fio.
+    await h.start();
+    const job = h.take();
+    const readsBefore = h.reads.length;
+    await expect(h.consume(job)).rejects.toMatchObject({
+      _tag: "FioPollNotDue",
+    });
+    expect(h.reads.length).toBe(readsBefore);
+  });
+
+  test("health probe skips immediately via FOR UPDATE SKIP LOCKED when another transaction locks the poll row", async () => {
+    const h = createHarness();
+    expect(await h.checkHealth()).toBe(true);
+    await h.expireHealthTtl();
+
+    const { pool } = requireTestDatabase(database);
+    const holder = await pool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query(
+        "select 1 from fio_account_polls where account_key = $1 for update",
+        [h.accountKey]
+      );
+      const readsBefore = h.reads.length;
+      const startedAt = Date.now();
+      expect(await h.checkHealth()).toBe(false);
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      expect(h.reads.length).toBe(readsBefore);
+      await holder.query("rollback");
+    } finally {
+      holder.release();
+    }
+  });
+
+  test("successful probes between poller failures do not reset consecutive_poll_failures or clear an active poller degradation", async () => {
+    const h = createHarness();
+    await h.start();
+    const job = h.take();
+
+    // Two transient poller failures.
+    h.setRead(() => Effect.fail(new FioUnavailable({ reason: "timeout" })));
+    await h.due();
+    await expect(h.consume(job)).rejects.toMatchObject({
+      reason: "provider_unavailable",
+    });
+    await h.due();
+    await expect(h.consume(job)).rejects.toMatchObject({
+      reason: "provider_unavailable",
+    });
+    expect((await h.state())?.consecutive_poll_failures).toBe(2);
+
+    // A successful 1-day probe in between must NOT reset consecutive_poll_failures.
+    await h.due();
+    h.setRead(() => Effect.succeed([]));
+    expect(await h.checkHealth()).toBe(true);
+    expect((await h.state())?.health_status).toBe("healthy");
+    expect((await h.state())?.consecutive_poll_failures).toBe(2);
+
+    // The 3rd consecutive poller failure still escalates and flips health_status to unhealthy.
+    await h.due();
+    h.setRead(() => Effect.fail(new FioUnavailable({ reason: "timeout" })));
+    await expect(h.consume(job)).rejects.toMatchObject({
+      reason: "provider_unavailable",
+    });
+    expect((await h.state())?.consecutive_poll_failures).toBe(3);
+    expect((await h.state())?.health_status).toBe("unhealthy");
+
+    // Even after the 5-minute TTL expires, a healthy 1-day probe cannot override active poller degradation.
+    await h.expireHealthTtl();
+    const readsBefore = h.reads.length;
+    h.setRead(() => Effect.succeed([]));
+    expect(await h.checkHealth()).toBe(false);
+    expect(h.reads.length).toBe(readsBefore);
+    expect((await h.state())?.health_status).toBe("unhealthy");
+
+    // Once the live poller itself succeeds, it restores healthy and resets consecutive_poll_failures.
+    await h.due();
+    await h.consume(job);
+    expect((await h.state())?.health_status).toBe("healthy");
+    expect((await h.state())?.consecutive_poll_failures).toBe(0);
+    expect(await h.checkHealth()).toBe(true);
+  });
+
+  test("an in-flight probe does not overwrite a poller escalation committed during its HTTP read, and idle accounts recover once retired", async () => {
+    const h = createHarness();
+    const { orderId } = await h.start();
+    const job = h.take();
+
+    const probePaused = Promise.withResolvers<void>();
+    const releaseProbe = Promise.withResolvers<void>();
+    let firstCall = true;
+    h.setRead(() => {
+      if (firstCall) {
+        firstCall = false;
+        return Effect.promise(async () => {
+          probePaused.resolve();
+          await releaseProbe.promise;
+          return [];
+        });
+      }
+      return Effect.fail(
+        new FioRejected({ reason: "http-status", httpStatus: 403 })
+      );
+    });
+
+    await h.due();
+    const probePromise = h.checkHealth();
+    await probePaused.promise;
+
+    // While the probe is in flight, clear its cooldown and let the live poller hit an immediate 403 escalation.
+    await h.due();
+    await expect(h.consume(job)).rejects.toMatchObject({
+      reason: "provider_rejected",
+    });
+    expect((await h.state())?.health_status).toBe("unhealthy");
+
+    // Probe completes successfully afterward, but refuses to overwrite the newer poller escalation.
+    releaseProbe.resolve();
+    expect(await probePromise).toBe(false);
+    expect((await h.state())?.health_status).toBe("unhealthy");
+    expect((await h.state())?.consecutive_poll_failures).toBe(1);
+
+    // Once all payable attempts expire and the poller retires, a probe after the TTL recovers health.
+    await h.expire(orderId);
+    await h.due();
+    await h.consume(job);
+    expect((await h.state())?.delivery_id).toBeNull();
+
+    await h.expireHealthTtl();
+    h.setRead(() => Effect.succeed([]));
+    expect(await h.checkHealth()).toBe(true);
+    expect((await h.state())?.health_status).toBe("healthy");
   });
 });

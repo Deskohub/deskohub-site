@@ -306,6 +306,33 @@ export const alertPolicyDeclarations = (
       },
     },
     {
+      id: "FioApiFailureAlert",
+      props: {
+        ...common,
+        displayName: `Workspace ${config.stage}: Fio API failure`,
+        severity: "ERROR",
+        combiner: "OR",
+        conditions: [
+          {
+            displayName: "Fio API health check or polling degraded",
+            conditionMatchedLog: {
+              filter:
+                'resource.type = "cloud_run_revision" AND severity >= ERROR AND (jsonPayload.event = "fio_health_check_failed" OR jsonPayload.event = "fio_poll_degraded")',
+            },
+          },
+        ],
+        alertStrategy: {
+          notificationRateLimit: { period: "300s" },
+          autoClose: "1800s",
+        },
+        documentation: {
+          mimeType: "text/markdown",
+          content:
+            "Fio bank statement API health check or live polling failed. Verify FIO_RECEIVING_ACCOUNTS token validity and Fio API reachability before re-enabling QR payments.",
+        },
+      },
+    },
+    {
       id: "QueueBacklogAlert",
       props: {
         ...common,

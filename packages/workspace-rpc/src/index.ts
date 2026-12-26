@@ -261,6 +261,7 @@ export {
   CheckoutRpcs,
   CheckoutStatusUnavailable,
   ContinueReservationPaymentRequest,
+  FioAccountHealthRequest,
   MockPaymentCapability,
   MockPaymentDecision,
   MockPaymentUnavailable,

@@ -90,6 +90,10 @@ import {
 import edgeGatewayStreamRecorded from "./fixtures/edge-gateway-stream-baseline.json" with {
   type: "json",
 };
+import { readFioAccountHealthBaseline } from "./fixtures/fio-account-health-baseline";
+import fioAccountHealthRecorded from "./fixtures/fio-account-health-baseline.json" with {
+  type: "json",
+};
 import { readGalleryBaseline } from "./fixtures/gallery-baseline";
 import galleryRecorded from "./fixtures/gallery-baseline.json" with {
   type: "json",
@@ -276,6 +280,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...passesCheckoutRecorded,
   ...withdrawalsRecorded,
   ...reservationInviteesRecorded,
+  ...fioAccountHealthRecorded,
   ...paymentReturnRecorded,
   ...reservationInvoiceManageRecorded,
   ...contactRecorded,
@@ -3530,6 +3535,7 @@ const successValues = {
       invalidated: [],
     },
   ],
+  "Checkout.checkFioAccountHealth": [{ healthy: true }, { healthy: false }],
   "Checkout.paymentReturnDestination": [
     { destination: "/reservation/status?order=synthetic-order" },
     {},
@@ -4596,6 +4602,11 @@ const getCallSample = (tag: string) => {
         request: { orderId: "synthetic-order", inviteeId: "synthetic-invitee" },
         rejected: new ReservationInvitationUnavailable(),
       };
+    case "Checkout.checkFioAccountHealth":
+      return {
+        request: { accountKey: "synthetic-account-key" },
+        rejected: new CheckoutStatusUnavailable(),
+      };
     case "Checkout.paymentReturnDestination":
       return {
         request: { orderId: "synthetic-order", passReturnTarget: "native-app" },
@@ -5504,6 +5515,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readReopenPaymentPageBaseline;
       } else if (sample.tag === "Checkout.refreshReservationStatus") {
         reader = readCheckoutStatusBaseline;
+      } else if (sample.tag === "Checkout.checkFioAccountHealth") {
+        reader = readFioAccountHealthBaseline;
       } else if (sample.tag === "Checkout.paymentReturnDestination") {
         reader = readPaymentReturnBaseline;
       } else if (sample.tag.startsWith("ReservationInvitees.")) {

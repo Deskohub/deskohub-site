@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import {
+  currentInstant,
+  temporalInstantToPlainDate,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Data, Duration, Effect, Layer, Result } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
@@ -24,6 +27,7 @@ const pollSpacingSeconds = 35;
 // Keep the queue route's maxDuration in sync. Even a worker killed right at
 // that limit leaves time for the token cooldown before another read can start.
 const interruptedReadSpacingSeconds = 60 + pollSpacingSeconds;
+export const fioPollFailureEscalationThreshold = 3;
 
 class FioPollNotDue extends Data.TaggedError("FioPollNotDue")<{
   readonly instant: Temporal.Instant;
@@ -130,10 +134,10 @@ export class FioAccountPoller extends Context.Service<
               });
             }
 
-            const today = now
-              .toZonedDateTimeISO("Europe/Prague")
-              .toPlainDate()
-              .toString();
+            const today = temporalInstantToPlainDate({
+              instant: now,
+              timeZone: "Europe/Prague",
+            }).toString();
             // An inclusive start on the last successful date replays the boundary
             // day. On the first read, retain the initial demand date across retries.
             const previous = poll.coveredThrough ?? poll.firstDemandDate;
@@ -195,6 +199,11 @@ export class FioAccountPoller extends Context.Service<
               readNotBefore: new Date(
                 now.add({ seconds: pollSpacingSeconds }).epochMilliseconds
               ),
+              ...(outcome === "ingested" && {
+                healthStatus: "healthy" as const,
+                healthCheckedAt: new Date(now.epochMilliseconds),
+                consecutivePollFailures: 0,
+              }),
             };
             if (!nextWindow) {
               yield* Effect.logError(
@@ -285,9 +294,45 @@ export class FioAccountPoller extends Context.Service<
         }
       );
 
+      const recordPollFailure = Effect.fn("FioAccountPoller.recordPollFailure")(
+        function* (accountKey: string, reason: FioPollUnavailable["reason"]) {
+          return yield* transaction(
+            Effect.gen(function* () {
+              const poll = yield* polls.lock(accountKey);
+              if (!poll) return undefined;
+              const now = yield* polls.currentTime(accountKey);
+              const consecutivePollFailures = poll.consecutivePollFailures + 1;
+              const escalated =
+                isImmediatePollFailure(reason) ||
+                consecutivePollFailures >= fioPollFailureEscalationThreshold;
+              yield* polls.update(accountKey, {
+                consecutivePollFailures,
+                ...(escalated && {
+                  healthStatus: "unhealthy" as const,
+                  healthCheckedAt: new Date(now.epochMilliseconds),
+                }),
+              });
+              return { consecutivePollFailures, escalated };
+            })
+          ).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning(
+                "Could not record Fio poll failure state."
+              ).pipe(
+                Effect.annotateLogs({
+                  event: "fio_poll_failure_record_failed",
+                  errorTag: error._tag,
+                }),
+                Effect.as(undefined)
+              )
+            )
+          );
+        }
+      );
+
       return {
-        consume: Effect.fn("FioAccountPoller.consume")(
-          function* (job) {
+        consume: Effect.fn("FioAccountPoller.consume")(function* (job) {
+          const run = Effect.gen(function* () {
             const candidate = yield* claim(job);
             if (candidate?._tag === "ReplayDispatch") {
               // Run replay outside the gate transaction. A failed replay
@@ -301,13 +346,35 @@ export class FioAccountPoller extends Context.Service<
             if (read?._tag !== "Read") return;
 
             yield* readAndIngest(job, read);
-          },
-          Effect.tapError((error) =>
-            error._tag === "FioPollUnavailable"
-              ? Effect.logWarning(pollFailureMessages[error.reason])
-              : Effect.void
-          )
-        ),
+          });
+          return yield* run.pipe(
+            Effect.tapError((error) => {
+              if (error._tag !== "FioPollUnavailable") return Effect.void;
+              return recordPollFailure(job.accountKey, error.reason).pipe(
+                Effect.flatMap((recorded) => {
+                  const escalated =
+                    recorded?.escalated ?? isImmediatePollFailure(error.reason);
+                  const annotations = {
+                    failureReason: error.reason,
+                    ...(recorded !== undefined && {
+                      consecutivePollFailures: recorded.consecutivePollFailures,
+                    }),
+                  };
+                  return escalated
+                    ? Effect.logError(pollFailureMessages[error.reason]).pipe(
+                        Effect.annotateLogs({
+                          event: "fio_poll_degraded",
+                          ...annotations,
+                        })
+                      )
+                    : Effect.logWarning(pollFailureMessages[error.reason]).pipe(
+                        Effect.annotateLogs(annotations)
+                      );
+                })
+              );
+            })
+          );
+        }),
       };
     })
   );
@@ -337,6 +404,11 @@ const continuation = (
   if (job.windowDays === 1) return { windowDays: 1, advanceAfter: to };
   return job.windowDays ? { windowDays: job.windowDays } : {};
 };
+
+const isImmediatePollFailure = (reason: FioPollUnavailable["reason"]) =>
+  reason === "account_unconfigured" ||
+  reason === "inaccessible_history" ||
+  reason === "provider_rejected";
 
 const providerFailureReasons = {
   FioHistoryAccessRequired: "inaccessible_history",
