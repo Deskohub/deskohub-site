@@ -208,9 +208,13 @@ export const getAdministrationInvoicePartialCreditPdf = (
     ),
     Effect.fnUntraced(function* (client) {
       const id = yield* decodeInvoiceAdministrationId(invoiceId);
-      const partialCreditId = yield* Schema.decodeUnknownEffect(
+      const partialCreditId = yield* Schema.decodeEffect(
         AdministrationCorrectiveDocumentId
-      )(creditNoteId).pipe(Effect.mapError(notFound(invoiceId)));
+      )(creditNoteId).pipe(
+        Effect.mapError(
+          () => new InvoiceAdministrationNotFoundError({ invoiceId })
+        )
+      );
       return yield* client
         .getAdministrationInvoicePartialCreditPdf({
           invoiceId: id,
