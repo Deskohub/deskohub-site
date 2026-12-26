@@ -240,10 +240,10 @@ export type AdministrationInvoiceCancellationPlan =
 export const AdministrationInvoicePartialCreditInput = Schema.Struct({
   amount: Schema.Trim.check(Schema.isPattern(/^\d+(?:[.,]\d{1,2})?$/)),
   confirmedCustomerNotice: Schema.Boolean,
-  /** Optional caller idempotency key so a retried credit issues once. */
-  requestId: Schema.optionalKey(
-    Schema.String.check(Schema.isUUID()).annotateKey({ changeKey: true })
-  ),
+  /** Caller idempotency key so a retried credit issues once. */
+  requestId: Schema.String.check(Schema.isUUID()).annotateKey({
+    changeKey: true,
+  }),
 });
 export type AdministrationInvoicePartialCreditInput =
   typeof AdministrationInvoicePartialCreditInput.Type;

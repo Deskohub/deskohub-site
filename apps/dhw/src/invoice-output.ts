@@ -200,7 +200,7 @@ export const planInvoicePartialCredit = ({
     input: {
       amount: creditedAmount,
       confirmedCustomerNotice: customerNotice,
-      ...(requestId !== undefined && { requestId }),
+      requestId: requestId ?? crypto.randomUUID(),
     },
     prompt: [
       `Issue a partial credit note of ${creditedAmount} ${currency} against invoice ${invoiceNumber}? The invoice stays valid for its remaining balance, and Deskohub's accounting will be emailed a copy.`,

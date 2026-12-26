@@ -17553,7 +17553,8 @@
                   },
                   "required": [
                     "amount",
-                    "confirmedCustomerNotice"
+                    "confirmedCustomerNotice",
+                    "requestId"
                   ],
                   "additionalProperties": false
                 }

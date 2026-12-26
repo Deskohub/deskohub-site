@@ -1,10 +1,11 @@
 "use client";
 
+import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import type { AdministrationInvoiceIdType } from "@deskohub/workspace-admin-api";
+import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
 import { FileX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
-import { formatInvoiceTotal } from "@/features/accounting/invoice-settlement";
 import { AdministrationAlert } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
 import { AdministrationPanelLoading } from "@/features/administration/loading";
@@ -324,14 +325,22 @@ function InvoiceCancellationForm({
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
 
   const currency = preview.currency ?? "CZK";
+  const fractionDigits = findWorkspaceCurrencyDefinition(currency)?.exponent;
   const remainingLabel = preview.remainingAmount
-    ? formatInvoiceTotal({ amount: preview.remainingAmount, currency }, locale)
+    ? formatCurrencyAmount({
+        amount: preview.remainingAmount,
+        currency,
+        locale,
+        fractionDigits,
+      })
     : null;
   const suggestedLabel = preview.suggestedCreditAmount
-    ? formatInvoiceTotal(
-        { amount: preview.suggestedCreditAmount, currency },
-        locale
-      )
+    ? formatCurrencyAmount({
+        amount: preview.suggestedCreditAmount,
+        currency,
+        locale,
+        fractionDigits,
+      })
     : null;
 
   return (
