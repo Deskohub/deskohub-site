@@ -19,6 +19,7 @@ import { FetchHttpClient } from "effect/http";
 import { RpcTest } from "effect/rpc";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "../db/database.service";
+import { makeTestDatabaseClient } from "../db/recording-database.test-utils";
 import { ReservationAvailabilityRpcHandlers } from "../features/reservation/availability-rpc-handlers";
 import { CallerContextLive } from "../workspace-rpc-handlers";
 import { ContainerDotypos } from "./container-dotypos";
@@ -60,7 +61,14 @@ const asFetch = (
     { preconnect: globalThis.fetch.preconnect }
   );
 
-const unusedDatabase = Layer.mock(WorkspaceDatabase, {});
+const unusedDatabase = Layer.effect(
+  WorkspaceDatabase,
+  makeTestDatabaseClient(
+    Effect.die(
+      new Error("Unexpected database access during tables availability test")
+    )
+  ).pipe(Effect.map(WorkspaceDatabase.make))
+);
 
 const availabilityClient = () =>
   RpcTest.makeClient(ReservationAvailabilityRpcs).pipe(
