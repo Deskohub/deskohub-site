@@ -92,6 +92,8 @@ const passInvoice: InvoiceAdministrationDetail = {
     customerNotice: "not_owed",
     reservation: "none",
     passStaysActive: "unlimited",
+    partialCreditAllowed: false,
+    suggestedCreditAmount: null,
   },
   locale: "en-US",
   serviceDate: "2026-11-30",
@@ -470,6 +472,10 @@ test("previews the active pass a cancellation leaves active", async () => {
     customerNotice: "not_owed",
     reservation: null,
     passStaysActive: "unlimited",
+    total: "3500",
+    currency: "CZK",
+    partialCreditAllowed: false,
+    suggestedCreditAmount: null,
   });
 });
 

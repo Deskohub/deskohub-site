@@ -56,7 +56,7 @@ export const makeCorrectiveDocumentReads = Effect.gen(function* () {
     findPartialCredit: (partialCreditId: CorrectiveDocumentId) =>
       sealedPartial
         .open({
-          reference: { type: "invoiceId", id: partialCreditId },
+          reference: { type: "correctiveDocumentId", id: partialCreditId },
           where: eq(invoicePartialCredits.id, partialCreditId),
         })
         .pipe(Effect.map((opened) => opened?.value ?? null)),

@@ -40,7 +40,7 @@ export const invoiceRecordSchema = Schema.Struct({
   ),
   partialCredits: Schema.optionalKey(
     Schema.Array(invoicePartialCreditFactSchema)
-  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  ).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
   archivedAt: Schema.NullOr(instantFromIsoStringSchema),
   replacesInvoiceId: Schema.NullOr(invoiceIdSchema),
   replacedByInvoiceId: Schema.NullOr(invoiceIdSchema),

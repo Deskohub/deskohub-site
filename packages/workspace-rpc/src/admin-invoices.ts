@@ -374,6 +374,8 @@ export class AdminInvoiceCancellationRejected extends Schema.TaggedError<AdminIn
   {
     code: Schema.Literals([
       "not_found",
+      "already_cancelled",
+      "invalid_credit_amount",
       "reservation_confirmation_required",
       "reservation_cancellation_in_progress",
       "confirmation_stale",

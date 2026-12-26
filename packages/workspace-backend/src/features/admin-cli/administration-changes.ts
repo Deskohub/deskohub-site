@@ -436,6 +436,7 @@ export const administrationRpcs = {
   "AdminInvoices.getInvoice": "read",
   "AdminInvoices.getInvoiceBreadcrumb": "read",
   "AdminInvoices.getInvoiceCorrectiveDocumentPdf": "read",
+  "AdminInvoices.getInvoicePartialCreditPdf": "read",
   "AdminInvoices.getInvoiceCreationDefaults": "read",
   "AdminInvoices.getInvoicePdf": "read",
   "AdminInvoices.getInvoicePreviewPdf": "read",
@@ -446,6 +447,7 @@ export const administrationRpcs = {
   "AdminInvoices.archiveInvoice": "change",
   "AdminInvoices.cancelInvoice": "change",
   "AdminInvoices.createInvoice": "change",
+  "AdminInvoices.creditInvoice": "change",
   "AdminInvoices.resendInvoice": "change",
 
   "AdminPasses.getPass": "read",

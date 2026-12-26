@@ -344,9 +344,12 @@ const staffOperationAliases = {
   "AdminInvoices.archiveInvoice": "administration.archiveInvoice",
   "AdminInvoices.cancelInvoice": "administration.cancelInvoice",
   "AdminInvoices.createInvoice": "administration.createInvoice",
+  "AdminInvoices.creditInvoice": "administration.creditInvoice",
   "AdminInvoices.getInvoice": "administration.getInvoice",
   "AdminInvoices.getInvoiceCorrectiveDocumentPdf":
     "administration.getInvoiceCorrectiveDocumentPdf",
+  "AdminInvoices.getInvoicePartialCreditPdf":
+    "administration.getInvoicePartialCreditPdf",
   "AdminInvoices.getInvoiceCreationDefaults":
     "administration.getInvoiceCreationDefaults",
   "AdminInvoices.getInvoicePdf": "administration.getInvoicePdf",

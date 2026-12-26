@@ -89,6 +89,8 @@ const cancellationRefusal = <E>(failure: E) => {
     const { code, message } = failure;
     if (
       code === "not_found" ||
+      code === "already_cancelled" ||
+      code === "invalid_credit_amount" ||
       code === "reservation_confirmation_required" ||
       code === "reservation_cancellation_in_progress" ||
       code === "confirmation_stale" ||
@@ -347,10 +349,18 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             passStaysActive: plan.passStaysActive,
             total: invoice.total,
             currency: invoice.currency,
-            creditedAmount: plan.creditedAmount,
-            remainingAmount: plan.remainingAmount,
-            partialCreditAllowed: plan.partialCreditAllowed,
-            suggestedCreditAmount: plan.suggestedCreditAmount,
+            ...(plan.creditedAmount !== undefined && {
+              creditedAmount: plan.creditedAmount,
+            }),
+            ...(plan.remainingAmount !== undefined && {
+              remainingAmount: plan.remainingAmount,
+            }),
+            ...(plan.partialCreditAllowed !== undefined && {
+              partialCreditAllowed: plan.partialCreditAllowed,
+            }),
+            ...(plan.suggestedCreditAmount !== undefined && {
+              suggestedCreditAmount: plan.suggestedCreditAmount,
+            }),
           };
         },
         Effect.provide(sources),

@@ -8,7 +8,10 @@ import {
   type InvoicePartialCreditRecord,
   isCustomerCancellationNoticeOwed,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
-import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  type InvoiceId,
+  invoiceIdSchema,
+} from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
   remainingInvoiceAmount,
   resolveSuggestedPartialCreditAmount,
@@ -688,11 +691,7 @@ export class InvoiceCancellationService extends Context.Service<
         readonly refundAmount: Pick<Money, "value" | "exponent">;
         readonly isFullWithdrawal: boolean;
         readonly submittedAt: Temporal.Instant;
-      }): Effect.Effect<
-        WithdrawalInvoiceRecording | null,
-        InvoiceCancellationError,
-        WorkspaceTransaction
-      > {
+      }) {
         const { invoice } = input;
         const actor = {
           source: "customer-withdrawal" as const,
@@ -914,9 +913,10 @@ export class InvoiceCancellationService extends Context.Service<
               .limit(1);
             if (!passInvoiceRow) return null;
 
+            const passInvoiceId = invoiceIdSchema.make(passInvoiceRow.id);
             const invoice = yield* invoiceRepository
-              .findById(passInvoiceRow.id)
-              .pipe(Effect.mapError(readFailed(passInvoiceRow.id)));
+              .findById(passInvoiceId)
+              .pipe(Effect.mapError(readFailed(passInvoiceId)));
             if (!invoice) return null;
 
             return yield* recordWithdrawalForInvoice({

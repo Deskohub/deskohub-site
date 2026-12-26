@@ -949,7 +949,7 @@ export class InvoiceCancellationRepository extends Context.Service<
       )(function* (partialCreditId: CorrectiveDocumentId) {
         const opened = yield* sealedPartialDocuments
           .open({
-            reference: { type: "invoiceId", id: partialCreditId },
+            reference: { type: "correctiveDocumentId", id: partialCreditId },
             where: eq(invoicePartialCredits.id, partialCreditId),
           })
           .pipe(
