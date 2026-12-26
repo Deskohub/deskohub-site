@@ -23,6 +23,7 @@ export type TicketBadgeKind =
 /** Why the header names a reason instead of the countdown. */
 export type TicketReason =
   | "payment-failed"
+  | "card-declined"
   | "time-ran-out"
   | "cancelled"
   | "refund"
@@ -47,11 +48,19 @@ export type TicketStepName =
 
 export type TicketStepState = "done" | "running" | "todo" | "warning";
 
+/** Why a step explains itself under its title. */
+export type TicketStepNote =
+  | "payment-unconfirmed"
+  | "card-declined-pending"
+  | "card-declined-unconfirmed"
+  | "confirm-delayed"
+  | "manual-check";
+
 export interface TicketStep {
   readonly name: TicketStepName;
   readonly state: TicketStepState;
-  /** The step says what its warning means. */
-  readonly explained: boolean;
+  /** The step explains what its current state means. */
+  readonly note: Option.Option<TicketStepNote>;
 }
 
 /** The one action in the steps' stub. */
@@ -121,8 +130,8 @@ const noRecoveryKnown: PaymentRecovery = {
 const step = (
   name: TicketStepName,
   state: TicketStepState,
-  explained = false
-): TicketStep => ({ name, state, explained });
+  note?: TicketStepNote
+): TicketStep => ({ name, state, note: Option.fromUndefinedOr(note) });
 
 const steps = (
   list: ReadonlyArray<TicketStep>,
@@ -134,21 +143,28 @@ const steps = (
 });
 
 // Payment not confirmed when the checks ran out, or by the server's word.
-const paymentUnconfirmed: BookingTicketModel = {
+const paymentUnconfirmed = (
+  cardDeclined: boolean,
+  checking: OrderChecking
+): BookingTicketModel => ({
   badge: "attention",
-  reason: Option.none(),
+  reason: cardDeclined ? Option.some("card-declined") : Option.none(),
   price: "none",
   stub: steps(
     [
-      step("payment", "warning", true),
+      step(
+        "payment",
+        "warning",
+        cardDeclined ? "card-declined-unconfirmed" : "payment-unconfirmed"
+      ),
       step("confirm", "todo"),
       step("pin", "todo"),
     ],
-    "check-again"
+    cardDeclined && checking === "checking" ? undefined : "check-again"
   ),
   followUp: "contact",
   dim: false,
-};
+});
 
 const notBooked = (
   reason: TicketReason,
@@ -191,10 +207,11 @@ const underWay = (
   list: ReadonlyArray<TicketStep>,
   price: TicketPriceNote,
   checking: OrderChecking,
-  action?: TicketStepsAction
+  action?: TicketStepsAction,
+  reason?: TicketReason
 ): BookingTicketModel => ({
   badge: "pending",
-  reason: Option.none(),
+  reason: Option.fromUndefinedOr(reason),
   price,
   // Once the checks stop, a running step would never move on its own.
   stub: steps(list, checking === "stopped" ? "check-again" : action),
@@ -209,7 +226,7 @@ const delayedConfirmation: BookingTicketModel = {
   stub: steps(
     [
       step("payment", "done"),
-      step("confirm", "warning", true),
+      step("confirm", "warning", "confirm-delayed"),
       step("pin", "todo"),
     ],
     "contact"
@@ -218,8 +235,12 @@ const delayedConfirmation: BookingTicketModel = {
   dim: false,
 };
 
-const awaitingPayment: ReadonlyArray<TicketStep> = [
-  step("payment", "running"),
+const awaitingPayment = (cardDeclined: boolean): ReadonlyArray<TicketStep> => [
+  step(
+    "payment",
+    "running",
+    cardDeclined ? "card-declined-pending" : undefined
+  ),
   step("confirm", "todo"),
   step("pin", "todo"),
 ];
@@ -246,19 +267,26 @@ const cancelledBookingTicket = (
 export const bookingTicketOf = (
   status: CustomerOrderStatus,
   checking: OrderChecking,
-  recovery: PaymentRecovery = noRecoveryKnown
+  recovery: PaymentRecovery = noRecoveryKnown,
+  cardDeclined = false
 ): BookingTicketModel => {
   const retry = !recovery.retryRefused;
   const reopen = recovery.pageReopenable ? "payment-page" : undefined;
   return {
     // Held, the payment not started or its page closed: the screen doesn't
     // check it on its own; the way back is the payment page.
-    created: () => underWay(awaitingPayment, "none", "checking", reopen),
+    created: () => underWay(awaitingPayment(false), "none", "checking", reopen),
     pending: () =>
       checking === "stopped"
-        ? paymentUnconfirmed
-        : underWay(awaitingPayment, "none", checking, reopen),
-    payment_pending_delayed: () => paymentUnconfirmed,
+        ? paymentUnconfirmed(cardDeclined, checking)
+        : underWay(
+            awaitingPayment(cardDeclined),
+            "none",
+            checking,
+            cardDeclined ? undefined : reopen,
+            cardDeclined ? "card-declined" : undefined
+          ),
+    payment_pending_delayed: () => paymentUnconfirmed(cardDeclined, checking),
     paid_waiting_fulfillment: () =>
       underWay(
         [
@@ -303,7 +331,7 @@ export const bookingTicketOf = (
       stub: steps(
         [
           step("payment", "done"),
-          step("manual-check", "warning", true),
+          step("manual-check", "warning", "manual-check"),
           step("booking-or-refund", "todo"),
         ],
         "contact"
@@ -338,6 +366,7 @@ export const orderTicketModel = (
     | "fulfillmentStatus"
     | "reservationCancelled"
     | "withdrawal"
+    | "cardDeclined"
   >,
   checking: OrderChecking,
   recovery?: PaymentRecovery
@@ -348,5 +377,10 @@ export const orderTicketModel = (
   }
   const accessUpdate = orderAccessUpdate(order);
   if (accessUpdate) return confirmed(`access-${accessUpdate}`);
-  return bookingTicketOf(order.status, checking, recovery);
+  return bookingTicketOf(
+    order.status,
+    checking,
+    recovery,
+    order.paymentStatus === "pending" && order.cardDeclined === true
+  );
 };

@@ -6,7 +6,7 @@ import {
   getSelectionPath,
   type ReservationSelection,
 } from "@deskohub/workspace-domain/features/reservation/selection-path";
-import { Match } from "effect";
+import { Match, Option } from "effect";
 import { Undo2 } from "lucide-react";
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
@@ -14,6 +14,7 @@ import type { CheckoutStatusViewModel } from "@/features/checkout/backend/checko
 import {
   type CheckoutStatusKind,
   checkoutStatusTraits,
+  hasPendingCardDecline,
 } from "@/features/checkout/checkout-status-kind";
 import type { CheckoutStatusSummaryPresentation } from "@/features/checkout/checkout-status-summary-presentation";
 import { getWorkspaceOfficeProductTitle } from "@/features/checkout/product-catalog.i18n";
@@ -39,6 +40,9 @@ import { ReservationWithdrawalLink } from "@/features/withdrawal/components/rese
 import type { ContractWithdrawalEntry } from "@/features/withdrawal/withdrawal-read-model";
 import { Button } from "@/shared/components/ui/button";
 import { formatMoney } from "@/shared/money/money";
+import { formatInstantDateTime } from "@/shared/utils/date-time-format";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { parseInstant } from "@/shared/utils/temporal";
 import { CheckoutFlowLayout } from "./checkout-flow-layout";
 import type { CheckoutQrPayment } from "./checkout-qr-payment-details";
 import {
@@ -80,6 +84,23 @@ type CheckoutStatusPageProps = {
    * as cancelled; while they can withdraw, it shows the withdrawal link.
    */
   readonly withdrawal?: ContractWithdrawalEntry;
+};
+
+const livePaymentMethods = (
+  methods: CheckoutStatusPageProps["paymentMethods"],
+  status: CheckoutStatusKind,
+  presentation: CheckoutStatusPageProps["presentation"],
+  declined: boolean
+) => {
+  if (!methods || (presentation !== "page" && !declined)) return;
+  if (status !== "pending" && status !== "payment_pending_delayed") return;
+  const deadline = parseInstant(methods.expiresAt);
+  if (
+    Option.isSome(deadline) &&
+    deadline.value.epochMilliseconds > Date.now()
+  ) {
+    return { ...methods, deadline: deadline.value };
+  }
 };
 
 const getSummaryPresentation = (
@@ -283,6 +304,39 @@ const getReservationAccessHref = (
 const statusControls = { calendar: ReservationCalendarDownload };
 export type StatusControlBindings = typeof statusControls;
 
+type PaymentWindowCopy = CheckoutStatusCopy & {
+  /** The transfer wait takes over the heading after the customer marks it sent. */
+  readonly declineNotice?: string;
+};
+
+const paymentWindowCopy = (
+  copy: CheckoutStatusCopy,
+  methods: ReturnType<typeof livePaymentMethods>,
+  declined: boolean,
+  locale: Locale
+): PaymentWindowCopy => {
+  if (!methods) return copy;
+  if (!declined) {
+    return {
+      ...copy,
+      title: m.checkoutQrWaiting({}, { locale }),
+      lead: m.checkoutQrWaitingLead({}, { locale }),
+    };
+  }
+  const deadline =
+    methods.qrPayment?.deadline ??
+    formatInstantDateTime({
+      instant: methods.deadline,
+      locale,
+      timeZone: workspaceSiteConstants.location.timeZone,
+    });
+  const message = methods.qrPayment
+    ? m.checkoutStatusCardDeclinedQrIssuedLead
+    : m.checkoutStatusCardDeclinedQrAvailableLead;
+  const lead = message({ deadline }, { locale });
+  return { ...copy, lead, declineNotice: `${copy.title} ${lead}` };
+};
+
 export function CheckoutStatusPage({
   addInvitees,
   locale,
@@ -297,13 +351,16 @@ export function CheckoutStatusPage({
       ? withdrawal
       : undefined;
   const statusCopy = getCheckoutStatusCopy(status, locale);
-  const canSwitchPayment =
-    !withdrawn &&
-    presentation === "page" &&
-    (status.status === "pending" || status.status === "payment_pending_delayed")
-      ? paymentMethods
-      : undefined;
-  const copy: CheckoutStatusCopy = withdrawn
+  const isCardDeclined = !withdrawn && hasPendingCardDecline(status);
+  const canSwitchPayment = withdrawn
+    ? undefined
+    : livePaymentMethods(
+        paymentMethods,
+        status.status,
+        presentation,
+        isCardDeclined
+      );
+  const copy: PaymentWindowCopy = withdrawn
     ? {
         ...statusCopy,
         title: m.checkoutStatusWithdrawnTitle({}, { locale }),
@@ -314,13 +371,7 @@ export function CheckoutStatusPage({
         tone: "unknown",
         Icon: Undo2,
       }
-    : {
-        ...statusCopy,
-        ...(canSwitchPayment && {
-          title: m.checkoutQrWaiting({}, { locale }),
-          lead: m.checkoutQrWaitingLead({}, { locale }),
-        }),
-      };
+    : paymentWindowCopy(statusCopy, canSwitchPayment, isCardDeclined, locale);
   const showReservationDetails = status.status !== "not_found";
   const withdrawalOffered =
     showReservationDetails && withdrawal?.status === "offered";
@@ -377,16 +428,35 @@ export function CheckoutStatusPage({
     locale,
     reservationPeople || undefined
   );
-  const supportTopic =
+  const statusSupport =
     !withdrawn && getOrderAccessUpdate(status)
       ? "fulfillment_failed"
       : checkoutStatusTraits[status.status].supportTopic;
+  const supportTopic =
+    isCardDeclined || canSwitchPayment?.qrPayment
+      ? "payment_pending"
+      : statusSupport;
   const supportContactHref =
-    !canSwitchPayment?.qrPayment &&
-    supportTopic &&
-    status.status !== "not_found"
+    supportTopic && status.status !== "not_found"
       ? getSupportContactHref(status, locale, summaryPresentation, supportTopic)
       : undefined;
+  // The QR wait reveals its own link. Once the payment window closes, keep
+  // the same prefill available even before the next status response arrives.
+  const showSupport =
+    !!supportContactHref &&
+    !canSwitchPayment?.qrPayment &&
+    (!canSwitchPayment || !!statusSupport);
+  const supportButton = supportContactHref && (
+    <Button asChild size="lg" fullWidth className="mt-6">
+      <Link
+        href={supportContactHref}
+        id="checkout-status-support-contact"
+        prefetch={false}
+      >
+        {m.checkoutStatusFulfillmentFailedContactButton({}, { locale })}
+      </Link>
+    </Button>
+  );
   const offersRetry =
     checkoutStatusTraits[status.status].offersReservationRetry;
   const repeatSelection = getRepeatSelection(status);
@@ -400,16 +470,18 @@ export function CheckoutStatusPage({
   const paymentPageReopenable =
     status.status !== "not_found" && status.paymentPageReopenable;
 
-  const headline = (
+  const headlineFor = (message: CheckoutStatusCopy, withSupport: boolean) => (
     <CheckoutStatusHeadline
-      copy={copy}
+      copy={message}
       locale={locale}
       reviewSandbox={!!reviewSandbox}
-      showSupportButton={!!supportContactHref}
+      showSupportButton={withSupport}
     />
   );
+  const headline = headlineFor(copy, showSupport);
   return (
     <CheckoutStatusFrame
+      activeStepKey={isCardDeclined ? "pay" : "complete"}
       locale={locale}
       presentation={presentation}
       reserveAgainPath={offersNewReservation ? reserveAgainPath : undefined}
@@ -420,45 +492,41 @@ export function CheckoutStatusPage({
             <CheckoutStatusAnnouncement locale={locale} title={copy.title} />
             {canSwitchPayment && status.status !== "not_found" ? (
               <CheckoutStatusPaymentMethods
-                cardAvailable={canSwitchPayment.cardAvailable}
+                cardAvailable={
+                  !isCardDeclined && canSwitchPayment.cardAvailable
+                }
                 continuePaymentAction={canSwitchPayment.continuePaymentAction}
+                expiredHeadline={
+                  isCardDeclined ? (
+                    <>
+                      {headlineFor(statusCopy, true)}
+                      {!showSupport && supportButton}
+                    </>
+                  ) : undefined
+                }
                 expiresAt={canSwitchPayment.expiresAt}
                 headline={headline}
                 locale={locale}
                 orderId={status.orderId}
                 qrWait={
-                  canSwitchPayment.qrPayment && {
-                    payment: canSwitchPayment.qrPayment,
-                    supportHref: getSupportContactHref(
-                      status,
-                      locale,
-                      summaryPresentation,
-                      "payment_pending"
-                    ),
-                  }
+                  canSwitchPayment.qrPayment && supportContactHref
+                    ? {
+                        declineNotice: copy.declineNotice,
+                        payment: canSwitchPayment.qrPayment,
+                        supportHref: supportContactHref,
+                      }
+                    : undefined
                 }
               />
             ) : (
               headline
             )}
 
-            {!!supportContactHref && (
-              <Button asChild size="lg" fullWidth className="mt-6">
-                <Link
-                  href={supportContactHref}
-                  id="checkout-status-support-contact"
-                  prefetch={false}
-                >
-                  {m.checkoutStatusFulfillmentFailedContactButton(
-                    {},
-                    { locale }
-                  )}
-                </Link>
-              </Button>
-            )}
+            {showSupport && supportButton}
 
             {showReservationDetails && (
               <CheckoutStatusReservationDetails
+                isCardDeclined={isCardDeclined}
                 locale={locale}
                 reservationPeople={
                   summaryPresentation
@@ -516,6 +584,7 @@ export function CheckoutStatusPage({
               reserveAgainPath={reserveAgainPath}
               reopensPaymentPageFor={
                 !canSwitchPayment &&
+                !isCardDeclined &&
                 checkoutStatusTraits[status.status]
                   .offersPaymentPageReopening &&
                 paymentPageReopenable
@@ -541,11 +610,13 @@ export function CheckoutStatusPage({
  * reservation when the status offers one.
  */
 function CheckoutStatusFrame({
+  activeStepKey,
   children,
   locale,
   presentation,
   reserveAgainPath,
 }: {
+  readonly activeStepKey: "pay" | "complete";
   readonly children: Record<
     "summary" | keyof StatusControlBindings | "actions",
     ReactNode
@@ -572,7 +643,7 @@ function CheckoutStatusFrame({
     content
   ) : (
     <CheckoutFlowLayout
-      activeStepKey="complete"
+      activeStepKey={activeStepKey}
       locale={locale}
       stepLinks={
         reserveAgainPath === undefined
@@ -586,12 +657,14 @@ function CheckoutStatusFrame({
 }
 
 function CheckoutStatusReservationDetails({
+  isCardDeclined,
   locale,
   reservationPeople,
   status,
   summaryPresentation,
   withdrawalOffered,
 }: {
+  readonly isCardDeclined: boolean;
   readonly locale: Locale;
   readonly reservationPeople?: ReactNode;
   readonly status: CheckoutReservationStatusViewModel;
@@ -612,7 +685,7 @@ function CheckoutStatusReservationDetails({
     <>
       <div className="mt-10 rounded-card-lg border border-navy-blue/10 bg-linear-to-br from-white to-aquamarine-green/8 p-5 sm:p-6">
         <div className="flex min-w-0 items-start justify-between gap-3">
-          <h2 className="min-w-0 text-xl text-navy-blue">
+          <h2 className="min-w-0 hyphens-auto wrap-break-word text-xl text-navy-blue">
             {m.checkoutStatusSummaryTitle({}, { locale })}
           </h2>
           {withdrawalOffered && (
@@ -668,6 +741,7 @@ function CheckoutStatusReservationDetails({
         </dl>
 
         {summaryRows.length === 0 &&
+          !isCardDeclined &&
           checkoutStatusTraits[status.status].promisesEmail && (
             <p className="mt-4 rounded-2xl border border-burned-orange/16 bg-burned-orange/8 px-4 py-3 text-sm leading-6 text-burned-orange-ink">
               {m.checkoutStatusMissingSummary({}, { locale })}

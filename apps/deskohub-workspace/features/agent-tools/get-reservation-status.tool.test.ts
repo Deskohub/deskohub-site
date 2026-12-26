@@ -238,4 +238,123 @@ describe("get_reservation_status", () => {
     }
     expect(getStatus).not.toHaveBeenCalled();
   });
+
+  test.each(["pending", "payment_pending_delayed"] as const)(
+    "reports a declined attempt with the booking summary while the order stays %s",
+    async (kind) => {
+      getStatus.mockImplementationOnce(({ orderId }) =>
+        Effect.succeed({
+          kind: "cowork",
+          orderId,
+          returnOutcome: "unknown",
+          status: kind,
+          paymentStatus: "pending",
+          fulfillmentStatus: "not_started",
+          cardDeclined: true,
+          summary: {
+            kind: "cowork",
+            entryTier: "open-space",
+            coffee: false,
+            price: { value: 29_000, exponent: 2, currency: "CZK" },
+            reservedFrom: Temporal.Instant.from("2099-07-01T06:00:00Z"),
+            reservedUntil: Temporal.Instant.from("2099-07-01T22:00:00Z"),
+          },
+          table: { mode: "shared", name: "Desk 1" },
+          supportContactPrefill: {
+            name: "Someone",
+            email: testEmailAddress("someone"),
+          },
+        })
+      );
+      const result = await status();
+      if (result._tag !== "Success") throw new Error("Expected an own order");
+      // The public fields are exhaustive. No contact, provider or payment details.
+      expect(result.success).toEqual({
+        order_id: "order-1",
+        family: "cowork",
+        status: kind,
+        payment_status: "pending",
+        fulfillment_status: "not_started",
+        card_declined: true,
+        starts_at: "2099-07-01T06:00:00Z",
+        ends_at: "2099-07-01T22:00:00Z",
+        stay: "day",
+        total: { amount: 290, currency: "CZK" },
+        status_url: expect.stringMatching(
+          /:\/\/[^/]+\/reservation\/status\/order-1$/
+        ),
+      });
+      const output = getReservationStatusTool.output["~standard"];
+      expect(await output.validate(result.success)).toEqual({
+        value: result.success,
+      });
+      expect(
+        await output.validate({ ...result.success, card_declined: false })
+      ).toMatchObject({ issues: expect.any(Array) });
+    }
+  );
+
+  test("still reports a decline when the order summary is unavailable", async () => {
+    getStatus.mockImplementationOnce(({ orderId }) =>
+      Effect.succeed({
+        kind: "cowork",
+        orderId,
+        returnOutcome: "unknown",
+        status: "pending",
+        paymentStatus: "pending",
+        fulfillmentStatus: "not_started",
+        cardDeclined: true,
+      })
+    );
+    const result = await status();
+    if (result._tag !== "Success") throw new Error("Expected an own order");
+    expect(result.success.card_declined).toBe(true);
+    expect(result.success).not.toHaveProperty("total");
+    expect(result.success).not.toHaveProperty("starts_at");
+  });
+
+  test.each([
+    ["pending", "pending", undefined],
+    ["payment_pending_delayed", "pending", undefined],
+    ["payment_failed", "failed", undefined],
+    ["cancelled", "cancelled", undefined],
+    ["expired", "expired", undefined],
+    ["pending", "paid", true],
+    ["reservation_cancelled", "pending", true],
+    ["fulfilled", "paid", true],
+    ["late_payment_review", "pending", true],
+  ] as const)(
+    "omits the decline for %s / %s without a pending order and a verified decline",
+    async (kind, paymentStatus, cardDeclined) => {
+      getStatus.mockImplementationOnce(({ orderId }) =>
+        Effect.succeed({
+          kind: "cowork",
+          orderId,
+          returnOutcome: "unknown",
+          status: kind,
+          paymentStatus,
+          fulfillmentStatus: "not_started",
+          cardDeclined,
+        })
+      );
+      const result = await status();
+      if (result._tag !== "Success") throw new Error("Expected an own order");
+      expect(result.success).not.toHaveProperty("card_declined");
+    }
+  );
+
+  test("requires reservations:read before loading the order", async () => {
+    const wrongScopeGrant: CustomerAgentGrant = {
+      ...grant,
+      scopes: new Set<CustomerAgentScope>(["reservations:create"]),
+    };
+    const unauthorized = await getReservationStatusTool
+      .call(
+        { order_id: "order-1", locale: "cs-CZ" },
+        Option.some({ grant: wrongScopeGrant, accessToken: "token" })
+      )
+      .pipe(Effect.provide(services), Effect.result, Effect.runPromise);
+    expect(unauthorized._tag).toBe("Failure");
+    expect(getStatus).not.toHaveBeenCalled();
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { RegistryProvider } from "@effect/atom-react";
-import { DateTime, Option } from "effect";
+import { DateTime, Duration, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,6 +21,7 @@ import {
 } from "../../customer-api/testing/sample-fixtures";
 import { AppLocaleProvider } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
+import { formatMoney } from "../../i18n/money-format";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { PersonRow } from "../../ui/person-row";
 import {
@@ -30,6 +31,7 @@ import {
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
+import { dateTileParts } from "./booking-time";
 import { orderStatusAtoms } from "./order-status-state";
 import { reservationGroups } from "./reservation-list-model";
 import { reservationsListAtom } from "./reservations-list-state";
@@ -356,3 +358,137 @@ test.each([
     );
   }
 );
+
+describe("confirmed card decline on a shared payment window", () => {
+  const locale = "cs-CZ";
+  const total = { value: 53_000, exponent: 2, currency: "CZK" };
+  const formattedTotal = formatMoney(total, locale);
+  const pending = {
+    status: "pending",
+    paymentStatus: "pending",
+    fulfillmentStatus: "not_started",
+    cardDeclined: true,
+    startsAt: "2099-06-20T08:00:00Z",
+    endsAt: "2099-06-20T16:00:00Z",
+    total,
+  } as const;
+
+  const cowork = {
+    ...pending,
+    orderId: sampleOrderIds.pending,
+    kind: "cowork",
+    bookedSelection: {
+      selection: { family: "cowork", date: "2099-06-20", tier: "open-space" },
+    },
+  } as const;
+
+  const table = {
+    ...pending,
+    orderId: sampleOrderIds.teamTable,
+    kind: "table",
+    endsAt: "2099-06-20T09:15:00Z",
+    product: { kind: "table", seats: 4, durationMinutes: 75 },
+  } as const;
+
+  const labelsFor = (order: StatusRefreshState["order"], exhausted = false) => {
+    const pending =
+      order.status === "pending" || order.status === "payment_pending_delayed";
+    const reason = exhausted ? "exhausted" : "settled";
+    const state: StatusRefreshState = {
+      order,
+      reading: false,
+      attempt: 0,
+      failure: Option.none(),
+      automatic:
+        pending && !exhausted
+          ? AutomaticRefresh.After({ delay: Duration.seconds(10) })
+          : AutomaticRefresh.Stopped({ reason }),
+    };
+    const tree = hostTree(
+      <OrderStatusScreen orderId={order.orderId} visit="normal" />,
+      (screen) => withCustomerData(screen, state)
+    );
+    return findAll(tree, "Text").map(textOf);
+  };
+  const declined = m.reservations_reason_card_declined({}, { locale });
+  const waiting = m.reservations_step_payment_card_declined({}, { locale });
+  const unconfirmed = m.reservations_step_payment_card_declined_unconfirmed(
+    {},
+    { locale }
+  );
+  const check = m.reservations_check_again({}, { locale });
+
+  test.each([cowork, table])(
+    "shows the declined attempt and original price on a pending $kind ticket",
+    (order) => {
+      for (const status of ["pending", "payment_pending_delayed"] as const) {
+        const labels = labelsFor({ ...order, status });
+        const date = dateTileParts(DateTime.makeUnsafe(order.startsAt), locale);
+        for (const field of [declined, formattedTotal, date.day, date.month])
+          expect(labels).toContain(field);
+        for (const field of [
+          m.reservations_price_not_charged(
+            { price: formattedTotal },
+            { locale }
+          ),
+          m.reservations_price_paid({ price: formattedTotal }, { locale }),
+          m.booking_checkout_payment_reopen({}, { locale }),
+          m.booking_checkout_retry_pay({}, { locale }),
+          m.reservations_book_again({}, { locale }),
+          m.reservationShowPinCode({}, { locale }),
+          m.reservationStatusConfirmed({}, { locale }),
+          m.reservations_badge_not_booked({}, { locale }),
+          m.reservations_step_payment_unconfirmed({}, { locale }),
+        ])
+          expect(labels).not.toContain(field);
+        expect(labels.join(" ")).not.toMatch(/\bQR\b/i);
+        if (status === "pending") {
+          expect(labels).toContain(m.reservationStatusPending({}, { locale }));
+          expect(labels).toContain(
+            m.reservations_step_awaiting_payment({}, { locale })
+          );
+          expect(labels).toContain(waiting);
+          expect(labels).not.toContain(check);
+        } else {
+          expect(labels).toContain(
+            m.reservationStatusAttention({}, { locale })
+          );
+          expect(labels).toContain(unconfirmed);
+          expect(labels).not.toContain(check);
+          expect(labelsFor({ ...order, status }, true)).toContain(check);
+          expect(labels).toContain(m.reservations_contact({}, { locale }));
+        }
+      }
+    }
+  );
+
+  test("requires a declined attempt, gives terminal outcomes precedence, and keeps normal retry", () => {
+    for (const order of [
+      { ...cowork, cardDeclined: undefined },
+      {
+        ...cowork,
+        status: "fulfilled",
+        paymentStatus: "paid",
+        fulfillmentStatus: "fulfilled",
+      },
+      { ...cowork, status: "late_payment_review", paymentStatus: "paid" },
+      { ...cowork, status: "payment_failed", paymentStatus: "failed" },
+      { ...cowork, reservationCancelled: true },
+      {
+        ...cowork,
+        withdrawal: {
+          submittedAt: "2099-06-19T08:00:00Z",
+          refundAmount: total,
+        },
+      },
+    ] as const) {
+      const labels = labelsFor(order);
+      for (const field of [declined, waiting, unconfirmed])
+        expect(labels).not.toContain(field);
+      if (order.status === "payment_failed")
+        expect(labels).toContain(m.booking_checkout_retry_pay({}, { locale }));
+      if ("withdrawal" in order || "reservationCancelled" in order)
+        expect(labels).toContain(m.reservationStatusCancelled({}, { locale }));
+    }
+  });
+});

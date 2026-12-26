@@ -83,6 +83,15 @@ const resumedState = (state: StatusRefreshState): StatusRefreshState => ({
   reading: false,
 });
 
+// A decline ends only the card attempt. Use the pending schedule until
+// settlement even if the transfer is delayed. Keep the actual status on the ticket.
+const statusForRefresh = (order: ReservationOrder): CustomerOrderStatus =>
+  order.status === "payment_pending_delayed" &&
+  order.paymentStatus === "pending" &&
+  order.cardDeclined === true
+    ? "pending"
+    : order.status;
+
 /**
  * Reads an order and keeps it up to date while the screen is in view: the
  * first read decides whether the screen shows the order at all (its failure
@@ -99,9 +108,7 @@ export const statusRefreshes = <R>(
     Option.match(input.resume, {
       onNone: () =>
         input.read.pipe(
-          Effect.tap((order) =>
-            settledBy(input, input.previousStatus, order.status)
-          ),
+          Effect.tap((order) => settledBy(input, input.previousStatus, order)),
           Effect.map(firstState)
         ),
       onSome: (state) => Effect.succeed(resumedState(state)),
@@ -116,13 +123,17 @@ export const statusRefreshes = <R>(
     )
   );
 
-// Runs `onSettled` when a read that found `status` settled the order.
+// Runs `onSettled` when the latest read settled the order.
 const settledBy = <R>(
   input: StatusRefreshInput<R>,
   previous: Option.Option<CustomerOrderStatus>,
-  status: CustomerOrderStatus
+  order: ReservationOrder
 ): Effect.Effect<void, never, R> =>
-  readSettlesOrder({ visit: input.visit, previous, status })
+  readSettlesOrder({
+    visit: input.visit,
+    previous,
+    status: statusForRefresh(order),
+  })
     ? input.onSettled
     : Effect.void;
 
@@ -150,7 +161,7 @@ const refreshLoop = <R>(
       Result.match({
         onSuccess: (order) =>
           Effect.flatMap(Ref.get(current), (shown) =>
-            settledBy(input, Option.some(shown.order.status), order.status)
+            settledBy(input, Option.some(shown.order.status), order)
           ),
         onFailure: () => Effect.void,
       })
@@ -199,7 +210,7 @@ const refreshLoop = <R>(
           visit: input.visit,
           attempt,
           remainingBudget,
-          status: state.order.status,
+          status: statusForRefresh(state.order),
         })
       ),
       Effect.tap(({ next }) =>
