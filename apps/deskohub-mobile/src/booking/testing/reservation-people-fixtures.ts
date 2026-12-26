@@ -1,8 +1,8 @@
 import { testEmailAddress } from "@deskohub/test-email";
-import type { OfficePeople } from "../selection/office-people";
+import type { ReservationPeople } from "../selection/reservation-people";
 
 /** `count` people on an office's list: You and invited addresses, or no one. */
-export const officePeopleOf = (count: number): OfficePeople =>
+export const reservationPeopleOf = (count: number): ReservationPeople =>
   count === 0
     ? { contactAttends: false, invitees: [] }
     : {

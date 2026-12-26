@@ -2,13 +2,17 @@ import { Mail } from "lucide-react";
 import { useId } from "react";
 import { type Locale, m } from "@/features/i18n";
 import {
-  getOfficePeopleSeats,
-  type OfficePeople,
-} from "@/features/office/office-people";
-import { breakEmail, getInitials, OfficePersonRow } from "./office-person-row";
+  getReservationPeopleSeats,
+  type ReservationPeople,
+} from "@/features/reservation-invitees/reservation-people";
+import {
+  breakEmail,
+  getInitials,
+  ReservationPersonRow,
+} from "./reservation-person-row";
 
 /** Who is coming to the office an order books, as the Pay page reviews it. */
-export type OfficeCheckoutPeople = OfficePeople & {
+export type ReservationCheckoutPeople = ReservationPeople & {
   /** The reservation's contact, the "You" row while they attend. */
   readonly contact: { readonly name: string; readonly email: string };
   /** The office's seats, for the "2 of 6" count; left out when unknown. */
@@ -16,12 +20,12 @@ export type OfficeCheckoutPeople = OfficePeople & {
 };
 
 /** The people an office order invites, reviewed before payment. */
-export function OfficeCheckoutPeopleReview({
+export function ReservationCheckoutPeopleReview({
   locale,
   people,
 }: {
   readonly locale: Locale;
-  readonly people: OfficeCheckoutPeople;
+  readonly people: ReservationCheckoutPeople;
 }) {
   const titleId = useId();
 
@@ -39,7 +43,7 @@ export function OfficeCheckoutPeopleReview({
             <span className="text-sm font-semibold tabular-nums text-navy-blue/58">
               {m.officePeopleCount(
                 {
-                  count: getOfficePeopleSeats(people),
+                  count: getReservationPeopleSeats(people),
                   maximum: people.seatCapacity,
                 },
                 { locale }
@@ -49,7 +53,7 @@ export function OfficeCheckoutPeopleReview({
         </div>
         <ul aria-labelledby={titleId} className="divide-y divide-navy-blue/10">
           {people.contactAttends && (
-            <OfficePersonRow
+            <ReservationPersonRow
               avatar={getInitials(people.contact.name)}
               contactRow
               tag={m.officePeopleYou({}, { locale })}
@@ -60,17 +64,17 @@ export function OfficeCheckoutPeopleReview({
               <span className="block text-sm text-navy-blue/70">
                 {breakEmail(people.contact.email)}
               </span>
-            </OfficePersonRow>
+            </ReservationPersonRow>
           )}
           {people.invitees.map((invitee) => (
-            <OfficePersonRow
+            <ReservationPersonRow
               avatar={invitee.charAt(0).toUpperCase()}
               key={invitee}
             >
               <span className="block text-navy-blue">
                 {breakEmail(invitee)}
               </span>
-            </OfficePersonRow>
+            </ReservationPersonRow>
           ))}
         </ul>
       </div>

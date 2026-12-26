@@ -8,9 +8,9 @@ import {
   preparePayStateCommonSchema,
 } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-common.schema";
 import { defaultPhoneRegion } from "@deskohub/workspace-domain/features/i18n/phone-region";
-import { officePeopleSchema } from "@deskohub/workspace-domain/features/office/office-people";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
+import { reservationPeopleSchema } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Schema } from "effect";
 
@@ -30,7 +30,7 @@ const reservationSubmissionFields = (locale: Locale) => ({
    * signed Pay state never carries an invitee's address. A submission
    * without it books the selected seats with no invitations.
    */
-  people: Schema.optionalKey(officePeopleSchema),
+  people: Schema.optionalKey(reservationPeopleSchema),
   entryPackId: Schema.optionalKey(orderIdSchema),
   // A Pay edit's displayed price is only a baseline for review.
   // The current advertisement still proves the price to recheck.

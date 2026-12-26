@@ -102,7 +102,7 @@ export const tableReservationPage = createReservationPage({
     };
   },
   offerings: () => [],
-  renderForm: ({ checkoutOfficeSelection, pageData, ...form }) =>
+  renderForm: ({ checkoutPeopleSelection, pageData, ...form }) =>
     pageData?.length ? (
       <>
         <TeamTableOffersStructuredData
@@ -119,9 +119,9 @@ export const tableReservationPage = createReservationPage({
           initialValues={{
             ...form.initialValues,
             people:
-              checkoutOfficeSelection?.kind === "people"
+              checkoutPeopleSelection?.kind === "people"
                 ? restoreTableBookingPeople(
-                    checkoutOfficeSelection.people,
+                    checkoutPeopleSelection.people,
                     form.initialValues.seats
                   )
                 : form.initialValues.people,

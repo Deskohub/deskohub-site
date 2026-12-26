@@ -1,23 +1,23 @@
 import { Data, Option, Result, Schema } from "effect";
 import { makeReservationContactSchemas } from "../reservation/reservation-contact";
-import { InviteeEmail } from "../reservation-invitees/invitee-email";
+import { InviteeEmail } from "./invitee-email";
 
 /**
  * Who is coming to an Office or Team Table reservation: the contact (the
  * "You" row) while they attend, and the people added by email address.
  */
-export const officePeopleSchema = Schema.Struct({
+export const reservationPeopleSchema = Schema.Struct({
   contactAttends: Schema.Boolean,
   invitees: Schema.Array(Schema.String),
 }).annotate({
-  identifier: "OfficePeople",
+  identifier: "ReservationPeople",
   description:
     "Who is coming to the reservation: the contact and the people invited by email.",
 });
-export type OfficePeople = typeof officePeopleSchema.Type;
+export type ReservationPeople = typeof reservationPeopleSchema.Type;
 
-/** `OfficePeople` whose invitees passed `validateOfficePeople`. */
-export type ValidOfficePeople = {
+/** `ReservationPeople` whose invitees passed `validateReservationPeople`. */
+export type ValidReservationPeople = {
   readonly contactAttends: boolean;
   readonly invitees: ReadonlyArray<InviteeEmail>;
 };
@@ -31,7 +31,7 @@ export { InviteeEmail };
  */
 export type InviteeEmailRejection = "invalid" | "duplicate" | "contact";
 
-export type OfficePeopleIssue = Data.TaggedEnum<{
+export type ReservationPeopleIssue = Data.TaggedEnum<{
   /** Neither the contact nor anyone else is coming. */
   NoPeople: Record<never, never>;
   /** More people than the reservation has seats. */
@@ -42,7 +42,7 @@ export type OfficePeopleIssue = Data.TaggedEnum<{
     readonly reason: InviteeEmailRejection;
   };
 }>;
-export const OfficePeopleIssue = Data.taggedEnum<OfficePeopleIssue>();
+export const ReservationPeopleIssue = Data.taggedEnum<ReservationPeopleIssue>();
 
 type PeopleCount = {
   readonly contactAttends: boolean;
@@ -50,14 +50,16 @@ type PeopleCount = {
 };
 
 /** The seats a list of people takes: one per person. */
-export const getOfficePeopleSeats = ({
+export const getReservationPeopleSeats = ({
   contactAttends,
   invitees,
 }: PeopleCount) => invitees.length + (contactAttends ? 1 : 0);
 
 /** Whether one more person still fits in an office of `seatCapacity` seats. */
-export const canAddOfficePerson = (people: PeopleCount, seatCapacity: number) =>
-  getOfficePeopleSeats(people) < seatCapacity;
+export const canAddReservationPerson = (
+  people: PeopleCount,
+  seatCapacity: number
+) => getReservationPeopleSeats(people) < seatCapacity;
 
 /**
  * Checks one address before it joins `invitees`. `contactEmail` is the
@@ -89,10 +91,10 @@ export const checkInviteeEmail = (
  * Checks a submitted list: every invitee in order, then that at least one
  * person is coming and that everyone fits in the booked seats.
  */
-export const validateOfficePeople = (
-  people: OfficePeople,
+export const validateReservationPeople = (
+  people: ReservationPeople,
   context: { readonly seatCapacity: number; readonly contactEmail?: string }
-): Result.Result<ValidOfficePeople, OfficePeopleIssue> => {
+): Result.Result<ValidReservationPeople, ReservationPeopleIssue> => {
   const invitees: InviteeEmail[] = [];
   for (const [index, candidate] of people.invitees.entries()) {
     const checked = checkInviteeEmail(candidate, {
@@ -101,18 +103,23 @@ export const validateOfficePeople = (
     });
     if (Result.isFailure(checked)) {
       return Result.fail(
-        OfficePeopleIssue.InviteeRejected({ index, reason: checked.failure })
+        ReservationPeopleIssue.InviteeRejected({
+          index,
+          reason: checked.failure,
+        })
       );
     }
     invitees.push(checked.success);
   }
 
   const valid = { contactAttends: people.contactAttends, invitees };
-  const seats = getOfficePeopleSeats(valid);
-  if (seats === 0) return Result.fail(OfficePeopleIssue.NoPeople());
+  const seats = getReservationPeopleSeats(valid);
+  if (seats === 0) return Result.fail(ReservationPeopleIssue.NoPeople());
   if (seats > context.seatCapacity) {
     return Result.fail(
-      OfficePeopleIssue.OverCapacity({ seatCapacity: context.seatCapacity })
+      ReservationPeopleIssue.OverCapacity({
+        seatCapacity: context.seatCapacity,
+      })
     );
   }
   return Result.succeed(valid);
@@ -123,7 +130,7 @@ export const validateOfficePeople = (
  * attendance choice or with a purged address has no complete people list.
  * Office can also detect a deleted address from the fixed head count.
  */
-export const getBookedOfficePeople = <
+export const getBookedReservationPeople = <
   Invitee extends { readonly email: InviteeEmail | null },
 >(booking: {
   readonly contactAttends: boolean | null;
@@ -140,7 +147,7 @@ export const getBookedOfficePeople = <
     (invitee): invitee is Invitee & { readonly email: InviteeEmail } =>
       invitee.email !== null
   );
-  const occupied = getOfficePeopleSeats({ contactAttends, invitees });
+  const occupied = getReservationPeopleSeats({ contactAttends, invitees });
   const fits =
     booking.kind === "table" ? occupied <= seats : occupied === seats;
   return invitees.length === booking.invitees.length && fits

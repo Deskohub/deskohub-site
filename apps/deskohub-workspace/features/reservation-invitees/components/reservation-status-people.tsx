@@ -9,7 +9,7 @@ import { Button } from "@/shared/components/ui/button";
 import { textLink } from "@/shared/components/ui/text-link";
 
 /** An invited person on a booked office, as its booker sees them. */
-type OfficeStatusInvitee = {
+type ReservationStatusInvitee = {
   readonly id: string;
   readonly email: string;
   /** When the booker may send the invitation again; absent when they may now. */
@@ -17,47 +17,47 @@ type OfficeStatusInvitee = {
 };
 
 /** Who is coming to a booked office, as its booker's status page lists them. */
-type OfficeStatusPeople = {
+type ReservationStatusPeople = {
   readonly contactAttends: boolean;
-  readonly invitees: ReadonlyArray<OfficeStatusInvitee>;
+  readonly invitees: ReadonlyArray<ReservationStatusInvitee>;
 };
 
 /** What sending an invitation again did; a failed one may still have gone out. */
-type OfficeInvitationResend =
+type ReservationInvitationResendOutcome =
   | { readonly status: "sent"; readonly resendAvailableAt: string }
   | { readonly status: "cooldown"; readonly retryAt: string }
   | { readonly status: "failed" };
 
 /** Sends one invitee their invitation again. */
-export type ResendOfficeInvitation = (input: {
+export type ResendReservationInvitation = (input: {
   readonly orderId: string;
   readonly inviteeId: string;
-}) => Promise<OfficeInvitationResend>;
+}) => Promise<ReservationInvitationResendOutcome>;
 
-type OfficeStatusPeopleListProps = {
+type ReservationStatusPeopleListProps = {
   /** The reservation's contact, listed first while they attend. */
   readonly contact?: { readonly name?: string; readonly email?: string };
   /** The prefilled contact page for asking staff to change the list. */
   readonly changeHref?: string;
   readonly locale: Locale;
   readonly orderId: string;
-  readonly people: OfficeStatusPeople;
+  readonly people: ReservationStatusPeople;
   /** Left out where the page can't send invitations. */
-  readonly resendInvitation?: ResendOfficeInvitation;
+  readonly resendInvitation?: ResendReservationInvitation;
 };
 
 /**
  * The people a booked office invited, each with a way to send their
  * invitation again, and how to change the list, which only staff can.
  */
-export function OfficeStatusPeopleList({
+export function ReservationStatusPeopleList({
   changeHref,
   contact,
   locale,
   orderId,
   people,
   resendInvitation,
-}: OfficeStatusPeopleListProps) {
+}: ReservationStatusPeopleListProps) {
   return (
     <div className="font-normal" data-office-status-people="">
       <ul className="divide-y divide-navy-blue/10">
@@ -79,7 +79,7 @@ export function OfficeStatusPeopleList({
           </li>
         )}
         {people.invitees.map((invitee) => (
-          <OfficeStatusInviteeRow
+          <ReservationStatusInviteeRow
             invitee={invitee}
             key={invitee.id}
             locale={locale}
@@ -112,16 +112,16 @@ export function OfficeStatusPeopleList({
 
 type InviteeResendState = "idle" | "sending" | "sent" | "failed";
 
-function OfficeStatusInviteeRow({
+function ReservationStatusInviteeRow({
   invitee,
   locale,
   orderId,
   resendInvitation,
 }: {
-  readonly invitee: OfficeStatusInvitee;
+  readonly invitee: ReservationStatusInvitee;
   readonly locale: Locale;
   readonly orderId: string;
-  readonly resendInvitation?: ResendOfficeInvitation;
+  readonly resendInvitation?: ResendReservationInvitation;
 }) {
   const [state, setState] = useState<InviteeResendState>("idle");
   const [availableAt, setAvailableAt] = useState(invitee.resendAvailableAt);

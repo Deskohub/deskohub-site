@@ -86,7 +86,7 @@ import {
   type RememberedReferralForBooking,
 } from "../../referrals/remembered-referral.service";
 import { ReservationInviteeEmailKeys } from "../../reservation-invitees/backend/reservation-invitee-email-keys.service";
-import { sealOfficePeople } from "../../reservation-invitees/backend/reservation-invitees.service";
+import { sealReservationPeople } from "../../reservation-invitees/backend/reservation-invitees.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import { ReviewSandboxHolds } from "../../review-accounts/backend/review-sandbox-holds";
 import {
@@ -103,10 +103,6 @@ import { BookingDeviceConsent } from "./booking-device-consent";
 import { BookingMarketingConsent } from "./booking-marketing-consent";
 import { resolveEntryPackBooking } from "./entry-pack-booking";
 import {
-  getOfficeAccessEndsAt,
-  validateSubmittedOfficePeople,
-} from "./office-people-submission";
-import {
   ensureCoworkStayOffered,
   OvernightStayReleaseGate,
 } from "./overnight-stay-release-gate";
@@ -117,6 +113,10 @@ import {
   ReservationHolds,
 } from "./reservation-holds.service";
 import { reservationErrorMessage } from "./reservation-messages";
+import {
+  getOfficeAccessEndsAt,
+  validateSubmittedReservationPeople,
+} from "./reservation-people-submission";
 import { WorkspaceTableUnavailableError } from "./workspace-availability.service";
 import type { WorkspaceReservation } from "./workspace-reservation.repository";
 
@@ -544,7 +544,7 @@ const bookSubmission = Effect.fn("prepareWorkspacePayState")(function* (
         Match.tag("UndeliverableContactEmailError", () =>
           captureOutcome("validation")
         ),
-        Match.tag("OfficePeopleRejectedError", () =>
+        Match.tag("ReservationPeopleRejectedError", () =>
           captureOutcome("validation")
         ),
         Match.tag("EntryPackUnavailableError", () =>
@@ -781,7 +781,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
         : input.reservation;
       // The contact is final here, so the list is checked against the
       // address the reservation books under.
-      const officePeople = yield* validateSubmittedOfficePeople(
+      const reservationPeople = yield* validateSubmittedReservationPeople(
         input.people,
         reservation
       );
@@ -804,7 +804,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
         checkoutSessionId: input.checkoutSessionId,
         checkoutAttemptId: input.checkoutAttemptId,
         reservation,
-        people: officePeople,
+        people: reservationPeople,
         ...(entryPackId && { entryPackId }),
       });
       yield* Effect.annotateLogsScoped({
@@ -983,18 +983,23 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
           table: ({ endsAt }) => Temporal.Instant.from(endsAt),
         })
       );
-      const sealedOfficePeople =
-        officePeople && peopleEndsAt
+      const sealedReservationPeople =
+        reservationPeople && peopleEndsAt
           ? {
-              valid: officePeople,
-              sealed: yield* sealOfficePeople(officePeople, peopleEndsAt).pipe(
+              valid: reservationPeople,
+              sealed: yield* sealReservationPeople(
+                reservationPeople,
+                peopleEndsAt
+              ).pipe(
                 Effect.provide(ReservationInviteeEmailKeys.OverSealedStateKeys)
               ),
             }
           : undefined;
       const completeHold = Effect.gen(function* () {
         const hold = yield* holds.holdForAttempt({
-          ...(sealedOfficePeople && { officePeople: sealedOfficePeople }),
+          ...(sealedReservationPeople && {
+            reservationPeople: sealedReservationPeople,
+          }),
           ...(reservation.kind === "table" && {
             recheckTeamTableAuthority: accountSections.withActiveAccount(
               accountId,

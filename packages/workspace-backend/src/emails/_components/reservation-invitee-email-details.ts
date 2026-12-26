@@ -12,7 +12,7 @@ import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/
 import type { WorkspaceEmailDetail } from "../workspace-email-detail";
 
 /** What an invited person's emails say about the space they were invited to. */
-export interface OfficeInviteeEmailReservation {
+export interface ReservationInviteeEmailReservation {
   readonly reservedFrom: Temporal.Instant;
   readonly reservedUntil: Temporal.Instant;
   /** The booker's name, as the invitation names them. */
@@ -24,8 +24,8 @@ export interface OfficeInviteeEmailReservation {
  * The space, its date and who booked it: all an invited person sees of the
  * order. Never the price, the references, the other people or a door code.
  */
-export const officeInviteeEmailDetails = (
-  reservation: OfficeInviteeEmailReservation,
+export const reservationInviteeEmailDetails = (
+  reservation: ReservationInviteeEmailReservation,
   locale: Locale
 ): WorkspaceEmailDetail[] => [
   {
@@ -61,8 +61,8 @@ export const officeInviteeEmailDetails = (
 ];
 
 /** Why the invited person got the email, and where to ask. */
-export const officeInviteeEmailReason = (
-  reservation: Pick<OfficeInviteeEmailReservation, "bookedBy">,
+export const reservationInviteeEmailReason = (
+  reservation: Pick<ReservationInviteeEmailReservation, "bookedBy">,
   locale: Locale
 ) =>
   m.officeInvitationReason(

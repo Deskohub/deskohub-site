@@ -2,8 +2,8 @@ import type {
   CustomerAccountState,
   CustomerBookingQuote,
   CustomerBookingSelection,
+  CustomerCheckoutPeople,
   CustomerLocale,
-  CustomerOfficePeople,
   CustomerTeamTableQuote,
 } from "@deskohub/workspace-customer-api";
 import { Cause, Option } from "effect";
@@ -170,7 +170,7 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
   /** Overnight cowork only: the stay's times from the catalog. */
   readonly overnightStay?: CoworkOvernightStay;
   /** Office and Team Table: who is coming. */
-  readonly people?: CustomerOfficePeople;
+  readonly people?: CustomerCheckoutPeople;
 }): Option.Option<BookingRequest & { readonly selection: Selection }> =>
   blockers.length > 0
     ? Option.none()

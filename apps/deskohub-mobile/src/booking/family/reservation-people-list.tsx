@@ -15,16 +15,16 @@ import { PersonRow } from "../../ui/person-row";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
 import {
-  addOfficePerson,
+  addReservationPerson,
   addYou,
-  canAddOfficePerson,
-  canRemoveOfficePerson,
-  type OfficePeople,
-  officePeopleCount,
+  canAddReservationPerson,
+  canRemoveReservationPerson,
+  type ReservationPeople,
   removeInvitee,
   removeYou,
-} from "../selection/office-people";
-import type { OfficeContact } from "./office-booking-model";
+  reservationPeopleCount,
+} from "../selection/reservation-people";
+import type { ReservationBookingContact } from "./office-booking-model";
 
 /**
  * Who is coming on the office's Choose step: You and the invited people,
@@ -32,7 +32,7 @@ import type { OfficeContact } from "./office-booking-model";
  * a seat is free, "Add yourself" once You is off the list, and that
  * everyone gets the door PIN by email.
  */
-export function OfficePeopleList({
+export function ReservationPeopleList({
   people,
   contact,
   maximumSeats,
@@ -42,11 +42,11 @@ export function OfficePeopleList({
   showPinNote = true,
   minimumAttendees = 1,
 }: {
-  readonly people: OfficePeople;
+  readonly people: ReservationPeople;
   /** None while the account can't be read: no You row, and no Add yourself. */
-  readonly contact: Option.Option<OfficeContact>;
+  readonly contact: Option.Option<ReservationBookingContact>;
   readonly maximumSeats: Option.Option<number>;
-  readonly onChange: (people: OfficePeople) => void;
+  readonly onChange: (people: ReservationPeople) => void;
   readonly locale: AppLocale;
   readonly fullMessage?: string;
   readonly showPinNote?: boolean;
@@ -55,11 +55,11 @@ export function OfficePeopleList({
 }) {
   const [typed, setTyped] = useState("");
   const [invalid, setInvalid] = useState(false);
-  const removable = canRemoveOfficePerson(people, minimumAttendees);
-  const roomLeft = canAddOfficePerson(people, maximumSeats);
+  const removable = canRemoveReservationPerson(people, minimumAttendees);
+  const roomLeft = canAddReservationPerson(people, maximumSeats);
   const you = Option.getOrUndefined(contact);
   const add = () => {
-    const addition = addOfficePerson(people, typed, {
+    const addition = addReservationPerson(people, typed, {
       contactEmail: Option.map(contact, ({ email }) => email),
       maximumSeats,
     });
@@ -151,7 +151,7 @@ export function OfficePeopleList({
             <Text variant="bodySmall" tone="muted" style={listRowLayout.text}>
               {fullMessage ??
                 m.booking_office_people_full(
-                  { count: officePeopleCount(people) },
+                  { count: reservationPeopleCount(people) },
                   { locale }
                 )}
             </Text>

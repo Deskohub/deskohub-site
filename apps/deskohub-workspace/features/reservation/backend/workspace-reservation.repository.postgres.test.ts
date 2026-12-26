@@ -1240,7 +1240,7 @@ describe.skipIf(!testDatabase)(
             updatedAt: claimedAt,
             cancellationCause: "customer_withdrawal",
             reservationConfirmedAt: at(0),
-            officeContactAttends: false,
+            reservationContactAttends: false,
             reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
           }
         );

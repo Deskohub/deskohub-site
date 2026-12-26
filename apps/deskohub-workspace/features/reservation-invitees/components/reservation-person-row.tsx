@@ -8,7 +8,7 @@ import { cn } from "@/shared/utils";
  * "You" tag on the contact's row, and a remove button where the list is
  * still editable.
  */
-export function OfficePersonRow({
+export function ReservationPersonRow({
   avatar,
   children,
   contactRow = false,

@@ -5,7 +5,7 @@ import {
   reservationOrderSchema,
 } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Schema } from "effect";
-import { validateSubmittedOfficePeople } from "./office-people-submission";
+import { validateSubmittedReservationPeople } from "./reservation-people-submission";
 
 const officeDay = Temporal.Now.plainDateISO().add({ days: 7 }).toString();
 const contact = {
@@ -28,36 +28,36 @@ const office = (seats: number) =>
   });
 
 const rejection = (
-  people: Parameters<typeof validateSubmittedOfficePeople>[0],
+  people: Parameters<typeof validateSubmittedReservationPeople>[0],
   reservation: ReservationOrderData
 ) =>
   Effect.runSync(
-    validateSubmittedOfficePeople(people, reservation).pipe(
+    validateSubmittedReservationPeople(people, reservation).pipe(
       Effect.flip,
       Effect.map((error) => error.rejection._tag)
     )
   );
 
-describe("validateSubmittedOfficePeople", () => {
+describe("validateSubmittedReservationPeople", () => {
   test("Team Table reserves the selected capacity even when fewer people are coming", () => {
     const table = { kind: "table", seats: 4, email: contact.email } as const;
     const invitee = testEmailAddress("table-invitee");
     expect(
       Effect.runSync(
-        validateSubmittedOfficePeople(
+        validateSubmittedReservationPeople(
           { contactAttends: true, invitees: [invitee] },
           table
         )
       )
     ).toEqual({ contactAttends: true, invitees: [invitee] });
     expect(
-      Effect.runSync(validateSubmittedOfficePeople(undefined, table))
+      Effect.runSync(validateSubmittedReservationPeople(undefined, table))
     ).toEqual({ contactAttends: true, invitees: [] });
   });
 
   test("books seats alone when no people list is sent", () => {
     expect(
-      Effect.runSync(validateSubmittedOfficePeople(undefined, office(3)))
+      Effect.runSync(validateSubmittedReservationPeople(undefined, office(3)))
     ).toBeUndefined();
   });
 
@@ -65,7 +65,7 @@ describe("validateSubmittedOfficePeople", () => {
     const invitee = testEmailAddress("office-invitee");
     expect(
       Effect.runSync(
-        validateSubmittedOfficePeople(
+        validateSubmittedReservationPeople(
           { contactAttends: true, invitees: [` ${invitee.toUpperCase()} `] },
           office(2)
         )
@@ -118,6 +118,6 @@ describe("validateSubmittedOfficePeople", () => {
           coffee: false,
         })
       )
-    ).toBe("NotOffice");
+    ).toBe("PeopleNotSupported");
   });
 });

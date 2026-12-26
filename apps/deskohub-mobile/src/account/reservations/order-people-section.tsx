@@ -10,8 +10,8 @@ import CircleUserRound from "lucide-react-native/icons/circle-user-round";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import {
-  type OfficeContact,
-  officeContactOf,
+  type ReservationBookingContact,
+  reservationBookingContactOf,
 } from "../../booking/family/office-booking-model";
 import { BookingSectionHeading } from "../../booking/ui/booking-section-heading";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
@@ -89,9 +89,9 @@ export function OrderPeopleSection({
 }) {
   const locale = useAppLocale();
   const toast = useToast();
-  const contact: Option.Option<OfficeContact> = Option.flatMap(
+  const contact: Option.Option<ReservationBookingContact> = Option.flatMap(
     AsyncResult.value(useAtomValue(accountAtom)),
-    officeContactOf
+    reservationBookingContactOf
   );
   const history = useAtomValue(reservationsListAtom);
   const reservation = useAtomValue(reservationOfOrderAtom(order.orderId));

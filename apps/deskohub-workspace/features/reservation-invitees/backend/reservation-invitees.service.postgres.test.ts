@@ -41,10 +41,6 @@ import { CustomerAccountLinkRepository } from "@/features/account/backend/custom
 import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "@/features/account/backend/customer-dotypos-adapter.service";
 import { CustomerInvitedReservationsService } from "@/features/customer-api/customer-invited-reservations.service";
-import {
-  InviteeEmail,
-  type ValidOfficePeople,
-} from "@/features/office/office-people";
 import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
 import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
@@ -57,6 +53,10 @@ import {
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
+import {
+  InviteeEmail,
+  type ValidReservationPeople,
+} from "@/features/reservation-invitees/reservation-people";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
@@ -86,8 +86,8 @@ import { ReservationInviteeNoticeWorker } from "./reservation-invitee-notice-wor
 import {
   getBookedPeopleQuery,
   ReservationInvitees,
-  recordOfficeInvitees,
-  sealOfficePeople,
+  recordReservationInvitees,
+  sealReservationPeople,
 } from "./reservation-invitees.service";
 
 /** What the simulated providers do with the next delivery attempt. */
@@ -161,7 +161,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
 
   const record = (
     reservationId: WorkspaceReservationId,
-    people: ValidOfficePeople,
+    people: ValidReservationPeople,
     options: {
       readonly accessEndsAt?: Temporal.Instant;
       readonly ring?: string;
@@ -169,12 +169,12 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
   ) =>
     run(
       Effect.gen(function* () {
-        const sealed = yield* sealOfficePeople(
+        const sealed = yield* sealReservationPeople(
           people,
           options.accessEndsAt ?? Temporal.Instant.from("2030-03-05T23:00:00Z")
         );
         const { transaction } = yield* WorkspaceDatabase;
-        yield* transaction(recordOfficeInvitees(reservationId, sealed));
+        yield* transaction(recordReservationInvitees(reservationId, sealed));
       }),
       options.ring
     );
@@ -365,7 +365,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       testDatabase.db
         .update(workspaceReservations)
         .set({
-          officeContactAttends: false,
+          reservationContactAttends: false,
           reservationDetails: { kind: "office", seats: 2, dayCount: 1 },
         })
         .where(eq(workspaceReservations.id, id))
@@ -395,7 +395,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       testDatabase.db
         .update(workspaceReservations)
         .set({
-          officeContactAttends: false,
+          reservationContactAttends: false,
           reservationDetails: { kind: "office", seats: 2, dayCount: 1 },
         })
         .where(eq(workspaceReservations.id, id))
@@ -501,7 +501,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
     await Effect.runPromise(
       testDatabase.db
         .update(workspaceReservations)
-        .set({ officeContactAttends: teamTable, reservationDetails })
+        .set({ reservationContactAttends: teamTable, reservationDetails })
         .where(eq(workspaceReservations.id, id))
     );
     const address = invitee("worker-recovery");
@@ -1634,7 +1634,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       testDatabase.db
         .update(workspaceReservations)
         .set({
-          officeContactAttends: false,
+          reservationContactAttends: false,
           reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
         })
         .where(eq(workspaceReservations.id, id))
@@ -1643,7 +1643,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
       testDatabase.db
         .update(workspaceReservations)
         .set({
-          officeContactAttends: true,
+          reservationContactAttends: true,
           reservationDetails: defaultTableDetails,
         })
         .where(eq(workspaceReservations.id, tableOrderId))
@@ -1817,7 +1817,7 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
           testDatabase.db
             .update(workspaceReservations)
             .set({
-              officeContactAttends: false,
+              reservationContactAttends: false,
               reservationDetails: { kind: "office", seats: 1, dayCount: 1 },
             })
             .where(eq(workspaceReservations.id, id))
