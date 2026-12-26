@@ -35,12 +35,12 @@ import {
 import type { ReturnedPackEntry } from "../../../passes/backend/entry-pack-redemption";
 import { createReservationAccessToken } from "../../../reservation/backend/reservation-access-token";
 import {
-  getReservationAccessPath,
-  getReservationInvoicePath,
+  resolveReservationAccessPath,
+  resolveReservationInvoicePath,
 } from "../../../reservation/backend/reservation-access-url";
 import type { WorkspaceReservationDetails } from "../../../reservation/backend/workspace-reservation.service";
 import { ReservationInvitations } from "../../../reservation-invitees/backend/reservation-invitations.service";
-import { getReservationStatusPath } from "../checkout/reservation-status-url";
+import { resolveReservationStatusPath } from "../checkout/reservation-status-url";
 import {
   customerAccessEmailKind,
   paidFulfillmentSource,
@@ -300,22 +300,20 @@ const createPreviewNetworkQrPng = () =>
  * The author's status page link. The author's own session authorizes the
  * page, so the link carries no reservation capability.
  */
-const createAuthorStatusUrl = (input: {
+const createAuthorStatusUrl = Effect.fn(
+  "WorkspaceReservationEmailService.createAuthorStatusUrl"
+)(function* (input: {
   readonly reservation: WorkspaceReservationDetails;
   readonly locale: Locale;
-}) =>
-  workspaceCallbackOriginConfig.pipe(
-    Effect.map((origin) =>
-      new URL(
-        getReservationStatusPath({
-          locale: input.locale,
-          orderId: input.reservation.id,
-          setBypassCookie: true,
-        }),
-        origin
-      ).toString()
-    )
-  );
+}) {
+  const origin = yield* workspaceCallbackOriginConfig;
+  const path = yield* resolveReservationStatusPath({
+    locale: input.locale,
+    orderId: input.reservation.id,
+    setBypassCookie: true,
+  });
+  return new URL(path, origin).toString();
+});
 
 export const createReservationAuthorEmailPreviewHtml = Effect.fn(
   "WorkspaceReservationEmailService.renderAuthorPreview"
@@ -361,22 +359,20 @@ export class WorkspaceReservationEmailService extends Context.Service<
       )(function* (
         reservation: WorkspaceReservationDetails,
         linkLocale: Locale,
-        getPath: typeof getReservationAccessPath
+        resolvePath: typeof resolveReservationAccessPath
       ) {
         const origin = yield* workspaceCallbackOriginConfig;
         const accessToken = yield* createReservationAccessToken(
           { orderId: reservation.id, locale: linkLocale },
           { now: () => reservation.reservedFrom.epochMilliseconds }
         );
-        return new URL(
-          getPath({
-            locale: linkLocale,
-            orderId: reservation.id,
-            accessToken,
-            setBypassCookie: true,
-          }),
-          origin
-        ).toString();
+        const path = yield* resolvePath({
+          locale: linkLocale,
+          orderId: reservation.id,
+          accessToken,
+          setBypassCookie: true,
+        });
+        return new URL(path, origin).toString();
       });
 
       const createCustomerAccessUrls = Effect.fn(
@@ -389,7 +385,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
           accessUrl: yield* createProtectedReservationUrl(
             reservation,
             locale,
-            getReservationAccessPath
+            resolveReservationAccessPath
           ),
           // The invoice page issues the invoice in the reservation's locale
           // and validates it against the URL, so its link keeps that locale
@@ -397,7 +393,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
           invoiceUrl: yield* createProtectedReservationUrl(
             reservation,
             getReservationLocale(reservation.locale),
-            getReservationInvoicePath
+            resolveReservationInvoicePath
           ),
         };
       });
@@ -532,7 +528,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
                 ? yield* createProtectedReservationUrl(
                     reservation,
                     locale,
-                    getReservationAccessPath
+                    resolveReservationAccessPath
                   ).pipe(Effect.mapError(accessUrlError))
                 : undefined;
               return yield* renderReservationRestorationEmail({

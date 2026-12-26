@@ -33,7 +33,7 @@ import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react
 import { workspaceEmailRecipient } from "../../../shared/backend/email/workspace-email-recipients";
 import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 import { workspaceCallbackOriginConfig } from "../../../shared/deployment/workspace-url.config";
-import { getReservationInvitationPath } from "../../reservation/backend/protected-reservation-path";
+import { resolveReservationInvitationPath } from "../../reservation/backend/protected-reservation-path";
 import {
   createReservationInvitationToken,
   type ReservationInvitationInvalid,
@@ -100,9 +100,6 @@ export class ReservationInvitations extends Context.Service<
       const emailConfig = yield* EmailConfigTag;
       const invitees = yield* ReservationInvitees;
       const reservations = yield* WorkspaceReservationRepository;
-      const deploymentEnvironment = yield* deploymentStageConfig.pipe(
-        Effect.orDie
-      );
 
       /** The stored order and who is coming to it, if it has a people list. */
       const loadBooked = (reservation: WorkspaceReservationDetails) =>
@@ -164,15 +161,13 @@ export class ReservationInvitations extends Context.Service<
           { orderId: reservation.id, inviteeId, locale },
           { now: () => reservation.reservedFrom.epochMilliseconds }
         );
-        return new URL(
-          getReservationInvitationPath({
-            locale,
-            orderId: reservation.id,
-            invitationToken,
-            setBypassCookie: true,
-          }),
-          origin
-        ).toString();
+        const path = yield* resolveReservationInvitationPath({
+          locale,
+          orderId: reservation.id,
+          invitationToken,
+          setBypassCookie: true,
+        });
+        return new URL(path, origin).toString();
       });
 
       const render = (input: {
@@ -183,25 +178,25 @@ export class ReservationInvitations extends Context.Service<
         readonly element: React.ReactElement;
         readonly subject: string;
       }) =>
-        renderWorkspaceEmail(input.element).pipe(
-          Effect.map(
-            (rendered): InviteeNoticeEmail => ({
-              from: emailConfig.defaultFrom,
-              to: { email: input.to },
-              replyTo: workspaceEmailRecipient,
-              subject: input.subject,
-              html: rendered.html,
-              text: rendered.text,
-              tags: [input.category],
-              idempotencyKey: input.idempotencyKey,
-              sensitiveContent: true,
-              metadata: {
-                deploymentEnvironment,
-                source: invitationSource,
-                workspaceReservationId: input.reservation.id,
-              },
-            })
-          )
+        Effect.zipWith(
+          renderWorkspaceEmail(input.element),
+          deploymentStageConfig.pipe(Effect.orDie),
+          (rendered, deploymentEnvironment): InviteeNoticeEmail => ({
+            from: emailConfig.defaultFrom,
+            to: { email: input.to },
+            replyTo: workspaceEmailRecipient,
+            subject: input.subject,
+            html: rendered.html,
+            text: rendered.text,
+            tags: [input.category],
+            idempotencyKey: input.idempotencyKey,
+            sensitiveContent: true,
+            metadata: {
+              deploymentEnvironment,
+              source: invitationSource,
+              workspaceReservationId: input.reservation.id,
+            },
+          })
         );
 
       return ReservationInvitations.of({
