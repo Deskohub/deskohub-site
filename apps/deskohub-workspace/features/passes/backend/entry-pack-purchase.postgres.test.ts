@@ -112,6 +112,7 @@ import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { makeReferralInvitationCandidate } from "@/features/referrals/referral-benefits";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { deliveryReportHandlers } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
 import {
@@ -2898,6 +2899,58 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         to: { email },
         idempotencyKey: `entry-pack-purchase:${payment.orderId}`,
       });
+    });
+
+    test("a withdrawn pack whose payment was recovered late keeps its voucher given back", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(db, 2_000);
+      await payment.pay();
+      await payment.notify("failure");
+      await payment.notify("success");
+      const claim = async () =>
+        (
+          await db.pool.query(
+            `select vr.state, vr.release_reason from voucher_redemptions vr
+             join payment_attempts pa on pa.id = vr.payment_attempt_id
+             where pa.order_id = $1`,
+            [payment.orderId]
+          )
+        ).rows;
+      expect(await claim()).toEqual([
+        { state: "redeemed", release_reason: null },
+      ]);
+      const submittedAt = Temporal.Now.instant();
+      await db.pool.query(
+        "update pass_purchases set buyer_confirmation_delivered_at = $2 where id = $1",
+        [payment.orderId, submittedAt.subtract({ minutes: 1 }).toString()]
+      );
+      const paid = currencyCZK(113_000);
+      await Effect.runPromise(
+        Effect.flatMap(WithdrawalRepository, (withdrawals) =>
+          withdrawals.record({
+            contract: { kind: "entry-pack", id: payment.orderId },
+            accountId,
+            locale: "en-US",
+            contractLabel: "Synthetic pack",
+            statementName: "Fixture Buyer",
+            submittedAt,
+            periodEndsAt: submittedAt.add({ hours: 24 * 14 }),
+            paidAmount: paid,
+            refundAmount: paid,
+            refundBasis: { kind: "full" },
+          })
+        ).pipe(
+          Effect.provide(WithdrawalRepository.Default),
+          Effect.provide(db.layer)
+        )
+      );
+      const released = [
+        { state: "released", release_reason: "customer_withdrawal" },
+      ];
+      expect(await claim()).toEqual(released);
+      await payment.notify("success");
+      await payment.reconcile(submittedAt.add({ minutes: 10 }));
+      expect(await claim()).toEqual(released);
     });
 
     test.each([2_000, 115_000])(
