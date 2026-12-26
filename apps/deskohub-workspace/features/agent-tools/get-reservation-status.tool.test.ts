@@ -135,6 +135,24 @@ describe("get_reservation_status", () => {
     );
   });
 
+  test("reports a replaced booking as cancelled, whatever its payment came to", async () => {
+    getStatus.mockImplementationOnce(({ orderId }) =>
+      Effect.succeed({
+        kind: "cowork",
+        orderId,
+        returnOutcome: "unknown",
+        status: "reservation_cancelled",
+        paymentStatus: "failed",
+        fulfillmentStatus: "not_started",
+      })
+    );
+
+    expect(await status()).toMatchObject({
+      _tag: "Success",
+      success: { status: "reservation_cancelled", payment_status: "failed" },
+    });
+  });
+
   test("reports an overnight Reserved Desk stay by its booked time", async () => {
     getStatus.mockImplementationOnce(({ orderId }) =>
       Effect.succeed({

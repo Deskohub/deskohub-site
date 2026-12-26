@@ -18,6 +18,7 @@ import {
   recordOperatorCancellation,
   recordOperatorCancellationClaim,
 } from "@deskohub/workspace-backend/features/administration/reservation-cancellation-record";
+import { findSupersedableHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
 import {
   WorkspaceReservationRepository,
   WorkspaceReservationSessionTakenError,
@@ -29,10 +30,13 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
   customerEvents,
+  latePaymentRecoveries,
   paymentAttempts,
+  paymentStates,
   reservationAccessGrants,
   reservationInviteeNotices,
   reservationInvitees,
+  reservationStates,
   workspaceReservations,
 } from "@/db/schema";
 import {
@@ -334,14 +338,13 @@ describe.skipIf(!testDatabase)(
           repository.recordHoldCleanupSkipped({
             id,
             holdExpiredAt: at(30),
-            failureCode: "provider_unavailable",
           })
         );
 
         const stored = await readReservation(id);
         expect(stored?.reservationState).toBe("held");
         expect(stored?.reservationHoldExpiredAt).toEqual(at(30));
-        expect(stored?.failureCode).toBe("provider_unavailable");
+        expect(stored?.holdOutcome).toBe("payment_unconfirmed");
       });
 
       test.each([
@@ -365,7 +368,6 @@ describe.skipIf(!testDatabase)(
             repository.recordHoldCleanupSkipped({
               id,
               holdExpiredAt: at(30),
-              failureCode: "provider_unavailable",
             })
           );
 
@@ -680,6 +682,67 @@ describe.skipIf(!testDatabase)(
           "cancellation_failed"
         );
       });
+    });
+
+    describe("replacing an unpaid hold", () => {
+      const cases = [
+        ...paymentStates.flatMap((payment) =>
+          [false, true].map((late) => ({
+            reservation: "held" as const,
+            payment,
+            late,
+          }))
+        ),
+        ...reservationStates
+          .filter((reservation) => reservation !== "held")
+          .map((reservation) => ({
+            reservation,
+            payment: "not_started" as const,
+            late: false,
+          })),
+      ];
+
+      test.each(cases)(
+        "claims a $reservation reservation with payment $payment (late payment: $late) only where the shared rule releases it",
+        async ({ reservation, payment, late }) => {
+          const id = await insertReservation({ reservation, payment });
+          if (late) {
+            const paymentAttemptId = await insertActivePaymentAttempt(id, {
+              state: "failed",
+              failureCode: "nexi_payment_failed",
+            });
+            await Effect.runPromise(
+              testDatabase.db.insert(latePaymentRecoveries).values({
+                paymentAttemptId,
+                workspaceReservationId: id,
+                state: "pending",
+                originalDotyposReservationId: DotyposReservationIdSchema.make(
+                  `dotypos-${crypto.randomUUID()}`
+                ),
+                verifiedPaidAt: at(1),
+              })
+            );
+          }
+          const releases =
+            reservation === "held" &&
+            payment !== "pending" &&
+            payment !== "paid";
+
+          const hold = await run((repository) =>
+            Effect.gen(function* () {
+              const stored = yield* repository.findById(id);
+              assert(stored);
+              return findSupersedableHold(stored);
+            })
+          );
+          const claimed = await run((repository) =>
+            repository.claimSupersessionCancellation(id)
+          );
+
+          expect(hold !== undefined).toBe(releases);
+          expect(claimed !== null).toBe(releases);
+        }
+      );
     });
 
     describe("administration cancellation", () => {

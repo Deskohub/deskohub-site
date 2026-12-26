@@ -273,14 +273,15 @@ const insertDiscountedBooking = async (input: {
     refund_required: "required",
   } as const;
   await requireTestDatabase(testDatabase).pool.query(
-    `insert into payment_attempts (id, workspace_reservation_id, provider, provider_order_id, state, failure_code, refund_state, refunded_amount_value, refunded_at, amount_value, amount_exponent, currency)
-     values ($1, $2, 'nexi', $3, $4, $5, $6, $7, $8, 100000, 2, $9)`,
+    `insert into payment_attempts (id, workspace_reservation_id, provider, provider_order_id, state, failure_code, unpaid_outcome, refund_state, refunded_amount_value, refunded_at, amount_value, amount_exponent, currency)
+     values ($1, $2, 'nexi', $3, $4, $5, $6, $7, $8, $9, 100000, 2, $10)`,
     [
       attemptId,
       reservationId,
       `order-${uniqueId()}`,
       paid ? "paid" : "expired",
       paid ? null : "payment_abandoned_after_provider_cutoff",
+      paid ? null : "abandoned",
       refundStates[input.attempt],
       input.attempt === "refunded"
         ? (input.refundedAmountValue ?? 100000)

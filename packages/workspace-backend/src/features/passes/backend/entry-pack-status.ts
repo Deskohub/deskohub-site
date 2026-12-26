@@ -1,4 +1,6 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { isCardPaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
+import { getPaymentAttemptAbandonmentCutoff } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import {
   isEndedUnpaidPaymentState,
   type OrderId,
@@ -118,7 +120,12 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
   let observation: "no_activity" | "unknown" | undefined;
   let checkedPayment = false;
   let confirmedUnpaid = false;
-  if (paymentState === "pending" && attempt?.provider === "nexi") {
+  let declined = false;
+  if (
+    paymentState === "pending" &&
+    attempt &&
+    isCardPaymentProvider(attempt.provider)
+  ) {
     const finalization = yield* ProviderPaymentFinalizationService;
     const result = yield* finalization
       .finalizePendingProviderPayment({
@@ -138,7 +145,8 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     if (result === "provider_verification_failed") observation = "unknown";
   } else if (
     isEndedUnpaidPaymentState(paymentState) &&
-    attempt?.provider === "nexi" &&
+    attempt &&
+    isCardPaymentProvider(attempt.provider) &&
     attempt.refundState === "not_required"
   ) {
     const verification = yield* LatePaymentVerificationService;
@@ -148,6 +156,7 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
       verificationDeadline,
     });
     confirmedUnpaid = outcome === "confirmed_unpaid";
+    declined = outcome === "declined";
     checkedPayment = true;
   }
 
@@ -278,14 +287,23 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     return {
       ...details,
       status: "pending",
-      paymentPage:
-        page && "providerRedirectUrl" in page
-          ? page.providerRedirectUrl
-          : undefined,
+      ...(page &&
+        "providerRedirectUrl" in page && {
+          paymentPage: page.providerRedirectUrl,
+        }),
     } as const;
   }
-  const priorConfirmed = confirmedUnpaid && row.attempt?.id === attempt?.id;
-  if (row.attempt?.provider === "nexi" && !priorConfirmed) {
+  const isSameAttempt = row.attempt?.id === attempt?.id;
+  // Only a closed payment page allows another payment for the order; a
+  // declined card is reason enough to say the payment failed.
+  const priorConfirmed = confirmedUnpaid && isSameAttempt;
+  const priorDeclined = declined && isSameAttempt;
+  if (
+    row.attempt &&
+    isCardPaymentProvider(row.attempt.provider) &&
+    !priorConfirmed &&
+    !priorDeclined
+  ) {
     return { ...details, status: "checking" } as const;
   }
   const now = yield* currentInstant;
@@ -302,16 +320,27 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
         ? `/${row.locale}/passes/unlimited?order=${orderId}&step=pay`
         : getEntryPackPayPath(row.locale, orderId);
   }
+  // Another card can still pay a declined order on its open payment page. The
+  // provider doesn't always say when that page closed, so its window decides.
+  const paymentPageOpen =
+    priorDeclined &&
+    row.attempt &&
+    Temporal.Instant.compare(
+      now,
+      getPaymentAttemptAbandonmentCutoff(row.attempt)
+    ) < 0;
   return {
     ...details,
     status:
       row.paymentState === "cancelled" || row.paymentState === "expired"
         ? row.paymentState
         : "failed",
-    retryPath,
-    ...(viewer === "buyer" &&
-      retryPath &&
-      row.attempt && { priorPaymentAttemptId: row.attempt.id }),
+    ...(paymentPageOpen && { paymentPageOpen }),
+    ...(retryPath && {
+      retryPath,
+      ...(viewer === "buyer" &&
+        row.attempt && { priorPaymentAttemptId: row.attempt.id }),
+    }),
   } as const;
 });
 

@@ -6,6 +6,7 @@ import type { Effect } from "effect";
 import type {
   FulfillmentState,
   PaymentAttemptState,
+  PaymentAttemptUnpaidOutcome,
   PaymentState,
   ReservationState,
   WebhookEventState,
@@ -69,6 +70,7 @@ export type CheckoutRow = {
   last_provider_operation_id: string | null;
   last_provider_status: string | null;
   payment_failure_code: string | null;
+  payment_unpaid_outcome: PaymentAttemptUnpaidOutcome | null;
   webhook_id: StoredWebhookEventId | null;
   webhook_provider: string | null;
   webhook_event_id: string | null;

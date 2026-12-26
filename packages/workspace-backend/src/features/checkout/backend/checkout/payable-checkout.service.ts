@@ -16,6 +16,7 @@ import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos
 import type { SealedStateTokenError } from "../../../../shared/sealed-state";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { findReservationEntryClaim } from "../../../passes/backend/reservation-entry-claim";
+import { findSupersedableHold } from "../../../reservation/backend/reservation-supersession";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
@@ -43,6 +44,7 @@ import {
   getPayStateBinding,
 } from "./pay-state-contract";
 import { withPayStateHoldExpiry } from "./pay-state-hold-deadline";
+import { isUnopenedPaymentAttempt } from "./reusable-payment-attempt";
 
 /**
  * A reservation that holds its booking until its stored deadline, under the
@@ -112,6 +114,17 @@ export interface IPayableCheckout {
     OpenCheckout,
     CheckoutUnavailableError | PayableCheckoutReadError
   >;
+  /**
+   * The hold a new booking made from an opened Pay state would release, or
+   * undefined when it would release none: its order is no longer payable as
+   * `reconfirm` says, or `reservation-supersession.ts` keeps its hold.
+   */
+  readonly findReplaceableHold: (
+    state: SignedPayState
+  ) => Effect.Effect<
+    DotyposReservationId | undefined,
+    PayableCheckoutReadError
+  >;
 }
 
 const payableReservationReads = (db: WorkspaceDatabaseClient) => ({
@@ -178,16 +191,25 @@ export class PayableCheckout extends Context.Service<
             return yield* refuse("payment_ended");
           }
 
-          const retriedAttempt =
+          const newestAttempt =
             binding.kind === "order"
               ? yield* paymentAttempts.findNewestForReservation(reservation.id)
               : null;
-          const attemptRefusal = findPayStateAttemptRefusal(
-            binding,
-            reservation,
-            retriedAttempt?.id ?? null
-          );
+          // The retry this state paid has no page yet, so the state may still
+          // open it; it starts no other payment.
+          const opensUnopenedAttempt =
+            newestAttempt !== null &&
+            newestAttempt.id === reservation.activePaymentAttemptId &&
+            isUnopenedPaymentAttempt(newestAttempt, yield* currentInstant);
+          const attemptRefusal = opensUnopenedAttempt
+            ? undefined
+            : findPayStateAttemptRefusal(
+                binding,
+                reservation,
+                newestAttempt?.id ?? null
+              );
           if (attemptRefusal) return yield* refuse(attemptRefusal);
+          const retriedAttempt = opensUnopenedAttempt ? null : newestAttempt;
           // An order-bound state carries no raw session id: only the order's
           // stored session key is known.
           if (binding.kind === "session") {
@@ -289,7 +311,7 @@ export class PayableCheckout extends Context.Service<
                 id: retriedAttempt.id,
                 provider: retriedAttempt.provider,
                 state: retriedAttempt.state,
-                failureCode: retriedAttempt.failureCode,
+                unpaidOutcome: retriedAttempt.unpaidOutcome,
               },
             }),
           };
@@ -305,6 +327,18 @@ export class PayableCheckout extends Context.Service<
             return yield* reconfirm(state, input.blockPaymentRetry);
           }),
           reconfirm,
+          findReplaceableHold: Effect.fn("payableCheckout.findReplaceableHold")(
+            (state) =>
+              reconfirm(state).pipe(
+                Effect.map(({ reservation }) =>
+                  findSupersedableHold(reservation)
+                ),
+                Effect.catchTag(
+                  "CheckoutUnavailableError",
+                  () => Effect.undefined
+                )
+              )
+          ),
         });
       })
     );

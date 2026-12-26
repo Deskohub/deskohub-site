@@ -216,6 +216,8 @@ const Refusal = [
     reason: purchaseErrorReason,
     /** The buyer's newer Unlimited purchase ended this one. */
     replacedByNewerPurchase: Schema.optionalKey(Schema.Literal(true)),
+    /** The payment page couldn't be opened; paying again asks for it anew. */
+    paymentPageUnavailable: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({ status: Schema.Literal("signed_out") }),
 ] as const;
@@ -326,6 +328,8 @@ const ended = <Status extends "cancelled" | "expired" | "failed">(
   Schema.Struct({
     status: Schema.Literal(status),
     ...passDetails,
+    /** The declined order can still be paid with another card at the provider. */
+    paymentPageOpen: Schema.optionalKey(Schema.Literal(true)),
     retryPath: Schema.optionalKey(Schema.NonEmptyString),
     priorPaymentAttemptId: Schema.optionalKey(Schema.NonEmptyString),
   });

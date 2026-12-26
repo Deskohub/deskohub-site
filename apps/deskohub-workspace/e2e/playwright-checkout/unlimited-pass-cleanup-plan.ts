@@ -3,7 +3,6 @@ import {
   type DotyposReservation,
   type DotyposReservationId,
 } from "@deskohub/dotypos";
-import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Data, Schema } from "effect";
 import type { WorkspaceReservationRow } from "@/db/schema/workspace-reservations";
@@ -133,7 +132,7 @@ type PassDayCleanupRow = Pick<
   | "authorAccountId"
   | "dotyposCustomerId"
   | "dotyposReservationId"
-  | "failureCode"
+  | "holdOutcome"
   | "id"
   | "passDayHoldGeneration"
   | "passDayHoldRequestedAt"
@@ -196,10 +195,7 @@ export const planUnlimitedPassDayRelease = ({
         "Unlimited pass day ownership did not match"
       );
     }
-    if (
-      row.failureCode === ambiguousPassDayHoldCode &&
-      !isUnlimitedPassDayReleased(row)
-    ) {
+    if (row.holdOutcome === "ambiguous" && !isUnlimitedPassDayReleased(row)) {
       throw new UnlimitedPassCleanupBlocked(
         "Unlimited pass has a recorded ambiguous hold"
       );

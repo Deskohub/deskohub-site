@@ -1,4 +1,3 @@
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { isEndedUnpaidPaymentState } from "@deskohub/workspace-domain/features/order/order";
 import { Config, Effect, Option, Schema } from "effect";
 import { logUnavailableFailure } from "../../../../shared/answer-unavailable";
@@ -27,7 +26,7 @@ export const selectCheckoutPaymentProvider = (
     isSyntheticE2EEmailRecipient(customer.email) &&
     retriedAttempt?.provider === "nexi" &&
     isEndedUnpaidPaymentState(retriedAttempt.state) &&
-    retriedAttempt.failureCode === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+    retriedAttempt.unpaidOutcome === "fallback_eligible"
   ) {
     return "mock";
   }

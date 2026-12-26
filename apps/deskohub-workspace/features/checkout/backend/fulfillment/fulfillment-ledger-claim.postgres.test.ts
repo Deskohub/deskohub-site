@@ -18,7 +18,6 @@ import {
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   FulfillmentLedger,
-  fulfillmentEmailFailureCode,
   type IFulfillmentLedger,
 } from "./fulfillment-ledger.repository";
 
@@ -54,7 +53,8 @@ describe.skipIf(!postgresDatabase)(
           at: paidAt,
           overrides: {
             ...(fulfillmentState === "failed" && {
-              fulfillmentFailureCode: fulfillmentEmailFailureCode,
+              fulfillmentEmailFailed: true,
+              fulfillmentFailureCode: "fulfillment_email_failed",
             }),
             ...overrides,
           },

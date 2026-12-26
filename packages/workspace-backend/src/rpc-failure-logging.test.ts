@@ -3,6 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { carryEarlierBookingRelease } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   AccountDataExportRpcs,
@@ -39,6 +40,7 @@ import { AvatarRpcHandlers } from "./features/account/avatar-rpc-handlers";
 import { CustomerInvoicesRpcHandlers } from "./features/account/customer-invoices-rpc-handlers";
 import { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
 import { WebMcpRpcHandlers } from "./features/agent-tools/web-mcp-rpc-handlers";
+import { AdvertisedPriceMismatchError } from "./features/checkout/backend/checkout/advertised-price-mismatch";
 import { CheckoutRpcHandlers } from "./features/checkout/checkout-rpc-handlers";
 import { releasedWhile } from "./features/feature-flags/backend/fixed-release-switches.test-utils";
 import { LegalRpcHandlers } from "./features/legal/legal-rpc-handlers";
@@ -52,6 +54,8 @@ import {
   getReservationAccessCookieName,
   sealReservationAccessCookie,
 } from "./features/reservation/backend/reservation-access-cookie";
+import { ReservationBooking } from "./features/reservation/backend/reservation-booking.service";
+import { WorkspaceTableUnavailableError } from "./features/reservation/backend/workspace-availability.service";
 import { ReservationPricingRpcHandlers } from "./features/reservation/pricing-rpc-handlers";
 import { ReservationInviteeRpcHandlers } from "./features/reservation-invitees/invitee-rpc-handlers";
 import { ReviewAccounts } from "./features/review-accounts/backend/review-accounts.repository";
@@ -59,7 +63,9 @@ import { WithdrawalRpcHandlers } from "./features/withdrawal/withdrawal-rpc-hand
 import {
   capturedCloudLog,
   databaseFailure,
+  databaseFailureCauses,
   expectNothingPersonal,
+  personal,
 } from "./shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "./workspace-rpc-handlers";
 
@@ -716,5 +722,83 @@ describe("a call that reads a sealed token without its signing setting", () => {
     });
     expect(keyFailures(lines)).toHaveLength(1);
     expect(lines.join("\n")).not.toContain("synthetic-handoff-token");
+  });
+});
+
+describe("a booking that failed after the earlier one was released", () => {
+  const taken = new WorkspaceTableUnavailableError({
+    date: "2099-06-10",
+    reservation: { kind: "cowork", entryTier: "open-space" },
+  });
+  const repriced = AdvertisedPriceMismatchError.inputMismatch();
+  const released = { earlierBookingReleased: true } as const;
+
+  const prepare = async (
+    failure: typeof taken | typeof repriced,
+    release: Partial<typeof released>
+  ) => {
+    const booking = ReservationBooking.FromCapabilities;
+    ReservationBooking.FromCapabilities = Layer.succeed(ReservationBooking, {
+      book: () => Effect.fail(carryEarlierBookingRelease(release)(failure)),
+    });
+    try {
+      return await run(
+        (client) =>
+          client("Checkout.preparePayState", {
+            submission: {
+              locale: "cs-CZ",
+              checkoutSessionId: "synthetic-session",
+              checkoutAttemptId: "synthetic-attempt",
+              advertisedPriceToken: "synthetic-token",
+              reservation: {
+                kind: "cowork",
+                entryTier: "open-space",
+                date: "2099-06-10",
+                coffee: false,
+                name: personal.name,
+                email: personal.email,
+                phone: "+420777777777",
+                billing: { purpose: "personal", invoice: "none" },
+              },
+            },
+          }),
+        Number.POSITIVE_INFINITY
+      );
+    } finally {
+      ReservationBooking.FromCapabilities = booking;
+    }
+  };
+
+  test.each([
+    ["a taken selection", taken, released, "unavailable"],
+    ["any other failure", repriced, released, "not_booked"],
+    ["any other failure without a release", repriced, {}, "unavailable"],
+  ] as const)("answers %s", async (_case, failure, release, reason) => {
+    const { result } = await prepare(failure, release);
+
+    expect(result).toMatchObject({
+      _tag: "Success",
+      success: { result: { status: "rejected", reason, ...release } },
+    });
+  });
+
+  test("still logs what failed, and nothing private", async () => {
+    const failure = new AdvertisedPriceMismatchError({
+      reason: "invalid_token",
+      message: `No price for ${personal.email}`,
+      cause: databaseFailure(),
+    });
+
+    const { lines } = await prepare(failure, released);
+
+    const logged = lines.filter((line) =>
+      line.includes('"AdvertisedPriceMismatchError"')
+    );
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain('"invalid_token"');
+    for (const cause of databaseFailureCauses) {
+      expect(logged[0]).toContain(`"${cause}"`);
+    }
+    expectNothingPersonal(lines);
   });
 });

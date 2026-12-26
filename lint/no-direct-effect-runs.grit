@@ -1,12 +1,27 @@
 engine biome(1.0)
 language js(typescript, jsx)
 
+// Only a host starts Effect programs. The backend modules named below are the
+// places where one meets code that isn't Effect:
+// - container-auth: Better Auth calls its hooks as plain async functions;
+// - agent-tools-container and web-mcp-container: each builds the
+//   `Request => Promise<Response>` handler its container route serves;
+// - share-across-requests: the process's shutdown hook awaits a promise;
+// - standalone-feature-flag-sources: flag classification is a promise, because
+//   the website keeps it in the Next.js cache behind the same functions;
+// - vercel-preview-protection-bypass: the website's proxy and the link builders
+//   both hosts share are synchronous.
+// The API's container-smoke is a host of its own: a script that proves the
+// image's native modules load, with no Workspace runtime.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/.*\.(?:ts|tsx)$",
-  not $name <: r".*\.(?:test|test-utils|rsc-fixture)\.(?:ts|tsx)$",
-  $body <: r"(?s).*run[A-Z].*",
+  $name <: r".*(?:apps/deskohub-workspace|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
+  not $name <: r".*packages/workspace-backend/src/(?:features/(?:account/auth/container-auth|agent-tools/(?:agent-tools|web-mcp)-container|checkout/backend/checkout/vercel-preview-protection-bypass|feature-flags/backend/standalone-feature-flag-sources)|shared/share-across-requests)\.ts$",
+  not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$|.*[.-]rsc-fixture\.(?:ts|tsx)$",
+  not $name <: r".*apps/deskohub-workspace-api/src/container-smoke\.ts$",
+  $body <: r"(?s).*\brun[A-Z].*",
   $body <: contains bubble {
-    `Effect.$method($...)` as $call where {
+    // The member itself, so `effect.pipe(Effect.runPromise)` is caught too.
+    `Effect.$method` as $call where {
       $method <: r"run[A-Z].*",
       register_diagnostic(
         span = $call,

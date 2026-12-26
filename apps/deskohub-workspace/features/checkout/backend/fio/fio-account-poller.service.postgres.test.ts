@@ -211,7 +211,7 @@ const createHarness = () => {
     release: (orderId: string) =>
       pool.query(
         `with attempts as (
-           update payment_attempts set state = 'expired', failure_code = 'payment_unfinished_at_bank_step'
+           update payment_attempts set state = 'expired', failure_code = 'payment_unfinished_at_bank_step', unpaid_outcome = 'bank_step_unfinished'
            where order_id = $1)
          update workspace_reservations set reservation_state = 'cancelled', payment_state = 'expired', cancellation_cause = 'hold_expired'
          where id = $1`,

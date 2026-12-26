@@ -8,7 +8,6 @@ import {
   reportVerdict,
 } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
-import { givenAwayPassDayCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import {
   type PlainDate,
@@ -32,10 +31,10 @@ import { WithdrawalService } from "../../withdrawal/backend/withdrawal.service";
 import { getWithdrawalSettlementStatus } from "../../withdrawal/backend/withdrawal-settlement-status";
 import { isEntryPackClaimCancelledByWithdrawal } from "../backend/entry-pack-redemption";
 import { hasPendingPassChange } from "../backend/pass-administration-pending";
+import { readPassDayBookings } from "../backend/read-pass-day-bookings";
 import {
   isEndedPassDay,
   passDayBookedOn,
-  readPassDayBookings,
   readUnlimitedPassDays,
 } from "../backend/settle-unlimited-pass-days";
 import { releaseWithdrawnPassDays } from "../backend/unlimited-pass-withdrawals";
@@ -182,7 +181,7 @@ const readGivenAwayDays = Effect.fnUntraced(function* (passId: OrderId) {
   const days = yield* readUnlimitedPassDays(passId);
   return yield* withBookedDates(
     days.flatMap((day) =>
-      isEndedPassDay(day) && day.failureCode === givenAwayPassDayCode
+      isEndedPassDay(day) && day.holdOutcome === "given_away"
         ? [{ date: day.serviceDate, bookingId: day.dotyposReservationId }]
         : []
     )

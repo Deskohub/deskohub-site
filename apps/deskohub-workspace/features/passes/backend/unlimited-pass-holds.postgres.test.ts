@@ -28,12 +28,9 @@ import {
   unlimitedPurchaseTestLayer,
 } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import {
-  ambiguousPassDayHoldCode,
-  formatPassDayMarker,
-  rejectedPassDayHoldCode,
-} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { eq, inArray } from "drizzle-orm";
 import {
   Context,
@@ -586,7 +583,7 @@ it("releases a definitively rejected POST and retains an interrupted POST", asyn
       const [released, held] = yield* readUnlimitedPassDays(purchase.id);
       expect(released).toMatchObject({
         id: first.id,
-        failureCode: rejectedPassDayHoldCode,
+        ...holdOutcomeColumns("rejected"),
         reservationState: "hold_expired",
         dotyposReservationId: null,
         passDayHoldGeneration: expect.any(String),
@@ -927,7 +924,7 @@ for (const firstObservation of [
         expect(ambiguous).toMatchObject({
           reservationState: "creating_hold",
           dotyposReservationId: null,
-          failureCode: ambiguousPassDayHoldCode,
+          ...holdOutcomeColumns("ambiguous"),
         });
         assert(original);
         assert(copy);
@@ -2539,7 +2536,7 @@ it("replays expiry and change dates without replacing an ambiguous generation", 
       const [ambiguous] = yield* readUnlimitedPassDays(purchase.id);
       expect(ambiguous).toMatchObject({
         reservationState: "creating_hold",
-        failureCode: ambiguousPassDayHoldCode,
+        ...holdOutcomeColumns("ambiguous"),
         dotyposReservationId: null,
         passDayHoldGeneration: expired.passDayHoldGeneration,
         passDayHoldRequestedAt: expired.passDayHoldRequestedAt,
@@ -2647,7 +2644,7 @@ it("keeps the first uncertain hold retryable when its sibling has expired", asyn
       yield* db
         .update(workspaceReservations)
         .set({
-          failureCode: ambiguousPassDayHoldCode,
+          ...holdOutcomeColumns("ambiguous"),
           reservationHoldExpiresAt: deadline,
         })
         .where(eq(workspaceReservations.id, first.id));
@@ -2659,7 +2656,7 @@ it("keeps the first uncertain hold retryable when its sibling has expired", asyn
       yield* db
         .update(workspaceReservations)
         .set({
-          failureCode: rejectedPassDayHoldCode,
+          ...holdOutcomeColumns("rejected"),
           reservationState: "hold_expired",
         })
         .where(eq(workspaceReservations.id, rejected.id));
@@ -2677,7 +2674,7 @@ it("keeps the first uncertain hold retryable when its sibling has expired", asyn
       expect(yield* Effect.result(begin)).toEqual(expected);
       const [ambiguous] = yield* readUnlimitedPassDays(purchase.id);
       expect(ambiguous).toMatchObject({
-        failureCode: ambiguousPassDayHoldCode,
+        ...holdOutcomeColumns("ambiguous"),
         reservationState: "creating_hold",
         dotyposReservationId: null,
       });

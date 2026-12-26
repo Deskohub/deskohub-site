@@ -1,6 +1,9 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
-import type { AgentToolErrorResult } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import {
+  type AgentToolErrorResult,
+  withEarlierBookingRelease,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { withMeetingRoomEarlySetup } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup-link";
 import { Cause, Match, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -99,6 +102,12 @@ const formatDate = (date: string, locale: Locale) =>
  * codes; the rest can only be retried or booked on the site.
  */
 const getToolErrorMessage = (
+  error: AgentToolErrorResult["error"],
+  locale: Locale
+) =>
+  withEarlierBookingRelease(error, getToolErrorReason(error, locale), locale);
+
+const getToolErrorReason = (
   error: AgentToolErrorResult["error"],
   locale: Locale
 ) =>

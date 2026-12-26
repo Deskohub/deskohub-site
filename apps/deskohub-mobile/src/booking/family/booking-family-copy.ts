@@ -49,6 +49,17 @@ export const bookingQueryMessage = (
     )
   );
 
+type Sentence = (
+  inputs: Record<never, never>,
+  options: { readonly locale: AppLocale }
+) => string;
+
+/** The reason, and that the customer's earlier booking was released. */
+const afterRelease =
+  (reason: Sentence): Sentence =>
+  (inputs, options) =>
+    m.reservationFailedReleased({ reason: reason(inputs, options) }, options);
+
 /** Why the booking started over, one sentence per group of reasons. */
 export const restartMessage = (
   reason: CheckoutRestartReason,
@@ -57,10 +68,17 @@ export const restartMessage = (
   ({
     hold_expired: m.booking_restart_hold_expired_body,
     availability_changed: m.booking_restart_availability_changed,
+    earlier_booking_released: m.reservationEditUnavailableReleased,
     entry_pack_unavailable: m.booking_pass_unavailable,
+    entry_pack_unavailable_released: afterRelease(m.booking_pass_unavailable),
     checkout_conflict: m.booking_restart_availability_changed,
+    // The same choice may still be free, so this says only to try again.
+    checkout_conflict_released: afterRelease(
+      m.booking_checkout_retry_service_unavailable
+    ),
     reservation_ended: m.booking_restart_availability_changed,
     quote_expired: m.booking_restart_price_changed,
+    quote_expired_released: afterRelease(m.booking_restart_price_changed),
     offer_replaced: m.booking_restart_price_changed,
     selection_invalid: m.booking_restart_selection_unavailable,
     date_out_of_range: m.booking_restart_selection_unavailable,

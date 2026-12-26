@@ -110,7 +110,8 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
       new CheckoutError({
         code: checkout.reason,
         message: "Checkout submission rejected.",
-      })
+      }),
+      checkout.paymentPageUnavailable
     );
   }
   if (result.forgetReferral) {

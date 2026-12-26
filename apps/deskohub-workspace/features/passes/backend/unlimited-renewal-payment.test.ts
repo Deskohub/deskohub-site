@@ -48,6 +48,7 @@ const transition = {
     lastWebhookEventId: null,
     lastProviderOperationId: null,
     lastProviderStatus: null,
+    unpaidOutcome: null,
     failureCode: null,
     providerOrderCreatedAt: null,
     createdAt: Temporal.Instant.from("2026-12-12T00:00:00Z"),

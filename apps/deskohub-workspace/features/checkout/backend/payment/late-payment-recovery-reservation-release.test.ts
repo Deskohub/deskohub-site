@@ -233,7 +233,7 @@ const makeRecoveryHarness = (options: {
             Effect.sync(() => ({ ...recovery, state: recoveryState }))
           ),
           claim: spies.claim,
-          hasNewerActiveReservation: mock(() =>
+          isReplaced: mock(() =>
             Effect.sync(
               () => (options.newerReservation ?? false) || settlementAttempted
             )
@@ -649,7 +649,7 @@ describe("LatePaymentRecoveryService settlement decisions", () => {
       reservation: {
         ...currentHeldReservation,
         reservationState: "cancelled",
-        failureCode: "admin_forced_payment_cancellation",
+        cancellationCause: "operator",
       },
       originalStatus: "CANCELLED",
     });
@@ -663,7 +663,7 @@ describe("LatePaymentRecoveryService settlement decisions", () => {
     expect(harness.events).toEqual(["settle:refund_required"]);
     expect(harness.spies.requireRefund).toHaveBeenCalledWith(
       expect.objectContaining({
-        failureCode: "late_payment_after_administration_cancellation",
+        failureCode: "late_payment_after_requested_cancellation",
       })
     );
   });

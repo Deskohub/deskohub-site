@@ -98,3 +98,24 @@ describe("toAgentToolErrorResult", () => {
     }
   });
 });
+
+test.each([
+  AgentToolError.refused("selection_unavailable")(),
+  AgentToolError.refused("entry_pack_unavailable")(),
+  AgentToolError.refused("reservation_conflict")(),
+  AgentToolError.unavailable("reservation_unavailable")(null),
+])("publishes that $code released the earlier booking", (error) => {
+  const released = error.afterEarlierBookingRelease();
+  const result = toAgentToolErrorResult(released.details, "en-US");
+
+  // Clients may refuse a field the tool didn't publish.
+  expect(() =>
+    Schema.decodeUnknownSync(agentToolErrorResultSchema)(result, {
+      onExcessProperty: "error",
+    })
+  ).not.toThrow();
+  expect(result.error).toMatchObject({ earlier_booking_released: true });
+  expect(result.error.message).not.toBe(
+    getAgentToolErrorMessage(error.details, "en-US")
+  );
+});

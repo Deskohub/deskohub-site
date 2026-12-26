@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { HttpClient } from "effect/http";
 import { meetingRoomEmailDetails } from "@/emails/_components/reservation-email-details";
 import { renderWorkspaceEmailDetailsText } from "@/emails/workspace-email-detail";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import {
   formatReservationDisplayDate,
@@ -573,11 +572,14 @@ const openHostedCheckout = (
   return Effect.flatMap(openSession, (browser) => {
     const launch =
       data.savedCard || options.realProviderOnly
-        ? submitPaymentAndWaitForHostedPage({
-            config,
-            paymentProvider,
-            session: browser,
-          })
+        ? explainFailedPaymentStart(
+            options.orderId,
+            submitPaymentAndWaitForHostedPage({
+              config,
+              paymentProvider,
+              session: browser,
+            })
+          )
         : submitPaymentWithConnectionFallback(options.orderId, {
             config,
             paymentProvider,
@@ -587,7 +589,6 @@ const openHostedCheckout = (
       ? observeNexiHostedNavigation(browser, launch)
       : launch;
   }).pipe(
-    (launch) => explainFailedPaymentStart(config, options.orderId, launch),
     Effect.map((hostedPaymentPage) => ({
       provider: hostedPaymentPage.provider,
       complete: (beforeAuthorization) =>
@@ -674,7 +675,7 @@ const restartSandboxRejectedPayment = (
       state.checkoutRow = yield* retireRejectedAttempt(
         orderId,
         paymentAttemptId,
-        NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+        { fallback: true }
       );
       yield* openPage(browser, config, statusPageUrl, {
         timeoutMs: config.timeouts.browserNavigation,

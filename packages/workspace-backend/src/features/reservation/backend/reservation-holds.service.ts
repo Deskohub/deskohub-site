@@ -23,6 +23,10 @@ import {
   checkoutDetailsLogFields,
 } from "@deskohub/workspace-domain/features/checkout/schemas/checkout-details";
 import type { ValidOfficePeople } from "@deskohub/workspace-domain/features/office/office-people";
+import {
+  carryEarlierBookingRelease,
+  type EarlierBookingRelease,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { NormalizedReservationOrder } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -41,6 +45,7 @@ import {
   Layer,
   Match,
   Predicate,
+  Ref,
   Schedule,
   Schema,
 } from "effect";
@@ -73,7 +78,6 @@ import {
 import {
   type EntryPackRedemption,
   EntryPackUnavailableError,
-  entryPackUnavailableFailureCode,
 } from "../../passes/backend/entry-pack-redemption";
 import type { SealedOfficePeople } from "../../reservation-invitees/backend/reservation-invitees.service";
 import { OpenSpaceTableMoves } from "../../team-table/backend/open-space-table-moves";
@@ -82,17 +86,15 @@ import {
   type TeamTableBookingCapacity,
   withTeamTableBookingCapacity,
 } from "../../team-table/backend/team-table-booking-capacity";
-import {
-  expiredTeamTableCreationCode,
-  TeamTableHoldClaims,
-} from "../../team-table/backend/team-table-hold-claims";
+import { TeamTableHoldClaims } from "../../team-table/backend/team-table-hold-claims";
 import {
   AgentBookingPaymentInProgressError,
   type AgentSelectionKey,
   type BookingAgent,
   deriveAgentCheckoutAttemptId,
 } from "./booking-agent";
-import { supersedableReservationPaymentStates } from "./reservation-supersession";
+import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
+import { findSupersedableHold } from "./reservation-supersession";
 import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
@@ -100,12 +102,8 @@ import {
 import {
   AgentRequestMovedOnError,
   type CreateWorkspaceReservationInput,
-  entryPackAttachCancellationFailureCode,
   type IWorkspaceReservationRepository,
-  replacedHoldCreationCode,
   reservationLogFields,
-  unconfirmedHoldCreationCode,
-  unconfirmedHoldLeftForStaffCode,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "./workspace-reservation.repository";
@@ -147,6 +145,9 @@ type ReservationHoldRequest = {
     readonly sealed: SealedOfficePeople;
   };
 };
+
+/** Set once the attempt releases a booking the customer already had. */
+type ReleaseRecord = { readonly releasedEarlier: Ref.Ref<boolean> };
 
 /** Where the attempt's hold stands once the request returns. */
 export type ReservationHold =
@@ -332,7 +333,7 @@ const holdForAttemptWithCapacity = Effect.fnUntraced(function* (
     request.teamTableCapacity ||
     !recheckTeamTableAuthority
   )
-    return yield* holdForAttempt(request);
+    return yield* holdReportingRelease(request);
   return yield* withTeamTableBookingCapacity(
     {
       reservation,
@@ -341,13 +342,39 @@ const holdForAttemptWithCapacity = Effect.fnUntraced(function* (
     },
     (teamTableCapacity) =>
       recheckTeamTableAuthority.pipe(
-        Effect.andThen(holdForAttempt({ ...request, teamTableCapacity }))
+        Effect.andThen(holdReportingRelease({ ...request, teamTableCapacity }))
       )
   );
 });
 
-const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
+/**
+ * Holds the attempt's selection. The hold, or the failure, says whether the
+ * attempt had already released the customer's earlier booking.
+ */
+const holdReportingRelease = Effect.fnUntraced(function* (
   request: ReservationHoldRequest
+) {
+  const releasedEarlier = yield* Ref.make(false);
+  const release = Ref.get(releasedEarlier).pipe(
+    Effect.map(
+      (released): EarlierBookingRelease =>
+        released ? { earlierBookingReleased: true } : {}
+    )
+  );
+  const hold = yield* holdForAttempt({ ...request, releasedEarlier }).pipe(
+    Effect.catch((failure) =>
+      release.pipe(
+        Effect.flatMap((mark) =>
+          Effect.fail(carryEarlierBookingRelease(mark)(failure))
+        )
+      )
+    )
+  );
+  return { ...hold, ...(yield* release) };
+});
+
+const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
+  request: ReservationHoldRequest & ReleaseRecord
 ) {
   const { booking } = request;
   const reservation = request.reservation;
@@ -358,10 +385,10 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
 
   const releaseHoldCreation = (
     creation: HoldCreationClaim,
-    reason?: typeof entryPackUnavailableFailureCode
+    holdOutcome?: "entry_pack_unavailable"
   ) =>
     reservations
-      .releaseHoldCreation({ ...creation, ...(reason && { reason }) })
+      .releaseHoldCreation({ ...creation, ...(holdOutcome && { holdOutcome }) })
       .pipe(
         Effect.tapError((releaseCause) =>
           Effect.logError("Reservation hold creation release failed", {
@@ -387,6 +414,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
           selectionKey: booking.agent.selectionKey,
           followsReservationId: checkout.followsReservationId,
         },
+        request,
         request.teamTableCapacity
       );
     }
@@ -394,6 +422,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
       checkoutSessionId: checkout.checkoutSessionId,
       checkoutAttemptId: checkout.checkoutAttemptId,
       reservation,
+      releasedEarlier: request.releasedEarlier,
       ...(request.teamTableCapacity && {
         teamTableCapacity: request.teamTableCapacity,
       }),
@@ -606,7 +635,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
             releaseHoldCreation(
               creation,
               cause._tag === "EntryPackUnavailableError"
-                ? entryPackUnavailableFailureCode
+                ? "entry_pack_unavailable"
                 : undefined
             )
           )
@@ -748,9 +777,11 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
                         ...creation,
                         dotyposReservationId,
                         reservationCreatedAt: Temporal.Now.instant(),
-                        failureCode: entryPack
-                          ? entryPackAttachCancellationFailureCode
-                          : "attach_failed_cancel_failed",
+                        ...(entryPack
+                          ? holdOutcomeColumns("cancellation_owed")
+                          : explainedFailureColumns(
+                              "attach_failed_cancel_failed"
+                            )),
                       })
                       .pipe(
                         Effect.tapError((markerCause) =>
@@ -786,7 +817,7 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
               yield* releaseHoldCreation(
                 creation,
                 cause._tag === "EntryPackUnavailableError"
-                  ? entryPackUnavailableFailureCode
+                  ? "entry_pack_unavailable"
                   : undefined
               );
 
@@ -911,9 +942,9 @@ const isAnotherAccountsReservation = (
  * the second even once a failed cancellation recorded its own reason.
  */
 const wasNeverHeld = (reservation: WorkspaceReservation) =>
-  reservation.failureCode === unconfirmedHoldCreationCode ||
-  reservation.failureCode === replacedHoldCreationCode ||
-  reservation.failureCode === unconfirmedHoldLeftForStaffCode ||
+  reservation.holdOutcome === "unconfirmed" ||
+  reservation.holdOutcome === "replaced" ||
+  reservation.holdOutcome === "left_for_staff" ||
   (reservation.paymentState === "not_started" &&
     reservation.reservationCreatedAt !== null &&
     reservation.reservationHoldExpiresAt !== null &&
@@ -921,12 +952,6 @@ const wasNeverHeld = (reservation: WorkspaceReservation) =>
       reservation.reservationCreatedAt,
       reservation.reservationHoldExpiresAt
     ) >= 0);
-
-const mustRotateCheckoutSession = (reservation: WorkspaceReservation) =>
-  reservation.reservationState !== "held" ||
-  !supersedableReservationPaymentStates.some(
-    (paymentState) => paymentState === reservation.paymentState
-  );
 
 /** One request's claim on a draft's hold creation. */
 type HoldCreationClaim = {
@@ -1103,6 +1128,7 @@ type ReservationDraftRequest = {
   readonly checkoutSessionId: CheckoutSessionId;
   readonly checkoutAttemptId: CheckoutAttemptId;
   readonly reservation: NormalizedReservationOrder;
+  readonly releasedEarlier: ReleaseRecord["releasedEarlier"];
   readonly entryPack?: EntryPackRedemption;
   readonly people?: ValidOfficePeople;
   readonly teamTableCapacity?: TeamTableBookingCapacity;
@@ -1256,7 +1282,7 @@ const getSessionReservationAction = (
 ) => {
   if (
     reservation.reservationState === "draft" &&
-    reservation.failureCode === entryPackUnavailableFailureCode
+    reservation.holdOutcome === "entry_pack_unavailable"
   )
     return "rotate";
   if (
@@ -1265,12 +1291,9 @@ const getSessionReservationAction = (
   )
     return "adopt";
   if (isSessionReservationPending(reservation)) return "wait";
-  if (
-    mustRotateCheckoutSession(reservation) ||
-    isAnotherAccountsReservation(reservation, authorAccountId)
-  )
+  if (isAnotherAccountsReservation(reservation, authorAccountId))
     return "rotate";
-  return "supersede";
+  return findSupersedableHold(reservation) ? "supersede" : "rotate";
 };
 
 type DraftAttemptSelection = Pick<
@@ -1380,7 +1403,7 @@ const isUnconfirmedNow = (reservation: WorkspaceReservation) =>
   isUnconfirmedHoldCreation(reservation, Temporal.Now.instant());
 
 const isReplaced = (reservation: WorkspaceReservation) =>
-  reservation.failureCode === replacedHoldCreationCode;
+  reservation.holdOutcome === "replaced";
 
 /**
  * Settles a creation whose reply was lost for a customer who tries again, and
@@ -1489,7 +1512,7 @@ const attachTeamTableCheckoutHold = Effect.fn(
                 id,
                 dotyposReservationId: record.id,
                 reservationCreatedAt: now,
-                failureCode: "attach_failed_cancel_failed",
+                ...explainedFailureColumns("attach_failed_cancel_failed"),
               });
             yield* enqueueReservationHoldCleanup({
               orderId: id,
@@ -1592,15 +1615,14 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
   input: Parameters<typeof leaveReservationSession>[0]
 ) {
   const { checkoutSessionId, reservation: existingAttempt } = input;
-  if (existingAttempt.failureCode === expiredTeamTableCreationCode) {
+  if (existingAttempt.holdOutcome === "creation_expired") {
     return yield* new CheckoutAttemptUnavailableError({
       reservation: existingAttempt,
     });
   }
   if (
     existingAttempt.reservationState === "draft" ||
-    (isReusableSubmissionReservation(existingAttempt) &&
-      !mustRotateCheckoutSession(existingAttempt))
+    isReusableSubmissionReservation(existingAttempt)
   ) {
     return {
       kind: "prepared",
@@ -1617,7 +1639,7 @@ const continueExistingAttempt = Effect.fnUntraced(function* (
     });
   }
 
-  if (mustRotateCheckoutSession(existingAttempt)) {
+  if (!findSupersedableHold(existingAttempt)) {
     return yield* leaveReservationSession(input);
   }
 
@@ -1692,6 +1714,8 @@ const supersedeSessionReservation = Effect.fnUntraced(function* (input: {
       reservation: claimed,
     });
   }
+
+  yield* Ref.set(request.releasedEarlier, true);
 
   const cancelledAt = Temporal.Now.instant();
   return yield* availability
@@ -1944,9 +1968,9 @@ export const getAgentHoldBookedAt = (reservation: WorkspaceReservation) =>
  * starts a new attempt. The agent session's current hold is superseded as
  * usual, but once that session's reservation can't be superseded, such as a
  * paid one, every new request rotates into a fresh session, which would leave
- * the client's previous hold open beside the new one. A hold with a pending
- * or completed payment is never cancelled, nor is another client's or another
- * account's.
+ * the client's previous hold open beside the new one. Only a hold
+ * `reservation-supersession.ts` lets go is cancelled, never another client's
+ * or another account's.
  */
 type AgentHoldScope = {
   readonly authorAccountId: CustomerAccountId;
@@ -1980,7 +2004,11 @@ const findRotatedAgentHolds = Effect.fnUntraced(function* (
 
 const supersedeRotatedAgentHolds = Effect.fn(
   "preparePayState.supersedeRotatedAgentHolds"
-)(function* (input: AgentHoldScope, capacity?: TeamTableBookingCapacity) {
+)(function* (
+  input: AgentHoldScope,
+  { releasedEarlier }: ReleaseRecord,
+  capacity?: TeamTableBookingCapacity
+) {
   const rotatedHolds = yield* findRotatedAgentHolds(input);
   const unpaidHoldRelease = yield* UnpaidHoldRelease;
   yield* Effect.forEach(
@@ -2015,6 +2043,7 @@ const supersedeRotatedAgentHolds = Effect.fn(
         );
       }
       if (Predicate.hasProperty(released, "released")) {
+        yield* Ref.set(releasedEarlier, true);
         yield* Effect.logInfo(
           "Agent client's hold in a rotated checkout session superseded",
           { reservationId: hold.id }

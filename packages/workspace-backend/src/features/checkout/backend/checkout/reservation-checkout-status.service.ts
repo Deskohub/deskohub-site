@@ -66,7 +66,6 @@ import {
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
 import type { PaymentLifecycleRepositoryError } from "../repositories/payment-lifecycle.repository";
-import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   type CheckoutReservationStatusKind,
@@ -581,9 +580,10 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       );
 
       if (!attempt) {
-        yield* Effect.logWarning(
-          "Checkout status summary missing payment attempt"
-        );
+        // A payment that ended unpaid has no attempt to show.
+        yield* Effect.logWithLevel(
+          isEndedUnpaidPaymentState(reservation.paymentState) ? "Debug" : "Warn"
+        )("Checkout status summary missing payment attempt");
         return emptyReconstruction;
       }
       yield* Effect.annotateLogsScoped({
@@ -859,8 +859,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       .findNewestForReservation(reservation.id)
       .pipe(
         Effect.map(
-          (attempt) =>
-            attempt?.failureCode === paymentUnfinishedAtBankStepFailureCode
+          (attempt) => attempt?.unpaidOutcome === "bank_step_unfinished"
         )
       );
 
@@ -886,6 +885,9 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     const recordedCancellation =
       (reservation.reservationState === "cancelled" &&
         reservation.cancellationCause === "operator") ||
+      // Replaced for good, whatever became of the new booking.
+      (paymentEndedUnpaid &&
+        reservation.cancellationCause === "checkout_superseded") ||
       (!paymentEndedUnpaid &&
         (reservation.reservationState === "cancelled" ||
           reservation.reservationState === "hold_expired"));

@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
 import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { PaymentProviderError } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { workspaceCacheTags } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Layer } from "effect";
@@ -275,9 +276,21 @@ test.each([
       message: "Checkout submission rejected.",
     }),
   ],
+  [
+    {
+      status: "rejected",
+      reason: "checkout_failed",
+      paymentPageUnavailable: true,
+    },
+    new CheckoutError({
+      code: "checkout_failed",
+      message: "Checkout submission rejected.",
+    }),
+    true,
+  ],
 ] as const)(
   "maps a refused checkout to the local submission error",
-  async (checkout, error) => {
+  async (checkout, error, paymentPageUnavailable = false) => {
     reply = {
       result: {
         checkout,
@@ -287,10 +300,27 @@ test.each([
       invalidated: [],
     };
     expect(await submit()).toEqual(
-      Exit.fail(checkoutSubmissionError("cs-CZ", error))
+      Exit.fail(checkoutSubmissionError("cs-CZ", error, paymentPageUnavailable))
     );
   }
 );
+
+test("tells a payment page that can be asked for again apart from other failures", () => {
+  const message = (cause?: PaymentProviderError) =>
+    checkoutSubmissionError(
+      "cs-CZ",
+      new CheckoutError({ code: "checkout_failed", message: "failed", cause })
+    ).message;
+  const refused = new PaymentProviderError({
+    message: "refused",
+    creationRejection: { failureCode: "nexi_hpp_create_failed" },
+  });
+
+  expect(message(new PaymentProviderError({ message: "down" }))).not.toBe(
+    message()
+  );
+  expect(message(refused)).toBe(message());
+});
 
 // The backend publishes its own queue messages; one it still returns is not
 // published again here.

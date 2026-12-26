@@ -18,7 +18,8 @@ type PresentedPaymentAttempt = {
   readonly provider: PaymentProvider;
   readonly refundState: PaymentRefundState;
   readonly state: PaymentAttemptState;
-  readonly failureCode: string | null;
+  /** Absent from a server older than the field. */
+  readonly abandoned?: boolean | undefined;
 };
 
 export const needsNexiRefund = ({
@@ -127,8 +128,8 @@ export const getProviderOperationTimelineTone = (
 
 /** Whether the hold cleanup gave up on the payment after the local payment window. */
 export const isAbandonedPayment = (
-  payment: Pick<PresentedPaymentAttempt, "failureCode">
-) => payment.failureCode === "payment_abandoned_after_provider_cutoff";
+  payment: Pick<PresentedPaymentAttempt, "abandoned">
+) => payment.abandoned === true;
 
 /**
  * The payment's progress as operators read it in summaries: every way an
@@ -136,7 +137,7 @@ export const isAbandonedPayment = (
  * releasing it after the local payment window, which is "Abandoned".
  */
 export const getAdministrationPaymentStateLabel = (
-  payment: Pick<PresentedPaymentAttempt, "failureCode" | "state">,
+  payment: Pick<PresentedPaymentAttempt, "abandoned" | "state">,
   locale: Locale
 ) => {
   if (isAbandonedPayment(payment)) {

@@ -8,6 +8,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { AdvertisedPriceMismatchError } from "@deskohub/workspace-backend/features/checkout/backend/checkout/advertised-price-mismatch";
+import { EntryPackUnavailableError } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type CreateCustomerCheckout,
@@ -15,6 +17,7 @@ import {
   customerReferralCodeHeader,
   type SubmitCustomerCheckout,
 } from "@deskohub/workspace-customer-api";
+import { carryEarlierBookingRelease } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
@@ -170,6 +173,9 @@ const checkoutWith = (
 const prepared = (
   result: Effect.Success<ReturnType<Operations["preparePayState"]>>
 ) => Effect.succeed(result);
+
+/** Marks a result or failure that came after the earlier booking was released. */
+const released = carryEarlierBookingRelease({ earlierBookingReleased: true });
 
 const readyHold = {
   status: "ready" as const,
@@ -633,6 +639,60 @@ describe("createCheckout", () => {
         ),
       409,
       { _tag: "CustomerSelectionUnavailable", reason: "availability_changed" },
+    ],
+    [
+      "a table taken after the earlier booking was released",
+      () =>
+        Effect.fail(
+          released(
+            new WorkspaceTableUnavailableError({
+              date: "2099-08-04",
+              reservation: { kind: "cowork", entryTier: "open-space" },
+            })
+          )
+        ),
+      409,
+      {
+        _tag: "CustomerSelectionUnavailable",
+        reason: "availability_changed",
+        earlierBookingReleased: true,
+      },
+    ],
+    [
+      "a conflict after the earlier booking was released",
+      () => prepared(released({ status: "error", message: "conflict" })),
+      409,
+      {
+        _tag: "CustomerSelectionUnavailable",
+        reason: "checkout_conflict",
+        earlierBookingReleased: true,
+      },
+    ],
+    [
+      "a pass that can't cover it after the earlier booking was released",
+      () => Effect.fail(released(new EntryPackUnavailableError({}))),
+      409,
+      {
+        _tag: "CustomerSelectionUnavailable",
+        reason: "availability_changed",
+        entryPackUnavailable: true,
+        earlierBookingReleased: true,
+      },
+    ],
+    [
+      "a changed price after the earlier booking was released",
+      () => Effect.fail(released(AdvertisedPriceMismatchError.inputMismatch())),
+      409,
+      { _tag: "CustomerQuoteExpired", earlierBookingReleased: true },
+    ],
+    [
+      "a provider failure after the earlier booking was released",
+      () =>
+        Effect.fail(
+          released(new DiscountProviderError({ message: "provider down" }))
+        ),
+      503,
+      { _tag: "CustomerServiceUnavailable", earlierBookingReleased: true },
     ],
     [
       "an unknown Calendar discount",
