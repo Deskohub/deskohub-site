@@ -38,6 +38,7 @@ import {
 } from "@/features/checkout/backend/checkout";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds";
+import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
 import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
 import { getMeetingRoomReservationQuote } from "@/features/checkout/reservation-quote-meeting-room";
@@ -233,7 +234,10 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
       ReviewSandbox.Default
     ).pipe(Layer.provide(database.layer)),
     CheckoutPricingService.Default.pipe(Layer.provide(discounts)),
-    Layer.mock(DotyposService, dotypos),
+    Layer.mock(DotyposService, {
+      ...dotypos,
+      ...holdReleaseDotypos(dotypos),
+    }),
     Layer.mock(WorkspaceAvailabilityService, {
       ensureAvailable: () => Effect.void,
     }),

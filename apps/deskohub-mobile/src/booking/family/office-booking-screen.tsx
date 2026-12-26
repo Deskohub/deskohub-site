@@ -1,4 +1,3 @@
-import type { CustomerBookedSelection } from "@deskohub/workspace-customer-api";
 import {
   useAtom,
   useAtomRefresh,
@@ -22,7 +21,10 @@ import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space } from "../../ui/tokens";
 import { useViewport } from "../../ui/viewport";
-import { bookingPreselectionKey } from "../booking-preselection";
+import {
+  type BookingPreselection,
+  bookingPreselectionKey,
+} from "../booking-preselection";
 import { bookCheckoutHref } from "../booking-routes";
 import { checkoutRequestAtom } from "../checkout/checkout-flow";
 import {
@@ -59,6 +61,7 @@ import {
 import {
   useBookingPreselection,
   useBookingStarted,
+  useLeaveClosedSpace,
   useRestartReason,
 } from "./booking-family-hooks";
 import {
@@ -126,7 +129,7 @@ function OfficePendingStep({
   loading = true,
   children,
 }: {
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
   readonly children?: ReactNode;
   readonly loading?: boolean;
 }) {
@@ -159,7 +162,7 @@ function OfficePendingStep({
 function OfficeCatalog({
   preselection,
 }: {
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
 }) {
   const locale = useAppLocale();
   const catalogAtom = bookingOfferingsAtom(locale);
@@ -168,6 +171,10 @@ function OfficeCatalog({
   const offering = Option.flatMap(readValue(read), (catalog) =>
     officeOfferingOf(catalog.offerings)
   );
+  // Loaded without an office: the office isn't offered now.
+  const unoffered = read.kind === "loaded" && Option.isNone(offering);
+  const leaving = unoffered && Option.isSome(preselection);
+  useLeaveClosedSpace(leaving);
   if (Option.isSome(offering)) {
     return (
       <OfficeSelection
@@ -178,8 +185,7 @@ function OfficeCatalog({
       />
     );
   }
-  // Loaded without an office: the office isn't offered now.
-  const unoffered = read.kind === "loaded";
+  if (leaving) return <OfficePendingStep preselection={preselection} />;
   return (
     <OfficePendingStep
       preselection={preselection}
@@ -226,7 +232,7 @@ function OfficeSelection({
   readonly offering: OfficeOffering;
   readonly catalog: BookingRead<unknown>;
   readonly onRetryCatalog: () => void;
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
 }) {
   const locale = useAppLocale();
   const router = useRouter();

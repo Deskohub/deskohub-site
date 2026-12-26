@@ -56,6 +56,7 @@ import { AttemptPromotionCodesRepository } from "../repositories/attempt-promoti
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import { PaymentAttemptRepository } from "../repositories/payment-attempt.repository";
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
+import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { WorkspaceTableAssignmentService } from "../reservation/workspace-table-assignment.service";
 import {
@@ -830,6 +831,27 @@ describe.skipIf(!testDatabase)(
           state: "not_retryable",
           reason: "reservation_ended",
         });
+      });
+
+      test("for an order released after an unfinished bank step, without asking the bank", async () => {
+        const order = await orderToRetry(releasedHold());
+        await run(
+          db
+            .update(paymentAttempts)
+            .set({ failureCode: paymentUnfinishedAtBankStepFailureCode })
+            .where(eq(paymentAttempts.id, order.attemptId))
+        );
+        const askTheBank = mock(() => Effect.void);
+        const retry = makeRetry({
+          whileAskingTheBank: Effect.suspend(askTheBank),
+        });
+
+        expect(await retry.prepare(order)).toEqual({
+          state: "not_retryable",
+          reason: "details_unavailable",
+        });
+        expect(askTheBank).not.toHaveBeenCalled();
+        expect(retry.createReservation).not.toHaveBeenCalled();
       });
 
       test("for an order payable by QR and card in one window", async () => {

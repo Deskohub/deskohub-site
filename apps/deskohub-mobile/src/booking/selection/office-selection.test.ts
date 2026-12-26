@@ -147,6 +147,14 @@ describe("officeDraftFromSelection", () => {
     ).toEqual(Option.some(Option.none()));
   });
 
+  test("opens a selection without a first day on its days", () => {
+    expect(
+      officeDraftFromSelection({ family: "office", dayCount: 3 }, bookableDates)
+    ).toEqual(
+      Option.some({ date: Option.none(), dayCount: 3, people: youOnly })
+    );
+  });
+
   test("ignores another family's selection", () => {
     expect(
       officeDraftFromSelection(

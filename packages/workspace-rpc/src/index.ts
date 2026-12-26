@@ -143,6 +143,7 @@ export {
   AdminInvoiceCustomer,
   AdminInvoiceCustomerRejected,
   AdminInvoiceDetail,
+  AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceListRequest,
   AdminInvoiceNotFound,
   AdminInvoicePage,
