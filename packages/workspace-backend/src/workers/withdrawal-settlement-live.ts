@@ -5,6 +5,7 @@ import { CustomerAccountContactService } from "../features/account/backend/custo
 import { CustomerAccountSections } from "../features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../features/account/backend/customer-authentication.service";
 import { AccountingStorage } from "../features/accounting/accounting-storage";
+import { InvoiceCancellationService } from "../features/accounting/invoice-cancellation.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { EntryPackWithdrawals } from "../features/passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../features/passes/backend/unlimited-pass-withdrawals";
@@ -58,7 +59,14 @@ const contractFamilies = WithdrawableContractFamilies.Default.pipe(
       UnlimitedPassWithdrawals.Default.pipe(
         Layer.provide(AccountingStorage.Live)
       )
-    ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+    ).pipe(
+      Layer.provide(
+        Layer.merge(
+          withdrawalContractReaderFamilies,
+          InvoiceCancellationService.LiveOverDatabase
+        )
+      )
+    )
   )
 );
 

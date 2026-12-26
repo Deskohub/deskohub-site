@@ -6,6 +6,7 @@ import {
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { readPassWithdrawal } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { returnSpentEntryPackClaim } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
@@ -193,7 +194,19 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         )
       )
     ),
-    Layer.provideMerge(Layer.mergeAll(storage, cancellation, bookings))
+    Layer.provideMerge(
+      Layer.mergeAll(
+        storage,
+        cancellation,
+        bookings,
+        Layer.mock(InvoiceCancellationService, {
+          recordForWithdrawal: () => Effect.succeed(null),
+          deliverWithdrawalNotices: () => Effect.void,
+          reconcileForWithdrawal: () => Effect.void,
+          reconcileForPassWithdrawal: () => Effect.void,
+        })
+      )
+    )
   );
   const run = (effect) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
 

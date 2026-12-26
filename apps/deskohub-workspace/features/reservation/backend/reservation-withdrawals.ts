@@ -1,3 +1,4 @@
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { ReservationCancellation } from "@deskohub/workspace-backend/features/reservation/backend/reservation-cancellation.service";
 import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals as Withdrawals } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawals";
@@ -19,7 +20,8 @@ export class ReservationWithdrawals extends Withdrawals {
           Layer.provide(WorkspaceReservationService.Default),
           Layer.provideMerge(WorkspaceReservationRepository.Default)
         ),
-        ReservationWithdrawalContracts.ForProvidedDotypos
+        ReservationWithdrawalContracts.ForProvidedDotypos,
+        InvoiceCancellationService.LiveOverDatabase
       )
     ),
     Layer.provide(

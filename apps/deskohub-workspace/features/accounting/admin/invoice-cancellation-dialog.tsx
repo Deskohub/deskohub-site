@@ -3,7 +3,8 @@
 import type { AdministrationInvoiceIdType } from "@deskohub/workspace-admin-api";
 import { FileX } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { formatInvoiceTotal } from "@/features/accounting/invoice-settlement";
 import { AdministrationAlert } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
 import { AdministrationPanelLoading } from "@/features/administration/loading";
@@ -26,10 +27,13 @@ import {
   DialogTrigger,
 } from "@/shared/components/ui/dialog";
 import { Form } from "@/shared/components/ui/form";
+import { Input } from "@/shared/components/ui/input";
+import { Label } from "@/shared/components/ui/label";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import {
   cancelAdministrationInvoice,
+  creditAdministrationInvoice,
   previewAdministrationInvoiceCancellation,
 } from "./actions";
 import type { InvoiceCancellationPreview } from "./invoice-cancellation-preview";
@@ -39,10 +43,13 @@ type LiveInvoiceCancellationPreview = Extract<
   { readonly state: "live" }
 >;
 
+type CorrectionMode = "full" | "partial";
+
 /**
- * "Cancel invoice" with its confirmation. Opening it reads what cancelling
- * would do; the dialog warns about each consequence and submits exactly the
- * warnings it showed, so the server refuses when they have changed since.
+ * "Cancel invoice" (and partial credit note) with its confirmation. Opening it
+ * reads what correcting the invoice would do; the dialog warns about each
+ * consequence and submits exactly the warnings it showed, so the server
+ * refuses when they have changed since.
  */
 export function InvoiceCancellation({
   invoiceId,
@@ -114,6 +121,31 @@ export function InvoiceCancellation({
     onTransportError: () =>
       setError(m.accountingInvoiceCancelInterrupted({}, { locale })),
   });
+  const creditAction = useWorkspaceAction(creditAdministrationInvoice, {
+    onSuccess: ({ data }) => {
+      if (!data) return;
+      setOpen(false);
+      onCancelled(
+        m.accountingInvoiceCreditSucceeded(
+          { correctiveDocumentNumber: data.correctiveDocumentNumber },
+          { locale }
+        )
+      );
+      router.refresh();
+    },
+    onError: ({ error: actionError }) => {
+      setError(
+        actionError.serverError ??
+          m.accountingInvoiceCreditFailed({}, { locale })
+      );
+      previewAction.execute({ invoiceId });
+      router.refresh();
+    },
+    onTransportError: () =>
+      setError(m.accountingInvoiceCancelInterrupted({}, { locale })),
+  });
+
+  const isExecuting = cancelAction.isExecuting || creditAction.isExecuting;
 
   return (
     <Dialog
@@ -168,9 +200,11 @@ export function InvoiceCancellation({
         </div>
         {preview?.state === "live" ? (
           <InvoiceCancellationForm
-            isExecuting={cancelAction.isExecuting}
+            isExecuting={isExecuting}
+            key={`${preview.invoiceNumber}-${preview.remainingAmount ?? ""}-${preview.suggestedCreditAmount ?? ""}`}
             locale={locale}
-            onSubmit={(values) => {
+            onError={setError}
+            onSubmitCancel={(values) => {
               setError(null);
               cancelAction.execute({
                 invoiceId,
@@ -180,6 +214,15 @@ export function InvoiceCancellation({
                     sendCancellationEmail: values.sendCancellationEmail,
                   },
                 }),
+              });
+            }}
+            onSubmitCredit={(input) => {
+              setError(null);
+              creditAction.execute({
+                invoiceId,
+                amount: input.creditedAmount,
+                confirmedCustomerNotice: preview.customerNotice === "owed",
+                requestId: input.requestId,
               });
             }}
             preview={preview}
@@ -229,24 +272,68 @@ function InvoiceCancellationPending({
   );
 }
 
+const positiveDecimalPattern = /^\d+(?:\.\d{1,2})?$/;
+
+const submitButtonLabel = (
+  mode: CorrectionMode,
+  isExecuting: boolean,
+  locale: Locale
+) => {
+  if (mode === "partial") {
+    return isExecuting
+      ? m.accountingInvoiceCreditSubmitting({}, { locale })
+      : m.accountingInvoiceCreditSubmit({}, { locale });
+  }
+  return isExecuting
+    ? m.accountingInvoiceCancelSubmitting({}, { locale })
+    : m.accountingInvoiceCancelSubmit({}, { locale });
+};
+
 /**
- * The confirmation for a live invoice: the notice the customer will get when
- * the invoice was sent, the active pass that stays active, and the reservation
- * cancelled with it, whose own confirmations come from the reservation
- * dialog's shared part.
+ * The confirmation for a live invoice: optionally lets staff issue a partial
+ * credit note (prefilled from a recorded partial refund when present), or
+ * cancel the remaining balance in full with all applicable consequences.
  */
 function InvoiceCancellationForm({
   isExecuting,
   locale,
-  onSubmit,
+  onError,
+  onSubmitCancel,
+  onSubmitCredit,
   preview,
 }: {
   readonly isExecuting: boolean;
   readonly locale: Locale;
-  readonly onSubmit: (values: ReservationCancellationFormValues) => void;
+  readonly onError: (message: string | null) => void;
+  readonly onSubmitCancel: (values: ReservationCancellationFormValues) => void;
+  readonly onSubmitCredit: (input: {
+    readonly creditedAmount: string;
+    readonly requestId: string;
+  }) => void;
   readonly preview: LiveInvoiceCancellationPreview;
 }) {
   const form = useReservationCancellationForm();
+  const amountInputId = useId();
+  const partialCreditAllowed = preview.partialCreditAllowed === true;
+  const [mode, setMode] = useState<CorrectionMode>(() =>
+    partialCreditAllowed && preview.suggestedCreditAmount ? "partial" : "full"
+  );
+  const [amount, setAmount] = useState(
+    () => preview.suggestedCreditAmount ?? ""
+  );
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+
+  const currency = preview.currency ?? "CZK";
+  const remainingLabel = preview.remainingAmount
+    ? formatInvoiceTotal({ amount: preview.remainingAmount, currency }, locale)
+    : null;
+  const suggestedLabel = preview.suggestedCreditAmount
+    ? formatInvoiceTotal(
+        { amount: preview.suggestedCreditAmount, currency },
+        locale
+      )
+    : null;
+
   return (
     <Form {...form}>
       <form
@@ -254,41 +341,149 @@ function InvoiceCancellationForm({
         className="space-y-3"
         noValidate
         onSubmit={(event) => {
-          void form.handleSubmit(onSubmit)(event);
+          if (mode === "partial") {
+            event.preventDefault();
+            const normalized = amount.trim().replace(",", ".");
+            if (
+              !positiveDecimalPattern.test(normalized) ||
+              Number(normalized) <= 0
+            ) {
+              onError(
+                m.accountingInvoiceCancelErrorInvalidCreditAmount(
+                  {},
+                  { locale }
+                )
+              );
+              return;
+            }
+            onSubmitCredit({ creditedAmount: normalized, requestId });
+            return;
+          }
+          void form.handleSubmit(onSubmitCancel)(event);
         }}
       >
-        {preview.customerNotice === "owed" && (
-          <AdministrationAlert status="warning">
-            {m.accountingInvoiceCancelSentWarning(
-              { invoiceNumber: preview.invoiceNumber },
-              { locale }
-            )}
-          </AdministrationAlert>
+        {partialCreditAllowed && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-navy-blue">
+              {m.accountingInvoiceCreditModeLabel({}, { locale })}
+            </legend>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                aria-pressed={mode === "full"}
+                disabled={isExecuting}
+                onClick={() => {
+                  onError(null);
+                  setMode("full");
+                }}
+                type="button"
+                variant={mode === "full" ? "default" : "secondary"}
+              >
+                {m.accountingInvoiceCreditModeFull({}, { locale })}
+              </Button>
+              <Button
+                aria-pressed={mode === "partial"}
+                disabled={isExecuting}
+                onClick={() => {
+                  onError(null);
+                  setMode("partial");
+                }}
+                type="button"
+                variant={mode === "partial" ? "default" : "secondary"}
+              >
+                {m.accountingInvoiceCreditModePartial({}, { locale })}
+              </Button>
+            </div>
+          </fieldset>
         )}
-        {preview.passStaysActive && (
-          <AdministrationAlert status="warning">
-            {{
-              "entry-pack": m.accountingInvoiceCancelEntryPackWarning,
-              unlimited: m.accountingInvoiceCancelUnlimitedWarning,
-            }[preview.passStaysActive]({}, { locale })}
-          </AdministrationAlert>
-        )}
-        {preview.reservation && (
+
+        {mode === "partial" ? (
           <>
-            <AdministrationAlert status="warning">
-              <div className="space-y-1">
-                <p>
-                  {m.accountingInvoiceCancelReservationWarning(
-                    { reservation: preview.reservation.label },
+            <p className="text-sm text-navy-blue/75">
+              {m.accountingInvoiceCreditDescription(
+                { invoiceNumber: preview.invoiceNumber },
+                { locale }
+              )}
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor={amountInputId}>
+                {m.accountingInvoiceCreditAmountLabel({ currency }, { locale })}
+              </Label>
+              <Input
+                disabled={isExecuting}
+                id={amountInputId}
+                inputMode="decimal"
+                onChange={(event) => {
+                  setAmount(event.target.value);
+                  setRequestId(crypto.randomUUID());
+                }}
+                placeholder={preview.suggestedCreditAmount ?? "0.00"}
+                value={amount}
+              />
+              {remainingLabel && (
+                <p className="text-xs text-navy-blue/65">
+                  {m.accountingInvoiceCreditAmountHint(
+                    { remaining: remainingLabel },
                     { locale }
                   )}
                 </p>
-                <p>
-                  <ReservationCancellationEffects locale={locale} />
+              )}
+              {suggestedLabel && (
+                <p className="text-xs text-navy-blue/75">
+                  {m.accountingInvoiceCreditSuggestedHint(
+                    { suggested: suggestedLabel },
+                    { locale }
+                  )}
                 </p>
-              </div>
-            </AdministrationAlert>
-            <ReservationCancellationConsequences form={form} locale={locale} />
+              )}
+            </div>
+            {preview.customerNotice === "owed" && (
+              <AdministrationAlert status="warning">
+                {m.accountingInvoiceCreditSentWarning(
+                  { invoiceNumber: preview.invoiceNumber },
+                  { locale }
+                )}
+              </AdministrationAlert>
+            )}
+          </>
+        ) : (
+          <>
+            {preview.customerNotice === "owed" && (
+              <AdministrationAlert status="warning">
+                {m.accountingInvoiceCancelSentWarning(
+                  { invoiceNumber: preview.invoiceNumber },
+                  { locale }
+                )}
+              </AdministrationAlert>
+            )}
+            {preview.passStaysActive && (
+              <AdministrationAlert status="warning">
+                {{
+                  "entry-pack": m.accountingInvoiceCancelEntryPackWarning,
+                  unlimited: m.accountingInvoiceCancelUnlimitedWarning,
+                }[preview.passStaysActive]({}, { locale })}
+              </AdministrationAlert>
+            )}
+            {preview.reservation && (
+              <>
+                <AdministrationAlert status="warning">
+                  <div className="space-y-1">
+                    <p>
+                      {m.accountingInvoiceCancelReservationWarning(
+                        { reservation: preview.reservation.label },
+                        { locale }
+                      )}
+                    </p>
+                    <p>
+                      <ReservationCancellationEffects locale={locale} />
+                    </p>
+                  </div>
+                </AdministrationAlert>
+                <ReservationCancellationConsequences
+                  form={form}
+                  locale={locale}
+                />
+              </>
+            )}
           </>
         )}
         <DialogFooter>
@@ -298,9 +493,7 @@ function InvoiceCancellationForm({
             </Button>
           </DialogClose>
           <Button disabled={isExecuting} tone="burned-orange-ink" type="submit">
-            {isExecuting
-              ? m.accountingInvoiceCancelSubmitting({}, { locale })
-              : m.accountingInvoiceCancelSubmit({}, { locale })}
+            {submitButtonLabel(mode, isExecuting, locale)}
           </Button>
         </DialogFooter>
       </form>

@@ -122,5 +122,13 @@ export const CustomerInvoicesRpcHandlers = CustomerInvoicesRpcs.toLayer(
         Effect.provide(customerInvoiceRecords),
         orDocumentRefusal
       ),
+    "CustomerInvoices.partialCreditDocument": ({ invoiceId, creditNoteId }) =>
+      Effect.flatMap(CustomerInvoiceRecords, (records) =>
+        records.partialCreditDocument(invoiceId, creditNoteId)
+      ).pipe(
+        Effect.flatMap(encodeCorrectiveDocument),
+        Effect.provide(customerInvoiceRecords),
+        orDocumentRefusal
+      ),
   })
 );

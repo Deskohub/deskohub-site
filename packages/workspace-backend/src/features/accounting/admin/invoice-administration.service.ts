@@ -12,6 +12,7 @@ import {
 } from "@deskohub/i18n/locale-registry";
 import { parsePhoneNumber } from "@deskohub/phone-number";
 import type {
+  AdministrationCorrectiveDocumentIdType,
   AdministrationDotyposCustomerIdType,
   AdministrationInvoiceCreateInputType,
   AdministrationInvoiceCustomerDetailsType,
@@ -20,6 +21,7 @@ import type {
   AdministrationWorkspaceReservationIdType,
 } from "@deskohub/workspace-admin-api";
 import {
+  AdministrationCorrectiveDocumentId,
   AdministrationDotyposCustomerId,
   AdministrationInvoiceId,
   AdministrationWorkspaceReservationId,
@@ -31,13 +33,16 @@ import {
 import { isUnreadableInvoiceListEntry as isUnreadableListEntry } from "@deskohub/workspace-domain/features/accounting/admin/invoice-list-entry";
 import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import type { InvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/billing-identity-schema";
+import { correctiveDocumentIdSchema } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import { invoiceNumberSchema } from "@deskohub/workspace-domain/features/accounting/invoice";
 import { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
 import {
-  type InvoiceCancellationCause,
   InvoiceCancellationError,
   type InvoiceCancellationRecord,
+  type InvoiceCorrectionSource,
   type InvoiceNoticeSummary,
+  type InvoicePartialCreditCause,
+  type InvoicePartialCreditRecord,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type {
   InvoiceDeliveryStatus,
@@ -51,6 +56,10 @@ import {
   type ManualInvoiceProvenance,
   toManualInvoiceProvenance,
 } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  remainingInvoiceAmount,
+  sumDecimalAmounts,
+} from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import {
   reportChanged,
   reportVerdict,
@@ -219,6 +228,9 @@ export type InvoiceAdministrationListItem = {
   readonly needsAttention: boolean;
   /** `null` while the invoice is live. */
   readonly cancellation: InvoiceAdministrationCancellation | null;
+  readonly partialCredits?: readonly InvoiceAdministrationPartialCredit[];
+  readonly creditedAmount?: string;
+  readonly remainingAmount?: string;
   /** When the cancelled invoice was hidden from the Admin UI. */
   readonly archivedAt: string | null;
   readonly replacesInvoiceId: AdministrationInvoiceIdType | null;
@@ -254,21 +266,49 @@ export type InvoiceAdministrationListEntry =
 /** Who cancelled the invoice, when, how and why, and its corrective document. */
 export type InvoiceAdministrationCancellation = {
   readonly cancelledAt: string;
-  readonly cause: InvoiceCancellationCause;
+  readonly cause: "invoice_cancellation" | "reservation_cancellation";
   readonly source: AdministrationSource;
-  /** The administrator's login email when they cancelled. */
+  /** The administrator's login email when they cancelled, or empty when initiated by customer withdrawal. */
   readonly actor: string;
+  readonly initiatedBy?: "customer_withdrawal";
   readonly correctiveDocumentNumber: string;
   readonly correctiveDocumentIssuedAt: string;
   readonly correctiveDocumentPdfUrl: AdministrationHref;
   readonly notices: InvoiceNoticeSummary;
 };
 
-/** What cancelling the live invoice would do: the confirmation's warnings. */
+/** One partial credit note issued against an invoice. */
+export type InvoiceAdministrationPartialCredit = {
+  readonly id: AdministrationCorrectiveDocumentIdType;
+  readonly documentNumber: string;
+  readonly issuedAt: string;
+  readonly creditedAmount: string;
+  readonly currency: string;
+  readonly cause: InvoicePartialCreditCause;
+  readonly source: InvoiceCorrectionSource;
+  readonly actor: string | null;
+  readonly pdfUrl: AdministrationHref;
+  readonly notices: InvoiceNoticeSummary;
+};
+
+export type InvoiceAdministrationPartialCreditResult = {
+  readonly invoiceId: AdministrationInvoiceIdType;
+  readonly outcome: "credited" | "already_credited";
+  readonly partialCredit: InvoiceAdministrationPartialCredit;
+};
+
+/** What cancelling or partially crediting the live invoice would do. */
 export type InvoiceAdministrationCancellationPlan = Pick<
   InvoiceCancellationPlan,
-  "customerNotice" | "passStaysActive" | "reservation"
->;
+  | "customerNotice"
+  | "passStaysActive"
+  | "reservation"
+  | "partialCreditAllowed"
+  | "suggestedCreditAmount"
+> & {
+  readonly creditedAmount?: string;
+  readonly remainingAmount?: string;
+};
 
 export type InvoiceAdministrationDetail = InvoiceAdministrationListItem & {
   /** `null` once the invoice is cancelled. */
@@ -448,24 +488,36 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
   /** The invoices with their delivery and cancellation standing, as the list shows them. */
   const toListItems = (stored: readonly Invoice[]) => {
     const ids = stored.map(({ id }) => id);
+    const partialCreditInvoiceIds = stored.flatMap(({ partialCredits, id }) =>
+      (partialCredits?.length ?? 0) > 0 ? [id] : []
+    );
     return Effect.all([
       deliveryLedger.status(ids),
       cancellationRecords.findMany(
         stored.flatMap(({ cancellation, id }) => (cancellation ? [id] : []))
       ),
+      partialCreditInvoiceIds.length > 0
+        ? cancellationRecords.findPartialCreditsForInvoices(
+            partialCreditInvoiceIds
+          )
+        : Effect.succeed(
+            new Map<InvoiceId, readonly InvoicePartialCreditRecord[]>()
+          ),
       invoices.findInvoicedPasses(stored),
       currentPragueDate,
     ]).pipe(
-      Effect.map(([statuses, cancellations, passes, today]) =>
-        stored.map((invoice) =>
-          toListItem(
-            invoice,
-            statuses.get(invoice.id) ?? noInvoiceDeliveries,
-            cancellations.get(invoice.id) ?? null,
-            passes,
-            today
+      Effect.map(
+        ([statuses, cancellations, partialCreditsByInvoice, passes, today]) =>
+          stored.map((invoice) =>
+            toListItem(
+              invoice,
+              statuses.get(invoice.id) ?? noInvoiceDeliveries,
+              cancellations.get(invoice.id) ?? null,
+              partialCreditsByInvoice.get(invoice.id) ?? [],
+              passes,
+              today
+            )
           )
-        )
       )
     );
   };
@@ -580,6 +632,12 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     const record = stored.cancellation
       ? yield* cancellationRecords.find(stored.id)
       : null;
+    const partialCreditRecords =
+      (stored.partialCredits?.length ?? 0) > 0
+        ? ((yield* cancellationRecords.findPartialCreditsForInvoices([
+            stored.id,
+          ])).get(stored.id) ?? [])
+        : [];
     const plan = stored.cancellation
       ? null
       : yield* cancellation.plan(stored.id);
@@ -587,10 +645,15 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       stored,
       statuses.get(stored.id) ?? noInvoiceDeliveries,
       record,
+      partialCreditRecords,
       plan && {
         customerNotice: plan.customerNotice,
         reservation: plan.reservation,
         passStaysActive: plan.passStaysActive,
+        creditedAmount: plan.invoice.creditedAmount,
+        remainingAmount: plan.invoice.remainingAmount,
+        partialCreditAllowed: plan.partialCreditAllowed,
+        suggestedCreditAmount: plan.suggestedCreditAmount,
       },
       yield* invoices.findInvoicedPasses([stored]),
       yield* currentPragueDate
@@ -632,6 +695,39 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
         code: "document_unavailable",
         invoiceId: stored.id,
         message: "The invoice's corrective document could not be loaded.",
+      });
+    }
+    return yield* renderCorrectiveDocumentPdfFile(document);
+  });
+
+  /** One partial credit note PDF for the invoice, rendered from its stored document. */
+  const getPartialCreditPdf = Effect.fn(
+    "InvoiceAdministrationService.getPartialCreditPdf"
+  )(function* (
+    invoiceId: string,
+    creditNoteId: string,
+    scope: InvoiceAdministrationReadScope
+  ) {
+    const stored = yield* findReadable(invoiceId, scope);
+    const decodedCreditId = Schema.decodeUnknownOption(
+      correctiveDocumentIdSchema
+    )(creditNoteId);
+    if (
+      Option.isNone(decodedCreditId) ||
+      !(stored.partialCredits ?? []).some(
+        ({ id }) => id === decodedCreditId.value
+      )
+    ) {
+      return yield* new InvoiceAdministrationNotFoundError({ invoiceId });
+    }
+    const document = yield* cancellationRecords.loadPartialCreditDocument(
+      decodedCreditId.value
+    );
+    if (!document) {
+      return yield* new InvoiceCancellationError({
+        code: "document_unavailable",
+        invoiceId: stored.id,
+        message: "The partial credit note document could not be loaded.",
       });
     }
     return yield* renderCorrectiveDocumentPdfFile(document);
@@ -837,13 +933,24 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       changed: result.status === "delivered" && result.changed,
       needsAttention: yield* needsAttention(stored.id),
     };
+    let partialNotices: InvoiceNoticeSummary | null = null;
+    if ((stored.partialCredits?.length ?? 0) > 0) {
+      const partialRetry = yield* cancellation
+        .retryNotices(stored.id)
+        .pipe(Effect.catch(() => Effect.succeed(null)));
+      if (partialRetry) {
+        partialNotices = partialRetry.notices;
+        if (partialRetry.changed) retried.changed = true;
+        if (partialRetry.notices.needsAttention) retried.needsAttention = true;
+      }
+    }
     yield* reportOwedEmails(
       yield* orStillSending(owedEmailsOf(result, retried.needsAttention))
     );
     return {
       invoiceId: AdministrationInvoiceId.make(id),
       ...retried,
-      notices: null,
+      notices: partialNotices,
       reservationId,
     } satisfies InvoiceAdministrationRetryResult;
   });
@@ -946,6 +1053,45 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     }
   );
 
+  const credit = Effect.fn("InvoiceAdministrationService.credit")(
+    function* (input: {
+      readonly invoiceId: string;
+      readonly amount: string;
+      readonly actor: AdministrationActor;
+      readonly confirmedCustomerNotice: boolean;
+      readonly requestId?: string;
+    }) {
+      const id = invoiceIdSchema.make(
+        yield* decodeInvoiceAdministrationId(input.invoiceId)
+      );
+      const outcome = yield* cancellation
+        .creditStandalone({
+          invoiceId: id,
+          amount: input.amount,
+          actor: input.actor,
+          confirmedCustomerNotice: input.confirmedCustomerNotice,
+          requestId: input.requestId,
+        })
+        .pipe(
+          Effect.catchIf(
+            (cause) => cause.code === "not_found",
+            () =>
+              Effect.fail(
+                new InvoiceAdministrationNotFoundError({
+                  invoiceId: input.invoiceId,
+                })
+              )
+          )
+        );
+      yield* reportChanged(outcome.outcome === "credited");
+      return {
+        invoiceId: AdministrationInvoiceId.make(id),
+        outcome: outcome.outcome,
+        partialCredit: toPartialCredit(outcome.partialCredit),
+      } satisfies InvoiceAdministrationPartialCreditResult;
+    }
+  );
+
   const cancel = Effect.fn("InvoiceAdministrationService.cancel")(
     (input: InvoiceAdministrationCancelInput) =>
       cancelPlanned(input).pipe(
@@ -1014,9 +1160,11 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     archive,
     cancel,
     create,
+    credit,
     get,
     getCorrectiveDocumentPdf,
     getCreationDefaults,
+    getPartialCreditPdf,
     getPdf,
     list,
     listWithUnreadable,
@@ -1257,19 +1405,70 @@ const toCustomer = (
   return { ...described, details: toCustomerDetails(customer) };
 };
 
+const resolveAdminCancellationCause = (
+  cause: InvoiceCancellationRecord["cause"],
+  isReservationInvoice: boolean
+): "reservation_cancellation" | "invoice_cancellation" => {
+  if (cause === "customer_withdrawal") {
+    return isReservationInvoice
+      ? "reservation_cancellation"
+      : "invoice_cancellation";
+  }
+  return cause;
+};
+
 const toCancellation = (
-  record: InvoiceCancellationRecord
-): InvoiceAdministrationCancellation => ({
-  cancelledAt: record.cancelledAt.toString(),
+  record: InvoiceCancellationRecord,
+  isReservationInvoice = false
+): InvoiceAdministrationCancellation =>
+  record.source === "customer-withdrawal"
+    ? {
+        cancelledAt: record.cancelledAt.toString(),
+        cause: isReservationInvoice
+          ? "reservation_cancellation"
+          : "invoice_cancellation",
+        source: "admin-ui",
+        actor: "",
+        initiatedBy: "customer_withdrawal",
+        correctiveDocumentNumber: record.correctiveDocumentNumber,
+        correctiveDocumentIssuedAt:
+          record.correctiveDocumentIssuedAt.toString(),
+        correctiveDocumentPdfUrl: invoiceAdministrationPath(
+          record.invoiceId,
+          "corrective-document"
+        ),
+        notices: record.notices,
+      }
+    : {
+        cancelledAt: record.cancelledAt.toString(),
+        cause: resolveAdminCancellationCause(
+          record.cause,
+          isReservationInvoice
+        ),
+        source: record.source,
+        actor: record.actor.email ?? "",
+        correctiveDocumentNumber: record.correctiveDocumentNumber,
+        correctiveDocumentIssuedAt:
+          record.correctiveDocumentIssuedAt.toString(),
+        correctiveDocumentPdfUrl: invoiceAdministrationPath(
+          record.invoiceId,
+          "corrective-document"
+        ),
+        notices: record.notices,
+      };
+
+const toPartialCredit = (
+  record: InvoicePartialCreditRecord
+): InvoiceAdministrationPartialCredit => ({
+  id: AdministrationCorrectiveDocumentId.make(record.id),
+  documentNumber: record.documentNumber,
+  issuedAt: record.issuedAt.toString(),
+  creditedAmount: record.creditedAmount,
+  currency: record.currency,
   cause: record.cause,
   source: record.source,
   actor: record.actor.email,
-  correctiveDocumentNumber: record.correctiveDocumentNumber,
-  correctiveDocumentIssuedAt: record.correctiveDocumentIssuedAt.toString(),
-  correctiveDocumentPdfUrl: invoiceAdministrationPath(
-    record.invoiceId,
-    "corrective-document"
-  ),
+  pdfUrl: `/admin/invoices/${encodeURIComponent(record.invoiceId)}/credit-notes/${encodeURIComponent(record.id)}/pdf`,
   notices: record.notices,
 });
 
@@ -1320,12 +1519,26 @@ const toListItem = (
   invoice: Invoice,
   { customer, internal, needsAttention }: InvoiceDeliverySummary,
   cancellationRecord: InvoiceCancellationRecord | null,
+  partialCreditRecords: readonly InvoicePartialCreditRecord[],
   passes: ReadonlyMap<OrderId, InvoicedPass>,
   today: PlainDate
 ): InvoiceAdministrationListItem => {
   const document = invoice.document;
   const manual = isManualInvoiceDocument(document);
   const total = getInvoiceTotal(document);
+  const partialCredits = partialCreditRecords.map(toPartialCredit);
+  const creditedAmount = sumDecimalAmounts(
+    partialCreditRecords.map((credit) => credit.creditedAmount)
+  );
+  const remainingAmount = cancellationRecord
+    ? "0.00"
+    : remainingInvoiceAmount({
+        invoiceTotal: total.amount,
+        alreadyCredited: creditedAmount,
+      });
+  const partialNoticesNeedAttention = partialCreditRecords.some(
+    (credit) => credit.notices.needsAttention
+  );
   return {
     id: AdministrationInvoiceId.make(invoice.id),
     invoiceNumber: invoice.invoiceNumber,
@@ -1349,11 +1562,22 @@ const toListItem = (
     actor: manual ? document.provenance.actor : null,
     delivery: { customer, internal },
     // A cancelled invoice's own email no longer needs attention; its
-    // notices may.
-    needsAttention: cancellationRecord
-      ? cancellationRecord.notices.needsAttention
-      : needsAttention,
-    cancellation: cancellationRecord && toCancellation(cancellationRecord),
+    // cancellation and partial-credit notices may.
+    needsAttention:
+      (cancellationRecord
+        ? cancellationRecord.notices.needsAttention
+        : needsAttention) || partialNoticesNeedAttention,
+    cancellation:
+      cancellationRecord &&
+      toCancellation(
+        cancellationRecord,
+        invoice.workspaceReservationId !== null
+      ),
+    ...(partialCredits.length > 0 && {
+      partialCredits,
+      creditedAmount,
+      remainingAmount,
+    }),
     archivedAt: invoice.archivedAt?.toString() ?? null,
     replacesInvoiceId: invoice.replacesInvoiceId
       ? AdministrationInvoiceId.make(invoice.replacesInvoiceId)
@@ -1368,12 +1592,20 @@ const toDetail = (
   invoice: Invoice,
   delivery: InvoiceDeliverySummary,
   cancellationRecord: InvoiceCancellationRecord | null,
+  partialCreditRecords: readonly InvoicePartialCreditRecord[],
   cancellationPlan: InvoiceAdministrationCancellationPlan | null,
   passes: ReadonlyMap<OrderId, InvoicedPass>,
   today: PlainDate
 ): InvoiceAdministrationDetail => {
   const summary = {
-    ...toListItem(invoice, delivery, cancellationRecord, passes, today),
+    ...toListItem(
+      invoice,
+      delivery,
+      cancellationRecord,
+      partialCreditRecords,
+      passes,
+      today
+    ),
     cancellationPlan,
   };
   const document = invoice.document;

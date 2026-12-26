@@ -9,6 +9,7 @@ import { CustomerAuthentication } from "../features/account/backend/customer-aut
 import { AccountingStorage } from "../features/accounting/accounting-storage";
 import { invoiceCancellationNoticesLayer } from "../features/accounting/backend/invoice-cancellation-notice-delivery";
 import { InvoiceEmailDeliveryService } from "../features/accounting/backend/invoice-email-delivery.service";
+import { InvoiceCancellationService } from "../features/accounting/invoice-cancellation.service";
 import { InvoiceEmailDeliveryRepository } from "../features/accounting/invoice-email-delivery.repository";
 import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { publishedPaymentDocuments } from "../features/legal/published-payment-documents";
@@ -74,6 +75,7 @@ const passFulfillmentDependencies = Layer.mergeAll(
   emailOverDatabase,
   sectionsOverDatabase,
   AccountingStorage.LiveOverDatabase,
+  InvoiceCancellationService.LiveOverDatabase,
   invoiceDeliveryOverDatabase,
   InvoiceEmailDeliveryRepository.Default
 );

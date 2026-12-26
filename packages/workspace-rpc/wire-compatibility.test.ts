@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { AdministrationCorrectiveDocumentId } from "@deskohub/workspace-admin-api/identifiers";
 import {
   Cause,
   Effect,
@@ -1668,6 +1669,36 @@ const successValues = {
   "AdminInvoices.getInvoiceCorrectiveDocumentPdf": [
     { ...adminInvoicePdf, fileName: "WS-2099-900001.pdf" },
   ],
+  "AdminInvoices.getInvoicePartialCreditPdf": [
+    { ...adminInvoicePdf, fileName: "WS-OD-2099-000002.pdf" },
+  ],
+  "AdminInvoices.creditInvoice": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        outcome: "credited",
+        partialCredit: {
+          id: AdministrationCorrectiveDocumentId.make(
+            "01960000-0000-7000-8000-000000000002"
+          ),
+          documentNumber: "WS-OD-2099-000002",
+          issuedAt: "2026-09-12T10:00:00.000Z",
+          creditedAmount: "250.00",
+          currency: "CZK",
+          cause: "partial_credit",
+          source: "admin-ui",
+          actor: adminEmail,
+          pdfUrl: `/admin/invoices/${adminInvoiceId}/credit-notes/01960000-0000-7000-8000-000000000002/pdf`,
+          notices: {
+            customer: "accepted",
+            internal: "accepted",
+            needsAttention: false,
+          },
+        },
+      },
+      invalidated: [],
+    },
+  ],
   "AdminInvoices.getInvoicePreviewPdf": [
     { ...adminInvoicePdf, fileName: "preview.pdf" },
   ],
@@ -2645,6 +2676,9 @@ const successValues = {
   ],
   "CustomerInvoices.correctiveDocument": [
     { documentKind: "invoice-cancellation", lines: [{ amount: "-350" }] },
+  ],
+  "CustomerInvoices.partialCreditDocument": [
+    { documentKind: "invoice-partial-credit", lines: [{ amount: "-150" }] },
   ],
   "Checkout.submitReservation": [
     {
@@ -4007,6 +4041,17 @@ const getCallSample = (tag: string) => {
           linkReason: "deletion-requested",
         }),
       };
+    case "CustomerInvoices.partialCreditDocument":
+      return {
+        request: {
+          invoiceId: "synthetic-invoice",
+          creditNoteId: "01960000-0000-7000-8000-000000000002",
+        },
+        rejected: new CustomerInvoicesUnavailable({
+          reason: "link-required",
+          linkReason: "deletion-requested",
+        }),
+      };
     case "Referrals.accountSummary":
       return {
         request: {
@@ -4373,6 +4418,24 @@ const getCallSample = (tag: string) => {
     case "AdminInvoices.resendInvoice":
       return {
         request: { invoiceId: adminInvoiceId },
+        rejected: new AdminInvoiceNotFound(),
+      };
+    case "AdminInvoices.getInvoicePartialCreditPdf":
+      return {
+        request: {
+          invoiceId: adminInvoiceId,
+          creditNoteId: "01960000-0000-7000-8000-000000000002",
+        },
+        rejected: new AdminInvoiceNotFound(),
+      };
+    case "AdminInvoices.creditInvoice":
+      return {
+        request: {
+          invoiceId: adminInvoiceId,
+          amount: "250.00",
+          confirmedCustomerNotice: true,
+          requestId: "01960000-0000-7000-8000-000000000003",
+        },
         rejected: new AdminInvoiceNotFound(),
       };
     case "AdminInvoices.getInvoicePdf":
@@ -5264,6 +5327,76 @@ test("an invoice names its pass product, which older websites drop", () => {
       tag: "AdminInvoices.previewInvoiceCancellation",
       before: recordedPreview,
       reporting: { ...recordedPreview, passStaysActive },
+    },
+  ]) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+    expect<unknown>(readAdminInvoicesBaseline(tag, "success", bytes)).toEqual(
+      before
+    );
+  }
+});
+
+test("an invoice reports partial credits and customer-withdrawal cancellations, which older websites drop", () => {
+  const recordedDetail = successValues["AdminInvoices.getInvoice"][0];
+  const recordedPreview =
+    successValues["AdminInvoices.previewInvoiceCancellation"][1];
+  if (!recordedDetail || !recordedPreview) throw new Error("Missing fixture");
+  for (const { tag, before, reporting } of [
+    {
+      tag: "AdminInvoices.getInvoice",
+      before: recordedDetail,
+      reporting: {
+        ...recordedDetail,
+        partialCredits: [
+          {
+            id: "01960000-0000-7000-8000-000000000002",
+            documentNumber: "WS-OD-2099-000002",
+            issuedAt: "2026-09-12T10:00:00.000Z",
+            creditedAmount: "250.00",
+            currency: "CZK",
+            cause: "customer_withdrawal",
+            source: "customer-withdrawal",
+            actor: null,
+            pdfUrl: `/admin/invoices/${adminInvoiceId}/credit-notes/01960000-0000-7000-8000-000000000002/pdf`,
+            notices: {
+              customer: "accepted",
+              internal: "accepted",
+              needsAttention: false,
+            },
+          },
+        ],
+        creditedAmount: "250.00",
+        remainingAmount: "750.00",
+        cancellationPlan: {
+          ...recordedDetail.cancellationPlan,
+          partialCreditAllowed: true,
+          suggestedCreditAmount: "250.00",
+          creditedAmount: "250.00",
+          remainingAmount: "750.00",
+        },
+      },
+    },
+    {
+      tag: "AdminInvoices.previewInvoiceCancellation",
+      before: recordedPreview,
+      reporting: {
+        ...recordedPreview,
+        total: "1000.00",
+        currency: "CZK",
+        creditedAmount: "250.00",
+        remainingAmount: "750.00",
+        partialCreditAllowed: true,
+        suggestedCreditAmount: "250.00",
+      },
     },
   ]) {
     const rpc = WorkspaceRpcs.requests.get(tag);

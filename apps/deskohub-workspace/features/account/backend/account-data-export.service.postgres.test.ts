@@ -1551,6 +1551,7 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
           "issuedAt",
           "numberingSequence",
           "numberingYear",
+          "partialCredits",
           "paymentAttemptId",
           "workspaceReservationId",
         ].join(","),

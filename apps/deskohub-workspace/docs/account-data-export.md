@@ -22,7 +22,8 @@ retention) sees it; the page never offers a download it would refuse.
 
 Every archive contains a manifest, exactly the twelve data sections below,
 and a PDF copy of every invoice issued to the customer and of every credit
-note that cancelled one of those invoices. Nothing else is included.
+note (full cancellation or partial credit note) issued for those invoices.
+Nothing else is included.
 
 1. **Identity**: the account identifier, the verified login email, the stored
    display name, the saved language preference (or a note that none was
@@ -70,11 +71,12 @@ note that cancelled one of those invoices. Nothing else is included.
 ### Invoice and credit note documents
 
 Each invoice issued to the customer is included as its own PDF, named after
-its invoice number and placed in an `invoices` folder. When an invoice was
-cancelled, the credit note that cancelled it is included the same way in a
-`corrective-documents` folder, named after its document number. A customer
-without invoices gets no documents. The PDFs are the same documents the
-customer can download one by one from the account's billing page.
+its invoice number and placed in an `invoices` folder. Any credit note issued
+against an invoice — whether a full cancellation or a partial credit note — is
+included the same way in a `corrective-documents` folder, named after its
+document number. A customer without invoices gets no documents. The PDFs are
+the same documents the customer can download one by one from the account's
+billing page.
 
 ### Manifest
 

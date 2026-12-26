@@ -9,6 +9,7 @@ import {
   IgloohomePinIdSchema,
 } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import { FulfillmentLedger } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { ReservationCancellation } from "@deskohub/workspace-backend/features/reservation/backend/reservation-cancellation.service";
@@ -142,8 +143,13 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
     ).pipe(
       Layer.provide(ReservationWithdrawals.Default),
       Layer.provide(
-        Layer.merge(
+        Layer.mergeAll(
           cancellation,
+          Layer.mock(InvoiceCancellationService, {
+            recordForWithdrawal: () => Effect.succeed(null),
+            deliverWithdrawalNotices: () => Effect.void,
+            reconcileForWithdrawal: () => Effect.void,
+          }),
           Layer.mock(ReservationWithdrawalContracts, {})
         )
       )

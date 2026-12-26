@@ -53,6 +53,7 @@ import {
 } from "./discounts";
 import {
   type AdministrationAccountId,
+  AdministrationCorrectiveDocumentId,
   AdministrationDiscountCodeClaimId,
   AdministrationDiscountCodeId,
   AdministrationDotyposCustomerId,
@@ -83,6 +84,9 @@ import {
   AdministrationInvoiceCustomerInput,
   AdministrationInvoiceDelivery,
   AdministrationInvoiceLine,
+  AdministrationInvoicePartialCredit,
+  AdministrationInvoicePartialCreditInput,
+  AdministrationInvoicePartialCreditResult,
   AdministrationInvoicePaymentStatus,
   AdministrationInvoiceRetryResult,
   AdministrationInvoiceSort,
@@ -651,6 +655,14 @@ export const AdministrationInvoiceListItem = Schema.Struct({
   needsAttention: Schema.Boolean,
   /** Null while the invoice is live, and from servers that predate cancellation. */
   cancellation: nullableField(AdministrationInvoiceCancellation),
+  /** Partial credit notes issued against this invoice, oldest first. */
+  partialCredits: Schema.optionalKey(
+    Schema.Array(AdministrationInvoicePartialCredit)
+  ),
+  /** Sum of partial credit notes issued against this invoice. */
+  creditedAmount: Schema.optionalKey(Schema.String),
+  /** Uncredited balance remaining on this invoice (`"0.00"` once cancelled). */
+  remainingAmount: Schema.optionalKey(Schema.String),
   /** When the cancelled invoice was hidden from the Admin UI list. */
   archivedAt: nullableField(Schema.String),
   /** The cancelled invoice of the same reservation that this one replaces. */
@@ -1915,6 +1927,43 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
         error: [CliResourceNotFound.schema, CliServiceUnavailable.schema],
       }
     ).annotate(AdministrationOperationBehavior, readOperation)
+  )
+  .add(
+    // One partial credit note PDF issued against an invoice.
+    HttpApiEndpoint.get(
+      "getInvoicePartialCreditPdf",
+      "/invoices/:invoiceId/credit-notes/:creditNoteId/pdf",
+      {
+        params: {
+          invoiceId: AdministrationInvoiceId,
+          creditNoteId: AdministrationCorrectiveDocumentId,
+        },
+        success: AdministrationInvoicePdf,
+        error: [CliResourceNotFound.schema, CliServiceUnavailable.schema],
+      }
+    ).annotate(AdministrationOperationBehavior, readOperation)
+  )
+  .add(
+    // Issues a partial credit note reducing a live invoice by the specified
+    // amount without cancelling the invoice or its reservation.
+    HttpApiEndpoint.post("creditInvoice", "/invoices/:invoiceId/credit-notes", {
+      params: { invoiceId: AdministrationInvoiceId },
+      payload: AdministrationInvoicePartialCreditInput,
+      success: AdministrationInvoicePartialCreditResult,
+      error: [
+        CliMutationRejected.schema,
+        CliResourceNotFound.schema,
+        CliServiceUnavailable.schema,
+      ],
+    })
+      .annotate(HttpApi.PayloadParseOptions, administrationInputParseOptions)
+      .annotate(
+        AdministrationOperationBehavior,
+        destructiveOperation({
+          idempotent: true,
+          preview: readPreview("administration.getInvoice"),
+        })
+      )
   )
   .add(
     HttpApiEndpoint.get(

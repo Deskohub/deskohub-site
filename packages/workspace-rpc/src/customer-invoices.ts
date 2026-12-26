@@ -38,6 +38,11 @@ export const CustomerInvoiceRequest = Schema.Struct({
   invoiceId: Schema.String,
 });
 
+export const CustomerPartialCreditRequest = Schema.Struct({
+  invoiceId: Schema.String,
+  creditNoteId: Schema.String,
+});
+
 const CustomerInvoiceFailure = Schema.Union([
   CustomerInvoicesUnavailable,
   CustomerInvoicesLoadFailed,
@@ -65,6 +70,11 @@ export class CustomerInvoicesRpcs extends RpcGroup.make(
   }).middleware(RequireCustomer),
   Rpc.make("CustomerInvoices.correctiveDocument", {
     payload: CustomerInvoiceRequest,
+    success: Schema.JsonObject,
+    error: CustomerDocumentFailure,
+  }).middleware(RequireCustomer),
+  Rpc.make("CustomerInvoices.partialCreditDocument", {
+    payload: CustomerPartialCreditRequest,
     success: Schema.JsonObject,
     error: CustomerDocumentFailure,
   }).middleware(RequireCustomer)

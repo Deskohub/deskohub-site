@@ -1,3 +1,4 @@
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/fulfilling-reservation-order-payment-handler";
 import { OrderPaymentHandlers } from "@deskohub/workspace-backend/features/checkout/backend/payment/order-payment-handlers.service";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
@@ -49,6 +50,7 @@ const passDelivery = Layer.mergeAll(
   WorkspaceDatabaseAdvisoryLock.Default,
   CustomerAccountSections.Live,
   AccountingStorage.Live,
+  InvoiceCancellationService.Live,
   InvoiceEmailDeliveryService.Live,
   InvoiceEmailDeliveryRepository.Live
 ).pipe(Layer.provideMerge(WorkspaceDatabase.Default));

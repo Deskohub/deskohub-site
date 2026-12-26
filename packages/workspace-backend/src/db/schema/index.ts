@@ -108,6 +108,8 @@ export {
   correctiveDocuments,
   invoiceCancellationNoticeDeliveries,
   invoiceCancellations,
+  invoicePartialCreditNoticeDeliveries,
+  invoicePartialCredits,
 } from "./invoice-cancellations";
 export {
   invoiceEmailDeliveries,

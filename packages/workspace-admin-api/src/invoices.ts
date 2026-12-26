@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { administrationSources } from "./administration-source";
 import { administrationCalendarDate } from "./calendar-date";
 import {
+  AdministrationCorrectiveDocumentId,
   AdministrationDotyposCustomerId,
   AdministrationInvoiceId,
   AdministrationWorkspaceReservationId,
@@ -166,8 +167,16 @@ export const AdministrationInvoiceCancellation = Schema.Struct({
   cancelledAt: Schema.String,
   cause: Schema.Literals(["invoice_cancellation", "reservation_cancellation"]),
   source: Schema.Literals(administrationSources),
-  /** The administrator's login email when they cancelled. */
+  /**
+   * The administrator's login email when they cancelled, or empty when
+   * `initiatedBy` is `"customer_withdrawal"`.
+   */
   actor: Schema.String,
+  /**
+   * Set when a customer withdrawal triggered the cancellation; keeps wire
+   * compatibility with older clients that only know staff causes and sources.
+   */
+  initiatedBy: Schema.optionalKey(Schema.Literal("customer_withdrawal")),
   correctiveDocumentNumber: Schema.String,
   correctiveDocumentIssuedAt: Schema.String,
   /** Unprefixed; the proxy opens it in the operator's language. */
@@ -177,7 +186,26 @@ export const AdministrationInvoiceCancellation = Schema.Struct({
 export type AdministrationInvoiceCancellation =
   typeof AdministrationInvoiceCancellation.Type;
 
-/** What cancelling a live invoice would do; the server rechecks it. */
+/** One partial credit note reducing an issued invoice without cancelling it in full. */
+export const AdministrationInvoicePartialCredit = Schema.Struct({
+  id: AdministrationCorrectiveDocumentId,
+  documentNumber: Schema.String,
+  issuedAt: Schema.String,
+  /** Exact positive decimal amount credited off the invoice. */
+  creditedAmount: Schema.String,
+  currency: Schema.String,
+  cause: Schema.Literals(["customer_withdrawal", "partial_credit"]),
+  source: Schema.Literals([...administrationSources, "customer-withdrawal"]),
+  /** Administrator login email when staff-initiated; null for customer withdrawals. */
+  actor: Schema.NullOr(Schema.String),
+  /** Unprefixed; the proxy opens it in the operator's language. */
+  pdfUrl: Schema.String,
+  notices: AdministrationInvoiceNotices,
+});
+export type AdministrationInvoicePartialCredit =
+  typeof AdministrationInvoicePartialCredit.Type;
+
+/** What cancelling or partially crediting a live invoice would do; the server rechecks it. */
 export const AdministrationInvoiceCancellationPlan = Schema.Struct({
   /** `owed`: the invoice was sent to the customer, who gets a cancellation notice. */
   customerNotice: Schema.Literals(["owed", "not_owed"]),
@@ -196,9 +224,37 @@ export const AdministrationInvoiceCancellationPlan = Schema.Struct({
     description:
       "Warn before cancelling when set: the invoice bills this active pass, which stays active, and the pass can't be invoiced again automatically.",
   }),
+  /** Sum of partial credits already issued against the invoice. */
+  creditedAmount: Schema.optionalKey(Schema.String),
+  /** Uncredited balance remaining on the invoice. */
+  remainingAmount: Schema.optionalKey(Schema.String),
+  /** True when the live invoice can receive a partial credit note. */
+  partialCreditAllowed: Schema.optionalKey(Schema.Boolean),
+  /** Pre-filled partial credit amount when a partial refund has not yet been credited. */
+  suggestedCreditAmount: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type AdministrationInvoiceCancellationPlan =
   typeof AdministrationInvoiceCancellationPlan.Type;
+
+/** Issues a partial credit note reducing a live invoice by `amount`. */
+export const AdministrationInvoicePartialCreditInput = Schema.Struct({
+  amount: Schema.Trim.check(Schema.isPattern(/^\d+(?:[.,]\d{1,2})?$/)),
+  confirmedCustomerNotice: Schema.Boolean,
+  /** Optional caller idempotency key so a retried credit issues once. */
+  requestId: Schema.optionalKey(
+    Schema.String.check(Schema.isUUID()).annotateKey({ changeKey: true })
+  ),
+});
+export type AdministrationInvoicePartialCreditInput =
+  typeof AdministrationInvoicePartialCreditInput.Type;
+
+export const AdministrationInvoicePartialCreditResult = Schema.Struct({
+  invoiceId: AdministrationInvoiceId,
+  outcome: Schema.Literals(["credited", "already_credited"]),
+  partialCredit: AdministrationInvoicePartialCredit,
+});
+export type AdministrationInvoicePartialCreditResult =
+  typeof AdministrationInvoicePartialCreditResult.Type;
 
 /** An issued invoice, as both contracts answer its creation. */
 export const AdministrationCreatedInvoice = Schema.Struct({

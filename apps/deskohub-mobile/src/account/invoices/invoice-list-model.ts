@@ -1,9 +1,11 @@
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import type {
+  CustomerCorrectiveDocumentId,
   CustomerInvoice,
   CustomerInvoiceCancellation,
   CustomerInvoicedReservation,
   CustomerInvoiceId,
+  CustomerInvoicePartialCredit,
   CustomerInvoiceTotal,
 } from "@deskohub/workspace-customer-api";
 import { Data, Match, Option } from "effect";
@@ -68,6 +70,8 @@ export type InvoiceRow = Data.TaggedEnum<{
     readonly total: CustomerInvoiceTotal;
     /** Present once a credit note cancelled it. */
     readonly cancellation: CustomerInvoiceCancellation | undefined;
+    readonly partialCredits: ReadonlyArray<CustomerInvoicePartialCredit>;
+    readonly remainingTotal: CustomerInvoiceTotal | undefined;
     readonly subject: InvoiceSubject;
   };
   Plain: {
@@ -76,6 +80,8 @@ export type InvoiceRow = Data.TaggedEnum<{
     readonly total: CustomerInvoiceTotal;
     /** Present once a credit note cancelled it. */
     readonly cancellation: CustomerInvoiceCancellation | undefined;
+    readonly partialCredits: ReadonlyArray<CustomerInvoicePartialCredit>;
+    readonly remainingTotal: CustomerInvoiceTotal | undefined;
     /** The Prague calendar date it was issued on. */
     readonly issuedOn: string;
   };
@@ -90,14 +96,26 @@ export const invoiceRowOf = ({
   issuedOn,
   reservation,
   cancellation,
+  partialCredits,
+  remainingTotal,
 }: CustomerInvoice): InvoiceRow =>
   reservation === undefined
-    ? InvoiceRow.Plain({ id, invoiceNumber, total, cancellation, issuedOn })
+    ? InvoiceRow.Plain({
+        id,
+        invoiceNumber,
+        total,
+        cancellation,
+        partialCredits: partialCredits ?? [],
+        remainingTotal,
+        issuedOn,
+      })
     : InvoiceRow.Described({
         id,
         invoiceNumber,
         total,
         cancellation,
+        partialCredits: partialCredits ?? [],
+        remainingTotal,
         subject: reservation,
       });
 
@@ -111,9 +129,13 @@ export const downloadableCreditNoteNumber = (row: InvoiceRow) =>
     ? row.cancellation.correctiveDocumentNumber
     : undefined;
 
+/** The partial credit notes of a row that the Workspace serves as PDFs. */
+export const downloadablePartialCredits = (row: InvoiceRow) =>
+  row.partialCredits;
+
 /**
- * The document a download fetches: an invoice, or the credit note that
- * cancelled it. The document's own number names the file.
+ * The document a download fetches: an invoice, a partial credit note, or the
+ * credit note that cancelled it. The document's own number names the file.
  */
 export type InvoiceDownload = Data.TaggedEnum<{
   Invoice: {
@@ -124,8 +146,22 @@ export type InvoiceDownload = Data.TaggedEnum<{
     readonly id: CustomerInvoiceId;
     readonly correctiveDocumentNumber: string;
   };
+  PartialCreditNote: {
+    readonly id: CustomerInvoiceId;
+    readonly creditNoteId: CustomerCorrectiveDocumentId;
+    readonly correctiveDocumentNumber: string;
+  };
 }>;
 export const InvoiceDownload = Data.taggedEnum<InvoiceDownload>();
+
+/** Stable key identifying a single document download button on a row. */
+export const invoiceDownloadKey = (download: InvoiceDownload): string =>
+  InvoiceDownload.$match(download, {
+    Invoice: () => "Invoice",
+    CreditNote: () => "CreditNote",
+    PartialCreditNote: ({ creditNoteId }) =>
+      `PartialCreditNote:${creditNoteId}`,
+  });
 
 /** What the invoice list shows once it has loaded. */
 export type InvoiceList =

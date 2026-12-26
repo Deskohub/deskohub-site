@@ -3,6 +3,7 @@ import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/featur
 import type {
   InvoiceCancellationCause,
   InvoiceCancellationFact,
+  InvoicePartialCreditFact,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import {
   type InvoiceId,
@@ -37,6 +38,7 @@ import {
   customerAccounts,
   invoiceArchives,
   invoiceCancellations,
+  invoicePartialCredits,
   invoices,
   manualInvoiceActors,
   passPurchases,
@@ -89,14 +91,47 @@ export const sealedInvoiceDocuments = sealedAccountingJson({
  * Reads and decrypts stored invoices for `InvoiceRepository`. The listings
  * load every invoice side by side, which no file that opens transactions may
  * state, so they live apart from the repository's issuance transactions.
- * Called inside a transaction, as the legacy administrator backfill does,
- * they load one invoice at a time. Customer reads filter by the Dotypos
- * customer in the same SQL that decrypts, so no other customer's document is
- * ever decrypted.
+ * Customer reads filter by the Dotypos customer in the same SQL that
+ * decrypts, so no other customer's document is ever decrypted.
  */
 export const makeInvoiceReads = Effect.gen(function* () {
   const { db } = yield* WorkspaceDatabase;
   const sealedDocuments = yield* sealedInvoiceDocuments;
+
+  const readPartialCreditsForInvoices = (invoiceIds: readonly InvoiceId[]) =>
+    invoiceIds.length === 0
+      ? Effect.succeed(
+          new Map<InvoiceId, readonly InvoicePartialCreditFact[]>()
+        )
+      : db
+          .select({
+            id: invoicePartialCredits.id,
+            invoiceId: invoicePartialCredits.invoiceId,
+            documentNumber: invoicePartialCredits.documentNumber,
+            issuedAt: invoicePartialCredits.issuedAt,
+            creditedAmount: invoicePartialCredits.creditedAmount,
+            currency: invoicePartialCredits.currency,
+            cause: invoicePartialCredits.cause,
+          })
+          .from(invoicePartialCredits)
+          .where(inArray(invoicePartialCredits.invoiceId, invoiceIds))
+          .orderBy(
+            asc(invoicePartialCredits.issuedAt),
+            asc(invoicePartialCredits.documentNumber)
+          )
+          .pipe(
+            Effect.map((rows) => {
+              const grouped = new Map<
+                InvoiceId,
+                readonly InvoicePartialCreditFact[]
+              >();
+              for (const { invoiceId, ...fact } of rows) {
+                const list = grouped.get(invoiceId);
+                grouped.set(invoiceId, list ? [...list, fact] : [fact]);
+              }
+              return grouped;
+            })
+          );
 
   /**
    * The cancellation, archive and chain links of the first invoice the
@@ -163,9 +198,12 @@ export const makeInvoiceReads = Effect.gen(function* () {
 
     const { value: document, plaintext: row } = opened;
     yield* validateStoredInvoice({ row, document });
+    const id = invoiceIdSchema.make(row.id);
+    const partialCredits =
+      (yield* readPartialCreditsForInvoices([id])).get(id) ?? [];
 
     return {
-      id: invoiceIdSchema.make(row.id),
+      id,
       workspaceReservationId: row.workspaceReservationId,
       paymentAttemptId: row.paymentAttemptId,
       dotyposCustomerId: row.dotyposCustomerId,
@@ -173,6 +211,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
       issuedAt: row.issuedAt,
       document,
       cancellation: yield* toCancellationFact(standing, input.reference),
+      partialCredits,
       archivedAt: standing.archivedAt,
       replacesInvoiceId: standing.replacesInvoiceId,
       replacedByInvoiceId: standing.replacedByInvoiceId
@@ -288,6 +327,8 @@ export const makeInvoiceReads = Effect.gen(function* () {
     function* (id: InvoiceId) {
       const [standing] = yield* readStanding(eq(invoices.id, id));
       if (!standing) return null;
+      const partialCredits =
+        (yield* readPartialCreditsForInvoices([id])).get(id) ?? [];
       return {
         id,
         invoiceNumber: standing.invoiceNumber,
@@ -296,6 +337,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
           type: "invoiceId",
           id,
         }),
+        partialCredits,
         archivedAt: standing.archivedAt,
         replacesInvoiceId: standing.replacesInvoiceId,
         replacedByInvoiceId: standing.replacedByInvoiceId
@@ -396,36 +438,6 @@ export const makeInvoiceReads = Effect.gen(function* () {
       );
     }
   );
-
-  const listManualInvoiceProvenance = Effect.fn(
-    "InvoiceRepository.listManualInvoiceProvenance"
-  )(function* () {
-    const rows = yield* db
-      .select({ id: invoices.id })
-      .from(invoices)
-      .where(isNull(invoices.workspaceReservationId));
-    const loaded = yield* Effect.flatMap(
-      workspaceStatementConcurrency,
-      (concurrency) =>
-        Effect.all(
-          rows.map(({ id }) => findById(id)),
-          { concurrency }
-        )
-    );
-    return loaded.flatMap((invoice) =>
-      invoice && isManualInvoiceDocument(invoice.document)
-        ? [
-            {
-              invoiceId: invoice.document.invoiceId,
-              provenance: {
-                source: invoice.document.provenance.source,
-                actor: invoice.document.provenance.actor,
-              },
-            },
-          ]
-        : []
-    );
-  });
 
   const loadCustomerInvoice = (
     dotyposCustomerId: DotyposCustomerId,
@@ -571,6 +583,9 @@ export const makeInvoiceReads = Effect.gen(function* () {
       .orderBy(asc(invoices.issuedAt), asc(invoices.id))
       .limit(readLimitSentinel(input.limit));
     const bounded = yield* requireWithinReadLimit(rows, input.limit);
+    const partialCreditsByInvoice = yield* readPartialCreditsForInvoices(
+      bounded.map(({ invoiceId }) => invoiceIdSchema.make(invoiceId))
+    );
     return yield* Effect.forEach(
       bounded,
       ({
@@ -579,11 +594,19 @@ export const makeInvoiceReads = Effect.gen(function* () {
         cancellationCause,
         correctiveDocumentNumber,
         ...row
-      }): Effect.Effect<InvoiceMetadata, AccountingRecordUnavailable> =>
-        toCancellationFact(
+      }): Effect.Effect<InvoiceMetadata, AccountingRecordUnavailable> => {
+        const id = invoiceIdSchema.make(invoiceId);
+        return toCancellationFact(
           { cancelledAt, cancellationCause, correctiveDocumentNumber },
-          { type: "invoiceId", id: invoiceIdSchema.make(invoiceId) }
-        ).pipe(Effect.map((cancellation) => ({ ...row, cancellation })))
+          { type: "invoiceId", id }
+        ).pipe(
+          Effect.map((cancellation) => ({
+            ...row,
+            cancellation,
+            partialCredits: partialCreditsByInvoice.get(id) ?? [],
+          }))
+        );
+      }
     );
   });
 
@@ -612,7 +635,6 @@ export const makeInvoiceReads = Effect.gen(function* () {
     list,
     listBoundedForCustomer,
     listForCustomer,
-    listManualInvoiceProvenance,
     listMetadataForCustomer,
     listWithUnreadable,
   };

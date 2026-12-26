@@ -22,6 +22,7 @@ import {
   getAccountCorrectiveDocumentPdfPath,
   getAccountInvoiceExportPath,
   getAccountInvoicePdfPath,
+  getAccountPartialCreditPdfPath,
 } from "./routes";
 
 /**
@@ -83,32 +84,45 @@ export const loadCustomerInvoiceHistory = cache(
 const toHistoryItem = (
   invoice: CustomerInvoiceSummary,
   locale: Locale
-): CustomerInvoiceHistoryItem => ({
-  invoice,
-  display: {
-    issuedOn: formatPlainDate({
-      date: Temporal.PlainDate.from(invoice.issuedOn),
-      locale,
-    }),
-    total: formatInvoiceTotal(invoice.total, locale),
-    status: getCustomerInvoiceStatusLabel(
-      getCustomerInvoiceStatus(invoice),
-      locale
-    ),
-    dueDate:
-      invoice.dueDate === null
-        ? null
-        : formatPlainDate({
-            date: Temporal.PlainDate.from(invoice.dueDate),
-            locale,
-          }),
-  },
-  pdfPath: getAccountInvoicePdfPath(locale, invoice.id),
-  correctiveDocument: invoice.cancellation && {
-    documentNumber: invoice.cancellation.correctiveDocumentNumber,
-    pdfPath: getAccountCorrectiveDocumentPdfPath(locale, invoice.id),
-  },
-});
+): CustomerInvoiceHistoryItem => {
+  const partialCredits = (invoice.partialCredits ?? []).map((credit) => ({
+    documentNumber: credit.documentNumber,
+    creditedAmount: formatInvoiceTotal(credit.creditedAmount, locale),
+    pdfPath: getAccountPartialCreditPdfPath(locale, invoice.id, credit.id),
+  }));
+  return {
+    invoice,
+    display: {
+      issuedOn: formatPlainDate({
+        date: Temporal.PlainDate.from(invoice.issuedOn),
+        locale,
+      }),
+      total: formatInvoiceTotal(invoice.total, locale),
+      ...(partialCredits.length > 0 &&
+        invoice.cancellation === null &&
+        invoice.remainingTotal && {
+          remainingTotal: formatInvoiceTotal(invoice.remainingTotal, locale),
+        }),
+      status: getCustomerInvoiceStatusLabel(
+        getCustomerInvoiceStatus(invoice),
+        locale
+      ),
+      dueDate:
+        invoice.dueDate === null
+          ? null
+          : formatPlainDate({
+              date: Temporal.PlainDate.from(invoice.dueDate),
+              locale,
+            }),
+    },
+    pdfPath: getAccountInvoicePdfPath(locale, invoice.id),
+    correctiveDocument: invoice.cancellation && {
+      documentNumber: invoice.cancellation.correctiveDocumentNumber,
+      pdfPath: getAccountCorrectiveDocumentPdfPath(locale, invoice.id),
+    },
+    ...(partialCredits.length > 0 && { partialCredits }),
+  };
+};
 
 /** Degrades a defect or a failed build to `failed`, logging a fixed code. */
 const failedOnAnyCause = catchRecoverableCause(() =>

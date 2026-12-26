@@ -173,6 +173,27 @@ const Cancellation = Schema.Struct({
   correctiveDocumentPdfUrl: Schema.String,
   notices: Notices,
 });
+const PartialCredit = Schema.Struct({
+  id: Schema.String,
+  documentNumber: Schema.String,
+  issuedAt: Schema.String,
+  creditedAmount: Schema.String,
+  currency: Schema.String,
+  cause: Schema.Literals(["partial_credit", "customer_withdrawal"]),
+  source: Schema.Literals([
+    "admin-ui",
+    "dhw-cli",
+    "assistant",
+    "customer-withdrawal",
+  ]),
+  actor: Schema.NullOr(Schema.String),
+  pdfUrl: Schema.String,
+  notices: Notices,
+});
+const PartialCreditPdfRequest = Schema.Struct({
+  invoiceId: Schema.String,
+  creditNoteId: Schema.String,
+});
 const CustomerNotice = Schema.Literals(["owed", "not_owed"]);
 const CancellationPlan = Schema.Struct({
   customerNotice: CustomerNotice,
@@ -331,6 +352,12 @@ const schemasFor = (tag: string) => {
     case "AdminInvoices.getInvoicePdf":
     case "AdminInvoices.getInvoiceCorrectiveDocumentPdf":
       return { request: InvoiceRequest, success: Pdf, error: pdfErrors };
+    case "AdminInvoices.getInvoicePartialCreditPdf":
+      return {
+        request: PartialCreditPdfRequest,
+        success: Pdf,
+        error: pdfErrors,
+      };
     case "AdminInvoices.getInvoicePreviewPdf":
       return {
         request: Schema.Struct({ previewId: Schema.String }),
@@ -462,6 +489,27 @@ const schemasFor = (tag: string) => {
           invoiceNotFound,
           cancellationRejected,
           reservationCancellationRejected,
+          invoicesUnavailable,
+        ]),
+      };
+    case "AdminInvoices.creditInvoice":
+      return {
+        request: Schema.Struct({
+          invoiceId: Schema.String,
+          amount: Schema.String,
+          confirmedCustomerNotice: Schema.Boolean,
+          requestId: Schema.optionalKey(Schema.String),
+        }),
+        success: Mutation(
+          Schema.Struct({
+            invoiceId: Schema.String,
+            outcome: Schema.Literals(["credited", "already_credited"]),
+            partialCredit: PartialCredit,
+          })
+        ),
+        error: Schema.Union([
+          invoiceNotFound,
+          cancellationRejected,
           invoicesUnavailable,
         ]),
       };

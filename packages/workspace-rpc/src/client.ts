@@ -58,6 +58,8 @@ import type {
 import type {
   AdminInvoiceCancellationRequest,
   AdminInvoiceListRequest,
+  AdminInvoicePartialCreditPdfRequest,
+  AdminInvoicePartialCreditRequest,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
 } from "./admin-invoices";
@@ -107,7 +109,10 @@ import type {
   SubmitReservationRequest,
 } from "./checkout";
 import type { ContactSubmissionRequest } from "./contact";
-import type { CustomerInvoiceRequest } from "./customer-invoices";
+import type {
+  CustomerInvoiceRequest,
+  CustomerPartialCreditRequest,
+} from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
   type CampaignUnsubscribeToken,
@@ -781,6 +786,15 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminInvoices.getInvoiceCorrectiveDocumentPdf", payload)
         ),
+      getAdministrationInvoicePartialCreditPdf: (
+        payload: typeof AdminInvoicePartialCreditPdfRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoicePartialCreditPdf", payload)
+        ),
+      creditAdministrationInvoice: (
+        payload: typeof AdminInvoicePartialCreditRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.creditInvoice", payload)),
       getAdministrationInvoicePreviewPdf: (
         payload: typeof AdminInvoicePreviewRequest.Type
       ) =>
@@ -926,6 +940,12 @@ export const makeWorkspaceRpcClient = () =>
       ) =>
         withBackendFailures(
           client("CustomerInvoices.correctiveDocument", payload)
+        ),
+      customerPartialCreditDocument: (
+        payload: typeof CustomerPartialCreditRequest.Type
+      ) =>
+        withBackendFailures(
+          client("CustomerInvoices.partialCreditDocument", payload)
         ),
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type

@@ -121,6 +121,18 @@ async function InvoiceCollection({
                     { amount: invoice.total, currency: invoice.currency },
                     locale
                   ),
+                  ...(invoice.cancellation === null &&
+                    invoice.partialCredits &&
+                    invoice.partialCredits.length > 0 &&
+                    invoice.remainingAmount && {
+                      remainingTotalLabel: formatInvoiceTotal(
+                        {
+                          amount: invoice.remainingAmount,
+                          currency: invoice.currency,
+                        },
+                        locale
+                      ),
+                    }),
                 };
           }
         )}

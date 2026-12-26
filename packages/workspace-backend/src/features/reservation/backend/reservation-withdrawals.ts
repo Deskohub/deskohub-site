@@ -6,9 +6,15 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { ReservationPurpose } from "@deskohub/workspace-domain/features/reservation/reservation-purpose";
 import type { WithdrawalAvailability } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
-import type { PaymentState, ReservationState } from "../../../db/schema";
+import {
+  contractWithdrawals,
+  type PaymentState,
+  type ReservationState,
+} from "../../../db/schema";
+import { InvoiceCancellationService } from "../../accounting/invoice-cancellation.service";
 import { LegalEvidenceEventRepository } from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import { WithdrawalRepository } from "../../withdrawal/backend/withdrawal.repository";
 import { WithdrawalReleaseGate } from "../../withdrawal/backend/withdrawal-release-gate";
@@ -45,14 +51,19 @@ export class ReservationWithdrawals extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
+      const { db } = yield* WorkspaceDatabase;
       const contracts = yield* ReservationWithdrawalContracts;
       const cancellation = yield* ReservationCancellation;
+      const invoiceCancellations = yield* InvoiceCancellationService;
 
       return {
         kind,
         find: contracts.find,
         cancel: Effect.fn("ReservationWithdrawals.cancel")(function* ({
           contractId,
+          withdrawalId,
+          accountId,
+          submittedAt,
           refundAmount,
           refundBasis,
         }) {
@@ -67,20 +78,69 @@ export class ReservationWithdrawals extends Context.Service<
               message: "The withdrawn reservation id is not valid.",
             });
           }
+          const resolvedFacts =
+            withdrawalId && accountId && submittedAt
+              ? { withdrawalId, accountId, submittedAt }
+              : yield* db
+                  .select({
+                    withdrawalId: contractWithdrawals.id,
+                    accountId: contractWithdrawals.customerAccountId,
+                    submittedAt: contractWithdrawals.submittedAt,
+                  })
+                  .from(contractWithdrawals)
+                  .where(
+                    and(
+                      eq(contractWithdrawals.contractKind, kind),
+                      eq(contractWithdrawals.contractId, reservationId.value)
+                    )
+                  )
+                  .limit(1)
+                  .pipe(
+                    Effect.map((rows) => rows[0] ?? null),
+                    Effect.mapError(
+                      (cause) =>
+                        new ContractCancellationError({
+                          kind,
+                          code: "reservation_withdrawal_lookup_failed",
+                          transient: true,
+                          message:
+                            "The reservation withdrawal record could not be loaded.",
+                          cause,
+                        })
+                    )
+                  );
           const full = refundBasis.kind === "full";
-          yield* cancellation
-            .cancel({
-              reservationId: reservationId.value,
-              cause: "customer_withdrawal",
-              // Every withdrawal owes exactly its refund, so a smaller Nexi
-              // refund never settles it; a zero-total payment owes nothing.
-              refund: {
-                ...(refundAmount.value > 0 && {
-                  targetValue: refundAmount.value,
-                }),
-                releasesPromotions: full,
+          const result = yield* cancellation
+            .cancelWith(
+              {
+                reservationId: reservationId.value,
+                cause: "customer_withdrawal",
+                // Every withdrawal owes exactly its refund, so a smaller Nexi
+                // refund never settles it; a zero-total payment owes nothing.
+                refund: {
+                  ...(refundAmount.value > 0 && {
+                    targetValue: refundAmount.value,
+                  }),
+                  releasesPromotions: full,
+                },
               },
-            })
+              () =>
+                Effect.succeed({
+                  claimed: () => Effect.void,
+                  completed: () =>
+                    resolvedFacts
+                      ? invoiceCancellations.recordForWithdrawal({
+                          reservationId: reservationId.value,
+                          withdrawalId: resolvedFacts.withdrawalId,
+                          accountId: resolvedFacts.accountId,
+                          refundAmount,
+                          isFullWithdrawal: full,
+                          submittedAt: resolvedFacts.submittedAt,
+                        })
+                      : Effect.succeed(null),
+                  failed: () => Effect.void,
+                })
+            )
             .pipe(
               Effect.mapError(
                 (error) =>
@@ -93,6 +153,36 @@ export class ReservationWithdrawals extends Context.Service<
                   })
               )
             );
+          if (result.outcome === "cancelled") {
+            yield* invoiceCancellations.deliverWithdrawalNotices(
+              result.recorded
+            );
+          } else if (resolvedFacts) {
+            // Replay after an earlier cancellation (or crash during notice
+            // delivery): ensures the credit note exists once and retries any
+            // pending or failed notices.
+            yield* invoiceCancellations
+              .reconcileForWithdrawal({
+                reservationId: reservationId.value,
+                withdrawalId: resolvedFacts.withdrawalId,
+                accountId: resolvedFacts.accountId,
+                refundAmount,
+                isFullWithdrawal: full,
+                submittedAt: resolvedFacts.submittedAt,
+              })
+              .pipe(
+                Effect.mapError(
+                  (error) =>
+                    new ContractCancellationError({
+                      kind,
+                      code: `reservation_invoice_${error.code}`,
+                      transient: error.code === "persistence_failed",
+                      message: error.message,
+                      cause: error,
+                    })
+                )
+              );
+          }
         }),
       } satisfies WithdrawableContractFamily;
     })

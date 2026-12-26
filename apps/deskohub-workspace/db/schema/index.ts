@@ -77,6 +77,8 @@ export {
   invoiceEmailDeliveryAudiences,
   invoiceEmailDeliveryStates,
   invoiceNumberCounters,
+  invoicePartialCreditNoticeDeliveries,
+  invoicePartialCredits,
   invoicePreviews,
   invoices,
   type LatePaymentRecovery,

@@ -1,7 +1,11 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import { withdrawalIdSchema } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
 import { Effect, Layer } from "effect";
 import {
   ReservationCancellation,
@@ -28,6 +32,11 @@ const cancelWith = async (
       const family = yield* ReservationWithdrawals;
       yield* family.cancel({
         contractId: "reservation-1",
+        withdrawalId: withdrawalIdSchema.make(
+          "01960000-0000-7000-8000-000000000001"
+        ),
+        accountId: customerAccountIdSchema.make("customer-1"),
+        submittedAt: Temporal.Instant.from("2099-01-01T10:00:00Z"),
         refundAmount,
         refundBasis,
       });
@@ -36,8 +45,14 @@ const cancelWith = async (
         ReservationWithdrawals.Default.pipe(
           Layer.provide(
             Layer.mergeAll(
+              Layer.mock(WorkspaceDatabase, {}),
+              Layer.mock(InvoiceCancellationService, {
+                recordForWithdrawal: () => Effect.succeed(null),
+                deliverWithdrawalNotices: () => Effect.void,
+                reconcileForWithdrawal: () => Effect.void,
+              }),
               Layer.mock(ReservationCancellation, {
-                cancel: (input) =>
+                cancelWith: (input) =>
                   Effect.sync(() => {
                     requested.push(input);
                     return { outcome: "already_cancelled" } as const;

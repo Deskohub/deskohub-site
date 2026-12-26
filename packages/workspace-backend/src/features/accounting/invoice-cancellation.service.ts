@@ -1,26 +1,41 @@
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import type { CorrectiveDocumentId } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounting/invoice";
 import {
   InvoiceCancellationError,
   type InvoiceCancellationRecord,
   type InvoiceNoticeSummary,
+  type InvoicePartialCreditRecord,
   isCustomerCancellationNoticeOwed,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  remainingInvoiceAmount,
+  resolveSuggestedPartialCreditAmount,
+  resolveWithdrawalCreditNoteScope,
+  sumDecimalAmounts,
+} from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { WithdrawalId } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { currentPlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { eq } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { and, eq } from "drizzle-orm";
+import { BigDecimal, Context, Effect, Layer } from "effect";
 import {
   WorkspaceDatabase,
   WorkspaceTransaction,
 } from "../../db/database.service";
 import {
   invoices,
+  orders,
+  paymentAttempts,
   type ReservationState,
   workspaceReservations,
 } from "../../db/schema";
@@ -35,10 +50,12 @@ import {
   type InvoiceCancellationRecording,
   InvoiceCancellationRepository,
   type InvoiceNoticeClaim,
+  type InvoicePartialCreditRecording,
 } from "./invoice-cancellation.repository";
 import { InvoiceCancellationNotices } from "./invoice-cancellation-notices";
 import { isEntryPackInvoiceDocument } from "./invoice-document-schema";
 import { InvoiceEmailDeliveryRepository } from "./invoice-email-delivery.repository";
+import { getInvoiceTotal } from "./invoice-settlement";
 import {
   type OwedInvoiceEmails,
   owedEmailsAfterDelivery,
@@ -46,8 +63,8 @@ import {
 } from "./owed-invoice-emails";
 
 /**
- * What cancelling the invoice would do, read before any write. The
- * workflows recheck each fact under their locks.
+ * What cancelling or partially crediting the invoice would do, read before
+ * any write. The workflows recheck each fact under their locks.
  */
 export interface InvoiceCancellationPlan {
   readonly invoice: {
@@ -56,10 +73,16 @@ export interface InvoiceCancellationPlan {
     readonly reservationId: WorkspaceReservationId | null;
     /** Already cancelled: cancelling again changes nothing. */
     readonly cancelled: boolean;
+    readonly total: string;
+    readonly currency: string;
+    /** Sum of partial credit notes already issued against this invoice. */
+    readonly creditedAmount: string;
+    /** Uncredited balance remaining on this invoice (`0.00` once cancelled). */
+    readonly remainingAmount: string;
   };
   /**
    * `owed` when the invoice email was ever accepted for the customer or is
-   * being delivered to them: the customer then gets a cancellation notice.
+   * being delivered to them: the customer then gets a corrective notice.
    */
   readonly customerNotice: "owed" | "not_owed";
   /**
@@ -77,6 +100,13 @@ export interface InvoiceCancellationPlan {
    * leaves it active, and the pass is never invoiced again automatically.
    */
   readonly passStaysActive: InvoicedPass["product"] | null;
+  /** True when the invoice is live and has a positive remaining balance. */
+  readonly partialCreditAllowed: boolean;
+  /**
+   * Pre-filled partial credit amount when the invoice's payment attempt
+   * records a partial refund that has not yet been credited in full.
+   */
+  readonly suggestedCreditAmount: string | null;
 }
 
 /** A reservation invoice's cancellation, recorded with its reservation. */
@@ -85,10 +115,27 @@ export interface ReservationInvoiceRecording
   readonly invoiceNumber: InvoiceNumber;
 }
 
+/** What a customer withdrawal recorded for an issued invoice. */
+export type WithdrawalInvoiceRecording =
+  | ({
+      readonly kind: "full_cancellation";
+      readonly invoiceNumber: InvoiceNumber;
+    } & InvoiceCancellationRecording)
+  | ({
+      readonly kind: "partial_credit";
+      readonly invoiceNumber: InvoiceNumber;
+    } & InvoicePartialCreditRecording);
+
 /** The cancellation an invoice workflow ended with. */
 export interface InvoiceCancellationOutcome {
   readonly outcome: "cancelled" | "already_cancelled";
   readonly cancellation: InvoiceCancellationRecord;
+}
+
+/** The partial credit note an invoice workflow ended with. */
+export interface InvoicePartialCreditOutcome {
+  readonly outcome: "credited" | "already_credited";
+  readonly partialCredit: InvoicePartialCreditRecord;
 }
 
 type NoticeDelivery = {
@@ -107,18 +154,27 @@ export interface IInvoiceCancellationService {
     reservationId: WorkspaceReservationId
   ) => Effect.Effect<InvoiceCancellationPlan | null, InvoiceCancellationError>;
   /**
-   * Cancels an invoice that bills no live reservation: a manual or pass invoice, or
-   * one whose reservation is already cancelled. A live reservation's invoice
-   * is cancelled only with its reservation, so it fails
-   * `reservation_confirmation_required`, or
-   * `reservation_cancellation_in_progress` while that cancellation runs.
-   * The notices are sent after the commit; a failed notice stays retryable.
+   * Cancels an invoice that bills no live reservation: a manual or pass
+   * invoice, or one whose reservation is already cancelled. Reverses the
+   * remaining uncredited balance if partial credit notes already exist.
    */
   readonly cancelStandalone: (input: {
     readonly invoiceId: InvoiceId;
     readonly actor: AdministrationActor;
     readonly confirmedCustomerNotice: boolean;
   }) => Effect.Effect<InvoiceCancellationOutcome, InvoiceCancellationError>;
+  /**
+   * Issues a partial credit note reducing a live invoice by a strictly
+   * positive amount less than its remaining balance. Does not cancel the
+   * invoice or its reservation.
+   */
+  readonly creditStandalone: (input: {
+    readonly invoiceId: InvoiceId;
+    readonly amount: string;
+    readonly actor: AdministrationActor;
+    readonly confirmedCustomerNotice: boolean;
+    readonly requestId?: string;
+  }) => Effect.Effect<InvoicePartialCreditOutcome, InvoiceCancellationError>;
   /**
    * Cancels the reservation's live invoice inside the caller's transaction,
    * which has just cancelled the reservation. `null` when it has none.
@@ -132,19 +188,85 @@ export interface IInvoiceCancellationService {
     WorkspaceTransaction
   >;
   /**
-   * Sends the notices a recording claimed. A failed notice is logged and
-   * reported in the summary, never as a failure: the cancellation stands.
+   * Records the full cancellation or partial credit note owed by a customer
+   * withdrawal of a reservation inside the caller's transaction. Returns
+   * `null` when the reservation has no live invoice or when a partial
+   * withdrawal refunds nothing.
+   */
+  readonly recordForWithdrawal: (input: {
+    readonly reservationId: WorkspaceReservationId;
+    readonly withdrawalId: WithdrawalId;
+    readonly accountId: CustomerAccountId;
+    readonly refundAmount: Pick<Money, "value" | "exponent">;
+    readonly isFullWithdrawal: boolean;
+    readonly submittedAt: Temporal.Instant;
+  }) => Effect.Effect<
+    WithdrawalInvoiceRecording | null,
+    InvoiceCancellationError,
+    WorkspaceTransaction
+  >;
+  /**
+   * Ensures a reservation withdrawal's corrective document exists (idempotent
+   * on `(invoiceId, withdrawalId)`) and delivers any pending/failed notices.
+   * Safe to repeat on settlement retries after a crash.
+   */
+  readonly reconcileForWithdrawal: (input: {
+    readonly reservationId: WorkspaceReservationId;
+    readonly withdrawalId: WithdrawalId;
+    readonly accountId: CustomerAccountId;
+    readonly refundAmount: Pick<Money, "value" | "exponent">;
+    readonly isFullWithdrawal: boolean;
+    readonly submittedAt: Temporal.Instant;
+  }) => Effect.Effect<void, InvoiceCancellationError>;
+  /**
+   * Ensures a pass withdrawal's corrective document exists for the pass
+   * order's invoice (full cancellation or partial credit note under
+   * `PARTIAL_REFUND_CREDIT_NOTE_RULE`) and delivers any owed notices. Safe to
+   * repeat on settlement retries or late pass invoice issuance.
+   */
+  readonly reconcileForPassWithdrawal: (input: {
+    readonly orderId: OrderId;
+    readonly withdrawalId: WithdrawalId;
+    readonly accountId: CustomerAccountId;
+    readonly refundAmount: Pick<Money, "value" | "exponent">;
+    readonly isFullWithdrawal: boolean;
+    readonly submittedAt: Temporal.Instant;
+  }) => Effect.Effect<void, InvoiceCancellationError>;
+  /**
+   * Sends the notices a full-cancellation recording claimed. A failed notice
+   * is logged and reported in the summary, never as a failure.
    */
   readonly deliverNotices: (
     recording: Pick<InvoiceCancellationRecording, "claims" | "record">
   ) => Effect.Effect<NoticeDelivery>;
   /**
-   * Claims and sends every owed notice of a cancelled invoice that failed or
-   * outlived its lease. Accepted notices are never sent again.
+   * Sends the notices a partial-credit recording claimed. A failed notice is
+   * logged and reported in the summary, never as a failure.
+   */
+  readonly deliverPartialCreditNotices: (
+    recording: Pick<InvoicePartialCreditRecording, "claims" | "record">
+  ) => Effect.Effect<NoticeDelivery>;
+  /**
+   * Sends the notices claimed by a withdrawal recording (full or partial).
+   */
+  readonly deliverWithdrawalNotices: (
+    recording: WithdrawalInvoiceRecording | null
+  ) => Effect.Effect<void>;
+  /**
+   * Claims and sends every owed notice of a cancelled invoice (and any
+   * partial credit notes on it) that failed or outlived its lease.
    */
   readonly retryNotices: (
     invoiceId: InvoiceId
   ) => Effect.Effect<NoticeDelivery, InvoiceCancellationError>;
+  /**
+   * Claims and sends every owed notice of one partial credit note that failed
+   * or outlived its lease.
+   */
+  readonly retryPartialCreditNotices: (input: {
+    readonly invoiceId: InvoiceId;
+    readonly partialCreditId: CorrectiveDocumentId;
+  }) => Effect.Effect<NoticeDelivery, InvoiceCancellationError>;
 }
 
 export class InvoiceCancellationService extends Context.Service<
@@ -173,6 +295,38 @@ export class InvoiceCancellationService extends Context.Service<
           .limit(1)
           .pipe(Effect.mapError(persistenceFailed(invoiceId)));
         return row?.state ?? null;
+      });
+
+      const readPaymentRefund = Effect.fn(
+        "InvoiceCancellationService.readPaymentRefund"
+      )(function* (invoice: Invoice) {
+        if (!invoice.paymentAttemptId) return null;
+        const [attempt] = yield* db
+          .select({
+            refundState: paymentAttempts.refundState,
+            refundedAmountValue: paymentAttempts.refundedAmountValue,
+            refundTargetValue: paymentAttempts.refundTargetValue,
+            amountExponent: paymentAttempts.amountExponent,
+          })
+          .from(paymentAttempts)
+          .where(
+            eq(
+              paymentAttempts.id,
+              paymentAttemptIdSchema.make(invoice.paymentAttemptId)
+            )
+          )
+          .limit(1)
+          .pipe(Effect.mapError(persistenceFailed(invoice.id)));
+        if (!attempt) return null;
+        let refundedValue: number | null = null;
+        if (attempt.refundState === "refunded") {
+          refundedValue = attempt.refundedAmountValue;
+        } else if (attempt.refundState === "required") {
+          refundedValue =
+            attempt.refundTargetValue ?? attempt.refundedAmountValue;
+        }
+        if (refundedValue === null || refundedValue <= 0) return null;
+        return { value: refundedValue, exponent: attempt.amountExponent };
       });
 
       const readPassStayingActive = Effect.fn(
@@ -207,22 +361,51 @@ export class InvoiceCancellationService extends Context.Service<
           const reservationState = reservationId
             ? yield* readReservationState(invoice.id, reservationId)
             : null;
+          const total = getInvoiceTotal(invoice.document);
+          const creditedAmount = sumDecimalAmounts(
+            invoice.partialCredits.map((credit) => credit.creditedAmount)
+          );
+          const remaining =
+            invoice.cancellation !== null
+              ? "0.00"
+              : remainingInvoiceAmount({
+                  invoiceTotal: total.amount,
+                  alreadyCredited: creditedAmount,
+                });
+          const partialCreditAllowed =
+            invoice.cancellation === null &&
+            BigDecimal.isPositive(BigDecimal.fromStringUnsafe(remaining));
+          const paymentRefund = partialCreditAllowed
+            ? yield* readPaymentRefund(invoice)
+            : null;
+          const suggestedCreditAmount = partialCreditAllowed
+            ? resolveSuggestedPartialCreditAmount({
+                invoiceTotal: total.amount,
+                alreadyCredited: creditedAmount,
+                refundedAmount: paymentRefund,
+              })
+            : null;
+
           return {
             invoice: {
               id: invoice.id,
               invoiceNumber: invoice.invoiceNumber,
               reservationId,
               cancelled: invoice.cancellation !== null,
+              total: total.amount,
+              currency: total.currency,
+              creditedAmount,
+              remainingAmount: remaining,
             },
             customerNotice: toCustomerNotice(statuses.get(invoice.id)),
             reservation: toReservationPart(reservationId, reservationState),
             passStaysActive: yield* readPassStayingActive(invoice),
+            partialCreditAllowed,
+            suggestedCreditAmount,
           } satisfies InvoiceCancellationPlan;
         }
       );
 
-      // Reading the invoice decrypts it, so an unreadable document stops a
-      // workflow here, before anything is claimed or cancelled.
       const readFailed =
         (invoiceId: InvoiceId | null) =>
         (cause: { readonly _tag: string }): InvoiceCancellationError =>
@@ -314,6 +497,74 @@ export class InvoiceCancellationService extends Context.Service<
           );
       });
 
+      const deliverPartialCreditNotices = Effect.fn(
+        "InvoiceCancellationService.deliverPartialCreditNotices"
+      )(function* ({
+        claims,
+        record,
+      }: Pick<InvoicePartialCreditRecording, "claims" | "record">) {
+        if (claims.length === 0 || !notices.deliverPartialCredit) {
+          return {
+            changed: false,
+            notices: record.notices,
+            owed: owedEmailsAfterDelivery({
+              changed: false,
+              needsAttention: record.notices.needsAttention,
+            }),
+          };
+        }
+        return yield* notices
+          .deliverPartialCredit({
+            invoiceId: record.invoiceId,
+            partialCreditId: record.id,
+            claims,
+          })
+          .pipe(
+            Effect.map(
+              (delivery): NoticeDelivery => ({
+                ...delivery,
+                owed: owedEmailsAfterDelivery({
+                  changed: delivery.changed,
+                  needsAttention: delivery.notices.needsAttention,
+                }),
+              })
+            ),
+            Effect.catch((cause) =>
+              Effect.logWarning(
+                "Partial credit note notice delivery needs attention",
+                {
+                  cause,
+                  invoiceId: record.invoiceId,
+                  partialCreditId: record.id,
+                }
+              ).pipe(
+                Effect.andThen(cancellations.findPartialCredit(record.id)),
+                Effect.map((latest) => (latest ?? record).notices),
+                Effect.orElseSucceed(() => ({
+                  ...record.notices,
+                  needsAttention: true,
+                })),
+                Effect.map((latest) => ({
+                  changed: false,
+                  notices: latest,
+                  owed: owedEmailsAfterFailure(cause),
+                }))
+              )
+            )
+          );
+      });
+
+      const deliverWithdrawalNotices = Effect.fn(
+        "InvoiceCancellationService.deliverWithdrawalNotices"
+      )(function* (recording: WithdrawalInvoiceRecording | null) {
+        if (!recording) return;
+        if (recording.kind === "full_cancellation") {
+          yield* deliverNotices(recording);
+        } else {
+          yield* deliverPartialCreditNotices(recording);
+        }
+      });
+
       const cancelStandalone = Effect.fn(
         "InvoiceCancellationService.cancelStandalone"
       )(function* (input: {
@@ -341,22 +592,47 @@ export class InvoiceCancellationService extends Context.Service<
         } satisfies InvoiceCancellationOutcome;
       });
 
-      /**
-       * Locks the billed reservation, as reservation cancellation does before
-       * it reaches the invoice, and refuses while it is live. An invoice that
-       * is already cancelled passes, so a replay answers `already_cancelled`.
-       */
+      const creditStandalone = Effect.fn(
+        "InvoiceCancellationService.creditStandalone"
+      )(function* (input: {
+        readonly invoiceId: InvoiceId;
+        readonly amount: string;
+        readonly actor: AdministrationActor;
+        readonly confirmedCustomerNotice: boolean;
+        readonly requestId?: string;
+      }) {
+        const { invoiceId } = input;
+        const recording = yield* transaction(
+          cancellations.recordPartialCredit({
+            invoiceId,
+            creditedAmount: input.amount,
+            cause: "partial_credit",
+            actor: input.actor,
+            confirmedCustomerNotice: input.confirmedCustomerNotice,
+            requestId: input.requestId,
+          })
+        ).pipe(Effect.mapError(asCancellationError(invoiceId)));
+        yield* deliverPartialCreditNotices(recording);
+        const latest = yield* cancellations
+          .findPartialCredit(recording.record.id)
+          .pipe(Effect.mapError(persistenceFailed(invoiceId)));
+        return {
+          outcome: recording.changed ? "credited" : "already_credited",
+          partialCredit: latest ?? recording.record,
+        } satisfies InvoicePartialCreditOutcome;
+      });
+
       const requireNoLiveReservation = Effect.fn(
         "InvoiceCancellationService.requireNoLiveReservation"
       )(function* (invoiceId: InvoiceId) {
-        const { db } = yield* WorkspaceTransaction;
-        const [billed] = yield* db
+        const { db: txDb } = yield* WorkspaceTransaction;
+        const [billed] = yield* txDb
           .select({ reservationId: invoices.workspaceReservationId })
           .from(invoices)
           .where(eq(invoices.id, invoiceId))
           .limit(1);
         if (!billed?.reservationId) return;
-        const [reservation] = yield* db
+        const [reservation] = yield* txDb
           .select({ state: workspaceReservations.reservationState })
           .from(workspaceReservations)
           .where(eq(workspaceReservations.id, billed.reservationId))
@@ -387,8 +663,6 @@ export class InvoiceCancellationService extends Context.Service<
         readonly reservationId: WorkspaceReservationId;
         readonly actor: AdministrationActor;
       }) {
-        // Under the reservation's row lock, which the caller's completion
-        // took, no invoice can be issued for it meanwhile.
         const live = yield* invoiceRepository
           .findLiveByReservationId(input.reservationId)
           .pipe(Effect.mapError(readFailed(null)));
@@ -398,9 +672,6 @@ export class InvoiceCancellationService extends Context.Service<
             invoiceId: live.id,
             cause: "reservation_cancellation",
             actor: input.actor,
-            // The operator confirmed the plan before the provider call; an
-            // invoice email accepted since then still gets its notice, and
-            // refusing now could not undo the provider's cancellation.
             confirmedCustomerNotice: true,
           })
           .pipe(Effect.mapError(asCancellationError(live.id)));
@@ -410,34 +681,342 @@ export class InvoiceCancellationService extends Context.Service<
         } satisfies ReservationInvoiceRecording;
       });
 
+      const recordWithdrawalForInvoice = Effect.fnUntraced(function* (input: {
+        readonly invoice: Invoice;
+        readonly withdrawalId: WithdrawalId;
+        readonly accountId: CustomerAccountId;
+        readonly refundAmount: Pick<Money, "value" | "exponent">;
+        readonly isFullWithdrawal: boolean;
+        readonly submittedAt: Temporal.Instant;
+      }): Effect.Effect<
+        WithdrawalInvoiceRecording | null,
+        InvoiceCancellationError,
+        WorkspaceTransaction
+      > {
+        const { invoice } = input;
+        const actor = {
+          source: "customer-withdrawal" as const,
+          customerAccountId: input.accountId,
+          withdrawalId: input.withdrawalId,
+        };
+        const existingPartial = yield* cancellations
+          .findPartialCreditByWithdrawal({
+            invoiceId: invoice.id,
+            withdrawalId: input.withdrawalId,
+          })
+          .pipe(Effect.mapError(persistenceFailed(invoice.id)));
+        if (existingPartial) {
+          return {
+            kind: "partial_credit",
+            invoiceNumber: invoice.invoiceNumber,
+            changed: false,
+            record: existingPartial,
+            claims: [],
+          };
+        }
+        if (invoice.cancellation !== null) {
+          const existingCancellation = yield* findCancellation(invoice.id);
+          if (existingCancellation) {
+            return {
+              kind: "full_cancellation",
+              invoiceNumber: invoice.invoiceNumber,
+              changed: false,
+              record: existingCancellation,
+              claims: [],
+            };
+          }
+          return null;
+        }
+
+        const total = getInvoiceTotal(invoice.document);
+        const alreadyCredited = sumDecimalAmounts(
+          invoice.partialCredits.map((credit) => credit.creditedAmount)
+        );
+        const scope = resolveWithdrawalCreditNoteScope({
+          invoiceTotal: total.amount,
+          alreadyCredited,
+          refundAmount: input.refundAmount,
+          isFullWithdrawal: input.isFullWithdrawal,
+        });
+        if (scope.kind === "none") return null;
+
+        if (scope.kind === "full_cancellation") {
+          const recording = yield* cancellations
+            .record({
+              invoiceId: invoice.id,
+              cause: "customer_withdrawal",
+              actor,
+              confirmedCustomerNotice: true,
+              eventAt: input.submittedAt,
+            })
+            .pipe(Effect.mapError(asCancellationError(invoice.id)));
+          return {
+            kind: "full_cancellation",
+            invoiceNumber: invoice.invoiceNumber,
+            ...recording,
+          };
+        }
+
+        const recording = yield* cancellations
+          .recordPartialCredit({
+            invoiceId: invoice.id,
+            creditedAmount: scope.creditedAmount,
+            cause: "customer_withdrawal",
+            actor,
+            confirmedCustomerNotice: true,
+            eventAt: input.submittedAt,
+          })
+          .pipe(Effect.mapError(asCancellationError(invoice.id)));
+        return {
+          kind: "partial_credit",
+          invoiceNumber: invoice.invoiceNumber,
+          ...recording,
+        };
+      });
+
+      const recordForWithdrawal = Effect.fn(
+        "InvoiceCancellationService.recordForWithdrawal"
+      )(function* (input: {
+        readonly reservationId: WorkspaceReservationId;
+        readonly withdrawalId: WithdrawalId;
+        readonly accountId: CustomerAccountId;
+        readonly refundAmount: Pick<Money, "value" | "exponent">;
+        readonly isFullWithdrawal: boolean;
+        readonly submittedAt: Temporal.Instant;
+      }) {
+        const latest = yield* invoiceRepository
+          .findLatestByReservationId(input.reservationId)
+          .pipe(Effect.mapError(readFailed(null)));
+        if (!latest) return null;
+        return yield* recordWithdrawalForInvoice({
+          invoice: latest,
+          withdrawalId: input.withdrawalId,
+          accountId: input.accountId,
+          refundAmount: input.refundAmount,
+          isFullWithdrawal: input.isFullWithdrawal,
+          submittedAt: input.submittedAt,
+        });
+      });
+
+      const retryCancellationNoticesInternal = Effect.fnUntraced(function* (
+        record: InvoiceCancellationRecord
+      ) {
+        const claims: InvoiceNoticeClaim[] = [];
+        for (const audience of ["customer", "internal"] as const) {
+          const claim = yield* cancellations
+            .claimNotice({ invoiceId: record.invoiceId, audience })
+            .pipe(Effect.mapError(persistenceFailed(record.invoiceId)));
+          if (claim) claims.push(claim);
+        }
+        return yield* deliverNotices({ claims, record });
+      });
+
+      const retryPartialCreditNoticesInternal = Effect.fnUntraced(function* (
+        record: InvoicePartialCreditRecord
+      ) {
+        const claims: InvoiceNoticeClaim[] = [];
+        for (const audience of ["customer", "internal"] as const) {
+          const claim = yield* cancellations
+            .claimPartialCreditNotice({
+              partialCreditId: record.id,
+              audience,
+            })
+            .pipe(Effect.mapError(persistenceFailed(record.invoiceId)));
+          if (claim) claims.push(claim);
+        }
+        return yield* deliverPartialCreditNotices({ claims, record });
+      });
+
+      const deliverOrRetryWithdrawalRecording = Effect.fnUntraced(function* (
+        recording: WithdrawalInvoiceRecording | null
+      ) {
+        if (!recording) return;
+        if (recording.changed) {
+          yield* deliverWithdrawalNotices(recording);
+          return;
+        }
+        // Already recorded (e.g. retry after crash during notice delivery):
+        // retry only any pending/failed notices belonging to this withdrawal.
+        if (
+          recording.kind === "full_cancellation" &&
+          recording.record.notices.needsAttention
+        ) {
+          yield* retryCancellationNoticesInternal(recording.record);
+        } else if (
+          recording.kind === "partial_credit" &&
+          recording.record.notices.needsAttention
+        ) {
+          yield* retryPartialCreditNoticesInternal(recording.record);
+        }
+      });
+
+      const reconcileForWithdrawal = Effect.fn(
+        "InvoiceCancellationService.reconcileForWithdrawal"
+      )(function* (input: {
+        readonly reservationId: WorkspaceReservationId;
+        readonly withdrawalId: WithdrawalId;
+        readonly accountId: CustomerAccountId;
+        readonly refundAmount: Pick<Money, "value" | "exponent">;
+        readonly isFullWithdrawal: boolean;
+        readonly submittedAt: Temporal.Instant;
+      }) {
+        const recording = yield* transaction(
+          Effect.gen(function* () {
+            const { db: txDb } = yield* WorkspaceTransaction;
+            yield* txDb
+              .select({ id: workspaceReservations.id })
+              .from(workspaceReservations)
+              .where(eq(workspaceReservations.id, input.reservationId))
+              .limit(1)
+              .for("update");
+            return yield* recordForWithdrawal(input);
+          })
+        ).pipe(Effect.mapError(asCancellationError(null)));
+        yield* deliverOrRetryWithdrawalRecording(recording);
+      });
+
+      const reconcileForPassWithdrawal = Effect.fn(
+        "InvoiceCancellationService.reconcileForPassWithdrawal"
+      )(function* (input: {
+        readonly orderId: OrderId;
+        readonly withdrawalId: WithdrawalId;
+        readonly accountId: CustomerAccountId;
+        readonly refundAmount: Pick<Money, "value" | "exponent">;
+        readonly isFullWithdrawal: boolean;
+        readonly submittedAt: Temporal.Instant;
+      }) {
+        const recording = yield* transaction(
+          Effect.gen(function* () {
+            const { db: txDb } = yield* WorkspaceTransaction;
+            // Same lock order as `InvoiceRepository.issueEntryPack`:
+            // orders FOR NO KEY UPDATE -> invoices FOR NO KEY UPDATE -> counter.
+            const [order] = yield* txDb
+              .select({ id: orders.id })
+              .from(orders)
+              .where(
+                and(
+                  eq(orders.id, input.orderId),
+                  eq(orders.kind, "pass-purchase")
+                )
+              )
+              .limit(1)
+              .for("no key update");
+            if (!order) return null;
+
+            const [passInvoiceRow] = yield* txDb
+              .select({ id: invoices.id })
+              .from(invoices)
+              .innerJoin(
+                paymentAttempts,
+                eq(paymentAttempts.id, invoices.paymentAttemptId)
+              )
+              .where(eq(paymentAttempts.orderId, input.orderId))
+              .limit(1);
+            if (!passInvoiceRow) return null;
+
+            const invoice = yield* invoiceRepository
+              .findById(passInvoiceRow.id)
+              .pipe(Effect.mapError(readFailed(passInvoiceRow.id)));
+            if (!invoice) return null;
+
+            return yield* recordWithdrawalForInvoice({
+              invoice,
+              withdrawalId: input.withdrawalId,
+              accountId: input.accountId,
+              refundAmount: input.refundAmount,
+              isFullWithdrawal: input.isFullWithdrawal,
+              submittedAt: input.submittedAt,
+            });
+          })
+        ).pipe(Effect.mapError(asCancellationError(null)));
+        yield* deliverOrRetryWithdrawalRecording(recording);
+      });
+
       const retryNotices = Effect.fn("InvoiceCancellationService.retryNotices")(
         function* (invoiceId: InvoiceId) {
           const record = yield* findCancellation(invoiceId);
-          if (!record) {
+          const partialCredits =
+            (yield* cancellations
+              .findPartialCreditsForInvoices([invoiceId])
+              .pipe(Effect.mapError(persistenceFailed(invoiceId)))).get(
+              invoiceId
+            ) ?? [];
+          if (!record && partialCredits.length === 0) {
             return yield* new InvoiceCancellationError({
               code: "not_found",
               invoiceId,
-              message: "The invoice is not cancelled.",
+              message: "The invoice has no corrective documents.",
             });
           }
-          const claims: InvoiceNoticeClaim[] = [];
-          for (const audience of ["customer", "internal"] as const) {
-            const claim = yield* cancellations
-              .claimNotice({ invoiceId, audience })
-              .pipe(Effect.mapError(persistenceFailed(invoiceId)));
-            if (claim) claims.push(claim);
+
+          let lastDelivery: NoticeDelivery | null = null;
+          let anyChanged = false;
+          for (const credit of partialCredits) {
+            if (!credit.notices.needsAttention) continue;
+            const delivery = yield* retryPartialCreditNoticesInternal(credit);
+            anyChanged ||= delivery.changed;
+            lastDelivery = delivery;
           }
-          return yield* deliverNotices({ claims, record });
+          if (record) {
+            const delivery = yield* retryCancellationNoticesInternal(record);
+            anyChanged ||= delivery.changed;
+            return { ...delivery, changed: anyChanged };
+          }
+          if (lastDelivery) {
+            return { ...lastDelivery, changed: anyChanged };
+          }
+          const latestCredit = partialCredits.at(-1);
+          if (!latestCredit) {
+            return yield* new InvoiceCancellationError({
+              code: "not_found",
+              invoiceId,
+              message: "The invoice has no corrective documents.",
+            });
+          }
+          return {
+            changed: false,
+            notices: latestCredit.notices,
+            owed: owedEmailsAfterDelivery({
+              changed: false,
+              needsAttention: latestCredit.notices.needsAttention,
+            }),
+          };
         }
       );
 
+      const retryPartialCreditNotices = Effect.fn(
+        "InvoiceCancellationService.retryPartialCreditNotices"
+      )(function* (input: {
+        readonly invoiceId: InvoiceId;
+        readonly partialCreditId: CorrectiveDocumentId;
+      }) {
+        const record = yield* cancellations
+          .findPartialCredit(input.partialCreditId)
+          .pipe(Effect.mapError(persistenceFailed(input.invoiceId)));
+        if (!record || record.invoiceId !== input.invoiceId) {
+          return yield* new InvoiceCancellationError({
+            code: "not_found",
+            invoiceId: input.invoiceId,
+            message: "The partial credit note was not found.",
+          });
+        }
+        return yield* retryPartialCreditNoticesInternal(record);
+      });
+
       return {
         cancelStandalone,
+        creditStandalone,
         deliverNotices,
+        deliverPartialCreditNotices,
+        deliverWithdrawalNotices,
         plan,
         planForReservation,
+        reconcileForPassWithdrawal,
+        reconcileForWithdrawal,
         recordForReservation,
+        recordForWithdrawal,
         retryNotices,
+        retryPartialCreditNotices,
       } satisfies IInvoiceCancellationService;
     })
   );
@@ -483,7 +1062,7 @@ const persistenceFailed =
     });
 
 const asCancellationError =
-  (invoiceId: InvoiceId) =>
+  (invoiceId: InvoiceId | null) =>
   (cause: unknown): InvoiceCancellationError =>
     cause instanceof InvoiceCancellationError
       ? cause

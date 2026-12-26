@@ -1,14 +1,15 @@
+import type { CorrectiveDocumentId } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { correctiveDocuments } from "../../db/schema";
+import { correctiveDocuments, invoicePartialCredits } from "../../db/schema";
 import {
   type CorrectiveDocument,
   correctiveDocumentSchema,
 } from "./corrective-document-schema";
 import { sealedAccountingJson } from "./sealed-accounting-json";
 
-/** Corrective documents, sealed beside their numbering. */
+/** Full-cancellation corrective documents, sealed beside their numbering. */
 export const sealedCorrectiveDocuments = sealedAccountingJson({
   label: "Corrective document",
   table: correctiveDocuments,
@@ -19,10 +20,25 @@ export const sealedCorrectiveDocuments = sealedAccountingJson({
   schema: correctiveDocumentSchema,
 });
 
+/** Partial credit note documents, sealed beside their numbering and amount. */
+export const sealedPartialCreditDocuments = sealedAccountingJson({
+  label: "Partial credit note",
+  table: invoicePartialCredits,
+  keyId: invoicePartialCredits.keyId,
+  ciphertext: invoicePartialCredits.encryptedDocument,
+  plaintext: {
+    id: invoicePartialCredits.id,
+    invoiceId: invoicePartialCredits.invoiceId,
+  },
+  encode: (document: CorrectiveDocument) => document,
+  schema: correctiveDocumentSchema,
+});
+
 /** The corrective document reads that only open documents. */
-export const makeCorrectiveDocumentReads = Effect.map(
-  sealedCorrectiveDocuments,
-  (sealed) => ({
+export const makeCorrectiveDocumentReads = Effect.gen(function* () {
+  const sealed = yield* sealedCorrectiveDocuments;
+  const sealedPartial = yield* sealedPartialCreditDocuments;
+  return {
     /**
      * Decrypts the corrective document that cancelled the invoice; null for
      * an invoice no corrective document cancelled.
@@ -34,5 +50,15 @@ export const makeCorrectiveDocumentReads = Effect.map(
           where: eq(correctiveDocuments.cancelledInvoiceId, invoiceId),
         })
         .pipe(Effect.map((opened) => opened?.value ?? null)),
-  })
-);
+    /**
+     * Decrypts one partial credit note by id; null when absent.
+     */
+    findPartialCredit: (partialCreditId: CorrectiveDocumentId) =>
+      sealedPartial
+        .open({
+          reference: { type: "invoiceId", id: partialCreditId },
+          where: eq(invoicePartialCredits.id, partialCreditId),
+        })
+        .pipe(Effect.map((opened) => opened?.value ?? null)),
+  };
+});

@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 import {
+  AdministrationCorrectiveDocumentId,
   AdministrationInvoiceId,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api";
@@ -35,21 +36,29 @@ import type { InvoiceCancellationPreview } from "./invoice-cancellation-preview"
 
 const previewAction = mock();
 const cancelAction = mock();
+const creditAction = mock();
 mock.module("./actions", () => ({
   previewAdministrationInvoiceCancellation: previewAction,
   cancelAdministrationInvoice: cancelAction,
+  creditAdministrationInvoice: creditAction,
 }));
 
 type CancelAction = typeof import("./actions").cancelAdministrationInvoice;
 type CancelResult = Awaited<ReturnType<CancelAction>>["data"];
+type CreditAction = typeof import("./actions").creditAdministrationInvoice;
+type CreditResult = Awaited<ReturnType<CreditAction>>["data"];
 
 const executePreview = mock<WorkspaceActionExecute>();
 const executeCancel = mock<WorkspaceActionExecute>();
+const executeCredit = mock<WorkspaceActionExecute>();
 let previewCallbacks:
   | ReturnType<typeof workspaceActionCallbacks<InvoiceCancellationPreview>>
   | undefined;
 let cancelCallbacks:
   | ReturnType<typeof workspaceActionCallbacks<CancelResult>>
+  | undefined;
+let creditCallbacks:
+  | ReturnType<typeof workspaceActionCallbacks<CreditResult>>
   | undefined;
 
 let InvoiceCancellation: typeof import("./invoice-cancellation-dialog").InvoiceCancellation;
@@ -62,12 +71,20 @@ beforeAll(async () => {
 beforeEach(() => {
   executePreview.mockClear();
   executeCancel.mockClear();
+  executeCredit.mockClear();
+  previewCallbacks = undefined;
+  cancelCallbacks = undefined;
+  creditCallbacks = undefined;
   workspaceRouterRefresh.mockClear();
   workspaceUseAction.mockReset();
   workspaceUseAction.mockImplementation((action, options) => {
     if (action === previewAction) {
       previewCallbacks = workspaceActionCallbacks(options, executePreview);
       return { execute: executePreview, isExecuting: false };
+    }
+    if (action === creditAction) {
+      creditCallbacks = workspaceActionCallbacks(options, executeCredit);
+      return { execute: executeCredit, isExecuting: false };
     }
     cancelCallbacks = workspaceActionCallbacks(options, executeCancel);
     return { execute: executeCancel, isExecuting: false };
@@ -352,6 +369,60 @@ describe("InvoiceCancellation", () => {
       )
     ).not.toBeNull();
     expect(dialog.queryByRole("button", { name: submitLabel })).toBeNull();
+    expect(workspaceRouterRefresh).toHaveBeenCalled();
+  });
+
+  test("defaults to partial credit note prefilled with the suggested refund amount and submits creditAdministrationInvoice", async () => {
+    const { onCancelled, view } = renderCancellation();
+    const dialog = await openWith(view, {
+      ...livePreview({ sent: true, reservation: false }),
+      total: "1000.00",
+      currency: "CZK",
+      creditedAmount: "0.00",
+      remainingAmount: "1000.00",
+      partialCreditAllowed: true,
+      suggestedCreditAmount: "250.00",
+    });
+
+    const amountInput = dialog.getByRole("textbox");
+    if (!(amountInput instanceof HTMLInputElement)) {
+      throw new Error("Expected partial credit amount input");
+    }
+    expect(amountInput.value).toBe("250.00");
+
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: m.accountingInvoiceCreditSubmit({}, { locale }),
+      })
+    );
+
+    expect(executeCredit).toHaveBeenCalledWith({
+      invoiceId,
+      amount: "250.00",
+      confirmedCustomerNotice: true,
+      requestId: expect.any(String),
+    });
+    expect(executeCancel).not.toHaveBeenCalled();
+
+    act(() => {
+      creditCallbacks?.onSuccess?.({
+        data: {
+          outcome: "credited",
+          correctiveDocumentNumber: "WS-OD-2026-000009",
+          creditNoteId: AdministrationCorrectiveDocumentId.make(
+            "01980000-0000-7000-8000-000000000009"
+          ),
+        },
+      });
+    });
+
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(onCancelled).toHaveBeenCalledWith(
+      m.accountingInvoiceCreditSucceeded(
+        { correctiveDocumentNumber: "WS-OD-2026-000009" },
+        { locale }
+      )
+    );
     expect(workspaceRouterRefresh).toHaveBeenCalled();
   });
 });

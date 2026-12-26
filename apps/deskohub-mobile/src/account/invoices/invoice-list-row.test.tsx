@@ -221,4 +221,43 @@ describe("InvoiceListRow", () => {
     expect(row.props.trailing.type).toBe(LoadingIndicator);
     expect(row.props.disabled).toBe(true);
   });
+
+  test("a partially credited invoice stays live, shows a badge, and offers invoice and partial credit downloads", () => {
+    const base = inForce[0];
+    if (base === undefined) throw new Error("a sample invoice");
+    const creditNoteId = "01980000-0000-7000-8000-0000000000cc" as never;
+    const partialNumber = "WS-OD-2026-000021";
+    const partialInvoice: CustomerInvoice = {
+      ...base,
+      partialCredits: [
+        {
+          id: creditNoteId,
+          documentNumber: partialNumber,
+          issuedOn: "2026-11-15",
+          creditedAmount: { amount: "100.00", currency: base.total.currency },
+        },
+      ],
+      remainingTotal: { amount: "240.00", currency: base.total.currency },
+    };
+    const requested: InvoiceDownload[] = [];
+    const row = element(partialInvoice, {
+      onDownload: (download) => requested.push(download),
+    });
+
+    const status = findAll(row.props.badge, Badge)[0];
+    expect(status?.type).toBe(Badge);
+    expect(status?.props.tone).toBe("neutral");
+    const buttons = downloadButtons(row);
+    expect(buttons.creditNote.props.accessibilityLabel).toContain(
+      partialNumber
+    );
+    buttons.creditNote.props.onPress();
+    expect(requested).toEqual([
+      InvoiceDownload.PartialCreditNote({
+        id: partialInvoice.id,
+        creditNoteId,
+        correctiveDocumentNumber: partialNumber,
+      }),
+    ]);
+  });
 });

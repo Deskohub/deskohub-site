@@ -10,6 +10,7 @@ import {
   paymentAttempts,
   workspaceReservations,
 } from "../../../db/schema";
+import { InvoiceCancellationService } from "../../accounting/invoice-cancellation.service";
 import { ReservationCancellation } from "../../reservation/backend/reservation-cancellation.service";
 import {
   ContractCancellationError,
@@ -37,11 +38,12 @@ export class EntryPackWithdrawals extends Context.Service<
       const contracts = yield* EntryPackWithdrawalContracts;
       const { db, transaction } = yield* WorkspaceDatabase;
       const reservations = yield* ReservationCancellation;
+      const invoiceCancellations = yield* InvoiceCancellationService;
       return {
         kind,
         find: contracts.find,
         cancel: Effect.fn("EntryPackWithdrawals.cancel")(
-          function* ({ contractId }) {
+          function* ({ contractId, refundAmount, refundBasis }) {
             const id = decodePassWithdrawalOrderId(contractId);
             if (Option.isNone(id)) {
               return yield* new ContractCancellationError({
@@ -52,7 +54,11 @@ export class EntryPackWithdrawals extends Context.Service<
               });
             }
             const [withdrawal] = yield* db
-              .select({ submittedAt: contractWithdrawals.submittedAt })
+              .select({
+                id: contractWithdrawals.id,
+                accountId: contractWithdrawals.customerAccountId,
+                submittedAt: contractWithdrawals.submittedAt,
+              })
               .from(contractWithdrawals)
               .innerJoin(
                 passPurchases,
@@ -87,12 +93,33 @@ export class EntryPackWithdrawals extends Context.Service<
                 asc(passEntryClaims.reservationId)
               );
             for (const { reservationId } of claims) {
-              const cancelled = yield* reservations.cancel({
-                reservationId,
-                cause: "customer_withdrawal",
-                entryPackWithdrawal,
-                force: true,
-              });
+              const cancelled = yield* reservations.cancelWith(
+                {
+                  reservationId,
+                  cause: "customer_withdrawal",
+                  entryPackWithdrawal,
+                  force: true,
+                },
+                () =>
+                  Effect.succeed({
+                    claimed: () => Effect.void,
+                    completed: () =>
+                      invoiceCancellations.recordForWithdrawal({
+                        reservationId,
+                        withdrawalId: withdrawal.id,
+                        accountId: withdrawal.accountId,
+                        refundAmount: { value: 0, exponent: 2 },
+                        isFullWithdrawal: true,
+                        submittedAt: withdrawal.submittedAt,
+                      }),
+                    failed: () => Effect.void,
+                  })
+              );
+              if (cancelled.outcome === "cancelled") {
+                yield* invoiceCancellations.deliverWithdrawalNotices(
+                  cancelled.recorded
+                );
+              }
               yield* transaction(
                 Effect.gen(function* () {
                   if (cancelled.outcome === "already_cancelled") {
@@ -141,7 +168,25 @@ export class EntryPackWithdrawals extends Context.Service<
                     );
                 })
               );
+              if (cancelled.outcome === "already_cancelled") {
+                yield* invoiceCancellations.reconcileForWithdrawal({
+                  reservationId,
+                  withdrawalId: withdrawal.id,
+                  accountId: withdrawal.accountId,
+                  refundAmount: { value: 0, exponent: 2 },
+                  isFullWithdrawal: true,
+                  submittedAt: withdrawal.submittedAt,
+                });
+              }
             }
+            yield* invoiceCancellations.reconcileForPassWithdrawal({
+              orderId: id.value,
+              withdrawalId: withdrawal.id,
+              accountId: withdrawal.accountId,
+              refundAmount,
+              isFullWithdrawal: refundBasis.kind === "full",
+              submittedAt: withdrawal.submittedAt,
+            });
           },
           Effect.mapError((cause) =>
             cause._tag === "ContractCancellationError"

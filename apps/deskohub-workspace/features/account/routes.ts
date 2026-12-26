@@ -90,6 +90,14 @@ export const getAccountCorrectiveDocumentPdfPath = (
     { invoiceId }
   );
 
+/** Downloads one partial credit note issued against one of the signed-in customer's invoices. */
+export const getAccountPartialCreditPdfPath = (
+  locale: Locale,
+  invoiceId: string,
+  creditNoteId: string
+) =>
+  `/${locale}/account/invoices/${encodeURIComponent(invoiceId)}/credit-notes/${encodeURIComponent(creditNoteId)}/pdf`;
+
 /** Downloads the signed-in customer's invoices as CSV. */
 export const getAccountInvoiceExportPath = (locale: Locale) =>
   getLocalizedPagePath(locale, "/[locale]/account/invoices/export");
