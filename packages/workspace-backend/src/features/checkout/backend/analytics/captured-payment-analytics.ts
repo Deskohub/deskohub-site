@@ -2,20 +2,24 @@ import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/chec
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WebhookPaymentAnalytics } from "@deskohub/workspace-rpc";
 import { Effect, type Layer } from "effect";
+import { flushServerAnalytics } from "../../../../shared/backend/analytics/analytics-event-delivery.service";
+import { runToCompletion } from "../../../../shared/backend/run-to-completion";
 import { catchRecoverableCause } from "../../../../shared/recoverable-cause";
 import { CheckoutAnalytics } from "./checkout-analytics.service";
 import { CheckoutAnalyticsLive } from "./checkout-analytics-live";
 
+type RecordedAnalytics = typeof WebhookPaymentAnalytics.Type;
+
 /**
- * Captures the payment analytics a backend call recorded but could not send,
- * over `checkoutAnalytics`. A capture failure is logged and never fails the
+ * Captures the payment analytics a backend call recorded, over
+ * `checkoutAnalytics`. A capture failure is logged and never fails the
  * caller.
  */
 export const makeCapturePaymentAnalytics = <E, R>(
   checkoutAnalytics: Layer.Layer<CheckoutAnalytics, E, R>
 ) =>
   Effect.fnUntraced(
-    function* (events: readonly (typeof WebhookPaymentAnalytics.Type)[]) {
+    function* (events: readonly RecordedAnalytics[]) {
       if (!events.length) return;
       const analytics = yield* CheckoutAnalytics;
       for (const recorded of events) {
@@ -56,7 +60,31 @@ export const makeCapturePaymentAnalytics = <E, R>(
       )
   );
 
-/** Captures recorded payment analytics over the deployment's PostHog project. */
-export const capturePaymentAnalytics = makeCapturePaymentAnalytics(
+const capturePaymentAnalytics = makeCapturePaymentAnalytics(
   CheckoutAnalyticsLive
 );
+
+/**
+ * Sends the payment analytics a step records in `events` once the step ends,
+ * failed or not. A payment changes state once, so its event has no second
+ * chance: the step runs to its end after its caller hangs up, and the events
+ * leave before the answer, since Cloud Run throttles the CPU once it is sent.
+ * PostHog keeps repeated events, so the step's answer must not list them for
+ * the website to send again.
+ */
+export const sendPaymentAnalytics =
+  (events: readonly RecordedAnalytics[]) =>
+  <A, E, R>(step: Effect.Effect<A, E, R>) =>
+    step.pipe(
+      Effect.ensuring(
+        Effect.suspend(() =>
+          events.length === 0
+            ? Effect.void
+            : Effect.andThen(
+                capturePaymentAnalytics(events),
+                flushServerAnalytics
+              )
+        )
+      ),
+      runToCompletion
+    );

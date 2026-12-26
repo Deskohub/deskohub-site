@@ -19,6 +19,7 @@ import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/stan
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { WorkspaceTableUnavailableError } from "../reservation/backend/workspace-availability.service";
+import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import { CheckoutService } from "./backend/checkout/checkout.service";
 import {
@@ -35,6 +36,7 @@ import {
   getCheckoutUrls,
 } from "./checkout-payment-runtime";
 
+/** Records payment analytics in `events`, for `sendPaymentAnalytics`. */
 export const paymentAnalytics = (
   events: (typeof WebhookPaymentAnalytics.Type)[]
 ): ICheckoutAnalytics => {
@@ -140,20 +142,21 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
         )(result.changedKeys);
         return {
           checkout: { ...result, freshSummary, changedKeys },
-          analytics,
+          analytics: [],
           forgetReferral: false,
         };
       }
       return {
         checkout: result,
-        analytics,
+        analytics: [],
         forgetReferral:
           input.referralCode !== undefined && referral.value === undefined,
       };
     }).pipe(
       Effect.provide(remembered.pipe(Layer.provideMerge(checkout))),
       Effect.tap(() => publishPaymentPublications(publications)),
-      Effect.mapError(() => new PayStateRejected())
+      Effect.mapError(() => new PayStateRejected()),
+      sendPaymentAnalytics(analytics)
     )
   );
 });
@@ -166,7 +169,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
   const publications: QueuePublication[] = [];
   const reservationId = workspaceReservationIdSchema.make(input.orderId);
   const respond = <Checkout>(checkout: Checkout) =>
-    Effect.succeed({ checkout, analytics });
+    Effect.succeed({ checkout, analytics: [] });
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const mode = yield* checkoutPaymentMode(input.provider);
@@ -196,7 +199,8 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
     }).pipe(
       Effect.provide(runtime(input, analytics, publications)),
       Effect.tap(() => publishPaymentPublications(publications)),
-      Effect.mapError(() => new PayStateRejected())
+      Effect.mapError(() => new PayStateRejected()),
+      sendPaymentAnalytics(analytics)
     )
   );
 });

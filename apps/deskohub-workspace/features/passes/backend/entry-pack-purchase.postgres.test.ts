@@ -1646,8 +1646,6 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           )
         );
         expect(["accepted", "duplicate"]).toContain(result.result.status);
-        return result.analytics.filter(({ kind }) => kind === "completed")
-          .length;
       };
       const read = async () => {
         const records = await Promise.all(
@@ -1663,13 +1661,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       };
       const events = [crypto.randomUUID(), crypto.randomUUID()] as const;
       /** The same notification and a different one, twice each, all at once. */
-      const notifyTogether = async () => {
-        const completed = await Promise.all(
-          [...events, ...events].map((eventId) => notify(eventId))
-        );
-        return completed.reduce((total, count) => total + count, 0);
-      };
-      expect(await notifyTogether()).toBe(1);
+      const notifyTogether = () =>
+        Promise.all([...events, ...events].map((eventId) => notify(eventId)));
+      await notifyTogether();
       expect((await read())[0]).toMatchObject([
         { record: { payment_state: "paid", fulfillment_state: "fulfilled" } },
       ]);
@@ -1678,7 +1672,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         /** Expects notifications that arrive again to change nothing. */
         expectRepeatsIgnored: async () => {
           const before = await read();
-          expect(await notifyTogether()).toBe(0);
+          await notifyTogether();
           expect(await read()).toEqual(before);
           expect(published).toEqual([]);
         },

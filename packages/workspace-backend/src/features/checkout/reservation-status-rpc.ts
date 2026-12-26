@@ -25,6 +25,7 @@ import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-releas
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationInviteeEmailKeys } from "../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
+import { sendPaymentAnalytics } from "./backend/analytics/captured-payment-analytics";
 import { ReservationCheckoutStatus } from "./backend/checkout/reservation-checkout-status.service";
 import { LatePaymentVerificationService } from "./backend/payment/late-payment-verification.service";
 import { ProviderPaymentFinalizationService } from "./backend/payment/provider-payment-finalization.service";
@@ -150,7 +151,8 @@ const encodeStatus = (status: typeof checkoutStatusSnapshotSchema.Type) =>
  * status capability cookie. Refreshing it can finalize a payment; a failed
  * refresh answers the local status. Paid fulfillment, Fio poll wakes and
  * late-payment recoveries are published once the refresh has finished, to
- * the `QueuePublisher` the handler runs with.
+ * the `QueuePublisher` the handler runs with. Its payment analytics are sent
+ * here too, so a reply the website never receives loses none.
  */
 export const makeRefreshReservationStatusRpc = <E, R>(
   services: StatusServices<E, R>
@@ -201,7 +203,7 @@ export const makeRefreshReservationStatusRpc = <E, R>(
         return {
           authorized,
           status: yield* encodeStatus(status),
-          analytics,
+          analytics: [],
         };
       }).pipe(
         Effect.provide(services(input, analytics, publications)),
@@ -209,7 +211,8 @@ export const makeRefreshReservationStatusRpc = <E, R>(
         Effect.tapError((cause) =>
           Effect.logError("Checkout status refresh unavailable", { cause })
         ),
-        Effect.mapError(() => new CheckoutStatusUnavailable())
+        Effect.mapError(() => new CheckoutStatusUnavailable()),
+        sendPaymentAnalytics(analytics)
       )
     );
   });
