@@ -43,6 +43,7 @@ import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { LegalEvidenceAcknowledgements } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
+import { getLastConsumerWithdrawalDate } from "@deskohub/workspace-domain/features/legal/early-performance";
 import { eq } from "drizzle-orm";
 import { ConfigProvider, Context, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
@@ -2178,12 +2179,20 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     // Remove with the second flag that `prepareEntryPackPaymentConsent` stores.
     test.each([
-      { kind: "entry-pack", startsIn: 0, requested: true },
-      { kind: "unlimited", startsIn: 2, requested: true },
-      { kind: "unlimited", startsIn: 15, requested: false },
+      { kind: "entry-pack", timing: "immediately", requested: true },
+      {
+        kind: "unlimited",
+        timing: "within the withdrawal period",
+        requested: true,
+      },
+      {
+        kind: "unlimited",
+        timing: "after the withdrawal period",
+        requested: false,
+      },
     ] as const)(
-      "the previous release reads the early start answer of a new $kind purchase starting in $startsIn days",
-      async ({ kind, startsIn, requested }) => {
+      "the previous release reads the early start answer of a new $kind purchase starting $timing",
+      async ({ kind, requested }) => {
         // The synthetic Dotypos numbers its bookings from the start again.
         const db = requireTestDatabase(await createBuyerDatabase());
         try {
@@ -2194,9 +2203,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             makeUnlimitedDraftProvider().service
           );
           const orderId = orderIdSchema.make(crypto.randomUUID());
-          const startDate = getCurrentWorkspaceDate()
-            .add({ days: startsIn })
-            .toString();
+          const today = getCurrentWorkspaceDate();
+          const startDate = (
+            requested
+              ? today.add({ days: 2 })
+              : getLastConsumerWithdrawalDate(today).add({ days: 1 })
+          ).toString();
           const begun = await api.handle(
             customerApiRequest({
               method: "POST",

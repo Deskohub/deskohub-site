@@ -100,7 +100,6 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
         providerCredentialId: IgloohomePinIdSchema.make(crypto.randomUUID()),
         accessCode: AlgoPinSchema.make("1234567"),
         issuedAt: bookedAt,
-        scheduledAccessStartsAt: bookedAt.add({ hours: 48 }),
         accessStartsAt: bookedAt.add({ hours: 48 }),
         accessEndsAt: bookedAt.add({ hours: 58 }),
       })

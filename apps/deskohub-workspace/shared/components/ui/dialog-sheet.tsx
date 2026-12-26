@@ -9,21 +9,22 @@ import { DialogFrame } from "./dialog-frame";
 const DialogPortal = DialogPrimitive.Portal;
 
 /**
- * A compact dialog sheet: borderless, tighter padding than `DialogContent`,
- * and scrollable when it outgrows a height set with `className`. Place it with
- * `className`; by default it is centred like `DialogContent`.
+ * A compact dialog sheet: borderless, with tighter padding than
+ * `DialogContent`. Place it with `className`; by default it is centred like
+ * `DialogContent`.
  */
 function DialogSheetContent({
   className,
   ...props
 }: Omit<
   React.ComponentProps<typeof DialogFrame>,
-  "closePlacement" | "closeSurface"
+  "bodyClassName" | "closePlacement" | "closeSurface"
 >) {
   return (
     <DialogFrame
+      bodyClassName="flex flex-col gap-2.5 px-3.5 pt-3 pb-4"
       className={cn(
-        "flex max-w-md flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-site-panel bg-white px-3.5 pt-3 pb-4 shadow-sheet",
+        "max-w-md rounded-site-panel bg-white shadow-sheet",
         className
       )}
       {...props}

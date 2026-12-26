@@ -20,7 +20,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Effect, Schedule, Schema } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -58,6 +58,7 @@ import type { VoucherId } from "@/features/discounts/persistence-contracts";
 import { orderIdSchema } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
+import { findNexiVerificationOutage } from "../checkout/nexi-payment-retry-refusal";
 import { matchesExpectedReservationDetails } from "../checkout/reservation-details";
 import type { DatasourceConfig, WorkspaceE2EConfig } from "../config";
 import type { E2EPaymentProvider } from "../e2e-env";
@@ -218,9 +219,29 @@ const isProviderSessionRow = (
   row !== undefined &&
   getProviderSessionRowDiagnosticCode(row, savedCard) === undefined;
 
+/**
+ * Sends the payment's notification again, as Nexi would. The app checks it with
+ * Nexi and answers 500 when Nexi can't be asked, so that it is sent again.
+ * When the app's own log proves that, so does this, a few times.
+ */
 export const replayPaymentWebhook = (
   config: WorkspaceE2EConfig,
-  row: CheckoutRow
+  row: CheckoutRow,
+  findVerificationOutage = findNexiVerificationOutage
+): Effect.Effect<void, WorkspaceE2EError, HttpClient.HttpClient> =>
+  sendPaymentWebhook(config, row, findVerificationOutage).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced("5 seconds"),
+      times: 2,
+      while: ({ diagnosticCode }) =>
+        diagnosticCode === "nexi_order_lookup_unavailable",
+    })
+  );
+
+const sendPaymentWebhook = (
+  config: WorkspaceE2EConfig,
+  row: CheckoutRow,
+  findVerificationOutage: typeof findNexiVerificationOutage
 ): Effect.Effect<void, WorkspaceE2EError, HttpClient.HttpClient> =>
   Effect.gen(function* () {
     const paymentProvider = row.provider;
@@ -254,6 +275,7 @@ export const replayPaymentWebhook = (
       config.baseUrl
     );
     const httpClient = yield* HttpClient.HttpClient;
+    const sentAt = Temporal.Now.instant();
     const response = yield* HttpClientRequest.post(webhookUrl).pipe(
       HttpClientRequest.setHeaders(previewWebhookHeaders(config)),
       HttpClientRequest.bodyJson(
@@ -294,6 +316,17 @@ export const replayPaymentWebhook = (
       const diagnosticCode = isNexi
         ? yield* readNexiWebhookDiagnosticCode(response)
         : undefined;
+      if (
+        diagnosticCode === "nexi_webhook_verification_failed" &&
+        (yield* findVerificationOutage(config.previewLogs, {
+          at: sentAt,
+          vercelId: response.headers["x-vercel-id"],
+        }))
+      )
+        return yield* workspaceE2EError(
+          "Nexi did not answer the app's check of the replayed notification",
+          { diagnosticCode: "nexi_order_lookup_unavailable", operation }
+        );
       return yield* workspaceE2EError(
         `${providerName} webhook replay failed with ${response.status}`,
         {
@@ -1475,11 +1508,11 @@ export const assertPaymentTerminalRow = (
     );
     assert(
       row.payment_failure_code === scenario.failureCode,
-      "terminal payment failure code mismatch"
+      `terminal payment failure code was ${row.payment_failure_code ?? "missing"}, expected ${scenario.failureCode}`
     );
     assert(
       row.last_provider_status === scenario.providerStatus,
-      "terminal payment provider status mismatch"
+      `terminal payment provider status was ${row.last_provider_status ?? "missing"}, expected ${scenario.providerStatus}`
     );
     assert(
       row.fulfillment_state === "not_started",

@@ -25,16 +25,23 @@ import {
 } from "@/features/reservation/reservation-analytics";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
-type ReservationCheckoutDetails = {
-  readonly advertisedPriceToken: string;
+/** What a space can send to checkout beside its reservation. */
+export type CheckoutExtras = {
+  /** The held price an edited office booking showed. */
   readonly displayedOfficePrice?: CheckoutSummary;
+  /** The Entry pack that pays for a desk. */
   readonly entryPackId?: OrderId;
+  /** Who is coming to an office or Team Table. */
+  readonly people?: OfficePeople;
+};
+
+type ReservationCheckoutDetails = CheckoutExtras & {
+  readonly advertisedPriceToken: string;
   readonly siteToolEntryPackQuote?: true;
   readonly customer?: "account";
   readonly marketingConsent?: boolean;
   /** Labels a `marketingConsent: true` given through a site tool. */
   readonly marketingConsentSource?: "site_tool";
-  readonly people?: OfficePeople;
   readonly reservation: ReservationOrderIssuanceData;
 };
 
@@ -54,7 +61,8 @@ export type CheckoutSubmission =
 export type UseReservationCheckoutOptions = {
   readonly initialCheckoutSessionId?: CheckoutSessionId;
   readonly locale: Locale;
-  readonly onEntryPackUnavailable?: (outcome: {
+  /** Replaces the error message when the server refuses the offer itself. */
+  readonly onOfferRefused?: (outcome: {
     readonly earlierBookingReleased: boolean;
   }) => void;
 };
@@ -62,7 +70,7 @@ export type UseReservationCheckoutOptions = {
 export function useReservationCheckout({
   initialCheckoutSessionId,
   locale,
-  onEntryPackUnavailable,
+  onOfferRefused,
 }: UseReservationCheckoutOptions) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -100,11 +108,11 @@ export function useReservationCheckout({
       }
       if (data?.status === "error") {
         if (
-          onEntryPackUnavailable &&
+          onOfferRefused &&
           "reason" in data &&
           data.reason === "entry_pack_unavailable"
         ) {
-          onEntryPackUnavailable({
+          onOfferRefused({
             earlierBookingReleased: data.earlierBookingReleased === true,
           });
           return;

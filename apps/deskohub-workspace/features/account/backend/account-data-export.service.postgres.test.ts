@@ -42,6 +42,7 @@ import {
   legalEvidenceEvents,
   paymentAttempts,
   reservationAccessGrants,
+  reservationAccessPins,
   workspaceReservations,
 } from "@/db/schema";
 import {
@@ -90,6 +91,7 @@ import { CustomerBookedReservations } from "@/features/reservation/backend/custo
 import { countedDotyposReservationReads } from "@/features/reservation/backend/reservation-visits.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
+import type { ReservationAccessGrantId } from "@/features/reservation-access/reservation-access";
 import { ReviewAccounts } from "@/features/review-accounts";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
@@ -375,8 +377,9 @@ const seedLegalEvidenceEvent = async (
   return documentHash;
 };
 
-const seedAccessGrant = (reservationId: WorkspaceReservationId) =>
-  run(
+const seedAccessGrant = async (reservationId: WorkspaceReservationId) => {
+  // Issuing it also records its PIN, through the database trigger.
+  const [grant] = await run(
     database()
       .insert(reservationAccessGrants)
       .values({
@@ -386,10 +389,31 @@ const seedAccessGrant = (reservationId: WorkspaceReservationId) =>
         providerCredentialId: IgloohomePinIdSchema.make(sensitive("pin")),
         accessCode: AlgoPinSchema.make(sensitiveDigits()),
         accessName: sensitive("access-name"),
-        scheduledAccessStartsAt: at("2026-09-01T07:00:00Z"),
         accessStartsAt: at("2026-09-01T06:45:00Z"),
         accessEndsAt: at("2026-09-01T15:15:00Z"),
         issuedAt: at("2026-09-01T06:30:00Z"),
+      })
+      .returning({ id: reservationAccessGrants.id })
+  );
+  if (!grant) throw new Error("Access grant fixture was not stored");
+  return grant.id;
+};
+
+/** A PIN of the grant's booking from before it moved from the day before. */
+const seedReplacedPin = (grantId: ReservationAccessGrantId) =>
+  run(
+    database()
+      .insert(reservationAccessPins)
+      .values({
+        grantId,
+        deviceId: IgloohomeDeviceIdSchema.make(sensitive("device")),
+        providerCredentialId: IgloohomePinIdSchema.make(sensitive("pin")),
+        accessName: sensitive("access-name"),
+        validFrom: at("2026-08-31T06:00:00Z"),
+        validUntil: at("2026-08-31T16:00:00Z"),
+        issuedAt: at("2026-08-30T06:30:00Z"),
+        retiredAt: at("2026-08-30T09:00:00Z"),
+        retirementReason: "booking_moved",
       })
   );
 
@@ -913,7 +937,7 @@ const seedReservationWithEverySection = async (
     0
   );
   const legalDocumentHash = await seedLegalEvidenceEvent(reservation.id);
-  await seedAccessGrant(reservation.id);
+  await seedReplacedPin(await seedAccessGrant(reservation.id));
   const invoiceNumber = await seedInvoice(customer.customerId, {
     reservationId: reservation.id,
     dotyposReservationId: reservation.dotyposReservationId,
@@ -947,6 +971,7 @@ const roomyLimits: AccountDataExportLimits = {
   replacedMarketingConsents: 50,
   legalEvidenceEvents: 50,
   accessGrants: 50,
+  issuedPins: 50,
   withdrawals: 50,
   passkeys: 50,
   connectedAssistants: 50,
@@ -1083,7 +1108,10 @@ const ArchiveFiles = {
     analyticsConsentDecisions: ArchiveRows,
     legalEvidenceEvents: ArchiveRows,
   }),
-  "access-grants.json": Schema.Struct({ accessGrants: ArchiveRows }),
+  "access-grants.json": Schema.Struct({
+    accessGrants: ArchiveRows,
+    issuedPins: ArchiveRows,
+  }),
   "withdrawals.json": ArchiveRows,
 };
 
@@ -1115,6 +1143,7 @@ const archiveFor = async (
   const payments = section("payments.json");
   const invoiceSection = section("invoices.json");
   const consents = section("consents.json");
+  const doorAccess = section("access-grants.json");
   return {
     text: [
       ...Object.keys(files).map(text),
@@ -1144,7 +1173,8 @@ const archiveFor = async (
     replacedMarketingConsents: consents.replacedMarketingConsents,
     analyticsConsentDecisions: consents.analyticsConsentDecisions,
     legalEvidenceEvents: consents.legalEvidenceEvents,
-    accessGrants: section("access-grants.json").accessGrants,
+    accessGrants: doorAccess.accessGrants,
+    issuedPins: doorAccess.issuedPins,
     withdrawals: section("withdrawals.json"),
   };
 };
@@ -1621,6 +1651,16 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
           "workspaceReservationId",
         ].join(","),
       ]);
+      expect(sectionKeys(aArchive.issuedPins)).toEqual([
+        [
+          "issuedAt",
+          "retiredAt",
+          "retirementReason",
+          "validFrom",
+          "validUntil",
+          "workspaceReservationId",
+        ].join(","),
+      ]);
       expect(
         sensitiveValues.filter(
           (value) =>
@@ -1629,8 +1669,41 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
       ).toEqual([]);
     });
 
+    test("lists the hours of every PIN given, also of one a move replaced", () => {
+      for (const [archive, reservations] of [
+        [aArchive, aReservations],
+        [bArchive, [bReservation, authoredForB]],
+      ] as const) {
+        for (const { id } of reservations) {
+          expect(
+            archive.issuedPins.filter(
+              (pin) => pin.workspaceReservationId === id
+            )
+          ).toEqual([
+            {
+              workspaceReservationId: id,
+              validFrom: "2026-08-31T06:00:00Z",
+              validUntil: "2026-08-31T16:00:00Z",
+              issuedAt: "2026-08-30T06:30:00Z",
+              retiredAt: "2026-08-30T09:00:00Z",
+              retirementReason: "booking_moved",
+            },
+            {
+              workspaceReservationId: id,
+              validFrom: "2026-09-01T06:00:00Z",
+              validUntil: "2026-09-01T16:00:00Z",
+              issuedAt: "2026-09-01T06:30:00Z",
+              retiredAt: null,
+              retirementReason: null,
+            },
+          ]);
+        }
+        expect(archive.issuedPins).toHaveLength(reservations.length * 2);
+      }
+    });
+
     test("carries the PDF of each of the customer's own invoices, then of each credit note, each listed in the manifest", async () => {
-      expect(aArchive.manifest.schemaVersion).toBe(6);
+      expect(aArchive.manifest.schemaVersion).toBe(7);
       const documentPaths = (archive: Archive) =>
         archive.manifest.documents.map(({ path }) => path);
       const invoicePaths = (numbers: readonly string[]) =>
@@ -1989,6 +2062,7 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
     return created;
   };
 
+  let movedGrantId: ReservationAccessGrantId;
   const boundedReads: readonly BoundedRead[] = [
     {
       code: "reservations.workspace",
@@ -2118,15 +2192,26 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
         seedAccessGrant((await seedReservation(customer)).id),
       rows: (archive) => archive.accessGrants,
     },
+    {
+      // Moves of one booking, all but the last PIN replaced.
+      code: "access-grants",
+      limit: "issuedPins",
+      add: async (_, reservationFor, index) => {
+        if (index === 0)
+          movedGrantId = await seedAccessGrant(reservationFor(0));
+        else await seedReplacedPin(movedGrantId);
+      },
+      rows: (archive) => archive.issuedPins,
+    },
   ];
 
   const limit = 3;
 
-  describe.each(boundedReads.map((read) => [read.code, read] as const))(
+  describe.each(boundedReads.map((read) => [read.limit, read] as const))(
     "the %s read",
-    (code, read) => {
+    (name, read) => {
       test("returns exactly the limit, across reservations, and fails one row over it", async () => {
-        const customer = await seedCustomer(`bound-${code}`);
+        const customer = await seedCustomer(`bound-${name}`);
         // Two reservations Dotypos doesn't list, so they count toward no
         // bounded read but the Workspace reservations, which seed their own.
         const reservations =
@@ -2156,7 +2241,7 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
         await read.add(customer, reservationFor, limit);
         expect(await failureFor(customer, limits)).toMatchObject({
           _tag: "AccountDataExportLoadError",
-          code,
+          code: read.code,
           kind: "over-limit",
         });
       });

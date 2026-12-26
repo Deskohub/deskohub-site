@@ -1495,11 +1495,13 @@ test.skipIf(!chromiumAvailable)(
 test.each([
   ["hpp_create_http_503", "nexi_payment_session_unavailable"],
   ["hpp_create_http_500", "nexi_payment_session_unavailable"],
-  // A code names what Nexi found wrong with the request.
+  // A code or recognized reason names what Nexi found wrong with the request.
   ["hpp_create_http_500_GW0001", "nexi_payment_session_refused"],
   ["hpp_create_http_503_PS0001", "nexi_payment_session_refused"],
   ["hpp_create_http_503_XY0001", "nexi_payment_session_refused"],
   ["hpp_create_http_503_unrecognized", "nexi_payment_session_refused"],
+  ["hpp_create_http_500_invalid.merchant-url", "nexi_payment_session_refused"],
+  ["hpp_create_http_500_GW0001_invalid.amount", "nexi_payment_session_refused"],
   ["hpp_create_timeout", "nexi_payment_session_unanswered"],
   ["hpp_create_http_400_GW0001", "nexi_payment_session_refused"],
   ["hpp_create_http_401", "nexi_payment_session_refused"],

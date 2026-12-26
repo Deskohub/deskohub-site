@@ -22,6 +22,7 @@ export const isNexiWebhookDiagnosticCode = (
 
 const workspaceE2ERunnerDiagnosticCodes = [
   "checkout_payment_not_started",
+  "nexi_order_lookup_unavailable",
   "nexi_payment_session_refused",
   "nexi_payment_session_unanswered",
   "nexi_payment_session_unavailable",
@@ -170,6 +171,7 @@ const nexiHostedPaymentPageStates = [
   "card_submission_rejected",
   "provider_error_page",
   "provider_failure_page",
+  "provider_script_missing",
   "provider_server_error",
   "continue_enabled",
   "continue_disabled",

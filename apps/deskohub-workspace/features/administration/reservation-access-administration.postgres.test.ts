@@ -116,7 +116,6 @@ const setUp = async (options: {
       deviceId: IgloohomeDeviceIdSchema.make("fixture-ek1"),
       state: options.grant,
       accessName: "Deskohub synthetic",
-      scheduledAccessStartsAt: reservedFrom,
       accessStartsAt: reservedFrom,
       accessEndsAt: reservedUntil,
       ...grantColumns[options.grant],
