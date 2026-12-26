@@ -89,6 +89,7 @@ import {
 } from "./carried-discount-code";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import {
+  canCustomerContinuePassPurchase,
   findOwnedEntryPackOrder,
   findOwnedPassPurchaseOrder,
 } from "./entry-pack-order";
@@ -652,6 +653,7 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
             input.productKind ?? "entry-pack"
           );
         if (
+          !canCustomerContinuePassPurchase(purchase) ||
           order.paymentState !== "not_started" ||
           order.activePaymentAttemptId
         ) {
@@ -850,6 +852,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
   let confirmedUnpaid = false;
   if (
     approvedAfterAttemptId &&
+    canCustomerContinuePassPurchase(prior.purchase) &&
     prior.order.activePaymentAttemptId === approvedAfterAttemptId &&
     hasEndedUnpaidAttempt(prior)
   ) {
@@ -891,7 +894,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
       )
         return { status: "pending" as const, statusUrl };
       // Only the renewal itself pays for an order it made.
-      if (purchase.renewalAgreementId)
+      if (!canCustomerContinuePassPurchase(purchase))
         return { status: "pending" as const, statusUrl };
       yield* requireUnreplacedUnlimitedPass({ order, purchase });
       yield* requireOpenUnlimitedPassQuote(purchase);

@@ -5,8 +5,20 @@ import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import {
   currentInstant,
   type PlainDate,
+  plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, exists, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import {
@@ -62,6 +74,68 @@ export const isRenewalChargeUnderWay = (db: WorkspaceDatabaseClient) => {
     )
   )}`;
 };
+
+/**
+ * Agreement row predicate for a renewal currently running: open and due today
+ * (or earlier), charging, or holding a pending renewal order.
+ */
+const isAgreementRunning = (db: WorkspaceDatabaseClient, today: PlainDate) => {
+  const renewalPasses = alias(passPurchases, "running_renewal_passes");
+  return or(
+    and(isRenewalAgreementOpen, lte(agreements.nextRenewalOn, today)),
+    isRenewalChargeUnderWay(db),
+    exists(
+      db
+        .select({ id: renewalPasses.id })
+        .from(renewalPasses)
+        .where(
+          and(
+            eq(renewalPasses.id, agreements.renewalOrderId),
+            eq(renewalPasses.status, "pending_payment")
+          )
+        )
+    )
+  );
+};
+
+/** Whether an automatic renewal is currently running for `passId`. */
+export const isPassAutoRenewalRunning = (
+  db: WorkspaceDatabaseClient,
+  passId: SQLWrapper,
+  today: PlainDate
+) =>
+  sql<boolean>`exists (${db
+    .select({ id: agreements.id })
+    .from(agreements)
+    .where(
+      and(eq(agreements.currentPassId, passId), isAgreementRunning(db, today))
+    )})`;
+
+/** Whether `accountId`'s pass `passId` currently has an automatic renewal running. */
+export const hasRunningUnlimitedAutoRenewal = Effect.fn(
+  "hasRunningUnlimitedAutoRenewal"
+)(function* (
+  passId: OrderId,
+  accountId: CustomerAccountId,
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  const today = plainDateStringSchema.make(
+    getCurrentWorkspaceDate(now).toString()
+  );
+  const [running] = yield* db
+    .select({ id: agreements.id })
+    .from(agreements)
+    .where(
+      and(
+        eq(agreements.accountId, accountId),
+        eq(agreements.currentPassId, passId),
+        isAgreementRunning(db, today)
+      )
+    )
+    .limit(1);
+  return running !== undefined;
+});
 
 /** Each agreement with the pass that renews next, its order and its payment. */
 export const selectRenewingPasses = (db: WorkspaceDatabaseClient) =>

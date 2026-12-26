@@ -53,6 +53,7 @@ import {
 import { hasVerifiedActiveLogin } from "../../account/backend/customer-account-by-email";
 import { explainedFailureColumns } from "../../reservation/backend/hold-outcome";
 import { encode as encodeStoredReservationDetails } from "../../reservation/backend/stored-reservation-details";
+import { isCustomerCheckoutPassPurchase } from "./entry-pack-order";
 import {
   hasPendingPassChange,
   pendingPassChange,
@@ -148,7 +149,8 @@ export const findPendingUnlimitedRenewal = Effect.fn(
         eq(passPurchases.buyerAccountId, buyerAccountId),
         eq(passPurchases.holderAccountId, buyerAccountId),
         eq(passPurchases.status, "pending_payment"),
-        gt(passPurchases.holdsExpireAt, now)
+        gt(passPurchases.holdsExpireAt, now),
+        isCustomerCheckoutPassPurchase
       )
     )
     .limit(1);

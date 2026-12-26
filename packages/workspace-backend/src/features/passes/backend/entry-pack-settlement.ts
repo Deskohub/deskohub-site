@@ -337,15 +337,15 @@ export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
             )
           )
           .returning({ id: passPurchases.id });
-        // An order that never got a payment attempt charged nothing, so its
-        // renewal may still try another.
-        if (voided) {
-          yield* order.activePaymentAttemptId
-            ? settleUnpaidRenewal(
-                id,
-                options?.unconfirmedRenewalCharge === true
-              )
-            : releaseRenewalOrder(id);
+        if (!order.activePaymentAttemptId) {
+          // An order that never got a payment attempt charged nothing, so its
+          // renewal may still try another even if the purchase was already voided.
+          yield* releaseRenewalOrder(id);
+        } else if (voided) {
+          yield* settleUnpaidRenewal(
+            id,
+            options?.unconfirmedRenewalCharge === true
+          );
         }
       }
       return undefined;

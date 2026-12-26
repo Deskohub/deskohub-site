@@ -207,6 +207,7 @@ export const listCustomerPasses = Effect.fn("CustomerPasses.list")(function* (
         ...(seatLabel && { seatLabel }),
         ...(pass.paymentState === "paid" &&
           !pass.renewalOverlaps &&
+          !pass.autoRenewalInProgress &&
           isUnlimitedPassRenewalEligible(pass, now) && {
             renewalPath: getUnlimitedRenewalPath(locale, pass.orderId),
           }),

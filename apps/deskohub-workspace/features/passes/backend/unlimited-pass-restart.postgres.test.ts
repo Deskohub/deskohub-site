@@ -385,7 +385,9 @@ it("leaves a purchase made by a running renewal alone", async () => {
       expect(yield* Effect.flip(begin(startDate))).toMatchObject({
         reason: "purchase-conflict",
       });
-      const later = yield* begin(startIn(70));
+      const later = yield* begin(startIn(70), {
+        supersedeOrderId: renewal.orderId,
+      });
       expect(yield* statusOf(renewal.orderId)).toBe("pending_payment");
       expect(yield* statusOf(later.orderId)).toBe("pending_payment");
     }).pipe(Effect.provide(buyer.services))

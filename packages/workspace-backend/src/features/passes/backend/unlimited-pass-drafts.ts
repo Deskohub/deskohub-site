@@ -8,6 +8,7 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
+import { isCustomerCheckoutPassPurchase } from "./entry-pack-order";
 import { overlapsUnlimitedPassWindow } from "./unlimited-pass-window";
 
 /**
@@ -52,7 +53,7 @@ export const findUnfinishedUnlimitedDrafts = Effect.fn(
             )
           )
         ),
-        isNull(passPurchases.renewalAgreementId)
+        isCustomerCheckoutPassPurchase
       )
     )
     .orderBy(passPurchases.createdAt, passPurchases.id);

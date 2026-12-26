@@ -462,8 +462,14 @@ export const beginUnlimitedCheckout = Effect.fn(
                 session.accountId,
                 "unlimited"
               );
-              if (!statusPath) return yield* error;
-              return { status: "status" as const, statusPath };
+              if (statusPath) return { status: "status" as const, statusPath };
+              if (input.renewsPassId) {
+                return {
+                  status: "status" as const,
+                  statusPath: `/${input.locale}/account/passes`,
+                };
+              }
+              return yield* error;
             })
           ),
           Effect.catchTag(

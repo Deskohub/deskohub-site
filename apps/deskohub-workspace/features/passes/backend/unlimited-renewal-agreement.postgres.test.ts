@@ -1,19 +1,42 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
+import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import * as m from "@deskohub/i18n/paraglide/messages";
+import { CurrentCustomerAccount } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
 import { CustomerAccountRepository } from "@deskohub/workspace-backend/features/account/backend/customer-account.repository";
 import { listPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
+import { CoworkPassesReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
+import { repriceEntryPackPurchase } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-purchase";
+import { settlePassPurchase } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-settlement";
+import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import { listHeldUnlimitedPasses } from "@deskohub/workspace-backend/features/passes/backend/held-unlimited-passes";
 import {
   endPassRenewal,
   endRenewalForCustomer,
 } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-ledger";
-import { requireUnlimitedPassWindow } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-orders";
+import {
+  findPendingUnlimitedRenewal,
+  requireUnlimitedPassWindow,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-orders";
+import {
+  beginUnlimitedPassPurchase,
+  loadUnlimitedCheckoutContinuation,
+  readUnlimitedCheckoutRenewal,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { eq } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { and, eq } from "drizzle-orm";
+import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { paymentAttempts, unlimitedRenewalAgreements } from "@/db/schema";
+import {
+  orders,
+  passPurchases,
+  paymentAttempts,
+  unlimitedRenewalAgreements,
+  unlimitedRenewalNotices,
+  workspaceReservations,
+} from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
 import { orderIdSchema } from "@/features/order";
 import { unlimitedPassDays } from "../pass-offer";
@@ -795,6 +818,293 @@ it(
         String(failure_code).startsWith("renamed-")
       )
     ).toBe(true);
+
+    // Repeating settlement without the unconfirmed flag must not queue a second
+    // customer notice for the already-voided renewal order.
+    const [agreement] = await readAgreements(renewal);
+    if (!agreement?.renewalOrderId)
+      throw new Error("Missing written-off renewal order");
+    await renewal.run(settlePassPurchase(agreement.renewalOrderId));
+    const notices = await renewal.run(
+      Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+        db
+          .select({ kind: unlimitedRenewalNotices.kind })
+          .from(unlimitedRenewalNotices)
+          .where(eq(unlimitedRenewalNotices.agreementId, agreement.id))
+      )
+    );
+    expect(
+      notices
+        .map(({ kind }) => kind)
+        .filter((kind) => kind !== "reminder")
+        .toSorted()
+    ).toEqual(["customer-unconfirmed", "staff-unconfirmed"]);
+  })
+);
+
+it(
+  "abandons an interrupted renewal order immediately when a day hold is ambiguous",
+  scenario(async (renewal) => {
+    const { source, midnight, world, run } = renewal;
+    const renewalOn = source.validUntil;
+    await renewal.remind(renewalOn);
+    world.bookingsBeforeFailure = 5;
+    await renewal.tick(midnight(renewalOn));
+    const [interrupted] = await readAgreements(renewal);
+    const interruptedOrderId = interrupted?.renewalOrderId;
+    if (!interruptedOrderId) throw new Error("Missing interrupted order");
+
+    // Reset the failed day back to creating_hold and mark one creating_hold day
+    // ambiguous with a renamed failure code, well before the 30-minute hold
+    // deadline, so only `holdOutcome !== "ambiguous"` can abandon this order
+    // immediately.
+    await run(
+      Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+        Effect.gen(function* () {
+          yield* db
+            .update(workspaceReservations)
+            .set({
+              reservationState: "creating_hold",
+              reservationHoldExpiredAt: null,
+              holdOutcome: null,
+              failureCode: null,
+            })
+            .where(
+              and(
+                eq(workspaceReservations.passId, interruptedOrderId),
+                eq(workspaceReservations.reservationState, "hold_expired")
+              )
+            );
+          const days = yield* db
+            .select({
+              id: workspaceReservations.id,
+              reservationState: workspaceReservations.reservationState,
+            })
+            .from(workspaceReservations)
+            .where(eq(workspaceReservations.passId, interruptedOrderId));
+          expect(
+            days.every(
+              ({ reservationState }) =>
+                reservationState === "held" ||
+                reservationState === "creating_hold"
+            )
+          ).toBe(true);
+          const ambiguousDay = days.find(
+            ({ reservationState }) => reservationState === "creating_hold"
+          );
+          if (!ambiguousDay) throw new Error("Missing creating_hold day");
+          yield* db
+            .update(workspaceReservations)
+            .set({
+              holdOutcome: "ambiguous",
+              failureCode: "renamed-ambiguous-hold",
+            })
+            .where(eq(workspaceReservations.id, ambiguousDay.id));
+        })
+      )
+    );
+
+    world.bookingsBeforeFailure = undefined;
+    await renewal.tick(midnight(renewalOn, { minutes: 10 }));
+    expect(renewal.charges).toHaveLength(1);
+    const active = await activePasses(renewal);
+    expect(active).toHaveLength(2);
+    expect(active[1]?.id).not.toBe(interruptedOrderId);
+    const [abandoned] = await run(
+      Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+        db
+          .select({ status: passPurchases.status })
+          .from(passPurchases)
+          .where(eq(passPurchases.id, interruptedOrderId))
+      )
+    );
+    expect(abandoned?.status).toBe("void");
+  })
+);
+
+it(
+  "releases an uncharged renewal order from its agreement even if the purchase was already voided",
+  scenario(async (renewal) => {
+    const { source, midnight, world, run } = renewal;
+    const renewalOn = source.validUntil;
+    await renewal.remind(renewalOn);
+    world.bookingsBeforeFailure = 5;
+    await renewal.tick(midnight(renewalOn));
+    const [interrupted] = await readAgreements(renewal);
+    const interruptedOrderId = interrupted?.renewalOrderId;
+    if (!interruptedOrderId) throw new Error("Missing interrupted order");
+
+    // Simulate the purchase already being void while the order is still uncharged.
+    await run(
+      Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+        db
+          .update(passPurchases)
+          .set({ status: "void" })
+          .where(eq(passPurchases.id, interruptedOrderId))
+      )
+    );
+
+    world.bookingsBeforeFailure = undefined;
+    await passNight(renewal, 10);
+    const [finalAgreement] = await readAgreements(renewal);
+    expect(finalAgreement?.renewalOrderId).toBeNull();
+    expect(finalAgreement?.endReason).toBeNull();
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(2);
+  })
+);
+
+it(
+  "keeps customer checkout from picking up, continuing, repricing, or voiding an interrupted renewal order",
+  scenario(async (renewal) => {
+    const { source, midnight, world, run, accountId, email } = renewal;
+    const session = {
+      accountId,
+      email,
+      displayName: "Synthetic Buyer",
+      localePreference: "en-US" as const,
+      verifiedSignInAt: Temporal.Instant.from("2034-01-01T10:00:00Z"),
+    };
+    const buyerLayers = Layer.mergeAll(
+      Layer.mock(CurrentCustomerAccount, {
+        requireActive: Effect.succeed(session),
+        peek: Effect.succeed({
+          kind: "linked" as const,
+          session,
+          account: {
+            accountId,
+            dotyposCustomerId: DotyposCustomerIdSchema.make("901234"),
+          },
+          reviewMarker: "absent" as const,
+        }),
+      }),
+      CoworkPassesReleaseGate.fromDecision(true),
+      CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(true)
+    );
+
+    const renewalOn = source.validUntil;
+    await renewal.remind(renewalOn);
+    world.bookingsBeforeFailure = 5;
+    await renewal.tick(midnight(renewalOn));
+    const [afterInterrupt] = await readAgreements(renewal);
+    const renewalOrderId = afterInterrupt?.renewalOrderId;
+    if (!renewalOrderId) throw new Error("Missing interrupted renewal order");
+
+    // At 00:05 the renewal is running: Renew reports in-progress, held passes
+    // flag autoRenewalInProgress, pending manual renewal is empty, checkout
+    // continuations redirect to status, and status reports pending (not_started
+    // would offer a broken Continue link).
+    const checkAt = midnight(renewalOn, { minutes: 5 });
+    renewal.at(checkAt);
+    expect(
+      await run(findPendingUnlimitedRenewal(source.id, accountId, checkAt))
+    ).toBeUndefined();
+    expect(
+      await run(
+        readUnlimitedCheckoutRenewal(source.id, true).pipe(
+          Effect.provide(buyerLayers)
+        )
+      )
+    ).toEqual({ kind: "in-progress" });
+    const held = await run(listHeldUnlimitedPasses(accountId));
+    expect(
+      held.find(({ orderId }) => orderId === source.id)?.autoRenewalInProgress
+    ).toBe(true);
+    for (const mode of ["draft", "submitted", "payment"] as const) {
+      expect(
+        await run(
+          loadUnlimitedCheckoutContinuation(renewalOrderId, mode).pipe(
+            Effect.provide(buyerLayers)
+          )
+        )
+      ).toEqual({ kind: "status", locale: source.locale });
+    }
+    expect(
+      await run(
+        loadEntryPackStatus(renewalOrderId, "buyer").pipe(
+          Effect.provide(buyerLayers)
+        )
+      )
+    ).toMatchObject({ orderId: renewalOrderId, status: "pending" });
+
+    // Even after holds expire at 00:31, customer checkout must refuse to
+    // continue, reprice, or start a second renewal for the same pass.
+    world.bookingsBeforeFailure = undefined;
+    renewal.at(midnight(renewalOn, { minutes: 31 }));
+    const directContinue = await run(
+      beginUnlimitedPassPurchase({
+        orderId: renewalOrderId,
+        locale: source.locale,
+        selection: { tier: "reserved-desk", startDate: renewalOn },
+        renewsPassId: source.id,
+        autoRenew: true,
+      }).pipe(Effect.provide(buyerLayers))
+    );
+    expect(directContinue.outcome._tag).toBe("Failure");
+    if (directContinue.outcome._tag === "Failure") {
+      expect(directContinue.outcome.failure).toMatchObject({
+        _tag: "EntryPackPurchaseError",
+        reason: "payment-in-progress",
+        orderId: renewalOrderId,
+      });
+    }
+
+    const staleTabContinue = await run(
+      beginUnlimitedPassPurchase({
+        orderId: orderIdSchema.make(crypto.randomUUID()),
+        locale: source.locale,
+        selection: { tier: "reserved-desk", startDate: renewalOn },
+        renewsPassId: source.id,
+      }).pipe(Effect.provide(buyerLayers))
+    );
+    expect(staleTabContinue.outcome._tag).toBe("Failure");
+    if (staleTabContinue.outcome._tag === "Failure") {
+      expect(staleTabContinue.outcome.failure).toMatchObject({
+        _tag: "EntryPackPurchaseError",
+        reason: "payment-in-progress",
+      });
+    }
+
+    expect(
+      await run(
+        Effect.flip(
+          repriceEntryPackPurchase({
+            orderId: renewalOrderId,
+            productKind: "unlimited",
+            displayedPriceFingerprint: "stale",
+          }).pipe(Effect.provide(buyerLayers))
+        )
+      )
+    ).toMatchObject({
+      _tag: "EntryPackPurchaseError",
+      reason: "payment-in-progress",
+    });
+
+    // Order R was never voided by customer checkout.
+    const [orderRow] = await run(
+      Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+        db
+          .select({
+            status: passPurchases.status,
+            paymentState: orders.paymentState,
+          })
+          .from(passPurchases)
+          .innerJoin(orders, eq(orders.id, passPurchases.id))
+          .where(eq(passPurchases.id, renewalOrderId))
+      )
+    );
+    expect(orderRow).toEqual({
+      status: "pending_payment",
+      paymentState: "not_started",
+    });
+
+    // The rest of the healthy night recovers cleanly with one charge and two active passes.
+    await passNight(renewal, 40);
+    const [finalAgreement] = await readAgreements(renewal);
+    expect(finalAgreement?.renewalOrderId).toBeNull();
+    expect(finalAgreement?.endReason).toBeNull();
+    expect(renewal.charges).toHaveLength(1);
+    expect(await activePasses(renewal)).toHaveLength(2);
   })
 );
 

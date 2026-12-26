@@ -313,6 +313,7 @@ function toUnlimitedPassHolding(
     renewable:
       pass.paymentState === "paid" &&
       !pass.renewalOverlaps &&
+      !pass.autoRenewalInProgress &&
       isUnlimitedPassRenewalEligible(pass, now),
     ...autoRenewalOf(pass, accountId, autoRenewals, isPast),
   };
