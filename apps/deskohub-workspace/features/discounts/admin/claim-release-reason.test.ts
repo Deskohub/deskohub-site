@@ -22,6 +22,7 @@ describe("getClaimReleaseReasonLabel", () => {
       "nexi_hpp_create_failed",
       "nexi_hpp_create_unconfirmed",
       "nexi_payment_failed",
+      "payment_unfinished_at_bank_step",
     ]) {
       expect(getClaimReleaseReasonLabel(reason, "cs-CZ")).not.toBe(
         getClaimReleaseReasonLabel("unknown_reason", "cs-CZ")

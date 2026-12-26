@@ -7,6 +7,11 @@ export class InvoiceEmailDeliveryError extends Data.TaggedError(
   readonly code:
     | "delivery_recipient_unavailable"
     | "delivery_in_progress"
+    /**
+     * The provider accepted this email before, with other content, so it
+     * refused the repeat. The recipient most likely has the earlier one.
+     */
+    | "email_already_accepted"
     | "email_delivery_failed"
     | "invoice_cancelled"
     | "invoice_load_failed"

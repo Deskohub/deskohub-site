@@ -31,6 +31,7 @@ import {
   type InvoiceAdministrationDetail,
   InvoiceAdministrationInProgressError,
   InvoiceAdministrationService,
+  InvoiceEmailAlreadyAcceptedError,
 } from "./invoice-administration.service";
 import {
   readInvoiceCancellationPreview,
@@ -308,7 +309,13 @@ export const retryAdministrationInvoice = (
         client.resendAdministrationInvoice({ invoiceId: id })
       ).pipe(
         Effect.flatMap(expireInvalidated),
-        Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId))
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(invoiceId),
+          AdminInvoiceEmailAlreadyAccepted: ({ message }) =>
+            Effect.fail(
+              new InvoiceEmailAlreadyAcceptedError({ invoiceId, message })
+            ),
+        })
       )
   );
 

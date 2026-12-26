@@ -491,6 +491,15 @@ export class AdminInvoiceCreationInProgress extends Schema.TaggedError<AdminInvo
   {}
 ) {}
 
+/**
+ * The provider accepted the invoice's email before, with other content, so it
+ * refused to send the retry. The recipient most likely has the earlier one.
+ */
+export class AdminInvoiceEmailAlreadyAccepted extends Schema.TaggedError<AdminInvoiceEmailAlreadyAccepted>()(
+  "AdminInvoiceEmailAlreadyAccepted",
+  { message: Schema.String }
+) {}
+
 /** The invoice can't be cancelled as confirmed. */
 export class AdminInvoiceCancellationRejected extends Schema.TaggedError<AdminInvoiceCancellationRejected>()(
   "AdminInvoiceCancellationRejected",
@@ -612,7 +621,11 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
   Rpc.make("AdminInvoices.resendInvoice", {
     payload: AdminInvoiceRequest,
     success: Mutation(AdminInvoiceRetryResult),
-    error: Schema.Union([AdminInvoiceNotFound, AdminInvoicesUnavailable]),
+    error: Schema.Union([
+      AdminInvoiceNotFound,
+      AdminInvoiceEmailAlreadyAccepted,
+      AdminInvoicesUnavailable,
+    ]),
   }),
   Rpc.make("AdminInvoices.previewInvoiceCancellation", {
     payload: AdminInvoiceRequest,

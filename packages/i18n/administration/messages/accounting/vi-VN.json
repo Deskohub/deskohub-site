@@ -56,6 +56,7 @@
   "accountingInvoiceRetryDelivery": "Gửi lại",
   "accountingInvoiceRetryingDelivery": "Đang gửi lại…",
   "accountingInvoiceRetryDeliveryError": "Không thể gửi lại hóa đơn.",
+  "accountingInvoiceRetryAlreadyAccepted": "Nhà cung cấp email đã nhận email hóa đơn này với nội dung trước đó nên đã từ chối lần gửi lại có nội dung thay đổi. Rất có thể người nhận đã có email này, vui lòng hỏi họ trước. Trong vòng 24 giờ kể từ lần gửi đầu tiên, việc gửi lại sẽ bị từ chối; sau đó, hệ thống sẽ gửi thêm một bản nữa.",
   "accountingInvoiceDetailEyebrow": "Hóa đơn",
   "accountingInvoiceDetailDescription": "{customerName} · {total}",
   "accountingInvoiceDetailPdfTitle": "PDF hóa đơn {invoiceNumber}",

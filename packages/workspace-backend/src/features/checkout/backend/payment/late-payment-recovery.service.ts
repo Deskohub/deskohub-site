@@ -37,11 +37,14 @@ import {
   UnpaidHoldRelease,
 } from "../holds/unpaid-hold-release.service";
 import {
+  type ClaimedLatePaymentRecovery,
   isReusableHold,
   LatePaymentRecoveryRepository,
   latePaymentAfterAdministrationCancellationFailureCode,
+  latePaymentAfterUnfinishedBankStepFailureCode,
 } from "../repositories/late-payment-recovery.repository";
 import { isOperatorCancelled } from "../repositories/payment-lifecycle.repository";
+import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import {
   formatWorkspaceReservationNote,
   withWorkspaceReservationCapacity,
@@ -687,14 +690,11 @@ export class LatePaymentRecoveryService extends Context.Service<
       // Reuses the original hold when it may be, and otherwise releases it and
       // recreates the reservation through normal reservation creation.
       const recoverClaimedReservation = Effect.fnUntraced(function* (input: {
-        readonly claimed: LatePaymentRecovery;
+        readonly claimed: ClaimedLatePaymentRecovery;
         readonly reservation: WorkspaceReservation;
         readonly teamCapacity?: TeamTablePaymentCapacity;
       }) {
         const { claimed, reservation } = input;
-        let newerReservation = yield* recoveries.hasNewerActiveReservation(
-          reservation.id
-        );
         // The release reads the current row: a concurrent cleanup may have
         // moved it since this run loaded it.
         const release = () =>
@@ -703,6 +703,25 @@ export class LatePaymentRecoveryService extends Context.Service<
             reservation,
             originalDotyposReservationId: claimed.originalDotyposReservationId,
           });
+
+        // Cleanup gave the spot up after an unfinished bank step. Its release
+        // may have failed, and a refunded order is paid, which cleanup never
+        // selects, so the hold goes first.
+        if (
+          claimed.attemptFailureCode === paymentUnfinishedAtBankStepFailureCode
+        ) {
+          if ((yield* release()) === "review_required") {
+            return "review_required" as const;
+          }
+          return yield* refundRecovery(
+            { paymentAttemptId: claimed.paymentAttemptId, reservation },
+            latePaymentAfterUnfinishedBankStepFailureCode
+          );
+        }
+
+        let newerReservation = yield* recoveries.hasNewerActiveReservation(
+          reservation.id
+        );
 
         // Only a hold that never passed its deadline was never offered to
         // other customers as free inventory, so only it skips the normal

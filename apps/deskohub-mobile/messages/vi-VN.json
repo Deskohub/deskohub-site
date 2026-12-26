@@ -1017,7 +1017,7 @@
   "booking_office_person_email_label": "Địa chỉ email",
   "booking_office_person_email_invalid": "Nhập địa chỉ email đầy đủ.",
   "booking_office_person_add": "Thêm",
-  "booking_office_person_add_yourself": "Thêm bạn",
+  "booking_office_person_add_yourself": "Thêm bạn vào danh sách",
   "booking_review_people_pin_note": "Sau khi bạn thanh toán, mọi người đều nhận liên kết đến mã PIN cửa qua email.",
   "booking_office_until": "Đến {date}",
   "booking_office_reason_date": "Chọn ngày đầu tiên để tiếp tục",

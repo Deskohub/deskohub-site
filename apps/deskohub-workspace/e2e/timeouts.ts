@@ -27,6 +27,13 @@ export const workspaceE2ETimeouts = {
   // and notices, the customer's billing row and credit note download, and
   // hiding the invoice from the list.
   administratorInvoiceCancellationCase: 7 * MINUTE,
+  // From a recorded payment to a delivered booking: the delivery run starting,
+  // the Dotypos confirmation, the access code and the confirmation email, at
+  // 30 seconds each on a loaded preview.
+  appDelivery: 4 * 30 * SECOND,
+  // The case step around that wait. It outlasts the wait, so a delivery that
+  // never comes is reported as the step the app missed.
+  appDeliveryStep: 4 * 30 * SECOND + 30 * SECOND,
   artifactCapture: 60 * SECOND,
   // Each wait ticks the planner and lets the queue drain the units it
   // published: a dry run over 30 days of events, or one booked run through

@@ -99,8 +99,10 @@ export class CustomerPaymentPageClosed extends Schema.TaggedError<CustomerPaymen
  * `paid`; its `payment_in_progress` may still complete; a `late_payment` of
  * it is being checked; another booking `superseded` it; its reservation was
  * cancelled (`reservation_cancelled`) or has ended (`reservation_ended`);
- * its details can't be rebuilt (`details_unavailable`) or need a person to
- * look at them (`needs_review`); the reserved spot was taken meanwhile
+ * its details can't be rebuilt, or its reservation was released after a
+ * payment left unfinished at the bank, whose late money is only refunded
+ * (`details_unavailable`); its details need a person to look at them
+ * (`needs_review`); the reserved spot was taken meanwhile
  * (`spot_unavailable`); or the provider shows the earlier payment may still
  * settle (`payment_settling`: check the order's status again later, don't
  * book again). For every reason but `payment_settling`, booking the same
