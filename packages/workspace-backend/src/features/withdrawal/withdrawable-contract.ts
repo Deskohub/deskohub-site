@@ -6,7 +6,10 @@ import type {
   WithdrawalAssessment,
   WithdrawalRefundBasis,
 } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-assessment";
-import type { WithdrawableContractKind } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
+import type {
+  WithdrawableContractKind,
+  WithdrawalId,
+} from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { Data, type Effect, type Option } from "effect";
 
@@ -43,6 +46,10 @@ export type ContractCancellation = {
   readonly contractId: string;
   readonly refundAmount: Money;
   readonly refundBasis: WithdrawalRefundBasis;
+  /** Durable withdrawal facts passed by `WithdrawalService` when settling. */
+  readonly withdrawalId?: WithdrawalId;
+  readonly accountId?: CustomerAccountId;
+  readonly submittedAt?: Temporal.Instant;
 };
 
 /** A family couldn't read its contracts. Nothing was decided. */

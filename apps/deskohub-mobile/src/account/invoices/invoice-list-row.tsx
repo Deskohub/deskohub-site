@@ -14,16 +14,20 @@ import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
 import {
   downloadableCreditNoteNumber,
+  downloadablePartialCredits,
+  formatInvoiceTotal,
   InvoiceDownload,
   type InvoiceRow,
+  invoiceDownloadKey,
   invoiceRowText,
 } from "./invoice-list-model";
 
 /**
  * One invoice of the list: what it was for, when and the total, marked
- * cancelled once a credit note negates it. Tapping it downloads its PDF. A
- * cancelled invoice whose credit note the Workspace serves offers two
- * downloads instead, its own PDF and the credit note's.
+ * cancelled once a credit note negates it, or partially credited when partial
+ * credit notes reduce it. Tapping it downloads its PDF. A row with any
+ * downloadable credit note offers separate download buttons for the invoice
+ * and each credit note.
  */
 export function InvoiceListRow({
   row,
@@ -35,22 +39,39 @@ export function InvoiceListRow({
 }: {
   readonly row: InvoiceRow;
   readonly locale: AppLocale;
-  /** Which of this row's documents is downloading, if any. */
-  readonly downloading: InvoiceDownload["_tag"] | undefined;
+  /** Which of this row's documents is downloading, if any (keyed by `invoiceDownloadKey`). */
+  readonly downloading: string | undefined;
   /** Some download runs, so no row starts another. */
   readonly held: boolean;
   readonly amountColumn?: boolean;
   readonly onDownload: (download: InvoiceDownload) => void;
 }) {
   const text = invoiceRowText(row, locale);
-  const status =
-    row.cancellation === undefined
-      ? undefined
-      : m.invoices_status_credited({}, { locale });
+  const partialCredits = downloadablePartialCredits(row);
+  const hasPartialCredits =
+    row.cancellation === undefined && row.partialCredits.length > 0;
+  let status: string | undefined;
+  if (row.cancellation !== undefined) {
+    status = m.invoices_status_credited({}, { locale });
+  } else if (hasPartialCredits) {
+    status = m.invoices_status_partially_credited({}, { locale });
+  }
+  const badgeTone = row.cancellation !== undefined ? "positive" : "neutral";
   const badge =
     status === undefined || amountColumn ? undefined : (
-      <Badge tone="positive" icon={Check} label={status} />
+      <Badge
+        tone={badgeTone}
+        icon={row.cancellation !== undefined ? Check : undefined}
+        label={status}
+      />
     );
+  const remainingLine =
+    hasPartialCredits && row.remainingTotal !== undefined
+      ? m.invoices_row_remaining(
+          { amount: formatInvoiceTotal(row.remainingTotal, locale) },
+          { locale }
+        )
+      : undefined;
   const amountAndNumber =
     row._tag === "Described"
       ? m.invoices_row_amount_number(
@@ -63,8 +84,12 @@ export function InvoiceListRow({
       ? m.invoices_row_number({ number: row.invoiceNumber }, { locale })
       : undefined;
   const description = amountColumn
-    ? [text.when, invoiceNumber].filter((line) => line !== undefined).join("\n")
-    : `${text.when}\n${amountAndNumber}`;
+    ? [text.when, invoiceNumber, remainingLine]
+        .filter((line) => line !== undefined)
+        .join("\n")
+    : [text.when, amountAndNumber, remainingLine]
+        .filter((line) => line !== undefined)
+        .join("\n");
   const amounts = amountColumn && (
     <View style={styles.amounts}>
       <Text variant="bodyStrong" style={styles.amountText}>
@@ -74,7 +99,11 @@ export function InvoiceListRow({
   );
   const credited =
     status === undefined ? undefined : (
-      <Badge tone="positive" icon={Check} label={status} />
+      <Badge
+        tone={badgeTone}
+        icon={row.cancellation !== undefined ? Check : undefined}
+        label={status}
+      />
     );
   const invoice = InvoiceDownload.Invoice({
     id: row.id,
@@ -86,11 +115,14 @@ export function InvoiceListRow({
   );
   const creditNoteNumber = downloadableCreditNoteNumber(row);
 
-  if (creditNoteNumber !== undefined) {
-    const creditNoteDownloadingLabel = m.invoices_credit_note_downloading(
-      { number: creditNoteNumber },
-      { locale }
-    );
+  if (creditNoteNumber !== undefined || partialCredits.length > 0) {
+    const creditNoteDownloadingLabel =
+      creditNoteNumber === undefined
+        ? undefined
+        : m.invoices_credit_note_downloading(
+            { number: creditNoteNumber },
+            { locale }
+          );
     return (
       <ListRow
         icon={Receipt}
@@ -110,47 +142,100 @@ export function InvoiceListRow({
         below={
           <View style={styles.downloads}>
             <ButtonRow>
-              <Button
-                variant="secondary"
-                size="small"
-                icon={Download}
-                label={m.invoices_download_invoice_button({}, { locale })}
-                accessibilityLabel={
-                  downloading === "Invoice"
-                    ? invoiceDownloadingLabel
-                    : m.invoices_download_label(
-                        { number: row.invoiceNumber },
+              {[
+                <Button
+                  key="invoice"
+                  variant="secondary"
+                  size="small"
+                  icon={Download}
+                  label={m.invoices_download_invoice_button({}, { locale })}
+                  accessibilityLabel={
+                    downloading === "Invoice"
+                      ? invoiceDownloadingLabel
+                      : m.invoices_download_label(
+                          { number: row.invoiceNumber },
+                          { locale }
+                        )
+                  }
+                  busy={downloading === "Invoice"}
+                  disabled={held && downloading !== "Invoice"}
+                  onPress={() => onDownload(invoice)}
+                />,
+                ...partialCredits.map((credit) => {
+                  const download = InvoiceDownload.PartialCreditNote({
+                    id: row.id,
+                    creditNoteId: credit.id,
+                    correctiveDocumentNumber: credit.documentNumber,
+                  });
+                  const key = invoiceDownloadKey(download);
+                  const amountLabel = formatInvoiceTotal(
+                    {
+                      amount: `-${credit.creditedAmount.amount}`,
+                      currency: credit.creditedAmount.currency,
+                    },
+                    locale
+                  );
+                  return (
+                    <Button
+                      key={credit.id}
+                      variant="secondary"
+                      size="small"
+                      icon={Download}
+                      label={m.invoices_download_partial_credit_button(
+                        { amount: amountLabel },
                         { locale }
-                      )
-                }
-                busy={downloading === "Invoice"}
-                disabled={held && downloading !== "Invoice"}
-                onPress={() => onDownload(invoice)}
-              />
-              <Button
-                variant="secondary"
-                size="small"
-                icon={Download}
-                label={m.invoices_download_credit_note_button({}, { locale })}
-                accessibilityLabel={
-                  downloading === "CreditNote"
-                    ? creditNoteDownloadingLabel
-                    : m.invoices_credit_note_download_label(
-                        { number: creditNoteNumber },
-                        { locale }
-                      )
-                }
-                busy={downloading === "CreditNote"}
-                disabled={held && downloading !== "CreditNote"}
-                onPress={() =>
-                  onDownload(
-                    InvoiceDownload.CreditNote({
-                      id: row.id,
-                      correctiveDocumentNumber: creditNoteNumber,
-                    })
-                  )
-                }
-              />
+                      )}
+                      accessibilityLabel={
+                        downloading === key
+                          ? m.invoices_credit_note_downloading(
+                              { number: credit.documentNumber },
+                              { locale }
+                            )
+                          : m.invoices_credit_note_download_label(
+                              { number: credit.documentNumber },
+                              { locale }
+                            )
+                      }
+                      busy={downloading === key}
+                      disabled={held && downloading !== key}
+                      onPress={() => onDownload(download)}
+                    />
+                  );
+                }),
+                ...(creditNoteNumber !== undefined &&
+                creditNoteDownloadingLabel !== undefined
+                  ? [
+                      <Button
+                        key="credit-note"
+                        variant="secondary"
+                        size="small"
+                        icon={Download}
+                        label={m.invoices_download_credit_note_button(
+                          {},
+                          { locale }
+                        )}
+                        accessibilityLabel={
+                          downloading === "CreditNote"
+                            ? creditNoteDownloadingLabel
+                            : m.invoices_credit_note_download_label(
+                                { number: creditNoteNumber },
+                                { locale }
+                              )
+                        }
+                        busy={downloading === "CreditNote"}
+                        disabled={held && downloading !== "CreditNote"}
+                        onPress={() =>
+                          onDownload(
+                            InvoiceDownload.CreditNote({
+                              id: row.id,
+                              correctiveDocumentNumber: creditNoteNumber,
+                            })
+                          )
+                        }
+                      />,
+                    ]
+                  : []),
+              ]}
             </ButtonRow>
           </View>
         }

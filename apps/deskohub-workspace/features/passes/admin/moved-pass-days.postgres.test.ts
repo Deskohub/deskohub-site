@@ -20,6 +20,7 @@ import {
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
 import { completePassChange } from "@deskohub/workspace-backend/features/passes/admin/complete-pass-change";
 import { grantPass } from "@deskohub/workspace-backend/features/passes/admin/grant-pass";
@@ -171,7 +172,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(UnlimitedPassWithdrawalContracts, {}),
-            Layer.mock(AccountingDocumentSnapshots, {})
+            Layer.mock(AccountingDocumentSnapshots, {}),
+            Layer.mock(InvoiceCancellationService, {
+              reconcileForPassWithdrawal: () => Effect.void,
+            })
           )
         ),
         Layer.provideMerge(base)

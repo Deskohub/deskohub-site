@@ -42,6 +42,16 @@ export const CustomerInvoiceId = Schema.NonEmptyString.pipe(
 });
 export type CustomerInvoiceId = typeof CustomerInvoiceId.Type;
 
+/** One partial credit note issued against a customer's invoice. */
+export const CustomerCorrectiveDocumentId = Schema.NonEmptyString.pipe(
+  Schema.brand("CorrectiveDocumentId")
+).annotate({
+  identifier: "CustomerCorrectiveDocumentId",
+  description: "Opaque identifier of a partial credit note.",
+});
+export type CustomerCorrectiveDocumentId =
+  typeof CustomerCorrectiveDocumentId.Type;
+
 /** An invoice's total exactly as issued, never rounded. */
 export const CustomerInvoiceTotal = Schema.Struct({
   amount: Schema.String.check(Schema.isPattern(/^-?\d+(?:\.\d+)?$/)).annotate({
@@ -63,6 +73,16 @@ export const CustomerInvoiceCancellation = Schema.Struct({
 }).annotate({ identifier: "CustomerInvoiceCancellation" });
 export type CustomerInvoiceCancellation =
   typeof CustomerInvoiceCancellation.Type;
+
+/** One partial credit note reducing an invoice without cancelling it in full. */
+export const CustomerInvoicePartialCredit = Schema.Struct({
+  id: CustomerCorrectiveDocumentId,
+  documentNumber: Schema.NonEmptyString,
+  issuedOn: CustomerPlainDate,
+  creditedAmount: CustomerInvoiceTotal,
+}).annotate({ identifier: "CustomerInvoicePartialCredit" });
+export type CustomerInvoicePartialCredit =
+  typeof CustomerInvoicePartialCredit.Type;
 
 const isoInstant = Schema.String.annotate({
   description: "ISO 8601 instant.",
@@ -102,6 +122,11 @@ export const CustomerInvoice = Schema.Struct({
   total: CustomerInvoiceTotal,
   orderId: Schema.optionalKey(CustomerReservationOrderId),
   cancellation: Schema.optionalKey(CustomerInvoiceCancellation),
+  partialCredits: Schema.optionalKey(
+    Schema.Array(CustomerInvoicePartialCredit)
+  ),
+  creditedTotal: Schema.optionalKey(CustomerInvoiceTotal),
+  remainingTotal: Schema.optionalKey(CustomerInvoiceTotal),
   reservation: Schema.optionalKey(CustomerInvoicedReservation),
 }).annotate({ identifier: "CustomerInvoice" });
 export type CustomerInvoice = typeof CustomerInvoice.Type;
@@ -180,6 +205,36 @@ export const CustomerInvoicesApi = HttpApiGroup.make("invoices")
       .annotate(
         OpenApi.Description,
         "Downloads the credit note of a cancelled invoice as a PDF."
+      )
+      .annotateMerge(
+        responseHeaders(200, {
+          "Content-Disposition": {
+            description:
+              'Serves the PDF as an attachment named by the credit note number, as `attachment; filename="<credit note number>.pdf"`.',
+          },
+        })
+      )
+  )
+  .add(
+    HttpApiEndpoint.get(
+      "getPartialCreditPdf",
+      "/:invoiceId/credit-notes/:creditNoteId/pdf",
+      {
+        params: {
+          invoiceId: CustomerInvoiceId,
+          creditNoteId: CustomerCorrectiveDocumentId,
+        },
+        success: CustomerCorrectiveDocumentPdf,
+        error: [
+          CustomerInvoiceNotFound.schema,
+          CustomerAccountLinkRequired.schema,
+          CustomerServiceUnavailable.schema,
+        ],
+      }
+    )
+      .annotate(
+        OpenApi.Description,
+        "Downloads a partial credit note issued against an invoice as a PDF."
       )
       .annotateMerge(
         responseHeaders(200, {

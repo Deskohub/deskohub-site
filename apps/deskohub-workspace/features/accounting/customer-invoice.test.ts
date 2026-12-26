@@ -80,9 +80,15 @@ describe("customer invoice summary", () => {
       workspaceReservationId: reservationId,
       issuedOn: date("2026-08-20"),
       total: getInvoiceTotal(document),
+      creditedTotal: {
+        amount: "0.00",
+        currency: getInvoiceTotal(document).currency,
+      },
+      remainingTotal: getInvoiceTotal(document),
       paymentStatus: "paid",
       dueDate: null,
       cancellation: null,
+      partialCredits: [],
       reservation: getInvoicedReservation(document),
     });
   });
@@ -203,7 +209,7 @@ describe("customer invoice CSV", () => {
     const [header, ...rows] = records("en-US");
 
     assert(header !== undefined);
-    expect(header).toHaveLength(7);
+    expect(header).toHaveLength(9);
     expect(header.every((cell) => cell.length > 0)).toBe(true);
     expect(rows).toEqual(
       summaries.map((summary) => [
@@ -211,6 +217,8 @@ describe("customer invoice CSV", () => {
         summary.issuedOn,
         summary.dueDate ?? "",
         summary.total.amount,
+        summary.creditedTotal.amount,
+        summary.remainingTotal.amount,
         summary.total.currency,
         getCustomerInvoiceStatusLabel(
           getCustomerInvoiceStatus(summary),

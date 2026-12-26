@@ -690,7 +690,7 @@ describe("CustomerInvoiceService over transported records", () => {
   test("round-trips an issued invoice through its wire record", async () => {
     const record = await Effect.runPromise(transported(cancelledInvoice));
 
-    expect(record).toEqual(cancelledInvoice);
+    expect(record).toEqual({ ...cancelledInvoice, partialCredits: [] });
   });
 
   test("renders a transported invoice here", async () => {

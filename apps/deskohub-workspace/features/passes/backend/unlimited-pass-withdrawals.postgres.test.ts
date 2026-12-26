@@ -22,6 +22,7 @@ import {
   CustomerAccountSections,
   HeldCustomerAccount,
 } from "@deskohub/workspace-backend/features/account/backend/customer-account-sections";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import {
   countHeldPassWithdrawals,
   listHeldPassWithdrawalSummaries,
@@ -111,6 +112,9 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
       Layer.mergeAll(
         testDatabase.layer,
         accounting,
+        Layer.mock(InvoiceCancellationService, {
+          reconcileForPassWithdrawal: () => Effect.void,
+        }),
         WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
         Layer.succeed(DotyposService, {
           ...dotypos.service,

@@ -147,94 +147,141 @@ function InvoiceRows({
         <span>{labels.status}</span>
       </div>
       <ul className="min-w-0 divide-y divide-line-soft">
-        {invoices.map(({ correctiveDocument, display, invoice, pdfPath }) => (
-          <li
-            className={cn(
-              rowGridClassName,
-              "py-4 first:pt-0 last:pb-0 @xl:first:pt-4"
-            )}
-            data-slot="invoice-row"
-            key={invoice.id}
-          >
-            <div className="col-span-2 min-w-0 @xl:col-span-1">
-              <span className={cellLabelClassName}>{labels.number}</span>
-              <span className="block break-words font-semibold text-navy-blue">
-                {invoice.invoiceNumber}
-              </span>
-            </div>
-            <div className="min-w-0 text-sm text-ink">
-              <span className={cellLabelClassName}>{labels.issuedOn}</span>
-              {display.issuedOn}
-            </div>
-            <div className="min-w-0 text-sm font-semibold text-navy-blue tabular-nums">
-              <span className={cellLabelClassName}>{labels.total}</span>
-              {display.total}
-            </div>
-            <div className="col-span-2 min-w-0 @xl:col-span-1">
-              <span className={cellLabelClassName}>{labels.status}</span>
-              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <StatusBadge
-                  tone={
-                    (
-                      {
-                        paid: "positive",
-                        issued: "neutral",
-                        due: "progress",
-                        overdue: "attention",
-                        cancelled: "neutral",
-                      } as const satisfies Record<
-                        CustomerInvoiceStatus,
-                        StatusTone
-                      >
-                    )[getCustomerInvoiceStatus(invoice)]
-                  }
-                >
-                  {display.status}
-                </StatusBadge>
-                {display.dueDate !== null && (
-                  <span className="text-xs text-secondary-foreground">
-                    {m.accountBillingInvoiceDueOn(
-                      { date: display.dueDate },
+        {invoices.map(
+          ({
+            correctiveDocument,
+            display,
+            invoice,
+            partialCredits,
+            pdfPath,
+          }) => (
+            <li
+              className={cn(
+                rowGridClassName,
+                "py-4 first:pt-0 last:pb-0 @xl:first:pt-4"
+              )}
+              data-slot="invoice-row"
+              key={invoice.id}
+            >
+              <div className="col-span-2 min-w-0 @xl:col-span-1">
+                <span className={cellLabelClassName}>{labels.number}</span>
+                <span className="block break-words font-semibold text-navy-blue">
+                  {invoice.invoiceNumber}
+                </span>
+              </div>
+              <div className="min-w-0 text-sm text-ink">
+                <span className={cellLabelClassName}>{labels.issuedOn}</span>
+                {display.issuedOn}
+              </div>
+              <div className="min-w-0 text-sm font-semibold text-navy-blue tabular-nums">
+                <span className={cellLabelClassName}>{labels.total}</span>
+                <span className="block">{display.total}</span>
+                {display.remainingTotal && (
+                  <span className="block text-xs font-normal text-secondary-foreground">
+                    {m.accountBillingInvoiceColumnRemainingAmount(
+                      {},
                       { locale }
                     )}
+                    : {display.remainingTotal}
                   </span>
                 )}
-              </span>
-            </div>
-            <div className="col-span-2 flex min-w-0 flex-wrap gap-2 @xl:col-span-1 @xl:flex-col @xl:items-end @xl:justify-self-end">
-              <Button asChild size="sm" variant="secondary" wrap>
-                <a data-slot="invoice-pdf" download href={pdfPath}>
-                  <Download aria-hidden="true" className="size-4 shrink-0" />
-                  <span className="min-w-0 break-words">
-                    {m.accountBillingDownloadInvoice({}, { locale })}
-                    <span className="sr-only"> {invoice.invoiceNumber}</span>
-                  </span>
-                </a>
-              </Button>
-              {correctiveDocument && (
-                <Button asChild size="sm" variant="secondary" wrap>
-                  <a
-                    data-slot="invoice-corrective-document"
-                    download
-                    href={correctiveDocument.pdfPath}
+              </div>
+              <div className="col-span-2 min-w-0 @xl:col-span-1">
+                <span className={cellLabelClassName}>{labels.status}</span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <StatusBadge
+                    tone={
+                      (
+                        {
+                          paid: "positive",
+                          issued: "neutral",
+                          due: "progress",
+                          overdue: "attention",
+                          partially_credited: "progress",
+                          cancelled: "neutral",
+                        } as const satisfies Record<
+                          CustomerInvoiceStatus,
+                          StatusTone
+                        >
+                      )[getCustomerInvoiceStatus(invoice)]
+                    }
                   >
-                    <FileMinus aria-hidden="true" className="size-4 shrink-0" />
-                    <span className="min-w-0 break-words">
-                      {m.accountBillingDownloadCorrectiveDocument(
-                        {},
+                    {display.status}
+                  </StatusBadge>
+                  {display.dueDate !== null && (
+                    <span className="text-xs text-secondary-foreground">
+                      {m.accountBillingInvoiceDueOn(
+                        { date: display.dueDate },
                         { locale }
                       )}
-                      <span className="sr-only">
-                        {" "}
-                        {correctiveDocument.documentNumber}
-                      </span>
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="col-span-2 flex min-w-0 flex-wrap gap-2 @xl:col-span-1 @xl:flex-col @xl:items-end @xl:justify-self-end">
+                <Button asChild size="sm" variant="secondary" wrap>
+                  <a data-slot="invoice-pdf" download href={pdfPath}>
+                    <Download aria-hidden="true" className="size-4 shrink-0" />
+                    <span className="min-w-0 break-words">
+                      {m.accountBillingDownloadInvoice({}, { locale })}
+                      <span className="sr-only"> {invoice.invoiceNumber}</span>
                     </span>
                   </a>
                 </Button>
-              )}
-            </div>
-          </li>
-        ))}
+                {partialCredits?.map((credit) => (
+                  <Button
+                    asChild
+                    key={credit.documentNumber}
+                    size="sm"
+                    variant="secondary"
+                    wrap
+                  >
+                    <a
+                      data-slot="invoice-partial-credit"
+                      download
+                      href={credit.pdfPath}
+                    >
+                      <FileMinus
+                        aria-hidden="true"
+                        className="size-4 shrink-0"
+                      />
+                      <span className="min-w-0 break-words">
+                        {m.accountBillingDownloadPartialCredit(
+                          { documentNumber: credit.documentNumber },
+                          { locale }
+                        )}
+                      </span>
+                    </a>
+                  </Button>
+                ))}
+                {correctiveDocument && (
+                  <Button asChild size="sm" variant="secondary" wrap>
+                    <a
+                      data-slot="invoice-corrective-document"
+                      download
+                      href={correctiveDocument.pdfPath}
+                    >
+                      <FileMinus
+                        aria-hidden="true"
+                        className="size-4 shrink-0"
+                      />
+                      <span className="min-w-0 break-words">
+                        {m.accountBillingDownloadCorrectiveDocument(
+                          {},
+                          { locale }
+                        )}
+                        <span className="sr-only">
+                          {" "}
+                          {correctiveDocument.documentNumber}
+                        </span>
+                      </span>
+                    </a>
+                  </Button>
+                )}
+              </div>
+            </li>
+          )
+        )}
       </ul>
     </div>
   );

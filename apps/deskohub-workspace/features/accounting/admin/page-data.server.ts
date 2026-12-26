@@ -14,6 +14,7 @@ import {
   getAdministrationInvoice,
   getAdministrationInvoiceCorrectiveDocumentPdf,
   getAdministrationInvoiceCreationDefaults,
+  getAdministrationInvoicePartialCreditPdf,
   getAdministrationInvoicePdf,
   listAdministrationInvoices,
   openAdministrationInvoicePreview,
@@ -122,6 +123,26 @@ export const loadInvoiceAdministrationCorrectiveDocumentPdf = (
     routeLocale(locale).pipe(
       Effect.flatMap((routed) =>
         getAdministrationInvoiceCorrectiveDocumentPdf(routed, invoiceId)
+      ),
+      Effect.catchTag("InvoiceAdministrationNotFoundError", invoiceNotFound)
+    ),
+    Layer.empty
+  );
+
+export const loadInvoiceAdministrationPartialCreditPdf = (
+  locale: string,
+  invoiceId: string,
+  creditNoteId: string
+) =>
+  runAdministrationPage(
+    "invoice-administration.partial-credit-pdf",
+    routeLocale(locale).pipe(
+      Effect.flatMap((routed) =>
+        getAdministrationInvoicePartialCreditPdf(
+          routed,
+          invoiceId,
+          creditNoteId
+        )
       ),
       Effect.catchTag("InvoiceAdministrationNotFoundError", invoiceNotFound)
     ),

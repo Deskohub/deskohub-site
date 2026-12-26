@@ -31,6 +31,7 @@ import {
   type AdministrationCampaignTestSendInputType,
   type AdministrationCampaignTestSendResultType,
   type AdministrationCampaignUpdateInputType,
+  type AdministrationCorrectiveDocumentIdType,
   type AdministrationCustomerDetailType,
   type AdministrationCustomerPageType,
   type AdministrationCustomerQueryType,
@@ -58,6 +59,8 @@ import {
   type AdministrationInvoiceDetailType,
   type AdministrationInvoiceIdType,
   type AdministrationInvoicePageType,
+  type AdministrationInvoicePartialCreditInputType,
+  type AdministrationInvoicePartialCreditResultType,
   type AdministrationInvoiceQueryType,
   type AdministrationInvoiceRetryResultType,
   type AdministrationNexiOperationIdType,
@@ -474,6 +477,17 @@ interface IWorkspaceAdminApiClient {
     | CliSessionUnauthorized
     | CliServiceUnavailable
   >;
+  readonly getInvoicePartialCreditPdf: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>,
+    invoiceId: AdministrationInvoiceIdType,
+    creditNoteId: AdministrationCorrectiveDocumentIdType
+  ) => Effect.Effect<
+    Uint8Array,
+    | CliApiRequestError
+    | CliResourceNotFound
+    | CliSessionUnauthorized
+    | CliServiceUnavailable
+  >;
   readonly getInvoiceCreationDefaults: (
     accessToken: Redacted.Redacted<CliAccessTokenType>
   ) => Effect.Effect<
@@ -518,6 +532,18 @@ interface IWorkspaceAdminApiClient {
     input: AdministrationInvoiceCancellationInputType
   ) => Effect.Effect<
     AdministrationInvoiceCancellationResultType,
+    | CliApiRequestError
+    | CliMutationRejected
+    | CliResourceNotFound
+    | CliSessionUnauthorized
+    | CliServiceUnavailable
+  >;
+  readonly creditInvoice: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>,
+    invoiceId: AdministrationInvoiceIdType,
+    input: AdministrationInvoicePartialCreditInputType
+  ) => Effect.Effect<
+    AdministrationInvoicePartialCreditResultType,
     | CliApiRequestError
     | CliMutationRejected
     | CliResourceNotFound
@@ -1307,6 +1333,23 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.mapError(sanitizeResourceError)
         )
     ),
+    getInvoicePartialCreditPdf: Effect.fn(
+      "WorkspaceAdminApiClient.getInvoicePartialCreditPdf"
+    )(
+      (
+        accessToken: Redacted.Redacted<CliAccessTokenType>,
+        invoiceId: AdministrationInvoiceIdType,
+        creditNoteId: AdministrationCorrectiveDocumentIdType
+      ) =>
+        makeClient(accessToken).pipe(
+          Effect.flatMap((authorized) =>
+            authorized.administration.getInvoicePartialCreditPdf({
+              params: { invoiceId, creditNoteId },
+            })
+          ),
+          Effect.mapError(sanitizeResourceError)
+        )
+    ),
     getInvoiceCreationDefaults: Effect.fn(
       "WorkspaceAdminApiClient.getInvoiceCreationDefaults"
     )((accessToken: Redacted.Redacted<CliAccessTokenType>) =>
@@ -1356,6 +1399,22 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
         makeClient(accessToken).pipe(
           Effect.flatMap((authorized) =>
             authorized.administration.cancelInvoice({
+              params: { invoiceId },
+              payload: input,
+            })
+          ),
+          Effect.mapError(sanitizeRejectedResourceError)
+        )
+    ),
+    creditInvoice: Effect.fn("WorkspaceAdminApiClient.creditInvoice")(
+      (
+        accessToken,
+        invoiceId: AdministrationInvoiceIdType,
+        input: AdministrationInvoicePartialCreditInputType
+      ) =>
+        makeClient(accessToken).pipe(
+          Effect.flatMap((authorized) =>
+            authorized.administration.creditInvoice({
               params: { invoiceId },
               payload: input,
             })

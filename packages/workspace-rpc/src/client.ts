@@ -58,6 +58,8 @@ import type {
 import type {
   AdminInvoiceCancellationRequest,
   AdminInvoiceListRequest,
+  AdminInvoicePartialCreditPdfRequest,
+  AdminInvoicePartialCreditRequest,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
 } from "./admin-invoices";
@@ -107,7 +109,12 @@ import type {
   SubmitReservationRequest,
 } from "./checkout";
 import type { ContactSubmissionRequest } from "./contact";
-import type { CustomerInvoiceRequest } from "./customer-invoices";
+import {
+  type CustomerInvoiceRequest,
+  type CustomerPartialCreditRequest,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
+} from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
   type CampaignUnsubscribeToken,
@@ -781,6 +788,15 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminInvoices.getInvoiceCorrectiveDocumentPdf", payload)
         ),
+      getAdministrationInvoicePartialCreditPdf: (
+        payload: typeof AdminInvoicePartialCreditPdfRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoicePartialCreditPdf", payload)
+        ),
+      creditAdministrationInvoice: (
+        payload: typeof AdminInvoicePartialCreditRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.creditInvoice", payload)),
       getAdministrationInvoicePreviewPdf: (
         payload: typeof AdminInvoicePreviewRequest.Type
       ) =>
@@ -918,14 +934,39 @@ export const makeWorkspaceRpcClient = () =>
       accountDataExport: () =>
         withBackendFailures(client("AccountDataExport.snapshot", undefined)),
       customerInvoices: () =>
-        withBackendFailures(client("CustomerInvoices.list", undefined)),
+        withBackendFailures(
+          client("CustomerInvoices.list", undefined, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
       customerInvoice: (payload: typeof CustomerInvoiceRequest.Type) =>
-        withBackendFailures(client("CustomerInvoices.invoice", payload)),
+        withBackendFailures(
+          client("CustomerInvoices.invoice", payload, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
       customerCorrectiveDocument: (
         payload: typeof CustomerInvoiceRequest.Type
       ) =>
         withBackendFailures(
-          client("CustomerInvoices.correctiveDocument", payload)
+          client("CustomerInvoices.correctiveDocument", payload, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
+      customerPartialCreditDocument: (
+        payload: typeof CustomerPartialCreditRequest.Type
+      ) =>
+        withBackendFailures(
+          client("CustomerInvoices.partialCreditDocument", payload)
         ),
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type

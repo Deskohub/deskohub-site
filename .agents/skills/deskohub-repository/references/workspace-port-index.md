@@ -18,7 +18,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `AdminCustomers` | `exportCustomers`, `getCustomer`, `getCustomerActivity`, `getCustomerReservationActivity`, `listCustomerReservations`, `listCustomers`, `searchCustomers` |
 | `AdminDiscounts` | `codesPage`, `customerCodeCreation`, `customerSections`, `customerVoucherCreation`, `dashboard`, `getCode`, `getVoucher`, `mutate`, `salesPage`, `vouchersPage` |
 | `AdminEmails` | `authorizeImageUpload`, `createReusableEmail`, `getReusableEmail`, `listLibrary`, `previewDraft`, `writeReusableEmail` |
-| `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
+| `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `creditInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePartialCreditPdf`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
 | `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listHeldChanges`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `listUnreleased`, `retryWithdrawal` |
 | `AdminPayments` | `listFioOrderMovements`, `listFioSettlementQueue`, `listOperations`, `listOrders`, `loadOperation`, `loadOrder`, `recordFioManualRefund` |
 | `AdminReservations` | `cancelReservation`, `countReservationsNeedingAttention`, `countReservationsNeedingRefund`, `exportReservations`, `findReservationId`, `getBooking`, `getBookingBreadcrumb`, `getOverview`, `getReservation`, `getReservationActivity`, `getReservationOverview`, `getReservationProduct`, `listBookings`, `listReservations`, `mutateAccess`, `restoreReservation`, `settleWithdrawal` |
@@ -27,7 +27,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `Capabilities` | `exchange` |
 | `Checkout` | `applyDiscountCode`, `authorizeMockPayment`, `clearDiscountCode`, `continueReservationPayment`, `decideMockPayment`, `openPayState`, `paymentReturnDestination`, `preparePayState`, `preparePaymentRetry`, `processMockPaymentWebhook`, `processNexiWebhook`, `refreshReservationStatus`, `reissuePayState`, `reopenPaymentPage`, `submitReservation` |
 | `Contact` | `submit` |
-| `CustomerInvoices` | `correctiveDocument`, `invoice`, `list` |
+| `CustomerInvoices` | `correctiveDocument`, `invoice`, `list`, `partialCreditDocument` |
 | `EdgeGateway` | `forward`, `forwardStream` |
 | `EmailPreferences` | `openPreferences`, `unsubscribeOneClick` |
 | `EmailWebhooks` | `receivePostHog`, `receiveResend` |
@@ -98,6 +98,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `invoices.listInvoices` | `GET /api/customer/invoices` | [`invoices-state.ts`](../../../../apps/deskohub-mobile/src/account/invoices/invoices-state.ts) |
 | `invoices.getInvoicePdf` | `GET /api/customer/invoices/:invoiceId/pdf` | [`invoices-state.ts`](../../../../apps/deskohub-mobile/src/account/invoices/invoices-state.ts) |
 | `invoices.getCorrectiveDocumentPdf` | `GET /api/customer/invoices/:invoiceId/corrective-document/pdf` | [`invoices-state.ts`](../../../../apps/deskohub-mobile/src/account/invoices/invoices-state.ts) |
+| `invoices.getPartialCreditPdf` | `GET /api/customer/invoices/:invoiceId/credit-notes/:creditNoteId/pdf` | [`invoices-state.ts`](../../../../apps/deskohub-mobile/src/account/invoices/invoices-state.ts) |
 | `companies.lookupCompany` | `GET /api/customer/companies/:companyId` | [`company-lookup-request.ts`](../../../../apps/deskohub-mobile/src/company-lookup/company-lookup-request.ts) |
 | `passes.listPassOffers` | `GET /api/customer/passes/catalog` | [`pass-reads.ts`](../../../../apps/deskohub-mobile/src/passes/pass-reads.ts) |
 | `passes.getUnlimitedAutoRenewals` | `GET /api/customer/passes/auto-renewals` | [`pass-reads.ts`](../../../../apps/deskohub-mobile/src/passes/pass-reads.ts) |
@@ -195,12 +196,14 @@ The operation reference identifies the [shared administration contract](../../..
 | `administration.getInvoice` | `GET /invoices/:invoiceId` | `admin_get_invoice` | `invoices get` |
 | `administration.getInvoicePdf` | `GET /invoices/:invoiceId/pdf` | `admin_get_invoice_pdf` | `invoices download` |
 | `administration.getInvoiceCorrectiveDocumentPdf` | `GET /invoices/:invoiceId/corrective-document/pdf` | `admin_get_invoice_corrective_document_pdf` | `invoices download` |
+| `administration.getInvoicePartialCreditPdf` | `GET /invoices/:invoiceId/credit-notes/:creditNoteId/pdf` | `admin_get_invoice_partial_credit_pdf` | `invoices download` |
 | `administration.getInvoiceCreationDefaults` | `GET /invoices/creation-defaults` | `admin_get_invoice_creation_defaults` | `invoices defaults` |
 | `administration.previewInvoice` | `POST /invoices/preview` | `admin_preview_invoice` | `invoices preview` |
 | `administration.createInvoice` | `POST /invoices` | `admin_create_invoice` | `invoices create` |
 | `administration.createStandaloneAccessCode` | `POST /access-codes` | `admin_create_standalone_access_code` | `access-codes create` |
 | `administration.resendInvoice` | `POST /invoices/:invoiceId/resend` | `admin_resend_invoice` | `invoices resend` |
 | `administration.cancelInvoice` | `POST /invoices/:invoiceId/cancellation` | `admin_cancel_invoice` | `invoices cancel` |
+| `administration.creditInvoice` | `POST /invoices/:invoiceId/credit-notes` | `admin_credit_invoice` | `invoices credit` |
 | `administration.archiveInvoice` | `POST /invoices/:invoiceId/archive` | `admin_archive_invoice` | `invoices archive` |
 | `administration.listSessions` | `GET /sessions` | `admin_list_sessions` | `sessions list` |
 | `administration.mutateDiscounts.create-discount` | `POST /discounts/mutations` | `admin_discounts_create_discount` | `discounts create percentage` / `discounts create fixed` |

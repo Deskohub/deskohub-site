@@ -317,7 +317,14 @@ const withdrawals = WithdrawalService.Default.pipe(
               Layer.provide(AccountingStorage.Live),
               Layer.provide(ContainerDotypos)
             )
-          ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+          ).pipe(
+            Layer.provide(
+              Layer.merge(
+                withdrawalContractReaderFamilies,
+                InvoiceCancellationService.LiveOverDatabase
+              )
+            )
+          )
         )
       ),
       WithdrawalRecording.Default.pipe(

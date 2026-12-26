@@ -4310,6 +4310,114 @@
         "description": "Downloads the credit note of a cancelled invoice as a PDF."
       }
     },
+    "/api/customer/invoices/{invoiceId}/credit-notes/{creditNoteId}/pdf": {
+      "get": {
+        "tags": ["invoices"],
+        "operationId": "invoices.getPartialCreditPdf",
+        "parameters": [
+          {
+            "name": "invoiceId",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/CustomerInvoiceId"
+            },
+            "required": true
+          },
+          {
+            "name": "creditNoteId",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/CustomerCorrectiveDocumentId"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "A cancelled invoice's credit note as a PDF document.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "description": "Serves the PDF as an attachment named by the credit note number, as `attachment; filename=\"<credit note number>.pdf\"`.",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CustomerSessionRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CustomerRequestRejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRequestRejectedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CustomerInvoiceNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerInvoiceNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CustomerAccountLinkRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountLinkRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CustomerRateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CustomerServiceUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerServiceUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Downloads a partial credit note issued against an invoice as a PDF."
+      }
+    },
     "/api/customer/companies/{companyId}": {
       "get": {
         "tags": ["companies"],
@@ -9238,6 +9346,11 @@
         "required": ["_tag"],
         "additionalProperties": false
       },
+      "CustomerCorrectiveDocumentId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Opaque identifier of a partial credit note."
+      },
       "CustomerInvoiceId": {
         "type": "string",
         "minLength": 1,
@@ -9278,6 +9391,18 @@
           "cancellation": {
             "$ref": "#/components/schemas/CustomerInvoiceCancellation"
           },
+          "partialCredits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerInvoicePartialCredit"
+            }
+          },
+          "creditedTotal": {
+            "$ref": "#/components/schemas/CustomerInvoiceTotal"
+          },
+          "remainingTotal": {
+            "$ref": "#/components/schemas/CustomerInvoiceTotal"
+          },
           "reservation": {
             "$ref": "#/components/schemas/CustomerInvoicedReservation"
           }
@@ -9309,6 +9434,40 @@
         "required": ["productName", "startsAt", "endsAt"],
         "additionalProperties": false
       },
+      "CustomerInvoiceTotal": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Exact decimal amount in currency units, such as \"258.80\" or \"280\"; never rounded."
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": ["amount", "currency"],
+        "additionalProperties": false
+      },
+      "CustomerInvoicePartialCredit": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/CustomerCorrectiveDocumentId"
+          },
+          "documentNumber": {
+            "type": "string",
+            "minLength": 1
+          },
+          "issuedOn": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "creditedAmount": {
+            "$ref": "#/components/schemas/CustomerInvoiceTotal"
+          }
+        },
+        "required": ["id", "documentNumber", "issuedOn", "creditedAmount"],
+        "additionalProperties": false
+      },
       "CustomerInvoiceCancellation": {
         "type": "object",
         "properties": {
@@ -9322,20 +9481,6 @@
           }
         },
         "required": ["correctiveDocumentNumber"],
-        "additionalProperties": false
-      },
-      "CustomerInvoiceTotal": {
-        "type": "object",
-        "properties": {
-          "amount": {
-            "type": "string",
-            "description": "Exact decimal amount in currency units, such as \"258.80\" or \"280\"; never rounded."
-          },
-          "currency": {
-            "type": "string"
-          }
-        },
-        "required": ["amount", "currency"],
         "additionalProperties": false
       },
       "CustomerCheckoutNotFoundEncoded": {

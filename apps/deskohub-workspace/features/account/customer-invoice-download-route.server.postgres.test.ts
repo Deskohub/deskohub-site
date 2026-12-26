@@ -355,7 +355,7 @@ describe.skipIf(!postgres)(
       );
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
       const [header, ...rows] = parseCsv(await response.text());
-      expect(header).toHaveLength(7);
+      expect(header).toHaveLength(9);
       const byNumber = ([left]: string[], [right]: string[]) => {
         assert(left && right, "Expected an invoice number in each CSV row");
         return left.localeCompare(right);
@@ -367,6 +367,8 @@ describe.skipIf(!postgres)(
             issuedOn(paid),
             "",
             exactAmount("1234.50"),
+            "0.00",
+            "1234.50",
             "CZK",
             getCustomerInvoiceStatusLabel("paid", locale),
             "",
@@ -376,6 +378,8 @@ describe.skipIf(!postgres)(
             issuedOn(due),
             "2099-12-31",
             exactAmount("99.90"),
+            "0.00",
+            "99.90",
             "CZK",
             getCustomerInvoiceStatusLabel("issued", locale),
             "",
@@ -426,6 +430,8 @@ describe.skipIf(!postgres)(
         issuedOn(paid),
         "",
         expect.any(String),
+        expect.any(String),
+        "0.00",
         "CZK",
         getCustomerInvoiceStatusLabel("cancelled", locale),
         correctiveDocumentNumber,

@@ -143,6 +143,11 @@ export {
   AdminInvoiceListRequest,
   AdminInvoiceNotFound,
   AdminInvoicePage,
+  AdminInvoicePartialCredit,
+  AdminInvoicePartialCreditPdfRequest,
+  AdminInvoicePartialCreditRejected,
+  AdminInvoicePartialCreditRequest,
+  AdminInvoicePartialCreditResult,
   AdminInvoicePdf,
   AdminInvoicePrefillDetails,
   AdminInvoicePreviewRequest,
@@ -288,6 +293,9 @@ export {
   CustomerInvoicesLoadFailed,
   CustomerInvoicesRpcs,
   CustomerInvoicesUnavailable,
+  CustomerPartialCreditRequest,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
 } from "./customer-invoices";
 export {
   authGatewayPasskeyGateHeader,

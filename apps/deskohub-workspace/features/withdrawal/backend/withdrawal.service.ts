@@ -1,3 +1,4 @@
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
@@ -48,7 +49,14 @@ export class WithdrawalService extends Withdrawals {
                 Layer.provide(WorkspaceDotyposLayer),
                 Layer.provide(WorkspaceDatabaseAdvisoryLock.Default)
               )
-            ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+            ).pipe(
+              Layer.provide(
+                Layer.merge(
+                  withdrawalContractReaderFamilies,
+                  InvoiceCancellationService.LiveOverDatabase
+                )
+              )
+            )
           )
         ),
         WithdrawalRecording.Default.pipe(

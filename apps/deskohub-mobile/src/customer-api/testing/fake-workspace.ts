@@ -1168,6 +1168,19 @@ const serverLayer = (workspace: FakeWorkspace) => {
             })
           )
         )
+        .handle("getPartialCreditPdf", ({ params }) =>
+          Effect.andThen(
+            linkedAccount,
+            Effect.suspend(() => {
+              const pdf = workspace.data.invoices.find(
+                ({ invoice }) => invoice.id === params.invoiceId
+              )?.partialCreditPdfs?.[params.creditNoteId];
+              return pdf === undefined
+                ? Effect.fail(new CustomerInvoiceNotFound())
+                : Effect.succeed(pdf);
+            })
+          )
+        )
   );
 
   // Any ID the sample companies lack is not found, but for the one the

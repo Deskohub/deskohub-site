@@ -129,6 +129,7 @@ export {
   CustomerCompanyRegistryUnavailable,
 } from "./customer-companies-api";
 export {
+  CustomerCorrectiveDocumentId,
   CustomerCorrectiveDocumentPdf,
   CustomerInvoice,
   CustomerInvoiceCancellation,
@@ -136,6 +137,7 @@ export {
   CustomerInvoiceId,
   CustomerInvoiceList,
   CustomerInvoiceNotFound,
+  CustomerInvoicePartialCredit,
   CustomerInvoicesApi,
   CustomerInvoiceTotal,
 } from "./customer-invoices-api";

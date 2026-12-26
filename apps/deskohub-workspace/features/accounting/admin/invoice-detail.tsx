@@ -15,6 +15,7 @@ import type {
   InvoiceAdministrationCancellation,
   InvoiceAdministrationDetail,
   InvoiceAdministrationListItem,
+  InvoiceAdministrationPartialCredit,
 } from "./invoice-administration.service";
 import { InvoiceArchive } from "./invoice-archive";
 import { InvoiceCancellation } from "./invoice-cancellation-dialog";
@@ -48,16 +49,18 @@ function InvoicePaymentStatusBadge({
   );
 }
 
-/** The payment status, and beside it whether the invoice was cancelled. */
+/** The payment status, and beside it whether the invoice was cancelled or partially credited. */
 export function InvoiceStatusBadges({
   invoice,
 }: {
   readonly invoice: Pick<
     InvoiceAdministrationListItem,
-    "paymentStatus" | "cancellation"
+    "paymentStatus" | "cancellation" | "partialCredits"
   >;
 }) {
   const locale = useRouteLocale();
+  const hasPartialCredits =
+    invoice.cancellation === null && (invoice.partialCredits?.length ?? 0) > 0;
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <InvoicePaymentStatusBadge status={invoice.paymentStatus} />
@@ -65,6 +68,11 @@ export function InvoiceStatusBadges({
         <StatusBadge tone="neutral">
           <FileX aria-hidden className="size-3.5" />{" "}
           {m.accountingInvoiceCancelledBadge({}, { locale })}
+        </StatusBadge>
+      )}
+      {hasPartialCredits && (
+        <StatusBadge tone="attention">
+          {m.accountingInvoicePartiallyCreditedBadge({}, { locale })}
         </StatusBadge>
       )}
     </span>
@@ -233,6 +241,44 @@ export function InvoiceCancellationActions({
           placement="detail"
         />
       </div>
+      <div role="alert">
+        {retry.error && (
+          <AdministrationAlert status="error">
+            {retry.error}
+          </AdministrationAlert>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function InvoicePartialCreditNoticesRetry({
+  invoiceId,
+  partialCredits,
+}: {
+  readonly invoiceId: InvoiceAdministrationDetail["id"];
+  readonly partialCredits: readonly InvoiceAdministrationPartialCredit[];
+}) {
+  const locale = useRouteLocale();
+  const retry = useInvoiceRetry(
+    m.accountingInvoicePartialCreditNoticesRetryError({}, { locale })
+  );
+  const needsAttention = partialCredits.some(
+    (credit) => credit.notices.needsAttention
+  );
+  if (!needsAttention) return null;
+  return (
+    <div className="space-y-2">
+      <Button
+        disabled={retry.isExecuting}
+        onClick={() => retry.execute(invoiceId)}
+        type="button"
+      >
+        <RotateCw aria-hidden className="size-4" />{" "}
+        {retry.isExecuting
+          ? m.accountingInvoiceRetryingDelivery({}, { locale })
+          : m.accountingInvoicePartialCreditNoticesRetry({}, { locale })}
+      </Button>
       <div role="alert">
         {retry.error && (
           <AdministrationAlert status="error">

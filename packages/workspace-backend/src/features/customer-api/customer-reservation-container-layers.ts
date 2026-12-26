@@ -18,6 +18,7 @@ import { CustomerReservationHistoryWithAccessService } from "../account/backend/
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
 import { AccountingStorage } from "../accounting/accounting-storage";
 import { ReservationInvoicePdfService } from "../accounting/backend/reservation-invoice-pdf.service";
+import { InvoiceCancellationService } from "../accounting/invoice-cancellation.service";
 import { WorkspaceCheckoutAccessCodeService } from "../checkout/backend/access-code.service";
 import { CheckoutPaymentPageService } from "../checkout/backend/checkout/checkout-payment-page.service";
 import { CheckoutStatusService } from "../checkout/backend/checkout/checkout-status.service";
@@ -186,7 +187,14 @@ const withdrawals = WithdrawalService.Default.pipe(
               Layer.provide(AccountingStorage.Live),
               Layer.provide(ContainerDotypos)
             )
-          ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+          ).pipe(
+            Layer.provide(
+              Layer.merge(
+                withdrawalContractReaderFamilies,
+                InvoiceCancellationService.LiveOverDatabase
+              )
+            )
+          )
         )
       ),
       WithdrawalRecording.Default.pipe(

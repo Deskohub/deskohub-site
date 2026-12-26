@@ -20,6 +20,7 @@ import { Context, Effect, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import {
+  contractWithdrawals,
   entryPackGiftInvitations,
   orders,
   passAdministrationChanges,
@@ -34,8 +35,10 @@ import { CustomerAccountSections } from "../../account/backend/customer-account-
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import { InvoiceEmailDeliveryService } from "../../accounting/backend/invoice-email-delivery.service";
 import { InvoiceRepository } from "../../accounting/invoice.repository";
+import { InvoiceCancellationService } from "../../accounting/invoice-cancellation.service";
 import { InvoiceEmailDeliveryRepository } from "../../accounting/invoice-email-delivery.repository";
 import { lifecycleStateError } from "../../checkout/backend/repositories/payment-lifecycle-state";
+import { passContractKinds } from "../../withdrawal/backend/withdrawn-contracts";
 import { recordConfirmationInvitationState } from "./entry-pack-gift";
 import { deliverPendingEntryPackInvitation } from "./entry-pack-gift-delivery";
 import { sendEntryPackPurchaseEmail } from "./entry-pack-purchase-email";
@@ -70,6 +73,9 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
   const invoices = yield* InvoiceRepository;
   const invoiceDelivery = yield* InvoiceEmailDeliveryService;
   const invoiceDeliveryLedger = yield* InvoiceEmailDeliveryRepository;
+  const invoiceCancellations = yield* Effect.serviceOption(
+    InvoiceCancellationService
+  );
   const services = Context.make(WorkspaceDatabase, { db, transaction });
   const sendingServices = services.pipe(
     Context.add(EmailServiceTag, email),
@@ -249,6 +255,56 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
         const delivery = yield* invoiceDelivery.deliverByInvoiceId({
           invoiceId,
         });
+        // If a partial withdrawal was recorded while pass invoicing was
+        // delayed, issue its partial credit note now that the invoice exists.
+        // Never mark the order fulfilled if credit-note reconciliation fails so
+        // `reconcilePassPurchases` retries until the credit note exists.
+        let withdrawalCreditNoteReconciled = true;
+        if (Option.isSome(invoiceCancellations)) {
+          const [recordedWithdrawal] = yield* db
+            .select({
+              id: contractWithdrawals.id,
+              accountId: contractWithdrawals.customerAccountId,
+              submittedAt: contractWithdrawals.submittedAt,
+              refundAmountValue: contractWithdrawals.refundAmountValue,
+              amountExponent: contractWithdrawals.amountExponent,
+              refundUnit: contractWithdrawals.refundUnit,
+            })
+            .from(contractWithdrawals)
+            .where(
+              and(
+                inArray(contractWithdrawals.contractKind, [
+                  ...passContractKinds,
+                ]),
+                eq(contractWithdrawals.contractId, orderId)
+              )
+            )
+            .limit(1);
+          if (recordedWithdrawal) {
+            withdrawalCreditNoteReconciled = yield* invoiceCancellations.value
+              .reconcileForPassWithdrawal({
+                orderId,
+                withdrawalId: recordedWithdrawal.id,
+                accountId: recordedWithdrawal.accountId,
+                refundAmount: {
+                  value: recordedWithdrawal.refundAmountValue,
+                  exponent: recordedWithdrawal.amountExponent,
+                },
+                isFullWithdrawal: recordedWithdrawal.refundUnit === null,
+                submittedAt: recordedWithdrawal.submittedAt,
+              })
+              .pipe(
+                Effect.as(true),
+                Effect.catch((error) =>
+                  Effect.logWarning(
+                    "Pass withdrawal credit note reconciliation failed after late invoicing",
+                    { orderId, invoiceId, code: error.code }
+                  ).pipe(Effect.as(false))
+                )
+              );
+          }
+        }
+        if (!withdrawalCreditNoteReconciled) return false;
         if (delivery.status === "cancelled") return true;
         const ledger = (yield* invoiceDeliveryLedger.status([invoiceId])).get(
           invoiceId

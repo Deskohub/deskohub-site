@@ -256,7 +256,14 @@ export const reservationWithdrawalSettlement = WithdrawalService.Default.pipe(
             UnlimitedPassWithdrawals.Default.pipe(
               Layer.provide(accountingStorage)
             )
-          ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+          ).pipe(
+            Layer.provide(
+              Layer.merge(
+                withdrawalContractReaderFamilies,
+                InvoiceCancellationService.LiveOverDatabase
+              )
+            )
+          )
         )
       ),
       WithdrawalRecording.Default.pipe(
