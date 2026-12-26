@@ -14,13 +14,22 @@ import {
 } from "@deskohub/dotypos";
 import type { DiscountGroup } from "@deskohub/dotypos/generated";
 import "@/shared/polyfills/temporal";
-import { Effect, Exit, Layer, Logger, Schema, Tracer } from "effect";
-import { HttpClient } from "effect/http";
+import {
+  Effect,
+  Exit,
+  Fiber,
+  Latch,
+  Layer,
+  Logger,
+  Schema,
+  Tracer,
+} from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import {
   hasPreviousPaidBooking,
   hasPriorConfirmedDotyposBooking,
 } from "@/features/referrals/eligibility";
-import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import type { DatasourceConfig } from "../config";
 import { validE2ERuntimeEnvironment } from "../e2e-env.test-fixture";
 import { workspaceE2ETimeouts } from "../timeouts";
@@ -188,6 +197,51 @@ test("the cleanup adapter reads convergence from the overlapping-interval listin
   }
 });
 
+/**
+ * Advances a TestClock only while no real `fetch` exchange is in flight, so
+ * retry sleeps elapse at once without letting a request's virtual-time timeout
+ * expire while a loopback socket is still working.
+ */
+const withInstantSleepsAroundFetch = <A, E, R>(
+  effect: Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* () {
+    let inFlight = 0;
+    const idle = Latch.makeUnsafe(true);
+    const trackedFetch: typeof globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        inFlight += 1;
+        idle.closeUnsafe();
+        try {
+          const response = await globalThis.fetch(input, init);
+          const body =
+            response.body === null ? null : await response.arrayBuffer();
+          return new Response(body && body.byteLength > 0 ? body : null, {
+            headers: response.headers,
+            status: response.status,
+            statusText: response.statusText,
+          });
+        } finally {
+          inFlight -= 1;
+          if (inFlight === 0) idle.openUnsafe();
+        }
+      },
+      { preconnect: globalThis.fetch.preconnect }
+    );
+
+    yield* TestClock.adjust(0);
+    const fiber = yield* Effect.forkChild(
+      effect.pipe(Effect.provideService(FetchHttpClient.Fetch, trackedFetch))
+    );
+    while (fiber.pollUnsafe() === undefined) {
+      yield* idle.await;
+      yield* Effect.yieldNow;
+      if (inFlight > 0 || fiber.pollUnsafe() !== undefined) continue;
+      yield* TestClock.adjust("10 millis");
+    }
+    return yield* Fiber.join(fiber);
+  }).pipe(Effect.provide(TestClock.layer()));
+
 // Drops the first connections before it answers, as Dotypos did in clean-ups.
 const cancelAgainst = async (
   dropped: number,
@@ -225,7 +279,7 @@ const cancelAgainst = async (
       cancelDotyposReservation(
         makeLocalDotyposConfig(address.port),
         DotyposReservationIdSchema.make("555000111")
-      ).pipe(withInstantSleeps)
+      ).pipe(withInstantSleepsAroundFetch)
     );
     return { requests, succeeded: Exit.isSuccess(exit) };
   } finally {
