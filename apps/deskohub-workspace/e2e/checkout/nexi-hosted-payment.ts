@@ -1,7 +1,8 @@
-import type { Page } from "@playwright/test";
+import type { Page, Request, Response } from "@playwright/test";
 import { Effect, Exit } from "effect";
 import {
   locateSnapshotRef,
+  readActivePage,
   readNetworkLog,
   readPageSnapshot,
   readPageUrl,
@@ -25,19 +26,21 @@ import {
 import type { CheckoutData } from "../types";
 import { isCheckoutStatusUrl } from "../urls";
 import {
-  countNexiServerErrors,
   findNexiCardFormFaults,
+  isNexiBuildApiUrl,
+  isNexiServerErrorResponse,
   lacksNexiChallengeScript,
   parseNexiBuildResponses,
+  toNexiBuildEndpoint,
 } from "./nexi-build-api";
 import {
   classifyNexiHostedPage,
-  countNexiCardDataRejections,
   describeNexiHostedPageState,
   findNexiCardField,
   findNexiControl,
   formatNexiBuildFailures,
   hasNexiControl,
+  isNexiCardDataRejection,
   isTerminalNexiHostedPageState,
   type NexiCardField,
   type NexiCardFieldTarget,
@@ -58,12 +61,169 @@ const cardFieldFillAttemptCount = 3;
 const optionalCardFieldTimeoutMs = 10_000;
 const continueAbsentAfterMs = 15_000;
 
+type NexiPaymentResponseCounts = {
+  readonly cardDataRejections: number;
+  readonly payFinalizationServerError: boolean;
+  readonly serverErrors: number;
+};
+
+type NexiPaymentResponseTracker = {
+  readonly read: () => NexiPaymentResponseCounts;
+};
+
 type NexiHostedPaymentSession = {
-  // Card-data rejections already in the session log before this payment.
-  readonly cardDataRejectionBaseline: number;
   readonly isReturnUrl: (url: string | undefined) => boolean;
-  readonly serverErrorBaseline: number;
+  readonly responses: NexiPaymentResponseTracker;
   readonly session: E2EBrowserSession;
+};
+
+const rootRequest = (request: Request): Request => {
+  let current = request;
+  while (true) {
+    const previous = current.redirectedFrom();
+    if (!previous) return current;
+    current = previous;
+  }
+};
+
+const responsePage = (response: Response): Page | undefined => {
+  try {
+    return response.frame().page();
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Counts Nexi server errors and card-data rejections directly on the payment's
+ * own page (and any popup it opens) for the duration of this payment, counting
+ * only responses whose request began within it. Reading Playwright events
+ * directly avoids losing faults when the session's capped request log rotates
+ * between polls, and avoids attributing traffic from other tabs or requests
+ * started before this payment.
+ */
+const acquireNexiPaymentResponseTracker = (rootPage: Page | undefined) => {
+  if (!rootPage) {
+    return Effect.succeed<NexiPaymentResponseTracker>({
+      read: () => ({
+        cardDataRejections: 0,
+        payFinalizationServerError: false,
+        serverErrors: 0,
+      }),
+    });
+  }
+  return Effect.acquireRelease(
+    Effect.sync(() => {
+      let cardDataRejections = 0;
+      let payFinalizationServerError = false;
+      let serverErrors = 0;
+      let disposed = false;
+      const context = rootPage.context();
+      const startedRequests = new WeakSet<Request>();
+      const tracked = new Map<
+        Page,
+        {
+          readonly onPopup: (popup: Page) => void;
+          readonly onRequest?: (request: Request) => void;
+          readonly onResponse: (response: Response) => void;
+        }
+      >();
+      // A popup's initial navigation response can fire on the context before
+      // Playwright creates its frame and emits `popup`. Key those frameless
+      // navigation responses by URL and consume them only when a tracked page
+      // announces a popup at that URL.
+      const pendingPopupNavigations = new Map<string, Response[]>();
+
+      const recordResponse = (response: Response) => {
+        const url = URL.parse(response.url());
+        if (!url) return;
+        const status = response.status();
+        if (isNexiServerErrorResponse(url, status)) serverErrors += 1;
+        if (isNexiBuildApiUrl(url)) {
+          const endpoint = toNexiBuildEndpoint(url);
+          const method = response.request().method();
+          if (isNexiCardDataRejection({ endpoint, method, status }))
+            cardDataRejections += 1;
+          if (endpoint === "finalize-payment" && method === "POST")
+            payFinalizationServerError = status >= 500;
+        }
+      };
+
+      const trackPage = (target: Page, countAllResponses: boolean) => {
+        if (disposed || tracked.has(target)) return;
+        const onRequest = countAllResponses
+          ? undefined
+          : (request: Request) => {
+              const originRequest = rootRequest(request);
+              if (
+                originRequest === request ||
+                startedRequests.has(originRequest)
+              ) {
+                startedRequests.add(request);
+              }
+            };
+        const onResponse = (response: Response) => {
+          if (!countAllResponses && !startedRequests.has(response.request()))
+            return;
+          recordResponse(response);
+        };
+        const onPopup = (popup: Page) => {
+          if (disposed || tracked.has(popup)) return;
+          const initialResponses = pendingPopupNavigations.get(popup.url());
+          if (initialResponses) {
+            pendingPopupNavigations.delete(popup.url());
+            for (const response of initialResponses) recordResponse(response);
+          }
+          trackPage(popup, true);
+        };
+        tracked.set(target, { onPopup, onRequest, onResponse });
+        if (onRequest) target.on("request", onRequest);
+        target.on("response", onResponse);
+        target.on("popup", onPopup);
+      };
+
+      const onContextResponse = (response: Response) => {
+        if (
+          disposed ||
+          responsePage(response) !== undefined ||
+          !response.request().isNavigationRequest()
+        )
+          return;
+        const url = response.url();
+        const existing = pendingPopupNavigations.get(url);
+        if (existing) {
+          existing.push(response);
+        } else {
+          pendingPopupNavigations.set(url, [response]);
+        }
+      };
+
+      trackPage(rootPage, false);
+      context.on("response", onContextResponse);
+
+      const dispose = () => {
+        disposed = true;
+        context.off("response", onContextResponse);
+        for (const [target, handlers] of tracked) {
+          if (handlers.onRequest) target.off("request", handlers.onRequest);
+          target.off("response", handlers.onResponse);
+          target.off("popup", handlers.onPopup);
+        }
+        tracked.clear();
+        pendingPopupNavigations.clear();
+      };
+
+      const tracker: NexiPaymentResponseTracker = {
+        read: () => ({
+          cardDataRejections,
+          payFinalizationServerError,
+          serverErrors,
+        }),
+      };
+      return { dispose, tracker };
+    }),
+    ({ dispose }) => Effect.sync(dispose)
+  ).pipe(Effect.map(({ tracker }) => tracker));
 };
 
 // How the driver answers the 3-D Secure stub. A failed authentication ends on
@@ -95,96 +255,111 @@ export const completeNexiHostedPayment = <R = never>({
   session: E2EBrowserSession;
   timeouts: WorkspaceE2ETimeouts;
 }): Effect.Effect<void, WorkspaceE2EError, R> =>
-  Effect.gen(function* () {
-    addRedaction(nexiSandboxTestCard.number);
-    addRedaction(nexiSandboxTestCard.cvv, true);
-    addRedaction(nexiSandboxTestCard.expiry, true);
+  Effect.scoped(
+    Effect.gen(function* () {
+      addRedaction(nexiSandboxTestCard.number);
+      addRedaction(nexiSandboxTestCard.cvv, true);
+      addRedaction(nexiSandboxTestCard.expiry, true);
 
-    const earlierLog = yield* readNetworkLog(session);
-    const page: NexiHostedPaymentSession = {
-      cardDataRejectionBaseline: countNexiCardDataRejections(
-        parseNexiBuildResponses(earlierLog)
-      ),
-      isReturnUrl,
-      serverErrorBaseline: countNexiServerErrors(earlierLog),
-      session,
-    };
-    const required = { required: true, timeoutMs: timeouts.providerTransition };
-    const optional = { required: false, timeoutMs: optionalCardFieldTimeoutMs };
+      const paymentPage =
+        hostedPaymentPage?.page ??
+        (yield* readActivePage(session).pipe(
+          Effect.orElseSucceed(() => undefined)
+        ));
+      const responses = yield* acquireNexiPaymentResponseTracker(paymentPage);
+      const page: NexiHostedPaymentSession = {
+        isReturnUrl,
+        responses,
+        session,
+      };
+      const required = {
+        required: true,
+        timeoutMs: timeouts.providerTransition,
+      };
+      const optional = {
+        required: false,
+        timeoutMs: optionalCardFieldTimeoutMs,
+      };
 
-    let skipChallenge = false;
-    if (data.savedCard) {
-      skipChallenge = yield* completeSavedCardHostedPayment({
-        beforeAuthorization,
-        page,
-        timeouts,
-      });
-    } else {
-      yield* fillNexiCardField(
-        page,
-        "card_number",
-        nexiSandboxTestCard.number,
-        required
-      );
-      yield* fillNexiCardField(
-        page,
-        "expiration_date",
-        nexiSandboxTestCard.expiry,
-        required
-      );
-      yield* fillNexiCardField(
-        page,
-        "security_code",
-        nexiSandboxTestCard.cvv,
-        required
-      );
-      yield* fillNexiCardField(page, "cardholder_name", data.name, optional);
-      yield* fillNexiCardField(page, "cardholder_email", data.email, optional);
+      let skipChallenge = false;
+      if (data.savedCard) {
+        skipChallenge = yield* completeSavedCardHostedPayment({
+          beforeAuthorization,
+          page,
+          timeouts,
+        });
+      } else {
+        yield* fillNexiCardField(
+          page,
+          "card_number",
+          nexiSandboxTestCard.number,
+          required
+        );
+        yield* fillNexiCardField(
+          page,
+          "expiration_date",
+          nexiSandboxTestCard.expiry,
+          required
+        );
+        yield* fillNexiCardField(
+          page,
+          "security_code",
+          nexiSandboxTestCard.cvv,
+          required
+        );
+        yield* fillNexiCardField(page, "cardholder_name", data.name, optional);
+        yield* fillNexiCardField(
+          page,
+          "cardholder_email",
+          data.email,
+          optional
+        );
 
-      yield* activateNexiControl(page, "continue", {
-        absentAfterMs: continueAbsentAfterMs,
-        findTimeoutMs: timeouts.providerTransition,
-        transitionTimeoutMs: timeouts.providerTransition,
-      });
-      yield* activateNexiControl(page, "pay", {
-        beforeActivation: beforeAuthorization,
-        findTimeoutMs: timeouts.providerTransition,
-        transitionTimeoutMs: timeouts.providerTransition,
-      });
-    }
+        yield* activateNexiControl(page, "continue", {
+          absentAfterMs: continueAbsentAfterMs,
+          findTimeoutMs: timeouts.providerTransition,
+          transitionTimeoutMs: timeouts.providerTransition,
+        });
+        yield* activateNexiControl(page, "pay", {
+          beforeActivation: beforeAuthorization,
+          findTimeoutMs: timeouts.providerTransition,
+          transitionTimeoutMs: timeouts.providerTransition,
+        });
+      }
 
-    if (challengeOutcome === "authenticated" && !skipChallenge) {
-      yield* activateNexiControl(page, "challenge", {
-        activation: "pointer",
+      if (challengeOutcome === "authenticated" && !skipChallenge) {
+        yield* activateNexiControl(page, "challenge", {
+          activation: "pointer",
+          findTimeoutMs: timeouts.providerTransition,
+          skipWhenReturned: true,
+          transitionTimeoutMs: timeouts.providerTransition,
+        });
+      } else if (challengeOutcome === "failed" && !skipChallenge) {
+        // A frictionless authorization would skip the stub and pay, so the
+        // failure choice is required.
+        yield* activateNexiControl(page, "challenge_failure", {
+          activation: "pointer",
+          acceptsProviderErrorPage: true,
+          findTimeoutMs: timeouts.providerTransition,
+          transitionTimeoutMs: timeouts.providerTransition,
+        });
+      }
+      yield* activateNexiControl(page, "return", {
+        acceptsProviderErrorPage: challengeOutcome === "failed",
         findTimeoutMs: timeouts.providerTransition,
         skipWhenReturned: true,
         transitionTimeoutMs: timeouts.providerTransition,
       });
-    } else if (challengeOutcome === "failed" && !skipChallenge) {
-      // A frictionless authorization would skip the stub and pay, so the
-      // failure choice is required.
-      yield* activateNexiControl(page, "challenge_failure", {
-        activation: "pointer",
-        acceptsProviderErrorPage: true,
-        findTimeoutMs: timeouts.providerTransition,
-        transitionTimeoutMs: timeouts.providerTransition,
-      });
-    }
-    yield* activateNexiControl(page, "return", {
-      acceptsProviderErrorPage: challengeOutcome === "failed",
-      findTimeoutMs: timeouts.providerTransition,
-      skipWhenReturned: true,
-      transitionTimeoutMs: timeouts.providerTransition,
-    });
 
-    if (hostedPaymentPage) {
-      yield* waitForReturnedPaymentTabToClose({
-        hostedPaymentPage,
-        session,
-        timeoutMs: timeouts.providerTransition,
-      });
-    }
-  });
+      if (hostedPaymentPage) {
+        yield* waitForReturnedPaymentTabToClose({
+          hostedPaymentPage,
+          session,
+          timeoutMs: timeouts.providerTransition,
+        });
+      }
+    })
+  );
 
 // An unreadable page reads as no URL and an empty snapshot, which the model
 // classifies; the observation itself never fails.
@@ -204,19 +379,16 @@ const observeNexiHostedPage = (
         );
     const networkLog = yield* readNetworkLog(page.session);
     const responses = parseNexiBuildResponses(networkLog);
+    const { cardDataRejections, payFinalizationServerError, serverErrors } =
+      page.responses.read();
     const observation: NexiHostedPageObservation = {
-      cardDataRejections: Math.max(
-        0,
-        countNexiCardDataRejections(responses) - page.cardDataRejectionBaseline
-      ),
+      cardDataRejections,
       cardFormFaults: findNexiCardFormFaults(networkLog),
       challengeScriptMissing: lacksNexiChallengeScript(networkLog),
       isReturnUrl,
+      payFinalizationServerError,
       responses,
-      serverErrors: Math.max(
-        0,
-        countNexiServerErrors(networkLog) - page.serverErrorBaseline
-      ),
+      serverErrors,
       snapshot,
       ...(url ? { url } : {}),
     };
@@ -418,7 +590,7 @@ const hostedFieldFrame = (page: Page, frameRef: string) =>
 
 // Inside its hosted-field iframe the field is the frame's only input.
 const cardFieldInput = (page: Page, target: NexiCardFieldTarget) =>
-  (target.frameRef
+  (target.frameRef !== undefined
     ? hostedFieldFrame(page, target.frameRef).locator("input")
     : locateSnapshotRef(page, target.ref)
   ).filter({ visible: true });
