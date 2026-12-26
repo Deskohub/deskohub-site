@@ -162,7 +162,6 @@ const accessGrant = (
   state: "issued",
   providerCredentialId: null,
   accessName: "Deskohub grant-restore",
-  scheduledAccessStartsAt: Temporal.Instant.from(upcoming.startDate),
   accessStartsAt: Temporal.Instant.from(upcoming.startDate),
   accessEndsAt: Temporal.Instant.from(upcoming.endDate),
   provisioningStartedAt: null,

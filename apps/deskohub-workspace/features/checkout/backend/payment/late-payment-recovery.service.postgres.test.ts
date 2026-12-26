@@ -9,6 +9,7 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -30,6 +31,7 @@ import type { WorkspaceReservationId } from "@/features/reservation/persistence-
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "@/features/team-table/backend/team-table-hold-claims";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
@@ -42,7 +44,7 @@ import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.s
 import { UnpaidHoldRelease } from "../holds/unpaid-hold-release.service";
 import {
   LatePaymentRecoveryRepository,
-  latePaymentAfterAdministrationCancellationFailureCode,
+  latePaymentAfterRequestedCancellationFailureCode,
 } from "../repositories/late-payment-recovery.repository";
 import { WorkspaceTableAssignmentService } from "../reservation/workspace-table-assignment.service";
 import { LatePaymentRecoveryService } from "./late-payment-recovery.service";
@@ -93,6 +95,7 @@ describe.skipIf(!testDatabase)(
     ).pipe(Layer.provide(testDatabase.layer));
 
     const recoveryLayer = LatePaymentRecoveryService.Default.pipe(
+      Layer.provide(unusedTeamTableHolds),
       Layer.provide(UnpaidHoldRelease.Default),
       Layer.provideMerge(
         Layer.mergeAll(
@@ -156,7 +159,7 @@ describe.skipIf(!testDatabase)(
             provider: "nexi",
             providerOrderId: NexiOrderIdSchema.make(`order-earlier-${id}`),
             state: "expired",
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
             amountValue: 29_000,
             amountExponent: 2,
             currency: "CZK",
@@ -355,7 +358,7 @@ describe.skipIf(!testDatabase)(
       );
       expect(recovery).toMatchObject({
         state: "refund_required",
-        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        failureCode: latePaymentAfterRequestedCancellationFailureCode,
         recoveredDotyposReservationId: null,
       });
       expect(attempt).toMatchObject({ state: "paid", refundState: "required" });
@@ -395,7 +398,7 @@ describe.skipIf(!testDatabase)(
           provider: "nexi",
           providerOrderId: NexiOrderIdSchema.make(`order-${paymentAttemptId}`),
           state: "expired",
-          failureCode: "payment_abandoned_after_provider_cutoff",
+          ...unpaidOutcomeColumns("abandoned"),
           amountValue: 26_000,
           amountExponent: 2,
           currency: "CZK",

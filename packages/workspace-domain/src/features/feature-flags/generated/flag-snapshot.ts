@@ -2,7 +2,7 @@ import type { PostHogFeatureFlagSnapshot } from "@deskohub/analytics-posthog/fea
 
 /** Generated from PostHog feature flag definitions. Do not edit manually. */
 export const postHogFeatureFlagSnapshot = {
-  generatedAt: "2026-12-21T11:39:46.982Z",
+  generatedAt: "2026-12-24T22:29:15.784Z",
   constantValues: {
     "account_avatars": false,
     "agent_booking": true,

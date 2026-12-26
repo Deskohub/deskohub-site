@@ -156,6 +156,11 @@ export class CustomerSelectionUnavailable extends Schema.TaggedError<CustomerSel
     reason: Schema.Literals(["availability_changed", "checkout_conflict"]),
     /** The space may be free, but the chosen Entry pack can't cover it. */
     entryPackUnavailable: Schema.optionalKey(Schema.Literal(true)),
+    /**
+     * This checkout had already released the customer's earlier unpaid booking
+     * to replace it, so nothing is held any more.
+     */
+    earlierBookingReleased: Schema.optionalKey(Schema.Literal(true)),
   }
 ) {
   static schema = this.pipe(HttpApiSchema.status("Conflict"));

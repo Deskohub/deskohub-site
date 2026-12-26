@@ -16,7 +16,6 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
-import { rejectedPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   getEntryPackLastUsableDate,
   getUnlimitedPassPrice,
@@ -48,9 +47,11 @@ import {
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import {
+  choosePassHolder,
   ensurePassHolderAccount,
   findPassHolderAccount,
   findPurchaseLoginEmail,
+  type PassHolder,
 } from "../../account/backend/customer-account-by-email";
 import { CustomerAccountContactService } from "../../account/backend/customer-account-contact.service";
 import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
@@ -137,7 +138,7 @@ const rejectedHoldDates = (
   days: Effect.Success<ReturnType<typeof readUnlimitedPassDays>>
 ) =>
   days.flatMap((day) =>
-    day.failureCode === rejectedPassDayHoldCode ? [day.serviceDate] : []
+    day.holdOutcome === "rejected" ? [day.serviceDate] : []
   );
 
 // Only void drafts store this checkout outcome alongside the original quote.
@@ -171,11 +172,12 @@ const isVoidedUnlimitedDraft = ({
  * under the recipient's name. A customer whose record expired gets a new one.
  */
 export const resolvePassHolderCustomer = Effect.fn("resolvePassHolderCustomer")(
-  function* (input: {
-    readonly accountId: CustomerAccountId;
-    readonly email: string;
-    readonly recipientName?: string;
-  }) {
+  function* (
+    input: PassHolder & {
+      readonly email: string;
+      readonly recipientName?: string;
+    }
+  ) {
     const { db } = yield* WorkspaceDatabase;
     const [holder] = yield* db
       .select({ customerId: customerAccounts.dotyposCustomerId })
@@ -188,8 +190,9 @@ export const resolvePassHolderCustomer = Effect.fn("resolvePassHolderCustomer")(
       );
     const unavailable = () =>
       new UnlimitedPassAdmissionError({ reason: "holder-unavailable" });
-    if (!holder) return yield* unavailable();
-    if (holder.customerId) return holder.customerId;
+    if (!holder && input.newLoginEmail === undefined)
+      return yield* unavailable();
+    if (holder?.customerId) return holder.customerId;
     return yield* resolveCustomerByEmail(input).pipe(
       WorkspaceLockSections.customerEmail(input.email),
       Effect.flatMap((id) => (id ? Effect.succeed(id) : unavailable()))
@@ -257,6 +260,7 @@ type OwnedUnlimitedOrder = NonNullable<
 const voidUnpaidUnlimitedDraft = Effect.fnUntraced(function* (
   draft: OwnedUnlimitedOrder
 ) {
+  if (draft.purchase.renewalAgreementId !== null) return undefined;
   if (isVoidedUnlimitedDraft(draft)) return draft.purchase;
   if (hasPassPurchasePaymentStarted(draft.order)) return undefined;
   const { db } = yield* WorkspaceDatabase;
@@ -603,18 +607,18 @@ const continueUnlimitedPassPurchase = Effect.fn(
           accountId: session.accountId,
           customerId: buyerCustomerId,
         };
-        const holderAccountId = giftEmail
-          ? yield* transaction(ensurePassHolderAccount(giftEmail))
-          : session.accountId;
-        if (!holderAccountId)
+        const chosenHolder = giftEmail
+          ? yield* choosePassHolder(giftEmail)
+          : { accountId: session.accountId };
+        if (!chosenHolder)
           return yield* new UnlimitedPassAdmissionError({
             reason: "holder-unavailable",
           });
         const holder = giftEmail
           ? {
-              accountId: holderAccountId,
+              accountId: chosenHolder.accountId,
               customerId: yield* resolvePassHolderCustomer({
-                accountId: holderAccountId,
+                ...chosenHolder,
                 email: giftEmail,
                 ...(input.recipientName && {
                   recipientName: input.recipientName,
@@ -669,26 +673,35 @@ const continueUnlimitedPassPurchase = Effect.fn(
           { selection, startDate, preferredDeskIds },
           ({ days }) =>
             transaction(
-              recordUnlimitedPassOrder({
-                orderId,
-                buyer,
-                holder,
-                locale,
-                createdAt: now,
-                selection,
-                ...(renewsPassId && { renewsPassId }),
-                ...(input.autoRenew && { autoRenew: input.autoRenew }),
-                quote: {
-                  ...quote,
-                  ...(selection.tier === "open-space" &&
-                    selection.coffee && { unlimitedCoffee: true }),
-                },
-                days: days.map((day) => ({
-                  ...day,
-                  serviceDate: plainDateStringSchema.make(
-                    day.serviceDate.toString()
-                  ),
-                })),
+              Effect.gen(function* () {
+                const holderAccountId = giftEmail
+                  ? yield* ensurePassHolderAccount(giftEmail)
+                  : holder.accountId;
+                if (!holderAccountId)
+                  return yield* new UnlimitedPassAdmissionError({
+                    reason: "holder-unavailable",
+                  });
+                return yield* recordUnlimitedPassOrder({
+                  orderId,
+                  buyer,
+                  holder: { ...holder, accountId: holderAccountId },
+                  locale,
+                  createdAt: now,
+                  selection,
+                  ...(renewsPassId && { renewsPassId }),
+                  ...(input.autoRenew && { autoRenew: input.autoRenew }),
+                  quote: {
+                    ...quote,
+                    ...(selection.tier === "open-space" &&
+                      selection.coffee && { unlimitedCoffee: true }),
+                  },
+                  days: days.map((day) => ({
+                    ...day,
+                    serviceDate: plainDateStringSchema.make(
+                      day.serviceDate.toString()
+                    ),
+                  })),
+                });
               })
             )
         ).pipe(
@@ -784,9 +797,10 @@ const continueUnlimitedPassPurchase = Effect.fn(
           new EntryPackPurchaseError({ reason: "holds-unavailable" });
       }
       yield* releaseUnlimitedPassDays(voided).pipe(
-        Effect.catch(() =>
+        Effect.catch((cause) =>
           Effect.logWarning(
-            "Unlimited pass hold compensation needs reconciliation"
+            "Unlimited pass hold compensation needs reconciliation",
+            { cause }
           )
         )
       );

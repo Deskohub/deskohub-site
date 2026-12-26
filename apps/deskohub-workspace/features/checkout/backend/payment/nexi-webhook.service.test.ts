@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import type { NexiService as NexiServiceTag } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import type { IWorkspaceReservationRepository as WorkspaceReservationRepositoryType } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type Context,
@@ -136,7 +137,7 @@ const buildWebhookEffect = async (
               start: mock(() => Effect.die("unused")),
               findByPaymentAttemptId: mock(() => Effect.die("unused")),
               claim: mock(() => Effect.die("unused")),
-              hasNewerActiveReservation: mock(() => Effect.die("unused")),
+              isReplaced: mock(() => Effect.die("unused")),
               completeUsingOriginalReservation: mock(() =>
                 Effect.die("unused")
               ),
@@ -289,7 +290,7 @@ describe("NexiWebhookService", () => {
             Effect.succeed({
               ...attempt,
               state: "expired" as const,
-              failureCode: "payment_abandoned_after_provider_cutoff",
+              ...unpaidOutcomeColumns("abandoned"),
             })
           ),
         },
@@ -372,7 +373,7 @@ describe("NexiWebhookService", () => {
               Effect.succeed({
                 ...attempt,
                 state: "expired" as const,
-                failureCode: "payment_abandoned_after_provider_cutoff",
+                ...unpaidOutcomeColumns("abandoned"),
               })
             ),
           },

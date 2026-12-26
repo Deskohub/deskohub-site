@@ -7,7 +7,7 @@ language js(typescript, jsx)
 file($name, $body) where {
   or {
     and {
-      $name <: r".*apps/deskohub-workspace/(?:features/accounting/admin/(?:invoice-breadcrumb\.server|invoice-breadcrumb\.service|invoice-administration-identifier)|features/administrators/server/administrator-authorization\.server)\.ts$",
+      $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/(?:features/accounting/admin/(?:invoice-breadcrumb\.server|invoice-breadcrumb\.service|invoice-administration-identifier)|features/administrators/server/administrator-authorization\.server)\.ts$",
       $body <: contains bubble {
         JsModuleSource() as $source where {
           $source <: r"(?i).*(?:page-data\.server|invoice-administration\.service|invoice\.repository|snapshot|invoice-pdf|invoice-email-delivery|dotypos).*",

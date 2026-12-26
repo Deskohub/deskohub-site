@@ -78,7 +78,10 @@ export class CustomerRateLimited extends Schema.TaggedError<CustomerRateLimited>
  */
 export class CustomerServiceUnavailable extends Schema.TaggedError<CustomerServiceUnavailable>()(
   "CustomerServiceUnavailable",
-  {}
+  {
+    /** Starting a checkout had already released the earlier unpaid booking. */
+    earlierBookingReleased: Schema.optionalKey(Schema.Literal(true)),
+  }
 ) {
   static schema = this.pipe(HttpApiSchema.status("ServiceUnavailable"));
 }

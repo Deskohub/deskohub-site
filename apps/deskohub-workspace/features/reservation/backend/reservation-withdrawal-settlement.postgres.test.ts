@@ -100,7 +100,6 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
         providerCredentialId: IgloohomePinIdSchema.make(crypto.randomUUID()),
         accessCode: AlgoPinSchema.make("1234567"),
         issuedAt: bookedAt,
-        scheduledAccessStartsAt: bookedAt.add({ hours: 48 }),
         accessStartsAt: bookedAt.add({ hours: 48 }),
         accessEndsAt: bookedAt.add({ hours: 58 }),
       })
@@ -217,7 +216,6 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
           Effect.flatMap(FulfillmentLedger, (ledger) =>
             ledger.markCustomerEmailDeliveryFailed({
               customerEmailDeliveryId: deliveryId,
-              failureCode: "fulfillment_email_failed",
               failedAt: at,
             })
           ).pipe(Effect.provide(storage)),

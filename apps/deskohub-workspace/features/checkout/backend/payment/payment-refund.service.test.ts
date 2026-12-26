@@ -47,6 +47,7 @@ const attempt: ProviderPaymentAttempt = {
   lastWebhookEventId: null,
   lastProviderOperationId: null,
   lastProviderStatus: null,
+  unpaidOutcome: null,
   failureCode: null,
   createdAt: Temporal.Instant.from("2026-10-01T10:00:00Z"),
   updatedAt: Temporal.Instant.from("2026-10-01T10:00:00Z"),

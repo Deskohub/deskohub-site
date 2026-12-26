@@ -1,0 +1,178 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Finds code in the backend and shared packages that no production code
+  // uses. Patterns ending in `!` are production code; a test file isn't, so an
+  // export only tests use is reported. The apps are here as users of the
+  // packages. The Workspace's own files have a separate check in `knip.jsonc`.
+  //
+  // Two cases knip can't see: an Effect service class nothing uses, because
+  // the class names itself, and unused static members of a class.
+  "treatConfigHintsAsErrors": true,
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.ts!", ".github/actions/**/*.mjs!"],
+      "project": ["scripts/**/*.ts!"],
+      "bun": { "entry": ["**/*.{test,test-utils}.ts"] }
+    },
+    "apps/deskohub-workspace": {
+      "entry": [
+        "env.ts!",
+        "features/workspace-ports.typecheck.ts!",
+        "scripts/*.ts!",
+        "**/drizzle.config.ts!",
+        "db/schema/{index,auth}.ts!",
+        "emails/*.tsx!",
+        "features/agent-tools/booking-widget/booking-widget.tsx!",
+        "shared/polyfills/*.browser.ts!"
+      ],
+      "project": ["**/*.{ts,tsx,mjs}!"],
+      "bun": {
+        "entry": [
+          "**/*.{test,pw}.{ts,tsx}",
+          "**/*.{test-utils,browser-harness}.{ts,tsx}",
+          "**/*fixture*.{ts,tsx,mjs}",
+          "**/testing/**",
+          "e2e/**",
+          "playwright.*.config.ts"
+        ]
+      },
+      "drizzle": false
+    },
+    "apps/deskohub-workspace-api": {
+      "entry": [
+        "build.ts!",
+        "src/{main,sandbox,container-smoke}.ts!",
+        "src/preview-*.ts!"
+      ],
+      "project": ["**/*.{ts,mjs}!"],
+      "bun": {
+        "entry": ["**/*.{test,test-utils}.{ts,mjs}", "production-checkout/**"]
+      }
+    },
+    "apps/deskohub-mobile": {
+      "entry": [
+        "src/workspace-ports.typecheck.ts!",
+        // Metro picks the file for each platform.
+        "src/**/*.{web,native,android,ios}.{ts,tsx}!",
+        "scripts/**/*.ts!"
+      ],
+      "project": ["**/*.{ts,tsx,js}!"],
+      "bun": { "entry": ["**/*.{test,test-utils}.{ts,tsx}"] },
+      "expo": { "config": ["app.json"] }
+    },
+    "apps/dhw": {
+      "entry": ["src/{main,build,workspace-ports.typecheck}.ts!"],
+      "project": ["src/**/*.ts!"],
+      "bun": { "entry": ["**/*.{test,test-utils}.ts"] }
+    },
+    "apps/*": {},
+    "packages/brand-motion": {
+      // Makes the checked-in animation files; its test compares the two.
+      "entry": ["src/loading-die/loading-die-document.ts!"],
+      "project": ["src/**/*.ts!"],
+      "bun": { "entry": ["**/*.test.ts"] },
+      "includeEntryExports": true
+    },
+    "packages/workspace-infrastructure": {
+      "entry": ["*.ts!", "scripts/*.{ts,mjs}!", "src/preview/**/*.mjs!"],
+      "project": ["**/*.{ts,mjs}!"],
+      "bun": { "entry": ["**/*.{test,test-utils}.{ts,mjs}"] }
+    },
+    "packages/{email,email-posthog,email-resend}": {
+      "project": ["**/*.{ts,tsx}!"],
+      "bun": {
+        "entry": [
+          "**/*.{test,test-utils,test-fixture,typecheck,mock}.{ts,tsx}",
+          "**/testing/**"
+        ]
+      },
+      "includeEntryExports": true
+    },
+    "packages/*": {
+      "project": ["src/**/*.{ts,tsx,mjs}!"],
+      "bun": {
+        "entry": [
+          "**/*.{test,test-utils,test-fixture,type-test,mock,preload}.{ts,tsx,mjs}",
+          "**/!(workspace-ports).typecheck.ts",
+          "**/{testing,fixtures}/**"
+        ]
+      },
+      "includeEntryExports": true
+    }
+  },
+  // The exceptions. A path is ignored only for the kinds of finding listed.
+  "ignoreIssues": {
+    // Here only as users of the packages.
+    "apps/**": ["exports", "types", "files"],
+    // The deployment program, not a library: it has no users to compare with.
+    "packages/workspace-infrastructure/**": ["exports", "types", "files"],
+    // Test tools.
+    "packages/{test-coverage,test-email}/**": ["exports", "types", "files"],
+    // Written by generators.
+    "**/generated/**": ["exports", "types", "files"],
+    // Pure lists of re-exports, which also name what only the package itself
+    // uses. A name nothing uses is still reported in the file that declares it.
+    "packages/{ares,cloudinary,cloudinary-image,dotypos,effect-schema-resolver,games,google-calendar,google-oidc,i18n,igloohome,nexi,osm,workspace-admin-api,workspace-customer-api,workspace-rpc}/src/index.ts": [
+      "exports",
+      "types"
+    ],
+    "packages/{email,email-posthog,email-resend}/index.ts": [
+      "exports",
+      "types"
+    ],
+    "packages/analytics-posthog/src/persons/index.ts": ["exports", "types"],
+    "packages/cloudinary/src/{runtime,server}.ts": ["exports", "types"],
+    "packages/brand-motion/src/loading-die/loading-die-document.ts": [
+      "exports"
+    ],
+    // The email preview renders the default export, through a re-export in the
+    // Workspace's `emails/` that knip doesn't follow.
+    "packages/workspace-backend/src/emails/*.tsx": ["exports"],
+    // Types that fail the typecheck when two lists drift apart. Nothing
+    // imports them.
+    "packages/workspace-admin-api/src/operation-surface-coverage.ts": ["types"],
+    "packages/workspace-backend/src/features/ports/{subscription-projections,transport-migration}.ts": [
+      "types"
+    ],
+    "packages/workspace-backend/src/features/administration-agent-tools/workspace-ports.typecheck.ts": [
+      "types"
+    ],
+    // The brand a typecheck compares with the other calendar IDs.
+    "packages/workspace-backend/src/shared/calendar-resource-config.ts": [
+      "types"
+    ],
+    // The migration generator reads every export.
+    "packages/workspace-backend/src/db/schema/migration-schema.ts": ["exports"],
+    // The folder the database tests migrate from.
+    "packages/workspace-backend/src/db/migrations-folder.ts": ["exports"],
+    // The end-to-end fixtures write to the database with it.
+    "packages/workspace-backend/src/db/excluded-column.ts": ["exports"],
+    // The source of the generated stylesheets; tests compare the two.
+    "packages/brand-tokens/src/index.ts": ["exports"],
+    // The algorithm behind every recorded document hash. The tests that check
+    // the record compute it.
+    "packages/workspace-domain/src/features/legal/legal-document-versions.ts": [
+      "exports"
+    ],
+    // The end-to-end run sends its own spans with it.
+    "packages/workspace-telemetry/src/telemetry-sinks.ts": ["exports"],
+    // The Dotypos stand-in the tests of every package run against.
+    "packages/dotypos/src/backend/in-memory-dotypos.ts": ["exports"],
+    // Sends the request an operation declares, in the tests of every adapter.
+    "packages/workspace-admin-api/src/operation-endpoints.ts": ["exports"],
+    // The longest a deletion can take, which tests hold against its deadline.
+    "packages/analytics-posthog/src/persons/service.ts": ["exports"],
+    // Preview environments on Cloud Run, ready but not switched on.
+    "packages/workspace-cloud-run/src/preview-*.ts": ["exports", "types"],
+    "packages/google-oidc/src/federated-id-token.ts": ["exports"],
+    "packages/workspace-backend/src/shared/backend/queue/preview-task-delivery.ts": [
+      "exports"
+    ],
+    // Forwarding a streamed answer from the API, built before its first use.
+    "packages/workspace-backend/src/shared/edge-gateway/stream-exchange-response.ts": [
+      "exports"
+    ],
+    "packages/workspace-rpc/src/http-exchange-policy.ts": ["exports"]
+  }
+}

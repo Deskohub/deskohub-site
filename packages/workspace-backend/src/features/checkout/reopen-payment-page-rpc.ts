@@ -2,6 +2,7 @@ import { NexiRuntimeConfig, NexiService } from "@deskohub/nexi";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Caller, PayStateRejected } from "@deskohub/workspace-rpc";
 import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
@@ -20,7 +21,6 @@ import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repos
 import { makeReviewSandboxOwnership } from "../review-accounts/backend/review-sandbox-ownership";
 import { CheckoutPaymentPageService } from "./backend/checkout/checkout-payment-page.service";
 import { PaymentPageProviderStatus } from "./backend/checkout/payment-page-provider-status";
-import { makeMockPaymentProvider } from "./backend/payment/mock-payment-provider";
 import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
 import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
 import {
@@ -28,6 +28,7 @@ import {
   PaymentProviderError,
   type PaymentReference,
 } from "./backend/payment/payment-provider";
+import { testPaymentProvider } from "./backend/payment/payment-providers";
 import { checkoutAccountAuthentication } from "./checkout-discount-runtime";
 
 export const reservationPaymentAuthorization = Effect.gen(function* () {
@@ -110,7 +111,6 @@ export const checkoutProviderLookup = Effect.fnUntraced(function* (
     Config.withDefault("")
   );
   const timeout = getNexiRequestTimeoutMilliseconds(stage);
-  const mockEnabled = stage === "preview" && mockPayments;
   const nexi = checkoutNexiService(timeout);
   // Only a Nexi attempt needs Nexi's runtime settings. Mock and already
   // closed orders do not consult that provider.
@@ -126,9 +126,7 @@ export const checkoutProviderLookup = Effect.fnUntraced(function* (
           })
       )
     );
-  const mock = mockEnabled
-    ? yield* makeMockPaymentProvider(Effect.succeed(true))
-    : undefined;
+  const mock = mockPayments ? yield* testPaymentProvider : undefined;
   return {
     timeout: Duration.millis(timeout),
     lookup: (provider: PaymentProvider) =>
@@ -176,7 +174,7 @@ export const reopenPaymentPageRpc = Effect.fnUntraced(function* ({
       pages.reopen({ locale, orderId, accessCookie })
     ).pipe(
       Effect.provide(services(mockPayments === true)),
-      Effect.mapError(() => new PayStateRejected())
+      answerFailure(() => new PayStateRejected())
     )
   );
 });

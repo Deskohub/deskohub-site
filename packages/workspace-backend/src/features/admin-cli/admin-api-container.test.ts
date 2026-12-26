@@ -1,13 +1,11 @@
 import { expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
-import {
-  WorkspaceDatabase,
-  type WorkspaceDatabase as WorkspaceDatabaseService,
-} from "../../db/database.service";
+import type { WorkspaceDatabase as WorkspaceDatabaseService } from "../../db/database.service";
 import {
   WorkspaceDatabaseAdvisoryLock,
   type WorkspaceDatabaseAdvisoryLock as WorkspaceDatabaseAdvisoryLockService,
 } from "../../db/postgres-advisory-lock";
+import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import {
   ContainerAuthGateway,
   type ContainerAuthGateway as ContainerAuthGatewayService,
@@ -34,13 +32,7 @@ const onlyAllowed: [Layer.Services<typeof AdminApiGatewayContainer>] extends [
 
 const processServices = Layer.mergeAll(
   // Building the gateway must not touch the database.
-  Layer.succeed(WorkspaceDatabase, {
-    get db(): never {
-      throw new Error("The gateway read the database while booting");
-    },
-    transaction: () =>
-      Effect.die(new Error("The gateway used the database while booting")),
-  }),
+  unusedWorkspaceDatabase,
   Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
   Layer.mock(ReviewAccounts)({})
 );

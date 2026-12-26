@@ -68,20 +68,11 @@ export const isUnsolicitedPartialPassRefund = (
 const tellRenewalRefund = (orderId: OrderId) =>
   queueRenewalChargeNotices(orderId, ["customer-refund", "staff-refund"]);
 
-/** How a renewal charge ends that Nexi never confirmed or refused in time. */
-export const unconfirmedRenewalChargeCode = "nexi_payment_unconfirmed";
-
 /** Ends the renewal its charge paid nothing for, and queues what to tell whom. */
 const settleUnpaidRenewal = Effect.fn("settleUnpaidRenewal")(function* (
   orderId: OrderId,
-  attemptId: PaymentAttemptId
+  isUnconfirmed: boolean
 ) {
-  const { db } = yield* WorkspaceTransaction;
-  const [attempt] = yield* db
-    .select({ failureCode: paymentAttempts.failureCode })
-    .from(paymentAttempts)
-    .where(eq(paymentAttempts.id, attemptId));
-  const isUnconfirmed = attempt?.failureCode === unconfirmedRenewalChargeCode;
   yield* endRenewalOfOrder(orderId, {
     reason: isUnconfirmed ? "not-renewed" : "payment-failed",
     at: yield* currentInstant,
@@ -255,7 +246,8 @@ export const canConfirmUnlimitedPass = Effect.fn("canConfirmUnlimitedPass")(
 /** Reconcile the pack from the authoritative order after shared settlement. */
 export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
   id: OrderId,
-  confirmedAttemptId?: PaymentAttemptId
+  confirmedAttemptId?: PaymentAttemptId,
+  options?: { readonly unconfirmedRenewalCharge?: boolean | undefined }
 ) {
   const { db, transaction } = yield* WorkspaceDatabase;
   return yield* transaction(
@@ -326,11 +318,6 @@ export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
       }
 
       if (isEndedUnpaidPaymentState(order.paymentState)) {
-        // An order that never got a payment attempt charged nothing, so its
-        // renewal may still try another.
-        yield* order.activePaymentAttemptId
-          ? settleUnpaidRenewal(id, order.activePaymentAttemptId)
-          : releaseRenewalOrder(id);
         if (pass.product === "unlimited") {
           yield* db
             .update(workspaceReservations)
@@ -340,7 +327,7 @@ export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
             })
             .where(eq(workspaceReservations.passId, id));
         }
-        yield* db
+        const [voided] = yield* db
           .update(passPurchases)
           .set({ status: "void" })
           .where(
@@ -348,7 +335,18 @@ export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
               eq(passPurchases.id, id),
               eq(passPurchases.status, "pending_payment")
             )
-          );
+          )
+          .returning({ id: passPurchases.id });
+        // An order that never got a payment attempt charged nothing, so its
+        // renewal may still try another.
+        if (voided) {
+          yield* order.activePaymentAttemptId
+            ? settleUnpaidRenewal(
+                id,
+                options?.unconfirmedRenewalCharge === true
+              )
+            : releaseRenewalOrder(id);
+        }
       }
       return undefined;
     })

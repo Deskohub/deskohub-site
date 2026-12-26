@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/shared/components/ui/dialog";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
-import { discountDialogContentClassName } from "./creation-dialogs";
+import { discountDialogFrame } from "./creation-dialogs";
 import { CustomerDiscountCodeCreationForm } from "./customer-code-creation";
 import type { AdminDiscount } from "./discount-administration.service";
 
@@ -34,7 +34,7 @@ export function CustomerDiscountCodeCreationDialog({
       }}
       open
     >
-      <DialogContent className={discountDialogContentClassName} locale={locale}>
+      <DialogContent {...discountDialogFrame} locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {m.discountsCustomerCodeCreateTitle({ customerName }, { locale })}

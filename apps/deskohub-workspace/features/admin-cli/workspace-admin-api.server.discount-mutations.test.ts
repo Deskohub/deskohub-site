@@ -89,9 +89,6 @@ const { ReservationAccessAdministration } = await import(
 const { ReservationAdministrationService } = await import(
   "@/features/administration/reservation-administration.service"
 );
-const { ReservationProductDetailsBackfill } = await import(
-  "@/features/reservation/backend/reservation-product-details-backfill.service"
-);
 const { CliAuthentication } = await import("./cli-authentication.service");
 const { AdminCliAdministrationApiHandlers } = await import(
   "./workspace-admin-api.server"
@@ -107,7 +104,6 @@ const UnusedAdministrationServices = Layer.mergeAll(
   Layer.mock(InvoiceAdministrationService, {}),
   Layer.mock(StandaloneAccessCodeAdministration, {}),
   Layer.mock(ReservationAdministrationService, {}),
-  Layer.mock(ReservationProductDetailsBackfill, {}),
   Layer.mock(ReservationAccessAdministration, {}),
   Layer.mock(AdministrationService, {}),
   Layer.mock(CliAuthentication, {}),

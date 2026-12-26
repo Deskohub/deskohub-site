@@ -195,9 +195,6 @@ test("seeds the exact rows and cleans them through the finalizer", async () => {
             expect(rows?.reservation.overrides?.dotyposReservationId).toBe(
               input.dotyposReservationId
             );
-            expect(rows?.accessGrant.scheduledAccessStartsAt).toEqual(
-              Temporal.Instant.from(providerProjection.reservation.startDate)
-            );
             expect(rows?.accessGrant.accessStartsAt).toEqual(
               Temporal.Instant.from(providerProjection.reservation.startDate)
             );

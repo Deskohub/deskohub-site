@@ -12,9 +12,11 @@ import type {
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { Effect, Logger, References } from "effect";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { withDatabaseQueryDetail } from "@/shared/testing/workspace-database-query-log.test-utils";
-import { makeDatabaseClient } from "../../db/database-client";
 import type { E2EBrowserSession } from "../browser-session";
 import { WorkspaceE2EError } from "../errors";
 import { E2EDatabase } from "../integrations/database.service";

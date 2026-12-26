@@ -43,7 +43,11 @@ export function InvoiceReviewDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] max-w-5xl flex-col"
+        // The preview gives up its height first; the dialog scrolls only on a
+        // screen too short for the rest. The footer has the bottom padding, which
+        // the body would lose there.
+        bodyClassName="flex min-h-130 shrink flex-col pb-0"
+        className="max-w-5xl"
         locale={locale}
       >
         <DialogHeader>
@@ -105,7 +109,7 @@ function InvoiceReviewPreview({
   readonly previewUrl: string | null;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-navy-blue/10 bg-navy-blue/5">
+    <div className="min-h-48 flex-1 overflow-y-auto rounded-xl border border-navy-blue/10 bg-navy-blue/5">
       {isPreviewing && (
         <div
           aria-live="polite"
@@ -155,28 +159,30 @@ function InvoiceReviewActions({
   readonly reviewTotal: string | null;
 }) {
   return (
-    <DialogFooter>
-      <DialogClose asChild>
-        <Button disabled={isCreating} type="button" variant="secondary">
-          {m.accountingInvoiceFormGoBack({}, { locale })}
+    <div className="pb-6">
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button disabled={isCreating} type="button" variant="secondary">
+            {m.accountingInvoiceFormGoBack({}, { locale })}
+          </Button>
+        </DialogClose>
+        <Button
+          disabled={
+            isCreating ||
+            isPreviewing ||
+            !open ||
+            !previewUrl ||
+            reviewTotal === null
+          }
+          onClick={onCreate}
+          tone="danger"
+          type="button"
+        >
+          {isCreating
+            ? m.accountingInvoiceFormCreating({}, { locale })
+            : m.accountingInvoiceFormCreate({}, { locale })}
         </Button>
-      </DialogClose>
-      <Button
-        disabled={
-          isCreating ||
-          isPreviewing ||
-          !open ||
-          !previewUrl ||
-          reviewTotal === null
-        }
-        onClick={onCreate}
-        tone="danger"
-        type="button"
-      >
-        {isCreating
-          ? m.accountingInvoiceFormCreating({}, { locale })
-          : m.accountingInvoiceFormCreate({}, { locale })}
-      </Button>
-    </DialogFooter>
+      </DialogFooter>
+    </div>
   );
 }

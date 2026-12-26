@@ -9,10 +9,8 @@ import {
   noCoworkBookingPasses,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
 import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
-import {
-  type NormalizedCoworkReservationOrder,
-  normalizedCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import type { NormalizedCoworkReservationOrder } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import type {
   CustomerLastReservationForKind,
   ReservationCheckoutAccount,
@@ -870,6 +868,43 @@ test("restores office attendees only for the verified contact and its originatin
     "redirect to /en-US/reservation/office?startsOn=2026-11-19"
   );
   expect(family.renderForm).toHaveBeenCalledTimes(1);
+});
+
+test("keeps a verified hold's price only as long as its family says so", async () => {
+  type HeldPrice = { readonly seats: number };
+  const holdPrice = mock(
+    ({
+      payState,
+    }: {
+      readonly payState: {
+        readonly reservation: { readonly seats: number };
+      };
+    }): HeldPrice | undefined => ({ seats: payState.reservation.seats })
+  );
+  const renderForm = mock(
+    (_form: ReservationPageForm<undefined, FakeValues, HeldPrice>): ReactNode =>
+      "office form"
+  );
+  const page = createReservationPage({
+    ...createPreloadFreeFamily(),
+    kind: "office" as const,
+    pathname: "/reservation/office" as const,
+    holdPrice,
+    renderForm,
+  });
+  const token = await officeCheckout.seal("en-US");
+  const renderEdit = async () => {
+    await renderContent(
+      await page.Page({ searchParams: Promise.resolve({ payState: token }) })
+    );
+    return renderForm.mock.calls.at(-1)?.[0].heldPrice;
+  };
+
+  expect(await renderEdit()).toEqual({
+    seats: officeCheckout.reservation.seats,
+  });
+  holdPrice.mockReturnValueOnce(undefined);
+  expect(await renderEdit()).toBeUndefined();
 });
 
 test("restores the office people from Pay for its author only", async () => {

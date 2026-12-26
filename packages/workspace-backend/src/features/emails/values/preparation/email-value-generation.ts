@@ -129,8 +129,6 @@ export const customerValueSnapshot = Effect.fn(
         stop({ state: "failed", reason: "customer-rejected", valueName }),
       EmailCustomerSelectionInvalid: () =>
         stop({ state: "failed", reason: "customer-rejected", valueName }),
-      CustomerValueUnauthorized: () =>
-        stop({ state: "failed", reason: "customer-unauthorized", valueName }),
     })
   );
 });

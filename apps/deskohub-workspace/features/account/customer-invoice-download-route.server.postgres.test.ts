@@ -47,13 +47,11 @@ import {
   userIdForEmail,
   verifyMagicLink,
 } from "./backend/auth/auth-handler.test-utils";
+import { makeAuthoritySessionRead } from "./backend/authority-session-read.test-utils";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import { CustomerAccountSections } from "./backend/customer-account-sections";
-import {
-  CustomerAuthentication,
-  makeAuthoritySessionRead,
-} from "./backend/customer-authentication.service";
+import { CustomerAuthentication } from "./backend/customer-authentication.service";
 import { CustomerDotyposAdapter } from "./backend/customer-dotypos-adapter.service";
 import { CustomerInvoiceService } from "./backend/customer-invoice.service";
 import {

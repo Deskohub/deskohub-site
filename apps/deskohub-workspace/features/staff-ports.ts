@@ -21,10 +21,7 @@ type WorkflowPageModules = {
   "/admin/vouchers": typeof import("@/app/[locale]/admin/vouchers/page").default;
 };
 
-type WorkflowDestination =
-  | keyof WorkflowPageModules
-  | `/admin/reservations?workflow=product-details-backfill`
-  | `/admin/administrators?workflow=legacy-administrator-backfill`;
+type WorkflowDestination = keyof WorkflowPageModules;
 
 /** A new staff destination requires its real page module before it can be registered. */
 type WorkflowBindings<
@@ -34,19 +31,8 @@ type WorkflowBindings<
   >,
 > = {
   readonly [Capability in keyof Groups]: {
-    readonly [Operation in keyof Groups[Capability]]: WorkflowPageFor<
-      Groups[Capability][Operation]["path"]
-    >;
+    readonly [Operation in keyof Groups[Capability]]: WorkflowPageModules[Groups[Capability][Operation]["path"]];
   };
 };
-
-type WorkflowPageFor<Path extends string> =
-  Path extends `${infer Page}?workflow=${string}`
-    ? Page extends keyof WorkflowPageModules
-      ? WorkflowPageModules[Page]
-      : never
-    : Path extends keyof WorkflowPageModules
-      ? WorkflowPageModules[Path]
-      : never;
 
 export type StaffBindings = WorkflowBindings<typeof staffHandoffs>;

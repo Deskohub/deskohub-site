@@ -8,6 +8,7 @@ import {
 } from "../../../emails/unlimited-pass-not-renewed";
 import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
 import { internalWorkspaceEmailSubject } from "../../../shared/backend/email/workspace-email-recipients";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 import type { RenewalNotice } from "./unlimited-renewal-notices";
 
 /** Sent once per renewal and reason, however often its delivery is retried. */
@@ -37,6 +38,10 @@ export const sendUnlimitedPassNotRenewedEmail = Effect.fn(
     ),
     idempotencyKey: `unlimited-pass-not-renewed:${notice.agreementId}:${notice.renewalOn}:${notice.kind}`,
     tags: ["workspace-unlimited-pass-not-renewed"],
-    metadata: { orderId: passId, renewalOn: notice.renewalOn },
+    metadata: {
+      orderId: passId,
+      renewalOn: notice.renewalOn,
+      deploymentEnvironment: yield* deploymentStageConfig.pipe(Effect.orDie),
+    },
   });
 });

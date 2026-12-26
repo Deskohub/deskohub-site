@@ -248,6 +248,7 @@ export function CoworkReservationForm({
   const [rejectedBooking, setRejectedBooking] = useState<{
     readonly date: string;
     readonly packId: OrderId;
+    readonly earlierBookingReleased: boolean;
   }>();
   const {
     entryTier: selectedTier,
@@ -285,10 +286,9 @@ export function CoworkReservationForm({
       ? bookingPasses?.packs.find((pack) => pack.id === packSelection.packId)
       : undefined;
   const workstationCovered = appliedPack?.tier === "reserved-desk-workstation";
-  const rejectedPackId =
-    rejectedBooking?.date === selection.date
-      ? rejectedBooking?.packId
-      : undefined;
+  const rejected =
+    rejectedBooking?.date === selection.date ? rejectedBooking : undefined;
+  const rejectedPackId = rejected?.packId;
   const packUnavailable =
     packSelection?.kind === "unavailable" ||
     (packSelection?.kind === "applied" &&
@@ -389,17 +389,8 @@ export function CoworkReservationForm({
 
   const checkoutForm = (
     <ReservationCheckoutForm
-      applyEntryPack={applyEntryPack}
       checkoutCustomer={checkoutCustomer}
-      advertisedPrice={
-        appliedPack
-          ? {
-              ...advertisedPrices.checkout,
-              sale: undefined,
-              total: { amount: packTotal },
-            }
-          : advertisedPrices.checkout
-      }
+      advertisedPrice={advertisedPrices.checkout}
       availability={
         packUnavailable
           ? {
@@ -412,15 +403,9 @@ export function CoworkReservationForm({
           : availability
       }
       checkoutSessionId={checkoutSessionId}
-      entryPackId={appliedPack?.id}
       form={form}
       getReservation={getCoworkCurrentReservationOrder}
       locale={locale}
-      onEntryPackUnavailable={() => {
-        if (appliedPack)
-          setRejectedBooking({ date: selection.date, packId: appliedPack.id });
-        router.refresh();
-      }}
       selectionSummary={getCoworkReservationSelectionSummary(selection, locale)}
       fields={{
         selection: coworkSelectionLink.params,
@@ -447,10 +432,30 @@ export function CoworkReservationForm({
           }
         },
       }}
+      space={{
+        // The pack pays for the desk, so only its add-ons are charged.
+        price: appliedPack && { total: { amount: packTotal } },
+        holderOnly: appliedPack !== undefined,
+        checkoutExtras: () => ({
+          ...(appliedPack && { entryPackId: appliedPack.id }),
+        }),
+        onOfferRefused: (outcome) => {
+          if (appliedPack) {
+            setRejectedBooking({
+              date: selection.date,
+              packId: appliedPack.id,
+              ...outcome,
+            });
+          }
+          router.refresh();
+        },
+        siteTool: { applyEntryPack, entryPackId: appliedPack?.id },
+      }}
     >
       <div aria-live="polite" className="empty:absolute">
         {packSelection?.kind === "invalid-link" || packUnavailable ? (
           <CoworkEntryPackUnavailable
+            earlierBookingReleased={rejected?.earlierBookingReleased === true}
             invalidLink={packSelection?.kind === "invalid-link"}
             locale={locale}
             onClear={payByCard}

@@ -6,6 +6,7 @@ file($name, $body) where {
   $name <: r".*(?:apps/deskohub-workspace/(?:(?:app|db|emails|features|scripts|shared)/.*|[^/]+)|packages/.*)\.(?:ts|tsx|mts|cts)$",
   not $name <: r".*/generated/.*",
   $body <: r"(?s).*\.\.\..*",
+  $body <: r"(?s).*[?:]\s*(?:\{\s*(?:\}|/[/*])|/[/*]).*",
   $body <: contains bubble {
     or {
       `...($condition ? {} : $value)` as $conditional_spread,

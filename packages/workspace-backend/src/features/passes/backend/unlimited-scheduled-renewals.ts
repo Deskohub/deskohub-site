@@ -9,7 +9,6 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
-import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getUnlimitedPassPrice } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { catalogCoffeeAmountMinor } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -51,7 +50,6 @@ import { makeDiscountCommitment } from "../../discounts/commitment";
 import {
   hasUnlimitedPassFirstDayEnded,
   settlePassPurchase,
-  unconfirmedRenewalChargeCode,
 } from "./entry-pack-settlement";
 import { readPassDesksToKeep } from "./pass-desks";
 import { readUnlimitedPassDays } from "./settle-unlimited-pass-days";
@@ -182,8 +180,8 @@ const settleInterruptedOrder = Effect.fn("settleInterruptedRenewalOrder")(
       purchase?.holdsExpireAt &&
       Temporal.Instant.compare(now, purchase.holdsExpireAt) < 0 &&
       days.every(
-        ({ reservationState, failureCode }) =>
-          failureCode !== ambiguousPassDayHoldCode &&
+        ({ reservationState, holdOutcome }) =>
+          holdOutcome !== "ambiguous" &&
           (reservationState === "held" || reservationState === "creating_hold")
       );
     if (!canFinish) yield* abandonRenewalOrder(orderId);
@@ -504,7 +502,8 @@ const settleStartedCharges = Effect.fn("settleStartedRenewalCharges")(
                 orderId,
                 id: attempt.id,
                 state: "expired",
-                failureCode: unconfirmedRenewalChargeCode,
+                failureCode: "nexi_payment_unconfirmed",
+                unconfirmedRenewalCharge: true,
               })
             : Effect.void
         ),

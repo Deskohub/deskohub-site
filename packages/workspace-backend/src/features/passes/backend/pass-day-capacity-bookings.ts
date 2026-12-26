@@ -14,7 +14,10 @@ import {
   toTableBookings,
   workspaceBookingSeatCount,
 } from "../../checkout/backend/reservation/workspace-table-occupancy";
-import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
+import {
+  decodeBookedReservation,
+  isActiveReservation,
+} from "../../reservation/backend/booked-reservation";
 import {
   getUnobservedOpenSpaceMoveBookings,
   isTeamTableCapacityClaim,
@@ -112,7 +115,7 @@ const matchingProviderHolds = (
   EffectArray.dedupeWith(
     reservations.filter(
       (record) =>
-        (record.status === "NEW" || record.status === "CONFIRMED") &&
+        isActiveReservation(record) &&
         (intent.providerReservationId === null
           ? matchesUnlimitedPassDayHold(record, hold)
           : intent.providerReservationId === record.id)
@@ -134,9 +137,7 @@ export const locateOmittedPassDays = Effect.fnUntraced(function* <
   intents: readonly PendingPassDayCapacity[]
 ) {
   const listed = new Set(
-    records.flatMap(({ id, status }) =>
-      status === "NEW" || status === "CONFIRMED" ? [id] : []
-    )
+    records.filter(isActiveReservation).map(({ id }) => id)
   );
   const omitted = intents.flatMap(({ moveClaim, providerReservationId: id }) =>
     // A move keeps its seat until it settles.
@@ -265,7 +266,7 @@ const getPassDayCapacityInventory = (
   const countedPassDayIds = new Set<CapacityReservation["id"]>();
   // Match local claims against the same provider records counted in occupancy.
   const activeReservations = reservations.filter((record) => {
-    if (record.status !== "NEW" && record.status !== "CONFIRMED") return false;
+    if (!isActiveReservation(record)) return false;
     if (!passDayIds.has(record.id)) return true;
     if (countedPassDayIds.has(record.id)) return false;
     countedPassDayIds.add(record.id);

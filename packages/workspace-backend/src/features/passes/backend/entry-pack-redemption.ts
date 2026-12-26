@@ -6,6 +6,7 @@ import type { CustomerAccountId } from "@deskohub/workspace-domain/features/acco
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { PassStatus } from "@deskohub/workspace-domain/features/passes/pass";
 import type { PassTier } from "@deskohub/workspace-domain/features/passes/pass-offer";
+import type { EarlierBookingRelease } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -39,9 +40,7 @@ import { getUnlimitedPassCoverageTiers } from "./unlimited-pass-window";
 
 export class EntryPackUnavailableError extends Data.TaggedError(
   "EntryPackUnavailableError"
-)<Record<string, never>> {}
-
-export const entryPackUnavailableFailureCode = "entry_pack_unavailable";
+)<EarlierBookingRelease> {}
 
 export type EntryPackRedemption = {
   readonly passId: OrderId;

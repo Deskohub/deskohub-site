@@ -1,6 +1,5 @@
 import type { AdministrationPassWithdrawalDayType } from "@deskohub/workspace-admin-api";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
-import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect } from "effect";
@@ -59,9 +58,7 @@ export const readUnreleasedPassDays = Effect.fn(
     isAfterAccess(serviceDate)
   );
   const doubled = yield* findMarkedPassDayBookings(
-    uncancelled.filter(
-      ({ failureCode }) => failureCode === ambiguousPassDayHoldCode
-    )
+    uncancelled.filter(({ holdOutcome }) => holdOutcome === "ambiguous")
   );
   const days = new Map<PlainDate, UnreleasedPassDay>();
   for (const { day, bookedOn } of held) {
@@ -74,9 +71,7 @@ export const readUnreleasedPassDays = Effect.fn(
   }
   for (const day of uncancelled) {
     const askedFor =
-      day.failureCode === ambiguousPassDayHoldCode
-        ? "two-bookings"
-        : "booking-not-found";
+      day.holdOutcome === "ambiguous" ? "two-bookings" : "booking-not-found";
     days.set(day.serviceDate, {
       date: day.serviceDate,
       reason: day.passDayHoldRequestedAt ? askedFor : "not-cancelled",

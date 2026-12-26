@@ -65,11 +65,14 @@ mock.module("@/features/legal/actions", () => ({
     Promise.resolve<MarketingActionResult>({ data: { status: "saved" } }),
   saveAccountAnalyticsPreference: (_input: { readonly granted: boolean }) =>
     Promise.resolve<MarketingActionResult>({ data: null }),
+  readSignedInAccountAnalyticsPreference: () =>
+    Promise.resolve<MarketingActionResult>({ data: null }),
   resolveSilentAnalyticsGrantForDevice: () =>
     Promise.resolve<MarketingActionResult>({ data: null }),
 }));
 
 mock.module("@/features/account/analytics-identity", () => ({
+  countAnalyticsAccountChanges: () => 0,
   getAnalyticsAccountIdentity: () => ({ status: "anonymous" }),
   subscribeAnalyticsAccountIdentity: () => () => undefined,
 }));

@@ -10,7 +10,7 @@ import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/feature
 import { Effect, Layer, Option } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { Locale } from "@/features/i18n";
-import { isReservationSupersedable } from "@/features/reservation/backend/reservation-supersession";
+import { findSupersedableHold } from "@/features/reservation/backend/reservation-supersession";
 import {
   getBookedPeopleQuery,
   ReservationInvitees,
@@ -41,8 +41,8 @@ export const findCheckoutOfficeSelectionForVisitor = Effect.fn(
   const reservation = yield* reservations.findById(state.orderId);
   if (
     reservation?.reservationDetails.kind !== kind ||
-    !isReservationSupersedable(reservation) ||
-    !reservation.reservationHoldExpiresAt
+    !reservation.reservationHoldExpiresAt ||
+    !findSupersedableHold(reservation)
   ) {
     return Option.none<CheckoutOfficeSelection>();
   }

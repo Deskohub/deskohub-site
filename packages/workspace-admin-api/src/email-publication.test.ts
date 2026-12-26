@@ -12,12 +12,11 @@ import {
   emailDocumentRequiredTriggers,
   emailDocumentUsesDiscounts,
   emailDraftProblems,
-  emailPublicationProblems,
-  englishEmailDocumentProblem,
   referencedEmailValueNames,
   requiredEmailLocale,
   requiredEmailValueNames,
 } from "./email-publication";
+import { englishEmailDocumentProblem } from "./email-publication.test-utils";
 import { EmailDocument, EmailDraft, type EmailInlinePart } from "./emails";
 
 const publish = Schema.decodeUnknownResult(EmailDocumentForPublication);
@@ -606,7 +605,9 @@ describe("publication problems", () => {
     values: [],
   };
   const problems = (input: Schema.JsonObject) =>
-    emailPublicationProblems(Schema.decodeUnknownSync(EmailDocument)(input));
+    emailDraftProblems(Schema.decodeUnknownSync(EmailDocument)(input)).map(
+      englishEmailDocumentProblem
+    );
   const bothLanguages = (overrides: Schema.JsonObject) => ({
     "cs-CZ": { ...translation, ...overrides },
     "en-US": { ...translation, ...overrides },

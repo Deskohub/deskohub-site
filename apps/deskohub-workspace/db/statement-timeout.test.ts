@@ -14,10 +14,12 @@ import {
 } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { WorkspaceDatabase } from "./database.service";
-import { makeDatabaseClient } from "./database-client";
 
 const postgresDatabase = await connectWorkspacePostgresTestDatabase();
 const databaseUrl = process.env.WORKSPACE_TEST_DATABASE_URL ?? "";

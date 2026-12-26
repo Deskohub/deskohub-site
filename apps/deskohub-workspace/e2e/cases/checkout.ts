@@ -1,8 +1,7 @@
+import type { WorkspaceEmailDetail } from "@deskohub/workspace-backend/emails/workspace-email-detail";
 import { Effect } from "effect";
 import { HttpClient } from "effect/http";
 import { meetingRoomEmailDetails } from "@/emails/_components/reservation-email-details";
-import { renderWorkspaceEmailDetailsText } from "@/emails/workspace-email-detail";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import {
   formatReservationDisplayDate,
@@ -46,6 +45,7 @@ import {
   nexiSandboxRetryDelayMs,
 } from "../checkout/nexi-sandbox-retry";
 import {
+  explainFailedPaymentStart,
   getOrderStatusPageUrl,
   type HostedPaymentPage,
   submitPaymentAndWaitForHostedPage,
@@ -92,6 +92,15 @@ import type {
   WorkspaceE2ECaseContext,
 } from "../types";
 import { isExpectedCheckoutStatusUrl, makeUrl, setSearchParams } from "../urls";
+
+/** The rows as the plain-text part of an email lists them. */
+const renderWorkspaceEmailDetailsText = (
+  details: readonly WorkspaceEmailDetail[]
+): readonly string[] =>
+  details.map(
+    ({ label, value, lines = [], note }) =>
+      `${label}: ${[value, ...lines].join(", ")}${note ? ` (${note})` : ""}`
+  );
 
 // A focused case test can supply a result only for a step with that result
 // type. The regular runner remains the default for every step.
@@ -572,11 +581,14 @@ const openHostedCheckout = (
   return Effect.flatMap(openSession, (browser) => {
     const launch =
       data.savedCard || options.realProviderOnly
-        ? submitPaymentAndWaitForHostedPage({
-            config,
-            paymentProvider,
-            session: browser,
-          })
+        ? explainFailedPaymentStart(
+            options.orderId,
+            submitPaymentAndWaitForHostedPage({
+              config,
+              paymentProvider,
+              session: browser,
+            })
+          )
         : submitPaymentWithConnectionFallback(options.orderId, {
             config,
             paymentProvider,
@@ -672,7 +684,7 @@ const restartSandboxRejectedPayment = (
       state.checkoutRow = yield* retireRejectedAttempt(
         orderId,
         paymentAttemptId,
-        NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+        { fallback: true }
       );
       yield* openPage(browser, config, statusPageUrl, {
         timeoutMs: config.timeouts.browserNavigation,
@@ -695,6 +707,7 @@ const restartSandboxRejectedPayment = (
       afterSandboxRejection: true,
       label: "sandbox-rejected payment",
       orderId,
+      previewLogs: config.previewLogs,
       session: browser,
       timeouts: config.timeouts,
     });

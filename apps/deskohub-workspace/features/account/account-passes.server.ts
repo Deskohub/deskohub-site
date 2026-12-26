@@ -1,13 +1,11 @@
 import "server-only";
 
-import {
-  type AccountEntryPackHolding,
-  type AccountEntryPackHoldings,
-  readAccountEntryPackHoldings,
+import type {
+  AccountEntryPackHolding,
+  AccountEntryPackHoldings,
 } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
-import { Effect, type Layer } from "effect";
+import { Effect } from "effect";
 import { cache } from "react";
-import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import type { EntryPackGiftState } from "@/features/passes/backend/entry-pack-gift";
@@ -68,7 +66,7 @@ export type AccountPasses =
 const timeZone = workspaceSiteConstants.location.timeZone;
 
 /** Formats the holdings for the account page in `locale`. */
-function formatAccountPasses(
+export function formatAccountPasses(
   holdings: AccountEntryPackHoldings,
   locale: Locale
 ): AccountPasses {
@@ -97,17 +95,6 @@ function formatAccountPasses(
     ),
   };
 }
-
-export const loadAccountPasses = (
-  locale: Locale,
-  profileLayer: Layer.Layer<
-    CustomerProfileService,
-    unknown
-  > = CustomerProfileService.Live
-) =>
-  readAccountEntryPackHoldings(profileLayer).pipe(
-    Effect.map((holdings) => formatAccountPasses(holdings, locale))
-  );
 
 export const loadCustomerAccountPasses = cache(
   (locale: Locale): Promise<AccountPasses> =>

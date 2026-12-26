@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Schema } from "effect";
 import { readJsonFile } from "@/shared/testing/json-file.test-utils";
@@ -109,6 +109,43 @@ describe("deploy-workspace-production workflow", () => {
     ]) {
       expect(stepIndexOfName(name)).toBeLessThan(stepIndexOfName(later));
     }
+  });
+
+  test("builds the backend image with the feature flags the website build read", () => {
+    const build = stepByName("Build staged production deployment");
+    expect(doc.jobs["vercel-build"].outputs?.["feature-flag-snapshot"]).toBe(
+      `\${{ steps.${build.id}.outputs.feature-flag-snapshot }}`
+    );
+
+    const name = "Take over the feature flags the website build read";
+    const takeOver = stepByName(name);
+    const image = stepByName("Build and push the checked-out commit");
+    expect(doc.jobs["gcp-stage"].steps).toContain(takeOver);
+    expect(takeOver.env).toEqual({
+      RELEASE_FEATURE_FLAG_SNAPSHOT:
+        "$" + "{{ needs.vercel-build.outputs.feature-flag-snapshot }}",
+    });
+    expect(takeOver.run).toBe(
+      "bun scripts/sync-posthog-feature-flags.ts --release"
+    );
+    expect(stepIndexOfName(name)).toBeLessThan(
+      stepIndexOfName(image.name ?? "")
+    );
+
+    // The image comes from the commit, so the file has to follow it there.
+    const script = image.run ?? "";
+    const snapshotFile =
+      "packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts";
+    expect(existsSync(resolve(import.meta.dir, "../../..", snapshotFile))).toBe(
+      true
+    );
+    expect(script).toContain(`snapshot=${snapshotFile}`);
+    const copy = script.indexOf('cp "$snapshot" "$context/$snapshot"');
+    expect(copy).toBeGreaterThan(script.indexOf("git archive"));
+    expect(copy).toBeLessThan(script.indexOf("docker buildx build"));
+
+    // The website build already holds the key; GitHub needs no copy of it.
+    expect(rawWorkflow).not.toContain("secrets.POSTHOG");
   });
 
   test("typechecks the Workspace on the runner because the Vercel build only builds", () => {

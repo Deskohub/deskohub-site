@@ -852,7 +852,7 @@ const reviewFailed = (
  * signs a new token, so it is safe to treat as not applied.
  */
 const mayHaveApplied = (kind: CheckoutRetryKind) =>
-  kind === "service_unavailable";
+  kind === "service_unavailable" || kind === "service_unavailable_released";
 
 const reviewRetryable = (
   review: ReviewState,

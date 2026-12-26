@@ -16,6 +16,15 @@ const allowedDependencies = new Set([
 const forbidden =
   /^(?:node:|bun:|server-only$|(?:bun|effect-rpc-baseline|next|react|react-dom|better-auth|jose|drizzle-orm|pg|postgres)(?:\/|$)|@\/|@(?:better-auth|google-cloud|vercel)\/|@deskohub\/(?!(?:i18n\/locale-registry$|cache-tag-hash$|(?:standard-schema|workspace-admin-api|workspace-customer-api)(?:\/|$)))|(?:.*\/)?apps\/)/;
 
+/**
+ * The administration API's modules that declare its HTTP endpoints, and the
+ * root, which exports them. The contract imports the module of the shape it
+ * shares instead, and that module may not import these either. A type import
+ * is erased.
+ */
+const administrationEndpointModules =
+  /\/workspace-admin-api\/src\/(?:index|administrators|campaign-operation-endpoints|operation-endpoints|workspace-admin-api|workspace-admin-http-api)\.ts$/;
+
 type DependencyMap = Readonly<Record<string, string>>;
 
 interface PackageDependencies {
@@ -81,6 +90,9 @@ test("the RPC and testing exports bundle without server or provider modules", as
             throw new Error(
               `Import ${args.path} reached from ${args.importer}`
             );
+          });
+          build.onLoad({ filter: administrationEndpointModules }, (args) => {
+            throw new Error(`The contract bundles ${args.path}`);
           });
         },
       },

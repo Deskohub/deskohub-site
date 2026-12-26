@@ -1,4 +1,3 @@
-import { claimEntryPackGifts } from "@deskohub/workspace-backend/features/passes/backend/claim-entry-pack-gifts";
 import {
   canInvite,
   canResend,
@@ -10,7 +9,6 @@ export {
   readEntryPackGiftState,
   recoverEntryPackGiftClaims,
 } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-gift-states";
-export { claimEntryPackGifts };
 
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";

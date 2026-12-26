@@ -507,7 +507,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_unfulfillable, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_unfulfillable, emailFailed=false, failedAt=<Instant>)",
         "Error Paid fulfillment failure marker failed (orderId=reservation-id, failureCode=dotypos_reservation_unfulfillable, cause=<EffectDrizzleQueryError>) {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
@@ -535,7 +535,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_unfulfillable, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_unfulfillable, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -584,7 +584,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -615,7 +615,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -646,7 +646,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -674,7 +674,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -719,7 +719,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=fulfillment_completion_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=fulfillment_completion_failed, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -773,7 +773,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_failed, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -825,7 +825,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=fulfillment_access_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=fulfillment_access_failed, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -970,7 +970,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=fulfillment_email_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=fulfillment_email_failed, emailFailed=true, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -1218,7 +1218,7 @@ describe("ReservationFulfillment.run trace", () => {
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
-        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=fulfillment_completion_failed, failedAt=<Instant>)",
+        "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=fulfillment_completion_failed, emailFailed=false, failedAt=<Instant>)",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -1530,7 +1530,7 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
       [
         "span reservationFulfillment.recordDelivery",
         "call ledger.findByActiveCustomerEmailDeliveryId(resend-delivery-id)",
-        "call ledger.markCustomerEmailDeliveryFailed(customerEmailDeliveryId=resend-delivery-id, failureCode=fulfillment_email_failed, failedAt=<Instant>)",
+        "call ledger.markCustomerEmailDeliveryFailed(customerEmailDeliveryId=resend-delivery-id, failedAt=<Instant>)",
       ]
     `);
   });
@@ -1551,7 +1551,7 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
       [
         "span reservationFulfillment.recordDelivery",
         "call ledger.findByActiveCustomerEmailDeliveryId(resend-delivery-id)",
-        "call ledger.markCustomerEmailDeliveryFailed(customerEmailDeliveryId=resend-delivery-id, failureCode=fulfillment_email_failed, failedAt=<Instant>)",
+        "call ledger.markCustomerEmailDeliveryFailed(customerEmailDeliveryId=resend-delivery-id, failedAt=<Instant>)",
         "Info Resend delivery failure ignored: reservation delivery state is newer or changed concurrently (workspaceReservationId=reservation-id, fulfillmentState=awaiting_delivery) {} in reservationFulfillment.recordDelivery",
       ]
     `);
@@ -1573,7 +1573,7 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
       [
         "span reservationFulfillment.recordDelivery",
         "call ledger.findByActiveCustomerEmailDeliveryId(resend-delivery-id)",
-        "call ledger.markCustomerEmailDeliveryFailed(customerEmailDeliveryId=resend-delivery-id, failureCode=fulfillment_email_failed, failedAt=<Instant>)",
+        "call ledger.markCustomerEmailDeliveryFailed(customerEmailDeliveryId=resend-delivery-id, failedAt=<Instant>)",
       ]
     `);
   });

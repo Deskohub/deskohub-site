@@ -135,7 +135,7 @@ function makeCustomerInvoiceService(
   ) {
     const invoice = yield* records.find(invoiceId);
     return yield* renderInvoicePdfFile(invoice.document).pipe(
-      Effect.catch(() => failCustomerInvoicesLoad("invoice.pdf"))
+      Effect.catch((cause) => failCustomerInvoicesLoad("invoice.pdf", cause))
     );
   });
 
@@ -144,7 +144,9 @@ function makeCustomerInvoiceService(
   )(function* (invoiceId: string) {
     const document = yield* records.correctiveDocument(invoiceId);
     return yield* renderCorrectiveDocumentPdfFile(document).pipe(
-      Effect.catch(() => failCustomerInvoicesLoad("corrective-document.pdf"))
+      Effect.catch((cause) =>
+        failCustomerInvoicesLoad("corrective-document.pdf", cause)
+      )
     );
   });
 

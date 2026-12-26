@@ -83,9 +83,7 @@ type StatusClient = {
   ) => Effect.Effect<StatusReply, CheckoutStatusUnavailable>;
 };
 
-const revalidateTag = mock(
-  (_tag: string, _profile: { readonly expire: number }) => {}
-);
+const revalidateTag = mock((_tag: string, _profile: string) => {});
 const recordedAnalytics: string[] = [];
 const sandboxLookups: Array<{
   readonly orderId: string;
@@ -102,6 +100,12 @@ let reply: Effect.Effect<StatusReply, CheckoutStatusUnavailable> = Effect.fail(
 mock.module("server-only", () => ({}));
 const cache = await import("next/cache");
 mock.module("next/cache", () => ({ ...cache, revalidateTag }));
+const afterResponse: Array<() => Promise<void>> = [];
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({
+  ...nextServer,
+  after: (callback: () => Promise<void>) => afterResponse.push(callback),
+}));
 mock.module("@/shared/backend/queue/vercel-queue-publisher", () => ({
   VercelQueuePublisher: Layer.succeed(QueuePublisher, {
     publish: (publication) =>
@@ -216,13 +220,14 @@ const respond = (
 beforeEach(() => {
   queue = makeMemoryQueue();
   revalidateTag.mockClear();
+  afterResponse.length = 0;
   recordedAnalytics.length = 0;
   sandboxLookups.length = 0;
   payloads.length = 0;
   sandboxStatus = Option.none();
 });
 
-test("expires the refresh's tags and records its payment analytics without publishing its queue messages", async () => {
+test("refreshes the tags after the response and records its payment analytics without publishing its queue messages", async () => {
   respond(
     {
       authorized: true,
@@ -242,9 +247,11 @@ test("expires the refresh's tags and records its payment analytics without publi
 
   expect(Exit.isSuccess(exit)).toBe(true);
   expect(queue.published()).toEqual([]);
-  expect(revalidateTag.mock.calls.map(([tag]) => tag)).toEqual([
-    workspaceCacheTags.reservationRecords,
-    workspaceCacheTags.reservations,
+  expect(revalidateTag).not.toHaveBeenCalled();
+  for (const callback of afterResponse) await callback();
+  expect(revalidateTag.mock.calls).toEqual([
+    [workspaceCacheTags.reservationRecords, "max"],
+    [workspaceCacheTags.reservations, "max"],
   ]);
   expect(recordedAnalytics).toEqual(["completed"]);
   expect(payloads).toEqual([
@@ -318,14 +325,22 @@ test("fails the load when the backend cannot read the status", async () => {
 
   expect(Exit.isFailure(exit)).toBe(true);
   expect(queue.published()).toEqual([]);
+  for (const callback of afterResponse) await callback();
   expect(revalidateTag).not.toHaveBeenCalled();
 });
 
-test("fails the load on a status the domain schema rejects", async () => {
-  respond({
-    authorized: true,
-    status: { ...failedTableStatus, status: "unknown_status" },
-  });
+test("fails the load on a status the domain schema rejects, and still refreshes its tags", async () => {
+  respond(
+    {
+      authorized: true,
+      status: { ...failedTableStatus, status: "unknown_status" },
+    },
+    [workspaceCacheTags.reservations]
+  );
 
   expect(Exit.isFailure(await load())).toBe(true);
+  for (const callback of afterResponse) await callback();
+  expect(revalidateTag.mock.calls).toEqual([
+    [workspaceCacheTags.reservations, "max"],
+  ]);
 });

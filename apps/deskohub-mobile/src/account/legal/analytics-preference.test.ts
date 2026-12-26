@@ -254,6 +254,23 @@ describe("saveAnalyticsPreferenceAtom", () => {
     screen.close();
   });
 
+  test("withdraws over an earlier account grant that arrived meanwhile", async () => {
+    const screen = await openScreen({
+      stored: { kind: "undecided" },
+      granted: true,
+    });
+    screen.workspace.onAnalyticsConsentRequest = () =>
+      void screen.device.consent.applyAccountDecision({
+        analytics: true,
+        decidedAt: "2026-10-01T08:00:00.000Z",
+      });
+
+    await screen.save(false);
+
+    expect(screen.device.consent.status()).toBe("denied");
+    screen.close();
+  });
+
   test("leaves this device when another account signed in meanwhile", async () => {
     const screen = await openScreen({ granted: true });
     screen.workspace.onAnalyticsConsentRequest = () =>

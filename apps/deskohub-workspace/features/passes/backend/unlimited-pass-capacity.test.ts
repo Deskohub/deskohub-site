@@ -24,12 +24,13 @@ import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-util
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { workspaceProductMonitorOptionTableTags } from "@/features/checkout/product-catalog";
 import { orderIdSchema } from "@/features/order";
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
+import { unreleasedTeamTables } from "@/features/team-table/backend/team-table-services.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   getBookableUnlimitedStartMatrix,
-  getBookableUnlimitedStarts,
   withUnlimitedPassCapacity,
 } from "./unlimited-pass-capacity";
 import {
@@ -234,8 +235,7 @@ test("Reserved Desk excludes a window with free seats every day but no common de
     ],
   });
   const selection = { tier: "reserved-desk" } as const;
-  const bookable = await getBookableUnlimitedStarts({
-    selection,
+  const { "reserved-desk": bookable } = await getBookableUnlimitedStartMatrix({
     startsOn: startDate,
     endsBefore: nextDate.add({ days: 1 }),
   }).pipe(Effect.provide(services), Effect.runPromise);
@@ -444,7 +444,9 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
       })
     ).pipe(
       Effect.provide(
-        WorkspaceTableAssignmentService.Default.pipe(Layer.provide(services))
+        WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
+          Layer.provide(services)
+        )
       ),
       Effect.runPromise
     );
@@ -494,6 +496,12 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
   ).pipe(
     Effect.provide(
       WorkspaceAvailabilityService.Default.pipe(
+        Layer.provide(
+          Layer.merge(
+            unreleasedTeamTables,
+            CoworkPassesReleaseGate.fromDecision(false)
+          )
+        ),
         Layer.provide(Layer.mergeAll(services, advisory))
       )
     ),

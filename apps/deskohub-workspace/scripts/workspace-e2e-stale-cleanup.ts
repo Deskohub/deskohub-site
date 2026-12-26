@@ -5,6 +5,7 @@ import { getWorkspaceE2ECapacityInterval } from "../e2e/capacity";
 import { getDatasourceConfig } from "../e2e/config";
 import { makeE2EEnvironment } from "../e2e/e2e-env";
 import { reconcileStaleDotyposReservations } from "../e2e/integrations/dotypos";
+import { runStandaloneWorkspaceEffect } from "../shared/backend/standalone-workspace-effect";
 
 const unexpectedArguments = process.argv
   .slice(2)
@@ -22,7 +23,11 @@ const cleanupExit = await reconcileStaleDotyposReservations(
   datasourceConfig,
   interval,
   apply
-).pipe(Effect.provide(Logger.layer([])), Effect.runPromiseExit);
+).pipe(
+  Effect.provide(Logger.layer([])),
+  Effect.exit,
+  runStandaloneWorkspaceEffect("workspace-e2e.stale-cleanup")
+);
 
 if (Exit.isFailure(cleanupExit)) {
   process.stderr.write("Workspace E2E stale reservation cleanup failed.\n");

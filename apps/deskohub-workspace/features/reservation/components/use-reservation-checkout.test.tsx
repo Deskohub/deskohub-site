@@ -10,8 +10,10 @@ import {
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useAction } from "next-safe-action/hooks";
 import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office-checkout";

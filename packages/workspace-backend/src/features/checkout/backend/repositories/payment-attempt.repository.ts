@@ -1,5 +1,8 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
+import {
+  isCardPaymentProvider,
+  type PaymentProvider,
+} from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { OrderKind } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -68,8 +71,7 @@ export type ProviderPaymentAttempt = PaymentAttempt & {
 export const isProviderPaymentAttempt = (
   attempt: PaymentAttempt
 ): attempt is ProviderPaymentAttempt =>
-  (attempt.provider === "nexi" || attempt.provider === "mock") &&
-  attempt.providerOrderId !== null;
+  isCardPaymentProvider(attempt.provider) && attempt.providerOrderId !== null;
 
 /**
  * A payment attempt as the customer may see it: what was charged and refunded

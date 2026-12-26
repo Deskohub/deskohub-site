@@ -62,6 +62,7 @@ import { testAccountingStorage } from "@/features/accounting/backend/accounting-
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
+import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import {
   PaymentProviderError,
@@ -307,6 +308,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
       )
     )
   );
+  const analytics = recordCheckoutAnalytics();
   const services = Layer.mergeAll(
     suite.layer,
     lock,
@@ -314,6 +316,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
     mail,
     gateway,
     sections,
+    analytics.layer,
     signedInAuthentication(accountId),
     publishedPaymentDocuments(
       CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(true)
@@ -550,6 +553,7 @@ export const openRenewalScenario = async (firstDay = "2034-01-02") => {
 
   return {
     accountId,
+    analytics,
     charges,
     checks,
     email,

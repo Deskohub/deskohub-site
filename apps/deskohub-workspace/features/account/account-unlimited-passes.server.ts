@@ -1,9 +1,6 @@
 import "server-only";
 
-import {
-  type AccountUnlimitedPassHolding,
-  readAccountUnlimitedPassHoldings,
-} from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
+import type { AccountUnlimitedPassHolding } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
 import type {
   UnlimitedAutoRenewalFailure,
   UnlimitedAutoRenewalStopReason,
@@ -107,7 +104,7 @@ const formatAccountAutoRenewal = (
 };
 
 /** Formats the holdings for the account page in `locale`. */
-const formatAccountUnlimitedPass = (
+export const formatAccountUnlimitedPass = (
   pass: AccountUnlimitedPassHolding,
   locale: Locale
 ): AccountUnlimitedPass => {
@@ -160,16 +157,6 @@ const formatAccountUnlimitedPass = (
       return { ...summary, status: pass.status };
   }
 };
-
-export const loadAccountUnlimitedPasses = (locale: Locale) =>
-  readAccountUnlimitedPassHoldings().pipe(
-    Effect.map(
-      (passes): AccountUnlimitedPasses =>
-        passes === "unavailable"
-          ? passes
-          : passes.map((pass) => formatAccountUnlimitedPass(pass, locale))
-    )
-  );
 
 export const loadCustomerAccountUnlimitedPasses = cache((locale: Locale) =>
   accountUnlimitedPassHoldingsWithTransport(locale).pipe(

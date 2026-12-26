@@ -33,7 +33,7 @@ const sanitizedIssueMessages = [
  * reported without echoing configured values, and server variables are
  * unreadable on the client.
  */
-export const workspaceEnvValidationOptions = {
+const workspaceEnvValidationOptions = {
   emptyStringAsUndefined: true,
   onValidationError: (issues: readonly StandardSchemaV1.Issue[]): never => {
     const sanitizedIssues = issues.map((issue) => {

@@ -8,10 +8,10 @@ import {
 } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { Effect, Layer } from "effect";
-import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import {
   orWhenUnsupported,
@@ -64,12 +64,8 @@ export const retryAdministrationPassWithdrawal = (
     ),
     (client) =>
       client.retryAdministrationPassWithdrawal({ passId }).pipe(
-        Effect.flatMap(({ result, invalidated }) =>
-          Effect.sync(() => {
-            for (const tag of invalidated) updateTag(tag);
-            return { outcome: result.outcome };
-          })
-        ),
+        Effect.flatMap(updateInvalidatedTags),
+        Effect.map(({ outcome }) => ({ outcome })),
         Effect.catchTag("AdminPassWithdrawalNotFound", () =>
           Effect.fail(new PassWithdrawalNotFoundError())
         )

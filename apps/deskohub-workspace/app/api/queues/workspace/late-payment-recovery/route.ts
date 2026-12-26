@@ -50,7 +50,7 @@ const ConsumerLive = LatePaymentRecoveryService.Default.pipe(
   Layer.provide(databaseRepositories),
   Layer.provide(WorkspaceAvailabilityService.Live),
   Layer.provide(
-    WorkspaceTableAssignmentService.Default.pipe(
+    WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
       Layer.provide(databaseRepositories),
       Layer.provide(WorkspaceDotyposLayer)
     )

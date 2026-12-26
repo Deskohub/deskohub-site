@@ -97,6 +97,9 @@ const { ReviewAccountsMock } = await import(
   "@/features/review-accounts/backend/review-accounts.repository.mock"
 );
 const { accountStateCapabilitiesForRun } = await import(
+  "@deskohub/workspace-backend/features/account/backend/account-state-capabilities"
+);
+const { runAccountReleaseLayers } = await import(
   "./account-state-capabilities"
 );
 const { loadAccountState } = await import("./account-state");
@@ -181,7 +184,8 @@ const serve = (request: {
     Effect.provide(
       accountStateCapabilitiesForRun(
         { referralCode: request.referralCode },
-        services
+        services,
+        runAccountReleaseLayers
       )
     ),
     withWorkspaceRequestContext(

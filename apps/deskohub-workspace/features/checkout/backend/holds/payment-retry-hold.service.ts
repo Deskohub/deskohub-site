@@ -35,7 +35,7 @@ export class PaymentRetryHoldService extends RetryHold {
     ),
     Layer.provide(WorkspaceAvailabilityService.Live),
     Layer.provide(
-      WorkspaceTableAssignmentService.Default.pipe(
+      WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
         Layer.provide(WorkspaceReservationRepository.Live),
         Layer.provide(WorkspaceDotyposLayer)
       )

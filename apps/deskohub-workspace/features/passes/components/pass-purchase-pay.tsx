@@ -146,13 +146,17 @@ export function PassPurchasePay({
   function handlePurchaseFailure({
     reason,
     replacedByNewerPurchase,
+    paymentPageUnavailable,
   }: {
     readonly reason: string;
     readonly replacedByNewerPurchase?: true;
+    readonly paymentPageUnavailable?: true;
   }) {
     if (replacedByNewerPurchase) {
       setExpired(true);
       setError(m.unlimitedPassCheckoutReplaced({}, { locale }));
+    } else if (paymentPageUnavailable) {
+      setError(m.checkoutStatusOpenPaymentPageError({}, { locale }));
     } else if (
       reason === "billing-changed" ||
       reason === "payment-in-progress"

@@ -8,7 +8,6 @@ import {
   floorToWholeHour,
   getPlainDatesBetween,
   instantStringSchema,
-  isFuturePlainDateTime,
   isPlainDateString,
   localDateTimeSchema,
   localDateTimeToInstant,
@@ -56,20 +55,6 @@ describe("instantStringSchema", () => {
   test("rejects local timestamps and invalid strings", () => {
     expect(isInstantString("2026-07-10T10:00:00")).toBe(false);
     expect(isInstantString("not-an-instant")).toBe(false);
-  });
-});
-
-describe("isFuturePlainDateTime", () => {
-  test("compares a local date-time in the supplied time zone", () => {
-    const now = Temporal.Instant.from("2026-07-10T10:00:00Z");
-    const dateTime = Temporal.PlainDateTime.from("2026-07-10T08:00");
-
-    expect(
-      isFuturePlainDateTime({ dateTime, timeZone: "Europe/Prague", now })
-    ).toBe(false);
-    expect(
-      isFuturePlainDateTime({ dateTime, timeZone: "America/New_York", now })
-    ).toBe(true);
   });
 });
 

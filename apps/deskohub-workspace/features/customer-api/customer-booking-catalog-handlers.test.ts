@@ -13,7 +13,7 @@ import {
   CustomerAvailability,
   customerAvailabilityReplacementHeader,
 } from "@deskohub/workspace-customer-api";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Layer, Schema } from "effect";
 import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
@@ -26,7 +26,7 @@ import {
   sealPayState,
 } from "@/features/checkout/backend/checkout/pay-state";
 import { PayableCheckoutMock } from "@/features/checkout/backend/checkout/payable-checkout.service.mock";
-import { buildReservationQuote } from "@/features/checkout/reservation-quote";
+import { buildReservationQuote } from "@/features/checkout/reservation-quote.test-utils";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import {
   type DiscountAdvertisementInput,

@@ -45,12 +45,6 @@ export type AutomationSendPlan = {
   readonly unitsPlanned: number;
 };
 
-/** The plan when nothing was due. */
-export const emptyAutomationSendPlan: AutomationSendPlan = {
-  runsPlanned: 0,
-  unitsPlanned: 0,
-};
-
 /** Runs one planning pass packs at most; the rest wait for the next tick. */
 const sendPlanningRunLimit = 1_000;
 

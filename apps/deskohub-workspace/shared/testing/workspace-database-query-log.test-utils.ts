@@ -80,7 +80,7 @@ export const captureDatabaseQueryLogsWithExit = <A, E, R>(
  * for each statement, after censorship. The effect's own outcome is ignored so
  * tests can drive a call site against canned rows that make it fail later.
  */
-export const captureDatabaseQueryLogs = <A, E, R>(
+const captureDatabaseQueryLogs = <A, E, R>(
   effect: Effect.Effect<A, E, R>
 ): Effect.Effect<readonly LoggedDatabaseQuery[], never, R> =>
   captureDatabaseQueryLogsWithExit(effect).pipe(Effect.map(({ logs }) => logs));

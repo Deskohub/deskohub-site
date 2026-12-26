@@ -4,7 +4,7 @@ import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features
 import { getReservationHoldExpiresAt } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
 import { hasReservationIntervalEnded } from "@deskohub/workspace-domain/features/reservation/reservation-interval";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Context, Effect, Layer, Option, Predicate, Result } from "effect";
+import { Context, Effect, Layer, Predicate, Result } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
 import { CoworkPassesReleaseGate } from "../../../passes/backend/cowork-passes-release-gate";
@@ -214,11 +214,10 @@ const bookAgain = Effect.fnUntraced(function* (input: {
     }
 
     const reservation = request.recreated.reservation;
-    const claims = yield* Effect.serviceOption(TeamTableHoldClaims);
+    const claims = yield* TeamTableHoldClaims;
     const team = yield* Effect.gen(function* () {
-      if (reservation.kind !== "table" || !capacity || Option.isNone(claims))
-        return undefined;
-      return yield* claims.value.create({
+      if (reservation.kind !== "table" || !capacity) return undefined;
+      return yield* claims.create({
         reservationId: order.id,
         customerId: order.dotyposCustomerId,
         reservation,
@@ -275,8 +274,8 @@ const bookAgain = Effect.fnUntraced(function* (input: {
     if (!settled) return { kind: "spot_unavailable" } as const;
 
     const compensate = () =>
-      team?.kind === "active" && Option.isSome(claims)
-        ? claims.value.compensateReplacement(
+      team?.kind === "active"
+        ? claims.compensateReplacement(
             team.claim,
             order.dotyposCustomerId,
             team.record,
@@ -315,13 +314,13 @@ const bookAgain = Effect.fnUntraced(function* (input: {
         Effect.result
       );
     if (Result.isFailure(attachResult)) {
-      if (team?.kind === "active" && Option.isSome(claims)) {
+      if (team?.kind === "active") {
         const persisted = yield* reservations.findById(order.id);
         if (
           persisted?.dotyposReservationId === settled.id &&
           persisted.reservationState === "held"
         ) {
-          yield* claims.value.attached(team.claim, settled.id, input.now);
+          yield* claims.attached(team.claim, settled.id, input.now);
           return {
             kind: "reacquired",
             reservation: persisted,
@@ -350,8 +349,8 @@ const bookAgain = Effect.fnUntraced(function* (input: {
         attached === "entry_pack_unavailable" ? attached : "changed"
       );
     }
-    if (team?.kind === "active" && Option.isSome(claims))
-      yield* claims.value.attached(team.claim, settled.id, input.now);
+    if (team?.kind === "active")
+      yield* claims.attached(team.claim, settled.id, input.now);
     return {
       kind: "reacquired",
       reservation: attached,
@@ -433,8 +432,6 @@ const secure = Effect.fn("PaymentRetryHoldService.secure")(
         secureOrder(request)
       );
     }
-    const moves = yield* Effect.serviceOption(OpenSpaceTableMoves);
-    if (Option.isNone(moves)) return { kind: "spot_unavailable" } as const;
     const reservations = yield* WorkspaceReservationRepository;
     return yield* withTeamTablePaymentCapacity(
       {
@@ -452,7 +449,6 @@ const secure = Effect.fn("PaymentRetryHoldService.secure")(
       },
       (scope) => secureOrder(request, scope)
     ).pipe(
-      Effect.provideService(OpenSpaceTableMoves, moves.value),
       Effect.catchTag("WorkspaceTableUnavailableError", () =>
         Effect.succeed({ kind: "spot_unavailable" } as const)
       )
@@ -486,6 +482,8 @@ const retryHoldCapabilities = [
   WorkspaceTableAssignmentService,
   ReservationHoldCleanupScheduleService,
   WorkspaceDatabaseAdvisoryLock,
+  OpenSpaceTableMoves,
+  TeamTableHoldClaims,
 ] as const;
 
 type RetryHoldCapabilities =
@@ -498,7 +496,9 @@ type RetryHoldCapabilities =
   | CoworkPassesReleaseGate
   | WorkspaceTableAssignmentService
   | ReservationHoldCleanupScheduleService
-  | WorkspaceDatabaseAdvisoryLock;
+  | WorkspaceDatabaseAdvisoryLock
+  | OpenSpaceTableMoves
+  | TeamTableHoldClaims;
 
 export interface IPaymentRetryHoldService {
   /**
@@ -523,19 +523,9 @@ export class PaymentRetryHoldService extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const context = Context.pick(...retryHoldCapabilities)(
+      const services = Context.pick(...retryHoldCapabilities)(
         yield* Effect.context<RetryHoldCapabilities>()
       );
-      const optional = yield* Effect.all({
-        moves: Effect.serviceOption(OpenSpaceTableMoves),
-        claims: Effect.serviceOption(TeamTableHoldClaims),
-      });
-      const provider = Option.isSome(optional.moves)
-        ? Context.add(context, OpenSpaceTableMoves, optional.moves.value)
-        : context;
-      const services = Option.isSome(optional.claims)
-        ? Context.add(provider, TeamTableHoldClaims, optional.claims.value)
-        : provider;
       return PaymentRetryHoldService.of({
         secure: (request) =>
           secure(request).pipe(Effect.provideContext(services)),

@@ -43,9 +43,6 @@ export const decodeWorkspaceReservationRouteId = (input: string | undefined) =>
 export const decodeDotyposReservationRouteId = (input: string | undefined) =>
   decodeRouteIdentifier(decodeDotyposReservationId, input);
 
-export const decodeDotyposCustomerRouteId = (input: string | undefined) =>
-  decodeRouteIdentifier(decodeDotyposCustomerId, input);
-
 export const requireDotyposCustomerRouteId = (input: string | undefined) =>
   requireRouteIdentifier(decodeDotyposCustomerId, input);
 

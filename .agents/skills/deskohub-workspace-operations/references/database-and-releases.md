@@ -17,13 +17,17 @@ Each function instance opens at most 10 Postgres connections, as before the Effe
 
 Every push to `main` that touches Workspace inputs deploys production, so merging is the release. `.github/workflows/deploy-workspace-production.yml` runs this sequence; keep it:
 
-1. Typecheck Workspace and record the serving Vercel and Cloud Run releases. Build an unpromoted Vercel deployment. If the GCP release gate is enabled, apply the foundation and stage the immutable Cloud Run image without shifting traffic or updating workers. Check the tagged candidate's IAM-protected health when a backend already serves production. On the first Cloud Run release, the services are created during cutover.
+1. Typecheck Workspace and record the serving Vercel and Cloud Run releases. Build an unpromoted Vercel deployment. If the GCP release gate is enabled, apply the foundation and stage the immutable Cloud Run image, which carries the feature flag snapshot the Vercel build just read, without shifting traffic or updating workers. Check the tagged candidate's IAM-protected health when a backend already serves production. On the first Cloud Run release, the services are created during cutover.
 2. Run pending migrations against the production Neon branch.
 3. Check auth readiness on the staged Vercel deployment.
 4. In the cutover job, promote Cloud Run and its workers, verify Cloud Run health and the public webhooks service's anonymous health, and promote Vercel. Verify canonical Vercel smoke and recheck Cloud Run health, then record in the release record that the release passed its checks. Until then the release counts as unverified, and every later release refuses to start. If only the recording fails, the run rolls nothing back and is red. Follow "Passed, but not recorded" in `verify-production-deploy-rollback`.
 5. When a check or an earlier cutover step fails, the finalizers restore each provider whose promotion may have started and verify the recorded baseline. A failed rollback is marked `recovery-needed`. Use the deployment artifacts and the manual recovery path in `verify-production-deploy-rollback` if recovery cannot finish. The same skill says which failures lock later releases and how to unlock them.
 
 After the canonical smoke check passes, the last step submits the production sitemap's canonical URLs to IndexNow with `apps/deskohub-workspace/scripts/submit-indexnow.ts`. It runs after the rollback and failure steps, with `continue-on-error`, so a failed or cancelled submission never fails or rolls back the release. A failure shows up as a `::warning` annotation on the run. The step log records only the HTTP status, host, and URL count, never the key. IndexNow verifies the key at `/<key>.txt`, which only production serves. Rotating the key means renaming the `app/<key>.txt` route folder along with `features/public-pages/indexnow-key.ts`.
+
+A push to `main` starts this release when it touches a path in the workflow's filter: everything the website, its PWA (`apps/deskohub-mobile/**`) and the backend image are built from. `apps/deskohub-workspace/scripts/production-release-paths.repository-wide.test.ts` reads those files from Turbo's build plan and the Dockerfile, and fails when the filter misses one. When a build starts to read a file outside its package, declare it in that task's Turbo `inputs`; the test can't see an undeclared read in code.
+
+The mobile app's over-the-air update and store build for a commit wait for this release: `mobile-ota.yml` runs when this workflow ends, `mobile-release.yml` refuses a tag until then, and both read the `cutover` job's success as proof that the commit is live. Rules, manual rollback and emergency publishing are in the `deskohub-mobile-release` skill's OTA updates reference.
 
 After a committed cutover, the `move-campaign-texts` job runs `apps/deskohub-workspace/scripts/move-campaign-texts.ts` against the production database. It moves campaigns that still hold their own text to the Email Library. Workspace CI runs the same generate and move steps directly after a clean install, so keep the two workflows alike. A green job means none is left, and its notice gives the counts. It runs after the cutover because the release that would be restored must be able to send what it writes. It never runs for a release that is still unverified, so once someone confirms one by hand, start this workflow again from `main` or let the next release run the job. A failure of the job itself leaves the release live and the campaigns sending as before: fix the cause named in the log, then use "Re-run failed jobs", or let the next release run it.
 
@@ -53,15 +57,15 @@ Email automation work units (`workspace-email-automation-unit`) ship consumer fi
 
 Don't add a custom Vercel Ignored Build Step for documentation-, test-, CI-, or E2E-only changes. Rely on Vercel's automatic affected-project skipping.
 
-## Payment provider migration compatibility
+## Old Nexi event ID column
 
-Apply the payment webhook migration before promoting the application. The
-database must already have `webhook_events_event_id_unique` on the legacy
-Nexi `event_id`. The migration keeps that key and backfills the canonical
-provider-scoped `provider_event_id`. A trigger keeps both Nexi columns equal
-and takes a per-event transaction advisory lock
-so old and new conflict targets can coexist during promotion. Preserve those
-compatibility objects until every writer uses the canonical key.
+The application reads and writes only `provider_event_id` on `webhook_events`. The database still keeps `event_id`, the column Nexi events had first, for older releases:
+
+- `webhook_events_event_id_unique` is the conflict target of the oldest writers.
+- `webhook_events_nexi_event_id_mirror` fills whichever of the two columns a Nexi insert leaves out, and takes a transaction advisory lock per event so both conflict targets can coexist.
+- `webhook_events_legacy_event_id_check` keeps the two equal.
+
+Only `db/schema/migration-schema.ts`, which drizzle-kit reads, declares the column and its check, so `db:generate` doesn't drop them. A release that still declares the column in `webhookEvents` names it in every insert, read and returning clause, so dropping it breaks that release. Drop the trigger, its function and the column in a later release, once no such deployment can serve, be rolled back to, or consume a queued message. `db/schema/nexi-webhook-event-id-migration.postgres.test.ts` runs the repository with and without the column.
 
 ## Migrate protected preview databases
 

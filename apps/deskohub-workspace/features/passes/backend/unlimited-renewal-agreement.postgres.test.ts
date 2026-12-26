@@ -259,6 +259,10 @@ it(
     });
     expect(ended?.reason).toBeUndefined();
     expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 1 });
+    const staffNotice = renewal.sent.find(({ tags }) =>
+      tags?.includes("workspace-unlimited-pass-not-renewed")
+    );
+    expect(staffNotice?.metadata?.deploymentEnvironment).toBeString();
 
     world.dotyposDown = false;
     await renewal.tick(midnight(source.validUntil, { hours: 12 }));
@@ -756,4 +760,73 @@ it.each([
       expect(await refundsDue(renewal)).toBe(1);
       expect(renewal.charges).toHaveLength(1);
     })()
+);
+
+it(
+  "writes off an unconfirmed charge even when stored failure codes are renamed",
+  scenario(async (renewal) => {
+    await renewal.suite.pool.query(`
+      create function rename_renewal_attempt_code() returns trigger language plpgsql as $$
+      begin
+        if new.failure_code is not null and new.failure_code not like 'renamed-%' then
+          new.failure_code := 'renamed-' || md5(new.failure_code);
+        end if;
+        return new;
+      end $$;
+      create trigger zz_rename_renewal_attempt_code
+        before insert or update on payment_attempts
+        for each row execute function rename_renewal_attempt_code();
+    `);
+    const { source, world } = renewal;
+    await renewal.remind(source.validUntil);
+    world.nexi = "unreachable";
+    await passHours(renewal, [0, 25, 26]);
+    expect((await renewal.renewals()).get(source.id)).toMatchObject({
+      status: "cancelled",
+      failure: "not-renewed",
+    });
+    expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 1 });
+    const { rows } = await renewal.suite.pool.query(
+      "select failure_code from payment_attempts where failure_code is not null"
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(
+      rows.every(({ failure_code }) =>
+        String(failure_code).startsWith("renamed-")
+      )
+    ).toBe(true);
+  })
+);
+
+it(
+  "records unlinked pass payment statistics for scheduled renewals on paid and declined outcomes",
+  scenario(async (renewal) => {
+    const { source, midnight, world } = renewal;
+    await renewal.remind(source.validUntil);
+    await renewal.tick(midnight(source.validUntil));
+    expect(renewal.analytics.messages.map(({ event }) => event)).toEqual([
+      "payment completed",
+    ]);
+    expect(renewal.analytics.messages[0]?.properties).toMatchObject({
+      $process_person_profile: false,
+      currency: "CZK",
+      provider: "nexi",
+    });
+
+    const [, second] = await activePasses(renewal);
+    if (!second) throw new Error("Missing renewed pass");
+    await renewal.remind(second.validUntil);
+    world.nexi = "declined";
+    await renewal.tick(midnight(second.validUntil));
+    expect(renewal.analytics.messages.map(({ event }) => event)).toEqual([
+      "payment completed",
+      "payment failed",
+    ]);
+    expect(renewal.analytics.messages[1]?.properties).toMatchObject({
+      $process_person_profile: false,
+      failure_reason: "nexi_payment_failed",
+      currency: "CZK",
+      provider: "nexi",
+    });
+  })
 );

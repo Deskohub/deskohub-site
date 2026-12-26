@@ -19,16 +19,22 @@ import {
 import {
   AlgoPinSchema,
   IgloohomePinIdSchema,
+  IgloohomeRequestError,
   IgloohomeService,
 } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
 import { loadCurrentCustomerUnlimitedAccess } from "@deskohub/workspace-backend/features/passes/backend/unlimited-access";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  capturedCloudLog,
+  expectNothingPersonal,
+  personal,
+} from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { NodeCrypto } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { loadAccountUnlimitedPasses } from "@/features/account/account-unlimited-passes.server";
+import { loadAccountUnlimitedPasses } from "@/features/account/account-passes.test-utils";
 import {
   CurrentCustomerAccount,
   requireVerifiedIdentity,
@@ -152,10 +158,14 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     };
 
     type Provider = {
-      readonly issue: () => Effect.Effect<{
-        pin: typeof syntheticPin;
-        pinId: ReturnType<typeof IgloohomePinIdSchema.make>;
-      }>;
+      readonly issue: () => Effect.Effect<
+        {
+          pin: typeof syntheticPin;
+          pinId: ReturnType<typeof IgloohomePinIdSchema.make>;
+        },
+        IgloohomeRequestError
+      >;
+      readonly log?: ReturnType<typeof capturedCloudLog>;
       readonly reads?: string[];
       readonly onRead?: () => void;
       readonly readReservation?: DotyposService["Service"]["getReservationWithoutCustomer"];
@@ -232,6 +242,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
               })
             )
           ),
+          Effect.provide(provider.log?.layer ?? Layer.empty),
           atInstant(now)
         )
       );
@@ -1025,6 +1036,57 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(access).not.toHaveProperty("code");
       }
     );
+
+    test.each<readonly [string, Partial<Provider>, string]>([
+      [
+        "the venue can't be read",
+        {
+          readReservation: () =>
+            Effect.fail(
+              new DotyposRejected({
+                operation: "getReservationWithoutCustomer",
+                request: "reservation.get",
+                reason: "not-found",
+                message: personal.name,
+              })
+            ),
+        },
+        "DotyposRejected",
+      ],
+      [
+        "the lock can't issue a code",
+        {
+          issue: () =>
+            Effect.fail(
+              new IgloohomeRequestError({
+                operation: "issue_hourly_algopin",
+                outcome: "rejected",
+                message: personal.token,
+              })
+            ),
+        },
+        "IgloohomeRequestError",
+      ],
+    ])("asks for a retry and logs why when %s", async (_, failing, cause) => {
+      const { orderId } = await seedPass("open-space");
+      const log = capturedCloudLog();
+      const access = await load(orderId, "open-space", buyer, during, {
+        issue: () => Effect.die("Unexpected issuance"),
+        ...failing,
+        log,
+      });
+      expect(access).toMatchObject({ state: "retry" });
+      const problems = log.lines.filter((line) =>
+        ["ERROR", "WARNING"].includes(JSON.parse(line).severity)
+      );
+      expect(problems).toHaveLength(1);
+      expect(JSON.parse(problems[0] ?? "")).toMatchObject({
+        severity: "ERROR",
+        details: [{ answer: "retry" }],
+      });
+      expect(problems[0]).toContain(`"${cause}"`);
+      expectNothingPersonal(problems);
+    });
 
     test("shows ended when the venue read fails at the final Open Space midnight", async () => {
       const { orderId } = await seedPass("open-space", false, {

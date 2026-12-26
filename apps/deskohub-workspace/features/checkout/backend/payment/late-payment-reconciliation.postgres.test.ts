@@ -19,6 +19,7 @@ import {
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
 import { PaymentRefundService } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import {
   isProviderPaymentAttempt,
   PaymentAttemptRepository,
@@ -31,6 +32,7 @@ import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   latePaymentRecoveries,
+  type PaymentAttemptUnpaidOutcome,
   paymentAttempts,
   reservationPaymentWindows,
   webhookEvents,
@@ -42,6 +44,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { makeMemoryQueue } from "@/shared/backend/queue/memory-queue.test-utils";
 import {
   QueueMessageSendError,
@@ -74,7 +77,6 @@ import { PaymentProvidersFromNexi } from "./payment-providers";
 const database = await createWorkspacePostgresSuiteDatabase("late_payments");
 afterAll(() => database?.close());
 
-const unfinishedBankStep = "payment_unfinished_at_bank_step";
 const amount = { amountValue: 35_000, amountExponent: 2, currency: "CZK" };
 
 const decodeRecoveryMessage = Schema.decodeUnknownSync(
@@ -174,6 +176,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       Layer.mock(FioPollWake, { wake: () => Effect.void })
     ).pipe(Layer.provideMerge(layer));
     const recovery = LatePaymentRecoveryService.Default.pipe(
+      Layer.provide(unusedTeamTableHolds),
       Layer.provide(UnpaidHoldRelease.Default),
       Layer.provide(
         Layer.mergeAll(
@@ -247,6 +250,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
     readonly state: AttemptState;
     readonly provider?: "nexi" | "fio";
     readonly failureCode?: string;
+    readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome;
   }) => {
     const id = paymentAttemptIdSchema.make(crypto.randomUUID());
     const provider = input.provider ?? "nexi";
@@ -260,6 +264,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         providerOrderId: `order-${id}`,
         ...(provider === "nexi" && { securityToken: "synthetic-token" }),
         state: input.state,
+        unpaidOutcome: input.unpaidOutcome,
         failureCode:
           input.state === "failed" || input.state === "expired"
             ? (input.failureCode ?? "fixture_ended")
@@ -307,6 +312,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
     input: Omit<Parameters<typeof insertBooking>[0], "payment"> & {
       readonly state?: "failed" | "expired";
       readonly failureCode?: string;
+      readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome;
     } = {}
   ) => {
     const state = input.state ?? "expired";
@@ -315,6 +321,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       reservationId,
       state,
       failureCode: input.failureCode,
+      unpaidOutcome: input.unpaidOutcome,
     });
     await activate(reservationId, attemptId);
     return { reservationId, attemptId };
@@ -326,6 +333,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       readonly paidByQr?: boolean;
       readonly cardState?: AttemptState;
       readonly failureCode?: string;
+      readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome;
     } = {}
   ) => {
     const payment = input.paidByQr ? "paid" : "expired";
@@ -334,12 +342,14 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       reservationId,
       state: input.cardState ?? "expired",
       failureCode: input.failureCode,
+      unpaidOutcome: input.unpaidOutcome,
     });
     const qrAttemptId = await insertAttempt({
       reservationId,
       provider: "fio",
       state: input.paidByQr ? "paid" : "expired",
       failureCode: input.failureCode,
+      unpaidOutcome: input.unpaidOutcome,
     });
     await run(
       db.insert(reservationPaymentWindows).values({
@@ -493,7 +503,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         const payment = await insert({
           reservation,
           ...(reservation === "cancelled" && {
-            failureCode: unfinishedBankStep,
+            ...unpaidOutcomeColumns("bank_step_unfinished"),
           }),
         });
         reportPaid(payment.attemptId);
@@ -592,7 +602,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       async (answer, problem, settledAnswer) => {
         const { attemptId, reservationId } = await insertEndedCard({
           reservation: "cancelled",
-          failureCode: unfinishedBankStep,
+          ...unpaidOutcomeColumns("bank_step_unfinished"),
         });
         const order = `order-${attemptId}`;
         const quiet = { queued: false, group: "cancelled", problems: [] };
@@ -621,10 +631,10 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         expect(lookups).toHaveLength(3);
         // The reason its hold was released still refuses a retry in place.
         const { rows } = await pool.query(
-          "select failure_code from payment_attempts where id = $1",
+          "select unpaid_outcome from payment_attempts where id = $1",
           [attemptId]
         );
-        expect(rows).toEqual([{ failure_code: unfinishedBankStep }]);
+        expect(rows).toEqual([{ unpaid_outcome: "bank_step_unfinished" }]);
       }
     );
 
@@ -732,7 +742,6 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         db.insert(webhookEvents).values({
           provider: "nexi",
           eventId,
-          legacyEventId: eventId,
           paymentAttemptId: paymentAttemptIdSchema.make(attemptId),
           providerOrderId: `order-${attemptId}`,
           receivedAt: at,
@@ -1184,7 +1193,7 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
   test("refunds a card that lands while cleanup is releasing the booking, after waiting for that release", async () => {
     const payment = await insertEndedCard({
       reservation: "cancelling",
-      failureCode: unfinishedBankStep,
+      ...unpaidOutcomeColumns("bank_step_unfinished"),
     });
     const setReleaseAge = (minutes: number) =>
       pool.query(

@@ -1,29 +1,5 @@
-type ClockTime = {
-  hrs: number;
-  mins: number;
-};
-
-type DailyWorkingHours = {
-  open: ClockTime;
-  close: ClockTime;
-};
-
 /** A day of the week, Sunday first, as `Date.prototype.getDay` numbers it. */
 type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
-
-export type WeeklyWorkingHours = Record<Weekday, DailyWorkingHours>;
-
-type ReservationValidationSettings = {
-  minDurationHours: number;
-  durationIncrementHours: number;
-  fallbackMaxDurationHours: number;
-};
-
-export type ReservationScheduleConfig = {
-  timezone: string;
-  workingHours: WeeklyWorkingHours;
-  validation: ReservationValidationSettings;
-};
 
 const weekdayByShortName = new Map<string, Weekday>([
   ["Sun", 0],
@@ -69,95 +45,6 @@ export function getLocalTimeInTimezone(
   return { dayOfWeek, hours, minutes, timeString };
 }
 
-function minutesFromClockTime(clockTime: ClockTime): number {
-  if (clockTime.hrs === 24) {
-    return 24 * 60;
-  }
-
-  return clockTime.hrs * 60 + clockTime.mins;
-}
-
-export function isReservationWithinWorkingHours(
-  datetime: Date,
-  durationHours: number,
-  config: ReservationScheduleConfig
-): boolean {
-  const startTime = getLocalTimeInTimezone(datetime, config.timezone);
-  const endDateTime = new Date(
-    datetime.getTime() + durationHours * 60 * 60 * 1000
-  );
-  const endTime = getLocalTimeInTimezone(endDateTime, config.timezone);
-
-  const dayHours = config.workingHours[startTime.dayOfWeek];
-  const openTimeInMinutes = minutesFromClockTime(dayHours.open);
-  const closeTimeInMinutes = minutesFromClockTime(dayHours.close);
-  const startTimeInMinutes = startTime.hours * 60 + startTime.minutes;
-
-  if (
-    startTimeInMinutes < openTimeInMinutes ||
-    startTimeInMinutes >= closeTimeInMinutes
-  ) {
-    return false;
-  }
-
-  if (endTime.dayOfWeek !== startTime.dayOfWeek) {
-    return false;
-  }
-
-  const endTimeInMinutes = endTime.hours * 60 + endTime.minutes;
-  return endTimeInMinutes <= closeTimeInMinutes;
-}
-
-export function getAvailableDurations(
-  datetime: Date | null,
-  config: ReservationScheduleConfig
-): number[] {
-  const { minDurationHours, durationIncrementHours, fallbackMaxDurationHours } =
-    config.validation;
-
-  if (!datetime) {
-    const options: number[] = [];
-    for (
-      let hours = minDurationHours;
-      hours <= fallbackMaxDurationHours;
-      hours += durationIncrementHours
-    ) {
-      options.push(hours);
-    }
-    return options;
-  }
-
-  const { dayOfWeek, hours, minutes } = getLocalTimeInTimezone(
-    datetime,
-    config.timezone
-  );
-  const dayHours = config.workingHours[dayOfWeek];
-  const currentMinutes = hours * 60 + minutes;
-  const openingMinutes = minutesFromClockTime(dayHours.open);
-  const closingMinutes = minutesFromClockTime(dayHours.close);
-
-  if (currentMinutes < openingMinutes || currentMinutes >= closingMinutes) {
-    return [];
-  }
-
-  const minutesUntilClosing = closingMinutes - currentMinutes;
-  if (minutesUntilClosing < minDurationHours * 60) {
-    return [];
-  }
-
-  const maxHours = Math.floor((minutesUntilClosing / 60) * 2) / 2;
-  const options: number[] = [];
-
-  for (
-    let duration = minDurationHours;
-    duration <= maxHours;
-    duration += durationIncrementHours
-  ) {
-    options.push(duration);
-  }
-
-  return options;
-}
 export {
   type BookingCalendarEvent,
   bookingCalendarFile,

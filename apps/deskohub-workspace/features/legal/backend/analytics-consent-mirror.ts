@@ -5,16 +5,12 @@ import {
   supportedLocales as locales,
 } from "@deskohub/i18n/locale-registry";
 import {
-  recordBannerChoice,
   recordSignedInDeviceChoice,
   resolveSignedInSilentGrant,
 } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-decisions";
-import {
-  cookieAnalyticsChoiceOf,
-  type DeviceAnalyticsConsent,
-} from "@deskohub/workspace-backend/features/legal/backend/device-analytics-consent";
+import { cookieAnalyticsChoiceOf } from "@deskohub/workspace-backend/features/legal/backend/device-analytics-consent";
 import { publishedPrivacyNoticeVersion } from "@deskohub/workspace-backend/features/legal/backend/published-privacy-notice";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 // Registers the flag sources the published notice's release gate reads.
 import "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -24,26 +20,10 @@ export type { DeviceAnalyticsChoice } from "@deskohub/workspace-backend/features
 export { syncAppAnalyticsConsent } from "@deskohub/workspace-backend/features/legal/backend/app-analytics-consent";
 export {
   cookieAnalyticsChoiceOf,
-  type DeviceAnalyticsConsent,
   mirrorDeviceAnalyticsConsent,
 } from "@deskohub/workspace-backend/features/legal/backend/device-analytics-consent";
 
 export { publishedPrivacyNoticeVersion };
-
-/**
- * Records the choice the account just saved in the banner as its decision
- * now. A device without a saved choice changes nothing. Reports whether it
- * recorded one.
- */
-export const recordBannerAnalyticsConsent = Effect.fn(
-  "AnalyticsConsent.recordBanner"
-)(function* (input: DeviceAnalyticsConsent) {
-  const choice = cookieAnalyticsChoiceOf(input);
-  if (Option.isNone(choice)) return false;
-
-  yield* recordBannerChoice(input.accountId, choice.value);
-  return true;
-});
 
 /** The version of the privacy notice now published in each site locale. */
 export const publishedPrivacyNoticeVersions = Effect.forEach(

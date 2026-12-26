@@ -35,6 +35,7 @@ import {
 } from "../../../db/schema";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import { ReservationBookingDetails } from "../../reservation/backend/reservation-booking-details";
+import { releaseWithdrawnPromotions } from "../../withdrawal/backend/withdrawn-promotions";
 import {
   type WithdrawableContract,
   type WithdrawableContractReader,
@@ -48,6 +49,7 @@ import {
   paidPassAmount,
   readPaidPassForWithdrawal,
   readPassEarlyPerformanceConsent,
+  sameRefundBasis,
 } from "./pass-withdrawal-payment";
 
 const kind = "entry-pack" as const;
@@ -65,7 +67,7 @@ const readConsumedEntries = (
       dotyposReservationId: workspaceReservations.dotyposReservationId,
       date: passEntryClaims.date,
       cancelledAt: workspaceReservations.reservationCancelledAt,
-      startsAt: reservationAccessGrants.scheduledAccessStartsAt,
+      startsAt: reservationAccessGrants.accessStartsAt,
       endsAt: reservationAccessGrants.accessEndsAt,
     })
     .from(passEntryClaims)
@@ -189,17 +191,6 @@ const assessEntryPackWithdrawal = ({
 const sameMoney = (left: Money, right: Money) =>
   sameMoneyUnit(left, right) && left.value === right.value;
 
-const sameRefundBasis = (
-  left: WithdrawalRefundBasis,
-  right: WithdrawalRefundBasis
-) =>
-  left.kind === "full"
-    ? right.kind === "full"
-    : right.kind === "partial" &&
-      left.unit === right.unit &&
-      left.unstarted === right.unstarted &&
-      left.total === right.total;
-
 /** Spend and withdrawal both serialize on the pack row. */
 export const recordEntryPackWithdrawal = Effect.fn("recordEntryPackWithdrawal")(
   function* (input: {
@@ -233,8 +224,7 @@ export const recordEntryPackWithdrawal = Effect.fn("recordEntryPackWithdrawal")(
       return;
     const earlyPerformanceConsent = yield* readPassEarlyPerformanceConsent(
       db,
-      input.orderId,
-      kind
+      input.orderId
     );
     if (earlyPerformanceConsent === undefined) return;
     const consumedEntries = yield* readConsumedEntries(
@@ -266,6 +256,12 @@ export const recordEntryPackWithdrawal = Effect.fn("recordEntryPackWithdrawal")(
       assessment.refundAmount,
       input.submittedAt
     );
+    if (assessment.refundBasis.kind === "full") {
+      yield* releaseWithdrawnPromotions({
+        paymentAttemptId: pack.attemptId,
+        releasedAt: input.submittedAt,
+      });
+    }
     return assessment.periodEndsAt;
   }
 );
@@ -305,7 +301,7 @@ export class EntryPackWithdrawalContracts extends Context.Service<
               return Option.none();
             }
             const earlyPerformanceConsent =
-              yield* readPassEarlyPerformanceConsent(db, id.value, kind);
+              yield* readPassEarlyPerformanceConsent(db, id.value);
             if (earlyPerformanceConsent === undefined) return Option.none();
             // Capture the claims once. The quote and submission assess the
             // date at their own instant, and recording rechecks under lock.

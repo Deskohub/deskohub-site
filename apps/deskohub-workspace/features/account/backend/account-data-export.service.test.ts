@@ -60,6 +60,7 @@ const smallLimits = {
   replacedMarketingConsents: 15,
   legalEvidenceEvents: 9,
   accessGrants: 10,
+  issuedPins: 16,
   withdrawals: 11,
   passkeys: 12,
   connectedAssistants: 13,
@@ -77,6 +78,7 @@ const productionLimits = {
   replacedMarketingConsents: 500,
   legalEvidenceEvents: 2000,
   accessGrants: 500,
+  issuedPins: 2000,
   withdrawals: 500,
   passkeys: 500,
   connectedAssistants: 500,
@@ -171,6 +173,10 @@ const expectedReads = (
     input: { workspaceReservationIds, limit: limits.accessGrants },
   },
   {
+    source: "issuedPins",
+    input: { workspaceReservationIds, limit: limits.issuedPins },
+  },
+  {
     source: "withdrawals",
     input: { accountId: exportAccountId, limit: limits.withdrawals },
   },
@@ -233,6 +239,7 @@ const sectionSources = [
   "replacedMarketingConsents",
   "legalEvidenceEvents",
   "accessGrants",
+  "issuedPins",
   "withdrawals",
   "passkeys",
   "connectedAssistants",
@@ -375,6 +382,16 @@ describe("AccountDataExportService.download", () => {
           workspaceReservationId: exportReservationId,
         }),
       ],
+      issuedPins: [
+        {
+          workspaceReservationId: exportReservationId,
+          validFrom: "2026-08-09T06:00:00Z",
+          validUntil: "2026-08-09T16:00:00Z",
+          issuedAt: "2026-08-08T06:30:00Z",
+          retiredAt: "2026-08-08T09:00:00Z",
+          retirementReason: "booking_moved",
+        },
+      ],
     });
     expect(archive.json("withdrawals.json")).toEqual([
       {
@@ -497,6 +514,7 @@ describe("AccountDataExportService load failures", () => {
     replacedMarketingConsents: "marketing-consent",
     legalEvidenceEvents: "legal-evidence",
     accessGrants: "access-grants",
+    issuedPins: "access-grants",
     withdrawals: "withdrawals",
     passkeys: "passkeys",
     connectedAssistants: "connected-assistants",
@@ -526,6 +544,12 @@ describe("AccountDataExportService load failures", () => {
     ),
     legalEvidenceEvents: unreadableQuery,
     accessGrants: Effect.fail(
+      new ReservationAccessStorageError({
+        operation: "load",
+        message: cause.message,
+      })
+    ),
+    issuedPins: Effect.fail(
       new ReservationAccessStorageError({
         operation: "load",
         message: cause.message,

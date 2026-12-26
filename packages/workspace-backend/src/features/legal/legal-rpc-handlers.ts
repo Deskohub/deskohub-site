@@ -1,10 +1,12 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   LegalRpcs,
   LegalUnavailable,
   type MarketingManagementCredentials,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import type { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
@@ -22,7 +24,11 @@ import {
   MarketingManagementCookies,
   type MarketingManagementCookieWrite,
 } from "./backend/marketing-management-cookies";
-import { MarketingPreferences } from "./backend/marketing-preferences.service";
+import {
+  isMarketingPreferencesRefusal,
+  MarketingPreferences,
+  MarketingPreferencesMutationError,
+} from "./backend/marketing-preferences.service";
 import { PublishedMarketingConsentLedger } from "./backend/published-marketing-consent-ledger";
 
 /**
@@ -33,7 +39,14 @@ const noRecordedDocument = (): string => {
   throw new Error("A legal read recorded a consent choice");
 };
 
-const unavailable = () => new LegalUnavailable();
+/** Any failure but the caller's own account refusal is an outage. */
+const orUnavailable = answerFailure(
+  () => new LegalUnavailable(),
+  (error) =>
+    isCustomerAccountRefusal(error) ||
+    (error instanceof MarketingPreferencesMutationError &&
+      isMarketingPreferencesRefusal(error))
+);
 
 const presentedCredentials = (
   management: typeof MarketingManagementCredentials.Type
@@ -124,7 +137,7 @@ export const makeLegalRpcHandlers = <E, R>(
             invalidated,
           })),
           Effect.provide(marketingAccount(noRecordedDocument)),
-          Effect.mapError(unavailable)
+          orUnavailable
         ),
       "Legal.saveMarketingPreferences": ({
         management,
@@ -141,24 +154,24 @@ export const makeLegalRpcHandlers = <E, R>(
             invalidated,
           })),
           Effect.provide(marketingAccount(() => documentHash)),
-          Effect.mapError(unavailable)
+          orUnavailable
         ),
       "Legal.confirmMarketingManagement": ({ management, context }) =>
         collectCacheInvalidation(
           withPresentedManagement(management, (preferences) =>
             preferences.confirm({ context })
           )
-        ).pipe(Effect.mapError(unavailable)),
+        ).pipe(orUnavailable),
       "Legal.clearMarketingManagement": ({ management, context }) =>
         collectCacheInvalidation(
           withPresentedManagement(management, (preferences) =>
             preferences.clear({ context })
           )
-        ).pipe(Effect.mapError(unavailable)),
+        ).pipe(orUnavailable),
       "Legal.analyticsPreference": () =>
         readAnalyticsPreference().pipe(
           Effect.provide(analyticsSession(noRecordedDocument)),
-          Effect.mapError(unavailable)
+          orUnavailable
         ),
       "Legal.saveAnalyticsPreference": ({ granted, locale, documentHash }) =>
         collectCacheInvalidation(
@@ -179,7 +192,7 @@ export const makeLegalRpcHandlers = <E, R>(
           )
         ).pipe(
           Effect.provide(analyticsSession(() => documentHash)),
-          Effect.mapError(unavailable)
+          orUnavailable
         ),
       "Legal.recordDeviceAnalyticsConsent": ({ occasion, choice }) =>
         collectCacheInvalidation(
@@ -205,7 +218,7 @@ export const makeLegalRpcHandlers = <E, R>(
           Effect.provide(
             analyticsSession(() => choice?.documentHash ?? noRecordedDocument())
           ),
-          Effect.mapError(unavailable)
+          orUnavailable
         ),
       "Legal.resolveSilentAnalyticsGrant": ({
         deviceHoldsConsentCookie,
@@ -221,7 +234,7 @@ export const makeLegalRpcHandlers = <E, R>(
           Effect.provide(
             analyticsSession((locale) => privacyNoticeVersions[locale] ?? "")
           ),
-          Effect.mapError(unavailable)
+          orUnavailable
         ),
     })
   );

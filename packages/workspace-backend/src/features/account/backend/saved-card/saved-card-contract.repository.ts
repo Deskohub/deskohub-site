@@ -168,7 +168,7 @@ export class SavedCardContractRepository extends Context.Service<
     this,
     Effect.gen(function* () {
       const database = yield* WorkspaceDatabase;
-      const { db, transaction } = database;
+      const { db, transaction } = yield* WorkspaceDatabase;
       const renewalContract = Effect.fn(
         "SavedCardContractRepository.renewalContract"
       )(function* (accountId: CustomerAccountId, orderId: OrderId) {

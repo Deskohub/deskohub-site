@@ -59,13 +59,24 @@ export const hasDeviceAnalyticsConsent = (
     },
   });
 
-function visitorIdentityOf(
+const visitorIdentityOf = (
   headers: Headers,
   unexpectedConsentCookieReasons: UnexpectedConsentCookieReason[]
-): VisitorIdentity {
+): VisitorIdentity =>
+  consentedVisitorIdentity(headers, unexpectedConsentCookieReasons) ??
+  anonymousVisitor;
+
+/**
+ * The visitor of a device that consented to analytics, empty until it has an
+ * identifier; none without that consent.
+ */
+export function consentedVisitorIdentity(
+  headers: Pick<Headers, "get">,
+  unexpectedConsentCookieReasons?: UnexpectedConsentCookieReason[]
+): VisitorIdentity | undefined {
   const cookieHeader = headers.get("cookie") ?? "";
   if (!hasDeviceAnalyticsConsent(cookieHeader, unexpectedConsentCookieReasons))
-    return anonymousVisitor;
+    return undefined;
 
   const cookieIdentity = identityFromCookies(
     cookieStoreFromHeader(cookieHeader)
