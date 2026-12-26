@@ -9,6 +9,7 @@ import {
   type DotyposCustomerId,
   DotyposCustomerIdSchema,
   DotyposReservationIdSchema,
+  DotyposReservationSchema,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
@@ -19,8 +20,12 @@ import {
   NexiWebhookEventIdSchema,
 } from "@deskohub/nexi";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  getAdministrationReservationProduct,
+  getAdministrationReservationProductTitle,
+} from "@deskohub/workspace-domain/features/administration/reservation-product";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import {
   contractWithdrawals,
   customerMarketingConsents,
@@ -28,6 +33,7 @@ import {
   type FulfillmentState,
   fioPaymentSettlements,
   legalEvidenceEvents,
+  orders,
   paymentAttempts,
   type ReservationState,
   reservationAccessGrants,
@@ -117,6 +123,10 @@ describe.skipIf(!testDatabase)(
       await testDatabase.pool.query(
         "delete from workspace_reservations where id = any($1)",
         [reservationIds]
+      );
+      await testDatabase.pool.query(
+        "delete from orders where kind = 'pass-purchase' and dotypos_customer_id like $1",
+        [`%-customer-${runId}`]
       );
       await testDatabase.pool.query(
         "delete from customer_marketing_consents where dotypos_customer_id like $1",
@@ -946,6 +956,185 @@ describe.skipIf(!testDatabase)(
         expect(result.dateFilterUnavailable).toBe(false);
       });
 
+      describe("pass buyers", () => {
+        const passOnly = makeCustomerId("pass-only");
+        const booked = makeCustomerId("pass-booked");
+        const unpaid = makeCustomerId("pass-unpaid");
+        const complimentary = makeCustomerId("pass-complimentary");
+        const passCustomers = new Set<string>([
+          passOnly,
+          booked,
+          unpaid,
+          complimentary,
+        ]);
+        const firstPaidAt = Temporal.Instant.from("2096-01-01T00:00:00Z");
+        const lastPaidAt = Temporal.Instant.from("2096-03-01T00:00:00Z");
+        const bookedAt = Temporal.Instant.from("2096-02-01T00:00:00Z");
+
+        const passOrder = (
+          dotyposCustomerId: DotyposCustomerId,
+          payment: Pick<
+            typeof orders.$inferInsert,
+            "paidAt" | "paymentState"
+          > = { paymentState: "paid", paidAt: firstPaidAt }
+        ): typeof orders.$inferInsert => ({
+          kind: "pass-purchase",
+          dotyposCustomerId,
+          fulfillmentState: "not_started",
+          ...payment,
+        });
+
+        beforeAll(async () => {
+          await Effect.runPromise(
+            testDatabase.db.insert(orders).values([
+              passOrder(passOnly),
+              passOrder(passOnly, {
+                paymentState: "paid",
+                paidAt: lastPaidAt,
+              }),
+              passOrder(booked),
+              passOrder(complimentary, { paymentState: "complimentary" }),
+              ...(
+                [
+                  "not_started",
+                  "pending",
+                  "failed",
+                  "cancelled",
+                  "expired",
+                ] as const
+              ).map((paymentState) => passOrder(unpaid, { paymentState })),
+            ])
+          );
+          await insertReservation({
+            customerId: booked,
+            fulfillmentState: "fulfilled",
+            label: "pass-booked",
+            reservationState: "confirmed",
+            updatedAt: bookedAt,
+          });
+          await grantConsent(passOnly);
+        });
+
+        const listAll = async (input: AdministrationCustomerListInput) => {
+          const pages = [];
+          for (let page = 1; ; page += 1) {
+            const result = await run((administration) =>
+              administration.listCustomers({ ...input, page })
+            );
+            pages.push(result);
+            if (page >= result.pageCount) return pages;
+          }
+        };
+
+        const summarize = (
+          items: readonly {
+            readonly customerId: string;
+            readonly lastActivityAt: string;
+            readonly marketingConsent: string;
+            readonly reservationCount: number;
+          }[]
+        ) =>
+          items.flatMap(
+            ({
+              customerId,
+              lastActivityAt,
+              marketingConsent,
+              reservationCount,
+            }) =>
+              passCustomers.has(customerId)
+                ? [
+                    {
+                      customerId,
+                      lastActivityAt,
+                      marketingConsent,
+                      reservationCount,
+                    },
+                  ]
+                : []
+          );
+
+        const passOnlySummary = {
+          customerId: passOnly,
+          lastActivityAt: lastPaidAt.toString(),
+          marketingConsent: "active",
+          reservationCount: 0,
+        };
+        const bookedSummary = {
+          customerId: booked,
+          lastActivityAt: bookedAt.toString(),
+          marketingConsent: "absent",
+          reservationCount: 1,
+        };
+
+        test("lists and exports everyone who paid for a pass, once each and counted", async () => {
+          const pages = await listAll({});
+          const items = pages.flatMap((page) => page.items);
+          expect(summarize(items)).toEqual([passOnlySummary, bookedSummary]);
+          expect(pages.map(({ total }) => total)).toEqual(
+            pages.map(() => items.length)
+          );
+          expect(
+            summarize(
+              await run((administration) => administration.exportCustomers({}))
+            )
+          ).toEqual([passOnlySummary, bookedSummary]);
+        });
+
+        test("dates a customer's last activity by a pass bought after their last booking", async () => {
+          const returning = makeCustomerId("pass-returning");
+          await insertReservation({
+            customerId: returning,
+            fulfillmentState: "fulfilled",
+            label: "pass-returning",
+            reservationState: "confirmed",
+            updatedAt: firstPaidAt,
+          });
+          await Effect.runPromise(
+            testDatabase.db.insert(orders).values(
+              passOrder(returning, {
+                paymentState: "paid",
+                paidAt: lastPaidAt,
+              })
+            )
+          );
+          const exported = await run((administration) =>
+            administration.exportCustomers({})
+          );
+          expect(
+            exported.find(({ customerId }) => customerId === returning)
+          ).toMatchObject({
+            lastActivityAt: lastPaidAt.toString(),
+            reservationCount: 1,
+          });
+        });
+
+        test("filters pass buyers by their marketing consent", async () => {
+          for (const [marketingConsent, expected] of [
+            ["active", [passOnlySummary]],
+            ["withdrawn", []],
+            ["absent", [bookedSummary]],
+          ] as const) {
+            const pages = await listAll({ marketingConsent });
+            expect(summarize(pages.flatMap(({ items }) => items))).toEqual([
+              ...expected,
+            ]);
+            expect(
+              summarize(
+                await run((administration) =>
+                  administration.exportCustomers({ marketingConsent })
+                )
+              )
+            ).toEqual([...expected]);
+          }
+        });
+
+        test("a booking-date range keeps only the pass buyers who booked in it", async () => {
+          const result = await listInRange(range, [booking("pass-booked")]);
+          expect(result.total).toBe(1);
+          expect(summarize(result.items)).toEqual([bookedSummary]);
+        });
+      });
+
       describe("paging", () => {
         // More customers than one page holds, each with a successful booking
         // in the range and 1–3 successful reservations in total.
@@ -1288,6 +1477,109 @@ describe.skipIf(!testDatabase)(
         ).toBe(true);
       });
 
+      test("reports the refund of a QR transfer its unpaid payment doesn't carry", async () => {
+        const qrCustomerId = makeCustomerId("fio-mismatch");
+        const reservationId = await insertPaidCheckout(
+          "fio-mismatch",
+          [],
+          qrCustomerId
+        );
+        const orderId = standaloneReservationOrderId(reservationId);
+        const paymentAttemptId = paymentAttemptIdSchema.make(
+          `fio-${reservationId}`
+        );
+        const observedAt = Temporal.Instant.from("2026-10-05T08:00:00Z");
+        const refundedAt = Temporal.Instant.from("2026-10-06T08:00:00Z");
+        const shortfall = {
+          orderId,
+          paymentAttemptId,
+          accountKey: "synthetic-fio-refund-account",
+          variableSymbol: "984202",
+          currency: "CZK",
+          bookingDate: "2026-10-05",
+          observedAt,
+          disposition: "discrepancy" as const,
+          discrepancyReason: "amount_mismatch" as const,
+        };
+        const [short, over] = await Effect.runPromise(
+          Effect.gen(function* () {
+            const { db } = testDatabase;
+            yield* db.insert(paymentAttempts).values({
+              id: paymentAttemptId,
+              orderId,
+              workspaceReservationId: reservationId,
+              provider: "fio",
+              providerOrderId: reservationId,
+              state: "expired",
+              failureCode: "payment_expired",
+              amountValue: 29_000,
+              amountExponent: 2,
+              currency: "CZK",
+            });
+            return yield* db
+              .insert(fioPaymentSettlements)
+              .values([
+                {
+                  ...shortfall,
+                  movementId: `short-${reservationId}`,
+                  amountValue: 28_000,
+                },
+                {
+                  ...shortfall,
+                  movementId: `over-${reservationId}`,
+                  amountValue: 30_000,
+                },
+              ])
+              .returning();
+          })
+        );
+        const read = async () => {
+          const detail = await run(
+            (administration) => administration.loadReservation(reservationId),
+            { getReservation: () => Effect.succeed(Option.none()) }
+          );
+          const { transactions } = await run((administration) =>
+            administration.loadCustomerActivity(qrCustomerId)
+          );
+          const facts = [
+            detail?.reservation.latestPayment,
+            detail?.paymentAttempts[0],
+            transactions[0]?.attempt,
+          ].map((payment) => ({
+            refundState: payment?.refundState,
+            refundedAt: payment?.refundedAt,
+          }));
+          expect(facts[1]).toEqual(facts[0]);
+          expect(facts[2]).toEqual(facts[0]);
+          return { ...facts[0], note: detail?.reservation.statusNoteCode };
+        };
+        const record = (id: string | undefined) =>
+          Effect.runPromise(
+            Effect.flatMap(FioPaymentSettlementRepository, (settlements) =>
+              settlements.markManualRefunded(id ?? "missing", refundedAt)
+            ).pipe(
+              Effect.provide(FioPaymentSettlementRepository.Default),
+              Effect.provide(testDatabase.layer)
+            )
+          );
+
+        const owed = {
+          refundState: "required",
+          refundedAt: null,
+          note: "needs_refund",
+        };
+        expect(await read()).toEqual(owed);
+        // One of two transfers returned still leaves the other.
+        await record(short?.id);
+        expect(await read()).toEqual(owed);
+        await record(over?.id);
+        expect(await read()).toEqual({
+          refundState: "refunded",
+          refundedAt: refundedAt.toString(),
+          note: "refunded",
+        });
+      });
+
       test("counts and filters every reservation with a payment needing a refund", async () => {
         const before = await run((administration) =>
           administration.countReservationsNeedingRefund()
@@ -1522,7 +1814,7 @@ describe.skipIf(!testDatabase)(
             refundAmount: { value: 0 },
             settlement: "needs_attention",
           },
-          status: { code: "withdrawn" },
+          status: { code: "cancellation_issue", group: "attention" },
           statusNoteCode: null,
         });
         expect(item(settled)).toMatchObject({
@@ -1543,6 +1835,97 @@ describe.skipIf(!testDatabase)(
         expect(withdrawnDetail?.canCancel).toBe(false);
         expect(activeDetail?.canCancel).toBe(true);
       });
+    });
+
+    test("says what finishing a booking cancelled only in Dotypos needs", async () => {
+      const confirmed = await insertReservation({
+        customerId: makeCustomerId("dotypos-only-cancelled"),
+        label: "dotypos-only-cancelled",
+        reservationState: "confirmed",
+        fulfillmentState: "fulfilled",
+      });
+      const versionDate = "2026-12-20T10:00:00.123456Z";
+      const load = (status: "CONFIRMED" | "CANCELLED") =>
+        run((administration) => administration.loadReservation(confirmed), {
+          getReservation: (id) =>
+            Effect.succeed(
+              Option.some({
+                reservation: Schema.decodeUnknownSync(DotyposReservationSchema)(
+                  {
+                    id,
+                    _branchId: "branch",
+                    _cloudId: "cloud",
+                    _customerId: "customer",
+                    _tableId: "table",
+                    startDate: "2026-06-15T22:00:00.000Z",
+                    endDate: "2026-06-16T22:00:00.000Z",
+                    seats: "1",
+                    status,
+                    versionDate,
+                  }
+                ),
+                customer: dotyposCustomerFixture(
+                  makeCustomerId("dotypos-only-cancelled")
+                ),
+              })
+            ),
+        });
+
+      expect(await load("CONFIRMED")).toMatchObject({
+        canCancel: true,
+        dotyposCancellation: null,
+      });
+      // Nothing was paid with an entry, so there is nothing to ask.
+      expect(await load("CANCELLED")).toMatchObject({
+        canCancel: true,
+        dotyposCancellation: {
+          bookingUpdatedAt: versionDate,
+          asksCancelledInTime: false,
+        },
+      });
+
+      const account = await Effect.runPromise(
+        workspaceFixtures(testDatabase.db).account("pack-holder")
+      );
+      accountIds.push(account.accountId);
+      const passId = crypto.randomUUID();
+      await testDatabase.pool.query(
+        `with pass_order as (
+           insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state, paid_at, fulfilled_at)
+           values ($1, 'pass-purchase', 'pack', 'paid', 'fulfilled', now(), now()) returning id)
+         insert into pass_purchases (id, buyer_account_id, holder_account_id, product, tier, entry_count, status, valid_from, valid_until, quote, locale, created_at)
+         select id, $2, $2, 'entry-pack', 'open-space', 5, 'active', '2026-01-01', '2099-01-01', '{}', 'en-US', now() from pass_order`,
+        [passId, account.accountId]
+      );
+      await testDatabase.pool.query(
+        "insert into pass_entry_claims (reservation_id, pass_id, date, status) values ($1, $2, '2026-06-16', 'consumed')",
+        [confirmed, passId]
+      );
+      try {
+        // The booked day is long over and nothing recorded a sighting.
+        expect(await load("CANCELLED")).toMatchObject({
+          dotyposCancellation: { asksCancelledInTime: true },
+        });
+        await testDatabase.pool.query(
+          "update workspace_reservations set dotypos_cancellation_seen_at = '2026-06-16T10:00:00Z' where id = $1",
+          [confirmed]
+        );
+        expect(await load("CANCELLED")).toMatchObject({
+          dotyposCancellation: { asksCancelledInTime: false },
+        });
+      } finally {
+        await testDatabase.pool.query(
+          "delete from pass_entry_claims where pass_id = $1",
+          [passId]
+        );
+        await testDatabase.pool.query(
+          "delete from pass_purchases where id = $1",
+          [passId]
+        );
+        await testDatabase.pool.query("delete from orders where id = $1", [
+          passId,
+        ]);
+      }
     });
 
     describe("reservation author", () => {
@@ -2105,6 +2488,12 @@ describe.skipIf(!testDatabase)(
         );
       });
 
+      const nameOf = (details: StoredWorkspaceReservationDetails) =>
+        getAdministrationReservationProductTitle(
+          getAdministrationReservationProduct(details),
+          "en-US"
+        );
+
       const productsOf = (items: readonly { readonly id: string }[]) =>
         items.map(({ id }) => ids.get(workspaceReservationIdSchema.make(id)));
 
@@ -2125,7 +2514,7 @@ describe.skipIf(!testDatabase)(
         ]);
       });
 
-      test("sorts reservations by their product, with offices last", async () => {
+      test("sorts reservations by the product name staff see", async () => {
         const [ascending, descending] = await Promise.all(
           (["asc", "desc"] as const).map((direction) =>
             run((administration) =>
@@ -2138,22 +2527,14 @@ describe.skipIf(!testDatabase)(
           )
         );
 
-        expect(productsOf(ascending?.items ?? [])).toEqual([
-          "openSpace",
-          "retiredProfi",
-          "reservedDesk",
-          "meetingRoom",
-          "table",
-          "office",
-        ]);
-        expect(productsOf(descending?.items ?? [])).toEqual([
-          "office",
-          "table",
-          "meetingRoom",
-          "reservedDesk",
-          "retiredProfi",
-          "openSpace",
-        ]);
+        const byName = Object.entries(products)
+          .map(([product, details]) => ({ product, name: nameOf(details) }))
+          .sort((left, right) => left.name.localeCompare(right.name, "en"))
+          .map(({ product }) => product);
+        expect(productsOf(ascending?.items ?? [])).toEqual(byName);
+        expect(productsOf(descending?.items ?? [])).toEqual(
+          byName.toReversed()
+        );
       });
 
       test("names each reservation's product", async () => {
@@ -2177,32 +2558,32 @@ describe.skipIf(!testDatabase)(
           openSpace: {
             type: "cowork",
             product: { kind: "cowork", tier: "open-space" },
-            label: "Open Space",
+            label: nameOf(products.openSpace),
           },
           reservedDesk: {
             type: "cowork",
             product: { kind: "cowork", tier: "reserved-desk" },
-            label: "Reserved Desk",
+            label: nameOf(products.reservedDesk),
           },
           retiredProfi: {
             type: "cowork",
             product: { kind: "cowork", tier: "profi" },
-            label: "Profi Workstation",
+            label: nameOf(products.retiredProfi),
           },
           meetingRoom: {
             type: "meeting-room",
             product: { kind: "meeting-room" },
-            label: "Meeting Room",
+            label: nameOf(products.meetingRoom),
           },
           office: {
             type: "office",
             product: { kind: "office" },
-            label: "Private Office",
+            label: nameOf(products.office),
           },
           table: {
             type: "table",
             product: { kind: "table" },
-            label: "Team Table",
+            label: nameOf(products.table),
           },
         });
         expect(loaded).toEqual([
@@ -2230,15 +2611,15 @@ describe.skipIf(!testDatabase)(
           kind: "cowork",
           tier: "open-space",
         });
-        expect(mixed?.stats.favoriteProduct).toBe("Cowork Open-space");
+        expect(mixed?.stats.favoriteProduct).toBe(nameOf(products.openSpace));
         expect(offices?.stats.favoriteReservationProduct).toEqual({
           kind: "office",
         });
-        expect(offices?.stats.favoriteProduct).toBeNull();
+        expect(offices?.stats.favoriteProduct).toBe(nameOf(products.office));
         expect(tables?.stats.favoriteReservationProduct).toEqual({
           kind: "table",
         });
-        expect(tables?.stats.favoriteProduct).toBe("Team Table");
+        expect(tables?.stats.favoriteProduct).toBe(nameOf(products.table));
         expect(productsOf(mixed?.reservations ?? []).sort()).toEqual(
           Object.keys(products).sort()
         );

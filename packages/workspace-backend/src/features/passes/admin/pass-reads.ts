@@ -528,7 +528,9 @@ export const readAdminPass = Effect.fn("administration.readAdminPass")(
             .select({
               id: workspaceReservations.id,
               date: workspaceReservations.serviceDate,
-              tableId: workspaceReservations.passDayTableId,
+              passDayTableId: workspaceReservations.passDayTableId,
+              dotyposReservationId: workspaceReservations.dotyposReservationId,
+              dotyposCustomerId: workspaceReservations.dotyposCustomerId,
               accessIssued: isNotNull(reservationAccessGrants.issuedAt).mapWith(
                 Boolean
               ),
@@ -614,7 +616,11 @@ export const readReservationPassLinks = Effect.fn(
       passEntryClaims,
       and(
         eq(passEntryClaims.reservationId, workspaceReservations.id),
-        activeClaims
+        // A cancelled booking still names the pack its entry went back to.
+        or(
+          activeClaims,
+          isNotNull(workspaceReservations.reservationConfirmedAt)
+        )
       )
     )
     .where(inArray(workspaceReservations.id, ids));

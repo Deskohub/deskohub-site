@@ -50,23 +50,14 @@ export const previewStateKey = (environmentId, logicalId) =>
 export const previewRecordStateKey = (environmentId, logicalId) =>
   previewStackKey(previewRecordStack, environmentId, logicalId);
 
-/**
- * What one listing of the stage folder shows, for first-provision and
- * teardown diagnostics:
- * - `"absent"`: a successful listing with no object, either Google's
- *   omitted `items` or an explicit empty list, and nothing else.
- * - `"present"`: a successful listing naming exactly one object inside the
- *   stage folder (a lease, a row, a nested key or the folder key itself),
- *   optionally with a non-empty continuation token.
- * - `"unknown"`: any other answer, any failed or uncertain read, and any
- *   input the stage reader refuses. Never throws.
- */
-export const observePreviewStage = async (options) => {
+// One listing of one stack's folder for the canonical stage. The bucket and
+// stage come only from the canonical environment; the stack is a constant.
+const observeStackFolder = async (options, stack) => {
   try {
     const reader = previewStageReader(options);
     if (!reader) return "unknown";
     const { state } = reader.desired.resources;
-    const prefix = previewStagePrefix(state.stage);
+    const prefix = previewStackPrefix(stack, state.stage);
     const query = new URLSearchParams({
       prefix,
       maxResults: "1",
@@ -97,10 +88,52 @@ export const observePreviewStage = async (options) => {
 };
 
 /**
- * Whether the stage holds no object at all, for a first-provision
- * diagnostic. Only an `"absent"` observation reads as `true`.
+ * What one listing of the environment stage folder shows, for
+ * first-provision and teardown diagnostics:
+ * - `"absent"`: a successful listing with no object, either Google's
+ *   omitted `items` or an explicit empty list, and nothing else.
+ * - `"present"`: a successful listing naming exactly one object inside the
+ *   stage folder (a lease, a row, a nested key or the folder key itself),
+ *   optionally with a non-empty continuation token.
+ * - `"unknown"`: any other answer, any failed or uncertain read, and any
+ *   input the stage reader refuses. Never throws.
+ */
+export const observePreviewStage = (options) => observeStackFolder(options, previewEnvironmentState.stack);
+
+/**
+ * The same observation for the record stack's folder of the same canonical
+ * stage (`previewRecordStack/<environment_id>/`). The record stack is never
+ * accepted as the environment's own stack, so only the canonical environment
+ * selects this folder.
+ */
+export const observePreviewRecordStage = (options) => observeStackFolder(options, previewRecordStack);
+
+/** One listing of each stack's folder, environment first. Never throws. */
+export const observePreviewStages = async (options) => {
+  const environment = await observePreviewStage(options);
+  const record = await observePreviewRecordStage(options);
+  return { environment, record };
+};
+
+/** Whether both observations are `"absent"`. */
+export const arePreviewStagesAbsent = (stages) => stages.environment === "absent" && stages.record === "absent";
+
+/**
+ * Whether the environment stage holds no object at all. Only an `"absent"`
+ * observation reads as `true`. This alone never shows a preview is unused.
  */
 export const isEmptyPreviewStage = async (options) => (await observePreviewStage(options)) === "absent";
+
+/**
+ * Whether neither stack holds any object for this stage, from two complete
+ * rounds of listings that each read `"absent"`. A record row alone, a
+ * lease, a failed or partial listing, or a key that comes or goes between
+ * the rounds reads as `false`.
+ */
+export const isEmptyPreviewStages = async (options) => {
+  if (!arePreviewStagesAbsent(await observePreviewStages(options))) return false;
+  return arePreviewStagesAbsent(await observePreviewStages(options));
+};
 
 export { generationPattern };
 const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
@@ -275,11 +308,12 @@ export const readStableRows = async (reader, items, readRow, valid, { held = fal
   return identities;
 };
 
-export const readStableRoleIdentities = async (reader, roles, readRole, uniqueIdOf) => {
+export const readStableRoleIdentities = async (reader, roles, readRole, uniqueIdOf, { held = false } = {}) => {
   const identities = await readStableRows(
     reader, roles,
     (role) => readRole({ ...reader, role }),
-    (values) => new Set(values.map(uniqueIdOf)).size === roles.length
+    (values) => new Set(values.map(uniqueIdOf)).size === roles.length,
+    { held }
   );
   if (!identities) return undefined;
   return Object.fromEntries(roles.map((role, index) => [role, identities[index]]));

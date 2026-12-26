@@ -6,7 +6,8 @@ import { previewRecordPlan } from "@deskohub/workspace-cloud-run/preview-environ
 import * as Redacted from "effect/Redacted";
 import { deploymentBindingSource, deploymentBindingEvidence } from "../../../../.github/actions/workspace-backend-preview/deployment-binding-evidence.mjs";
 import { readDeploymentBinding } from "../../../../.github/actions/workspace-backend-preview/deployment-binding-journal.mjs";
-import { heldPreviewRecordStage, readPreviewRecordStage } from "../../../../.github/actions/workspace-backend-preview/deployment-stage.mjs";
+import { requireSameLease } from "../../../../.github/actions/workspace-backend-preview/preview-state.mjs";
+import { heldPreviewRecordStage, readPreviewRecordStage, readRecordsDuringEnvironmentApply } from "../../../../.github/actions/workspace-backend-preview/deployment-stage.mjs";
 import { verifyOriginalDeploymentContainer } from "../../../../.github/actions/workspace-backend-preview/environment-secret.mjs";
 import { copyDataFields, distinctAccessTokens, isPlainData, unknown } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { installPreviewBinding } from "./install-preview-binding.mjs";
@@ -18,7 +19,7 @@ const blocked = () => unknown("deployment-binding-unverified");
 const inspectFields = ["installation", "deployments", "stage"];
 const installFields = [...inspectFields, "stateAccessToken"];
 
-function snapshot(input, write) {
+export function previewInstallationScope(input, write) {
   const values = !types.isProxy(input) && copyDataFields(input, write ? installFields : inspectFields);
   if (!values || !isPlainData(values.stage) || !isPlainData(values.deployments) ||
       types.isProxy(values.installation)) return;
@@ -48,7 +49,7 @@ function snapshot(input, write) {
 // Adding readers legitimately changes the live Alchemy row's downstream
 // IDs. Match its original generation from the intent to the same live
 // container, then verify every journal field, the version and the receipt.
-async function confirmed({ source, reader, stage, same, deploymentId }) {
+export async function confirmedRecordVersion({ source, reader, stage, same, deploymentId }) {
   const { desired, request, accessToken } = reader;
   const { bindingJournalToken, bindings, deploymentOrigin, stillCurrent } = source;
   const record = await updatedRuntimeRecord(bindings, deploymentOrigin);
@@ -84,17 +85,44 @@ async function confirmed({ source, reader, stage, same, deploymentId }) {
 
 export async function verifyPreviewRecordVersion(input) {
   try {
-    const scope = snapshot(input, false);
-    if (scope) return await confirmed(scope) ?? blocked();
+    const scope = previewInstallationScope(input, false);
+    if (scope) return await confirmedRecordVersion(scope) ?? blocked();
   } catch {
     return blocked();
   }
   return blocked();
 }
 
+// This entry point only reads. The environment store confirms ownership of
+// the executing apply. Pin its holder here too, across both inventory
+// passes and the intervening journal and version reads. Never treat a
+// record-stack lease as a substitute for an environment lease.
+export async function verifyRecordDuringEnvironmentApply(input) {
+  try {
+    const data = !types.isProxy(input) && copyDataFields(input,[...inspectFields,"owned"]);
+    if (!data || typeof data.owned !== "function") return blocked();
+    const {owned,...options} = data;
+    const scope = previewInstallationScope(options,false);
+    if (!scope || scope.reader.deployments.at(-1).phase === "empty" || await owned() !== true) return blocked();
+    const { reader, stage } = scope;
+    const held = await requireSameLease({
+      accessToken:reader.accessToken,request:reader.request,state:reader.desired.resources.state,
+    });
+    const same = async () => {
+      await held();
+      if (await owned() !== true || !isDeepStrictEqual(stage,await readRecordsDuringEnvironmentApply(reader))) return false;
+      await held();
+      return await owned() === true;
+    };
+    return await confirmedRecordVersion({...scope,same}) ?? blocked();
+  } catch {
+    return blocked();
+  }
+}
+
 export async function installPreviewRecordVersion(input) {
   try {
-    const scope = snapshot(input, true);
+    const scope = previewInstallationScope(input, true);
     if (!scope || !await scope.same(readPreviewRecordStage)) return blocked();
     const { source, reader, stage, same, stateAccessToken, prNumber } = scope;
     const installed = await withPreviewRecordLease({
@@ -108,7 +136,7 @@ export async function installPreviewRecordVersion(input) {
           await owned() && await same(heldPreviewRecordStage) && await owned(),
       });
     });
-    if (installed?.state !== "binding-confirmed" || !isDeepStrictEqual(installed, await confirmed(scope))) return blocked();
+    if (installed?.state !== "binding-confirmed" || !isDeepStrictEqual(installed, await confirmedRecordVersion(scope))) return blocked();
     return installed;
   } catch {
     return blocked();

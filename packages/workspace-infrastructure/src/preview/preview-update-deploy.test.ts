@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { previewServiceLogicalIds } from "@deskohub/workspace-cloud-run/preview-environment";
+import {
+  previewClosedServiceLogicalIds,
+  previewFoundationLogicalIds,
+  previewServiceLogicalIds,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import { applyPreviewServiceChange } from "./preview-update-deploy";
 
 const { changing } = await import(
@@ -10,7 +14,12 @@ const order = ["tasks-worker", "scheduler-worker", "api"] as const;
 test("changes one service at a time under a real Alchemy lease with the old generation on its single PATCH", async () => {
   const { stage, proposal, hooks, requests, row, services } = await changing();
   let generations = stage.generations;
-  expect(Object.keys(generations)).toHaveLength(21);
+  const rows = [
+    ...previewFoundationLogicalIds,
+    ...previewClosedServiceLogicalIds,
+  ];
+  expect(rows).toHaveLength(24);
+  expect(Object.keys(generations).sort()).toEqual(rows.toSorted());
   for (const role of order) {
     const id = previewServiceLogicalIds[role];
     const before = JSON.parse(row(id).text);

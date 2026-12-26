@@ -183,6 +183,12 @@ describe("MonthCalendar", () => {
     ).toEqual(["full"]);
   });
 
+  test("announces a month change on Android and in a browser", () => {
+    const title = findAll(calendar().tree, Text)[0];
+    expect(title?.props["aria-live"]).toBe("polite");
+    expect(title?.props.accessibilityLiveRegion).toBe("polite");
+  });
+
   test("shows the legend unless told not to", () => {
     const legendTexts = (tree: ReactNode) =>
       findAll(tree, Text)

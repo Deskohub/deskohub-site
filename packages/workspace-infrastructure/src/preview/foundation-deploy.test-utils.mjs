@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { recordedRequests } from "./request-history.test-utils.mjs";
 import {
   previewEnvironmentState,
   previewSandboxProject,
@@ -23,11 +24,12 @@ const keyOf = (path) => decodeURIComponent(path).replace(/^\/v[12]\//, "");
 // The simulated Google resources change only after a real Alchemy provider
 // sends an accepted mutation. Inventory reads the same live objects and
 // the exact JSON Alchemy wrote to the synthetic state bucket.
-export const foundationProvider = () => {
-  const storage = syntheticStorage(previewEnvironmentState.bucket);
+export const foundationProvider = ({ recordCalls = true } = {}) => {
+  const storage = syntheticStorage(previewEnvironmentState.bucket, { recordCalls });
   const sandbox = foundationSandbox();
-  const calls = [];
+  const calls = recordCalls ? [] : undefined;
   const writes = [];
+  let totalCalls = 0;
   const resources = new Map();
   let revision = 0;
   const numbered = (name) =>
@@ -123,7 +125,8 @@ export const foundationProvider = () => {
       const { pathname, hostname } = url;
       const method = init.method ?? "GET";
       const call = { url, method, body: init.body, number };
-      calls.push(call);
+      totalCalls += 1;
+      calls?.push(call);
       const stage =
         hostname === "storage.googleapis.com" &&
         selectedKey(url).startsWith(previewEnvironmentState.stack + "/");
@@ -147,6 +150,10 @@ export const foundationProvider = () => {
     };
     return { ...run, options: { ...run.options, request }, prefix };
   };
+  const callCount = () => totalCalls;
   const forPr = (suite, number, fault, after) => forBuild(firstRollout(suite, number), fault, after);
-  return { storage, sandbox, calls, writes, resources, forBuild, forPr };
+  return {
+    storage, sandbox, writes, callCount, resources, forBuild, forPr,
+    get calls() { return recordedRequests(calls); },
+  };
 };

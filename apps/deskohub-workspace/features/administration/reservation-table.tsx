@@ -319,7 +319,12 @@ function ReservationStatus({
     <div className={alignRight ? "space-y-1.5 text-right" : "space-y-1.5"}>
       {reservation.statusNoteCode ? (
         <ReservationStatusBadge
-          group="attention"
+          // A finished refund asks nothing more of staff.
+          group={
+            reservation.statusNoteCode === "refunded"
+              ? reservation.status.group
+              : "attention"
+          }
           label={
             reservation.statusNoteCode === "needs_refund" &&
             reservation.withdrawal &&

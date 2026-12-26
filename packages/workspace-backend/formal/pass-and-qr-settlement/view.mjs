@@ -13,6 +13,9 @@ const qrLabel = (v) => {
   if (v.qKept.length > 0) {
     return v.qFulfil ? `QR credit kept${refund}` : `QR credit kept, fulfillment not queued${refund}`;
   }
+  if (rows.some((row) => row === "review" || row === "endedReview")) {
+    return `Late payment needs a staff review${refund}`;
+  }
   if (v.qPay === "pending") return "Waiting for payment";
   return `Window ended unpaid${refund}`;
 };
@@ -81,7 +84,11 @@ export function step(action, from, to) {
     case "RecoveryRuns":
       return values(to.qRec).includes("recovered") && !values(from.qRec).includes("recovered")
         ? "recovery books the reservation again"
-        : "recovery marks the payment for refund";
+        : values(to.qRec).includes("review") && !values(from.qRec).includes("review")
+          ? "recovery stops for a staff review"
+          : "recovery marks the payment for refund";
+    case "StaffCancels":
+      return "staff cancel the reservation, and the payment is marked for refund";
     case "CustomerPays":
       return "the customer pays on a card page";
     case "NexiRefuses":

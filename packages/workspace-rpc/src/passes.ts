@@ -108,7 +108,7 @@ export const AccountUnlimitedPasses = Schema.Array(
 
 export const UnlimitedStartDatesRequest = Schema.Struct({
   startsOn: Schema.optionalKey(plainDate),
-  /** Unpaid orders of the signed-in buyer that this checkout replaces. */
+  /** Not read any more: the server finds the buyer's unpaid orders itself. */
   predecessorOrderIds: Schema.optionalKey(
     Schema.Array(orderId).check(Schema.isMaxLength(16))
   ),

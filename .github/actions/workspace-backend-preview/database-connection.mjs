@@ -16,29 +16,31 @@ const dnsLabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const endpointIdPattern = /^ep-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const poolerSuffix = "-pooler";
 
-/**
- * Whether `pooledHost` is exactly `<endpointId>-pooler.<labels>.neon.tech`
- * for a canonical Neon endpoint ID, with valid DNS labels throughout.
- */
-export const isPooledEndpointHost = (endpointId, pooledHost) => {
-  if (
-    typeof endpointId !== "string" ||
-    !endpointIdPattern.test(endpointId) ||
-    endpointId.endsWith(poolerSuffix) ||
-    typeof pooledHost !== "string" ||
-    pooledHost.length > 253
-  ) {
-    return false;
-  }
-  const labels = pooledHost.split(".");
+const isEndpointId = (id) =>
+  typeof id === "string" && endpointIdPattern.test(id) && !id.endsWith(poolerSuffix);
+
+const isNeonHost = (host, firstLabel) => {
+  if (typeof host !== "string" || host.length > 253) return false;
+  const labels = host.split(".");
   return (
     labels.length >= 4 &&
-    labels[0] === `${endpointId}${poolerSuffix}` &&
+    labels[0] === firstLabel &&
     labels.at(-2) === "neon" &&
     labels.at(-1) === "tech" &&
     labels.every((label) => dnsLabelPattern.test(label))
   );
 };
+
+/** The direct host must survive previewDatabaseEndpoint's pooler normalization unchanged. */
+export const isDirectEndpointHost = (host) => {
+  if (typeof host !== "string" || host.includes(`${poolerSuffix}.`)) return false;
+  const [id] = host.split(".", 1);
+  return isEndpointId(id) && isNeonHost(host, id);
+};
+
+/** A canonical Neon pooler host for this exact endpoint ID. */
+export const isPooledEndpointHost = (endpointId, pooledHost) =>
+  isEndpointId(endpointId) && isNeonHost(pooledHost, `${endpointId}${poolerSuffix}`);
 
 /** The host of a canonical owner URI, or `undefined` for any other value. */
 const canonicalConnectionHost = (uri) => {

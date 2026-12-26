@@ -107,6 +107,7 @@ export class InvoiceEmailDeliveryService extends Context.Service<
           invoiceId: input.invoice.id,
           audience: input.audience,
           attemptNumber: claim.attemptNumber,
+          resend: claim.resend,
         };
         yield* send({
           invoice: input.invoice,
@@ -122,7 +123,10 @@ export class InvoiceEmailDeliveryService extends Context.Service<
           }),
           category,
           source: "workspace-invoice-delivery",
-          idempotencyKey: input.resend
+          // The claim, not the caller, says which email this is: a retry can
+          // send a resend that failed. Providers drop a repeated key for a
+          // day, so each resend has its own and every attempt at it keeps it.
+          idempotencyKey: claim.resend
             ? `workspace-invoice-customer-resend-${input.invoice.id}-${claim.attemptNumber}`
             : `${category}-${input.invoice.id}`,
           ledger: {

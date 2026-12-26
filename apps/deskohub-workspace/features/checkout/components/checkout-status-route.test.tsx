@@ -5,6 +5,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { EntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import type { OrderFulfillmentState } from "@deskohub/workspace-domain/features/order/order";
 import { Context, Effect, Layer, Schema } from "effect";
 import type { ReactNode } from "react";
 import { prerender } from "react-dom/static";
@@ -177,7 +178,7 @@ const addReservationInvitees = mock(async () => ({
 mock.module("@/features/reservation/actions/add-reservation-invitees", () => ({
   addReservationInvitees,
 }));
-let paymentAccountAvailable = true;
+let qrPaymentsEnabled = true;
 let authorPaymentStatus: Effect.Effect<
   | {
       readonly cardAvailable: boolean;
@@ -196,25 +197,28 @@ let authorPaymentStatus: Effect.Effect<
 > = Effect.succeed(undefined);
 let authorPaymentStatusReads = 0;
 
-const fioAccountsModule = await import(
+const paymentAccount = await import(
+  "@/features/checkout/backend/checkout/public-reservation-payment-account"
+);
+const { FioAccounts } = await import(
   "@/features/checkout/backend/fio/fio-accounts.service"
 );
-class FioAccounts extends Context.Service<FioAccounts, object>()(
-  "FioAccounts"
-) {
-  static Default = Layer.succeed(this, {});
-}
-mock.module("@/features/checkout/backend/fio/fio-accounts.service", () => ({
-  ...fioAccountsModule,
-  FioAccounts,
-}));
 mock.module(
   "@/features/checkout/backend/checkout/public-reservation-payment-account",
   () => ({
-    getPublicReservationPaymentAccount: () =>
-      Effect.succeed(
-        paymentAccountAvailable ? { accountKey: "default" } : undefined
-      ),
+    ...paymentAccount,
+    publicReservationPaymentAccountServices: Layer.suspend(() =>
+      Layer.merge(
+        paymentAccount.QrPaymentsReleaseGate.fromDecision(qrPaymentsEnabled),
+        Layer.mock(FioAccounts, {
+          getDefaultReceivingAccount: () => ({
+            accountKey: "default",
+            accountNumber: "123",
+            bankCode: "0600",
+          }),
+        })
+      )
+    ),
   })
 );
 const paymentStatusModule = await import(
@@ -387,7 +391,8 @@ const declinedPendingStatus = (): CheckoutStatusViewModel => ({
 });
 
 const statusOf = (
-  status: CheckoutStatusViewModel["status"]
+  status: CheckoutStatusViewModel["status"],
+  fulfillmentStatus: OrderFulfillmentState = "fulfilled"
 ): CheckoutStatusViewModel =>
   status === "not_found"
     ? { orderId, returnOutcome: "unknown", status }
@@ -397,7 +402,7 @@ const statusOf = (
         returnOutcome: "success",
         status,
         paymentStatus: "paid",
-        fulfillmentStatus: "fulfilled",
+        fulfillmentStatus,
       };
 
 const renderRoute = async ({
@@ -441,7 +446,7 @@ describe("CheckoutStatusRoute", () => {
     signedOutReads = 0;
     withdrawalEntry = { status: "none" };
     withdrawalEntryReads.length = 0;
-    paymentAccountAvailable = true;
+    qrPaymentsEnabled = true;
     authorPaymentStatus = Effect.succeed(undefined);
     authorPaymentStatusReads = 0;
   });
@@ -505,6 +510,22 @@ describe("CheckoutStatusRoute", () => {
     expect(loadCalls[0]?.input.returnOutcome).toBe("unknown");
     expect(html).toContain('data-auto-refresh="false"');
   });
+
+  test.each([
+    ["not_started", true],
+    ["processing", true],
+    ["awaiting_delivery", true],
+    ["failed", false],
+  ] as const)(
+    "refreshes a confirmed reservation while its new access details are %s: %p",
+    async (fulfillmentStatus, refreshes) => {
+      loadResult = Effect.succeed(statusOf("fulfilled", fulfillmentStatus));
+
+      expect((await renderRoute()).html).toContain(
+        `data-auto-refresh="${refreshes}"`
+      );
+    }
+  );
 
   test("passes the modal presentation to the status page", async () => {
     loadResult = Effect.succeed(statusOf("fulfilled"));
@@ -924,6 +945,20 @@ describe("CheckoutStatusRoute", () => {
       expect(html).toContain(`data-payment-methods-expires-at="${expiresAt}"`);
       expect(html).toContain('data-auto-refresh="true"');
       expect(html).toContain(`data-refresh-at="${expiresAt}"`);
+    }
+  );
+
+  test.each(["page", "modal"] as const)(
+    "keeps polling a decline in the %s without reading a window when QR payments are disabled",
+    async (presentation) => {
+      qrPaymentsEnabled = false;
+      loadResult = Effect.succeed(declinedPendingStatus());
+      const { errors, html } = await renderRoute({ presentation });
+      expect(errors).toEqual([]);
+      expect(authorPaymentStatusReads).toBe(0);
+      expect(html).not.toContain("data-payment-methods-expires-at=");
+      expect(html).not.toContain("data-refresh-at=");
+      expect(html).toContain('data-auto-refresh="true"');
     }
   );
 

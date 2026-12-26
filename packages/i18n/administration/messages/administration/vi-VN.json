@@ -95,7 +95,9 @@
   "administrationFioRefundRequired": "Cần hoàn tiền thủ công",
   "administrationFioRefundUnavailable": "Giao dịch này không đủ điều kiện để ghi nhận hoàn tiền thủ công.",
   "administrationFioRefundedAt": "Thời điểm ghi nhận hoàn tiền",
+  "administrationFioReviewInstruction": "Trước tiên, hãy kiểm tra đặt chỗ. Nếu không thể thực hiện, hãy hủy đặt chỗ. Sau đó có thể ghi nhận khoản hoàn tiền tại đây.",
   "administrationFioReviewRequired": "Cần kiểm tra",
+  "administrationFioUnmatchedInstruction": "Khoản chuyển này không thuộc đơn hàng nào. Nếu bạn hoàn trả trong Fio, hãy ghi nhận khoản hoàn tiền để không ai hoàn trả lần nữa.",
   "administrationFioUnmatchedQueue": "Khoản chuyển Fio chưa đối soát",
   "administrationFioVariableSymbol": "Mã tham chiếu thanh toán",
   "administrationFioViewOrder": "Xem đơn hàng",
@@ -206,7 +208,7 @@
   "administrationCustomerSearchUnavailable": "Tìm kiếm khách hàng tạm thời không khả dụng.",
   "administrationCustomerSearching": "Đang tìm…",
   "administrationCustomerListDateFilterUnavailable": "Ngày đặt chỗ tạm thời không khả dụng nên không thể lọc khách hàng theo ngày đặt chỗ. Vui lòng thử lại sau ít phút.",
-  "administrationCustomerListEmpty": "Chưa có khách hàng nào có đặt chỗ.",
+  "administrationCustomerListEmpty": "Chưa có khách hàng nào có đặt chỗ hoặc thẻ coworking.",
   "administrationCustomerListEmptyFiltered": "Không có khách hàng nào khớp với các bộ lọc này.",
   "administrationCustomerListItemSummary": [
     {
@@ -296,7 +298,7 @@
   "administrationOperationColumnOperation": "Giao dịch",
   "administrationOperationColumnOrder": "Đơn hàng",
   "administrationOperationColumnOrigin": "Nguồn gốc",
-  "administrationOperationColumnReservation": "Đặt chỗ",
+  "administrationOperationColumnReservation": "Đặt chỗ hoặc thẻ",
   "administrationOperationColumnResult": "Kết quả",
   "administrationOperationColumnType": "Loại",
   "administrationOperationCount": [
@@ -338,7 +340,7 @@
   "administrationOrderColumnLastOperation": "Giao dịch gần nhất",
   "administrationOrderColumnOrder": "Đơn hàng",
   "administrationOrderColumnReconciliation": "Đối soát",
-  "administrationOrderColumnReservation": "Đặt chỗ",
+  "administrationOrderColumnReservation": "Đặt chỗ hoặc thẻ",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -444,6 +446,7 @@
   "administrationPaymentAttemptStatePending": "Chờ thanh toán",
   "administrationPaymentInvalidProviderTime": "Thời gian từ nhà cung cấp không hợp lệ",
   "administrationPaymentNeedsRefund": "Cần hoàn tiền",
+  "administrationPaymentNoRefundRecorded": "Chưa ghi nhận hoàn tiền",
   "administrationPaymentNexiOrder": "Đơn hàng Nexi",
   "administrationPaymentNoLocalAttempt": "Không có lần thanh toán nội bộ",
   "administrationPaymentNotReported": "Không có thông tin",
@@ -477,6 +480,7 @@
   "administrationProviderResultThreeDSecureFailed": "Xác minh 3-D Secure thất bại",
   "administrationProviderResultThreeDSecureValidated": "Đã xác minh qua 3-D Secure",
   "administrationProviderResultVoided": "Đã void",
+  "administrationPaymentRelatedPass": "Thẻ",
   "administrationPaymentReservationOrdersEmpty": "Chưa có đơn hàng Nexi nào được liên kết với đặt chỗ này.",
   "administrationPaymentStateAbandoned": "Bỏ dở",
   "administrationPaymentStatePaid": "Đã thanh toán",
@@ -506,7 +510,23 @@
   "administrationPaymentTimelineStartedDescription": "Lần thanh toán {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Đã bắt đầu thanh toán",
   "administrationPaymentTimelineUnsuccessfulTitle": "Thanh toán không thành công",
-  "administrationRefundAttentionDescription": "Đã nhận thanh toán cho các đặt chỗ này, nhưng không thể cung cấp đặt chỗ hoặc đặt chỗ đã bị hủy. Tiền không được hoàn tự động. Vui lòng hoàn tiền trong Nexi; đặt chỗ sẽ rời khỏi danh sách khi Nexi báo đã hoàn tiền.",
+  "administrationPaymentViewPass": "Xem thẻ",
+  "administrationReservationAttentionDescription": "Các đặt chỗ này cần được quyết định hoặc khắc phục, chẳng hạn kiểm tra một khoản thanh toán hoặc gửi lại thông tin ra vào chưa đến được khách hàng. Trạng thái trong danh sách cho biết cần làm gì.",
+  "administrationReservationAttentionReview": "Kiểm tra đặt chỗ",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "{formattedCount} lượt đặt chỗ cần chú ý."
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "Mỗi đặt chỗ này có một khoản thanh toán cần hoàn lại và việc này không diễn ra tự động. Hoàn khoản thanh toán bằng thẻ trong Nexi. Với thanh toán bằng mã QR, chuyển trả từ Fio rồi ghi nhận khoản hoàn tiền trong đơn hàng. Đặt chỗ sẽ rời khỏi danh sách khi khoản hoàn tiền được báo hoặc được ghi nhận.",
   "administrationRefundAttentionReview": "Kiểm tra hoàn tiền",
   "administrationRefundAttentionTitle": [
     {
@@ -554,7 +574,7 @@
   "administrationReservationCancellationEmailFailed": "Đã hủy đặt chỗ nhưng không thể gửi email thông báo hủy.",
   "administrationReservationCancellationEmailNotRequested": "Đã hủy đặt chỗ mà không gửi email cho khách hàng.",
   "administrationReservationCancellationEmailSent": "Đã hủy đặt chỗ và gửi email cho khách hàng.",
-  "administrationReservationCancellationErrorCancelledInDotypos": "Dotypos đã báo đặt chỗ này là đã hủy. Vui lòng dùng quy trình khôi phục.",
+  "administrationReservationCancellationErrorCancelledInDotypos": "Dotypos đã hủy đặt chỗ này, nhưng Workspace chỉ phát hiện sau ngày đã đặt. Hãy mở đặt chỗ, chọn Hoàn tất việc hủy và cho biết đặt chỗ có được hủy đúng hạn hay không.",
   "administrationReservationCancellationErrorChanged": "Đặt chỗ đã thay đổi trong lúc bắt đầu hủy. Vui lòng tải lại trang và thử lại.",
   "administrationReservationCancellationErrorClaimFailed": "Không thể chuẩn bị đặt chỗ để hủy.",
   "administrationReservationCancellationErrorConfirmationInProgress": "Đặt chỗ đang được xác nhận. Vui lòng thử lại sau khi xác nhận xong.",
@@ -574,6 +594,14 @@
   "administrationReservationCancellationOpen": "Hủy đặt chỗ",
   "administrationReservationCancellationSendEmail": "Gửi email thông báo hủy cho khách hàng",
   "administrationReservationCancellationSubmit": "Hủy đặt chỗ",
+  "administrationReservationCancellationFinish": "Hoàn tất việc hủy",
+  "administrationReservationCancellationFinishTitle": "Hoàn tất việc hủy này?",
+  "administrationReservationCancellationFinishDescription": "Đặt chỗ này đã được hủy trong Dotypos. Hoàn tất sẽ hủy đặt chỗ cả trong Workspace và không thay đổi gì trong Dotypos. Mọi khoản thanh toán trực tuyến đã thanh toán sẽ được đánh dấu cần hoàn tiền; tiền không được hoàn tự động.",
+  "administrationReservationCancellationFinishLater": "Để sau",
+  "administrationReservationCancellationInTimeQuestion": "Đặt chỗ có được hủy trong Dotypos trước khi ngày đã đặt kết thúc không? Workspace chỉ phát hiện sau đó.",
+  "administrationReservationCancellationInTimeYes": "Có, đã hủy đúng hạn. Lượt vào sẽ được hoàn về gói lượt vào.",
+  "administrationReservationCancellationInTimeNo": "Không, đã hủy muộn hơn. Lượt vào vẫn tính là đã dùng.",
+  "administrationReservationCancellationInTimeRequired": "Hãy chọn xem đặt chỗ có được hủy đúng hạn hay không.",
   "administrationReservationCancellationSubmitting": "Đang hủy…",
   "administrationReservationCancellationTitle": "Hủy đặt chỗ này?",
   "administrationReservationCancellationInvoiceWarning": "Hóa đơn {invoiceNumber} sẽ bị hủy cùng đặt chỗ: một chứng từ điều chỉnh sẽ được lập cho hóa đơn này.",
@@ -662,13 +690,13 @@
   "administrationReservationLifecycleStageHeld": "Đang giữ chỗ",
   "administrationReservationLifecycleStageHeldNote": "Đặt chỗ đang được giữ",
   "administrationReservationLifecycleStageHoldExpired": "Hết thời gian giữ chỗ",
-  "administrationReservationLifecycleStageHoldExpiredNote": "Đang chờ giải phóng đặt chỗ đang được giữ",
+  "administrationReservationLifecycleStageHoldExpiredNote": "Thời gian giữ chỗ kết thúc trước khi đặt chỗ được tạo",
   "administrationReservationLifecycleStagePaid": "Đã thanh toán",
   "administrationReservationLifecycleStagePaidNote": "Đã ghi nhận thanh toán",
   "administrationReservationLifecycleStageReached": "Đã đạt",
   "administrationReservationLifecycleStageStarted": "Đã bắt đầu",
   "administrationReservationLifecycleStageStartedNote": "Đã tạo quy trình đặt hàng",
-  "administrationReservationLifecycleWaitingForCleanup": "Đang chờ giải phóng giữ chỗ",
+  "administrationReservationLifecycleExpiredUnbooked": "Hết hạn trước khi tạo đặt chỗ",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -729,6 +757,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Một phần khoản thanh toán đã được hoàn ({amount}). Vui lòng tải lại trang và xác nhận khoản hoàn tiền để kích hoạt lại đặt chỗ.",
   "administrationReservationRestorationErrorSuperseded": "Đặt chỗ này đã được thay thế bằng một đặt chỗ mới hơn nên không thể kích hoạt lại.",
   "administrationReservationRestorationErrorTableUnavailable": "Bàn ban đầu không còn trống vào thời gian này nên không thể kích hoạt lại đặt chỗ.",
+  "administrationReservationRestorationErrorEntryUnavailable": "Gói lượt vào không còn thanh toán được cho ngày này, chẳng hạn vì đã hết lượt vào hoặc khách đã đặt lại ngày đó. Vì vậy không thể kích hoạt lại đặt chỗ.",
   "administrationReservationRestorationFailed": "Không thể kích hoạt lại đặt chỗ.",
   "administrationReservationRestorationFormLabel": "Kích hoạt lại đặt chỗ này",
   "administrationReservationRestorationInterrupted": "Phản hồi về việc kích hoạt lại đã bị gián đoạn. Vui lòng tải lại trang trước khi thử lại.",
@@ -829,7 +858,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "Đặt chỗ đang được giữ đã đến thời điểm hết hạn.",
   "administrationReservationTimelineHoldExpiredTitle": "Hết thời gian giữ chỗ",
   "administrationReservationTimelineLabel": "Lịch sử đặt chỗ",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi báo có thanh toán sau khi Workspace đã giải phóng đặt chỗ. Đặt chỗ không được xử lý và khoản thanh toán cần được hoàn tiền thủ công.",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub đã ghi nhận khoản thanh toán hoàn tất.",
   "administrationReservationTimelinePaymentFailedDescription": "Lần thanh toán trực tuyến đã thất bại.",
   "administrationReservationTimelinePaymentFailedTitle": "Thanh toán thất bại",

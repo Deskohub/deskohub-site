@@ -27,7 +27,10 @@ import {
 import { getReviewAccountContact } from "@/features/review-accounts";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { CustomerLastReservationService } from "./customer-last-reservation.service";
-import { WorkspaceAvailabilityService } from "./workspace-availability.service";
+import {
+  loadAvailability,
+  WorkspaceAvailabilityLoaderLive,
+} from "./workspace-availability-loader";
 
 /**
  * Who reaches a reservation page's contact-details step: signed out, signed
@@ -242,14 +245,13 @@ export const loadLinkedExistingCustomer = Effect.fn(
 });
 
 /**
- * Availability for a remembered reservation option. A failure is logged and
- * reads as unavailable so the form opens on the usual defaults instead.
+ * Availability for a remembered reservation option, from the loader the page
+ * reads its own availability with. A failure is logged and reads as
+ * unavailable so the form opens on the usual defaults instead.
  */
 const loadRememberedOptionAvailability = (query: WorkspaceAvailabilityQuery) =>
-  Effect.flatMap(WorkspaceAvailabilityService, (service) =>
-    service.getAvailability({ query })
-  ).pipe(
-    Effect.provide(WorkspaceAvailabilityService.Live),
+  loadAvailability({ query }).pipe(
+    Effect.provide(WorkspaceAvailabilityLoaderLive),
     Effect.tapError((error) =>
       Effect.logWarning("Remembered reservation option availability failed", {
         error,

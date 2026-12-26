@@ -5,7 +5,9 @@ import {
   emailCustomerFieldAtPath,
   emailCustomerFieldCatalogue,
 } from "@deskohub/workspace-admin-api";
+import { readReusableEmail } from "@deskohub/workspace-backend/features/emails/backend/email-library";
 import { Effect, Layer } from "effect";
+import { emails } from "@/db/schema";
 import {
   seedAutomatedCampaign,
   seedAutomatedSend,
@@ -69,7 +71,7 @@ describe.skipIf(!database)(
     const layer = Layer.mergeAll(
       EmailPersistence.Default,
       EmailRecipientPersistence.Default
-    ).pipe(Layer.provide(database.layer));
+    ).pipe(Layer.provideMerge(database.layer));
     const run = (effect) =>
       Effect.runPromise(effect.pipe(Effect.provide(layer)));
     const publication = async (emailDraft = draft) =>
@@ -436,6 +438,64 @@ describe.skipIf(!database)(
           service.finish(preparation.id, { state: "ready" })
         )
       );
+    });
+
+    test("opens and publishes a draft saved with its list settings on the value", async () => {
+      const sort = { path: ["createdAt"], direction: "desc" };
+      const list = {
+        _tag: "List",
+        id: "codes",
+        value: "codes",
+        fields: [{ field: ["code"], labelKey: "intro" }],
+      };
+      const saved = {
+        ...draft,
+        structure: [list],
+        translations: Object.fromEntries(
+          Object.entries(draft.translations).map(([locale, translation]) => [
+            locale,
+            {
+              ...translation,
+              texts: { intro: [{ _tag: "Text", text: "Code" }] },
+            },
+          ])
+        ),
+        values: [
+          {
+            name: "codes",
+            source: {
+              kind: "customer",
+              path: ["profile", "codes"],
+              fields: [["code"]],
+              sort,
+              limit: 2,
+            },
+          },
+        ],
+      };
+      const [email] = await run(
+        db
+          .insert(emails)
+          .values({ title: "Older draft", draft: saved })
+          .returning()
+      );
+      const opened = await run(readReusableEmail(email.id, "en-US"));
+      const moved = {
+        structure: [{ ...list, sort, limit: 2 }],
+        source: {
+          kind: "customer",
+          path: ["profile", "codes"],
+          fields: [["code"], ["createdAt"]],
+        },
+      };
+      expect(opened.value.draft.structure).toEqual(moved.structure);
+      expect(opened.value.draft.values[0].source).toEqual(moved.source);
+
+      const { document } = await run(
+        Effect.flatMap(EmailPersistence, (service) => service.publish(email.id))
+      );
+      expect(document.structure).toEqual(moved.structure);
+      expect(document.values[0].source).toEqual(moved.source);
     });
 
     test("replays frozen snapshots after catalogue drift and still rejects conflicting values", async () => {

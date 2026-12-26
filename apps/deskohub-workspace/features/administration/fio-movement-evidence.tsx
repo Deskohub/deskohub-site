@@ -63,6 +63,12 @@ export function FioMovementEvidence({
             movement.amountValue === null
               ? `${movement.decimalAmount} ${movement.currency}`
               : formatFioCzkAmount(movement.amountValue, locale);
+          const underReview = movement.disposition === "review_required";
+          // The reservation page says this above its own facts.
+          const checkDotyposFirst =
+            movement.recoveryNeededReview &&
+            source !== "reservation" &&
+            (underReview || movement.disposition === "refund_required");
           return (
             <li className="py-4 first:pt-0 last:pb-0" key={movement.id}>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
@@ -158,9 +164,38 @@ export function FioMovementEvidence({
                   {m.administrationFioViewOrder({}, { locale })}
                 </AdministrationLink>
               )}
-              {source !== "queue" &&
-                movement.disposition === "refund_required" && (
-                  <FioRefundForm locale={locale} settlementId={movement.id} />
+              {(checkDotyposFirst || underReview) && (
+                <div className="mt-4 space-y-2 border-t border-navy-blue/10 pt-3 text-sm">
+                  {checkDotyposFirst && (
+                    <p>
+                      {m.administrationReservationNoticeRecoveryReview(
+                        {},
+                        { locale }
+                      )}
+                    </p>
+                  )}
+                  {underReview && (
+                    <p>
+                      {m.administrationFioReviewInstruction({}, { locale })}
+                    </p>
+                  )}
+                </div>
+              )}
+              {/* A transfer that belongs to no order has only its queue. */}
+              {movement.canRecordRefund &&
+                (source !== "queue" || movement.orderId === null) && (
+                  <FioRefundForm
+                    instruction={
+                      movement.orderId === null
+                        ? m.administrationFioUnmatchedInstruction(
+                            {},
+                            { locale }
+                          )
+                        : m.administrationFioRefundInstruction({}, { locale })
+                    }
+                    locale={locale}
+                    settlementId={movement.id}
+                  />
                 )}
             </li>
           );

@@ -30,6 +30,7 @@ const image = {
 const stored = (pathname: string) => `https://blob.test/${pathname}`;
 
 const release = (pathnames: readonly string[]) => ({
+  commit: "0123456789abcdef0123456789abcdef01234567",
   id: "6f2b2a43-3d1c-4f53-9a51-7f0f7c9c1d10",
   runtimeVersion: "synthetic-runtime",
   expoClient: { name: "Synthetic", slug: "synthetic" },
@@ -72,7 +73,7 @@ describe("exported mobile updates", () => {
           url: `https://blob.test/mobile-updates/assets/${image.sha256}.png`,
         },
       ],
-      metadata: {},
+      metadata: { commit: "0123456789abcdef0123456789abcdef01234567" },
       extra: { expoClient: { name: "Synthetic", slug: "synthetic" } },
     });
     expect(ios).toMatchObject({

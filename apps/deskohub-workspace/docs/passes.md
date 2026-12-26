@@ -36,6 +36,28 @@ A holder can use one entry per date across all their packs. A date that the
 holder's Unlimited membership already covers at the same tier can't use an
 entry. Every visit must start within the pack's validity.
 
+Customers can't cancel or move a day booked with an entry themselves. When
+staff cancel it before the booked day ends in Prague, the entry goes back to
+the pack and the customer can use it, also for the same day. A pack with no
+entries left becomes active again. The booked day is the one Dotypos shows, and
+the first attempt to cancel decides if a later one has to finish it. The pack's
+last day doesn't change, so an entry returned to an expired pack can't be used.
+The cancellation email says that the entry is back and until when it can be
+used. A withdrawn or cancelled pack gets no entry back, because ending it has
+already settled what was used.
+
+A booking staff cancelled only in Dotypos stays confirmed, with its entry used,
+until staff finish the cancellation in Workspace. The same rule then applies to
+when Workspace first saw the booking cancelled in Dotypos. If that was after the
+booked day ended, or Workspace never saw it before, staff say whether it was
+cancelled in time, and the entry goes back only if it was.
+
+When staff restore the booking, it uses an entry again, and the restoration
+email says so. The restore is refused when the pack can't pay for that day any
+more: no entry is left, the customer has booked the day again or an Unlimited
+membership covers it, or the pack was cancelled, has a new holder, or no longer
+covers the day.
+
 ## Unlimited membership
 
 | Tier | 30 days |
@@ -58,7 +80,10 @@ for each day. To make room for another booking, Workspace may move a future
 Open Space day to another table; the customer sees the move in their
 reservation history. A Reserved Desk membership keeps one desk for all 30 days.
 If no single desk is free on every day, that start date can't be bought.
-Reserved Desk days are never moved.
+Workspace never moves Reserved Desk days itself, but staff can move a day to
+another desk in Dotypos. The pass then shows the desk of the holder's next day,
+and administration shows the desk of each day. When Dotypos can't confirm the
+desk, no desk is shown.
 
 A holder can't have two Unlimited memberships, at any tier, whose days overlap.
 
@@ -79,8 +104,14 @@ While signed in, the holder can extend a paid membership until the day after
 its last day. The extension is a new purchase of another 30 days that starts on
 the day after the current membership ends. It is offered only when no later
 membership already covers those days and the new start date is within the
-booking calendar. A Reserved Desk extension keeps the same desk when it is free
-for all 30 days.
+booking calendar. A Reserved Desk extension keeps one desk for all
+30 days: the desk of the membership's last day if it is free, otherwise the
+most recent other desk of the membership that is free, and last the desk
+Workspace first booked. If none of them is free, an extension the holder buys
+uses any free desk, but an automatic renewal or an administrator's extension
+doesn't go ahead. The exception is a membership with every day cancelled in
+Dotypos: it has no desk to keep, so an administrator's extension uses any free
+desk and an automatic renewal still doesn't go ahead.
 
 Prepaid access is the default. Where automatic renewal is available, a
 customer buying Unlimited for themselves may separately authorize a charge
@@ -102,7 +133,11 @@ as a paid booking for referral rules. [Referrals](referrals.md)
 The pass becomes active when payment is confirmed, and the buyer receives a
 confirmation email. An unsuccessful payment releases the discounts it held.
 An Unlimited checkout holds every day of the membership for a limited time,
-and the quote lapses when that hold ends or when the first day is over. If a
+and the quote lapses when that hold ends or when the first day is over. A buyer
+has one unfinished Unlimited purchase at a time: starting another one, in any
+tab or on any device, ends the earlier one and frees its days at once. Once a
+payment has started, starting the same membership again leads back to that
+payment instead. If a
 late payment can still be applied to the order with the buyer's original
 discounts, it activates the pass. A late charge for a superseded attempt, or
 one whose discounts can no longer be applied, is marked for refund.
@@ -124,6 +159,8 @@ last day of an Unlimited membership. Reminders go out at 10:00 Prague time
 through an email automation campaign that operators set up. They go only to a
 holder with a verified login, and not for a pass that has ended early, has
 been withdrawn from, or, for an Unlimited membership, already has an extension.
+A Reserved Desk reminder names the desk of the last day, which an extension
+keeps when it is free.
 
 ## Withdrawal
 
@@ -152,6 +189,13 @@ proportional charge applies once use has started:
   30, rounded down to whole CZK. The withdrawal day counts as used, and access
   continues to the end of it. Once the last day has ended, the service is fully
   provided and the membership can't be withdrawn from.
+
+A withdrawal cancels every booking the customer no longer has a right to,
+including a day staff moved in Dotypos to a date after the membership ends. It
+leaves alone a booking staff gave to another customer, and a moved day that has
+already passed when the withdrawal is processed. A withdrawal that takes
+longer than an hour is shown to administrators with the reason and what to do.
+[Workspace administration](administration-dashboard.md#withdrawals-that-are-held-up)
 
 ## Administration
 

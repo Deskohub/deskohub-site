@@ -12,7 +12,8 @@ export type BookingSelectionField =
   | "tier"
   | "stay"
   | "coffee"
-  | "monitorOption";
+  | "monitorOption"
+  | "earlySetup";
 
 /** Why the booking pages would not accept a selection. */
 export type BookingSelectionRejection =

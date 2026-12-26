@@ -38,13 +38,19 @@ export class CustomerReservationNotFound extends Schema.TaggedError<CustomerRese
   static schema = this.pipe(HttpApiSchema.status("NotFound"));
 }
 
+const isoInstant = Schema.String.annotate({
+  description: "ISO 8601 instant.",
+});
+
 /**
- * The order has no door code to show: it isn't paid and confirmed yet, or
- * it has ended. Asking again later can succeed only once its status changes.
+ * The order has no door code to show: it isn't paid and confirmed yet, or it
+ * has ended, and asking again can succeed only once its status changes. With
+ * `shownFrom` it is confirmed, and its code shows from then: midnight in
+ * Prague on the day its access starts.
  */
 export class CustomerAccessCodeUnavailable extends Schema.TaggedError<CustomerAccessCodeUnavailable>()(
   "CustomerAccessCodeUnavailable",
-  {}
+  { shownFrom: Schema.optionalKey(isoInstant) }
 ) {
   static schema = this.pipe(HttpApiSchema.status("Conflict"));
 }
@@ -91,7 +97,7 @@ export class CustomerPaymentPageClosed extends Schema.TaggedError<CustomerPaymen
 /**
  * Why the order's payment can't be tried again in place. The order is
  * `paid`; its `payment_in_progress` may still complete; a `late_payment` of
- * it is being checked; a newer booking `superseded` it; its reservation was
+ * it is being checked; another booking `superseded` it; its reservation was
  * cancelled (`reservation_cancelled`) or has ended (`reservation_ended`);
  * its details can't be rebuilt (`details_unavailable`) or need a person to
  * look at them (`needs_review`); the reserved spot was taken meanwhile
@@ -148,10 +154,6 @@ export class CustomerInvitationResendRefused extends Schema.TaggedError<Customer
 }
 
 // Reservations
-
-const isoInstant = Schema.String.annotate({
-  description: "ISO 8601 instant.",
-});
 
 /** An order the website booked: the ID its status and door code go by. */
 export const CustomerReservationOrderId = Schema.NonEmptyString.pipe(
@@ -585,7 +587,8 @@ const withdrawalUnitCount = Schema.Int.check(Schema.isGreaterThan(0));
 
 /**
  * How the refund relates to the amount paid: all of it before the service
- * starts, otherwise the share of `total` days or hours not yet started.
+ * starts, or whenever the customer never asked for it within the withdrawal
+ * period; otherwise the share of `total` days or hours not yet started.
  */
 export const CustomerWithdrawalRefundBasis = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("full") }),
@@ -944,7 +947,7 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
       ],
     }).annotate(
       OpenApi.Description,
-      "Returns a reservation's door code and access window."
+      "Returns a reservation's door code and access window, from midnight in Prague on the day its access starts. Before that it answers CustomerAccessCodeUnavailable with shownFrom, the instant the code shows from."
     )
   )
   .add(

@@ -2,6 +2,7 @@ import {
   afterAll,
   afterEach,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   mock,
@@ -12,6 +13,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import React, { Activity } from "react";
 import type * as accountActions from "@/features/account/actions";
 import type * as avatarActions from "@/features/account/avatar-actions";
+import type { CustomerProfile } from "@/features/account/contracts";
 import { m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { UnsavedChangesProvider } from "@/shared/components/unsaved-changes-guard";
@@ -40,6 +42,12 @@ const updateCustomerProfile = mock<typeof accountActions.updateCustomerProfile>(
   () => Promise.resolve({ data: { status: "updated" } })
 );
 
+/** The profile the account holds when the form reads it again. */
+let storedProfile: CustomerProfile | null;
+const readCustomerProfile = mock<typeof accountActions.readCustomerProfile>(
+  async () => ({ data: { profile: storedProfile } })
+);
+
 const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
   ...nextNavigation,
@@ -56,6 +64,7 @@ mock.module(
     lookupAresBusiness: () =>
       Promise.resolve({ data: { status: "not-found", message: "" } }),
     completeCustomerProfile,
+    readCustomerProfile,
     updateCustomerProfile,
   })
 );
@@ -155,8 +164,13 @@ describe("ProfileForm action lifecycle", () => {
     ({ ProfileForm: ProfileFormForTest } = await import("./profile-form"));
   });
 
+  beforeEach(() => {
+    storedProfile = businessProfile;
+  });
+
   afterEach(() => {
     cleanup();
+    readCustomerProfile.mockClear();
     completeCustomerProfile.mockClear();
     updateCustomerProfile.mockClear();
     routerRefresh.mockClear();
@@ -283,83 +297,155 @@ describe("ProfileForm action lifecycle", () => {
     expectDirty();
   });
 
-  test("keeps the saved profile display identity when the edit save fails", async () => {
-    const { promise: pendingUpdate, resolve: resolveUpdate } =
-      Promise.withResolvers<UpdateResult>();
-    updateCustomerProfile.mockImplementationOnce(() => pendingUpdate);
+  const feedbackOf = (view: ReturnType<typeof render>) =>
+    view.container.querySelector("#account-profile-feedback")?.textContent;
 
-    const view = render(<ProfileFixture />);
-    const profileScreen = () => {
-      const element = view.container.querySelector(
-        "[data-screen='profile-screen']"
-      );
-      assert(element instanceof HTMLElement);
-      return element;
-    };
-    const firstName = getProfileInput(view, "First name");
-    const lastName = getProfileInput(view, "Last name");
-
+  const saveAs = async (view: ReturnType<typeof render>, firstName: string) => {
     await act(async () => {
-      fireEvent.input(firstName, { target: { value: "Changed" } });
-      fireEvent.input(lastName, { target: { value: "Name" } });
+      fireEvent.input(getProfileInput(view, "First name"), {
+        target: { value: firstName },
+      });
+    });
+    await act(async () => {
       fireEvent.submit(getProfileForm(view));
     });
-    await waitFor(() => expect(updateCustomerProfile).toHaveBeenCalledTimes(1));
+  };
 
-    await act(async () => {
-      resolveUpdate({
-        serverError: "We could not update your profile. Please try again.",
-      });
-      await pendingUpdate;
-    });
+  const unclearAnswers = [
+    ["an unavailable answer", async () => ({ serverError: "unavailable" })],
+    [
+      "a lost answer",
+      () => Promise.reject(new Error("synthetic transport failure")),
+    ],
+  ] as const;
 
-    await waitFor(() =>
-      expect(
-        within(profileScreen()).getByText(
-          "We could not update your profile. Please try again."
-        )
-      ).toBeTruthy()
+  test.each(unclearAnswers)(
+    "reports a save as done after %s once the profile holds it",
+    async (_name, answer) => {
+      updateCustomerProfile.mockImplementationOnce(answer);
+      // Another device changed the phone since the form was opened.
+      storedProfile = {
+        ...businessProfile,
+        firstName: "Changed",
+        phone: "+420777888999",
+      };
+      const view = render(<ProfileFixture />);
+
+      await saveAs(view, " Changed ");
+
+      expect(feedbackOf(view)).toBe(
+        m.accountProfileSaved({}, { locale: "en-US" })
+      );
+      expect(updateCustomerProfile).toHaveBeenCalledTimes(1);
+      expect(view.getByText("Changed Lovelace")).toBeTruthy();
+      expectClean();
+    }
+  );
+
+  test.each(unclearAnswers)(
+    "keeps the edits after %s when the profile doesn't hold them",
+    async (_name, answer) => {
+      updateCustomerProfile.mockImplementationOnce(answer);
+      const view = render(<ProfileFixture />);
+
+      await saveAs(view, "Changed");
+
+      expect(feedbackOf(view)).toBe(
+        m.accountProfileNotSaved({}, { locale: "en-US" })
+      );
+      expect(view.getByText("Ada Lovelace")).toBeTruthy();
+      expect(getProfileInput(view, "First name").value).toBe("Changed");
+      const submit = view.container.querySelector("#account-profile-submit");
+      assert(submit instanceof HTMLButtonElement);
+      expect(submit.disabled).toBe(false);
+      expect(routerRefresh).not.toHaveBeenCalled();
+      expectDirty();
+    }
+  );
+
+  test("says it couldn't check, and why, when the profile can't be read either", async () => {
+    updateCustomerProfile.mockImplementationOnce(async () => ({
+      serverError: "unavailable",
+    }));
+    readCustomerProfile.mockImplementationOnce(async () => ({
+      serverError: "Session expired.",
+    }));
+    const view = render(<ProfileFixture />);
+
+    await saveAs(view, "Changed");
+
+    expect(feedbackOf(view)).toBe(
+      `unavailable Session expired. ${m.accountProfileUnconfirmedAfterReason({}, { locale: "en-US" })}`
     );
-    expect(within(profileScreen()).getByText("Ada Lovelace")).toBeTruthy();
-    expect(within(profileScreen()).queryByText("Changed Name")).toBeNull();
-    expect(
-      profileScreen().querySelector("div[aria-hidden='true']")?.textContent
-    ).toBe("AL");
-    expect(firstName.value).toBe("Changed");
-    expect(lastName.value).toBe("Name");
-    expect(routerRefresh).not.toHaveBeenCalled();
+    expect(getProfileInput(view, "First name").value).toBe("Changed");
     expectDirty();
   });
 
-  test("reports a transport failure with the generic profile error and allows a retry", async () => {
-    updateCustomerProfile.mockImplementationOnce(() =>
-      Promise.reject(new Error("synthetic transport failure"))
-    );
-
+  test("doesn't take a change back for saved while an earlier save may have landed", async () => {
+    const unavailable = async () => ({ serverError: "unavailable" });
+    updateCustomerProfile.mockImplementationOnce(unavailable);
+    readCustomerProfile.mockImplementationOnce(unavailable);
     const view = render(<ProfileFixture />);
-    const feedback = () => {
-      const element = view.container.querySelector("#account-profile-feedback");
-      assert(element instanceof HTMLElement);
-      return element;
-    };
-    const firstName = getProfileInput(view, "First name");
+    await saveAs(view, "Changed");
 
-    await act(async () => {
-      fireEvent.input(firstName, { target: { value: "Changed" } });
-      fireEvent.submit(getProfileForm(view));
-    });
-    await waitFor(() => expect(updateCustomerProfile).toHaveBeenCalledTimes(1));
+    // The first save landed; the one restoring the opened name didn't.
+    storedProfile = { ...businessProfile, firstName: "Changed" };
+    updateCustomerProfile.mockImplementationOnce(unavailable);
+    await saveAs(view, businessProfile.firstName);
 
-    await waitFor(() =>
-      expect(feedback().textContent).toBe(
-        m.accountProfileError({}, { locale: "en-US" })
-      )
+    expect(feedbackOf(view)).toBe(
+      m.accountProfileNotSaved({}, { locale: "en-US" })
     );
-    const submit = view.container.querySelector("#account-profile-submit");
-    assert(submit instanceof HTMLButtonElement);
-    expect(submit.disabled).toBe(false);
-    expect(firstName.value).toBe("Changed");
-    expectDirty();
+  });
+
+  describe("first-time completion with an unclear answer", () => {
+    const complete = async (firstName: string) => {
+      completeCustomerProfile.mockImplementationOnce(async () => ({
+        serverError: "unavailable",
+      }));
+      const view = render(
+        <UnsavedChangesProvider>
+          <ProfileFormForTest
+            email={testEmailAddress("ada")}
+            locale="en-US"
+            mode="complete"
+          />
+        </UnsavedChangesProvider>
+      );
+      await saveAs(view, firstName);
+      return view;
+    };
+    const linkedAs = (firstName: string): CustomerProfile => ({
+      firstName,
+      lastName: null,
+      phone: null,
+      billing: null,
+    });
+
+    test("finishes once the profile holds the sent details", async () => {
+      storedProfile = linkedAs("Jordan");
+      const view = await complete("Jordan ");
+
+      expect(feedbackOf(view)).toBe(
+        m.accountCompletionSaved({}, { locale: "en-US" })
+      );
+      expect(routerRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ["no profile", null],
+      ["a profile with other details", linkedAs("Jordn")],
+    ])("keeps the form when the account has %s", async (_name, profile) => {
+      storedProfile = profile;
+      const view = await complete("Jordan");
+
+      expect(feedbackOf(view)).toBe(
+        m.accountCompletionNotSaved({}, { locale: "en-US" })
+      );
+      expect(getProfileInput(view, "First name").value).toBe("Jordan");
+      expect(routerRefresh).not.toHaveBeenCalled();
+      expectDirty();
+    });
   });
 
   test("reveals billing after a profile save reports a company error with feedback", async () => {

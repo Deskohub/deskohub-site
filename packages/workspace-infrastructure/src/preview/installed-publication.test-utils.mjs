@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import { installedSandbox, publishedInstalledRun } from "./installed-preview.test-utils.mjs";
+import { createInstalledPreview } from "./create-requested-foundation.mjs";
+import { migrationSample } from "./verify-preview-migration.test-utils.mjs";
+
+export function installedPublication() {
+  const { suite, sandbox, forPr } = installedSandbox();
+  const publish = async (number) => {
+    const run = forPr(number);
+    const ready = await createInstalledPreview(run.options);
+    assert.equal(ready.state, "publishing-configured");
+    const sample = migrationSample(publishedInstalledRun(run), suite.world.prs.get(number));
+    return {
+      ...sample,
+      record: run.record,
+      secret: () => sandbox.sandbox.secrets.get(run.record.identity.name),
+    };
+  };
+  return { suite, sandbox, publish };
+}

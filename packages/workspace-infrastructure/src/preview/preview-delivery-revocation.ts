@@ -7,7 +7,7 @@
 // - `tasks-worker` and `scheduler-worker`: the worker's own invoker's sole
 //   `roles/run.invoker` binding on the Cloud Run worker service, as the
 //   first service rollout in `preview-initial-service-policy` grants it;
-// - `database`: the API and worker accessor grants on the database secret;
+// - `database` and `settings`: the API and worker accessor grants on that secret;
 // - `tasks-invoker`: the API and worker `roles/iam.serviceAccountUser`
 //   grants and the Cloud Tasks service agent's
 //   `roles/iam.serviceAccountTokenCreator` grant on the tasks invoker, as
@@ -39,6 +39,7 @@ export type PreviewDeliveryTarget =
   | "tasks-worker"
   | "scheduler-worker"
   | "database"
+  | "settings"
   | "tasks-invoker";
 
 export interface PreviewDeliveryRevocationInput
@@ -123,9 +124,12 @@ const runtimes = (resources: PreviewResources) => [
 ];
 
 // Secret Manager names the secret by project number.
-const databaseTarget = (resources: PreviewResources) =>
+const secretTarget = (
+  resources: PreviewResources,
+  purpose: "database" | "settings"
+) =>
   target(
-    `https://secretmanager.googleapis.com/v1/projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(resources.environment_id, "database")}`,
+    `https://secretmanager.googleapis.com/v1/projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(resources.environment_id, purpose)}`,
     "GET",
     [[secretAccessor, runtimes(resources)]]
   );
@@ -160,7 +164,8 @@ export const deliveryTarget = ({
     case "scheduler-worker":
       return workerTarget(resources, selected);
     case "database":
-      return databaseTarget(resources);
+    case "settings":
+      return secretTarget(resources, selected);
     case "tasks-invoker":
       return tasksInvokerTarget(resources);
     default:

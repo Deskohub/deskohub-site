@@ -135,10 +135,11 @@ const AdministrationReservationStatusFilter = Schema.Literals([
 
 /**
  * The reservation states an admin list can filter by: every shared state,
- * plus `needs_attention`, the operator queue of reservations owing a refund
- * or with a customer withdrawal whose settlement keeps failing. Campaign
- * audiences keep the shared states, so stored audiences stay readable by
- * released `dhw` binaries.
+ * plus `needs_attention`, the queue of everything staff have to act on: a
+ * refund owed, a payment or late payment to review, or a cancellation,
+ * confirmation, access update or withdrawal that is not getting through.
+ * Campaign audiences keep the shared states, so stored audiences stay
+ * readable by released `dhw` binaries.
  */
 export const AdministrationReservationListStatusFilter = Schema.Literals([
   ...AdministrationReservationStatusFilter.literals,
@@ -310,6 +311,22 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
     Schema.Struct({
       invoice: Schema.Boolean,
       customerNotice: Schema.Boolean,
+    })
+  ),
+  /**
+   * Finishes a cancellation staff made in Dotypos: the detail's
+   * `dotyposCancellation` as the operator saw it. The server refuses it when
+   * the booking changed in Dotypos since. Released `dhw` binaries omit it.
+   */
+  dotyposCancellation: Schema.optionalKey(
+    Schema.Struct({
+      bookingUpdatedAt: Schema.NullOr(Schema.String),
+      cancelledInTime: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Whether Dotypos cancelled the booking before the booked day ended in Prague. true returns its Entry pack entry to the customer; false keeps it used. Required when the reservation's dotyposCancellation.asksCancelledInTime is true. Ask the operator and pass their answer. Never assume, infer or default it; if they don't know, don't finish the cancellation.",
+        })
+      ),
     })
   ),
 });

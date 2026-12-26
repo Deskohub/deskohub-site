@@ -6,6 +6,8 @@
 // services and publishers. Every value is a stub; nothing reaches a real
 // provider, and no step activates queue publishing.
 import assert from "node:assert/strict";
+import { prepareBuildReceipt } from "../../../../.github/actions/workspace-backend-preview/build-receipt.mjs";
+import { receiptForJob } from "./preview-build-jobs.test-utils.mjs";
 import { createLeaseReader } from "../../../../.github/actions/workspace-backend-preview/coordinator-reader.mjs";
 import { readPreviewApprovals } from "../../../../.github/actions/workspace-backend-preview/approval-record.mjs";
 import { publishPreviewBuild } from "../../../../.github/actions/workspace-backend-preview/build-publication.mjs";
@@ -15,9 +17,10 @@ import {
 import { sha } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
 import { migrationSample } from "./verify-preview-migration.test-utils.mjs";
 import { publishedFlows } from "./plan-preview-e2e.test-utils.mjs";
-import { createRequestedPublishingPreview } from "./create-requested-foundation.mjs";
+import { createInstalledPreview, createRequestedPublishingPreview } from "./create-requested-foundation.mjs";
 import { createRequestedRegistry } from "./create-requested-registry.mjs";
 import { initialServiceSandbox } from "./initial-service-deploy.test-utils.mjs";
+import { installedRun, publishedInstalledRun } from "./installed-preview.test-utils.mjs";
 import { inspectRequestedPreview } from "./inspect-requested-preview.mjs";
 import { databaseFor } from "./preview-frontend.test-utils.ts";
 import { requestedPreview } from "./requested-preview.mjs";
@@ -47,12 +50,17 @@ const syntheticArtifact = async () => ({ archive: "/synthetic/image.tar", archiv
  * `inspect(extra)`, `provision()` (the `forBuild` run and its answer, the
  * run also kept as `publication.provisioned`) and `observe(extra)`, which
  * probes through that run with the version `1` database pin.
+ * `installed: true` provisions through `createInstalledPreview` with the
+ * deployment's own `runtimeRecordSandbox` and separate synthetic writer
+ * credentials instead of the fixture-only runtime handoff. Its
+ * `publication.provisioned` keeps the record as `.record` but no writer:
+ * later stages read with its `bindingJournalToken` alone.
  * `loseReply(match)` lets the next matching provider
  * request reach the provider and then throws instead of answering.
  * `repository()` and `registryWrites` show the Artifact Registry repository
  * and the registry writes so far.
  */
-export function firstPublicationWorld(number = 1, { flows, sandbox = initialServiceSandbox(), scope } = {}) {
+export function firstPublicationWorld(number = 1, { flows, installed = false, sandbox = initialServiceSandbox(), scope } = {}) {
   // The synthetic PR opens on head `sha("a")`. Vercel creates the
   // deployment under the ID the integration and probe use for that head.
   const deploymentId = integrationDeploymentId(number, sha("a"));
@@ -91,19 +99,21 @@ export function firstPublicationWorld(number = 1, { flows, sandbox = initialServ
   }
 
   const createRegistry = () => createRequestedRegistry(options);
-  const state = { claimed: undefined, provisioned: undefined };
+  const state = { claimed: undefined, handoff: undefined, provisioned: undefined };
+  const readReceipt = (output) => receiptForJob(output, "initial", options, desired);
   async function claim() {
-    const controller = journey.controller();
-    const claimed = await controller.claim();
-    const verified = claimed.state === "claimed" ? await controller.beforeBuild(claimed.receipt) : undefined;
+    const claimed = await journey.controller().claim();
     state.claimed = claimed;
+    state.handoff = prepareBuildReceipt(claimed, "initial");
+    const verified = claimed.state === "claimed"
+      ? await journey.controller().beforeBuild(readReceipt(state.handoff)) : undefined;
     return { claimed, verified };
   }
   const pushImage = async (target) => {
     assert.deepEqual(target.desired, desired);
     return suite.publish(journey.candidate);
   };
-  const publish = ({ receipt = state.claimed?.receipt, stageArtifact = syntheticArtifact, pushImage: push = pushImage } = {}) =>
+  const publish = ({ handoff = state.handoff, receipt = readReceipt(handoff), stageArtifact = syntheticArtifact, pushImage: push = pushImage } = {}) =>
     publishPreviewBuild({
       ...options, receipt,
       readLease: createLeaseReader(options.connectCoordinator),
@@ -112,9 +122,15 @@ export function firstPublicationWorld(number = 1, { flows, sandbox = initialServ
     });
   const inspect = (extra = {}) => inspectRequestedPreview({ ...options, ...extra });
   async function provision() {
-    const run = sandbox.forBuild({ ...journey, options });
-    const result = await createRequestedPublishingPreview(run.options);
-    state.provisioned = run;
+    const built = sandbox.forBuild({ ...journey, options });
+    if (!installed) {
+      const result = await createRequestedPublishingPreview(built.options);
+      state.provisioned = built;
+      return { run: built, result };
+    }
+    const run = installedRun(sandbox, built, deploymentId);
+    const result = await createInstalledPreview(run.options);
+    state.provisioned = publishedInstalledRun(run);
     return { run, result };
   }
   const database = { ...databaseFor(number, desired.environment_id), version: "1" };
@@ -131,7 +147,7 @@ export function firstPublicationWorld(number = 1, { flows, sandbox = initialServ
   };
 
   return Object.assign(journey, {
-    deploymentId, sandbox, database, request, createRegistry, claim, pushImage, publish, inspect, provision, observe,
+    deploymentId, installed, sandbox, database, request, createRegistry, claim, pushImage, publish, inspect, provision, observe,
     loseReply,
     publication: state,
   });
@@ -191,11 +207,11 @@ export async function publishFirstPreview(journey, { after, until = "observe" } 
 }
 
 
-export function firstPreviewPair() {
+export function firstPreviewPair({ installed = false, recordCalls = false } = {}) {
   const numbers = [1, 2];
   const scope = firstDeploymentScope(numbers);
-  const sandbox = initialServiceSandbox();
-  return numbers.map(number => firstPublicationWorld(number, { scope, sandbox }));
+  const sandbox = initialServiceSandbox({ recordCalls });
+  return numbers.map(number => firstPublicationWorld(number, { installed, scope, sandbox }));
 }
 
 /** Use the published worker, API and ledger for every later read. */

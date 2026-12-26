@@ -99,7 +99,9 @@
   "administrationFioRefundRequired": "Vyžaduje ruční vrácení",
   "administrationFioRefundUnavailable": "Tento pohyb nečeká na vrácení platby.",
   "administrationFioRefundedAt": "Vrácení zaznamenáno",
+  "administrationFioReviewInstruction": "Nejdřív zkontrolujte rezervaci. Pokud nemůže proběhnout, zrušte ji. Vrácení platby pak půjde zaznamenat tady.",
   "administrationFioReviewRequired": "Vyžaduje kontrolu",
+  "administrationFioUnmatchedInstruction": "Tato platba nepatří k žádné objednávce. Pokud ji vrátíte ve Fio, zaznamenejte to, aby ji nikdo nevrátil podruhé.",
   "administrationFioUnmatchedQueue": "Nepřiřazené platby ve Fio",
   "administrationFioVariableSymbol": "Variabilní symbol",
   "administrationFioViewOrder": "Zobrazit objednávku",
@@ -216,7 +218,7 @@
   "administrationCustomerSearchUnavailable": "Vyhledávání zákazníků je dočasně nedostupné.",
   "administrationCustomerSearching": "Hledání…",
   "administrationCustomerListDateFilterUnavailable": "Data rezervací jsou dočasně nedostupná, proto zákazníky nelze filtrovat podle data rezervace. Zkuste to prosím znovu za chvíli.",
-  "administrationCustomerListEmpty": "Zatím žádný zákazník nemá rezervaci.",
+  "administrationCustomerListEmpty": "Zatím žádný zákazník nemá rezervaci ani permanentku.",
   "administrationCustomerListEmptyFiltered": "Těmto filtrům neodpovídá žádný zákazník.",
   "administrationCustomerListItemSummary": [
     {
@@ -310,7 +312,7 @@
   "administrationOperationColumnOperation": "Operace",
   "administrationOperationColumnOrder": "Objednávka",
   "administrationOperationColumnOrigin": "Původ",
-  "administrationOperationColumnReservation": "Rezervace",
+  "administrationOperationColumnReservation": "Rezervace nebo permanentka",
   "administrationOperationColumnResult": "Výsledek",
   "administrationOperationColumnType": "Typ",
   "administrationOperationCount": [
@@ -354,7 +356,7 @@
   "administrationOrderColumnLastOperation": "Poslední operace",
   "administrationOrderColumnOrder": "Objednávka",
   "administrationOrderColumnReconciliation": "Párování",
-  "administrationOrderColumnReservation": "Rezervace",
+  "administrationOrderColumnReservation": "Rezervace nebo permanentka",
   "administrationOrderCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -466,6 +468,7 @@
   "administrationPaymentAttemptStatePending": "Čeká na platbu",
   "administrationPaymentInvalidProviderTime": "Neplatný čas od poskytovatele",
   "administrationPaymentNeedsRefund": "Vyžaduje vrácení peněz",
+  "administrationPaymentNoRefundRecorded": "Bez záznamu o vrácení peněz",
   "administrationPaymentNexiOrder": "Objednávka Nexi",
   "administrationPaymentNoLocalAttempt": "Bez místního pokusu o platbu",
   "administrationPaymentNotReported": "Neuvedeno",
@@ -499,6 +502,7 @@
   "administrationProviderResultThreeDSecureFailed": "Ověření 3-D Secure selhalo",
   "administrationProviderResultThreeDSecureValidated": "Ověřeno přes 3-D Secure",
   "administrationProviderResultVoided": "Stornováno",
+  "administrationPaymentRelatedPass": "Permanentka",
   "administrationPaymentReservationOrdersEmpty": "K této rezervaci není připojena žádná objednávka Nexi.",
   "administrationPaymentStateAbandoned": "Nedokončeno",
   "administrationPaymentStatePaid": "Zaplaceno",
@@ -528,7 +532,25 @@
   "administrationPaymentTimelineStartedDescription": "Pokus o platbu {attemptId} ({provider}).",
   "administrationPaymentTimelineStartedTitle": "Platba zahájena",
   "administrationPaymentTimelineUnsuccessfulTitle": "Platba se nezdařila",
-  "administrationRefundAttentionDescription": "Platba za ně byla přijata, ale rezervaci se nepodařilo poskytnout nebo byla zrušena. Peníze se nevracejí automaticky. Vraťte je v Nexi; ze seznamu zmizí, jakmile Nexi vrácení peněz nahlásí.",
+  "administrationPaymentViewPass": "Zobrazit permanentku",
+  "administrationReservationAttentionDescription": "Je u nich potřeba něco rozhodnout nebo opravit, například prověřit platbu nebo znovu poslat přístupové údaje, které k zákazníkovi nedorazily. Co přesně, říká stav v seznamu.",
+  "administrationReservationAttentionReview": "Zkontrolovat rezervace",
+  "administrationReservationAttentionTitle": [
+    {
+      "declarations": [
+        "input count",
+        "local formattedCount = count: number",
+        "local countPlural = count: plural"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} rezervace vyžaduje pozornost.",
+        "countPlural=few": "{formattedCount} rezervace vyžadují pozornost.",
+        "countPlural=other": "{formattedCount} rezervací vyžaduje pozornost."
+      }
+    }
+  ],
+  "administrationRefundAttentionDescription": "U každé z nich je potřeba vrátit platbu, což se nestane automaticky. Platbu kartou vraťte v Nexi. Platbu přes QR kód vraťte z Fio a vrácení zaznamenejte u objednávky. Rezervace ze seznamu zmizí, jakmile je vrácení nahlášeno nebo zaznamenáno.",
   "administrationRefundAttentionReview": "Zkontrolovat vrácení peněz",
   "administrationRefundAttentionTitle": [
     {
@@ -578,7 +600,7 @@
   "administrationReservationCancellationEmailFailed": "Rezervace byla zrušena, ale e-mail o zrušení se nepodařilo odeslat.",
   "administrationReservationCancellationEmailNotRequested": "Rezervace byla zrušena bez e-mailu zákazníkovi.",
   "administrationReservationCancellationEmailSent": "Rezervace byla zrušena a zákazník dostal e-mail.",
-  "administrationReservationCancellationErrorCancelledInDotypos": "Dotypos už tuto rezervaci hlásí jako zrušenou. Použijte místo toho postup obnovy.",
+  "administrationReservationCancellationErrorCancelledInDotypos": "Dotypos už tuto rezervaci zrušil, ale Workspace to zjistil až po rezervovaném dni. Otevřete rezervaci, zvolte Dokončit zrušení a uveďte, jestli byla zrušená včas.",
   "administrationReservationCancellationErrorChanged": "Rezervace se během zahájení zrušení změnila. Obnovte stránku a zkuste to znovu.",
   "administrationReservationCancellationErrorClaimFailed": "Rezervaci se nepodařilo připravit ke zrušení.",
   "administrationReservationCancellationErrorConfirmationInProgress": "Rezervace se právě potvrzuje. Zkuste to znovu po dokončení potvrzení.",
@@ -598,6 +620,14 @@
   "administrationReservationCancellationOpen": "Zrušit rezervaci",
   "administrationReservationCancellationSendEmail": "Poslat zákazníkovi e-mail o zrušení",
   "administrationReservationCancellationSubmit": "Zrušit rezervaci",
+  "administrationReservationCancellationFinish": "Dokončit zrušení",
+  "administrationReservationCancellationFinishTitle": "Dokončit toto zrušení?",
+  "administrationReservationCancellationFinishDescription": "Tato rezervace už je v Dotyposu zrušená. Dokončením ji zrušíte i ve Workspace a v Dotyposu se nic nezmění. Každá zaplacená online platba bude označena k vrácení peněz; peníze se automaticky nevracejí.",
+  "administrationReservationCancellationFinishLater": "Teď ne",
+  "administrationReservationCancellationInTimeQuestion": "Byla rezervace v Dotyposu zrušená před koncem rezervovaného dne? Workspace to zjistil až později.",
+  "administrationReservationCancellationInTimeYes": "Ano, byla zrušená včas. Vstup se vrátí do balíčku vstupů.",
+  "administrationReservationCancellationInTimeNo": "Ne, byla zrušená později. Vstup zůstane využitý.",
+  "administrationReservationCancellationInTimeRequired": "Vyberte, jestli byla zrušená včas.",
   "administrationReservationCancellationSubmitting": "Ruší se…",
   "administrationReservationCancellationTitle": "Zrušit tuto rezervaci?",
   "administrationReservationCancellationInvoiceWarning": "Spolu s rezervací se zruší i faktura {invoiceNumber}: vystaví se k ní opravný doklad.",
@@ -686,13 +716,13 @@
   "administrationReservationLifecycleStageHeld": "Blokováno",
   "administrationReservationLifecycleStageHeldNote": "Rezervace je blokována",
   "administrationReservationLifecycleStageHoldExpired": "Blokace vypršela",
-  "administrationReservationLifecycleStageHoldExpiredNote": "Čeká se na uvolnění blokované rezervace",
+  "administrationReservationLifecycleStageHoldExpiredNote": "Blokace skončila dříve, než vznikla rezervace v Dotyposu",
   "administrationReservationLifecycleStagePaid": "Zaplaceno",
   "administrationReservationLifecycleStagePaidNote": "Platba byla zaznamenána",
   "administrationReservationLifecycleStageReached": "Dosaženo",
   "administrationReservationLifecycleStageStarted": "Zahájeno",
   "administrationReservationLifecycleStageStartedNote": "Objednávkový proces byl vytvořen",
-  "administrationReservationLifecycleWaitingForCleanup": "Čeká na uvolnění blokace",
+  "administrationReservationLifecycleExpiredUnbooked": "Vypršelo dříve, než vznikla rezervace",
   "administrationReservationListCount": [
     {
       "declarations": ["input count", "local countPlural = count: plural"],
@@ -755,6 +785,7 @@
   "administrationReservationRestorationErrorRefundedPartial": "Část platby byla vrácena ({amount}). Obnovte stránku a potvrďte vrácení, abyste mohli rezervaci znovu aktivovat.",
   "administrationReservationRestorationErrorSuperseded": "Tuto rezervaci nahradila novější rezervace, proto ji nelze znovu aktivovat.",
   "administrationReservationRestorationErrorTableUnavailable": "Původní stůl už v tomto čase není volný, proto rezervaci nelze znovu aktivovat.",
+  "administrationReservationRestorationErrorEntryUnavailable": "Balíčkem vstupů už tento den nelze uhradit, například protože v něm nezbývá vstup nebo si zákazník stejný den zarezervoval znovu. Rezervaci proto nelze znovu aktivovat.",
   "administrationReservationRestorationFailed": "Rezervaci se nepodařilo znovu aktivovat.",
   "administrationReservationRestorationFormLabel": "Znovu aktivovat tuto rezervaci",
   "administrationReservationRestorationInterrupted": "Odpověď na opětovnou aktivaci byla přerušena. Před dalším pokusem obnovte stránku.",
@@ -855,7 +886,6 @@
   "administrationReservationTimelineHoldExpiredDescription": "Blokovaná rezervace dosáhla času vypršení.",
   "administrationReservationTimelineHoldExpiredTitle": "Blokace rezervace vypršela",
   "administrationReservationTimelineLabel": "Historie rezervace",
-  "administrationReservationTimelineLatePaymentDescription": "Nexi nahlásilo platbu až poté, co Workspace rezervaci uvolnil. Rezervace nebyla vyřízena a platbu je potřeba ručně vrátit.",
   "administrationReservationTimelinePaymentCompletedDescription": "Deskohub zaznamenal dokončenou platbu.",
   "administrationReservationTimelinePaymentFailedDescription": "Pokus o online platbu selhal.",
   "administrationReservationTimelinePaymentFailedTitle": "Platba selhala",

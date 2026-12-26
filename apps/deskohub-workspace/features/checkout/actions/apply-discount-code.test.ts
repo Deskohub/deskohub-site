@@ -135,19 +135,25 @@ describe("applyDiscountCodeForm", () => {
   });
 
   test.each([
-    { status: "unavailable", reason: "code" },
-    { status: "unavailable", reason: "provider" },
-    { status: "unavailable", reason: "price_review_pending" },
-    { status: "unavailable", reason: "code_already_applied" },
-    {
-      status: "unavailable",
-      reason: "checkout",
-      checkoutReason: "payment_in_progress",
-    },
-    { status: "unavailable", reason: "checkout", checkoutReason: "expired" },
+    [{ status: "unavailable", reason: "code" }, "unavailable"],
+    [{ status: "unavailable", reason: "code_already_applied" }, "unavailable"],
+    [{ status: "unavailable", reason: "provider" }, "not-checked"],
+    [{ status: "unavailable", reason: "price_review_pending" }, "not-checked"],
+    [
+      {
+        status: "unavailable",
+        reason: "checkout",
+        checkoutReason: "payment_in_progress",
+      },
+      "payment-in-progress",
+    ],
+    [
+      { status: "unavailable", reason: "checkout", checkoutReason: "expired" },
+      "not-checked",
+    ],
   ] as const)(
-    "routes an unavailable result back with the same field error whatever its reason: %o",
-    async (result) => {
+    "routes an unavailable result back saying whether the code was checked: %o",
+    async (result, discountCodeError) => {
       const redirectedUrl = await runForm(result, {
         payStateToken: "original-token",
       });
@@ -162,7 +168,7 @@ describe("applyDiscountCodeForm", () => {
       expect(url.searchParams.get(payStateTokenQueryParam)).toBe(
         "original-token"
       );
-      expect(url.searchParams.get("discountCodeError")).toBe("unavailable");
+      expect(url.searchParams.get("discountCodeError")).toBe(discountCodeError);
       expect(url.searchParams.get("discountCodeErrorId")).toBeTruthy();
     }
   );
@@ -216,7 +222,7 @@ describe("applyDiscountCodeForm", () => {
     expect(redirectedUrl).toMatch(/^\/[a-z]{2}(-[A-Z]{2})?\/checkout\/pay\?/);
   });
 
-  test("routes a submission the action returned no result for back with the generic error", async () => {
+  test("routes a submission the action returned no result for back as not checked", async () => {
     const redirectedUrl = await runForm(undefined, {
       payStateToken: "original-token",
     });
@@ -226,7 +232,7 @@ describe("applyDiscountCodeForm", () => {
     expect(url.searchParams.get(payStateTokenQueryParam)).toBe(
       "original-token"
     );
-    expect(url.searchParams.get("discountCodeError")).toBe("unavailable");
+    expect(url.searchParams.get("discountCodeError")).toBe("not-checked");
   });
 
   test("redirects an accepted referral to its replacement as is when the marker can't be added", async () => {

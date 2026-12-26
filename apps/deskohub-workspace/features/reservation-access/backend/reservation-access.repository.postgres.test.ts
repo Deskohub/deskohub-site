@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { reservationAccessGrants, workspaceReservations } from "@/db/schema";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { ReservationAccessRepository } from "./reservation-access.repository";
@@ -138,6 +139,32 @@ describe.skipIf(!testDatabase)(
         ).toBe("pending");
       }
     );
+
+    test("leaves the grant of a booking its customer withdrew from unclaimed", async () => {
+      const reservationId = await insertReservation();
+      const grant = await run((repository) =>
+        repository.ensure({ reservationId, ...target, replacingIssued: null })
+      );
+      await Effect.runPromise(
+        insertContractWithdrawal(testDatabase.db, {
+          contractId: reservationId,
+        })
+      );
+
+      expect(
+        await run((repository) =>
+          repository.claim({
+            id: grant.id,
+            reservationId,
+            scheduledAccessStartsAt: target.scheduledAccessStartsAt,
+            accessStartsAt: target.accessStartsAt,
+            accessEndsAt: target.accessEndsAt,
+            accessName: `Deskohub ${grant.id}`,
+            startedAt: Temporal.Now.instant(),
+          })
+        )
+      ).toBe("not_issuable");
+    });
 
     test("keeps a grant created before names were stored unnamed until its next request", async () => {
       const reservationId = await insertReservation();

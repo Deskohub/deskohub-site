@@ -388,9 +388,12 @@ const initialServicesTarget = Effect.fnUntraced(function* (
     return yield* Effect.fail("Not a first rollout");
   }
   yield* firstRolloutTarget(decoded);
+  // Only the declaration needs the verified create lists. The protected
+  // record uses the same canonical rollout on creation and on later reads.
+  const { services: _services, queues: _queues, ...rollout } = decoded.rollout;
   const input = {
     approval: decoded.approval,
-    rollout: decoded.rollout,
+    rollout,
     callback: decoded.callback,
     database: yield* Schema.decodeEffect(bindings.fields.database)(
       database,

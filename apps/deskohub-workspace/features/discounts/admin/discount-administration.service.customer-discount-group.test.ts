@@ -1,3 +1,7 @@
+import {
+  type RecordedEnd,
+  recordingEnd,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, mock, test } from "bun:test";
@@ -55,12 +59,17 @@ const setDiscountGroup = async (input: {
   const setCustomerDiscountGroup = mock(() =>
     Effect.succeed(customer(customerId))
   );
+  const ends: RecordedEnd[] = [];
   const result = await Effect.gen(function* () {
     const administration = yield* DiscountAdministration;
-    return yield* administration.setCustomerDiscountGroup({
-      customerId,
-      discountGroupId: input.discountGroupId,
-    });
+    return yield* recordingEnd(
+      "administration.mutateDiscounts.set-customer-discount-group",
+      administration.setCustomerDiscountGroup({
+        customerId,
+        discountGroupId: input.discountGroupId,
+      }),
+      ends
+    );
   }).pipe(
     Effect.provide(
       DiscountAdministration.Default.pipe(
@@ -89,7 +98,7 @@ const setDiscountGroup = async (input: {
     Effect.runPromise
   );
 
-  return { getDiscountGroups, result, setCustomerDiscountGroup };
+  return { ends, getDiscountGroups, result, setCustomerDiscountGroup };
 };
 
 describe("DiscountAdministration customer discount group", () => {
@@ -105,6 +114,27 @@ describe("DiscountAdministration customer discount group", () => {
       customerId,
       null
     );
+  });
+
+  test("records a customer already in the group, or already in none, as unchanged", async () => {
+    const recorded = async (
+      discountGroupId: DotyposDiscountGroupId | null,
+      current: DotyposDiscountGroupId | null
+    ) =>
+      (
+        await setDiscountGroup({
+          discountGroupId,
+          customer: { _discountGroupId: current },
+          groups: [group()],
+        })
+      ).ends;
+
+    expect(await recorded(membersId, null)).toEqual([{ outcome: "succeeded" }]);
+    expect(await recorded(null, membersId)).toEqual([{ outcome: "succeeded" }]);
+    expect(await recorded(membersId, membersId)).toEqual([
+      { outcome: "replayed" },
+    ]);
+    expect(await recorded(null, null)).toEqual([{ outcome: "replayed" }]);
   });
 
   test("keeps a customer already in the group unchanged", async () => {

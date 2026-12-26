@@ -26,7 +26,7 @@ import {
   previewSandboxProject as project,
   previewSandboxProjectNumber as projectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern, fail, hasExactKeys, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { absent, accessTokenPattern, fail, hasExactKeys, isObject, isString, parseJson, present, readBounded, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { repositoryId, shaPattern } from "./target.mjs";
 
@@ -134,19 +134,16 @@ export const storageRequest = async (request, accessToken, url, { method = "GET"
   return response;
 };
 
-const get = async (request, accessToken, url) => {
+const get = async (request, accessToken, url, allowAbsent = false) => {
   const response = await storageRequest(request, accessToken, url, { reason: "unreadable" });
-  if (response.status !== 200) {
-    // Missing, moved, forbidden or failing: none proves anything.
-    await response.body?.cancel().catch(() => {});
-    return fail("unreadable");
-  }
-  return response;
+  if (response.status === 200) return response;
+  await response.body?.cancel().catch(() => {});
+  if (allowAbsent && response.status === 404) return undefined;
+  return fail("unreadable");
 };
 
-const getJson = async (request, accessToken, url, limit) => {
-  const response = await get(request, accessToken, url);
-  const body = parseJson(await readBounded(response, limit, "unreadable"), "malformed");
+const readMetadata = async (response) => {
+  const body = parseJson(await readBounded(response, maxMetadataBytes, "unreadable"), "malformed");
   return isObject(body) ? body : fail("malformed");
 };
 
@@ -155,12 +152,8 @@ const objectUrl = (bucket, key) => `${bucketUrl(bucket)}/o/${encodeURIComponent(
 
 /** The state bucket is the one named, in the sandbox project. */
 export const checkRecordBucket = async (request, accessToken, bucket) => {
-  const metadata = await getJson(
-    request,
-    accessToken,
-    `${bucketUrl(bucket)}?${new URLSearchParams({ fields: "name,projectNumber" })}`,
-    maxMetadataBytes
-  );
+  const url = `${bucketUrl(bucket)}?${new URLSearchParams({ fields: "name,projectNumber" })}`;
+  const metadata = await readMetadata(await get(request, accessToken, url));
   if (metadata.name !== bucket || ![projectNumber, Number(projectNumber)].includes(metadata.projectNumber)) {
     fail("bucket-foreign");
   }
@@ -169,12 +162,12 @@ export const checkRecordBucket = async (request, accessToken, bucket) => {
 /** The live generation of the record. */
 const readGeneration = async (request, accessToken, bucket, key, withCreationTime) => {
   const fields = withCreationTime ? "bucket,name,generation,timeCreated" : "bucket,name,generation";
-  const metadata = await getJson(
-    request,
-    accessToken,
-    `${objectUrl(bucket, key)}?${new URLSearchParams({ fields })}`,
-    maxMetadataBytes
-  );
+  const url = `${objectUrl(bucket, key)}?${new URLSearchParams({ fields })}`;
+  // Only a missing live object can mean "absent". Losing the bucket or the
+  // generation-pinned body always makes the observation inconclusive.
+  const response = await get(request, accessToken, url, true);
+  if (!response) return undefined;
+  const metadata = await readMetadata(response);
   if (
     metadata.bucket !== bucket ||
     metadata.name !== key ||
@@ -210,12 +203,17 @@ const readContent = async (request, accessToken, bucket, key, generation, limit)
  * bytes pinned to that generation. A drain also requests the provider's
  * creation time on that generation. Throws on a write between the reads.
  */
-export const readPinnedBytes = async ({ request, accessToken, bucket, key, limit, withCreationTime = false }) => {
+const readLiveBytes = async ({ request, accessToken, bucket, key, limit, withCreationTime = false }) => {
   await checkRecordBucket(request, accessToken, bucket);
-  const { generation, createdAt } = await readGeneration(request, accessToken, bucket, key, withCreationTime);
+  const live = await readGeneration(request, accessToken, bucket, key, withCreationTime);
+  if (!live) return undefined;
+  const { generation, createdAt } = live;
   const bytes = await readContent(request, accessToken, bucket, key, generation, limit);
   return { generation, bytes, createdAt };
 };
+
+export const readPinnedBytes = async (input) =>
+  (await readLiveBytes(input)) ?? fail("unreadable");
 
 /**
  * Reads one JSON object of the sandbox state bucket with GET requests only:
@@ -272,6 +270,30 @@ export const readClaim = (record, scope, workflowId) => {
   };
 };
 
+// A missing live object says nothing about previous generations. The
+// initial-build inspector also has to verify both complete histories.
+export const observeBuildRecord = async ({ desired, accessToken, workflowId, request = fetch }) => {
+  const scope = buildRecordScope(desired);
+  if (!scope || typeof accessToken !== "string" || !accessTokenPattern.test(accessToken) ||
+      typeof workflowId !== "string" || !decimalPattern.test(workflowId) || typeof request !== "function") {
+    return unknown("build-unverified");
+  }
+  try {
+    const current = await readLiveBytes({
+      request,
+      accessToken,
+      bucket: scope.bucket,
+      key: scope.key,
+      limit: maxBuildRecordBytes,
+    });
+    if (!current) return absent();
+    const claim = readClaim(parseJson(current.bytes, "malformed"), scope, workflowId);
+    return present({ generation: current.generation, claim });
+  } catch {
+    return unknown("build-unverified");
+  }
+};
+
 /**
  * Reads one PR's build record. Resolves to `{ generation, claim }`, where
  * `generation` is the record's verified live GCS generation and `claim` is
@@ -283,22 +305,7 @@ export const readClaim = (record, scope, workflowId) => {
  *   workflow_id: string, run_id: string, run_attempt: string,
  *   workflow_sha: string, head_sha: string } } | undefined>}
  */
-export const readBuildRecord = async ({ desired, accessToken, workflowId, request = fetch }) => {
-  const scope = buildRecordScope(desired);
-  if (!scope) return undefined;
-  if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return undefined;
-  if (typeof workflowId !== "string" || !decimalPattern.test(workflowId)) return undefined;
-  if (typeof request !== "function") return undefined;
-  try {
-    const { generation, body } = await readPinnedObject({
-      request,
-      accessToken,
-      bucket: scope.bucket,
-      key: scope.key,
-      limit: maxBuildRecordBytes,
-    });
-    return { generation, claim: readClaim(body, scope, workflowId) };
-  } catch {
-    return undefined;
-  }
+export const readBuildRecord = async (input) => {
+  const observed = await observeBuildRecord(input);
+  return observed.state === "present" ? observed.value : undefined;
 };

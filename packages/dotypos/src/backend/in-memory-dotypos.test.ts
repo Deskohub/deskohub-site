@@ -399,6 +399,44 @@ describe("makeInMemoryDotypos reservation transitions", () => {
     );
   });
 
+  test("changes a status only when the check accepts the reservation", async () => {
+    const { service } = makeInMemoryDotypos();
+    const created = await run(service.createReservation(create));
+    const setStatus = (
+      status: "CANCELLED" | "CONFIRMED",
+      check: () => Effect.Effect<void, string>
+    ) =>
+      service.setReservationStatusIf({
+        reservationId: created.id,
+        status,
+        check,
+      });
+    const accept = () => Effect.void;
+    const refuse = () => Effect.fail("refused");
+
+    expect(await exit(setStatus("CONFIRMED", refuse))).toEqual(
+      Exit.fail("refused")
+    );
+    expect(await run(service.getReservationStatus(created.id))).toBe("NEW");
+    expect((await run(setStatus("CONFIRMED", accept))).status).toBe(
+      "CONFIRMED"
+    );
+    expect((await run(setStatus("CANCELLED", accept))).status).toBe(
+      "CANCELLED"
+    );
+    expect((await run(setStatus("CANCELLED", refuse))).status).toBe(
+      "CANCELLED"
+    );
+    expect(await exit(setStatus("CONFIRMED", accept))).toEqual(
+      Exit.fail(
+        new DotyposReservationCancelledError({
+          reservationId: created.id,
+          message: "Dotypos reservation is already cancelled.",
+        })
+      )
+    );
+  });
+
   test("restores a cancelled reservation once, which occupies its table again", async () => {
     const { service } = makeInMemoryDotypos();
     const created = await run(service.createReservation(create));

@@ -154,6 +154,7 @@ describe("CheckoutStatusService", () => {
       Effect.succeed("paid" as const)
     );
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -252,6 +253,7 @@ describe("CheckoutStatusService", () => {
                 finalizePendingProviderPayment,
               }),
               Layer.mock(WorkspaceReservationRepository, {
+                isWithdrawn: () => Effect.succeed(false),
                 findById: mock(() => Effect.succeed(null)),
               }),
               Layer.mock(PaymentAttemptRepository, {}),
@@ -296,6 +298,7 @@ describe("CheckoutStatusService", () => {
       ),
     };
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() => Effect.succeed(makeReservation())),
     };
     const paymentAttempts = {
@@ -364,6 +367,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -542,6 +546,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -754,6 +759,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -908,6 +914,7 @@ describe("CheckoutStatusService", () => {
       );
 
       const reservations = {
+        isWithdrawn: () => Effect.succeed(false),
         findById: mock(() =>
           Effect.succeed(
             makeReservation({
@@ -1032,7 +1039,13 @@ describe("CheckoutStatusService", () => {
         webAuthorized,
         sharedWindowExpiresAt,
         onProviderRefresh,
+        accessUpdateFailed = false,
+        withdrawn = false,
       }: {
+        /** Whether the customer withdrew from the booking online. */
+        readonly withdrawn?: boolean;
+        /** Whether a finished booking's new access details are not getting through. */
+        readonly accessUpdateFailed?: boolean;
         readonly dotypos?: ReturnType<typeof makeDotypos>;
         readonly includeSupportContact?: boolean;
         readonly sharedWindowExpiresAt?: Temporal.Instant;
@@ -1108,6 +1121,9 @@ describe("CheckoutStatusService", () => {
                   }),
                 }),
                 Layer.mock(WorkspaceReservationRepository, {
+                  isAccessUpdateFailed: () =>
+                    Effect.succeed(accessUpdateFailed),
+                  isWithdrawn: () => Effect.succeed(withdrawn),
                   findById: mock(() =>
                     Effect.succeed(
                       makeReservation({
@@ -1157,6 +1173,92 @@ describe("CheckoutStatusService", () => {
         status: "paid_awaiting_delivery",
         supportContactPrefill: { email: testEmailAddress("ada") },
       });
+    });
+
+    test.each([
+      ["not_started", false, "not_started"],
+      ["processing", false, "processing"],
+      ["awaiting_delivery", false, "awaiting_delivery"],
+      ["failed", false, "failed"],
+      ["not_started", true, "failed"],
+      ["awaiting_delivery", true, "failed"],
+    ] as const)(
+      "keeps a delivered booking confirmed and reachable for support while its new access details are %p (not getting through: %p)",
+      async (fulfillmentState, accessUpdateFailed, fulfillmentStatus) => {
+        const status = await getPaidStatus(
+          paidAt.add({ hours: 24 }),
+          { fulfillmentState, fulfilledAt: paidAt },
+          { accessUpdateFailed }
+        );
+
+        expect(status).toMatchObject({
+          status: "fulfilled",
+          fulfillmentStatus,
+          supportContactPrefill: { email: testEmailAddress("ada") },
+        });
+      }
+    );
+
+    test.each([
+      ["confirmed", "awaiting_delivery", null],
+      ["confirmed", "fulfilled", paidAt],
+      ["cancelling", "fulfilled", paidAt],
+      ["cancellation_failed", "fulfilled", paidAt],
+    ] as const)(
+      "shows a booking the customer withdrew from as cancelled while it is %s with its confirmation %s",
+      async (reservationState, fulfillmentState, fulfilledAt) => {
+        const status = await getPaidStatus(
+          paidAt.add({ hours: 24 }),
+          { reservationState, fulfillmentState, fulfilledAt },
+          { withdrawn: true }
+        );
+
+        expect(status).toMatchObject({ status: "reservation_cancelled" });
+      }
+    );
+
+    test.each([
+      ["held", "pending", null],
+      ["cancelled", "cancelled", "customer_withdrawal"],
+    ] as const)(
+      "shows a %s booking with its payment %s as cancelled once its Entry pack is withdrawn",
+      async (reservationState, paymentState, cancellationCause) => {
+        const status = await getPaidStatus(
+          paidAt,
+          {
+            reservationState,
+            paymentState,
+            cancellationCause,
+            paidAt: null,
+            fulfillmentState: "not_started",
+            activeCustomerEmailDeliveryId: null,
+          },
+          { withdrawn: cancellationCause === null }
+        );
+
+        expect(status).toMatchObject({ status: "reservation_cancelled" });
+      }
+    );
+
+    test("shows a booking its withdrawn Entry pack is cancelling as cancelled", async () => {
+      const status = await getPaidStatus(paidAt.add({ hours: 24 }), {
+        reservationState: "cancellation_failed",
+        cancellationCause: "customer_withdrawal",
+        fulfillmentState: "fulfilled",
+        fulfilledAt: paidAt,
+      });
+
+      expect(status).toMatchObject({ status: "reservation_cancelled" });
+    });
+
+    test("leaves the contact lookup out once the access details are delivered", async () => {
+      const status = await getPaidStatus(paidAt.add({ hours: 24 }), {
+        fulfillmentState: "fulfilled",
+        fulfilledAt: paidAt,
+      });
+
+      expect(status).toMatchObject({ status: "fulfilled" });
+      expect(status).not.toHaveProperty("supportContactPrefill");
     });
 
     test.each([
@@ -1578,6 +1680,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -1667,6 +1770,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -1813,6 +1917,7 @@ describe("CheckoutStatusService shared payment window", () => {
               dotyposLayer(dotypos),
               SeatingMapReleaseGate.fromDecision(false),
               Layer.mock(WorkspaceReservationRepository, {
+                isWithdrawn: () => Effect.succeed(false),
                 findById: () =>
                   Effect.succeed(
                     makeReservation({
@@ -2008,6 +2113,7 @@ describe("CheckoutStatusService summary reconstruction", () => {
                 ),
               }),
               Layer.mock(WorkspaceReservationRepository, {
+                isWithdrawn: () => Effect.succeed(false),
                 findById: mock(() => Effect.succeed(input.reservation)),
               }),
               Layer.mock(PaymentAttemptRepository, {
@@ -2168,6 +2274,7 @@ describe("CheckoutStatusService retry selection", () => {
                 ),
               }),
               Layer.mock(WorkspaceReservationRepository, {
+                isWithdrawn: () => Effect.succeed(false),
                 findById: mock(() => Effect.succeed(reservation)),
               }),
               Layer.mock(PaymentAttemptRepository, {

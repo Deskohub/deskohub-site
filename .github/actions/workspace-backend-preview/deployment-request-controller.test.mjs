@@ -136,6 +136,37 @@ test("a provider result cannot be inferred from an empty approval ledger", async
   }
 });
 
+test("a record-stack object, failed record listing or record drift rules out a first deployment", async () => {
+  const recordPrefix = run => "DeskohubWorkspacePreviewRecord/" + run.desired.environment_id + "/";
+  const isRecord = (run, url) => url.searchParams.get("prefix") === recordPrefix(run);
+  for (const [label, answer] of [
+    ["record row", run => Response.json({ items: [{ name: recordPrefix(run) + "deployment-record.json" }] })],
+    ["record lease", run => Response.json({ items: [{ name: recordPrefix(run) + "__lease__.json" }] })],
+    ["nested record key", run => Response.json({ items: [{ name: recordPrefix(run) + "nested/row.json" }] })],
+    ["foreign key", run => Response.json({ items: [{ name: "DeskohubWorkspacePreviewEnvironment/" + run.desired.environment_id + "/api.json" }] })],
+    ["failed listing", () => new Response(null, { status: 403 })],
+    ["partial listing", () => Response.json({ items: [], nextPageToken: "more" })],
+  ]) {
+    for (const at of [1, 2]) {
+      const run = frontendSandbox();
+      let listings = 0;
+      run.hooks.stage = url => isRecord(run, url) && ++listings === at ? answer(run) : undefined;
+      assert.equal((await prepareFrontendRequest(run.options)).state, "unknown", label + " " + at);
+      assert.ok(listings >= at, label);
+      assert.deepEqual(run.posts, []);
+      assert.deepEqual(run.storage.uploads(), []);
+    }
+  }
+  // An environment object appearing after the record listing is drift too.
+  const run = frontendSandbox();
+  let environment = 0;
+  run.hooks.stage = url => !isRecord(run, url) && ++environment === 2
+    ? Response.json({ items: [{ name: url.searchParams.get("prefix") + "api.json" }] }) : undefined;
+  assert.equal((await prepareFrontendRequest(run.options)).state, "unknown");
+  assert.equal(environment, 2);
+  assert.deepEqual(run.posts, []);
+});
+
 test("authorization and all provider credentials have one purpose each", async () => {
   for (const token of ["approvalAccessToken", "sandboxAccessToken", "deploymentRequestToken",
     "progressAccessToken", "changeAccessToken", "vercelCreateToken"]) {

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { isEmptyPreviewDatabase, readInitialDatabaseVersion, readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
+import { desiredPreviewEnvironment, previewDeploymentSecret } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import {
+  isEmptyPreviewDatabase, readInitialDatabaseVersion, readInitialDeploymentVersion, readPreviewDatabaseAccess,
+  readPreviewDatabaseVersion,
+} from "./secret-version.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -679,4 +682,82 @@ test("a provider error, redirect or malformed listing is no initial version", as
     throw new Error(`synthetic failure ${accessToken}`);
   });
   assert.equal(value, undefined);
+});
+
+const deploymentId = "dpl_retiring42";
+const deploymentSecretId = (environment = desired, id = deploymentId) =>
+  previewDeploymentSecret(environment.environment_id, id).secretId;
+const deploymentBase = (environment = desired, id = deploymentId) =>
+  `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${deploymentSecretId(environment, id)}`;
+const deploymentVersionBody = (overrides = {}, environment = desired, id = deploymentId, version = "1") => ({
+  ...initialBody({}, environment, version),
+  name: `projects/${projectNumber}/secrets/${deploymentSecretId(environment, id)}/versions/${version}`,
+  ...overrides,
+});
+
+const readDeployment = (replies, overrides = {}) => {
+  const reads = [];
+  const result = readInitialDeploymentVersion({
+    desired,
+    deploymentId,
+    accessToken,
+    request: async (input, init) => {
+      reads.push([input, init]);
+      const reply = replies[reads.length - 1];
+      return typeof reply === "function" ? reply(input, init) : reply;
+    },
+    ...overrides,
+  });
+  return result.then((value) => ({ value, reads }));
+};
+const listed = (body = { versions: [deploymentVersionBody()] }) => () => Response.json(body);
+const pointed = (body = deploymentVersionBody()) => () => Response.json(body);
+
+test("reads a deployment's sole initial version by one listing and one point read, by metadata only", async () => {
+  const { value, reads } = await readDeployment([listed(), pointed()]);
+  assert.deepEqual(value, { version: "1", createTime, etag });
+  assert.deepEqual(reads.map(([input]) => input), [`${deploymentBase()}/versions?pageSize=2`, `${deploymentBase()}/versions/1`]);
+  for (const [input, init] of reads) {
+    assert.ok(!input.includes(":access") && !input.includes("getIamPolicy"));
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.body, undefined);
+  }
+});
+
+test("a deployment version needs the listing and the point read to agree on one checksummed version 1", async () => {
+  for (const [name, replies] of Object.entries({
+    "a second listed version": [listed({ versions: [deploymentVersionBody(), deploymentVersionBody({}, desired, deploymentId, "2")] })],
+    "only a later version": [listed({ versions: [deploymentVersionBody({}, desired, deploymentId, "2")] })],
+    "a next page": [listed({ versions: [deploymentVersionBody()], nextPageToken: "next" })],
+    "an empty listing": [listed({})],
+    "another deployment's version": [listed({ versions: [deploymentVersionBody({}, desired, "dpl_other42")] })],
+    "the database secret's version": [listed({ versions: [initialBody()] })],
+    "no client checksum": [listed({ versions: [deploymentVersionBody({ clientSpecifiedPayloadChecksum: false })] })],
+    "a point read with another etag": [listed(), pointed(deploymentVersionBody({ etag: '"other"' }))],
+    "a point read with another creation time": [listed(), pointed(deploymentVersionBody({ createTime: "2026-12-15T10:31:03Z" }))],
+    "a disabled point read": [listed(), pointed(deploymentVersionBody({ state: "DISABLED" }))],
+    "a point read carrying a payload": [listed(), pointed(deploymentVersionBody({ payload: { data: "c2VjcmV0" } }))],
+    "a missing point read": [listed(), () => new Response(null, { status: 404 })],
+    "a throwing transport": [() => { throw new Error(`synthetic ${accessToken}`); }],
+  })) {
+    const { value } = await readDeployment(replies);
+    assert.equal(value, undefined, name);
+  }
+});
+
+test("deployment version inputs are checked before any request", async () => {
+  for (const overrides of [
+    { deploymentId: undefined },
+    { deploymentId: "" },
+    { deploymentId: "https://workspace-pr42.vercel.app" },
+    { desired: undefined },
+    { accessToken: "bad token" },
+    { request: undefined },
+  ]) {
+    const { value, reads } = await readDeployment([listed(), pointed()], overrides);
+    assert.equal(value, undefined, JSON.stringify(overrides));
+    assert.equal(reads.length, 0, JSON.stringify(overrides));
+  }
+  assert.equal(await readInitialDeploymentVersion(), undefined);
 });

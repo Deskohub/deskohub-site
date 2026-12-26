@@ -1,3 +1,4 @@
+import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checkout/access-update";
 import { Effect, Layer, Option, Schema } from "effect";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -16,12 +17,14 @@ import {
   isStatusViewerSignedOut,
 } from "@/features/checkout/backend/checkout/checkout-status-sign-in";
 import { loadCheckoutStatusRemotely } from "@/features/checkout/backend/checkout/checkout-status-transport.server";
-import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
+import {
+  getPublicReservationPaymentAccount,
+  publicReservationPaymentAccountServices,
+} from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import {
   publicReservationPaymentStatusServices,
   readAuthorPaymentStatus,
 } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
-import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
 import {
   checkoutStatusTraits,
   hasPendingCardDecline,
@@ -286,7 +289,7 @@ async function renderReservationStatus({
                 )
               : Effect.succeed(undefined)
           ),
-          Effect.provide(FioAccounts.Default),
+          Effect.provide(publicReservationPaymentAccountServices),
           runWorkspaceEffectOrElse("checkout.status.payment-methods", {
             failureCode: "reservation_payment_methods_unavailable",
             orElse: () => undefined,
@@ -299,7 +302,8 @@ async function renderReservationStatus({
         enabled={
           Boolean(paymentMethods) ||
           hasPendingCardDecline(status) ||
-          checkoutStatusTraits[status.status].autoRefresh
+          checkoutStatusTraits[status.status].autoRefresh ||
+          getOrderAccessUpdate(status) === "pending"
         }
         refreshAt={
           paymentMethods?.expiresAt ??

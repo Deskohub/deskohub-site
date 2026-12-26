@@ -7,7 +7,7 @@ import { checkResourceRow, listGeneration, noGrants, readObject } from "./previe
 const resourceType = "GCP.IAM.Member";
 const memberKeys = ["kind", "name", "role", "member"];
 
-const matchesGrant = (value, grant) =>
+export const matchesGrant = (value, grant) =>
   isObject(value) &&
   hasExactKeys(value, memberKeys) &&
   memberKeys.every((key) => value[key] === grant[key]);

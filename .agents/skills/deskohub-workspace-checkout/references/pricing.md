@@ -20,6 +20,8 @@ Any change to price facts accepted at the previous boundary returns `pricing_cha
 - Never resolve or create a Dotypos customer to advertise a price. The snapshot holds no PII and no customer-pricing marker.
 - Put only amount-determining inputs in advertised-price requests, snapshots, quote items, fingerprints, and query keys. Cowork monitor selection, reservation purpose, and billing details stay out. Keep them in reservation validation, availability, table assignment, and the signed reservation state.
 - If anonymous discovery fails before render, log it and advertise without that discount.
+- Every product follows this on every surface: the booking pages, the customer API and the agent tools keep listing and quoting it at the price without the unchecked discount.
+- A price advertised while a discount was unchecked holds through payment. Affirmation checks only the advertised discounts, so a sale found later is never added.
 
 ### Reservation submission
 
@@ -33,7 +35,7 @@ Any change to price facts accepted at the previous boundary returns `pricing_cha
 The summary page's code form is an independent action (`features/checkout/actions/apply-discount-code.ts`, with `clear-discount-code.ts` for its Remove control). Both are thin adapters, like the customer API's handlers, over the shared Pay-state operations `applyDiscountCodeToPayState` and `clearDiscountCodeFromPayState` in `features/checkout/backend/checkout/pay-state-discount-code.ts`. They never resubmit the reservation or the order.
 
 1. Affirm every displayed discount. A changed fingerprint or total returns `pricing_changed` with the refreshed price and no code. `applyDiscountCode`'s `affirmed` verdict carries the code's priced order.
-2. An invalid or unavailable code returns a field error and leaves the current summary payable.
+2. A refused or unchecked code returns a field error and leaves the current summary payable. `getDiscountCodeRejection` (`workspace-domain`, `features/checkout/discount-code-rejection.ts`) alone maps each refusal to its error: `unavailable` only for a verdict on the code, `not-checked` for an outage, and `payment-in-progress`. An action that returned nothing is `not-checked`. Pricing refusals and outages both sign the attempted code as `requestedDiscountCode`, so it stays in the field. An outage that hides the reservation or the code's kind signs it too (`keepUncheckedCode`), without confirming the order; payment confirms it. A form that never leaves its Pay state keeps its own input.
 3. A valid code returns a new signed summary. It creates no payment attempt, persists no application, and reserves no capacity.
 4. Ordinary and referral codes are priced between two live payable-reservation guards. An active payment attempt at either guard returns `payment_in_progress` and signs no repriced summary.
 5. A referral verdict (inactive, unknown, self-referral and the like) is a code failure. A referral store or Dotypos outage reaches no verdict and is a provider failure the customer can retry, never an unavailable code.

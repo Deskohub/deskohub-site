@@ -416,6 +416,37 @@ describe("CheckoutDiscountCodeForm", () => {
     }
   );
 
+  test.each([
+    ["not-checked", m.checkoutDiscountCodeNotChecked],
+    ["payment-in-progress", m.checkoutDiscountCodePaymentInProgress],
+  ] as const)(
+    "explains a code nobody judged (%s) without marking it invalid",
+    async (rejection, message) => {
+      const { CheckoutDiscountCodeForm } = await import(
+        "./checkout-discount-code-form"
+      );
+      const view = render(
+        <CheckoutDiscountCodeForm
+          defaultCode="SAVE20"
+          enabled
+          rejection={rejection}
+          locale="cs-CZ"
+          payStateToken="signed-state"
+        />
+      );
+
+      expect(view.getByRole("alert").textContent).toBe(
+        message({}, { locale: "cs-CZ" })
+      );
+      const input = view.getByRole("textbox");
+      expect(input.getAttribute("aria-invalid")).toBeNull();
+      expect(input.getAttribute("aria-describedby")).toBe(
+        view.getByRole("alert").id
+      );
+      expect(input).toHaveProperty("value", "SAVE20");
+    }
+  );
+
   test("does not capture a rejection that occurred before analytics consent", async () => {
     analyticsAccepted = false;
     const { CheckoutDiscountCodeForm } = await import(

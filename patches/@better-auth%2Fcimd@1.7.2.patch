@@ -1,5 +1,278 @@
+diff --git a/dist/index.d.mts b/dist/index.d.mts
+index fad216b..1c42bdd 100644
+--- a/dist/index.d.mts
++++ b/dist/index.d.mts
+@@ -22,6 +22,18 @@ interface CimdClientRefreshedEvent {
+   /** Better Auth endpoint context for the discovery request. */
+   context: GenericEndpointContext;
+ }
++/**
++ * Workspace patch: why a client's metadata document gave no client.
++ * `document-refused` is an answer about the document; the others are
++ * temporary.
++ */
++interface CimdClientResolutionFailedEvent {
++  reason: "document-refused" | "fetch-limited" | "host-error" | "network-failure" | "timed-out";
++  /** Whether the client stored from the last valid document was used. */
++  servedStoredClient: boolean;
++  /** Better Auth endpoint context for the discovery request. */
++  context: GenericEndpointContext;
++}
+ interface CimdMetadataFetchPolicy {
+   /**
+    * Minimum time between metadata fetch starts for one exact client ID.
+@@ -95,6 +107,14 @@ interface CimdOptions {
+    * @default "60m"
+    */
+   metadataRevalidationInterval?: number | string;
++  /**
++   * Workspace patch, named after the 1.7.32 option: seconds after its last
++   * successful validation that a stored client is still used when its document
++   * can't be fetched for a temporary reason. At most 24 hours.
++   *
++   * @default 0
++   */
++  metadataStaleIfError?: number;
+   /**
+    * Bounded request-amplification policy for metadata document fetches.
+    *
+@@ -158,6 +178,8 @@ interface CimdOptions {
+    * does not roll back an otherwise valid refresh.
+    */
+   onClientRefreshed?: (event: CimdClientRefreshedEvent) => void | Promise<void>;
++  /** Workspace patch: called when a document fetch gave no client. */
++  onClientResolutionFailed?: (event: CimdClientResolutionFailedEvent) => void | Promise<void>;
+ }
+ //#endregion
+ //#region src/validate-metadata-document.d.ts
+@@ -236,4 +258,4 @@ declare const cimd: (options: CimdOptions) => {
+   init(ctx: _$better_auth0.AuthContext): void;
+ };
+ //#endregion
+-export { type CimdClientCreatedEvent, type CimdClientRefreshedEvent, type CimdMetadataFetchPolicy, type CimdMetadataProfile, type CimdMetadataValidationOptions, type CimdMetadataValidationResult, type CimdOptions, cimd, createCimdClientDiscovery, isCimdClientIdUrlCandidate, validateCimdMetadata, validateClientIdUrl };
+\ No newline at end of file
++export { type CimdClientCreatedEvent, type CimdClientRefreshedEvent, type CimdClientResolutionFailedEvent, type CimdMetadataFetchPolicy, type CimdMetadataProfile, type CimdMetadataValidationOptions, type CimdMetadataValidationResult, type CimdOptions, cimd, createCimdClientDiscovery, isCimdClientIdUrlCandidate, validateCimdMetadata, validateClientIdUrl };
+\ No newline at end of file
+diff --git a/dist/index.mjs b/dist/index.mjs
+index ac68cec..cb94d2c 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -1,5 +1,5 @@
+ import { extendOAuthProvider, oauthClientMetadataSchema } from "@better-auth/oauth-provider";
+-import { isForbiddenCimdClientMetadataField, registerClientMetadataDocument, validatePublicClientJwks } from "@better-auth/oauth-provider/internal";
++import { createTemporarilyUnavailableError, isTemporaryHttpStatus, isTemporaryNetworkError, readRetryAfterSeconds, isForbiddenCimdClientMetadataField, registerClientMetadataDocument, validatePublicClientJwks } from "@better-auth/oauth-provider/internal";
+ import { APIError } from "better-call";
+ import { isLoopbackHost, isPublicRoutableHost } from "@better-auth/core/utils/host";
+ import { isReverseDomainPrivateUseRedirectUri } from "@better-auth/core/utils/redirect-uri";
+@@ -258,6 +258,23 @@ function invalidClient$1(description) {
+ 		error_description: description
+ 	});
+ }
++// Workspace patch (until @better-auth/cimd has metadataStaleIfError with
++// these rules): a fetch that failed without an answer about the document is
++// temporary. It answers a retryable 503, and the resolver may serve the stored
++// client instead. Every other failure refuses the client.
++const temporaryFetchFailures = /* @__PURE__ */ new WeakMap();
++function temporaryFetchFailure(reason, description, retryAfterSeconds) {
++	const error = createTemporarilyUnavailableError(description, retryAfterSeconds);
++	temporaryFetchFailures.set(error, {
++		reason,
++		retryAfterSeconds
++	});
++	return error;
++}
++function transportFailure(error, didTimeOut) {
++	if (didTimeOut) return temporaryFetchFailure("timed-out", `Metadata document fetch timed out after ${FETCH_TIMEOUT_MS}ms`);
++	return isTemporaryNetworkError(error) ? temporaryFetchFailure("network-failure", FETCH_FAILURE_DESCRIPTION) : invalidClient$1(FETCH_FAILURE_DESCRIPTION);
++}
+ function tooLargeError() {
+ 	return invalidClient$1(`Metadata document exceeds ${MAX_RESPONSE_BYTES / 1024}KB size limit`);
+ }
+@@ -344,8 +361,8 @@ async function fetchClientMetadataDocument(ctx, clientIdUrl, cimdOptions, valida
+ 				redirect: "error",
+ 				signal: controller.signal
+ 			});
+-		} catch {
+-			throw invalidClient$1(didTimeOut ? `Metadata document fetch timed out after ${FETCH_TIMEOUT_MS}ms` : FETCH_FAILURE_DESCRIPTION);
++		} catch (error) {
++			throw transportFailure(error, didTimeOut);
+ 		}
+ 		if (response.redirected) throw invalidClient$1("Metadata document fetch must not follow redirects");
+ 		const cacheHeaders = readResponseCacheHeaders(response.headers);
+@@ -356,6 +373,7 @@ async function fetchClientMetadataDocument(ctx, clientIdUrl, cimdOptions, valida
+ 				cacheHeaders
+ 			};
+ 		}
++		if (isTemporaryHttpStatus(response.status)) throw temporaryFetchFailure("host-error", `Metadata document fetch returned HTTP ${response.status}`, readRetryAfterSeconds(response.headers));
+ 		if (response.status !== 200) throw invalidClient$1(`Metadata document fetch returned HTTP ${response.status}`);
+ 		const contentType = response.headers.get("content-type") ?? "";
+ 		if (!JSON_CONTENT_TYPE_RE.test(contentType)) throw invalidClient$1(`Metadata document must be JSON (got Content-Type "${contentType || "(none)"}")`);
+@@ -371,9 +389,8 @@ async function fetchClientMetadataDocument(ctx, clientIdUrl, cimdOptions, valida
+ 			}
+ 			bodyText = await readBodyWithLimit(response, MAX_RESPONSE_BYTES, controller.signal);
+ 		} catch (error) {
+-			if (didTimeOut) throw invalidClient$1(`Metadata document fetch timed out after ${FETCH_TIMEOUT_MS}ms`);
+ 			if (error instanceof APIError) throw error;
+-			throw invalidClient$1(FETCH_FAILURE_DESCRIPTION);
++			throw transportFailure(error, didTimeOut);
+ 		}
+ 		let rawMetadata;
+ 		try {
+@@ -446,10 +463,15 @@ function invalidClient(description) {
+ 	});
+ }
+ function createMetadataFetchUnavailableError(description) {
+-	return new APIError("TOO_MANY_REQUESTS", {
+-		error: "temporarily_unavailable",
+-		error_description: description
+-	});
++	return temporaryFetchFailure("fetch-limited", description);
++}
++// Workspace patch: how long a stored client may be served after its last
++// successful validation, and how long at least a failing host is left alone.
++const MAX_METADATA_STALE_IF_ERROR_SECONDS = 86400;
++const FAILED_HOST_RETRY_INTERVAL_MS = 6e4;
++function resolveMetadataStaleIfErrorMs(seconds = 0) {
++	if (!Number.isFinite(seconds) || seconds < 0 || seconds > MAX_METADATA_STALE_IF_ERROR_SECONDS) throw new BetterAuthError("cimd metadataStaleIfError must be a number of seconds from 0 to 86400");
++	return seconds * 1e3;
+ }
+ function parseDurationMs(value, optionName) {
+ 	if (typeof value === "number") {
+@@ -578,6 +600,8 @@ function createCimdResolver(cimdOptions) {
+ 	const maxCacheEntries = cimdOptions.maxCacheEntries ?? 1e3;
+ 	if (!Number.isInteger(maxCacheEntries) || maxCacheEntries < 1) throw new BetterAuthError("cimd maxCacheEntries must be a positive integer");
+ 	const fetchPolicy = resolveMetadataFetchPolicy(cimdOptions);
++	const staleIfErrorMs = resolveMetadataStaleIfErrorMs(cimdOptions.metadataStaleIfError);
++	const failedHostRetryAtMsByClientId = /* @__PURE__ */ new Map();
+ 	const metadataCache = /* @__PURE__ */ new Map();
+ 	const inFlightResolutionByClientId = /* @__PURE__ */ new Map();
+ 	const lastFetchStartAtMsByClientId = /* @__PURE__ */ new Map();
+@@ -667,7 +691,89 @@ function createCimdResolver(cimdOptions) {
+ 			originState.activeFetchCount -= 1;
+ 		};
+ 	};
+-	return async (ctx, clientId, existingClient) => {
++	const storedClientQuery = (oauthOptions, clientId) => ({
++		model: oauthOptions.schema?.oauthClient?.modelName ?? "oauthClient",
++		where: [{
++			field: "clientId",
++			value: clientId
++		}, {
++			field: "clientDiscoveryId",
++			value: CIMD_CLIENT_DISCOVERY_ID
++		}]
++	});
++	// `updatedAt` moves only when a document validates, so serving the stored
++	// client never extends its own bound.
++	const isWithinStaleBound = (client, boundMs) => Date.now() - new Date(client.updatedAt).getTime() <= boundMs;
++	// A refused document ends the stored client's grace in the database, so no
++	// instance serves it during a later outage. The next valid document
++	// restores it.
++	const endStoredClientGrace = (ctx, oauthOptions, clientId) => ctx.context.adapter.update({
++		...storedClientQuery(oauthOptions, clientId),
++		update: { updatedAt: /* @__PURE__ */ new Date(0) }
++	});
++	const settleFailedResolution = async (ctx, oauthOptions, clientId, existingClient, error) => {
++		const temporaryFailure = temporaryFetchFailures.get(error);
++		if (temporaryFailure !== void 0) {
++			// Set before the in-flight entry is released, so no request falls
++			// between them and meets the per-client interval instead.
++			if (existingClient) deferFailedHost(clientId, temporaryFailure.retryAfterSeconds);
++			throw error;
++		}
++		try {
++			if (!(error instanceof APIError)) throw error;
++			if (existingClient && isWithinStaleBound(existingClient, staleIfErrorMs)) await endStoredClientGrace(ctx, oauthOptions, clientId);
++		} catch (storageError) {
++			// The answer wasn't stored, so the next attempt must fetch it again
++			// instead of being held off by the per-client interval.
++			lastFetchStartAtMsByClientId.delete(clientId);
++			throw storageError;
++		}
++		throw error;
++	};
++	const deferFailedHost = (clientId, retryAfterSeconds = 0) => {
++		failedHostRetryAtMsByClientId.delete(clientId);
++		while (failedHostRetryAtMsByClientId.size >= maxCacheEntries) failedHostRetryAtMsByClientId.delete(failedHostRetryAtMsByClientId.keys().next().value);
++		failedHostRetryAtMsByClientId.set(clientId, Date.now() + Math.max(FAILED_HOST_RETRY_INTERVAL_MS, retryAfterSeconds * 1e3));
++	};
++	const notifyResolutionFailed = async (event) => {
++		try {
++			await cimdOptions.onClientResolutionFailed?.(event);
++		} catch (error) {
++			event.context.context.logger.error("cimd onClientResolutionFailed notification failed", error);
++		}
++	};
++	// Serves the stored client when its document couldn't be fetched for now.
++	// A caller can spend this server's own fetch budget, so a fetch refused by
++	// it extends trust no longer than a cached document gets anyway.
++	const recoverFailedResolution = async (ctx, clientId, existingClient, error) => {
++		const failure = temporaryFetchFailures.get(error);
++		if (failure === void 0) {
++			if (error instanceof APIError) await notifyResolutionFailed({
++				reason: "document-refused",
++				servedStoredClient: false,
++				context: ctx
++			});
++			throw error;
++		}
++		const { reason } = failure;
++		const oauthOptions = ctx.context.getPlugin("oauth-provider").options;
++		// Read again: a concurrent refusal or revocation may have landed while
++		// the fetch was running.
++		const storedClient = existingClient && staleIfErrorMs > 0 ? await ctx.context.adapter.findOne(storedClientQuery(oauthOptions, clientId)) : null;
++		const boundMs = reason === "fetch-limited" ? Math.min(staleIfErrorMs, resolveMetadataRevalidationIntervalMs(metadataRevalidationInterval, Date.now())) : staleIfErrorMs;
++		const servedStoredClient = storedClient !== null && isWithinStaleBound(storedClient, boundMs);
++		await notifyResolutionFailed({
++			reason,
++			servedStoredClient,
++			context: ctx
++		});
++		if (servedStoredClient) return storedClient;
++		// The host's last answer was a refusal, and only this server's limits
++		// keep it from being asked again.
++		if (reason === "fetch-limited" && storedClient && new Date(storedClient.updatedAt).getTime() === 0) throw invalidClient("Metadata document was refused");
++		throw error;
++	};
++	const resolveClient = async (ctx, clientId, existingClient) => {
+ 		if (!isCimdClientIdUrlCandidate(clientId)) return null;
+ 		const provider = ctx.context.getPlugin("oauth-provider");
+ 		if (!provider) throw new BetterAuthError("cimd discovery invoked without the oauth-provider plugin installed");
+@@ -678,6 +784,7 @@ function createCimdResolver(cimdOptions) {
+ 			if (existingClient) return existingClient;
+ 			return persistMetadataDocumentClient(ctx, clientId, cachedEntry.metadata, cimdOptions, oauthOptions);
+ 		}
++		if (existingClient && nowMs < failedHostRetryAtMsByClientId.get(clientId) && isWithinStaleBound(existingClient, staleIfErrorMs)) return existingClient;
+ 		const inFlightResolution = inFlightResolutionByClientId.get(clientId);
+ 		if (inFlightResolution) return inFlightResolution;
+ 		const releaseMetadataFetchPermit = acquireMetadataFetchPermit(clientId);
+@@ -692,8 +799,9 @@ function createCimdResolver(cimdOptions) {
+ 			const nextEntry = createCacheEntry(metadata, fetched.status === "modified" ? fetched.cacheHeaders : mergeCacheHeaders(cachedEntry.responseCacheHeaders, fetched.cacheHeaders), metadataRevalidationInterval, Date.now());
+ 			if (nextEntry) storeCacheEntry(clientId, nextEntry);
+ 			else metadataCache.delete(clientId);
++			failedHostRetryAtMsByClientId.delete(clientId);
+ 			return storedClient;
+-		})();
++		})().catch((error) => settleFailedResolution(ctx, oauthOptions, clientId, existingClient, error));
+ 		inFlightResolutionByClientId.set(clientId, resolution);
+ 		try {
+ 			return await resolution;
+@@ -702,6 +810,13 @@ function createCimdResolver(cimdOptions) {
+ 			releaseMetadataFetchPermit();
+ 		}
+ 	};
++	return async (ctx, clientId, existingClient) => {
++		try {
++			return await resolveClient(ctx, clientId, existingClient);
++		} catch (error) {
++			return recoverFailedResolution(ctx, clientId, existingClient, error);
++		}
++	};
+ }
+ //#endregion
+ //#region src/version.ts
 diff --git a/dist/node.mjs b/dist/node.mjs
-index a12d50e19d1fa726246f9a2fbe6f76d07471c0ee..1e247f18e654a184abf3253a6ea7948480a6c3b0 100644
+index a12d50e..51fc9d3 100644
 --- a/dist/node.mjs
 +++ b/dist/node.mjs
 @@ -46,8 +46,13 @@ const fetchClientMetadataResource = async (input, init) => {

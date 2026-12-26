@@ -15,7 +15,7 @@ import { verifyUnusedPreviewBranch } from "./discover-neon.mjs";
 import { verifyNoDeploymentForHead } from "./discover-vercel.mjs";
 import { readPreviewDeploymentProject } from "./preview-deployment-request.mjs";
 import { readStatusPreviewPr } from "./preview-pr.mjs";
-import { isEmptyPreviewStage } from "./preview-state.mjs";
+import { isEmptyPreviewStages } from "./preview-state.mjs";
 import { unusedRecordKey } from "./record-storage-write.mjs";
 import { observeBranchDeployments, pageSize } from "./vercel-branch-deployments.mjs";
 
@@ -25,7 +25,7 @@ async function firstDeployment(input, desired, project) {
   if (await observeBranchDeployments(project) !== "absent" ||
       !await verifyUnusedPreviewBranch({ desired, projectId, accessToken: credentials.NEON_API_KEY, request }) ||
       !await unusedRecordKey({ key, accessToken, request }) ||
-      !await isEmptyPreviewStage({ desired, accessToken, request })) return;
+      !await isEmptyPreviewStages({ desired, accessToken, request })) return;
   return { kind: "initial", heads: [] };
 }
 

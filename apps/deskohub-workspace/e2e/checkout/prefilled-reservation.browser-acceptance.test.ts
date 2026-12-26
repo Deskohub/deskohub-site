@@ -377,7 +377,7 @@ const tableSlot: TableCheckoutSlot = {
 };
 
 test.skipIf(!chromiumAvailable)(
-  "checks restored Team Table size, date, times, and people",
+  "checks restored Team Table party size, date, times, and people",
   async () => {
     const data = makeTableCheckoutData(origin, tableSlot);
     const selection = ({

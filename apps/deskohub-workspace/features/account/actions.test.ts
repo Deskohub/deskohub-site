@@ -12,6 +12,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import type { CustomerAccountDeletionOutcome } from "@/features/account/backend/current-account-deletion";
 import type { saveAccountLocalePreference } from "@/features/account/backend/customer-locale-preference";
+import type { CustomerProfile } from "@/features/account/contracts";
 import { type Locale, m } from "@/features/i18n";
 import { ReferralError } from "@/features/referrals/contracts";
 import { ReferralService as Referrals } from "@/features/referrals/referral.service";
@@ -183,10 +184,15 @@ mock.module("@/features/referrals/signup-intent.repository", () => ({
   ReferralSignupIntentRepository: SignupIntents,
 }));
 
+let loadedProfile: Effect.Effect<CustomerProfile, CustomerAccountAccessError>;
 const profileCalls: { op: string; args: unknown[] }[] = [];
 const Profile = Context.Service<
   Profile,
   {
+    readonly load: (account: {
+      accountId: string;
+      dotyposCustomerId: string;
+    }) => Effect.Effect<CustomerProfile, CustomerAccountAccessError>;
     readonly update: (
       account: { accountId: string; dotyposCustomerId: string },
       input: ProfileInput
@@ -207,6 +213,10 @@ const Profile = Context.Service<
 >()(CustomerProfileCapability.key);
 Object.assign(Profile, {
   Live: Layer.succeed(Profile, {
+    load: (account) => {
+      profileCalls.push({ op: "load", args: [account] });
+      return loadedProfile;
+    },
     update: (account, input) => {
       profileCalls.push({ op: "update", args: [account, input] });
       return Effect.succeed({ firstName: "Ada" });
@@ -310,6 +320,24 @@ const resolvedStanding = (session: CustomerAccountSession) =>
 // The standing over the faked session; completion supplies its resolved
 // customer, so settlement never peeks.
 CurrentCustomerAccount.Live = Layer.mock(CurrentCustomerAccount, {
+  // Peeking never asks Dotypos, so an account without a link is `unlinked`.
+  peek: Effect.suspend(() => currentUser).pipe(
+    Effect.flatMap((session) =>
+      session === null
+        ? Effect.succeed({ kind: "signed-out" as const })
+        : resolvedStanding(session)
+    ),
+    Effect.flatMap((standing) => {
+      if (standing.kind === "support-required") {
+        return Effect.die("Peeking never asks Dotypos");
+      }
+      return Effect.succeed(
+        standing.kind === "profile-missing"
+          ? { ...standing, kind: "unlinked" as const }
+          : standing
+      );
+    })
+  ),
   resolve: Effect.suspend(() => currentUser).pipe(
     Effect.flatMap((session) =>
       session === null
@@ -799,7 +827,7 @@ describe("account actions", () => {
     const result = await updateCustomerProfile({ firstName: "Ada" });
 
     expect(result.serverError).toBe(
-      "Your account is already being deleted, so the profile cannot be changed."
+      m.accountDeletionPendingError({}, { locale: "en-US" })
     );
     expect(profileCalls).toHaveLength(0);
   });
@@ -916,6 +944,55 @@ describe("account actions", () => {
       m.accountSessionExpired({}, { locale: "en-US" })
     );
     expect(preferenceSaveCalls).toHaveLength(0);
+  });
+
+  test("reads the stored profile, none without a linked customer", async () => {
+    const { readCustomerProfile } = await importActions();
+    const profile = {
+      firstName: "Ada",
+      lastName: null,
+      phone: null,
+      billing: null,
+    };
+    loadedProfile = Effect.succeed(profile);
+
+    expect(await readCustomerProfile({})).toEqual({ data: { profile } });
+    expect(profileCalls.map(({ op }) => op)).toEqual(["load"]);
+
+    resolve = Effect.fail(
+      new CustomerAccountAccessError({
+        reason: "link-required",
+        linkReason: "not-found",
+      })
+    );
+    expect(await readCustomerProfile({})).toEqual({ data: { profile: null } });
+  });
+
+  test("doesn't read an unreadable or signed-out profile as missing", async () => {
+    const { readCustomerProfile } = await importActions();
+    loadedProfile = Effect.fail(
+      new CustomerAccountAccessError({ reason: "unavailable" })
+    );
+
+    expect(await readCustomerProfile({})).toEqual({
+      serverError: m.accountUnavailableDescription({}, { locale: "en-US" }),
+    });
+
+    currentUser = Effect.succeed(null);
+    expect(await readCustomerProfile({})).toEqual({
+      serverError: m.accountSessionExpired({}, { locale: "en-US" }),
+    });
+
+    currentUser = Effect.succeed(activeSession);
+    resolve = Effect.fail(
+      new CustomerAccountAccessError({
+        reason: "link-required",
+        linkReason: "deletion-requested",
+      })
+    );
+    expect(await readCustomerProfile({})).toEqual({
+      serverError: m.accountDeletionPendingError({}, { locale: "en-US" }),
+    });
   });
 
   test("returns the deletion-pending error when the account is being deleted", async () => {
@@ -1208,7 +1285,7 @@ describe("account ARES business lookup action", () => {
     const result = await lookupAresBusiness({ ico: "27082440" });
 
     expect(result.serverError).toBe(
-      "Your account is already being deleted, so the profile cannot be changed."
+      m.accountDeletionPendingError({}, { locale: "en-US" })
     );
     expect(lookupCalls).toHaveLength(0);
     expect(profileCalls).toHaveLength(0);

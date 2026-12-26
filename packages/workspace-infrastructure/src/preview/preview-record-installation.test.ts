@@ -136,3 +136,60 @@ for (const fault of ["lease", "prior", "late", "version", "confirmed"])
     expect(await installPreviewRecordVersion(install)).toEqual(blocked);
     expect(sample.writes).toEqual(expected);
   }, 30000);
+
+test("the holder verifies an installed record while the environment is leased and the record stack stays idle", async () => {
+  const { verifyRecordDuringEnvironmentApply } = await import(
+    new URL("./preview-record-installation.mjs", import.meta.url).href
+  );
+  expect(verifyRecordDuringEnvironmentApply).toBeFunction();
+  const { first, install, inspect, sample, services, frontend, gain } =
+    await recordForInstallation(true);
+  const { previewStagePrefix } = await import(
+    new URL(
+      "../../../../.github/actions/workspace-backend-preview/preview-state.mjs",
+      import.meta.url
+    ).href
+  );
+  const proof = await installPreviewRecordVersion(install);
+  expect(proof.state).toBe("binding-confirmed");
+  const env = `${previewStagePrefix(first.desired.environment_id)}__lease__.json`;
+  const pin = (key: string, token: string, until = Date.now() + 120000) =>
+    first.rows.set(key, {
+      generation: "83726411",
+      text: JSON.stringify({ token, expiresAt: until }),
+    });
+  const current = async () => true;
+  const check = (owned: () => Promise<boolean> = current) =>
+    verifyRecordDuringEnvironmentApply({ ...inspect, owned });
+  pin(env, "our-environment");
+  expect(await check()).toEqual(blocked);
+  first.rows.delete(env);
+  for (const next of [services, frontend]) {
+    await gain(next);
+    expect(await check()).toEqual(blocked);
+    pin(env, "our-environment");
+    expect(await verifyPreviewRecordVersion(inspect)).toEqual(blocked);
+    expect(await check()).toEqual(proof);
+    expect(await check(async () => false)).toEqual(blocked);
+    let held = true;
+    sample.hooks.current = () => {
+      held = false;
+      return true;
+    };
+    expect(await check(async () => held)).toEqual(blocked);
+    sample.hooks.current = () => {
+      pin(env, "other-run");
+      return true;
+    };
+    expect(await check()).toEqual(blocked);
+    sample.hooks.current = undefined;
+    pin(env, "our-environment");
+    pin(first.lease, "different-stack");
+    expect(await check()).toEqual(blocked);
+    first.rows.delete(first.lease);
+    pin(env, "our-environment", Date.now() - 1);
+    expect(await check()).toEqual(blocked);
+    first.rows.delete(env);
+  }
+  expect(sample.writes).toEqual(["intent", "version", "confirmed"]);
+}, 60000);

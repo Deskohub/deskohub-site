@@ -3,6 +3,7 @@ import { Effect, Exit, Layer } from "effect";
 import {
   collectQueuePublications,
   publishQueuePublications,
+  retryingQueuePublisher,
 } from "./collected-queue-publisher";
 import {
   QueueMessageSendError,
@@ -50,4 +51,32 @@ test("fails the caller once a message still cannot be published after retries", 
   );
   expect(Exit.isFailure(exit)).toBe(true);
   expect(attempts).toBe(4);
+});
+
+test("sends a message at once and tries again while the queue refuses it", async () => {
+  const published: QueuePublication[] = [];
+  let attempts = 0;
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const publisher = yield* QueuePublisher;
+      yield* publisher.publish(publication("order-1"));
+      expect(published).toEqual([publication("order-1")]);
+    }).pipe(
+      Effect.provide(
+        retryingQueuePublisher({
+          publish: (message) =>
+            Effect.suspend(() => {
+              attempts += 1;
+              if (attempts < 3)
+                return Effect.fail(
+                  new QueueMessageSendError({ topic: message.topic })
+                );
+              published.push(message);
+              return Effect.succeed("published" as const);
+            }),
+        })
+      )
+    )
+  );
+  expect(attempts).toBe(3);
 });

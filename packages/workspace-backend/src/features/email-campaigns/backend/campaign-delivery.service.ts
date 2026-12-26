@@ -1,18 +1,6 @@
-import type { DotyposCustomerId } from "@deskohub/dotypos";
 import { campaignDeliveryBatchSize } from "@deskohub/workspace-domain/features/email-campaigns/campaign-delivery-batches";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  inArray,
-  isNull,
-  lte,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Duration, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql";
@@ -20,12 +8,7 @@ import {
   WorkspaceDatabase,
   type WorkspaceTransaction,
 } from "../../../db/database.service";
-import {
-  emailCampaignDeliveryBatches,
-  emailCampaignRecipients,
-  emailCampaignSends,
-  emailCampaigns,
-} from "../../../db/schema";
+import { emailCampaignSends, emailCampaigns } from "../../../db/schema";
 import {
   type BatchOutcome,
   type BatchRecipient,
@@ -36,7 +19,12 @@ import {
   type DeliveredCampaign,
   type PersistedBatch,
   PreparedBatch,
+  renderedMessagesOf,
 } from "./campaign-batch-delivery.service";
+import {
+  getCampaignEmailVersion,
+  writtenCampaignContent,
+} from "./campaign-published-email";
 import type { CampaignDeliveryAttempt } from "./campaign-send-queue.service";
 import { OnceCampaignLifecycle } from "./once-campaign-lifecycle";
 
@@ -148,14 +136,36 @@ export class CampaignDeliveryService extends Context.Service<
               if (
                 !emailId ||
                 !versionId ||
-                campaign.purpose !== "marketing" ||
                 Object.keys(campaign.content).length > 0
               )
                 return incomplete(attempt);
-              return Effect.succeedSome<DeliveredCampaign>({
-                ...campaign,
-                publication: { emailId, versionId },
-              });
+              return getCampaignEmailVersion(db, versionId).pipe(
+                Effect.flatMap((version) =>
+                  Option.match(
+                    Option.fromUndefinedOr(version).pipe(
+                      Option.flatMap(({ document }) =>
+                        writtenCampaignContent(document)
+                      )
+                    ),
+                    {
+                      onNone: () =>
+                        Effect.succeedSome<DeliveredCampaign>({
+                          ...campaign,
+                          publication: { emailId, versionId },
+                        }),
+                      onSome: (content) =>
+                        version?.emailId === emailId &&
+                        version.document.purpose === campaign.purpose &&
+                        version.document.templateKey === campaign.templateKey
+                          ? Effect.succeedSome<DeliveredCampaign>({
+                              ...campaign,
+                              content,
+                            })
+                          : incomplete(attempt),
+                    }
+                  )
+                )
+              );
             })
           );
 
@@ -256,73 +266,6 @@ export class CampaignDeliveryService extends Context.Service<
             )
         );
 
-      const inAttempt = (attempt: CampaignDeliveryAttempt) =>
-        and(
-          eq(emailCampaignRecipients.sendId, attempt.sendId),
-          eq(emailCampaignRecipients.deliveryAttempt, attempt.deliveryAttempt)
-        );
-
-      /** No batch of the attempt carries the recipient yet. */
-      const unbatched = notExists(
-        db
-          .select({ batchIndex: emailCampaignDeliveryBatches.batchIndex })
-          .from(emailCampaignDeliveryBatches)
-          .where(
-            and(
-              eq(
-                emailCampaignDeliveryBatches.sendId,
-                emailCampaignRecipients.sendId
-              ),
-              eq(
-                emailCampaignDeliveryBatches.deliveryAttempt,
-                emailCampaignRecipients.deliveryAttempt
-              ),
-              sql`${emailCampaignRecipients.dotyposCustomerId} = any(${emailCampaignDeliveryBatches.dotyposCustomerIds})`
-            )
-          )
-      );
-
-      /** The next pending recipients no batch carries, in customer ID order. */
-      const nextUnbatchedRecipients = (attempt: AttemptContext) =>
-        db
-          .select({
-            dotyposCustomerId: emailCampaignRecipients.dotyposCustomerId,
-            locale: emailCampaignRecipients.locale,
-          })
-          .from(emailCampaignRecipients)
-          .where(
-            and(
-              inAttempt(attempt),
-              eq(emailCampaignRecipients.status, "pending"),
-              unbatched
-            )
-          )
-          .orderBy(asc(emailCampaignRecipients.dotyposCustomerId))
-          .limit(
-            attempt.campaign.publication
-              ? personalizedDeliveryBatchSize
-              : campaignDeliveryBatchSize
-          );
-
-      const countUnbatchedPending = (input: {
-        readonly context: AttemptContext;
-        readonly customerIds: readonly DotyposCustomerId[];
-      }) =>
-        db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(emailCampaignRecipients)
-          .where(
-            and(
-              inAttempt(input.context),
-              inArray(emailCampaignRecipients.dotyposCustomerId, [
-                ...input.customerIds,
-              ]),
-              eq(emailCampaignRecipients.status, "pending"),
-              unbatched
-            )
-          )
-          .pipe(Effect.map(([row]) => row?.count ?? 0));
-
       /** Settles a batch's outcome together with its recipients. */
       const settleBatch = (input: {
         readonly context: AttemptContext;
@@ -410,20 +353,13 @@ export class CampaignDeliveryService extends Context.Service<
           Effect.flatMap((at) =>
             leasedTransaction(
               input.context,
-              countUnbatchedPending({
-                context: input.context,
-                customerIds: input.recipients.map(
-                  ({ dotyposCustomerId }) => dotyposCustomerId
-                ),
-              }).pipe(
-                Effect.filterOrElse(
-                  (count) => count === input.recipients.length,
-                  () => incomplete(input.context)
-                ),
-                Effect.andThen(
-                  batches.persist({ prepared: input.prepared, at })
+              batches
+                .ensureUnbatched(input.context, input.recipients)
+                .pipe(
+                  Effect.andThen(
+                    batches.persist({ prepared: input.prepared, at })
+                  )
                 )
-              )
             )
           ),
           Effect.withSpan("CampaignDeliveryService.persistBatch")
@@ -490,17 +426,7 @@ export class CampaignDeliveryService extends Context.Service<
                         (batch): BatchRequest =>
                           BatchRequest.First({
                             batch,
-                            messages: publication
-                              ? prepared.messages.filter((_, index) => {
-                                  const recipient = prepared.reachable[index];
-                                  return (
-                                    recipient !== undefined &&
-                                    batch.dotyposCustomerIds.includes(
-                                      recipient.dotyposCustomerId
-                                    )
-                                  );
-                                })
-                              : prepared.messages,
+                            messages: renderedMessagesOf(prepared, batch),
                             ...(publication && {
                               personalized: {
                                 send: input.context,
@@ -554,15 +480,21 @@ export class CampaignDeliveryService extends Context.Service<
        * a time until none is left.
        */
       const deliverUnbatched = (context: AttemptContext) =>
-        nextUnbatchedRecipients(context).pipe(
-          Effect.flatMap((recipients) =>
-            deliverBatch({ context, recipients }).pipe(
-              Effect.when(Effect.succeed(recipients.length > 0))
-            )
-          ),
-          Effect.map(Option.isSome),
-          Effect.repeat({ while: (delivered) => delivered })
-        );
+        batches
+          .listUnbatched(context, {
+            limit: context.campaign.publication
+              ? personalizedDeliveryBatchSize
+              : campaignDeliveryBatchSize,
+          })
+          .pipe(
+            Effect.flatMap((recipients) =>
+              deliverBatch({ context, recipients }).pipe(
+                Effect.when(Effect.succeed(recipients.length > 0))
+              )
+            ),
+            Effect.map(Option.isSome),
+            Effect.repeat({ while: (delivered) => delivered })
+          );
 
       /**
        * Settles the send: its campaign becomes Sent, or Failed when anyone

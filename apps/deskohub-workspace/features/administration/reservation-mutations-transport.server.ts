@@ -9,8 +9,6 @@ import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/
 import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Layer } from "effect";
 import { updateTag } from "next/cache";
-import { AdministrationActionLog } from "@/features/admin-cli/administration-action-log.service";
-import { recordAdministrationAction } from "@/features/admin-cli/administration-action-record.server";
 import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import {
   WithdrawalService,
@@ -140,7 +138,7 @@ export const restoreAdministrationReservation = (
 
 /**
  * Settles the reservation's customer withdrawal now where the transport
- * places it. Both sides record the administration action.
+ * places it.
  */
 export const settleAdministrationReservationWithdrawal = (
   locale: SupportedLocale,
@@ -148,13 +146,8 @@ export const settleAdministrationReservationWithdrawal = (
 ) =>
   withAdministrationTransport(
     locale,
-    recordAdministrationAction(
-      "administration.retryReservationWithdrawal",
-      retryReservationWithdrawal(reservationId)
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(WithdrawalService.Live, AdministrationActionLog.Live)
-      )
+    retryReservationWithdrawal(reservationId).pipe(
+      Effect.provide(WithdrawalService.Live)
     ),
     (client) =>
       client.settleAdministrationReservationWithdrawal({ reservationId }).pipe(

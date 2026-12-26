@@ -7,7 +7,7 @@ import {
   requireAccountFeature,
 } from "@/features/account/backend/account-feature-withheld";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
-import type { Locale } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { CoworkPassesReleaseGateRequest } from "@/features/passes/backend/cowork-passes-release-gate.server";
@@ -87,6 +87,7 @@ const quoteContractWithdrawalAction = defineWorkspaceAction(
   {
     operation: "account.quote-contract-withdrawal",
     schema: withdrawalQuoteSchema,
+    fallback: m.withdrawalLoadFailed,
   },
   ({ contract }, { locale }) =>
     whileReleased(

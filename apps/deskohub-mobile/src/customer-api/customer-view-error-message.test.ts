@@ -21,7 +21,7 @@ const shared: ReadonlyArray<CustomerViewError> = [
 const screenOwned: ReadonlyArray<CustomerViewError> = [
   CustomerViewError.FeatureUnavailable({ feature: "referrals" }),
   CustomerViewError.NotFound(),
-  CustomerViewError.AccessCodeUnavailable(),
+  CustomerViewError.AccessCodeUnavailable({}),
   CustomerViewError.InvoiceNotIssued(),
   CustomerViewError.AvatarRejected({ reason: "unsupported-format" }),
   CustomerViewError.MarketingPreferencesStale(),

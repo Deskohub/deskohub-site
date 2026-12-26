@@ -56,6 +56,7 @@ import { nexiCurrencyOverride } from "../../checkout/backend/payment/nexi-curren
 import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payment-handlers.service";
 import { makeDiscountCommitment } from "../../discounts/commitment";
 import { getPassPurchasePriceFingerprint } from "./entry-pack-quote";
+import { readPassDesksToKeep } from "./pass-desks";
 import { readUnlimitedAutoRenewalDisclosure } from "./unlimited-auto-renewal";
 import {
   eligibleUnlimitedRenewalSource,
@@ -68,7 +69,6 @@ import {
 } from "./unlimited-pass-holds";
 import {
   findPendingUnlimitedRenewal,
-  readUnlimitedPassDesk,
   readUnlimitedPassRenewal,
   recordUnlimitedPassOrder,
 } from "./unlimited-pass-orders";
@@ -201,8 +201,8 @@ const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
     totalDiscount: moneyWithValue(0, price),
     discounts: [],
   };
-  const preferredDeskId = yield* readUnlimitedPassDesk(sourceId);
-  if (selection.tier !== "open-space" && !preferredDeskId)
+  const preferredDeskIds = yield* readPassDesksToKeep(sourceId);
+  if (selection.tier !== "open-space" && preferredDeskIds.length === 0)
     return yield* new RenewalUnavailable();
   const customerReference = getSavedCardCustomerReference(accountId);
   const nexi = yield* NexiService;
@@ -224,11 +224,11 @@ const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
   const party = { accountId, customerId };
   const locale = purchase.locale;
   const next = yield* withUnlimitedPassCapacity(
-    { selection, startDate: Temporal.PlainDate.from(today), preferredDeskId },
+    { selection, startDate: Temporal.PlainDate.from(today), preferredDeskIds },
     ({ days, pinnedDesk }) =>
       transaction(
         Effect.gen(function* () {
-          if (preferredDeskId && preferredDeskId !== pinnedDesk?.id)
+          if (pinnedDesk && !preferredDeskIds.includes(pinnedDesk.id))
             return yield* new RenewalUnavailable();
           const successor = yield* recordUnlimitedPassOrder({
             orderId,

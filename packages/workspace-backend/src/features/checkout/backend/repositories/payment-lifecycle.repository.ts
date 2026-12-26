@@ -77,6 +77,7 @@ import {
   insertPaymentAttempt,
   markPaymentAttemptPaid,
   markPaymentAttemptTerminal,
+  recordPaymentSessionFailure,
   type SharedCardSettlement,
   verifiedSettlementEvidence,
 } from "./payment-attempt-writes";
@@ -230,6 +231,11 @@ export interface IPaymentLifecycleRepository {
     PaymentAttempt,
     EffectDrizzleQueryError | PaymentLifecycleStateError
   >;
+  /** Stores why the provider session of a still `created` attempt failed. */
+  readonly recordSessionFailure: (input: {
+    readonly id: PaymentAttemptId;
+    readonly providerStatus: string;
+  }) => Effect.Effect<void, EffectDrizzleQueryError>;
   readonly markPaid: (input: {
     readonly id: PaymentAttemptId;
     readonly orderId: OrderId;
@@ -1667,6 +1673,10 @@ export class PaymentLifecycleRepository extends Context.Service<
         completeInternalPayment,
         attachProviderSession: (input) =>
           attachPaymentProviderSession(input).pipe(
+            Effect.provideService(WorkspaceDatabase, { db, transaction })
+          ),
+        recordSessionFailure: (input) =>
+          recordPaymentSessionFailure(input).pipe(
             Effect.provideService(WorkspaceDatabase, { db, transaction })
           ),
         markPaid,

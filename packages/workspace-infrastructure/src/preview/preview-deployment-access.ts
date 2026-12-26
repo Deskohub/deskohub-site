@@ -31,6 +31,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   type PreviewDirectGrant,
+  type PreviewDirectGrantReadBack,
   type PreviewDirectGrantTarget,
   previewDirectGrantPolicy,
   previewIamPolicyUrls,
@@ -53,7 +54,10 @@ export interface PreviewDeploymentAccessRequest extends PreviewProviderInput {
   /** The etag of the phase's starting policy, as freshly read. */
   readonly policyEtag: string;
   /** Allows one grant, by its logical ID, immediately before its write. */
-  readonly authorize: (logicalId: string) => Promise<boolean>;
+  readonly authorize: (
+    logicalId: string,
+    prior: PreviewDirectGrantReadBack
+  ) => Promise<boolean>;
 }
 
 const accessorRole = "roles/secretmanager.secretAccessor";
@@ -62,6 +66,10 @@ const secretManager = "https://secretmanager.googleapis.com/v1";
 const decodeRequest = Schema.decodeUnknownOption(
   Schema.Struct({
     ...deploymentProviderFields,
+    authorize: Schema.declare(
+      (value): value is PreviewDeploymentAccessRequest["authorize"] =>
+        value instanceof Function
+    ),
     phase: PreviewDeploymentAccessPhase,
     policyEtag: Schema.String.check(Schema.makeFilter(isIamPolicyEtag)),
   }),
@@ -156,7 +164,10 @@ const build = (input: PreviewDeploymentAccessRequest) => {
       prNumber,
       accessToken,
       request: (url, init) => request(url, init),
-      authorize: (logicalId) => authorize(logicalId),
+      authorize: async (logicalId) => {
+        const previous = policy.readBack(target.parentId);
+        return previous !== undefined && (await authorize(logicalId, previous));
+      },
     },
     target.grants.map((g) => g.logicalId),
     "record"

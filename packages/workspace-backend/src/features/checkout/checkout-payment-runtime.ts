@@ -4,7 +4,10 @@ import { isEarlyPerformanceRequestRequired } from "@deskohub/workspace-domain/fe
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
-import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import {
+  collectQueuePublications,
+  retryingQueuePublisher,
+} from "../../shared/backend/queue/collected-queue-publisher";
 import {
   QueueMessageSendError,
   type QueuePublication,
@@ -400,20 +403,19 @@ export const checkoutPaymentRuntime = (input: {
 
 /**
  * What settles a provider-reported payment: the order payment handlers and
- * providers, with queue messages collected for the caller to publish. Pass
- * purchases settle here for every provider, so no caller needs a local
- * fallback for them.
+ * providers. Each follow-up message is queued before the step that needs it
+ * succeeds, so a notification whose message can't be queued fails and stays
+ * open for the provider's next delivery. Pass purchases settle here for every
+ * provider, so no caller needs a local fallback for them.
  */
 export const paymentSettlementRuntime = (input: {
   readonly provider: PaymentProviderMode;
   readonly analytics: ICheckoutAnalytics;
-  /** Collects the queue messages the caller publishes after the call. */
-  readonly publications: QueuePublication[];
 }) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const { providers } = yield* getProviderRuntime(input.provider);
-      const publisher = collectQueuePublications(input.publications);
+      const publisher = retryingQueuePublisher(yield* QueuePublisher);
       const dotyposConfigured = yield* Config.option(
         Config.String("DOTYPOS_API_URL")
       );

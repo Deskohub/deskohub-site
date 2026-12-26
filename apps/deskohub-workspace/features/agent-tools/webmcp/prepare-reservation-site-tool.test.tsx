@@ -250,11 +250,18 @@ function Harness({
 
   return (
     <ReservationCheckoutForm
-      {...(appliedPackId && { entryPackId: appliedPackId })}
-      applyEntryPack={(id) => {
-        if (id !== availablePackId || id === appliedPackId) return false;
-        setAppliedPackId(id);
-        return true;
+      space={{
+        checkoutExtras: () => ({
+          ...(appliedPackId && { entryPackId: appliedPackId }),
+        }),
+        siteTool: {
+          applyEntryPack: (id) => {
+            if (id !== availablePackId || id === appliedPackId) return false;
+            setAppliedPackId(id);
+            return true;
+          },
+          entryPackId: appliedPackId,
+        },
       }}
       advertisedPrice={{
         isError: priceError,
@@ -980,6 +987,19 @@ describe("prepare_reservation site tool", () => {
       error,
     });
     expect(view.getByTestId("date").textContent).toBe("2099-07-30");
+    expect(executeAsync).not.toHaveBeenCalled();
+  });
+
+  test("asks to try again when the quote's connection drops, since nothing was submitted", async () => {
+    endpoint.restore();
+    endpoint = mockAgentToolEndpoint(() =>
+      Promise.reject(new TypeError("Failed to fetch"))
+    );
+    await renderForm({ typed: typedContact });
+
+    await expect(
+      runTool({ family: "cowork", date: "2099-07-31" })
+    ).rejects.toThrow(m.siteToolRequestFailed({}, { locale: "en-US" }));
     expect(executeAsync).not.toHaveBeenCalled();
   });
 

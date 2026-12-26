@@ -12,7 +12,10 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { Form } from "@/shared/components/ui/form";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
-import type { CampaignTemplateKey } from "../../body/campaign-content";
+import type {
+  CampaignPurpose,
+  CampaignTemplateKey,
+} from "../../body/campaign-content";
 import type { CampaignId } from "../../campaign-identifiers";
 import type { CampaignDelivery } from "../../campaign-states";
 import { campaignFallbackLocale } from "../../recipient-locale";
@@ -35,6 +38,7 @@ import {
 } from "./campaign-composer-toolbar";
 import { CampaignEmailPreview } from "./campaign-email-preview";
 import { useCampaignComposerSave } from "./use-campaign-composer-save";
+import { useCampaignOwnText } from "./use-campaign-own-text";
 
 export type CampaignComposerTemplate = {
   readonly key: CampaignTemplateKey;
@@ -47,6 +51,7 @@ export type CampaignComposerTemplate = {
 export type CampaignComposerPublishedEmail = {
   readonly emailId: EmailId;
   readonly title: string;
+  readonly purpose: CampaignPurpose;
   readonly locales: readonly Locale[];
   readonly compatibleWithOnce?: boolean;
   readonly compatibleWithAutomated?: boolean;
@@ -88,7 +93,7 @@ export function CampaignComposer({
     resolver: effectSchemaResolver(createCampaignComposerFields(routeLocale)),
     defaultValues: initialFields,
   });
-  const [title, purpose, templateKey, audienceId, localeFields, emailId] =
+  const [title, chosenPurpose, templateKey, audienceId, localeFields, emailId] =
     useWatch({
       control: form.control,
       name: [
@@ -138,13 +143,28 @@ export function CampaignComposer({
   const template = templates.find((option) => option.key === templateKey);
   const localeView = contentLocaleView(audience, selectedLocale, localeFields);
   const { editable, shown: locale } = localeView;
+  const ownText = useCampaignOwnText({
+    editable,
+    form,
+    publishedEmails,
+    saved: initialFields,
+  });
+  const purpose = ownText.purposeOf({
+    emailId,
+    locales: localeFields,
+    purpose: chosenPurpose,
+  });
+  // A saved campaign keeps its purpose while it keeps its email, so an email
+  // republished with another one has to be unlinked before it's used again.
+  const purposeMismatch =
+    publishedEmail !== undefined && publishedEmail.purpose !== purpose;
   const publishedLocales = publishedEmail?.locales ?? [];
   const previewLocale =
     (publishedLocales.includes(selectedLocale)
       ? selectedLocale
       : publishedLocales[0]) ?? locale;
 
-  const { created, creating, save, saveError, saving } =
+  const { created, creating, refreshing, save, saveError, saving } =
     useCampaignComposerSave({
       audience,
       campaign,
@@ -152,6 +172,8 @@ export function CampaignComposer({
       editable,
       form,
       initialFields,
+      onSaved: ownText.onSaved,
+      purposeOf: ownText.purposeOf,
       routeLocale,
     });
   const unsavedChanges = form.formState.isDirty;
@@ -224,8 +246,14 @@ export function CampaignComposer({
                 locale={routeLocale}
                 linkedEmailId={linkedEmailId}
                 onDeliveryChange={setNewDelivery}
+                keptPurpose={ownText.keptPurpose(localeFields)}
+                onOwnTextRestored={ownText.restore}
                 template={template}
+                // The campaign's own text is unknown until the page shows
+                // what was saved.
+                publishedEmailHeld={saving || refreshing}
                 publishedEmails={selectablePublishedEmails}
+                purposeMismatch={purposeMismatch}
                 templates={templates}
                 triggerMismatch={triggerMismatch}
               />

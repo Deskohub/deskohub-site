@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  previewAccountLogicalIds, previewDatabaseSecretLogicalIds,
+  previewAccountLogicalIds, previewDatabaseSecretLogicalIds, previewSettingsSecretLogicalIds,
   previewFoundationLogicalIds, previewQueueLogicalIds, previewFrontendGrantLogicalId, previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { firstRollout, setup, concurrentPreviews } from "./provider-inventory.test-utils.mjs";
@@ -66,8 +66,11 @@ const fixture = async (suite = setup(), number = 1, onSetup = () => {}, onDataba
   assert.equal(provision.action, "create", provision.reason);
   const deploy = () => {
     applied = true;
-    const { accounts, secret, receipt, accessPolicy } = sandbox.deploy(desired);
-    const identities = { [previewDatabaseSecretLogicalIds.secret]: secret.live.createTime };
+    const { accounts, secret, settings, settingsPolicy, receipt, accessPolicy } = sandbox.deploy(desired);
+    const identities = {
+      [previewDatabaseSecretLogicalIds.secret]: secret.live.createTime,
+      [previewSettingsSecretLogicalIds.secret]: settings.live.createTime,
+    };
     for (const [role, logicalId] of Object.entries(previewAccountLogicalIds)) {
       const account = desired.resources.service_accounts[role];
       const name = "projects/" + desired.resources.project + "/serviceAccounts/" + account;
@@ -76,7 +79,7 @@ const fixture = async (suite = setup(), number = 1, onSetup = () => {}, onDataba
     for (const [topic, logicalId] of Object.entries(previewQueueLogicalIds)) {
       identities[logicalId] = queueName(desired, topic);
     }
-    return { generations: receipt, identities, access: accessPolicy.etag, invoker: "AgME" };
+    return { generations: receipt, identities, access: accessPolicy.etag, settingsAccess: settingsPolicy.etag, invoker: "AgME" };
   };
   return {
     ...run, controller, provision, deploy, sandbox, suite, database, loseImage() { missingImage = true; },
@@ -215,6 +218,8 @@ describe("fresh foundation authority", () => {
     ["queue", (_, receipt) => { delete receipt.identities[Object.values(previewQueueLogicalIds)[0]]; }],
     ["grant", (_, receipt) => { receipt.invoker = "AQI="; }],
     ["access", (_, receipt) => { receipt.access = "changed"; }],
+    ["settings policy", (_, receipt) => { receipt.settingsAccess = "changed"; }],
+    ["settings container", (_, receipt) => { delete receipt.identities[previewSettingsSecretLogicalIds.secret]; }],
     ["row", (_, receipt) => { receipt.generations[first] = "123456"; }],
     ["lease", (run) => { run.lease.acquired = false; }],
     ["deployment confirmation", (run) => run.damageProvenance("confirmation")],
@@ -248,13 +253,73 @@ describe("the first database pin is a continuation of one confirmed foundation",
     return { run, checkpoint, receipt: run.deploy() };
   };
 
+  test("an intervening ledger generation cannot move the right to install onto a later approval",async()=>{
+    const world=await ready();
+    world.run.approvalRecord.generation="9991";
+    assert.equal((await world.checkpoint.prepareFoundationSecrets(world.receipt)).state,"refused");
+    assert.ok(!world.run.database.events.includes("connection"));
+    assert.ok(!world.run.database.events.includes("write"));
+  });
+
+  test("the record installation consumes a fresh database pin and inherits only this protected dispatch", async () => {
+    const {run,checkpoint,receipt} = await ready();
+    const pin = await checkpoint.prepareFoundationSecrets(receipt);
+    const [stage,again,services,rechecked] = await Promise.all([
+      pin.beginRecord(), pin.beginRecord(), pin.beginServices(), pin.recheck(),
+    ]);
+    assert.equal(stage.state,"record-pending",stage.reason);
+    assert.deepEqual(Object.keys(stage).sort(),
+      ["approvalGeneration","beforeWrite","beginServices","claim","deploymentOrigin","state","stillCurrent"]);
+    assert.ok(Object.isFrozen(stage));
+    assert.ok(Object.isFrozen(stage.claim));
+    assert.equal(await stage.beforeWrite("container"),true);
+    assert.equal(await stage.beforeWrite("frontend"),false);
+    assert.equal(stage.claim.run_id,String(run.lease.run_id));
+    assert.equal(stage.claim.run_attempt,"1");
+    assert.equal(stage.claim.head_sha,run.provision.approval.head_sha);
+    assert.equal(stage.claim.pr_number,run.provision.approval.pr_number);
+    assert.equal(stage.claim.environment_id,run.desired.environment_id);
+    assert.equal(stage.approvalGeneration,run.approvalRecord.generation);
+    assert.equal(stage.deploymentOrigin,"https://workspace-pr1-aaaaaa.vercel.app");
+    assert.equal(await stage.stillCurrent(),true);
+    assert.equal(again.state,"refused");
+    assert.equal(services.state,"refused");
+    assert.equal(rechecked,false);
+    // Without an independently installed version and service grants, neither
+    // this continuation nor a second copy can start a service.
+    assert.equal((await stage.beginServices()).state,"refused");
+    assert.equal((await stage.beginServices()).state,"refused");
+    assert.equal(await stage.stillCurrent(),false);
+  });
+
+  for (const [label, change] of [
+    ["the approval generation",({run})=>{run.approvalRecord.generation="9991";}],
+    ["the request",({run})=>{run.suite.world.prs.get(1).state="closed";}],
+    ["the lease",({run})=>{run.lease.run_id="424242";}],
+    ["the original receipt",({receipt})=>{receipt.generations[first]="176";}],
+    ["the image",({run})=>run.loseImage()],
+    ["the chosen deployment",({run})=>{run.suite.approvals[0].vercel_deployment_id="dpl_Elsewhere";}],
+  ]) test("a record installation stays blocked after changing " + label,async()=>{
+    const world=await ready();
+    const pin=await world.checkpoint.prepareFoundationSecrets(world.receipt);
+    const stage=await pin.beginRecord();
+    assert.equal(stage.state,"record-pending",stage.reason);
+    const generation=world.run.approvalRecord.generation;
+    assert.equal(await stage.stillCurrent(),true);
+    change(world);
+    assert.equal(await stage.stillCurrent(),false);
+    world.run.approvalRecord.generation=generation;
+    assert.equal(await stage.stillCurrent(),false);
+    assert.equal((await stage.beginServices()).state,"refused");
+  });
+
   test("keeps the pin private, consumes the receipt once and rechecks the verified version once", async () => {
     const { run, checkpoint, receipt } = await ready();
     const [first, other] = await Promise.all([
-      checkpoint.prepareDatabase(receipt), checkpoint.prepareDatabase(receipt),
+      checkpoint.prepareFoundationSecrets(receipt), checkpoint.prepareFoundationSecrets(receipt),
     ]);
     assert.equal(first.state, "pinned", first.reason);
-    assert.deepEqual(Object.keys(first).sort(), ["beginServices", "database", "recheck", "state"]);
+    assert.deepEqual(Object.keys(first).sort(), ["beginRecord", "beginServices", "database", "recheck", "state"]);
     assert.deepEqual(first.database, {
       secretId: run.desired.environment_id + "-database",
       endpoint: run.provision.writerEndpoint, version: "1",
@@ -272,9 +337,9 @@ describe("the first database pin is a continuation of one confirmed foundation",
     assert.deepEqual(events.slice(-4), ["listed", "metadata", "listed", "metadata"]);
   });
 
-  test("only the original pin can begin services, once and instead of finishing the database-only request", async () => {
+  test("only the original pin can begin services, once and instead of finishing the secret initialization", async () => {
     const { checkpoint, receipt } = await ready();
-    const pin = await checkpoint.prepareDatabase(receipt);
+    const pin = await checkpoint.prepareFoundationSecrets(receipt);
     assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(pin))).sort(), ["database", "state"]);
     const [stage, duplicate, finish] = await Promise.all([pin.beginServices(), pin.beginServices(), pin.recheck()]);
     assert.equal(stage.state, "prepared");
@@ -288,7 +353,7 @@ describe("the first database pin is a continuation of one confirmed foundation",
 
   test("the first service checkpoint cannot accept proof for a frontend before every invoker", async () => {
     const { checkpoint, receipt } = await ready();
-    const pin = await checkpoint.prepareDatabase(receipt);
+    const pin = await checkpoint.prepareFoundationSecrets(receipt);
     const stage = await pin.beginServices();
     assert.equal(await stage.beforeWrite(previewFrontendGrantLogicalId, {}), false);
     assert.equal(await stage.beforeWrite(previewServiceLogicalIds.api), false);
@@ -296,7 +361,7 @@ describe("the first database pin is a continuation of one confirmed foundation",
 
   test("a changed foundation receipt consumes the pin without allowing services", async () => {
     const { checkpoint, receipt } = await ready();
-    const pin = await checkpoint.prepareDatabase(receipt);
+    const pin = await checkpoint.prepareFoundationSecrets(receipt);
     const key = previewAccountLogicalIds.api;
     const generation = receipt.generations[key];
     receipt.generations[key] = "111111";
@@ -309,7 +374,7 @@ describe("the first database pin is a continuation of one confirmed foundation",
   test("finishing an empty foundation leaves no authority to read a connection", async () => {
     const { run, checkpoint, receipt } = await ready();
     assert.equal(await checkpoint.confirm(receipt), true);
-    assert.equal((await checkpoint.prepareDatabase(receipt)).state, "refused");
+    assert.equal((await checkpoint.prepareFoundationSecrets(receipt)).state, "refused");
     assert.deepEqual(run.database.events, ["empty", "empty"]);
   });
 
@@ -332,22 +397,113 @@ describe("the first database pin is a continuation of one confirmed foundation",
         if (event === "connection") change(attempt);
       });
       const { run, checkpoint, receipt } = attempt;
-      assert.equal((await checkpoint.prepareDatabase(receipt)).state, "refused");
+      assert.equal((await checkpoint.prepareFoundationSecrets(receipt)).state, "refused");
       assert.ok(run.database.events.includes("connection"));
       assert.ok(!run.database.events.includes("write"));
     });
   }
 
-  test("withholds the pin when only the pre-registration version check drifts", async () => {
+  test("creates the database, then settings exactly once before registration", async () => {
+    const writes = [];
+    const { checkpoint, receipt } = await ready((kind) => {
+      if (kind === "write" || kind === "settings-write") writes.push(kind);
+    });
+    const pin = await checkpoint.prepareFoundationSecrets(receipt);
+    assert.equal(pin.state, "pinned");
+    assert.equal(await pin.recheck(), true);
+    assert.deepEqual(writes, ["write", "settings-write"]);
+  });
+
+  for (const [label, change] of [
+    ["the approval", ({run}) => { run.approvalRecord.generation = "992"; }],
+    ["the settings policy", ({receipt}) => { receipt.settingsAccess = "AQI="; }],
+    ["the closure evidence", ({run}) => run.damageProvenance("closure")],
+  ]) {
+    test("checks " + label + " again between the database and settings writes", async () => {
+      let written = false;
+      let changed = false;
+      const attempt = await ready((kind) => {
+        if (kind === "settings-write") written = true;
+        if (kind === "metadata" && !changed) {
+          changed = true;
+          change(attempt);
+        }
+      });
+      const { checkpoint, receipt } = attempt;
+      assert.equal((await checkpoint.prepareFoundationSecrets(receipt)).state, "refused");
+      assert.equal(changed, true);
+      assert.equal(written, false);
+    });
+  }
+
+  test("a database version changed during its own confirmation stops before settings", async () => {
+    const { run, checkpoint, receipt } = await ready((kind, entry) => {
+      if (kind === "metadata") entry.etag = '"another"';
+    });
+    assert.deepEqual(await checkpoint.prepareFoundationSecrets(receipt), {
+      state: "refused",
+      reason: "database-unconfirmed",
+    });
+    assert.ok(!run.database.settingsEvents.includes("write"));
+  });
+
+  test("rechecks the confirmed database version before writing settings", async () => {
+    let databaseVersion;
+    let changed = false;
+    const { run, checkpoint, receipt } = await ready((kind, entry) => {
+      if (kind === "metadata") databaseVersion = entry;
+      // Earlier settings listings happen before the database has a version.
+      if (kind === "settings-empty" && databaseVersion && !changed) {
+        databaseVersion.etag = '"changed-after-confirmation"';
+        changed = true;
+      }
+    });
+    const result = await checkpoint.prepareFoundationSecrets(receipt);
+    assert.equal(changed, true);
+    assert.ok(!run.database.settingsEvents.includes("write"));
+    assert.deepEqual(result, { state: "refused", reason: "foundation-unconfirmed" });
+  });
+
+  test("a lost settings reply consumes the continuation and cannot start services", async () => {
+    let count = 0;
+    const { checkpoint, receipt } = await ready(kind => {
+      if (kind === "settings-write") {
+        count++;
+        throw new Error("transport lost");
+      }
+    });
+    assert.deepEqual(await checkpoint.prepareFoundationSecrets(receipt), {
+      state: "refused",
+      reason: "settings-unconfirmed",
+    });
+    assert.equal((await checkpoint.prepareFoundationSecrets(receipt)).state, "refused");
+    assert.equal(count, 1);
+  });
+
+  test("a replaced settings version invalidates the pinned service handoff", async () => {
+    let changed = false;
+    const { checkpoint, receipt } = await ready((kind, entry) => {
+      if (changed && kind === "settings-listed") entry.etag = '"new-etag"';
+    });
+    const pin = await checkpoint.prepareFoundationSecrets(receipt);
+    assert.equal(pin.state, "pinned");
+    changed = true;
+    assert.deepEqual(await pin.beginServices(), {
+      state: "refused",
+      reason: "foundation-unconfirmed",
+    });
+  });
+
+  test("withholds the pin when only the pre-settings database check drifts", async () => {
     let reads = 0;
     const { checkpoint, receipt } = await ready((kind, entry) => {
       if (kind === "metadata" && ++reads === 2) {
         return Response.json({ ...entry, etag: '"different-version"' });
       }
     });
-    assert.deepEqual(await checkpoint.prepareDatabase(receipt), {
+    assert.deepEqual(await checkpoint.prepareFoundationSecrets(receipt), {
       state: "refused",
-      reason: "database-unconfirmed",
+      reason: "foundation-unconfirmed",
     });
     assert.equal(reads, 2);
   });
@@ -357,7 +513,7 @@ describe("the first database pin is a continuation of one confirmed foundation",
     const { checkpoint, receipt } = await ready((kind, entry) => {
       if (drift && kind === "metadata") entry.etag = '"another-version-etag"';
     });
-    const pinned = await checkpoint.prepareDatabase(receipt);
+    const pinned = await checkpoint.prepareFoundationSecrets(receipt);
     assert.equal(pinned.state, "pinned");
     drift = true;
     assert.equal(await pinned.recheck(), false);

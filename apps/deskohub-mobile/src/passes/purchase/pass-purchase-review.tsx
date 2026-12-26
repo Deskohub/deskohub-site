@@ -207,7 +207,7 @@ export function PassPurchaseReview({
   );
 }
 
-function ReviewRow({
+export function ReviewRow({
   label,
   value,
   detail,

@@ -1,10 +1,11 @@
 // Synthetic-only integration boundary. No workflow loads these operations.
 import { Redacted } from "effect";
 import { deleteRetiredPreviewAccount } from "../../../../.github/actions/workspace-backend-preview/account-deletion.mjs";
-import { deleteDrainedDatabaseSecret } from "../../../../.github/actions/workspace-backend-preview/secret-deletion.mjs";
+import { deleteDrainedDatabaseSecret, deleteDrainedSettingsSecret } from "../../../../.github/actions/workspace-backend-preview/secret-deletion.mjs";
 import { retireDelivery } from "../../../../.github/actions/workspace-backend-preview/delivery-controller.mjs";
 import { deletingRow } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
 import { deleteChangedPreviewService, deleteDrainedPreviewService } from "../../../../.github/actions/workspace-backend-preview/service-deletion.mjs";
+import { recordRetirementAccess, retireDeploymentRecord } from "./retire-deployment-record.mjs";
 import { previewRemovalRequest } from "./preview-removal-request.mjs";
 import { applyDeliveryOperation, applyUpdatedDeliveryOperation } from "./preview-delivery-operation.ts";
 import { applyDeliveryRetirement, applyUpdatedDeliveryRetirement } from "./preview-delivery-retirement.ts";
@@ -25,8 +26,10 @@ const apply = (input) => {
     }
     if (step.kind === "secret") {
       const marker = await deletingRow(reader, step.rows[0].logicalId);
-      return !!marker && deleteDrainedDatabaseSecret({
-        ...reader, policyEtag, secret: { ...input.database, generation: marker.generation },
+      const retire = step.target === "database" ? deleteDrainedDatabaseSecret
+        : step.target === "settings" ? deleteDrainedSettingsSecret : undefined;
+      return !!marker && !!retire && retire({
+        ...reader, policyEtag, secret: { ...input.secret, generation: marker.generation },
         version: input.version, authorize: permission,
       });
     }
@@ -41,4 +44,16 @@ const apply = (input) => {
     : applyDeliveryOperation(operation);
 };
 
-export const retireNextPreviewDelivery = (input) => retireDelivery(input, apply);
+export async function retireNextPreviewDelivery(input) {
+  try {
+    const access = recordRetirementAccess(input);
+    if (access) {
+      return await retireDelivery(input, (operation) =>
+        operation.step.kind === "record" ? retireDeploymentRecord(operation, access) : apply(operation)
+      );
+    }
+  } catch {
+    // Refuse malformed options before reading any provider state.
+  }
+  return { state: "unknown", reason: "delivery-unverified" };
+}

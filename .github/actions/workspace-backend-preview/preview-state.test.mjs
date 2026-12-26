@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { isEmptyPreviewStage, observePreviewStage, previewStackPrefix, previewStagePrefix, previewStateKey } from "./preview-state.mjs";
+import {
+  isEmptyPreviewStage, isEmptyPreviewStages, observePreviewRecordStage, observePreviewStage, observePreviewStages,
+  previewRecordStateKey, previewStackPrefix, previewStagePrefix, previewStateKey,
+} from "./preview-state.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
 const accessToken = "stub-access-token";
 const bucket = "deskohub-workspace-sandbox-preview-environments-state";
 const stack = "DeskohubWorkspacePreviewEnvironment";
+const recordStack = "DeskohubWorkspacePreviewRecord";
 
 const desiredFor = (pr) =>
   desiredPreviewEnvironment({
@@ -351,6 +355,193 @@ describe("observePreviewStage", () => {
       { desired: desiredFor(123), accessToken: "has space", request },
     ]) {
       assert.equal(await observePreviewStage(input), "unknown");
+    }
+    assert.equal(calls.length, 0);
+  });
+});
+
+describe("observePreviewRecordStage", () => {
+  const desired = desiredFor(12);
+  const stage = desired.environment_id;
+  const prefix = `${recordStack}/${stage}/`;
+  const observe = (request, input = desired) => observePreviewRecordStage({ desired: input, accessToken, request });
+
+  test("lists only the record stack's folder for the canonical stage, once", async () => {
+    const { calls, request } = bucketOf([previewRecordStateKey(stage, "deployment-record")]);
+    assert.equal(await observe(request), "present");
+    assert.equal(calls.length, 1);
+    const [{ url, init }] = calls;
+    assert.equal(url.pathname, `/storage/v1/b/${bucket}/o`);
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      prefix,
+      maxResults: "1",
+      fields: "items(name),nextPageToken",
+    });
+    assert.equal(init.method, "GET");
+    assert.equal(init.body, undefined);
+    assert.equal(init.headers.Authorization, `Bearer ${accessToken}`);
+  });
+
+  test("reads a record row, its lease or a nested key as present", async () => {
+    for (const name of [
+      previewRecordStateKey(stage, "__lease__"),
+      previewRecordStateKey(stage, "deployment-record"),
+      `${prefix}nested/deeper/row.json`,
+      prefix,
+    ]) {
+      assert.equal(await observe(bucketOf([name]).request), "present", name);
+    }
+  });
+
+  test("keeps the environment stack, sibling PRs and other stacks out of the record folder", async () => {
+    const sibling = desiredFor(123);
+    const names = [
+      previewStateKey(stage, "api"),
+      previewStateKey(stage, "__lease__"),
+      previewRecordStateKey(sibling.environment_id, "deployment-record"),
+      `${recordStack}/${stage}`,
+      `${recordStack}-other/${stage}/row.json`,
+    ];
+    assert.equal(await observe(bucketOf(names).request), "absent");
+    assert.equal(await observe(bucketOf(names).request, sibling), "present");
+    assert.equal(await observePreviewStage({ desired, accessToken, request: bucketOf(names).request }), "present");
+  });
+
+  test("reads a leaked foreign key, malformed listing or failed read as unknown", async () => {
+    for (const body of [
+      { items: [{ name: previewStateKey(stage, "api") }] },
+      { items: [{ name: previewRecordStateKey(desiredFor(123).environment_id, "row") }] },
+      { items: [{ name: prefix }, { name: `${prefix}row.json` }] },
+      { items: [], nextPageToken: "stub-page-token" },
+      { items: [{ name: prefix }], kind: "storage#objects" },
+      { items: null },
+      null,
+    ]) {
+      assert.equal(await observe(listingOf(200, body).request), "unknown", JSON.stringify(body));
+    }
+    for (const status of [403, 404, 500]) {
+      assert.equal(await observe(listingOf(status, {}).request), "unknown", String(status));
+    }
+    assert.equal(await observe(recorder(() => { throw new Error("stub network failure"); }).request), "unknown");
+  });
+
+  test("derives the folder only from the canonical environment and refuses anything else unread", async () => {
+    const tampered = (change) => {
+      const copy = structuredClone(desired);
+      change(copy);
+      return copy;
+    };
+    const { calls, request } = listingOf(200, {});
+    for (const input of [
+      undefined,
+      null,
+      {},
+      { desired, accessToken: "", request },
+      { desired: tampered((d) => (d.resources.state.stack = recordStack)), accessToken, request },
+      { desired: tampered((d) => (d.resources.state.stage = desiredFor(123).environment_id)), accessToken, request },
+      { desired: tampered((d) => (d.resources.state.bucket = "stub-other-bucket")), accessToken, request },
+    ]) {
+      assert.equal(await observePreviewRecordStage(input), "unknown");
+    }
+    assert.equal(calls.length, 0);
+  });
+});
+
+describe("observePreviewStages", () => {
+  const desired = desiredFor(12);
+  const stage = desired.environment_id;
+
+  test("lists the environment folder, then the record folder, once each", async () => {
+    const { calls, request } = bucketOf([previewRecordStateKey(stage, "deployment-record")]);
+    assert.deepEqual(await observePreviewStages({ desired, accessToken, request }), {
+      environment: "absent", record: "present",
+    });
+    assert.deepEqual(calls.map(({ url }) => url.searchParams.get("prefix")), [
+      `${stack}/${stage}/`, `${recordStack}/${stage}/`,
+    ]);
+  });
+
+  test("reports each folder independently and never throws", async () => {
+    assert.deepEqual(await observePreviewStages({ desired, accessToken, request: bucketOf([previewStateKey(stage, "api")]).request }), {
+      environment: "present", record: "absent",
+    });
+    assert.deepEqual(await observePreviewStages(null), { environment: "unknown", record: "unknown" });
+  });
+});
+
+describe("isEmptyPreviewStages", () => {
+  const desired = desiredFor(12);
+  const stage = desired.environment_id;
+  const empty = (request, input = desired) => isEmptyPreviewStages({ desired: input, accessToken, request });
+
+  test("needs two agreeing absent listings of both folders", async () => {
+    const { calls, request } = bucketOf([
+      previewStateKey(desiredFor(123).environment_id, "api"),
+      previewRecordStateKey(desiredFor(123).environment_id, "deployment-record"),
+    ]);
+    assert.equal(await empty(request), true);
+    assert.deepEqual(calls.map(({ url }) => url.searchParams.get("prefix")), [
+      `${stack}/${stage}/`, `${recordStack}/${stage}/`, `${stack}/${stage}/`, `${recordStack}/${stage}/`,
+    ]);
+  });
+
+  test("a record row, lease or nested key alone is never empty", async () => {
+    for (const name of [
+      previewRecordStateKey(stage, "deployment-record"),
+      previewRecordStateKey(stage, "__lease__"),
+      `${recordStack}/${stage}/nested/row.json`,
+      previewStateKey(stage, "__lease__"),
+    ]) {
+      assert.equal(await empty(bucketOf([name]).request), false, name);
+    }
+  });
+
+  test("any failed, forged or partial listing of either folder is never empty", async () => {
+    for (let failing = 1; failing <= 4; failing++) {
+      for (const answer of [
+        () => json(403, {}),
+        () => json(200, { items: [], nextPageToken: "stub-page-token" }),
+        () => json(200, { items: [{ name: previewStateKey(desiredFor(123).environment_id, "api") }] }),
+        () => json(200, { kind: "storage#objects" }),
+        () => { throw new Error("stub network failure"); },
+      ]) {
+        let count = 0;
+        const { request } = recorder(() => (++count === failing ? answer() : json(200, {})));
+        assert.equal(await empty(request), false, `listing ${failing}`);
+      }
+    }
+  });
+
+  test("a key appearing or disappearing between the listings is never empty", async () => {
+    // Listings alternate environment, record, environment, record. A change
+    // between a folder's two listings is drift that either round must catch.
+    for (const [key, between] of [
+      [previewStateKey(stage, "api"), [1, 2]],
+      [previewRecordStateKey(stage, "deployment-record"), [2, 3]],
+    ]) {
+      for (const changeAt of between) {
+        for (const appears of [true, false]) {
+          const names = appears ? [] : [key];
+          const { request: list } = bucketOf(names);
+          let count = 0;
+          const request = async (url, init) => {
+            const answer = await list(url, init);
+            if (++count === changeAt) {
+              if (appears) names.push(key);
+              else names.length = 0;
+            }
+            return answer;
+          };
+          assert.equal(await empty(request), false, `${key} ${changeAt} ${appears}`);
+        }
+      }
+    }
+  });
+
+  test("refuses invalid input without any read", async () => {
+    const { calls, request } = listingOf(200, {});
+    for (const input of [undefined, null, {}, { desired, accessToken: "", request }]) {
+      assert.equal(await isEmptyPreviewStages(input), false);
     }
     assert.equal(calls.length, 0);
   });

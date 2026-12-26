@@ -17,6 +17,7 @@ import {
 } from "@deskohub/i18n/locale-registry";
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
 import { Context, Effect, Layer, Option } from "effect";
 import type { RenderedWorkspaceEmail } from "../../../../shared/backend/email/render-react-email";
@@ -31,6 +32,7 @@ import {
   isCustomerOwnAuthor,
   type ReservationAuthor,
 } from "../../../account/backend/reservation-author-directory.service";
+import type { ReturnedPackEntry } from "../../../passes/backend/entry-pack-redemption";
 import { createReservationAccessToken } from "../../../reservation/backend/reservation-access-token";
 import {
   getReservationAccessPath,
@@ -71,6 +73,10 @@ export interface IWorkspaceReservationEmailService {
   }) => Effect.Effect<EmailDeliveryId, EmailSendError>;
   readonly sendCancellationEmail: (input: {
     readonly reservation: WorkspaceReservationDetails;
+    /** The cancellation's recorded `reservation_cancelled_at`. */
+    readonly cancelledAt: Temporal.Instant;
+    /** The entry the cancellation gave back to the customer's Entry pack. */
+    readonly returnedEntry: ReturnedPackEntry | null;
   }) => Effect.Effect<void, EmailSendError>;
   /**
    * Tells the customer that an administrator restored their cancelled
@@ -79,14 +85,34 @@ export interface IWorkspaceReservationEmailService {
    */
   readonly sendRestorationEmail: (input: {
     readonly reservation: WorkspaceReservationDetails;
+    /** When the cancellation this restoration undid was recorded. */
+    readonly cancelledAt: Temporal.Instant;
     /**
      * Whether the restoration issued a new access code in place of one whose
      * removal was confirmed; the email then tells the customer that the
      * earlier code no longer works.
      */
     readonly accessReissued: boolean;
+    /** Whether the reservation took back the entry its cancellation returned. */
+    readonly entryRetaken: boolean;
   }) => Effect.Effect<void, EmailSendError>;
 }
+
+/** The last day a returned entry can be used, unless its pack has expired. */
+const getEntryLastDay = (
+  { validUntil }: ReturnedPackEntry,
+  returnedAt: Temporal.Instant
+) => {
+  const entryLastDay = Temporal.PlainDate.from(validUntil).subtract({
+    days: 1,
+  });
+  return Temporal.PlainDate.compare(
+    getWorkspaceDate(returnedAt),
+    entryLastDay
+  ) <= 0
+    ? { entryLastDay }
+    : undefined;
+};
 
 const authorConfirmationCategory = "workspace-reservation-author-confirmation";
 const workspaceNetworkQrContentId = "workspace-wifi-qr";
@@ -97,6 +123,20 @@ const workspaceNetworkQrContentId = "workspace-wifi-qr";
 const createAuthorConfirmationIdempotencyKey = (
   reservationId: WorkspaceReservationId
 ) => `${authorConfirmationCategory}-${reservationId}`;
+
+/**
+ * A reservation can be cancelled and restored several times, and providers
+ * drop a repeated key for a day. The recorded cancellation instant names one
+ * cancellation and the one restoration that undoes it, so each has its own
+ * key and a retry of either keeps it. The key holds the instant at the
+ * precision the database stores, so one read back gives the same key.
+ */
+const createCustomerNoticeIdempotencyKey = (input: {
+  readonly category: string;
+  readonly reservationId: WorkspaceReservationId;
+  readonly cancelledAt: Temporal.Instant;
+}) =>
+  `${input.category}-${input.reservationId}-${input.cancelledAt.toString({ smallestUnit: "microsecond" })}`;
 
 type ActiveReservationAuthor = Extract<ReservationAuthor, { kind: "active" }>;
 
@@ -370,6 +410,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
         "WorkspaceReservationEmailService.sendCustomerNotice"
       )(function* (input: {
         readonly reservation: WorkspaceReservationDetails;
+        readonly cancelledAt: Temporal.Instant;
         readonly category: string;
         readonly render: (
           locale: Locale
@@ -395,6 +436,11 @@ export class WorkspaceReservationEmailService extends Context.Service<
           html: rendered.html,
           text: rendered.text,
           tags: [input.category],
+          idempotencyKey: createCustomerNoticeIdempotencyKey({
+            category: input.category,
+            reservationId: reservation.id,
+            cancelledAt: input.cancelledAt,
+          }),
           metadata: {
             deploymentEnvironment: yield* currentDeploymentEnvironment,
             source: "workspace-reservation-administration",
@@ -458,19 +504,26 @@ export class WorkspaceReservationEmailService extends Context.Service<
       return {
         sendCancellationEmail: Effect.fn(
           "WorkspaceReservationEmailService.sendCancellationEmail"
-        )(({ reservation }) =>
+        )(({ reservation, cancelledAt, returnedEntry }) =>
           sendCustomerNotice({
             reservation,
+            cancelledAt,
             category: "workspace-reservation-cancellation",
             render: (locale) =>
-              renderReservationCancellationEmail({ locale, reservation }),
+              renderReservationCancellationEmail({
+                locale,
+                reservation,
+                ...(returnedEntry &&
+                  getEntryLastDay(returnedEntry, cancelledAt)),
+              }),
           })
         ),
         sendRestorationEmail: Effect.fn(
           "WorkspaceReservationEmailService.sendRestorationEmail"
-        )(({ reservation, accessReissued }) =>
+        )(({ reservation, cancelledAt, accessReissued, entryRetaken }) =>
           sendCustomerNotice({
             reservation,
+            cancelledAt,
             category: "workspace-reservation-restoration",
             render: Effect.fn(function* (locale) {
               // The same access link as the confirmation's, in the email
@@ -485,6 +538,7 @@ export class WorkspaceReservationEmailService extends Context.Service<
               return yield* renderReservationRestorationEmail({
                 locale,
                 reservation,
+                entryRetaken,
                 ...(accessUrl && { accessUrl }),
               });
             }),

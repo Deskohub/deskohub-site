@@ -13,7 +13,7 @@ export const bindingIntentDigest = digest("5");
 
 /** A canonical binding intent for `desired`, fields in canonical order. */
 export const bindingIntentFor = (desired = boundFor(), overrides = {}) => ({
-  schema: "workspace-preview-runtime-binding/v1",
+  schema: "workspace-preview-runtime-binding/v2",
   repository_id: String(repositoryId),
   pr_number: desired.resources.pr_number,
   environment_id: desired.environment_id,
@@ -23,6 +23,7 @@ export const bindingIntentFor = (desired = boundFor(), overrides = {}) => ({
   neon_project_id: "stub-project",
   neon_branch_id: `br-stub-${desired.resources.pr_number}`,
   writer_endpoint: digest("2"),
+  callback_origin_digest: digest("7"),
   image_digest: `sha256:${digest("1")}`,
   approval_generation: "1680000000000001",
   build_generation: "1690000000000001",

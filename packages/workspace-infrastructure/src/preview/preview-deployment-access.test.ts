@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as Redacted from "effect/Redacted";
-
+import { runOnRealClock } from "../real-clock.test-utils";
 import {
   type PreviewDeploymentAccessRequest,
   previewDeploymentAccessProvider,
@@ -29,6 +29,8 @@ import {
   etagOf,
   type PolicyBody,
 } from "./preview-foundation-policy.test-utils";
+
+runOnRealClock();
 
 const { api, worker, frontend } = contract.grants;
 const read = { method: "GET", url: contract.get, body: "" };
@@ -783,7 +785,10 @@ describe("previewDeploymentAccessProvider inputs", () => {
           enumerable: true,
           // A valid value, but reading it is recorded as a call.
           get: () => {
-            void b.authorize("read an accessor");
+            void b.authorize("read an accessor", {
+              etag: policyEtag,
+              grants: [],
+            });
             return policyEtag;
           },
         });

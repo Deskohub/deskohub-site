@@ -6,6 +6,7 @@
 - [Hosted-payment permit](#hosted-payment-permit)
 - [Processes and browsers](#processes-and-browsers)
 - [Fail-fast and cleanup](#fail-fast-and-cleanup)
+- [Resuming a run](#resuming-a-run)
 - [Date shards and the coordination database](#date-shards-and-the-coordination-database)
 - [Webhook replay permit](#webhook-replay-permit)
 - [Dotypos capacity and stale reservations](#dotypos-capacity-and-stale-reservations)
@@ -80,6 +81,13 @@ Unbounded hosted sessions produced Nexi sandbox error pages, and a one-session b
 ## Fail-fast and cleanup
 
 - `maxFailures: 1` and `retries: 0`: Playwright stops admitting cases after the first failure.
+- One exception: a case the Nexi sandbox itself stopped (`findNexiSandboxFailure` in `e2e/checkout/nexi-sandbox-failure.ts`) ends as skipped with a `nexi-sandbox-failure` annotation, so the other cases go on. It has not passed: the launcher fails the run for it, and [resuming a run](#resuming-a-run) executes it again in full. Add a code there only when it proves Nexi's own fault; a timeout alone never does.
+- A 5xx from any of Nexi's own hosts counts only when it came during the current payment and the browser is still on Nexi's page (`classifyNexiHostedPage`). `provider_script_missing`: the sandbox's 3-D Secure page is blank because Nexi answered its script with an error, so the step stops at once. A stuck card form counts when Nexi's server answered 5xx for a missing hosted card field's `field_settings` (any of the five fields, including cardholder name and email, whose missing iframe keeps Continue disabled), or when its browser check after Continue ended in a 5xx.
+- A step that starts a payment stops as soon as the Pay page shows a new alert (`explainFailedPaymentStart`). `nexi_payment_session_unavailable` needs the app's own runtime log of a 5xx without an error code or reason for exactly this payment attempt (`nexi-page-creation-refusal.ts`), because the attempt stores no reason. `nexi_payment_session_refused` (4xx, or a 5xx with a code or a reason) and `checkout_payment_not_started` (every other failure, or no proof within 30 seconds) stop the run. The same goes for a `reason` in the line: the app logs one when it recognises what Nexi's text complains about. It logs no code but `GW`/`PS`, so a 5xx with another code and no such reason still reads as one without.
+- `nexi_order_lookup_unavailable`: "Try payment again" after a sandbox rejection failed, and the log of exactly that request (its `x-vercel-id`) shows a 5xx of Nexi without a code or reason. The app may start no other payment while Nexi can't say what became of the first. The replayed payment notification has the same code: the app checks it with Nexi and answers 500 when Nexi can't be asked. When the log of exactly that request proves it, `replayPaymentWebhook` sends it again up to twice, as Nexi would.
+- `nexi_payment_session_unanswered`: the payment attempt has no session, and the app answered 29 to 33 seconds after the start of the database transaction that stored the attempt, which fits the 30-second Nexi request limit. Slow work of ours inside that transaction, or between it and the answer, counts towards that time too.
+- `payment-authentication-failed` expects Nexi's documented `THREEDS_FAILED`. The sandbox sometimes answers `FAILED` instead, which Nexi documents as a technical failure. The case accepts it only when the recorded traffic shows that Nexi took the rejection on its 3-D Secure page, and the app's log shows `FAILED` as Nexi's own result for that order (`nexi-failed-authentication.ts`).
+- `nexi_rejected_payment_unsettled`: Nexi showed its error page, the runner ended the app's attempt to restart it, but Nexi still lists the authorization as `PENDING`, so the app answers `payment_settling` and rightly opens no second payment. The preview's Vercel log line `Payment retry provider state read` shows the operations.
 - `checkout-setup` writes `run-context.json` before it leases or seeds anything. Keep every side effect after that write; the launcher skips cleanup recovery when no run context exists.
 - Each running test owns its `CheckoutFlowState` values. Its finalizer may cancel only captured reservation IDs or an exact-order lookup. Write a private per-case cleanup journal before execution, and persist finalizer completion before the test settles.
 - `checkout-cleanup` uses a minimal runtime that doesn't need provider-permit connectivity. It skips a second cancellation for journaled completions but still waits for their convergence. Only it may use the broad locale, product, and time lookup, and only for states whose exact finalizer didn't finish.
@@ -89,6 +97,21 @@ Unbounded hosted sessions produced Nexi sandbox error pages, and a one-session b
 - Deduplicate cleanup targets and cancel independent Dotypos reservations concurrently, collecting every exit.
 - A successful Dotypos cancellation is issued, not converged. Before releasing the date shard, poll the active-overlap read model that capacity validation uses until every cancelled ID is absent or cancelled, including finalizer cancellations (without cancelling them again). Absence from the generic reservation list isn't enough.
 - The `suite-cleanup` phase span fails whenever cleanup fails.
+
+## Resuming a run
+
+After an attempt that only the Nexi sandbox stopped, "Re-run failed jobs" on the same workflow run executes just the tests that haven't passed yet. `.github/actions/workspace-e2e-progress` decides this from the workflow commit; the exact-SHA runner only reports what its own attempt did (`e2e/run-report.ts`).
+
+- The log ends with `WORKSPACE E2E RESUMABLE` or `WORKSPACE E2E NOT RESUMABLE: <reason>`. The step summary lists which kept passes come from which attempt and what is pending.
+- The summary's failure table has at least one row for every earlier attempt of the run: its known test failures, marked as Nexi's or not, or that it left no complete record. Each row links to the attempt. The table is not a full list of what went wrong: it says nothing about other steps of an attempt, and a suite with a failed test shows only that test, even if its cleanup failed too. An attempt has no complete record when its tests never started, when it left no report (also on a commit older than the report), when it failed before the restore step or after its tests passed, or when "Re-run all jobs" came later. The last three cases also drop the details of the attempts before them.
+- A pass counts only for the same run, workflow commit, target SHA, preview URL, backend revision and generation, selected flows, and payment provider. The run succeeds only when every selected test has passed under that binding, or skipped by its own rule in the attempt that succeeds.
+- A skipped test is never carried over. It decides again in every attempt, because a release flag can change in between.
+- Ordered tests run again together. The tests of one file and project form a group, and unless all of them passed the whole group repeats. Exempt a project through `independentProjects` in its Playwright config only when none of its specs uses serial mode.
+- The launcher reports every suite it started. A suite without a report counts as `missing`, and one whose process exits with an error counts as `failed`.
+- Any other failure of a test or suite, a test that didn't run, a cancelled test step, or a missing report discards all passes, so the next attempt runs everything. So does an attempt that failed before the restore step or after its tests passed.
+- Passes survive a failure outside the tests in two cases: the tests never started after the restore step, as when the shard lease fails, or a later step failed after only Nexi had stopped the tests. "Re-run all jobs", nightly runs, and Unlimited recovery also start from zero.
+- Setup, seeding, and cleanup projects run in every attempt. Keep each case independent of the others in the pool; a later attempt may run it alone. Test titles must be unique within a file and project.
+- Nexi gets no automatic retries from this. Start another attempt only when there is a reason to expect Nexi to answer.
 
 ## Date shards and the coordination database
 
@@ -112,6 +135,16 @@ Supported concurrency is three simultaneous exact-SHA runs (`workspaceE2EConcurr
   - A fourth contender waits in FIFO order and fails before setup with supported-concurrency context when its wait expires.
 - **Credentials.** CI holds only the allocator's direct URL, never an admin URL or Neon API credential. Allocator jobs need `actions: read` and `contents: read` plus status publication, not repository writes. Never pass the allocator URL or role to exact-SHA code.
 - Don't restore a global workflow lock on the Dotypos sandbox while the allocator and permits stay healthy.
+
+### Dedicated preview lease reader
+
+The on-demand preview path is offline. The normal coordination provisioner, allocator and provider verification permit still use the existing roles. Neither that provisioner nor a workflow runs `provisionPreviewLeaseReader`.
+
+Before activation, obtain separate approval for operator setup on the coordinator. Verify the project, default branch, direct primary host and database independently. Use a dedicated ordinary login named `workspace_e2e_lease_reader` with no memberships, owned objects or elevated attributes. Never reuse an allocator, permit or database owner login. Keep credentials and their delivery out of PR runs.
+
+The standalone `provisionPreviewLeaseReader` effect expects the migrated coordinator and that pre-existing role. It resets that role's direct database and coordination schema grants in a transaction. It grants database connect, schema usage and column reads for the fixed `branch-lease.mjs` lookup. The check must roll back if those grants cannot be confirmed or wider coordination privileges remain. It leaves other schemas, PUBLIC and unrelated roles untouched. Check inherited database defaults, temporary object privileges and any unrelated access separately with the operator. [PostgreSQL applies database-wide default privileges as well as schema-specific defaults](https://www.postgresql.org/docs/current/catalog-pg-default-acl.html).
+
+Keep the reader URI separate from the independently pinned primary endpoint digest. Use the [preview workflow](preview-workflow.md) connection contract. Before enabling the adapter, verify the protected runner's pinned driver and TLS path, read-only client options, role grants and live lease changes. A queued or released request must never authorize work. The disposable PostgreSQL exercises cannot establish live Neon behavior.
 
 ## Webhook replay permit
 
@@ -196,4 +229,4 @@ The runtime has no authoritative target ref input. Offline projection joins the 
 
 Every checkout, account, and admin case runs through `runE2ECase` in `e2e/case-runner.ts`, which owns this contract: the case watchdog, step deadlines, `e2e.case` and `e2e.step` spans, `CASE` and `STEP` log lines, the terminal step, outcome classification, the `provider-verification` step permit, and the settle order: body, `onFailure` hook, cleanup (the `case-finalization` phase), case span, then annotation. Lane-specific work belongs in the body, `onFailure` (checkout's browser artifact capture), or `cleanup`; never wrap steps or report failures beside it. `E2ETelemetryService` is its seam: the production adapter exports spans and writes annotations only in GitHub Actions runs, and `services/telemetry.mock.ts` records both in order for tests.
 
-Emit one GitHub check annotation for the genuine failed or timed-out case after its finalizer completes. Include only the case ID, terminal step ID when known, closed outcome and failure kind, and an optional allowlisted failure code. Never annotate interrupted siblings. Give every step an imperative kebab-case ID such as `replay-payment-webhook` or `verify-profile-navigation`; the formatter in `e2e/github-actions.ts` writes any ID outside `[a-z0-9-]` as `step=invalid`. The account lane test checks its case step IDs through that formatter.
+Emit one GitHub check annotation for the genuine failed or timed-out case after its finalizer completes. Include only the case ID, terminal step ID when known (the innermost failed step when steps are nested), closed outcome and failure kind, and an optional allowlisted failure code. Never annotate interrupted siblings. Give every step an imperative kebab-case ID such as `replay-payment-webhook` or `verify-profile-navigation`; the formatter in `e2e/github-actions.ts` writes any ID outside `[a-z0-9-]` as `step=invalid`. The account lane test checks its case step IDs through that formatter.

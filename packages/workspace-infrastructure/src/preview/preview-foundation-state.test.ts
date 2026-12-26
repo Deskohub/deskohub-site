@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   previewFoundationLogicalIds as ids,
   previewAccountLogicalIds,
-  previewDatabaseSecretLogicalIds,
   previewEnvironmentResources,
   previewEnvironmentState,
+  previewFoundationSecrets,
+  previewQueueInvokerGrantLogicalIds,
   previewQueueLogicalIds,
   previewRegistryLogicalId,
   previewRegistryStack,
@@ -187,18 +188,18 @@ const expectConfined = (calls: ReadonlyArray<SyntheticCall>) => {
 };
 
 describe("the foundation", () => {
-  test("covers the accounts, queues, database secret and invoker grants", () => {
+  test("covers the accounts, queues, database and settings secrets and invoker grants", () => {
     expect(Object.isFrozen(ids)).toBe(true);
     expect(new Set(ids).size).toBe(ids.length);
     expect([...ids].sort()).toEqual(
       [
         ...Object.values(previewAccountLogicalIds),
         ...Object.values(previewQueueLogicalIds),
-        previewDatabaseSecretLogicalIds.secret,
-        ...Object.values(previewDatabaseSecretLogicalIds.accessors),
-        "PreviewEnvironmentTasksInvokerTokenCreator",
-        "PreviewEnvironmentTasksInvokerActAsApi",
-        "PreviewEnvironmentTasksInvokerActAsWorker",
+        ...Object.values(previewFoundationSecrets).flatMap(
+          ({ secret, accessors }) => [secret, ...Object.values(accessors)]
+        ),
+        previewQueueInvokerGrantLogicalIds.tokenCreator,
+        ...Object.values(previewQueueInvokerGrantLogicalIds.actAs),
       ].sort()
     );
   });

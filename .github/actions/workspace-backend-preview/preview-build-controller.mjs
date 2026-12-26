@@ -1,11 +1,11 @@
 // The protected workflow owns these dependencies. Only the upload identifiers
 // cross back from the isolated runner. No workflow instantiates this yet.
 import { isDeepStrictEqual } from "node:util";
-import { readPreviewApprovals } from "./approval-record.mjs";
+import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { previousRollout } from "./previous-rollout.mjs";
-import { beginFoundation, claimPreviewBuild, initializePreviewBuild, inspectServingRollout, planPreviewBuildRollout, prepareRegistryCreation, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
+import { beginFoundation, claimPreviewBuild, initializePreviewBuild, inspectInitialPreviewBuild, inspectServingRollout, planPreviewBuildRollout, prepareRegistryCreation, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern, refuse } from "./inventory-evidence.mjs";
 import { observeInitialProvision } from "./initial-provision.mjs";
 import { publishUploadedImage } from "./upload-publication.mjs";
@@ -23,13 +23,14 @@ export function createPreviewBuildController({
       typeof request !== "function" || typeof approvalAccessToken !== "string" ||
       !accessTokenPattern.test(approvalAccessToken)) return undefined;
 
+  const readApprovalRecord = () => readPreviewApprovalRecord({ accessToken: approvalAccessToken, request });
   const context = {
     ...structuredClone({ env, requested, credentials }),
     workflowId, request, readPr, sandboxAccessToken, approvalAccessToken,
     deploymentRequestToken, receiptAccessToken,
     approvalWriterToken, changeAccessToken, progressAccessToken,
     readLease,
-    readApprovals: () => readPreviewApprovals({ accessToken: approvalAccessToken, request }),
+    readApprovals: async () => (await readApprovalRecord())?.approvals,
   };
   // Only a plan issued by this controller can be compared. Keep the original
   // private so changing the caller's copy cannot change the comparison.
@@ -113,6 +114,21 @@ export function createPreviewBuildController({
     return unchangedProof(prepared, expected.copy) ? { state: "unchanged" } : refuse("rollout-unverified");
   };
   return {
+    inspectInitialBuild: (confirmRequest) => {
+      let ledger;
+      const pinned = {
+        ...context,
+        readApprovals: async () => {
+          const current = await readApprovalRecord();
+          if (!current) return undefined;
+          if (!ledger) ledger = current;
+          else if (!isDeepStrictEqual(ledger, current)) return undefined;
+          return current.approvals;
+        },
+      };
+      return inspectInitialPreviewBuild(pinned, neonProjectId, confirmRequest)
+        .catch(() => refuse("initial-build-unverified"));
+    },
     initializeBuild: () => initializePreviewBuild(context, neonProjectId)
       .catch(() => refuse("initial-build-unconfirmed")),
     prepareRegistry: () => prepareRegistryCreation(context, neonProjectId)
@@ -172,9 +188,21 @@ export function createPreviewBuildController({
     async beginFoundation(prepared) {
       const expected = take(prepared, provisions);
       if (expected?.copy.action !== "create") return refuse("initial-provision-required");
+      // Pin the approval generation before this dispatch's first write.
+      // No replacement, including an identical row, can resume this run.
+      const ledger = await readApprovalRecord();
+      if (!ledger) return refuse("approval-unverified");
       const verified = await verifyProvision(prepared, expected);
       if (verified.state !== "unchanged") return verified;
-      return beginFoundation(context, neonProjectId, expected.current, () => unchangedProof(prepared, expected.copy))
+      const pinned = {
+        ...context,
+        approvalGeneration: ledger.generation,
+        readApprovals: async () => {
+          const check = await readApprovalRecord();
+          if (isDeepStrictEqual(ledger, check)) return check.approvals;
+        },
+      };
+      return beginFoundation(pinned, neonProjectId, expected.current, () => unchangedProof(prepared, expected.copy))
         .catch(() => refuse("rollout-unverified"));
     },
     async prepareProbe(plan) {

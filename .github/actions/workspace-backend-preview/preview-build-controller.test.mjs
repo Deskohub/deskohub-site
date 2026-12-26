@@ -58,8 +58,8 @@ describe("provision preparation", () => {
     });
     assert.equal(prepared.rollout.environment_id, desired.environment_id);
     assertHidden(prepared, []);
-    assert.deepEqual(calls, ["stage", ...calls.slice(1, 6), "stage"]);
-    assert.deepEqual(calls.slice(1, 6).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
+    assert.deepEqual(calls, ["stage", "record", ...calls.slice(2, 7), "stage", "record"]);
+    assert.deepEqual(calls.slice(2, 7).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
     assert.deepEqual(reads, { leases: 6, approvals: 6 });
     for (const reuse of [
       () => controller.recheckRollout(plan), () => controller.inspectInitialProvision(plan),
@@ -67,7 +67,7 @@ describe("provision preparation", () => {
       () => controller.recheckRollout(prepared), () => controller.recheckProbe(prepared),
     ]) assert.deepEqual(await reuse(), invalid);
     assert.deepEqual(await controller.recheckProvision(prepared), unchanged);
-    assert.equal(calls.length, 14);
+    assert.equal(calls.length, 18);
     assert.deepEqual(reads, { leases: 10, approvals: 10 });
     assert.deepEqual(await controller.recheckProvision(prepared), invalid);
     assert.deepEqual(suite.writes, []);
@@ -182,6 +182,31 @@ describe("provision drift", () => {
       const plan = await controller.planRollout();
       assert.deepEqual(await controller.prepareProvision(plan), { state: "refused", reason }, change);
       assert.deepEqual(suite.writes, []);
+    }
+  });
+
+  test("a record-stack object alone, or an unverifiable record listing, refuses first provision", async () => {
+    for (const [label, answer] of [
+      ["record row", ({ prefix }) => ({ items: [{ name: prefix + "deployment-record.json" }] })],
+      ["record lease", ({ prefix }) => ({ items: [{ name: prefix + "__lease__.json" }] })],
+      ["nested record key", ({ prefix }) => ({ items: [{ name: prefix + "nested/row.json" }] })],
+      ["foreign key", ({ desired }) => ({ items: [{ name: desired.resources.state.stack + "/" + desired.environment_id + "/api.json" }] })],
+      ["partial listing", () => ({ items: [], nextPageToken: "more" })],
+      ["forged listing", () => ({ kind: "storage#objects" })],
+    ]) {
+      for (const at of [1, 2]) {
+        const suite = setup();
+        const metadata = {};
+        const { controller, desired } = firstRollout(suite, 1, metadata);
+        const prefix = "DeskohubWorkspacePreviewRecord/" + desired.environment_id + "/";
+        const plan = await controller.planRollout();
+        assert.equal(plan.action, "provision", label);
+        let listings = 0;
+        metadata.recordStage = () => ++listings === at ? answer({ prefix, desired }) : undefined;
+        assert.deepEqual(await controller.prepareProvision(plan), { state: "refused", reason: "stage-not-verified-empty" },
+          label + " " + at);
+        assert.deepEqual(suite.writes, []);
+      }
     }
   });
 

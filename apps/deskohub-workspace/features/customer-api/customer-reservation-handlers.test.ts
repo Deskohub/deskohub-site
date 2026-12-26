@@ -1503,6 +1503,26 @@ describe("getReservationAccess", () => {
     });
   });
 
+  test("answers from when the code shows, never the code, before its day", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: answering({
+        state: "upcoming",
+        codeShownFrom: Temporal.Instant.from("2026-06-19T22:00:00Z"),
+        accessStartsAt: Temporal.Instant.from("2026-06-20T08:00:00Z"),
+        accessEndsAt: Temporal.Instant.from("2026-06-20T11:00:00Z"),
+        viewer: "customer",
+      }),
+    });
+
+    const response = await api.handle(customerApiRequest(getReservationAccess));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      _tag: "CustomerAccessCodeUnavailable",
+      shownFrom: "2026-06-19T22:00:00Z",
+    });
+  });
+
   test("answers unavailable when the code couldn't be looked up", async () => {
     const api = makeCustomerApiTestServer({
       reservations: answering({

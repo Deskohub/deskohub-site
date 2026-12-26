@@ -160,6 +160,7 @@ export {
 export {
   AdminCustomerPasses,
   AdminCustomerPassesRequest,
+  AdminHeldPassWithdrawals,
   AdminPassChangeRefused,
   AdminPassChangeRequest,
   AdminPassChangeResult,
@@ -171,6 +172,9 @@ export {
   AdminPassPage,
   AdminPassRequest,
   AdminPassSummary,
+  AdminPassWithdrawal,
+  AdminPassWithdrawalNotFound,
+  AdminPassWithdrawalRetryResult,
   AdminReservationPassLink,
   AdminReservationPassLinksRequest,
 } from "./admin-passes";
@@ -191,6 +195,7 @@ export {
   StaffOrderLink,
   StaffOrderListRequest,
   StaffOrderRequest,
+  StaffPassOrderLink,
 } from "./admin-payments";
 export {
   AdminBookingBreadcrumb,
@@ -295,6 +300,7 @@ export {
   HttpExchangeChunk,
   HttpExchangeRequest,
   HttpExchangeResponse,
+  PersonAnonymisationRequest,
 } from "./edge-gateway";
 export {
   CampaignUnsubscribeOutcome,

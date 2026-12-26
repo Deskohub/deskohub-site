@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { Effect } from "effect";
 import type { BrowserStepDriver } from "../case-runner.browser.test-utils";
 import { workspaceE2ETimeouts } from "../timeouts";
 import { makeCoworkCheckoutData } from "./data";
@@ -21,6 +22,19 @@ export type HostedScenario = {
   readonly popup?: boolean;
   readonly keepPopup?: boolean;
   readonly disabledChallenge?: boolean;
+  /** Where the challenge leaves the customer, on a page without controls. */
+  readonly stuckAfterChallenge?: "nexi-page" | "own-page";
+  /** When Nexi answers one of its page's calls with a 503. */
+  readonly serverError?: "before-payment" | "during-payment";
+  /** Simulates a Nexi card-form field_settings response and missing iframe input. */
+  readonly cardFieldFault?: {
+    readonly field: "cardholder_email" | "cardholder_name";
+    readonly omitInput: boolean;
+    readonly status?: number;
+    readonly timing?: "before-payment" | "during-payment";
+  };
+  /** Renders the Continue button disabled, as Nexi does while the form is incomplete. */
+  readonly continueDisabled?: boolean;
 };
 
 type HostedState = {
@@ -33,6 +47,9 @@ type HostedState = {
   >;
   gaps: number;
 };
+
+const ownBrokenReturnUrl =
+  "https://workspace.example.test/en-US/checkout/pay/return/synthetic";
 
 const fieldNames = [
   ["card_number", "Card number"],
@@ -88,13 +105,43 @@ export const hostedPaymentServer = Bun.serve({
         headers: { "content-type": "application/json" },
       });
     }
+    if (url.pathname === "/fe/build/state") {
+      return new Response("{}", {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (url.pathname.startsWith("/fe/build/field_settings/")) {
+      const fault = state.options.cardFieldFault;
+      const requestedId = url.pathname.split("/").at(-1);
+      const status =
+        fault && requestedId === fault.field.toUpperCase() && fault.status
+          ? fault.status
+          : 200;
+      return new Response("{}", {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+    }
     if (url.pathname === "/field") {
       const entry = fieldNames.find(
         ([key]) => key === url.searchParams.get("field")
       );
       if (!entry) return new Response(null, { status: 404 });
       const [field, label] = entry;
+      const fault = state.options.cardFieldFault;
+      const isFaultedField = fault?.field === field;
+      const fetchSettings =
+        isFaultedField &&
+        fault.status !== undefined &&
+        fault.timing !== "before-payment"
+          ? `fetch('/fe/build/field_settings/${field.toUpperCase()}${query}&lang=0');`
+          : "";
+      if (isFaultedField && fault.omitInput) {
+        return html(`<script>${fetchSettings}</script>`);
+      }
       return html(`<input aria-label="${label}"><script>
+        ${fetchSettings}
         const input = document.querySelector('input');
         let typed = false;
         input.addEventListener('keydown', () => { typed = true; });
@@ -138,13 +185,14 @@ export const hostedPaymentServer = Bun.serve({
     const views = new Map([
       [
         "card",
-        `${frameMarkup}<button data-action="continue">Continue</button>`,
+        `${frameMarkup}<button data-action="continue" ${state.options.continueDisabled ? "disabled" : ""}>Continue</button>`,
       ],
       [
         "saved",
         `<h1>Visa ending in 5006</h1>${savedCardCvvFrame}<button data-action="${state.options.savedCardCvv ? "continue" : "pay"}">${state.options.savedCardCvv ? "Continue" : "Pay"}</button>`,
       ],
       ["pay", '<button data-action="pay">Pay</button>'],
+      ["stuck", "<p>Please wait</p>"],
       [
         "challenge",
         `<button data-action="challenge" ${state.options.disabledChallenge ? "disabled" : ""}>Authentication successful</button><button data-action="challenge_failure" ${state.options.disabledChallenge ? "disabled" : ""}>Authentication failed</button>`,
@@ -169,9 +217,12 @@ export const hostedPaymentServer = Bun.serve({
           if (outcome === 'stall') return;
           location.href = '/hpp/nexi/' + outcome + '${query}';
         } else if (action === 'pay') {
+          if (${state.options.serverError === "during-payment"}) await fetch('/fe/build/state${query}');
           location.href = '${state.options.snapshotGap ? "/gap" : "/hpp/nexi/challenge"}${query}';
         } else if (action === 'challenge_failure') {
           location.href = '/hpp/nexi/error${query}';
+        } else if (${state.options.stuckAfterChallenge !== undefined}) {
+          location.href = '${state.options.stuckAfterChallenge === "own-page" ? ownBrokenReturnUrl : `/hpp/nexi/stuck${query}`}';
         } else if (action === 'challenge' && !${state.options.directReturn === true}) {
           location.href = '/hpp/nexi/return${query}';
         } else if (${state.options.returnActivation !== "reject"}) {
@@ -210,9 +261,32 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
           body: await response.text(),
         });
       });
+      await context.route(ownBrokenReturnUrl, (route) =>
+        route.fulfill({
+          body: "<h1>Internal Server Error</h1>",
+          contentType: "text/html",
+          status: 500,
+        })
+      );
       const query = `?scenario=${id}`;
       const checkoutPageUrl = `${hostedOrigin}/checkout${query}`;
       let page: Page = checkoutPage;
+      if (
+        options.cardFieldFault?.timing === "before-payment" &&
+        options.cardFieldFault.status !== undefined
+      ) {
+        const fieldId = options.cardFieldFault.field.toUpperCase();
+        await page.goto(`${hostedOrigin}/hpp/nexi/previous${query}`);
+        await page.evaluate(
+          async ({ fieldId, query }) => {
+            const response = await fetch(
+              `/fe/build/field_settings/${fieldId}${query}&lang=0`
+            );
+            await response.text();
+          },
+          { fieldId, query }
+        );
+      }
       if (options.popup) {
         await checkoutPage.goto(checkoutPageUrl);
         const opened = context.waitForEvent("page", { timeout: 10_000 });
@@ -227,10 +301,25 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
           `${hostedOrigin}/hpp/nexi/${options.savedCard ? "saved" : "card"}${query}`
         );
       }
+      const omittedField = options.cardFieldFault?.omitInput
+        ? options.cardFieldFault.field
+        : undefined;
       for (const frame of page.frames().slice(1)) {
+        if (
+          omittedField &&
+          new URL(frame.url()).searchParams.get("field") === omittedField
+        )
+          continue;
         await frame
           .locator("input")
           .waitFor({ state: "visible", timeout: 10_000 });
+      }
+      if (
+        options.cardFieldFault?.status !== undefined &&
+        options.cardFieldFault.timing !== "before-payment"
+      ) {
+        // Ensure the iframe's field_settings response has settled before the driver polls.
+        await page.waitForLoadState("networkidle", { timeout: 10_000 });
       }
       if (options.rejectionBaseline) {
         const response = page.waitForResponse(
@@ -243,6 +332,12 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
         await response;
         // A real completed response enters the session log before the driver baselines it.
         await page.waitForLoadState("load");
+      }
+      if (options.serverError === "before-payment") {
+        await page.evaluate(async (query) => {
+          const response = await fetch(`/fe/build/state${query}`);
+          await response.text();
+        }, query);
       }
       if (options.returnActivation) {
         // Inject a transport error after the real keyboard activation, on the
@@ -285,7 +380,7 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
       driver: BrowserStepDriver,
       options: {
         challengeOutcome?: NexiChallengeOutcome;
-        onPaymentAuthorizationRequested?: () => void;
+        beforeAuthorization?: () => void;
         providerTransition?: number;
       } = {}
     ) =>
@@ -295,12 +390,10 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
           : checkoutData,
         hostedPaymentPage,
         challengeOutcome: options.challengeOutcome,
-        onPaymentAuthorizationRequested: options.onPaymentAuthorizationRequested
-          ? () => {
-              state.authorizationActions.push([...state.actions]);
-              options.onPaymentAuthorizationRequested?.();
-            }
-          : undefined,
+        beforeAuthorization: Effect.sync(() => {
+          state.authorizationActions.push([...state.actions]);
+          options.beforeAuthorization?.();
+        }),
         session: driver.session,
         timeouts: {
           ...workspaceE2ETimeouts,

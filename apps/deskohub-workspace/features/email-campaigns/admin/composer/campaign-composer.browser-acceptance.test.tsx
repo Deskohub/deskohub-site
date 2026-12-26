@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
+import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import { browserModuleStubPlugin } from "@/shared/testing/browser-module-stubs.test-utils";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
@@ -123,7 +124,7 @@ const openCampaignComposer = async (
 };
 
 test.skipIf(!chromiumAvailable)(
-  "selects a published marketing email and shows its sample preview",
+  "selects a published email, shows its sample preview and says who may get it",
   async () => {
     const page = await openCampaignComposer(desktopViewport, "en-US", true);
     try {
@@ -147,6 +148,25 @@ test.skipIf(!chromiumAvailable)(
       expect(await page.getByRole("group", { name: "Purpose" }).count()).toBe(
         0
       );
+      await page.getByRole("combobox", { name: "Email content" }).click();
+      await page.getByRole("option", { name: "Published room notice" }).click();
+      await page
+        .getByText(
+          m.emailCampaignsComposerPurposeOperationalDescription(
+            {},
+            { locale: "en-US" }
+          ),
+          { exact: true }
+        )
+        .waitFor();
+      expect(
+        await page
+          .getByText(
+            "This email is sent only to recipients who have opted in to marketing.",
+            { exact: true }
+          )
+          .count()
+      ).toBe(0);
       await page.getByRole("combobox", { name: "Email content" }).click();
       await page.getByRole("option", { name: "Write in campaign" }).click();
       expect(

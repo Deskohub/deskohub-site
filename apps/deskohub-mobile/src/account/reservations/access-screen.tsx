@@ -57,7 +57,7 @@ import {
   accessCountdownAtom,
   accessErrorMessage,
   accessHeaderTone,
-  accessScreenStateOf,
+  accessScreenStateAtom,
   accessWindowKey,
   copyAddressAtom,
   copyPinWithFeedbackAtom,
@@ -93,6 +93,7 @@ import {
 import type { ReservationListRow } from "./reservation-list-model";
 import { reservationsListAtom } from "./reservations-list-state";
 import { teamTableRebookingHref } from "./team-table-rebooking";
+import { useRefreshOncePinShows } from "./use-refresh-once-pin-shows";
 
 /** The PIN the loading state holds room for: the shortest the lock issues. */
 const placeholderGroups = accessPinGroups("0000000");
@@ -105,19 +106,33 @@ const widePinCardPadding = space.xxl;
  */
 interface AccessBooking
   extends Pick<ReservationListRow, "product" | "startsAt" | "endsAt"> {
+  /** When the PIN works, as the lists give it. */
+  readonly window: Option.Option<AccessWindow>;
+  readonly seats?: ReservationListRow["seats"];
   /** The booker's name on an invited person's screen. */
   readonly bookedBy: Option.Option<string>;
 }
+
+const listedAccessWindow = (listed: {
+  readonly accessStartsAt?: string | null;
+  readonly accessEndsAt?: string | null;
+}) =>
+  accessWindowOf({
+    accessStartsAt: listed.accessStartsAt ?? "",
+    accessEndsAt: listed.accessEndsAt ?? "",
+  });
 
 const accessBookingOf = (
   own: Option.Option<ReservationListRow>,
   invited: Option.Option<CustomerInvitedReservation>
 ): Option.Option<AccessBooking> =>
   Option.orElse(
-    Option.map(own, ({ product, startsAt, endsAt }) => ({
-      product,
-      startsAt,
-      endsAt,
+    Option.map(own, (row) => ({
+      product: row.product,
+      seats: row.seats,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      window: listedAccessWindow(row),
       bookedBy: Option.none<string>(),
     })),
     () =>
@@ -125,6 +140,7 @@ const accessBookingOf = (
         product: found.product,
         startsAt: found.accessStartsAt,
         endsAt: found.accessEndsAt,
+        window: listedAccessWindow(found),
         bookedBy: Option.fromNullishOr(found.bookedBy.name),
       }))
   );
@@ -162,7 +178,7 @@ export function ReservationAccessScreen({
   const own = useAtomValue(reservationOfOrderAtom(orderId));
   const invited = useAtomValue(invitedReservationOfOrderAtom(orderId));
   const booking = accessBookingOf(own, invited);
-  const state = accessScreenStateOf(read);
+  const state = useAtomValue(accessScreenStateAtom(orderId));
   const refreshing = !AsyncResult.isInitial(read) && read.waiting;
   const headerTone = isWide ? "paper" : accessHeaderTone(state);
   const header = (
@@ -185,6 +201,20 @@ export function ReservationAccessScreen({
             invited={Option.isSome(invited)}
           />
         </ScrollScreen>
+      </>
+    );
+  }
+  if (AccessScreenState.$is("Upcoming")(state)) {
+    return (
+      <>
+        {header}
+        <UpcomingPin
+          orderId={orderId}
+          shownFrom={state.shownFrom}
+          booking={booking}
+          refreshing={refreshing}
+          onRefresh={refresh}
+        />
       </>
     );
   }
@@ -300,6 +330,7 @@ function AccessDetails({
   const bookAgain = teamTable
     ? teamTableRebookingHref({
         product: product?.kind === "other" ? product.teamTable : undefined,
+        seats: found?.seats,
         startsAt: found?.startsAt,
         endsAt: found?.endsAt,
       })
@@ -815,6 +846,50 @@ function LoadingWindow() {
         <Skeleton width="60%" height={14} />
       </View>
     </Card>
+  );
+}
+
+/** Before the day access starts: when the PIN shows, and the booking. */
+function UpcomingPin({
+  orderId,
+  shownFrom,
+  booking,
+  refreshing,
+  onRefresh,
+}: {
+  readonly orderId: CustomerReservationOrderId;
+  readonly shownFrom: DateTime.Utc;
+  readonly booking: Option.Option<AccessBooking>;
+  readonly refreshing: boolean;
+  readonly onRefresh: () => void;
+}) {
+  const locale = useAppLocale();
+  useRefreshOncePinShows(DateTime.toEpochMillis(shownFrom), onRefresh);
+  return (
+    <ScrollScreen refreshing={refreshing} onRefresh={onRefresh}>
+      <View style={styles.detailsPane}>
+        <Card padding="none">
+          <EmptyState
+            icon={Clock}
+            title={m.reservations_access_upcoming_title({}, { locale })}
+            body={m.reservations_access_upcoming_body(
+              { time: accessDateTimeText(shownFrom, locale, "start") },
+              { locale }
+            )}
+            live="polite"
+          />
+        </Card>
+        <WindowAndPlace
+          orderId={orderId}
+          window={Option.flatMap(booking, ({ window }) => window)}
+          booking={booking}
+          teamTable={Option.exists(booking, ({ product }) =>
+            isTeamTableProduct(product)
+          )}
+          tableName={undefined}
+        />
+      </View>
+    </ScrollScreen>
   );
 }
 

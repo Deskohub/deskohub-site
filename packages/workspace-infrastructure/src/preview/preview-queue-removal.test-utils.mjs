@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { extendFixture } from "./request-history.test-utils.mjs";
 import * as Redacted from "effect/Redacted";
 import { previewQueueLogicalIds, previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { sampleClosedDrain } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
@@ -14,9 +15,9 @@ import { evidenceDigest } from "../../../../.github/actions/workspace-backend-pr
 import { drainFixture } from "./preview-drain.test-utils.mjs";
 
 export const queueRemovalFixture = () => {
-  const {mock,suite,forPr}=drainFixture();
+  const {mock,suite,forPr}=drainFixture({ recordCalls: false });
   // One synthetic durable bucket shared by the independent PRs.
-  const journals=world({hooks:{
+  const journals=world({recordCalls:false,hooks:{
     metadata:async ({url},entry)=>{
       if(!entry.live)return;
       const name=decodeURIComponent(url.pathname.split("/").at(-1));
@@ -108,5 +109,5 @@ export function removingQueues(current,mock,journals, journalToken=journalAccess
         accessToken:Redacted.make(options.sandboxAccessToken)},
     };
   };
-  return {...current,options,inspect,hooks,removed,row,name,cloud,journal,approvals};
+  return extendFixture(current, { options, inspect, hooks, removed, row, name, cloud, journal, approvals });
 }

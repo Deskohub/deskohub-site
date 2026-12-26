@@ -5,6 +5,7 @@ import type {
   Money,
 } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
+import { orderAccessUpdate } from "./order-status-kind";
 import { AutomaticRefresh } from "./status-refresh-rules";
 
 /**
@@ -26,7 +27,9 @@ export type TicketReason =
   | "time-ran-out"
   | "cancelled"
   | "refund"
-  | "email-late";
+  | "email-late"
+  | "access-pending"
+  | "access-failed";
 
 /** What the price line adds to the total. */
 export type TicketPriceNote =
@@ -360,6 +363,7 @@ export const orderTicketModel = (
     CustomerOrderState,
     | "status"
     | "paymentStatus"
+    | "fulfillmentStatus"
     | "reservationCancelled"
     | "withdrawal"
     | "cardDeclined"
@@ -371,6 +375,8 @@ export const orderTicketModel = (
   if (order.reservationCancelled) {
     return cancelledBookingTicket(order.paymentStatus);
   }
+  const accessUpdate = orderAccessUpdate(order);
+  if (accessUpdate) return confirmed(`access-${accessUpdate}`);
   return bookingTicketOf(
     order.status,
     checking,

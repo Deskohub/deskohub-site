@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
+import { PassWithdrawalAttention } from "@/features/passes/admin/pass-withdrawal-attention";
 import { CustomerSearch } from "./customer-search";
 import { FioRefundAttention } from "./fio-staff-queue";
 import { m } from "./i18n";
@@ -16,12 +17,12 @@ import {
 } from "./overview-activity";
 import {
   loadAdministrationOverview,
-  loadAdministrationRefundAttention,
   loadAdministrationReservationActivity,
+  loadAdministrationReservationAttention,
   loadAdministrationReservationOverview,
 } from "./page-data.server";
 import { AdministrationPage } from "./page-frame";
-import { RefundAttention } from "./refund-attention";
+import { ReservationAttention } from "./reservation-attention";
 import { ReservationLookup } from "./reservation-lookup";
 
 /**
@@ -33,7 +34,7 @@ export const dashboard = { overview: loadAdministrationOverview };
 export async function AdministrationOverview() {
   const customerOverview = dashboard.overview();
   const reservationOverview = loadAdministrationReservationOverview();
-  const refundAttention = loadAdministrationRefundAttention();
+  const reservationAttention = loadAdministrationReservationAttention();
   const reservationActivity = loadAdministrationReservationActivity();
   const locale = await getRequestLocale();
 
@@ -59,10 +60,13 @@ export async function AdministrationOverview() {
         </Suspense>
       </section>
       <Suspense fallback={null}>
-        <RefundAttention count={refundAttention} />
+        <ReservationAttention counts={reservationAttention} />
       </Suspense>
       <Suspense fallback={null}>
         <FioRefundAttention locale={locale} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <PassWithdrawalAttention locale={locale} />
       </Suspense>
       <section
         aria-labelledby="reservation-counts-heading"

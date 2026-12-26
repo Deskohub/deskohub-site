@@ -20,7 +20,6 @@ import { WorkspaceCheckoutNetworkDetailsService } from "./network-details.servic
 
 export {
   type IReservationFulfillment,
-  PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS,
   type ReservationAccessDeliveryReport,
   type ReservationDeliveryOutcome,
   ReservationDeliveryReportError,

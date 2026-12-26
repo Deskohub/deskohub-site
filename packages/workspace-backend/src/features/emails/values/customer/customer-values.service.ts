@@ -14,6 +14,7 @@ import {
 } from "@deskohub/workspace-admin-api";
 import {
   CustomerValueMissing,
+  type CustomerValueRead,
   CustomerValueRejected,
   CustomerValueSource,
 } from "@deskohub/workspace-backend/features/emails/customer-value-source";
@@ -54,9 +55,9 @@ const sortKeySchema = Schema.NullOr(
 type SortKey = typeof sortKeySchema.Type;
 
 /** Loads one customer detail; `resolve` decodes what it returns before reading it. */
-type CustomerDetailLoader = (input: {
-  readonly customerId: DotyposCustomerId;
-}) => Effect.Effect<unknown, CustomerValueFailure>;
+type CustomerDetailLoader = (
+  input: CustomerValueRead
+) => Effect.Effect<unknown, CustomerValueFailure>;
 
 /** The loader for each customer detail a value's path can start at. */
 export type CustomerDetailLoaders = Readonly<
@@ -86,7 +87,9 @@ export const makeCustomerValues = (
                     reason: "incompatible-shape",
                   })
               ),
-              Effect.flatMap((load) => load({ customerId: input.customerId }))
+              Effect.flatMap((load) =>
+                load({ customerId: input.customerId, locale: input.locale })
+              )
             )
           ),
           Effect.flatMap((customer) =>
@@ -157,17 +160,19 @@ export class CustomerValues extends Context.Service<
   static Delivery = Layer.fresh(this.Default);
 
   /** Resolves against a synthetic customer, so a sample reads no customer data. */
-  static Synthetic = (customer: AdministrationCustomerDetail) =>
+  static Synthetic = (
+    customerIn: (locale: string) => AdministrationCustomerDetail
+  ) =>
     Layer.fresh(this.Default).pipe(
       Layer.provide(
         Layer.succeed(CustomerValueSource, {
-          profile: () =>
-            Effect.fromNullishOr(customer.profile).pipe(
+          profile: ({ locale }) =>
+            Effect.fromNullishOr(customerIn(locale).profile).pipe(
               Effect.mapError(
                 () => new CustomerValueMissing({ reason: "customer-not-found" })
               )
             ),
-          activity: () => Effect.succeed(customer.activity),
+          activity: ({ locale }) => Effect.succeed(customerIn(locale).activity),
         })
       )
     );

@@ -273,7 +273,7 @@ const completeHandoff = (code: string, state: string) =>
 /**
  * The account a magic link must sign in to. A stored reauthentication guards
  * its email's links for as long as any can be used: until a sign-in is
- * confirmed, or the customer starts a new sign-in, which replaces it. Without
+ * confirmed, the customer signs out, or a new sign-in replaces it. Without
  * one, a signed-in app expects its current account (it only gets a sign-in
  * link through a reauthentication), and a signed-out app has none to switch
  * from. A session that can't be read stops before the token is spent.
@@ -348,7 +348,16 @@ export const completeAuthCallback = Effect.fn(
       token: ({ token }) =>
         completions.once(
           tokenKey(token),
-          completeToken(token).pipe(Effect.tap(recordCompletion("link")))
+          completeToken(token).pipe(
+            Effect.tap(recordCompletion("link")),
+            // The server keeps a link it refused against the app's session, so
+            // it can be opened again once the customer has signed out. When
+            // that session had already ended, the link is used up and the
+            // next try says so.
+            Effect.tapErrorTag("AccountSwitchRefused", () =>
+              completions.forget(tokenKey(token))
+            )
+          )
         ),
       handoff: ({ code, state, method }) =>
         completions.once(

@@ -75,9 +75,12 @@ Recheck(kind) ==
   THEN user # "gone"
   ELSE user = "live"
 
-\* customer-dotypos-adapter.service.ts classifyExactEmailCustomers: one
-\* customer (active or expired) matches; none is not-found; two are ambiguous.
-Matches == {c \in Customers : dotypos[c] # "absent"}
+\* customer-dotypos-adapter.service.ts classifyExactEmailCustomers: the one
+\* active customer matches, or without one an expired customer; none is
+\* not-found; two active ones are ambiguous.
+ActiveMatches == {c \in Customers : dotypos[c] = "active"}
+Matches == IF ActiveMatches # {} THEN ActiveMatches
+           ELSE {c \in Customers : dotypos[c] # "absent"}
 Created == {c \in {"C2"} : dotypos[c] # "absent"}
 
 \* reactivateCustomer before the claim; revived records what it woke up.

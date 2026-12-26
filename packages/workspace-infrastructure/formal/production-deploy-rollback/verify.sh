@@ -39,6 +39,18 @@ for check in \
   silentFailure:NoSilentBrokenOrSplitTerminalState \
   skipSmoke:NoPromotedUntestedRelease \
   wrongBaseline:RollbackTargetsRecordedBaseline \
+  planLocks:LockedExactlyWhileInDoubt \
+  forgetDoubt:LockedExactlyWhileInDoubt \
+  unprovenNotStarted:NextReleaseStartsFromTruth \
+  settleAsGood:FailedReleaseNeverBecomesBaseline \
+  settleAsGood:OnlyCheckedReleaseIsGood \
+  confirmUnchecked:OnlyCheckedReleaseIsGood \
+  rollBackChecked:CheckedReleaseStaysLive \
+  vercelFirst:VercelFollowsCloudRun \
+  withdrawRollback:FailedReleaseNeverBecomesBaseline \
+  unmarkedRollback:FailedReleaseNeverBecomesBaseline \
+  refuseInDoubt:RollbackRefusedOnlyWhileHeld \
+  stealHeld:RollbackRefusedOnlyWhileHeld \
   deadlock:deadlock; do
   fault=${check%%:*}
   rule=${check#*:}

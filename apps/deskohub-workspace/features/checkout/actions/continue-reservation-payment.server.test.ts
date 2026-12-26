@@ -5,6 +5,9 @@ import { Clock, Effect, Layer } from "effect";
 import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { CheckoutService } from "@/features/checkout/backend/checkout/checkout.service";
+import type { PaymentPageProviderObservation } from "@/features/checkout/backend/checkout/payment-page-provider-status";
+import { observePaymentPagesAs } from "@/features/checkout/backend/checkout/payment-page-provider-status.test-utils";
+import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { readAuthorPaymentStatus } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
 import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
 import { nexiWebhookAttemptFixture } from "@/features/checkout/backend/payment/nexi-webhook.test-utils";
@@ -26,14 +29,18 @@ const scenario = ({
   accountId = author,
   card,
   expired = false,
+  observation = "no_activity",
   paid = false,
+  qrEnabled = true,
   qrStarted = false,
   windowExpiresAt,
 }: {
   readonly accountId?: typeof author;
   readonly card?: "private" | "reusable";
   readonly expired?: boolean;
+  readonly observation?: PaymentPageProviderObservation;
   readonly paid?: boolean;
+  readonly qrEnabled?: boolean;
   readonly qrStarted?: boolean;
   readonly windowExpiresAt?: Temporal.Instant;
 } = {}) => {
@@ -57,6 +64,7 @@ const scenario = ({
       qrAttemptId: qrStarted ? qrAttemptId : null,
     })
   );
+  const paymentPage = observePaymentPagesAs(observation);
   const services = Layer.mergeAll(
     Layer.mock(CustomerAccountReservationOwnership, {
       activeAccountId: Effect.succeed(accountId),
@@ -107,6 +115,8 @@ const scenario = ({
           ? { accountKey, accountNumber: "123", bankCode: "0600" }
           : undefined,
     }),
+    paymentPage.layer,
+    QrPaymentsReleaseGate.fromDecision(qrEnabled),
     Layer.mock(CheckoutService, { resumeReservationPayment })
   );
   const effect = continueReservationPaymentForAuthor({
@@ -121,6 +131,7 @@ const scenario = ({
     effect,
     expiresAt,
     findPaymentWindow,
+    observePaymentPage: paymentPage.observe,
     readStatus,
     resumeReservationPayment,
   };
@@ -136,6 +147,29 @@ for (const qrStarted of [false, true]) {
     }
   });
 }
+
+test.each(["activity", "unknown"] as const)(
+  "stops offering a card page the bank reports as %s, keeping the QR payment",
+  async (observation) => {
+    const { observePaymentPage, readStatus } = scenario({
+      card: "reusable",
+      observation,
+      qrStarted: true,
+    });
+    const status = await Effect.runPromise(readStatus);
+    expect(status?.cardAvailable).toBe(false);
+    expect(status?.qrPayment).toBeDefined();
+    expect(observePaymentPage).toHaveBeenCalledTimes(1);
+  }
+);
+
+test("doesn't ask the bank before a card page exists", async () => {
+  for (const card of [undefined, "private"] as const) {
+    const { observePaymentPage, readStatus } = scenario({ card });
+    await Effect.runPromise(readStatus);
+    expect(observePaymentPage).not.toHaveBeenCalled();
+  }
+});
 
 test("projects the pinned QR amount, reference, account and shared deadline", async () => {
   const { readStatus, expiresAt } = scenario({ qrStarted: true });
@@ -243,3 +277,13 @@ test.each([{ expired: true }, { paid: true }])(
     expect(resumeReservationPayment).not.toHaveBeenCalled();
   }
 );
+
+test("hides QR payment status and denies continuation when the qr_payments gate is closed", async () => {
+  const { effect, readStatus, resumeReservationPayment } = scenario({
+    qrEnabled: false,
+    qrStarted: true,
+  });
+  expect(await Effect.runPromise(readStatus)).toBeUndefined();
+  expect(await Effect.runPromise(effect)).toEqual({ status: "unavailable" });
+  expect(resumeReservationPayment).not.toHaveBeenCalled();
+});

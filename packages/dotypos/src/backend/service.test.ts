@@ -1767,6 +1767,171 @@ describe("DotyposService customer lookup", () => {
   });
 });
 
+describe("DotyposService expired customers", () => {
+  const longExpired = customer({
+    id: "long-expired",
+    email: adaAddress,
+    expireDate: "1900-01-01T00:00:00.000Z",
+  });
+  const expired = customer({
+    id: "expired",
+    email: adaAddress,
+    expireDate: "1950-01-01T00:00:00.000Z",
+  });
+  const deleted = customer({ id: "deleted", email: adaAddress, deleted: true });
+  const current = customer({
+    id: "current",
+    email: adaAddress,
+    lastName: "Lovelace",
+    phone: "+420601111222",
+  });
+  const otherCurrent = customer({ id: "other-current", email: adaAddress });
+  const contact = {
+    firstName: "Ada",
+    lastName: "Lovelace",
+    email: adaAddress,
+    phone: phoneNumber("+420 601 111 222"),
+  };
+
+  /**
+   * Dotypos' customer list, kept across calls. `answer` replaces what a
+   * create answers after it has stored the customer.
+   */
+  const makeCustomerStore = (
+    seed: readonly Customer[],
+    answer: (created: Customer) => Response = (created) =>
+      Response.json([created])
+  ) => {
+    const customers = [...seed];
+    const created: Customer[] = [];
+    const fetchMock = mockDotyposFetch(async (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/signin/token") return tokenResponse();
+      if (url.pathname !== "/clouds/cloud-id/customers") {
+        return new Response("Not found", { status: 404 });
+      }
+      if (request.method === "GET") {
+        return Response.json({ data: customers, nextPage: null });
+      }
+      const [details] = await request.json();
+      const stored = customer({
+        id: `created-${created.length + 1}`,
+        email: details.email,
+        firstName: details.firstName,
+        lastName: details.lastName,
+        phone: details.phone,
+      });
+      created.push(stored);
+      customers.push(stored);
+      return answer(stored);
+    });
+    return { created, fetchMock };
+  };
+
+  const find = (seed: readonly Customer[]) =>
+    runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.findCustomer(contact, { lookupFields: ["email"] })
+      ),
+      makeCustomerStore(seed).fetchMock
+    );
+
+  const findOrCreate = (fetchMock: typeof globalThis.fetch) =>
+    runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos
+          .findOrCreateCustomer(contact, { lookupFields: ["email"] })
+          .pipe(Effect.result)
+      ),
+      fetchMock
+    );
+
+  test.each([
+    ["listed after it", [expired, current]],
+    ["listed before it", [current, expired]],
+  ])("finds the current customer beside an expired one %s", async (_, seed) => {
+    expect(await find(seed)).toMatchObject({
+      _tag: "Matched",
+      customer: { id: "current" },
+      matches: seed.map(({ id }) => ({ id })),
+    });
+  });
+
+  test("two current customers stay ambiguous beside an expired one", async () => {
+    expect(await find([current, expired, otherCurrent])).toMatchObject({
+      _tag: "Ambiguous",
+    });
+  });
+
+  test("finds the customer that expired last when every one is expired", async () => {
+    expect(await find([longExpired, expired, deleted])).toMatchObject({
+      _tag: "Matched",
+      customer: { id: "expired" },
+      matches: [{ id: "long-expired" }, { id: "expired" }],
+    });
+  });
+
+  test.each([
+    ["an expired customer", [expired]],
+    ["several expired customers", [longExpired, expired]],
+    ["an expired and a deleted customer", [expired, deleted]],
+  ])("creates one customer for %s and reuses it", async (_, seed) => {
+    const { created, fetchMock } = makeCustomerStore(seed);
+
+    const first = await findOrCreate(fetchMock);
+    const second = await findOrCreate(fetchMock);
+
+    expect(first).toMatchObject({
+      _tag: "Success",
+      success: {
+        id: "created-1",
+        firstName: contact.firstName,
+        lastName: contact.lastName,
+        email: contact.email,
+        phone: contact.phone,
+      },
+    });
+    expect(second).toMatchObject({ success: { id: "created-1" } });
+    expect(created).toHaveLength(1);
+  });
+
+  test("uses a renewed customer without creating one", async () => {
+    const { created, fetchMock } = makeCustomerStore([longExpired, current]);
+
+    expect(await findOrCreate(fetchMock)).toMatchObject({
+      success: { id: "current" },
+    });
+    expect(created).toHaveLength(0);
+  });
+
+  test("uses the stored customer when a create answers with an empty array", async () => {
+    const { created, fetchMock } = makeCustomerStore([expired], () =>
+      Response.json([])
+    );
+
+    expect(await findOrCreate(fetchMock)).toMatchObject({
+      _tag: "Success",
+      success: { id: "created-1" },
+    });
+    expect(created).toHaveLength(1);
+  });
+
+  test("a repeated call after an unclear create uses the stored customer", async () => {
+    const { created, fetchMock } = makeCustomerStore([expired], () =>
+      Response.json({ error: "server", code: 503 }, { status: 503 })
+    );
+
+    expect(await findOrCreate(fetchMock)).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "DotyposUncertain" },
+    });
+    expect(await findOrCreate(fetchMock)).toMatchObject({
+      success: { id: "created-1" },
+    });
+    expect(created).toHaveLength(1);
+  });
+});
+
 describe("DotyposService customer changes", () => {
   const changedSince = DotyposTimestampSchema.make(BigInt("1759320000123456"));
   const createdFrom = DotyposTimestampSchema.make(BigInt("1759310000000001"));
@@ -3547,22 +3712,120 @@ describe("DotyposService marked reservation transitions", () => {
   });
 });
 
+describe("DotyposService checked reservation status", () => {
+  test.each([
+    {
+      label: "cancels the version the check accepted",
+      status: "CANCELLED",
+      current: "CONFIRMED",
+      expected: "Success",
+      checked: 1,
+      etags: ['"reservation-v1"'],
+    },
+    {
+      label: "confirms the version the check accepted",
+      status: "CONFIRMED",
+      current: "NEW",
+      expected: "Success",
+      checked: 1,
+      etags: ['"reservation-v1"'],
+    },
+    {
+      label: "leaves a reservation the check refuses",
+      status: "CANCELLED",
+      current: "CONFIRMED",
+      refuse: true,
+      expected: "SyntheticRefusal",
+      checked: 1,
+      etags: [],
+    },
+    {
+      label: "leaves a confirmed reservation the check refuses to confirm",
+      status: "CONFIRMED",
+      current: "CONFIRMED",
+      refuse: true,
+      expected: "SyntheticRefusal",
+      checked: 1,
+      etags: [],
+    },
+    {
+      label: "keeps a reservation somebody changed after the check",
+      status: "CANCELLED",
+      current: "CONFIRMED",
+      patchStatus: 412,
+      expected: "DotyposVersionConflict",
+      checked: 1,
+      etags: ['"reservation-v1"'],
+    },
+    {
+      label: "settles an earlier cancellation",
+      status: "CANCELLED",
+      current: "CANCELLED",
+      refuse: true,
+      expected: "Success",
+      checked: 0,
+      etags: [],
+    },
+    {
+      label: "never revives a cancelled reservation",
+      status: "CONFIRMED",
+      current: "CANCELLED",
+      expected: "DotyposReservationCancelledError",
+      checked: 0,
+      etags: [],
+    },
+  ] as const)("$label", async (row) => {
+    const refused = "refuse" in row;
+    const etags: Array<string | null> = [];
+    const fetchMock = mockDotyposFetch(async (request) => {
+      if (new URL(request.url).pathname === "/signin/token")
+        return tokenResponse();
+      if (request.method === "GET")
+        return Response.json(reservation({ status: row.current }), {
+          headers: { ETag: '"reservation-v1"' },
+        });
+      expect(request.method).toBe("PATCH");
+      expect(await request.json()).toEqual({ status: row.status });
+      etags.push(request.headers.get("If-Match"));
+      return "patchStatus" in row
+        ? new Response(null, { status: row.patchStatus })
+        : Response.json(reservation({ status: row.status }));
+    });
+    const checked: string[] = [];
+    const result = await runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.setReservationStatusIf({
+          reservationId: dotyposReservationId("reservation-id"),
+          status: row.status,
+          check: ({ id }) => {
+            checked.push(id);
+            return refused
+              ? Effect.fail({ _tag: "SyntheticRefusal" as const })
+              : Effect.void;
+          },
+        })
+      ).pipe(Effect.result),
+      fetchMock
+    );
+    expect(result).toMatchObject(
+      row.expected === "Success"
+        ? { _tag: "Success", success: { status: row.status } }
+        : { _tag: "Failure", failure: { _tag: row.expected } }
+    );
+    expect(checked).toHaveLength(row.checked);
+    expect(etags).toEqual([...row.etags]);
+  });
+});
+
 describe("DotyposService reservation customer reassignment", () => {
   const input = {
     reservationId: dotyposReservationId("reservation-id"),
-    expectedBooking: {
-      customerId: dotyposCustomerId("customer-id"),
-      tableId: dotyposTableId("table-id"),
-      startDate: new Date("2026-06-20T10:00:00.000Z"),
-      endDate: new Date("2026-06-20T12:00:00.000Z"),
-      seats: 2,
-    },
-    expectedNoteLine: "Unlimited booking marker",
+    expectedCustomerId: dotyposCustomerId("customer-id"),
     customerId: dotyposCustomerId("-200000000000000001"),
   };
   const held = reservation({
     status: "CONFIRMED",
-    note: `Internal note\n${input.expectedNoteLine}`,
+    note: "Internal note\nUnlimited booking marker",
     versionDate: "2026-06-19T08:00:00.000100Z",
   });
   const assigned = {
@@ -3592,30 +3855,6 @@ describe("DotyposService reservation customer reassignment", () => {
       "DotyposVersionConflict",
     ],
     [
-      "different table",
-      { ...held, _tableId: "other" },
-      '"v1"',
-      "DotyposVersionConflict",
-    ],
-    [
-      "different seats",
-      { ...held, seats: "3" },
-      '"v1"',
-      "DotyposVersionConflict",
-    ],
-    [
-      "different start in the same millisecond",
-      { ...held, startDate: "2026-06-20T10:00:00.000100Z" },
-      '"v1"',
-      "DotyposVersionConflict",
-    ],
-    [
-      "different end",
-      { ...held, endDate: "2026-06-20T13:00:00.000Z" },
-      '"v1"',
-      "DotyposVersionConflict",
-    ],
-    [
       "NEW booking",
       { ...held, status: "NEW" },
       '"v1"',
@@ -3625,12 +3864,6 @@ describe("DotyposService reservation customer reassignment", () => {
       "cancelled replay",
       { ...assigned, status: "CANCELLED" },
       '"v2"',
-      "DotyposVersionConflict",
-    ],
-    [
-      "marker substring",
-      { ...held, note: `prefix ${input.expectedNoteLine}` },
-      '"v1"',
       "DotyposVersionConflict",
     ],
     ["missing ETag", held, undefined, "DotyposRejected"],
@@ -3707,7 +3940,13 @@ describe("DotyposService reservation customer reassignment", () => {
     {
       label: "unrelated note change",
       receipt: "ok",
-      readback: { ...assigned, note: input.expectedNoteLine },
+      readback: { ...assigned, note: "Unlimited booking marker" },
+      expected: "DotyposUncertain",
+    },
+    {
+      label: "table change after PATCH",
+      receipt: "ok",
+      readback: { ...assigned, _tableId: "other" },
       expected: "DotyposUncertain",
     },
     {
@@ -5793,6 +6032,8 @@ type CreationRetryScenario = {
   readonly label: string;
   readonly steps: readonly CreationOutcomeStep[];
   readonly expectedPostCount: number;
+  /** For `findOrCreateCustomer`, where it differs. */
+  readonly expectedCustomerPostCount?: number;
   readonly expectedTag?: string;
   readonly expectedReason?: string;
   readonly expectedHttpStatus?: number;
@@ -5816,6 +6057,7 @@ const creationRetryScenarios: readonly CreationRetryScenario[] = [
     label: "empty array four times",
     steps: ["empty-array", "empty-array", "empty-array", "empty-array"],
     expectedPostCount: 4,
+    expectedCustomerPostCount: 1,
     expectedTag: "DotyposUnavailable",
     expectedReason: "empty-response",
   },
@@ -5968,7 +6210,11 @@ describe("DotyposService creation retry guard", () => {
         request.method === "POST" && new URL(request.url).pathname === postPath
       );
     }).length;
-    expect(postCount).toBe(scenario.expectedPostCount);
+    expect(postCount).toBe(
+      operation === "findOrCreateCustomer"
+        ? (scenario.expectedCustomerPostCount ?? scenario.expectedPostCount)
+        : scenario.expectedPostCount
+    );
     if (!scenario.expectedTag) {
       expect(result).toMatchObject({ _tag: "Success" });
       return;
@@ -6096,7 +6342,7 @@ describe("DotyposService creation retry guard", () => {
       "customer.createAfterLookup": {
         effect: "write",
         repeat: "unsafe",
-        retry: "creation",
+        retry: "rate-limited",
       },
       "customers.page": { effect: "read", repeat: "safe", retry: "none" },
       "customers.changes": { effect: "read", repeat: "safe", retry: "none" },

@@ -14,7 +14,10 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 import { m } from "./i18n";
 import { ReservationLifecycleMap } from "./reservation-lifecycle-map";
-import { getAdministrationLifecycleConditionLabel } from "./reservation-presentation";
+import {
+  getAdministrationLifecycleConditionLabel,
+  getAdministrationReservationStatusLabel,
+} from "./reservation-presentation";
 import {
   type AdministrationReservationLifecycle,
   getAdministrationReservationLifecycle,
@@ -46,6 +49,7 @@ describe("ReservationLifecycleMap", () => {
   test("marks the current stage with its condition and the earlier stages as reached", () => {
     const lifecycle = getAdministrationReservationLifecycle({
       fulfillmentState: "processing",
+      fulfilledAt: null,
       paymentState: "paid",
       reservationState: "confirming",
     });
@@ -66,10 +70,31 @@ describe("ReservationLifecycleMap", () => {
     expect(reachedBadges(container)).toHaveLength(2);
   });
 
+  test("keeps a delivered reservation complete while its new access details are sent", () => {
+    const { container } = renderMap(
+      getAdministrationReservationLifecycle({
+        fulfillmentState: "awaiting_delivery",
+        fulfilledAt: Temporal.Instant.from("2026-11-01T12:00:00Z"),
+        paymentState: "paid",
+        reservationState: "confirmed",
+      })
+    );
+
+    const card = currentCard(container);
+    expect(card.textContent).toContain(
+      m.administrationReservationLifecycleStageComplete({}, { locale })
+    );
+    expect(card.textContent).toContain(
+      getAdministrationReservationStatusLabel("delivering_confirmation", locale)
+    );
+    expect(reachedBadges(container)).toHaveLength(3);
+  });
+
   test("shows the stage note and no badge on stages the reservation has not reached", () => {
     const { container } = renderMap(
       getAdministrationReservationLifecycle({
         fulfillmentState: "not_started",
+        fulfilledAt: null,
         paymentState: "not_started",
         reservationState: "draft",
       })
@@ -92,6 +117,7 @@ describe("ReservationLifecycleMap", () => {
   test("flags a current stage that needs attention with the alert badge", () => {
     const lifecycle = getAdministrationReservationLifecycle({
       fulfillmentState: "not_started",
+      fulfilledAt: null,
       paymentState: "failed",
       reservationState: "held",
     });
@@ -107,7 +133,8 @@ describe("ReservationLifecycleMap", () => {
   test("keeps a current stage the reservation never reached in attention styling over the unreached one", () => {
     const lifecycle = getAdministrationReservationLifecycle({
       fulfillmentState: "not_started",
-      latePaymentRecovery: "pending",
+      fulfilledAt: null,
+      latePaymentRecovering: true,
       paymentState: "paid",
       reservationState: "cancelled",
     });

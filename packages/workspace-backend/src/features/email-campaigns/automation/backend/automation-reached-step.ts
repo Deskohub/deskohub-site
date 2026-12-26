@@ -20,7 +20,7 @@ import {
   waitAutomationRuns,
 } from "./automation-run-progress";
 import { AutomationRunTransitions } from "./automation-run-transitions";
-import { planDeliverRuns } from "./automation-send-planning.service";
+import { planReachedSends } from "./automation-send-planning.service";
 
 import { automationStepPosition } from "./automation-version-flows";
 
@@ -192,12 +192,12 @@ export const planReachedStep = Effect.fn("automationReachedSteps.plan")(
             chainedSteps: target.chainedSteps,
           }),
         Send: ({ skipPassHolders }) =>
-          planDeliverRuns(
+          planReachedSends(
             runs.map((run) => ({
               id: run.runId,
               campaignId: target.campaignId,
               versionId: target.versionId,
-              triggerKind: run.triggerKind,
+              trigger: run.trigger,
               skipsPassHolders: skipPassHolders === true,
             })),
             target.at

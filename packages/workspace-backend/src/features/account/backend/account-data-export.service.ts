@@ -78,6 +78,11 @@ const localSources = Layer.effect(
         loadCorrectiveDocument: cancellations.loadCorrectiveDocument,
       }),
       marketingConsent: marketingConsents.find,
+      replacedMarketingConsents: ({ dotyposCustomerId, limit }) =>
+        marketingConsents.listReplaced({
+          customerId: dotyposCustomerId,
+          limit,
+        }),
       legalEvidenceEvents: legalEvidence.listForReservations,
       accessGrants: accessGrants.listForReservations,
       withdrawals: withdrawals.listRecordsForAccount,

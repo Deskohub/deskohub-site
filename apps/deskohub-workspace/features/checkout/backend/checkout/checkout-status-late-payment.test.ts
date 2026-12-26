@@ -140,6 +140,7 @@ const makeHarness = (options: {
           ),
         }),
         Layer.mock(WorkspaceReservationRepository, {
+          isWithdrawn: () => Effect.succeed(false),
           findById: mock(() => Effect.succeed(reservation)),
         }),
         Layer.mock(PaymentAttemptRepository, {

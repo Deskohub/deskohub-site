@@ -45,6 +45,8 @@ const fixFieldsMessage = (
 const failureMessage = (error: CustomerViewError, locale: AppLocale) => {
   if (error._tag === "LinkRequired")
     return m.profile_link_required({}, { locale });
+  if (error._tag === "Unconfirmed")
+    return m.profile_save_unknown({}, { locale });
   if (
     error._tag === "Unavailable" ||
     error._tag === "TimedOut" ||
@@ -88,10 +90,19 @@ export function OnboardingFooter({
   // as unsaved. Fields to fix on the other step say nothing here: the flow
   // takes the customer there.
   const { message } = profileFooterView(state, true, shownFields);
-  const failed = message?.kind === "failed" ? message.error : undefined;
+  const failed =
+    message?.kind === "failed"
+      ? failureMessage(message.error, locale)
+      : undefined;
+  const problem =
+    message?.kind === "not-saved"
+      ? m.profile_save_not_saved({}, { locale })
+      : failed;
+  const unknown =
+    message?.kind === "failed" && message.error._tag === "Unconfirmed";
   const busy = state._tag === "Submitting";
   const retryLabel = m.account_retry({}, { locale });
-  const idleLabel = failed === undefined ? label : retryLabel;
+  const idleLabel = problem === undefined ? label : retryLabel;
   const buttonLabel = busy ? busyLabel : idleLabel;
   const fieldsMessage =
     message?.kind === "fix-fields"
@@ -99,12 +110,7 @@ export function OnboardingFooter({
       : undefined;
   // Kept mounted so assistive tech announces it.
   const failure = (
-    <Notice
-      tone={failed?._tag === "Unconfirmed" ? "warning" : "error"}
-      message={
-        failed === undefined ? undefined : failureMessage(failed, locale)
-      }
-    />
+    <Notice tone={unknown ? "warning" : "error"} message={problem} />
   );
   return (
     <ActionFooter
@@ -113,7 +119,7 @@ export function OnboardingFooter({
       aside={
         wide ? (
           <>
-            {failed === undefined && fieldsMessage === undefined && (
+            {problem === undefined && fieldsMessage === undefined && (
               <OnboardingStepProgress step={step} locale={locale} wide />
             )}
             <FieldErrorStatus message={fieldsMessage} />
@@ -126,7 +132,7 @@ export function OnboardingFooter({
         {!wide && failure}
         <Button
           label={buttonLabel}
-          icon={failed === undefined ? undefined : RotateCcw}
+          icon={problem === undefined ? undefined : RotateCcw}
           busy={busy}
           onPress={onPress}
         />

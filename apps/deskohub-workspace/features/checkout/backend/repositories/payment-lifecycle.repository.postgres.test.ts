@@ -237,6 +237,7 @@ const makeReferralService = async (input?: {
                 )
               ),
               Layer.mock(DotyposService, {
+                getCustomer: () => Effect.succeedNone,
                 listReservations:
                   input?.listReservations ?? (() => Effect.succeed([])),
               })
@@ -399,8 +400,6 @@ const createOrdinaryDiscountCode = async (
     requireDatabase()
       .db.insert(discountCodes)
       .values({
-        code,
-        enabled: true,
         promotionCodeId: promotion.id,
         discountId: storedDiscount.id,
         maxUses: 5,
@@ -1693,7 +1692,8 @@ describe.skipIf(!testDatabase)(
             } else {
               expect(enqueuePaid).toHaveBeenCalledTimes(0);
               expect(fulfill).toHaveBeenCalledTimes(
-                1 +
+                // The repeated event queues again: this fulfillment never settles.
+                2 +
                   (cardPartiallyRefunded ? 1 : 0) +
                   (missingWinnerOperationId ? 2 : 0)
               );
@@ -4399,8 +4399,6 @@ describe.skipIf(!testDatabase)(
               });
               yield* db.insert(discountCodes).values({
                 id: codeId,
-                code,
-                enabled: true,
                 promotionCodeId,
                 discountId: storedDiscountId,
               });

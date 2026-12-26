@@ -9,7 +9,7 @@ import { Option } from "effect";
 import { useRouter } from "expo-router";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import CircleCheck from "lucide-react-native/icons/circle-check";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { reservationsHref } from "../../booking/booking-routes";
 import {
@@ -17,6 +17,7 @@ import {
   isRetryableViewError,
 } from "../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
+import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant, parseInstant } from "../../i18n/date-time-format";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
@@ -33,7 +34,10 @@ import { ScrollScreen } from "../../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
+import { useOpenWithdrawal } from "./withdrawal-cut-off";
+import { useWithdrawalEmail } from "./withdrawal-email";
 import {
+  WithdrawalConfirmationFailure,
   type WithdrawalNameField,
   WithdrawalScreenState,
   type WithdrawalStatementQuote,
@@ -74,6 +78,8 @@ export function WithdrawalScreen({
     nameAttempted,
   });
 
+  useOpenWithdrawal(orderId, locale, state);
+
   return WithdrawalScreenState.$match(state, {
     Loading: () => <WithdrawalLoading />,
     QuoteFailed: ({ error }) => (
@@ -84,6 +90,12 @@ export function WithdrawalScreen({
       />
     ),
     Refused: ({ reason }) => <WithdrawalRefused reason={reason} />,
+    NotReceived: ({ reason }) => (
+      <WithdrawalRefused reason={reason} notReceived />
+    ),
+    Recorded: ({ quote }) => (
+      <WithdrawalReceived quote={quote} reference={reference} />
+    ),
     Received: ({ quote, receipt }) => (
       <WithdrawalReceived
         quote={quote}
@@ -91,7 +103,14 @@ export function WithdrawalScreen({
         reference={reference}
       />
     ),
-    Statement: ({ quote, refundChanged, name, pending, failure }) => (
+    Statement: ({
+      quote,
+      refundChanged,
+      nameRequired,
+      name,
+      pending,
+      failure,
+    }) => (
       <WithdrawalStatement
         quote={quote}
         reference={reference}
@@ -111,7 +130,7 @@ export function WithdrawalScreen({
             quote.refundTermsKey
           );
           if (Option.isNone(payload)) return;
-          setStatementQuote({ quote, refundChanged });
+          setStatementQuote({ quote, refundChanged, nameRequired });
           withdraw(payload.value);
         }}
       />
@@ -142,11 +161,12 @@ function WithdrawalStatement({
   readonly onNameChange: (name: string) => void;
   readonly pending: boolean;
   readonly refundChanged: boolean;
-  readonly failure: Option.Option<CustomerViewError>;
+  readonly failure: Option.Option<WithdrawalConfirmationFailure>;
   readonly onConfirm: () => void;
 }) {
   const locale = useAppLocale();
   const router = useRouter();
+  const email = useWithdrawalEmail();
   const basis = quote.refundBasis;
   return (
     <View style={styles.screen}>
@@ -163,12 +183,12 @@ function WithdrawalStatement({
           {/* Kept mounted so assistive tech announces a failed confirmation. */}
           <Notice
             tone="error"
-            message={Option.match(failure, {
-              onNone: () => undefined,
-              onSome: (error) =>
-                sharedViewErrorMessage(error, locale) ??
-                m.account_error_unexpected({}, { locale }),
-            })}
+            email={email}
+            message={Option.getOrUndefined(
+              Option.map(failure, (current) =>
+                confirmationFailureMessage(current, quote.receiptEmail, locale)
+              )
+            )}
           />
           <Card padding="none">
             <DetailRow label={m.withdrawalReservationReference({}, { locale })}>
@@ -283,6 +303,29 @@ function WithdrawalStatement({
   );
 }
 
+/** What came of the last confirmation, and what the customer can do now. */
+const confirmationFailureMessage = (
+  failure: WithdrawalConfirmationFailure,
+  receiptEmail: string,
+  locale: AppLocale
+) =>
+  WithdrawalConfirmationFailure.$match(failure, {
+    Failed: ({ error }) =>
+      `${withdrawalErrorMessage(error, locale)} ${m.withdrawal_email_instead({}, { locale })}`,
+    Unconfirmed: ({ reason }) => {
+      const email = emailWithBreak(receiptEmail);
+      return Option.match(reason, {
+        onNone: () => m.withdrawal_unconfirmed({ email }, { locale }),
+        // What stopped the check stops another confirmation too.
+        onSome: (error) =>
+          [
+            sharedViewErrorMessage(error, locale),
+            m.withdrawal_unconfirmed_after_reason({ email }, { locale }),
+          ].join(" "),
+      });
+    },
+  });
+
 /** A read-only line of the statement: what it is, then its value. */
 function DetailRow({
   label,
@@ -301,7 +344,16 @@ function DetailRow({
   );
 }
 
-/** The quote didn't load: the shared failure copy, with a retry when it can help. */
+const withdrawalErrorMessage = (error: CustomerViewError, locale: AppLocale) =>
+  sharedViewErrorMessage(error, locale) ??
+  m.account_error_unexpected({}, { locale });
+
+/**
+ * The quote didn't load: the shared failure copy, with a retry when it can
+ * help, and where to email the withdrawal instead. Its alert mounts empty and
+ * takes the message right after, as `ErrorState`'s does: screen readers often
+ * skip a region inserted together with its text.
+ */
 function WithdrawalUnavailable({
   error,
   retrying,
@@ -312,30 +364,38 @@ function WithdrawalUnavailable({
   readonly onRetry: () => void;
 }) {
   const locale = useAppLocale();
-  const message =
-    sharedViewErrorMessage(error, locale) ??
-    m.account_error_unexpected({}, { locale });
+  const message = withdrawalErrorMessage(error, locale);
+  const emailInstead = m.withdrawal_email_instead({}, { locale });
+  const email = useWithdrawalEmail();
+  const [announced, setAnnounced] = useState<string>();
+  const alert = `${message} ${emailInstead}`;
+  useEffect(() => setAnnounced(alert), [alert]);
   return (
     <View style={styles.screen}>
       <ScrollScreen>
         {isRetryableViewError(error) ? (
           <ErrorState
-            message={message}
+            title={message}
+            message={emailInstead}
+            email={email}
             retryLabel={m.account_retry({}, { locale })}
             onRetry={onRetry}
             retrying={retrying}
           />
         ) : (
-          <Notice tone="error" message={message} />
+          <Notice tone="error" message={announced} email={email} />
         )}
       </ScrollScreen>
     </View>
   );
 }
 
-/** The refusals with their own sentence; the others share one. */
+/** The refusals whose reason the app explains. */
 const refusalMessages: Partial<
-  Record<CustomerWithdrawalRefusedReason, typeof m.withdrawal_refused_other>
+  Record<
+    CustomerWithdrawalRefusedReason,
+    typeof m.withdrawal_refused_period_ended
+  >
 > = {
   period_ended: m.withdrawal_refused_period_ended,
   already_withdrawn: m.withdrawal_refused_already,
@@ -385,25 +445,38 @@ function WithdrawalLoading() {
   );
 }
 
-/** Why the customer can't withdraw now, with the way back. */
+/**
+ * Why the customer can't withdraw online, with the way back; `notReceived`
+ * after a confirmation nobody received. Unless the withdrawal is already
+ * received it says where to write, since only this form is closed.
+ */
 function WithdrawalRefused({
   reason,
+  notReceived = false,
 }: {
   readonly reason: CustomerWithdrawalRefusedReason;
+  readonly notReceived?: boolean;
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const body = (refusalMessages[reason] ?? m.withdrawal_refused_other)(
-    {},
-    { locale }
-  );
+  const email = useWithdrawalEmail();
+  const contact = (
+    notReceived ? m.withdrawal_not_received_refused : m.withdrawal_refused_email
+  )({}, { locale });
+  const body = [
+    refusalMessages[reason]?.({}, { locale }),
+    reason !== "already_withdrawn" && contact,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <View style={styles.screen}>
       <ScrollScreen>
         <EmptyState
           icon={CircleAlert}
-          title={m.withdrawal_refused_title({}, { locale })}
+          title={m.withdrawalUnavailableTitle({}, { locale })}
           body={body}
+          email={email}
           live="polite"
         />
       </ScrollScreen>
@@ -458,6 +531,8 @@ const styles = StyleSheet.create({
 /**
  * The receipt of a submitted withdrawal (§1830a(5)): what, when, and the
  * refund. It replaces the statement, so going back never returns to it.
+ * Without a `receipt` the withdrawal is recorded but its answer was lost: the
+ * email still brings when it was submitted and the refund.
  */
 function WithdrawalReceived({
   quote,
@@ -465,17 +540,13 @@ function WithdrawalReceived({
   reference,
 }: {
   readonly quote: CustomerWithdrawalQuote;
-  readonly receipt: CustomerWithdrawalReceipt;
+  readonly receipt?: CustomerWithdrawalReceipt;
   readonly reference: string;
 }) {
   const locale = useAppLocale();
   const router = useRouter();
   // The confirmation already read the list again; closing returns to it.
   const close = () => router.dismissTo(reservationsHref);
-  const submitted = Option.match(parseInstant(receipt.submittedAt), {
-    onNone: () => receipt.submittedAt,
-    onSome: (instant) => formatInstant(instant, locale, "date-time"),
-  });
   return (
     <View style={styles.screen}>
       <ScrollScreen>
@@ -504,26 +575,43 @@ function WithdrawalReceived({
             >
               <Text variant="bodyStrong">{quote.contractLabel}</Text>
             </DetailRow>
-            <DetailRow divided label={m.withdrawalSubmittedAt({}, { locale })}>
-              <Text numeric variant="bodyStrong">
-                {submitted}
-              </Text>
-            </DetailRow>
-            <DetailRow divided label={m.withdrawalRefundAmount({}, { locale })}>
-              <Text numeric variant="bodyStrong">
-                {formatMoney(receipt.refundAmount, locale)}
-              </Text>
-            </DetailRow>
+            {receipt !== undefined && (
+              <>
+                <DetailRow
+                  divided
+                  label={m.withdrawalSubmittedAt({}, { locale })}
+                >
+                  <Text numeric variant="bodyStrong">
+                    {Option.match(parseInstant(receipt.submittedAt), {
+                      onNone: () => receipt.submittedAt,
+                      onSome: (instant) =>
+                        formatInstant(instant, locale, "date-time"),
+                    })}
+                  </Text>
+                </DetailRow>
+                <DetailRow
+                  divided
+                  label={m.withdrawalRefundAmount({}, { locale })}
+                >
+                  <Text numeric variant="bodyStrong">
+                    {formatMoney(receipt.refundAmount, locale)}
+                  </Text>
+                </DetailRow>
+              </>
+            )}
           </Card>
           {/* Simple breaking keeps the address whole; Android's default
               strategy breaks it at a dot. */}
           <Text variant="bodySmall" textBreakStrategy="simple">
-            {m.withdrawalReceivedEmailed(
-              {
-                email: emailWithBreak(receipt.receiptEmail),
-              },
-              { locale }
-            )}
+            {receipt === undefined
+              ? m.withdrawal_recorded(
+                  { email: emailWithBreak(quote.receiptEmail) },
+                  { locale }
+                )
+              : m.withdrawalReceivedEmailed(
+                  { email: emailWithBreak(receipt.receiptEmail) },
+                  { locale }
+                )}
           </Text>
         </View>
       </ScrollScreen>

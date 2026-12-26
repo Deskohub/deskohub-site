@@ -8,6 +8,7 @@ import { act, type ReactNode } from "react";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
 import { clientRoot } from "../../testing/client-root";
+import { asWebApp } from "../../testing/web-platform";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { BottomSheet } from "../../ui/bottom-sheet";
 import { Skeleton } from "../../ui/skeleton";
@@ -19,6 +20,7 @@ import {
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
+import { attachRadios, pressKey } from "../../ui/testing/radio-keys";
 import type { PragueDate } from "../selection/prague-date";
 import { czk, sampleOfferings } from "../testing/sample-booking-catalog";
 import {
@@ -188,6 +190,54 @@ describe("Find space cards", () => {
       }
     }
   );
+
+  describe("in a browser", () => {
+    asWebApp();
+
+    test("with a keyboard the date shortcuts are one tab stop, arrows and Space choose", () => {
+      const tomorrow = "2026-11-11" as PragueDate;
+      const later = "2026-11-15" as PragueDate;
+      const shortcuts = (
+        date: PragueDate,
+        dates = { earliest: today, latest: "2027-05-10" }
+      ) => {
+        const onDateChange = mock((_date: PragueDate) => undefined);
+        const tree = hostTree(
+          elementTree(SpaceCards, {
+            cards: [],
+            locale,
+            today,
+            date,
+            onDateChange,
+            onOpen: mock(),
+            teamTable: { ...teamTable, bookableDates: dates },
+          })
+        );
+        const radios = findAll(tree, "Pressable")
+          .map(({ props }) => props)
+          .filter(({ role }) => role === "radio");
+        return { radios, instances: attachRadios(radios), onDateChange };
+      };
+      const tabStops = (group: ReturnType<typeof shortcuts>) =>
+        group.radios.map(({ tabIndex }) => tabIndex);
+
+      const chosenToday = shortcuts(today);
+      expect(tabStops(chosenToday)).toEqual([0, -1]);
+      pressKey(chosenToday.radios[0], "ArrowRight");
+      expect(chosenToday.instances[1]?.focus).toHaveBeenCalled();
+      pressKey(chosenToday.radios[0], " ");
+      expect(chosenToday.onDateChange.mock.calls).toEqual([
+        [tomorrow],
+        [today],
+      ]);
+
+      // A later date is picked in the calendar, so neither shortcut is chosen.
+      expect(tabStops(shortcuts(later))).toEqual([0, -1]);
+      expect(
+        tabStops(shortcuts(later, { earliest: tomorrow, latest: "2027-05-10" }))
+      ).toEqual([-1, 0]);
+    });
+  });
 
   test("shows date shortcuts and grouped product cards with one link each", () => {
     const tree = render();
