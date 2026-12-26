@@ -9,7 +9,10 @@ import { cacheTag } from "next/cache";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { loadPublicPriceList } from "@/features/checkout/backend/checkout/public-offerings";
 import { calendarDiscountSourceTag } from "@/features/discounts/calendar-discount-source.server";
-import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend";
+import {
+  SharedSnapshotFeatureFlags,
+  WorkspaceFeatureFlagService,
+} from "@/features/feature-flags/backend";
 import type { Locale } from "@/features/i18n";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
@@ -76,7 +79,7 @@ const decideSharedReleases = Effect.gen(function* () {
       discountCodes,
     ].some(Option.isNone),
   };
-}).pipe(Effect.provide(WorkspaceFeatureFlagService.Default));
+}).pipe(Effect.provide(SharedSnapshotFeatureFlags));
 
 // Referral discounts belong to a signed-in customer, never to an anonymous
 // advertised price.

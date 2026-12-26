@@ -31,12 +31,20 @@ The sync writes the contract when it changed and the snapshot every time. The ta
 
 `makeFeatureFlagClassifier` (`backend/feature-flag-classification.ts`) picks the source of the constants on each refresh of the shared classification:
 
-1. `live`: the definitions PostHog listed now. The process remembers them.
+1. `live` comes from a successful PostHog definition list, either directly or through the production website's regional cache within the same refresh window. The process remembers the constants.
 2. `last-known`: when the list fails, the last live classification this process received, however old; the instance's lifetime bounds it. The failure logs one warning per refresh, not per request. This memory is best-effort per loaded module and instance: cold starts, prerender workers and separate bundles start without it.
 3. `snapshot`: when the process never got a live answer, the generated snapshot while it's within its age limit.
 4. `none`: otherwise only the overrides are constant, and every other flag is request-dependent. A stale or missing snapshot logs one warning per process.
 
-Overrides win over every source. Missing management configuration skips the classification entirely: only the overrides are constant, and the snapshot isn't used, since it stands in for a failed read, not for configuration. Every source is shared with the `publicContent` profile, so a failed refresh is retried on the next revalidation. List failures log `failureCode` (the failed step, such as `StatusCodeError`, `TransportError` or `Timeout`) and `httpStatus` through `postHogFeatureFlagFailureLogFields`, since logs redact the provider's error text. PostHog's private API rate limits apply per personal API key, so every warm server instance of every deployment shares one budget for this list request, made once per revalidation. If throttling shows up, give the classification its own longer lifetime instead of changing `publicContent`.
+Overrides win over every source. Without management configuration, only overrides are constant. On the website the in-process Next cache applies `publicContent` and retries a failed refresh on the next revalidation. List failures log `failureCode` and `httpStatus` through `postHogFeatureFlagFailureLogFields`. PostHog's private API limits apply per personal API key.
+
+On a local miss, `backend/global-flag-cache.server.ts` lets production website instances share a confirmed list through Vercel Runtime Cache within the same region, deployment, PostHog host and project. Store only the time the lookup began and a boolean for every generated contract key. Skip the entire write if any key is missing or needs a visitor or account decision. Keep fingerprints, payloads, overrides, last-known values and generated snapshots out of regional storage.
+
+The original 60-second refresh window includes the list request. A hit shortens Next's revalidation time to the remaining whole seconds and never rewrites the entry. Reject future, expired, malformed or incomplete entries. Bound each cache wait to 75 ms and use the normal PostHog read and fallback if the cache cannot answer. Concurrent cold misses can still list independently. Regional reads and writes can incur Vercel charges. Previews, containers and live-only checks such as `readLiveWorkspaceFeatureFlagConstantValue` bypass this cache.
+
+Use `SharedSnapshotFeatureFlags` with `constantValue` inside the cached public release and price list. For a complete global list, whether read directly or reused from the region, this caps the enclosing Next cache at the original refresh deadline. Its explicit profile would otherwise restart the minute. With less than one whole second left the layer asks for a fresh classification keyed by the expiring read, because zero revalidation would exclude the result from the static shell. Mixed or targeted lists, fallbacks and previews keep their existing Next profiles.
+
+The cap applies through the constancy check used by `constantValue` and `decision`. Use `constantValue` for a shared snapshot so no request lookup can run. `isEnabled` and `evaluateFlags` do not set an outer deadline. Keep request decisions on `WorkspaceFeatureFlagService.Default` and live checks on the direct reader.
 
 `getConstantEnabledValue` in `packages/analytics-posthog/src/feature-flags/definitions.ts` holds these rules.
 
