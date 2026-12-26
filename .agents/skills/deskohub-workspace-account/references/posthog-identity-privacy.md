@@ -345,6 +345,8 @@ analytics consent, to the account's analytics profile, and hold no name or
 contact details. Section 2's automated-traffic paragraph also discloses that
 they carry the traffic category and the name of a recognized assistant.
 
+Everything below except [pass payments](#pass-payments) is about reservations.
+
 - Each event is either person-linked or reservation-keyed. A person-linked
   event (`ServerAnalytics` subject `account`) has the distinct ID
   `workspace-account:<authorAccountId>` from `getPostHogAccountDistinctId`,
@@ -366,13 +368,13 @@ they carry the traffic category and the name of a recognized assistant.
 - The capture keeps `<reservation or payment attempt ID>:<event>` as a local
   correlation key. `posthog-node` generates a fresh UUIDv7 for each capture
   of these events, so PostHog records repeat captures separately.
-- So exactly one process captures each payment event. A booking payment that
+- So exactly one process captures each payment event. A payment that
   the backend settles for the website (`Checkout.submitReservation`,
-  `continueReservationPayment`, `refreshReservationStatus`, and both payment
-  webhooks) is captured by the backend through `sendPaymentAnalytics`, even
-  when the website hangs up, and its answer lists no `analytics`. The website
-  still records what an answer lists, for a backend from before that. Pass
-  purchases have no reservation, so their payments send no event.
+  `continueReservationPayment`, `refreshReservationStatus`,
+  `PassesCheckout.pay`, `PassesCheckout.refreshPurchaseStatus`, and both
+  payment webhooks) is captured by the backend through `sendPaymentAnalytics`,
+  even when the website hangs up, and its answer lists no `analytics`. The
+  website still records what an answer lists, for a backend from before that.
 - An RPC's events carry the agent traffic of the website's visitor, classified
   in `CallerContextLive` from the user agent and `Signature-Agent` the caller
   headers forward.
@@ -431,6 +433,102 @@ they carry the traffic category and the name of a recognized assistant.
   [account identity contract](#account-identity-contract)); PostHog has not
   confirmed it can erase events for a deleted person, so promise no outcome.
 
+### Pass payments
+
+An Entry pack or Unlimited payment has no reservation
+(`workspaceReservationId` is null). It sends the same `payment` events, so
+revenue insights over `payment completed` include it, but with the
+`ServerAnalytics` subject `unlinked`: a random distinct ID and UUID per event,
+`process_person_profile: false`, no agent or trace fields, and noon of the
+payment's Prague day as its time. Its only own properties are `revenue`,
+`currency`, `provider`, and `failure_reason` on `payment failed`. The privacy
+policy says in section 3 that these payments are counted without identifying
+who paid, lists what is sent, and says a match with our order records stays
+possible, so:
+
+- Never add an order, payment attempt, provider order, account, customer, or
+  pass identifier, a trace ID, or the exact time: records and logs hold those
+  beside the buyer. A new property needs a notice change first.
+- The event isn't anonymous beyond doubt. PostHog stores when it received it
+  (`created_at`), usually within seconds of the change it reports, and a day can
+  have only one pass sale. Someone with our order records or logs can often tell
+  whose payment it was. Never do that except to answer the buyer's own request.
+- An event without `reservation_id` is a pass payment. Nothing links a pass's
+  `payment started` to its `payment completed`, so compare their counts instead
+  of building a funnel. A breakdown by hour means nothing for them.
+- Section 4 of the notice lets a customer object to these records, and an
+  erasure request can cover them too. Never refuse because the events have no
+  identifier. See [find and delete a pass payment's events](#find-and-delete-a-pass-payments-events).
+- `payment completed` goes out once, when the stored payment becomes paid
+  (`changed` on the transition), so a repeated callback, a status refresh, or a
+  retry sends nothing more. The pass payment handler captures it for a payment
+  that a late recovery makes paid.
+- A scheduled Unlimited renewal has no checkout, so it sends no
+  `payment started`, only how it ended.
+- A cancelled or expired checkout may have no `payment abandoned`, for passes and
+  reservations alike. Nexi's callback and the status page send it when Nexi
+  reports a cancellation, while the reconciliation job sends none when Nexi
+  answers that the order has no payment activity.
+- A gift counts once, as its buyer's payment. A fully discounted pass counts
+  with revenue 0, as such a reservation does. A renewal is a payment of its
+  own. A complimentary pass, a claimed gift, and an administrator's pass change
+  have no payment and send nothing.
+- Revenue is gross. A refund sends nothing, for passes and reservations alike.
+  A late capture that is refunded before its order becomes paid is never counted.
+  A late Unlimited payment can become paid and be counted, and then be refunded
+  because its days can't be confirmed.
+
+#### Find and delete a pass payment's events
+
+**The rule: delete an event only when its amount, day, and receive time all fit
+the payment's own recorded times, and it fits no other customer's payment. Leave
+every other event alone.** Prices are fixed, so another customer's event often has
+the same amount and day. A missing event is normal, because some are never sent or
+get lost. Never take the nearest one instead.
+
+1. List every payment attempt of the customer's pass orders, including failed
+   attempts, gifts they paid for, and automatic renewals. The administrator's
+   pass page shows the attempts and the order's paid time. The other times below
+   are only in the stored `payment_attempts` and `orders` records.
+2. For each attempt, note the events that may exist and their recorded times:
+
+   | Event | May exist for | Recorded time | Fits when received |
+   | --- | --- | --- | --- |
+   | `payment started` | An attempt whose payment page opened. An automatic renewal and a fully discounted pass have none | `payment_attempts.provider_order_created_at` | Within two minutes after it |
+   | `payment failed` | A declined attempt, or one whose payment page never opened | `payment_attempts.updated_at` while the attempt is still `failed` | Within two minutes after it |
+   | `payment abandoned` | A cancelled or expired attempt. Often missing: the status page and the reconciliation job can end an attempt without sending it | `payment_attempts.updated_at` while the attempt is still `cancelled` or `expired` | Within two minutes after it |
+   | `payment completed` | A paid order, including one recovered late, an automatic renewal, and a fully discounted pass (revenue 0). An order whose `payment_state` never became `paid` has none, even if a refunded late payment set `paid_at` | `orders.paid_at`, the paid time on the pass page | From it until two minutes after `orders.fulfilled_at`, or after `paid_at` if that's empty |
+
+   One attempt can have up to three: started, then failed or abandoned, then
+   completed after a late recovery. A recovery overwrites the time the attempt
+   first ended. If the logs don't show that time either, there is nothing to
+   compare the failed or abandoned event with, so leave it alone.
+
+   Use our recorded times, not Nexi's. For a recovered payment or a renewal,
+   `paid_at` is when we verified the payment, which can be long after the
+   customer paid.
+3. For each of those events, query project `204184` for that event name with
+   `deployment.environment.name` = `production`, no `reservation_id`, and the
+   attempt's `revenue`, `currency`, and `provider`. Keep an event only if the
+   Prague day of its `timestamp` is the day of the recorded time, and its
+   `created_at` fits the last column. Do this also when only one event matches.
+4. Check each event you kept against the other customers' pass payment attempts
+   with the same amount, currency, and provider. If it fits one of theirs too,
+   leave it alone. For `payment failed` and `payment abandoned`, an attempt that
+   is now `paid` also fits if it was created up to a day before the event arrived
+   and its order wasn't paid yet then, because a recovery hides when it first
+   ended. An attempt has at most one event of each kind, so if more than one still
+   fits, leave them all alone. Another customer's event that arrives very late can
+   still be mistaken for a missing one.
+5. Ask PostHog support to delete each remaining event by its `uuid`. Once the
+   deletion has run, confirm with a HogQL count of those `uuid`s.
+6. Tell the customer what was deleted. If you left an event alone because it also
+   fits another payment or has no recorded time, tell them that we can't tell
+   whether it is theirs and which data we compared.
+
+No setting keeps a customer's later pass payments out of the statistics, so take
+an objection to those to the project owner.
+
 ## Funnel insights
 
 Filter every step to `deployment.environment.name = production`.
@@ -458,8 +556,9 @@ Filter every step to `deployment.environment.name = production`.
   whose subject policy sets the distinct ID, UUID, agent fields,
   `$session_id`, and person processing: `account` (a person-linked
   lifecycle event), `record` (a reservation-keyed lifecycle event), the
-  request's consented `visitor` (skipped without one), or `anonymous` (a
-  random distinct ID per event). `CheckoutAnalytics` picks `account` or
+  request's consented `visitor` (skipped without one), `anonymous` (a
+  random distinct ID per event), or `unlinked` (as `anonymous`, without agent
+  or trace fields and dated by its Prague day, for [pass payments](#pass-payments)). `CheckoutAnalytics` picks `account` or
   `record` by the capture-time rule. `EmailFallbackAnalyticsObserver`
   captures `email provider fallback` with the `anonymous` subject whatever
   the consent, and only `stream` (`transactional` or `marketing`),

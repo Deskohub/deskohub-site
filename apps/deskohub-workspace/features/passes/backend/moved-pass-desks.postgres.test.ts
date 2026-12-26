@@ -53,6 +53,8 @@ import { testSessionProfile } from "@/features/account/backend/customer-authenti
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
+import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
+import { silentCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
@@ -552,6 +554,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   },
                 ]),
             }),
+            Layer.succeed(CheckoutAnalytics, silentCheckoutAnalytics),
             Layer.succeed(OrderPaymentHandlers, {
               byKind: {
                 "pass-purchase": {

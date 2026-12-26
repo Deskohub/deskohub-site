@@ -82,31 +82,92 @@ describe("Checkout analytics over Workspace server analytics", () => {
     });
   });
 
-  // A pass purchase's attempts have no reservation, so a lost reply about one
-  // loses no event.
-  test("sends nothing for a payment without a reservation", async () => {
-    const { layer, messages } = recordCheckoutAnalytics();
+  test("sends a pass payment's amount and day, without an identifier", async () => {
     const attempt = {
       id: Schema.decodeSync(paymentAttemptIdSchema)(
         "019edbd2-82f7-7cc0-8536-f2b3874d62d5"
       ),
+      // Pass purchases have no reservation.
       workspaceReservationId: null,
       provider: "nexi" as const,
-      amount: { value: 35_000, exponent: 2, currency: "CZK" },
+      amount: { value: 115_000, exponent: 2, currency: "CZK" },
     };
-    const timestamp = Temporal.Instant.from("2026-06-17T12:00:00.000Z");
+    const timestamp = Temporal.Instant.from("2026-12-22T23:30:11.393118Z");
+    const { layer, messages } = recordCheckoutAnalytics();
 
-    await Effect.gen(function* () {
-      const analytics = yield* CheckoutAnalytics;
-      yield* analytics.paymentStarted({ attempt, timestamp });
-      yield* analytics.paymentCompleted({ attempt, timestamp });
-      yield* analytics.paymentFailed({
-        attempt,
-        timestamp,
-        failureReason: "nexi_declined",
-      });
-    }).pipe(Effect.provide(layer), Effect.runPromise);
+    await Effect.flatMap(CheckoutAnalytics, (analytics) =>
+      Effect.all([
+        analytics.paymentStarted({ attempt, timestamp }),
+        analytics.paymentCompleted({ attempt, timestamp }),
+        analytics.paymentAbandoned({ attempt, timestamp }),
+        analytics.paymentFailed({
+          attempt,
+          failureReason: "nexi_payment_failed",
+          timestamp,
+        }),
+      ])
+    ).pipe(
+      // A trace's logs name the order and account.
+      Effect.withSpan("synthetic pass payment"),
+      Effect.provide(layer),
+      Effect.runPromise
+    );
 
-    expect(messages).toEqual([]);
+    const sent = {
+      $process_person_profile: false,
+      currency: "CZK",
+      "deployment.environment.name": "development",
+      provider: "nexi",
+      revenue: 1150,
+      "service.name": "workspace-test",
+      "service.namespace": "deskohub-test",
+    };
+    expect(
+      messages.map(({ event, properties }) => [event, properties])
+    ).toEqual([
+      ["payment started", sent],
+      ["payment completed", sent],
+      ["payment abandoned", sent],
+      ["payment failed", { ...sent, failure_reason: "nexi_payment_failed" }],
+    ]);
+    // The stored instant would find the order. In Prague it's the 23rd.
+    expect(messages.map((message) => message.timestamp.toString())).toEqual(
+      Array.from({ length: 4 }, () => "2026-12-23T11:00:00Z")
+    );
+    // No two events share an identity, so they can't be linked either.
+    const identities = messages.flatMap(({ distinctId, uuid }) => [
+      distinctId,
+      uuid,
+    ]);
+    expect(new Set<string>(identities).size).toBe(8);
+    expect(identities.join()).not.toContain(attempt.id);
+  });
+
+  test("keeps a pass payment at noon in Prague on the days the clocks change", async () => {
+    const { layer, messages } = recordCheckoutAnalytics();
+
+    await Effect.flatMap(CheckoutAnalytics, (analytics) =>
+      Effect.forEach(
+        // Each is before the change that day, so in the day's first UTC offset.
+        ["2026-03-29T00:30:00Z", "2026-10-24T22:30:00Z"],
+        (timestamp) =>
+          analytics.paymentCompleted({
+            attempt: {
+              id: Schema.decodeSync(paymentAttemptIdSchema)(
+                "019edbd2-82f7-7cc0-8536-f2b3874d62d5"
+              ),
+              workspaceReservationId: null,
+              provider: "nexi",
+              amount: { value: 115_000, exponent: 2, currency: "CZK" },
+            },
+            timestamp: Temporal.Instant.from(timestamp),
+          })
+      )
+    ).pipe(Effect.provide(layer), Effect.runPromise);
+
+    expect(messages.map((message) => message.timestamp.toString())).toEqual([
+      "2026-03-29T10:00:00Z",
+      "2026-10-25T11:00:00Z",
+    ]);
   });
 });

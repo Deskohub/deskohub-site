@@ -12,7 +12,6 @@ import {
   PassCheckoutRefused,
   type PassCheckoutRequests,
   PassesCheckoutRpcs,
-  type PaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Predicate, Schema } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
@@ -25,7 +24,11 @@ import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
-import { paymentAnalytics } from "../checkout/backend/analytics/captured-payment-analytics";
+import {
+  paymentAnalytics,
+  type RecordedPaymentAnalytics,
+  sendPaymentAnalytics,
+} from "../checkout/backend/analytics/captured-payment-analytics";
 import type { PaymentProviderMode } from "../checkout/backend/payment/payment-provider";
 import {
   checkoutAccountAuthentication,
@@ -61,11 +64,11 @@ import { passCheckoutServices } from "./pass-checkout-services";
 type CheckoutRequest = typeof PassCheckoutRequests.reprice.Type;
 
 /**
- * What a checkout step leaves behind: analytics and fulfillments for the
- * website to deliver, and queue messages published after the step.
+ * What a checkout step leaves behind: payment analytics and queue messages
+ * sent before the step answers, and fulfillments for the website to deliver.
  */
 type PassPaymentEffects = {
-  readonly analytics: (typeof PaymentAnalytics.Type)[];
+  readonly analytics: RecordedPaymentAnalytics[];
   readonly publications: QueuePublication[];
   readonly fulfillments: OrderId[];
 };
@@ -103,11 +106,7 @@ const passCheckoutRuntime = (
     channel: {
       ...websitePaymentChannel({
         provider: input.provider,
-        analytics: {
-          ...paymentAnalytics(effects.analytics),
-          // The answer has no such event, and PostHog gets none for a pass.
-          paymentAbandoned: () => Effect.void,
-        },
+        analytics: paymentAnalytics(effects.analytics),
         publications: effects.publications,
       }),
       passPurchase: makeEntryPackOrderPaymentHandler((orderId) =>
@@ -133,11 +132,12 @@ const passCheckoutRuntime = (
   });
 
 /**
- * What the website delivers after a payment step. Its queue messages are
- * published here once the step has finished, so none are handed back.
+ * What the website delivers after a payment step. Its queue messages and
+ * payment analytics are sent here once the step has finished, so none are
+ * handed back.
  */
 const websiteEffects = (effects: PassPaymentEffects) => ({
-  analytics: effects.analytics,
+  analytics: [],
   fulfillments: effects.fulfillments,
 });
 
@@ -402,7 +402,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
             Effect.tap(() => publishStepMessages(effects))
           )
         )
-      );
+      ).pipe(sendPaymentAnalytics(effects.analytics));
     }),
     "PassesCheckout.refreshPurchaseStatus": Effect.fnUntraced(function* ({
       orderId: id,
@@ -441,7 +441,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
             Effect.tap(() => publishStepMessages(effects))
           )
         )
-      );
+      ).pipe(sendPaymentAnalytics(effects.analytics));
     }),
   })
 ).pipe(Layer.provide(ConfiguredCloudTasksPublisher));

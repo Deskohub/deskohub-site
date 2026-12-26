@@ -136,6 +136,42 @@ describe.skipIf(!testDatabase)("Payment analytics the backend sends", () => {
     expect(flushed).toEqual([1]);
   });
 
+  test("sends a pass payment without linking a consenting buyer, at noon in Prague", async () => {
+    const { accountId, attemptId } = await settledPayment(["grant"]);
+    const passCompleted: typeof WebhookPaymentAnalytics.Type = {
+      kind: "completed",
+      attempt: {
+        id: attemptId,
+        workspaceReservationId: null,
+        provider: "nexi",
+        amount: { value: 115_000, exponent: 2, currency: "CZK" },
+      },
+      timestamp: "2026-12-22T23:30:11.393118Z",
+    };
+
+    expect(await Effect.runPromise(settle(passCompleted))).toBe("settled");
+
+    expect(captured).toHaveLength(1);
+    const [event] = captured;
+    expect(event).toMatchObject({
+      event: "payment completed",
+      timestamp: new Date("2026-12-23T11:00:00.000Z"),
+      options: { process_person_profile: false },
+      properties: {
+        currency: "CZK",
+        revenue: 1150,
+        provider: "nexi",
+      },
+    });
+    expect(event?.distinctId).not.toContain(accountId);
+    expect(event?.distinctId).not.toContain(attemptId);
+    expect(event?.properties).not.toHaveProperty("reservation_id");
+    expect(event?.properties).not.toHaveProperty("payment_attempt_id");
+    expect(event?.properties).not.toHaveProperty("agent_category");
+    expect(event?.properties).not.toHaveProperty("agent_name");
+    expect(flushed).toEqual([1]);
+  });
+
   test("touches PostHog for no step that recorded nothing", async () => {
     await Effect.runPromise(Effect.void.pipe(sendPaymentAnalytics([])));
 

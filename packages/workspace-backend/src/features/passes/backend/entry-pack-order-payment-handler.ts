@@ -29,6 +29,7 @@ import {
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import type { PassPurchaseAccountingSnapshot } from "../../accounting/accounting-document-snapshot-schema";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
+import { CheckoutAnalytics } from "../../checkout/backend/analytics/checkout-analytics.service";
 import { PaymentSubmitDocuments } from "../../checkout/backend/checkout/payment-submit-documents";
 import type {
   AdmittingOrderPaymentHandler,
@@ -53,6 +54,7 @@ import {
 import {
   lifecycleStateError,
   PaymentLifecycleStateError,
+  type PaymentLifecycleTransition,
 } from "../../checkout/backend/repositories/payment-lifecycle-state";
 import {
   type DiscountCommitment,
@@ -210,6 +212,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
   const reservations = yield* Effect.serviceOption(
     WorkspaceReservationRepository
   );
+  const analytics = yield* CheckoutAnalytics;
   const snapshots = yield* AccountingDocumentSnapshots;
   const paymentDocuments = yield* PaymentSubmitDocuments;
   const services = Context.make(WorkspaceDatabase, { db, transaction });
@@ -476,6 +479,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
     return paid;
   });
 
+  /** The pass's paid transition, or undefined when the capture is refunded. */
   const recoverEntryPack = Effect.fn("entryPack.recoverPayment")(function* (
     input: Verification
   ) {
@@ -488,10 +492,10 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       );
     }
     if (attempt.state === "paid")
-      return (
-        order.activePaymentAttemptId === attempt.id &&
+      return order.activePaymentAttemptId === attempt.id &&
         order.paymentState === "paid"
-      );
+        ? transition(attempt, false, order.paidAt ?? attempt.updatedAt)
+        : undefined;
     if (!isEndedUnpaidPaymentState(attempt.state)) {
       return yield* paymentError(
         order.id,
@@ -507,18 +511,21 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         Effect.gen(function* () {
           yield* redeemClaims(order, attempt.id, input.paidAt, true);
           const paid = yield* recordLateCapture(input, attempt, false);
-          yield* setPaid(order, paid, input.paidAt);
-          return true;
+          return yield* setPaid(order, paid, input.paidAt);
         }).pipe(Effect.provide(services))
       ).pipe(
-        Effect.catchTag("DiscountClaimError", () => Effect.succeed(false))
+        Effect.catchTag("DiscountClaimError", () => Effect.succeed(undefined))
       );
-      if (recovered) return true;
+      if (recovered) return recovered;
     }
     yield* recordLateCapture(input, attempt, true);
-    return false;
+    return undefined;
   });
 
+  /**
+   * The pass's paid transition, "prepare" when its days must be held again
+   * first, or undefined when the capture is refunded.
+   */
   const finishUnlimitedRecovery = Effect.fn("unlimitedPass.finishRecovery")(
     function* (
       orderId: OrderId,
@@ -554,7 +561,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
 
       const winningAttempt = order.activePaymentAttemptId === attempt.id;
       if (winningAttempt && order.paymentState === "paid")
-        return "fulfill" as const;
+        return transition(attempt, false, order.paidAt ?? attempt.updatedAt);
 
       const canRecover =
         winningAttempt && isEndedUnpaidPaymentState(order.paymentState);
@@ -597,17 +604,16 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
               ) {
                 return yield* new UnlimitedPassFirstDayEnded();
               }
-              yield* setPaid(order, attempt, capturedAt);
-              return true;
+              return yield* setPaid(order, attempt, capturedAt);
             }).pipe(Effect.provide(services))
           ).pipe(
             Effect.catchTags({
-              DiscountClaimError: () => Effect.succeed(false),
-              UnlimitedPassAdmissionError: () => Effect.succeed(false),
-              UnlimitedPassFirstDayEnded: () => Effect.succeed(false),
+              DiscountClaimError: () => Effect.succeed(undefined),
+              UnlimitedPassAdmissionError: () => Effect.succeed(undefined),
+              UnlimitedPassFirstDayEnded: () => Effect.succeed(undefined),
             })
           );
-          if (recovered) return "fulfill" as const;
+          if (recovered) return recovered;
         }
       }
 
@@ -622,7 +628,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         yield* requireFullPassRefund(attempt, yield* currentInstant);
       }
       if (canRecover) yield* settlePassPurchase(orderId);
-      return "done" as const;
+      return undefined;
     }
   );
 
@@ -660,13 +666,14 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
           reservations.value
         )
       );
-      return yield* transaction(
+      const finished = yield* transaction(
         finishUnlimitedRecovery(
           orderId,
           attemptId,
           ready ? "ready" : "unavailable"
         )
       );
+      return finished === "prepare" ? undefined : finished;
     },
     (effect, orderId) =>
       effect.pipe(
@@ -675,6 +682,21 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         Effect.provide(services)
       )
   );
+
+  /** Counts a payment recovery that made the pass paid, then delivers it. */
+  const deliverRecovered = Effect.fnUntraced(function* (
+    orderId: OrderId,
+    recovered: PaymentLifecycleTransition | undefined
+  ) {
+    if (!recovered) return;
+    if (recovered.changed) {
+      yield* analytics.paymentCompleted({
+        attempt: recovered.attempt,
+        timestamp: recovered.timestamp,
+      });
+    }
+    yield* fulfill(orderId);
+  });
 
   return {
     load: (orderId) =>
@@ -801,13 +823,13 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       };
       const recovered =
         pass?.product === "unlimited"
-          ? (yield* recoverUnlimited(
+          ? yield* recoverUnlimited(
               input.orderId,
               paymentAttemptId,
               verification
-            )) === "fulfill"
+            )
           : yield* transaction(recoverEntryPack(verification));
-      if (recovered) yield* fulfill(input.orderId);
+      yield* deliverRecovered(input.orderId, recovered);
     }, Effect.provide(services)),
     resumeRecovery: Effect.fn("entryPack.resumeRecovery")(function* ({
       orderId,
@@ -820,8 +842,10 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         .from(passPurchases)
         .where(eq(passPurchases.id, orderId));
       if (pass?.product === "unlimited") {
-        if ((yield* recoverUnlimited(orderId, paymentAttemptId)) === "fulfill")
-          yield* fulfill(orderId);
+        yield* deliverRecovered(
+          orderId,
+          yield* recoverUnlimited(orderId, paymentAttemptId)
+        );
       } else if (attempt.refundState === "not_required") {
         yield* fulfill(orderId);
       }

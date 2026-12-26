@@ -32,6 +32,7 @@ Update every locale together.
 | PostHog transactional email | Each campaign email sent to it, including ones it refused before Resend sent them: recipient address, subject, HTML and text body, sender and reply-to; the delivery status of each it accepted | Status readable through the API for 30 days; retention and deletion of the content itself are unverified, so treat it as provider retention. Workspace keeps only the provider message ID and the recipient's delivery status, plus a `posthog_email_deliveries` polling row deleted 30 days after its status settles. Account deletion doesn't reach an email already sent |
 | PostHog email engagement events | `$workflows_email_sent`, `_delivered`, `_bounced`, `_failed`, `_blocked`, `_unsubscribed`, `_opened`, `_link_clicked` per campaign email PostHog sent, carrying `$email_to` (the recipient address) and `$email_subject`; distinct ID per [campaign email identity](posthog-identity-privacy.md#campaign-email-through-posthog) | PostHog retention settings; [person anonymisation](posthog-identity-privacy.md#person-anonymisation) keeps them, so `$email_to` and `$email_subject` stay on the retained events (accepted 2026-11-09); erasing them goes through a manual PostHog support request |
 | PostHog events | Reservation and payment step records, with no contact data: keyed by the reservation ID, or person-linked to the author's account person when the author's current analytics consent decision is a grant ([lifecycle events](posthog-identity-privacy.md#reservation-and-payment-lifecycle-events)) | PostHog retention settings; anonymisation keeps them as pseudonymous records keyed by the account's distinct ID; erasing them, and objections to reservation-keyed ones, go through a manual PostHog support request |
+| PostHog pass payment events | Outcome, failure reason, amount, currency, Prague day, and payment provider of an Entry pack or Unlimited payment, without an identifier; PostHog adds when it received the event | PostHog retention settings. A customer can object (notice section 4) or ask for erasure: staff find the events that fit each payment attempt's recorded times and ask PostHog support to delete them ([steps](posthog-identity-privacy.md#find-and-delete-a-pass-payments-events)) |
 
 ## Transfers outside the EU
 
@@ -135,8 +136,10 @@ in-app. Re-check this table whenever a provider, plan, or region changes.
 - Avatars never enter Neon. See [avatar media storage](avatar-media-storage.md).
 - PostHog has its own retention and erasure limits. See
   [PostHog identity and privacy](posthog-identity-privacy.md).
+- Section 5 of the notice promises the 3-year period for an earlier marketing
+  consent in the table above. Change them together.
 - The privacy policy discloses the consent-free reservation and payment step
-  records in section 3, their agent fields in section 2, and their
+  records and the pass payment statistics in section 3, their agent fields in section 2, and their
   legitimate-interest basis and the right to object in section 4. Keep those lines in sync with the lifecycle event
   contract in
   [PostHog identity and privacy](posthog-identity-privacy.md#reservation-and-payment-lifecycle-events):

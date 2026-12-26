@@ -97,7 +97,11 @@ import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoi
 import { AccountingRecordUnavailable } from "@/features/accounting/backend/sealed-accounting-json";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
-import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
+import {
+  CheckoutAnalytics,
+  type ICheckoutAnalytics,
+} from "@/features/checkout/backend/analytics/checkout-analytics.service";
+import { silentCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
 import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "@/features/checkout/backend/payment/payment-provider";
@@ -273,7 +277,10 @@ const recordAttempt = (
     return id;
   });
 
-const servicesFor = (dotypos: typeof DotyposService.Service) => {
+const servicesFor = (
+  dotypos: typeof DotyposService.Service,
+  analytics: ICheckoutAnalytics = silentCheckoutAnalytics
+) => {
   const db = requireTestDatabase(database);
   return Layer.mergeAll(
     db.layer,
@@ -286,6 +293,7 @@ const servicesFor = (dotypos: typeof DotyposService.Service) => {
     Layer.mock(CustomerAccountSections, {}),
     Layer.mock(EmailConfigTag, {}),
     Layer.mock(EmailServiceTag, {}),
+    Layer.succeed(CheckoutAnalytics, analytics),
     Layer.mock(AccountingDocumentSnapshots, {
       findPassPurchase: () => Effect.undefined,
       recordPassPurchase: () => Effect.void,
@@ -1339,6 +1347,7 @@ it.each([
         Effect.provide(requireTestDatabase(database).layer)
       )
     );
+    const paymentCompleted = mock(() => Effect.void);
     const services = servicesFor(
       withInterruptedHoldRead({
         ...provider.service,
@@ -1355,7 +1364,8 @@ it.each([
             expect(order?.paidAt?.toString()).toBe(now.toString());
             return yield* provider.service.getTables();
           }),
-      })
+      }),
+      { ...silentCheckoutAnalytics, paymentCompleted }
     );
 
     await Effect.runPromise(
@@ -1383,6 +1393,7 @@ it.each([
             operation: "getReservationsByIds",
           },
         });
+        expect(paymentCompleted).not.toHaveBeenCalled();
         const recorded = yield* readState(purchase.id);
         expect(recorded.order?.paymentState).toBe("expired");
         expect(recorded.purchase?.status).toBe("pending_payment");
@@ -1421,6 +1432,7 @@ it.each([
         ).toMatchObject({ recoveriesRetried: 1 });
         const recovered = yield* readState(purchase.id);
         if (refundedAmountValue !== null) {
+          expect(paymentCompleted).not.toHaveBeenCalled();
           expect(recovered.order?.paymentState).toBe("expired");
           expect(recovered.purchase?.status).toBe("void");
           expect(recovered.attempts[0]).toMatchObject({
@@ -1440,6 +1452,22 @@ it.each([
           ).toBe(true);
           return;
         }
+        // Resuming a recovery that already made the pass paid counts nothing
+        // more. Its delivery has no invoice in this fixture.
+        yield* handler
+          .resumeRecovery({ orderId: purchase.id, paymentAttemptId: attemptId })
+          .pipe(Effect.ignore);
+        expect(paymentCompleted.mock.calls).toEqual([
+          [
+            {
+              attempt: expect.objectContaining({
+                id: attemptId,
+                amount: price,
+              }),
+              timestamp: now,
+            },
+          ],
+        ]);
         expect(recovered.order?.paymentState).toBe("paid");
         // The late recovery keeps the verified capture time.
         expect(recovered.order?.paidAt?.toString()).toBe(now.toString());
@@ -2896,6 +2924,9 @@ for (const [result, year, customer] of [
       let currency = "";
       let confirmations = 0;
       let companyName = "New Company";
+      const paymentEvents: string[] = [];
+      const recordEvent = (event: string) => () =>
+        Effect.sync(() => void paymentEvents.push(event));
       const invoiceMail: EmailMessage[] = [];
       const key = {
         id: accountingSnapshotKeyIdSchema.make("RENEWAL_TEST"),
@@ -3196,6 +3227,7 @@ for (const [result, year, customer] of [
                   )
                   .where(eq(passPurchases.renewsPassId, source.id))
               ).toHaveLength(0);
+              expect(paymentEvents).toEqual([]);
               return;
             }
             yield* run(now.add({ hours: 1 }));
@@ -3227,6 +3259,7 @@ for (const [result, year, customer] of [
             expect((yield* readState(successor.id)).order?.paymentState).toBe(
               "pending"
             );
+            expect(paymentEvents).toEqual([]);
             expect((yield* notices).sent).toBe(0);
             settled = true;
             const later = now.add({ hours: declined ? 26 : 2 });
@@ -3237,6 +3270,7 @@ for (const [result, year, customer] of [
               result
             );
             yield* run(later.add({ hours: 1 }), false);
+            expect(paymentEvents).toEqual([declined ? "failed" : "completed"]);
             expect(submitted).toHaveLength(1);
             expect(reads).toHaveLength(3);
             expect((yield* notices).sent).toBe(declined ? 1 : 0);
@@ -3333,7 +3367,13 @@ for (const [result, year, customer] of [
           }).pipe(
             Effect.provide(
               Layer.mergeAll(
-                servicesFor(loseHold ? racingProvider : provider.service),
+                servicesFor(loseHold ? racingProvider : provider.service, {
+                  ...silentCheckoutAnalytics,
+                  paymentStarted: recordEvent("started"),
+                  paymentCompleted: recordEvent("completed"),
+                  paymentFailed: recordEvent("failed"),
+                  paymentAbandoned: recordEvent("abandoned"),
+                }),
                 accounting,
                 TestClock.layer()
               )
