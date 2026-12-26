@@ -1,5 +1,6 @@
 import { Cause, Effect, Option, Predicate } from "effect";
 import { failuresAsDefects, isRecoverableCause } from "./recoverable-cause";
+import { isRejectedToken } from "./sealed-state-error";
 
 type Answer = { readonly _tag: string };
 
@@ -16,9 +17,31 @@ export const logUnavailableCause = <E>(answer: Answer, cause: Cause.Cause<E>) =>
     cause,
   });
 
-/** Whether a refusal was worded over another failure, such as a provider's. */
+/**
+ * Logs a failure the call answers with an ordinary value, such as a
+ * `retryable` status, which `answer` names. The client sees no error then, so
+ * this line is the only sign of it.
+ */
+export const logUnavailableFailure = <E>(answer: string, failure: E) =>
+  logUnavailableCause({ _tag: answer }, Cause.fail(failure));
+
+/**
+ * Whether a refusal was worded over another failure, such as a provider's. A
+ * rejected token's cause only says why the token didn't open.
+ */
 const hidesFailure = <E>(failure: E) =>
-  Predicate.hasProperty(failure, "cause") && failure.cause !== undefined;
+  Predicate.hasProperty(failure, "cause") &&
+  failure.cause !== undefined &&
+  !isRejectedToken(failure);
+
+/** A refusal is no fault, so only the failure it hides is logged. */
+const logRefusalOver = <E>(answer: Answer, failure: E, cause: Cause.Cause<E>) =>
+  Effect.logWarning("RPC call refused over a failure", {
+    answer: answer._tag,
+    cause,
+  }).pipe(
+    Effect.when(Effect.succeed(Cause.hasDies(cause) || hidesFailure(failure)))
+  );
 
 /**
  * Answers a failed or crashed call with `unavailable`, after logging the
@@ -51,21 +74,41 @@ export const answerUnavailable =
         }
         const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
         const refused = failure === undefined ? undefined : refusal?.(failure);
-        if (refused === undefined) {
+        if (failure === undefined || refused === undefined) {
           const answer = unavailable(failure);
           return Effect.andThen(
             logUnavailableCause(answer, cause),
             Effect.fail(answer)
           );
         }
-        return Effect.logWarning("RPC call refused over a failure", {
-          answer: refused._tag,
-          cause,
-        }).pipe(
-          Effect.when(
-            Effect.succeed(Cause.hasDies(cause) || hidesFailure(failure))
-          ),
-          Effect.andThen(Effect.fail(refused))
+        return Effect.andThen(
+          logRefusalOver(refused, failure, cause),
+          Effect.fail(refused)
         );
       }
+    );
+
+/**
+ * `answerUnavailable` for a call whose client tells a crash apart from an
+ * answer: a failure is logged and worded by `answer`, and a crash stays a
+ * crash, which `CallerContextLive` logs for every call. `isRefusal` tells the
+ * failures the client caused or can act on, which are logged as refusals.
+ */
+export const answerFailure =
+  <E, Worded extends Answer>(
+    answer: (failure: E) => Worded,
+    isRefusal: (failure: E) => boolean = () => false
+  ) =>
+  <A, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, Worded, R> =>
+    self.pipe(
+      Effect.tapCause((cause) =>
+        Option.match(Cause.findErrorOption(cause), {
+          onNone: () => Effect.void,
+          onSome: (failure) =>
+            isRefusal(failure)
+              ? logRefusalOver(answer(failure), failure, cause)
+              : logUnavailableCause(answer(failure), cause),
+        })
+      ),
+      Effect.mapError(answer)
     );

@@ -11,6 +11,7 @@ import {
   type ReservationPromotionPreview,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { CalendarResourceConfig } from "../../shared/calendar-resource-config";
 import {
   CalendarDiscountReads,
@@ -37,26 +38,27 @@ const promotionPreview = PromotionCodeProvider.withLabels(
   )
 );
 
+const orUnavailable = answerFailure(() => new ReservationPricingUnavailable());
+
 export const ReservationPricingRpcHandlers = ReservationPricingRpcs.toLayer(
   ReservationPricingRpcs.of({
-    "ReservationPricing.advertisement": Effect.fnUntraced(
-      function* (input: typeof ReservationAdvertisement.Type) {
-        const { locale } = yield* Caller;
-        const bookedAt = yield* Schema.decodeEffect(instantFromIsoStringSchema)(
-          input.bookedAt
-        );
-        const calendarSource = yield* Schema.decodeUnknownEffect(
-          Schema.NullOr(CalendarSalesSourceSchema)
-        )(input.calendarSource);
-        return yield* priceAdvertisement({
-          ...input,
-          calendarSource,
-          bookedAt,
-          locale,
-        });
-      },
-      Effect.mapError(() => new ReservationPricingUnavailable())
-    ),
+    "ReservationPricing.advertisement": Effect.fnUntraced(function* (
+      input: typeof ReservationAdvertisement.Type
+    ) {
+      const { locale } = yield* Caller;
+      const bookedAt = yield* Schema.decodeEffect(instantFromIsoStringSchema)(
+        input.bookedAt
+      );
+      const calendarSource = yield* Schema.decodeUnknownEffect(
+        Schema.NullOr(CalendarSalesSourceSchema)
+      )(input.calendarSource);
+      return yield* priceAdvertisement({
+        ...input,
+        calendarSource,
+        bookedAt,
+        locale,
+      });
+    }, orUnavailable),
     "ReservationPricing.previewCode": Effect.fnUntraced(
       function* (input: typeof ReservationPromotionPreview.Type) {
         const { locale } = yield* Caller;
@@ -73,11 +75,7 @@ export const ReservationPricingRpcHandlers = ReservationPricingRpcs.toLayer(
           locale,
         });
       },
-      (effect) =>
-        effect.pipe(
-          Effect.provide(promotionPreview),
-          Effect.mapError(() => new ReservationPricingUnavailable())
-        )
+      (effect) => effect.pipe(Effect.provide(promotionPreview), orUnavailable)
     ),
     "ReservationPricing.calendarDiscounts": ({ bookingDate }) =>
       Effect.flatMap(CalendarResourceConfig, ({ salesCalendarId }) =>
@@ -85,9 +83,6 @@ export const ReservationPricingRpcHandlers = ReservationPricingRpcs.toLayer(
           calendarId: salesCalendarId,
           bookingDate,
         })
-      ).pipe(
-        Effect.provide(CalendarDiscountReads),
-        Effect.mapError(() => new ReservationPricingUnavailable())
-      ),
+      ).pipe(Effect.provide(CalendarDiscountReads), orUnavailable),
   })
 );

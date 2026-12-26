@@ -103,7 +103,7 @@ const asMarketingFailure = <A, E, R>(self: Effect.Effect<A, E, R>) =>
     Effect.mapError((error) =>
       error instanceof MarketingPreferencesMutationError
         ? error
-        : MarketingPreferencesMutationError.unavailable()
+        : MarketingPreferencesMutationError.unavailable(error)
     )
   );
 

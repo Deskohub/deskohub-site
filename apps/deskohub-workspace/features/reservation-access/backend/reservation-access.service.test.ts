@@ -14,7 +14,10 @@ import {
   reservationAccessGrantIdSchema,
   reservationAccessProvisioningStaleAfterMilliseconds,
 } from "../reservation-access";
-import { ReservationAccessRepository } from "./reservation-access.repository";
+import {
+  ReservationAccessRepository,
+  ReservationAccessStorageError,
+} from "./reservation-access.repository";
 import {
   getReservationAccessInterval,
   logReservationReconciliationFailure,
@@ -1045,18 +1048,64 @@ describe("ReservationAccessService", () => {
     );
   });
 
+  test("keeps the storage failure behind each step that couldn't issue a code", async () => {
+    const storageFailure = new ReservationAccessStorageError({
+      operation: "load",
+      message: "Synthetic storage failure",
+    });
+    const failed = () => Effect.fail(storageFailure);
+    const working = {
+      findByReservationId: () => Effect.succeed(null),
+      ensure: () => Effect.succeed({ ...grant, state: "pending" as const }),
+      claim: () => Effect.succeed("claimed" as const),
+      markIssued: () => Effect.void,
+      markUncertain: () => Effect.void,
+    };
+    for (const step of [
+      { findByReservationId: failed },
+      { ensure: failed },
+      { claim: failed },
+      { markIssued: failed },
+    ]) {
+      const result = await Effect.gen(function* () {
+        const service = yield* ReservationAccessService;
+        return yield* service
+          .issueForReservation(reservation)
+          .pipe(Effect.result);
+      }).pipe(
+        Effect.provide(
+          ReservationAccessService.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(ReservationAccessRepository, {
+                  ...working,
+                  ...step,
+                }),
+                Layer.mock(IgloohomeService, {
+                  issueHourlyAlgoPin: () =>
+                    Effect.succeed({ pin: accessCode, pinId }),
+                })
+              )
+            )
+          )
+        ),
+        Effect.runPromise
+      );
+      expect(Result.isFailure(result) && result.failure.cause).toBe(
+        storageFailure
+      );
+    }
+  });
+
   test("records an ambiguous provider result and never retries it", async () => {
     const markUncertain = mock(() => Effect.void);
     const markFailed = mock(() => Effect.void);
-    const issueHourlyAlgoPin = mock(() =>
-      Effect.fail(
-        new IgloohomeRequestError({
-          operation: "issue_hourly_algopin",
-          outcome: "ambiguous",
-          message: "unknown outcome",
-        })
-      )
-    );
+    const requestError = new IgloohomeRequestError({
+      operation: "issue_hourly_algopin",
+      outcome: "ambiguous",
+      message: "unknown outcome",
+    });
+    const issueHourlyAlgoPin = mock(() => Effect.fail(requestError));
     const result = await Effect.gen(function* () {
       const service = yield* ReservationAccessService;
       return yield* service
@@ -1087,6 +1136,7 @@ describe("ReservationAccessService", () => {
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) {
       expect(result.failure.outcome).toBe("uncertain");
+      expect(result.failure.cause).toBe(requestError);
     }
     expect(issueHourlyAlgoPin).toHaveBeenCalledTimes(1);
     expect(markUncertain).toHaveBeenCalledTimes(1);

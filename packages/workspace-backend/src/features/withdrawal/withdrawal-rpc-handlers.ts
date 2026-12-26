@@ -2,6 +2,7 @@ import { CurrentCustomerSession } from "@deskohub/workspace-customer-api";
 import {
   CustomerAccountAccessError,
   type CustomerAccountId,
+  isCustomerAccountRefusal,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   toWithdrawalQuoteData,
@@ -13,6 +14,7 @@ import {
   WithdrawalUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { accountAccessRefused } from "../account/account-rpc-handlers";
@@ -71,14 +73,13 @@ const recording = WithdrawalRecording.Default.pipe(
  * Account failures answer as the account's refusal; the ledger's, a
  * contract read's or the runtime's own failure as an unavailable withdrawal.
  */
-const refusedAs = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError((error) =>
-      error instanceof CustomerAccountAccessError
-        ? accountAccessRefused(error)
-        : new WithdrawalUnavailable()
-    )
-  );
+const refusedAs = answerFailure(
+  (error) =>
+    error instanceof CustomerAccountAccessError
+      ? accountAccessRefused(error)
+      : new WithdrawalUnavailable(),
+  isCustomerAccountRefusal
+);
 
 const contractRef = (contract: {
   readonly kind: WithdrawableContractRef["kind"];

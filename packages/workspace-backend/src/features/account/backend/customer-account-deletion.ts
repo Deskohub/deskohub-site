@@ -56,9 +56,8 @@ type CustomerAccountDeletionError =
   | SavedCardError;
 
 /**
- * The fixed, low-cardinality fields a deletion that stays retryable logs.
- * The failure itself stays out of the log: its message and cause can carry
- * raw database or provider output.
+ * The fixed, low-cardinality fields a deletion that stays retryable logs
+ * beside the failure itself.
  */
 const retryableDeletionLogFields = (
   failure: CustomerAccountDeletionError
@@ -225,6 +224,7 @@ export const expireLinkedDotyposProfile = (
               {
                 code: "account.deletion.retryable",
                 ...retryableDeletionLogFields(failure),
+                cause: failure,
               }
             )
       )

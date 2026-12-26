@@ -18,6 +18,7 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, type Layer } from "effect";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
+import { logStandingOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import type { CustomerProfileService } from "../../account/backend/customer-profile.service";
 import {
@@ -131,6 +132,7 @@ export const readAccountEntryPackHoldings = Effect.fn(
     (standing.kind !== "linked" && standing.kind !== "unlinked") ||
     standing.reviewMarker !== "absent"
   ) {
+    yield* logStandingOutage(standing);
     return "unavailable" satisfies AccountEntryPackHoldings;
   }
 
@@ -182,7 +184,10 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
 )(function* () {
   const account = yield* CurrentCustomerAccount;
   const standing = yield* account.peek;
-  if (standing.kind === "unavailable") return "unavailable" as const;
+  if (standing.kind === "unavailable") {
+    yield* logStandingOutage(standing);
+    return "unavailable" as const;
+  }
   if (standing.kind !== "linked" && standing.kind !== "unlinked") return [];
   if (standing.reviewMarker === "unreadable") return "unavailable" as const;
 
@@ -193,10 +198,10 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
       passes: listHeldUnlimitedPasses(accountId),
       now: currentInstant,
       autoRenewals: listUnlimitedAutoRenewals(accountId).pipe(
-        catchRecoverableCause(() =>
-          Effect.logWarning("account.unlimited-auto-renewals.unavailable").pipe(
-            Effect.as("unavailable" as const)
-          )
+        catchRecoverableCause((cause) =>
+          Effect.logWarning("account.unlimited-auto-renewals.unavailable", {
+            cause,
+          }).pipe(Effect.as("unavailable" as const))
         )
       ),
     },

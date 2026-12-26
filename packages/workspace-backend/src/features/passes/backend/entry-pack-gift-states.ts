@@ -163,7 +163,7 @@ export const recoverEntryPackGiftClaims = (
   verifiedSignInAt === undefined
     ? Effect.void
     : claimEntryPackGifts(accountId, verifiedSignInAt).pipe(
-        Effect.catch(() =>
-          Effect.logWarning("Entry pack gift claim recovery failed")
+        Effect.catch((cause) =>
+          Effect.logWarning("Entry pack gift claim recovery failed", { cause })
         )
       );

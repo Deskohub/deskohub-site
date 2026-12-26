@@ -784,9 +784,10 @@ const continueUnlimitedPassPurchase = Effect.fn(
           new EntryPackPurchaseError({ reason: "holds-unavailable" });
       }
       yield* releaseUnlimitedPassDays(voided).pipe(
-        Effect.catch(() =>
+        Effect.catch((cause) =>
           Effect.logWarning(
-            "Unlimited pass hold compensation needs reconciliation"
+            "Unlimited pass hold compensation needs reconciliation",
+            { cause }
           )
         )
       );

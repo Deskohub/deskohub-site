@@ -11,6 +11,7 @@ import {
 } from "@deskohub/workspace-domain/features/discounts/contracts";
 import { moneyEquals } from "@deskohub/workspace-domain/shared/money/money";
 import { Context, Effect, Layer, Match } from "effect";
+import { logUnavailableFailure } from "../../../../shared/answer-unavailable";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import {
   type CheckoutReferralEvaluation,
@@ -18,6 +19,7 @@ import {
   type ReferralOutage,
 } from "../../../referrals/contracts";
 import { ReferralService } from "../../../referrals/referral.service";
+import { isCheckoutRefusal } from "../../checkout-refusal";
 import {
   CheckoutPricingService,
   type ICheckoutPricingService,
@@ -79,6 +81,12 @@ export interface ICheckoutReferralService {
     readonly locale: Locale;
   }) => Effect.Effect<CheckoutReferralResult>;
 }
+
+/** Logs a failure answered as `providerUnavailable`, unless it's a refusal. */
+const logOutage = <E>(failure: E) =>
+  isCheckoutRefusal(failure)
+    ? Effect.void
+    : logUnavailableFailure("unavailable", failure);
 
 const codeUnavailable: CheckoutReferralUnavailable = {
   status: "unavailable",
@@ -257,6 +265,9 @@ export class CheckoutReferralService extends Context.Service<
             .evaluateCheckoutReferral({ code: input.code, dotyposCustomerId })
             .pipe(Effect.result);
           if (evaluation._tag === "Failure") {
+            if (!(evaluation.failure instanceof ReferralError)) {
+              yield* logOutage(evaluation.failure);
+            }
             return getEvaluationRejection(evaluation.failure);
           }
           const referralInput = getCarriedReferral({
@@ -307,6 +318,7 @@ export class CheckoutReferralService extends Context.Service<
             // Every other failure is an outage, never a verdict on the code:
             // the referral registry's code-kind lookup, the stored customer
             // identity, pricing and affirmation, storage, or the seal.
+            Effect.tapError(logOutage),
             Effect.orElseSucceed(() => providerUnavailable),
             Effect.provideService(SealedStateKeys, sealedStateKeys)
           )

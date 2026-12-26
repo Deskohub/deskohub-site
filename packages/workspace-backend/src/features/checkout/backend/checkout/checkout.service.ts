@@ -72,7 +72,7 @@ import {
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { formatWorkspaceReservationNote } from "../reservation/dotypos-reservation.adapter";
-import { CheckoutError } from "./checkout-error";
+import { CheckoutError, CheckoutRefused } from "./checkout-error";
 import {
   CheckoutPricingService,
   type PaymentPriceAffirmation,
@@ -150,7 +150,7 @@ const ensureReservationHasNotEnded = Effect.fn(
         // the current offers instead of creating a payment attempt at old
         // amounts.
         if (!isWorkspaceCoworkCurrentProductTier(coworkReservation.entryTier)) {
-          return new CheckoutError({
+          return new CheckoutRefused({
             code: "cowork_offer_replaced",
             message:
               "This cowork offer is no longer available. Please start a new reservation with the current offers.",
@@ -162,7 +162,7 @@ const ensureReservationHasNotEnded = Effect.fn(
         // before the current local date. Idempotent
         // provider-session reuse above is not affected.
         if (isCoworkReservationExclusiveEndReached(coworkReservation)) {
-          return new CheckoutError({
+          return new CheckoutRefused({
             code: "cowork_reservation_ended",
             message:
               coworkReservation.entryTier === "open-space"
@@ -174,21 +174,21 @@ const ensureReservationHasNotEnded = Effect.fn(
       },
       "meeting-room": (meetingRoomReservation) => {
         if (!hasReservationIntervalEnded(meetingRoomReservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "meeting_room_reservation_ended",
           message: "Meeting-room reservation has already ended.",
         });
       },
       table: (reservation) => {
         if (!hasReservationIntervalEnded(reservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "table_reservation_ended",
           message: "Team Table reservation has already ended.",
         });
       },
       office: (officeReservation) => {
         if (!hasOfficeReservationEnded(officeReservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "office_reservation_ended",
           message: "Office reservation has already ended.",
         });
@@ -204,7 +204,7 @@ const ensureReservationHasNotEnded = Effect.fn(
 });
 
 const savedCardUnavailable = () =>
-  new CheckoutError({
+  new CheckoutRefused({
     code: "checkout_failed",
     message: "The selected payment card is unavailable.",
   });
@@ -1089,7 +1089,7 @@ export function makeCheckoutServiceLayer({
               "Hosted payment checkout rejected: missing legal consent"
             );
 
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "legal_consent_required",
               message: "Legal consent is required before checkout.",
             });
@@ -1134,7 +1134,7 @@ export function makeCheckoutServiceLayer({
           const entryPackFunded =
             "entryPack" in state.quote && Boolean(state.quote.entryPack);
           if (entryPackFunded && input.method === "qr") {
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "checkout_failed",
               message: "Entry pack add-ons are payable by card.",
             });
@@ -1178,7 +1178,7 @@ export function makeCheckoutServiceLayer({
           if (progressResult) return progressResult;
 
           if (entryPackFunded && !(yield* passRelease.isOpen)) {
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "entry_pack_unavailable",
               message: "Entry pack funding is unavailable for this checkout.",
             });
@@ -1222,7 +1222,7 @@ export function makeCheckoutServiceLayer({
               "Hosted payment checkout rejected: missing early performance consent"
             );
 
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "early_performance_consent_required",
               message: "Early performance consent is required before checkout.",
             });
@@ -1378,11 +1378,17 @@ export function makeCheckoutServiceLayer({
                     ? input.fio
                     : undefined;
                 const startQrPayment = Effect.gen(function* () {
-                  if (!eligibleFio || !lifecycle || !qrPayments || !fioWake) {
-                    return yield* new CheckoutError({
+                  if (!eligibleFio) {
+                    return yield* new CheckoutRefused({
                       code: "checkout_failed",
                       message:
                         "QR transfer is unavailable for this reservation.",
+                    });
+                  }
+                  if (!lifecycle || !qrPayments || !fioWake) {
+                    return yield* new CheckoutError({
+                      code: "checkout_failed",
+                      message: "QR transfers are not set up.",
                     });
                   }
                   yield* reconfirmPayableCheckout(checkout);
@@ -1500,11 +1506,12 @@ export function makeCheckoutServiceLayer({
             .pipe(
               Effect.catchTag(
                 "CustomerAccountAccessError",
-                () =>
+                (cause) =>
                   new CheckoutError({
                     code: "checkout_failed",
                     message:
                       "Reservation checkout is unavailable for this account.",
+                    cause,
                   })
               )
             );
