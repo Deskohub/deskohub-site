@@ -18,6 +18,7 @@ const failureWith = (diagnosticCode?: WorkspaceE2EDiagnosticCode) =>
 
 test("recognizes the failures the Nexi sandbox itself shows", () => {
   for (const code of [
+    "nexi_hosted_card_entry_provider_server_error",
     "nexi_hosted_continue_provider_error_page",
     "nexi_hosted_return_provider_error_page",
     "nexi_hosted_continue_card_submission_rejected",
@@ -36,6 +37,7 @@ test("recognizes the failures the Nexi sandbox itself shows", () => {
 test("leaves every other failure to stop the run", () => {
   for (const error of [
     failureWith(),
+    failureWith("nexi_hosted_card_entry_card_entry_incomplete"),
     failureWith("nexi_hosted_continue_card_entry_incomplete"),
     failureWith("nexi_hosted_continue_card_entry_ready"),
     failureWith("nexi_hosted_pay_card_entry_ready"),
