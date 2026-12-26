@@ -1,5 +1,6 @@
 import { Effect, Match, Option, Order, Predicate, Schema } from "effect";
 import Mustache from "mustache";
+import type { PostHogFeatureFlagSnapshot } from "./contract";
 import type { PostHogFeatureFlagDefinition } from "./definitions";
 import { PostHogFeatureFlagError } from "./errors";
 
@@ -75,12 +76,10 @@ interface PostHogFeatureFlagSnapshotTemplateView {
 }
 
 /**
- * Renders the constant value of each of `keys` from `definitions`, read at
+ * The constant value of each of `keys` from `definitions`, read at
  * `generatedAt`. A key without a definition depends on the request.
  */
-export const renderPostHogFeatureFlagSnapshot = Effect.fn(
-  "renderPostHogFeatureFlagSnapshot"
-)(function* ({
+export const makePostHogFeatureFlagSnapshot = ({
   definitions,
   generatedAt,
   keys,
@@ -88,22 +87,34 @@ export const renderPostHogFeatureFlagSnapshot = Effect.fn(
   readonly definitions: readonly PostHogFeatureFlagDefinition[];
   readonly generatedAt: Date;
   readonly keys: readonly string[];
-}) {
+}): PostHogFeatureFlagSnapshot => {
   const constantValues = new Map(
     definitions.map(({ constantEnabledValue, key }) => [
       key,
       constantEnabledValue,
     ])
   );
+  return {
+    generatedAt: generatedAt.toISOString(),
+    constantValues: Object.fromEntries(
+      keys.map((key) => [key, constantValues.get(key) ?? null])
+    ),
+  };
+};
+
+/** Renders the generated source file of a snapshot. */
+export const renderPostHogFeatureFlagSnapshot = Effect.fn(
+  "renderPostHogFeatureFlagSnapshot"
+)(function* ({ constantValues, generatedAt }: PostHogFeatureFlagSnapshot) {
   const template = yield* readTemplate("feature-flag-snapshot.ts.mustache");
 
   return Mustache.render(template, {
-    generatedAtLiteral: JSON.stringify(generatedAt.toISOString()),
-    featureFlags: [...new Set(keys)]
-      .toSorted((left, right) => left.localeCompare(right))
-      .map((key) => ({
+    generatedAtLiteral: JSON.stringify(generatedAt),
+    featureFlags: Object.entries(constantValues)
+      .toSorted(([left], [right]) => left.localeCompare(right))
+      .map(([key, value]) => ({
         keyLiteral: JSON.stringify(key),
-        constantValueLiteral: JSON.stringify(constantValues.get(key) ?? null),
+        constantValueLiteral: JSON.stringify(value),
       })),
   } satisfies PostHogFeatureFlagSnapshotTemplateView);
 });

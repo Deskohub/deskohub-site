@@ -154,78 +154,75 @@ function PassActionDialog({
           </Button>
         </DialogTrigger>
         <DialogContent className="sm:max-w-lg" locale={locale}>
-          {/* The content keeps its padding while it scrolls on short screens. */}
-          <div className="-m-6 max-h-[90dvh] overflow-y-auto p-6">
-            <DialogHeader>
-              <DialogTitle>{title}</DialogTitle>
-              <DialogDescription>
-                {refusal
-                  ? describePassChangeRefusal(refusal, locale)
-                  : description}
-              </DialogDescription>
-            </DialogHeader>
-            {refusal ? (
-              <DialogFooter>
-                <DialogClose asChild>
-                  <Button type="button" variant="secondary">
-                    {m.passActionsClose({}, { locale })}
-                  </Button>
-                </DialogClose>
-              </DialogFooter>
-            ) : (
-              <>
-                {beforeForm}
-                <form
-                  aria-busy={isExecuting}
-                  className="grid gap-4"
-                  onSubmit={submit}
-                >
-                  {/* Chromium can drop a date field's size container inside a fieldset. */}
-                  <div className="grid min-w-0 gap-4" inert={isExecuting}>
-                    {children}
-                    <label className={field} htmlFor={reasonId}>
-                      {m.passActionsReason({}, { locale })}
-                      <Textarea
-                        id={reasonId}
-                        name="reason"
-                        required
-                        maxLength={500}
-                        rows={2}
-                      />
-                    </label>
-                  </div>
-                  <div role="alert">
-                    {error && (
-                      <AdministrationAlert status="error">
-                        {error}
-                      </AdministrationAlert>
-                    )}
-                  </div>
-                  <DialogFooter>
-                    <DialogClose asChild>
-                      <Button
-                        disabled={isExecuting}
-                        type="button"
-                        variant="secondary"
-                      >
-                        {destructive
-                          ? m.passActionsKeep({}, { locale })
-                          : m.passActionsClose({}, { locale })}
-                      </Button>
-                    </DialogClose>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>
+              {refusal
+                ? describePassChangeRefusal(refusal, locale)
+                : description}
+            </DialogDescription>
+          </DialogHeader>
+          {refusal ? (
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="secondary">
+                  {m.passActionsClose({}, { locale })}
+                </Button>
+              </DialogClose>
+            </DialogFooter>
+          ) : (
+            <>
+              {beforeForm}
+              <form
+                aria-busy={isExecuting}
+                className="grid gap-4"
+                onSubmit={submit}
+              >
+                {/* Chromium can drop a date field's size container inside a fieldset. */}
+                <div className="grid min-w-0 gap-4" inert={isExecuting}>
+                  {children}
+                  <label className={field} htmlFor={reasonId}>
+                    {m.passActionsReason({}, { locale })}
+                    <Textarea
+                      id={reasonId}
+                      name="reason"
+                      required
+                      maxLength={500}
+                      rows={2}
+                    />
+                  </label>
+                </div>
+                <div role="alert">
+                  {error && (
+                    <AdministrationAlert status="error">
+                      {error}
+                    </AdministrationAlert>
+                  )}
+                </div>
+                <DialogFooter>
+                  <DialogClose asChild>
                     <Button
                       disabled={isExecuting}
-                      type="submit"
-                      variant="primary"
-                      tone={destructive ? "danger" : undefined}
+                      type="button"
+                      variant="secondary"
                     >
-                      {submitLabel}
+                      {destructive
+                        ? m.passActionsKeep({}, { locale })
+                        : m.passActionsClose({}, { locale })}
                     </Button>
-                  </DialogFooter>
-                </form>
-              </>
-            )}
-          </div>
+                  </DialogClose>
+                  <Button
+                    disabled={isExecuting}
+                    type="submit"
+                    variant="primary"
+                    tone={destructive ? "danger" : undefined}
+                  >
+                    {submitLabel}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </>
+          )}
         </DialogContent>
       </Dialog>
       {feedback && (

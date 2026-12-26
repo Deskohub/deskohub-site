@@ -1,16 +1,8 @@
-// Decides whether a commit on main should publish a mobile over-the-air update,
-// and guards against stale reruns superseding a newer compatible publication.
-//
-// Usage (from repo root):
-//   bun apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts decide \
-//     --event push|workflow_dispatch [--before <sha>] --head <sha> --main <ref>
-//   bun apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts verify-on-main \
-//     --event-head <sha> --main <ref>
-//
-// Prints GitHub Actions output lines (`should-publish=true|false` and
-// `reason=...`) to stdout.
+// Decides whether a range of commits changes what the native mobile bundle
+// ships, so an over-the-air update of it would differ. `mobile-ota-release.ts`
+// decides which commit may be published.
 
-import { parseArgs } from "node:util";
+import { readChangedFiles, readGitFile } from "./git-history";
 
 export interface LockfileWorkspace {
   readonly name?: string;
@@ -464,29 +456,6 @@ export const evaluateMobileOtaChange = ({
   };
 };
 
-const runGit = (
-  args: readonly string[]
-): {
-  readonly ok: boolean;
-  readonly stdout: string;
-  readonly stderr: string;
-} => {
-  const proc = Bun.spawnSync(["git", ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  return {
-    ok: proc.exitCode === 0,
-    stdout: new TextDecoder().decode(proc.stdout),
-    stderr: new TextDecoder().decode(proc.stderr),
-  };
-};
-
-const readGitFile = (ref: string, path: string): string | null => {
-  const result = runGit(["show", `${ref}:${path}`]);
-  return result.ok ? result.stdout : null;
-};
-
 const readPatchedDependenciesAtRef = (
   ref: string
 ): Readonly<Record<string, string>> | null => {
@@ -499,40 +468,6 @@ const readPatchedDependenciesAtRef = (
     return null;
   }
 };
-
-const readChangedFiles = (
-  fromRef: string,
-  toRef: string
-): readonly string[] => {
-  // `--no-renames` reports both the deleted source and added destination when a
-  // file is renamed (e.g. moving `widget.native.tsx` to `widget.web.tsx`), and
-  // `-z` avoids path quoting.
-  const result = runGit([
-    "diff",
-    "--no-renames",
-    "--name-only",
-    "-z",
-    fromRef,
-    toRef,
-  ]);
-  if (!result.ok) {
-    throw new Error(
-      `git diff --no-renames --name-only -z ${fromRef} ${toRef} failed: ${result.stderr.trim()}`
-    );
-  }
-  return result.stdout.split("\0").filter((line) => line !== "");
-};
-
-const resolveCommit = (ref: string): string => {
-  const result = runGit(["rev-parse", "--verify", `${ref}^{commit}`]);
-  if (!result.ok) {
-    throw new Error(`Could not resolve commit ${ref}: ${result.stderr.trim()}`);
-  }
-  return result.stdout.trim();
-};
-
-const isAncestor = (ancestor: string, descendant: string): boolean =>
-  runGit(["merge-base", "--is-ancestor", ancestor, descendant]).ok;
 
 export const evaluateRangeAtGitRefs = (
   fromRef: string,
@@ -555,132 +490,3 @@ export const evaluateRangeAtGitRefs = (
       : {}),
   });
 };
-
-export const checkHeadCurrentOnMain = (
-  headRef: string,
-  mainRef: string
-): MobileOtaDecision => {
-  const headSha = resolveCommit(headRef);
-  const mainSha = resolveCommit(mainRef);
-  if (!isAncestor(headSha, mainSha)) {
-    return {
-      shouldPublish: false,
-      reason: `commit ${headSha.slice(0, 12)} is not on ${mainRef} (${mainSha.slice(0, 12)})`,
-    };
-  }
-  if (headSha === mainSha) {
-    return {
-      shouldPublish: true,
-      reason: `commit ${headSha.slice(0, 12)} is current on ${mainRef}`,
-    };
-  }
-  const newer = evaluateRangeAtGitRefs(headSha, mainSha);
-  if (newer.shouldPublish) {
-    return {
-      shouldPublish: false,
-      reason: `superseded by ${mainRef} (${mainSha.slice(0, 12)}): ${newer.reason}`,
-    };
-  }
-  return {
-    shouldPublish: true,
-    reason: `no newer mobile changes between ${headSha.slice(0, 12)} and ${mainRef} (${mainSha.slice(0, 12)})`,
-  };
-};
-
-export const verifyEventCommitOnMain = (
-  eventHeadRef: string,
-  mainRef: string
-): MobileOtaDecision => {
-  const eventSha = resolveCommit(eventHeadRef);
-  const mainSha = resolveCommit(mainRef);
-  if (!isAncestor(eventSha, mainSha)) {
-    return {
-      shouldPublish: false,
-      reason: `event commit ${eventSha.slice(0, 12)} is not an ancestor of ${mainRef} (${mainSha.slice(0, 12)})`,
-    };
-  }
-  if (eventSha === mainSha) {
-    return {
-      shouldPublish: true,
-      reason: `publishing current ${mainRef} (${mainSha.slice(0, 12)})`,
-    };
-  }
-  return {
-    shouldPublish: true,
-    reason: `publishing live ${mainRef} (${mainSha.slice(0, 12)}), which supersedes event commit ${eventSha.slice(0, 12)}`,
-  };
-};
-
-const isZeroSha = (sha: string | undefined): boolean =>
-  sha === undefined || sha === "" || /^0+$/.test(sha);
-
-const writeDecision = (decision: MobileOtaDecision) => {
-  const sanitizedReason = decision.reason.replaceAll(/[\r\n]+/g, " ");
-  process.stdout.write(`should-publish=${decision.shouldPublish}\n`);
-  process.stdout.write(`reason=${sanitizedReason}\n`);
-};
-
-if (import.meta.main) {
-  const [command, ...rest] = process.argv.slice(2);
-  const { values } = parseArgs({
-    args: rest,
-    options: {
-      event: { type: "string" },
-      before: { type: "string" },
-      head: { type: "string", default: "HEAD" },
-      "event-head": { type: "string" },
-      main: { type: "string", default: "origin/main" },
-    },
-  });
-
-  if (command === "verify-on-main") {
-    const eventHead = values["event-head"] ?? values.head;
-    writeDecision(verifyEventCommitOnMain(eventHead, values.main));
-    process.exit(0);
-  }
-
-  if (command === "check-current") {
-    writeDecision(checkHeadCurrentOnMain(values.head, values.main));
-    process.exit(0);
-  }
-
-  if (command === "decide") {
-    const current = checkHeadCurrentOnMain(values.head, values.main);
-    if (!current.shouldPublish) {
-      writeDecision(current);
-      process.exit(0);
-    }
-
-    if (values.event === "workflow_dispatch") {
-      writeDecision({
-        shouldPublish: true,
-        reason: `manual dispatch on current main (${current.reason})`,
-      });
-      process.exit(0);
-    }
-
-    const beforeRef = isZeroSha(values.before)
-      ? `${values.head}~1`
-      : (values.before ?? `${values.head}~1`);
-    const beforeExists = runGit([
-      "rev-parse",
-      "--verify",
-      `${beforeRef}^{commit}`,
-    ]).ok;
-    if (!beforeExists) {
-      writeDecision({
-        shouldPublish: true,
-        reason: `baseline commit ${beforeRef} unavailable; publishing defensively`,
-      });
-      process.exit(0);
-    }
-
-    writeDecision(evaluateRangeAtGitRefs(beforeRef, values.head));
-    process.exit(0);
-  }
-
-  process.stderr.write(
-    "Usage: mobile-ota-trigger.ts decide|check-current|verify-on-main [--event push|workflow_dispatch] [--before <sha>] [--head <ref>] [--event-head <sha>] [--main <ref>]\n"
-  );
-  process.exit(1);
-}

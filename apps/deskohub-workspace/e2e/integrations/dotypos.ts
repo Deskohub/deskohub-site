@@ -19,7 +19,7 @@ import type {
 import { baseLocale } from "@deskohub/i18n/locale-registry";
 import { parsePhoneNumber } from "@deskohub/phone-number";
 import { getOfficeReservationSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-reservation-capacity";
-import { Effect, Layer, Logger, Option, Schema } from "effect";
+import { Effect, Layer, Logger, Option, Schedule, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { splitCustomerName } from "@/features/checkout/backend/reservation/dotypos-customer-policy";
 import {
@@ -355,13 +355,30 @@ const waitForConfirmedDotyposReservation = <
     }
   );
 
+/**
+ * Cancels the reservation, trying again while Dotypos can't be reached.
+ * `DotyposUnavailable` means that nothing was applied, so a repeat is safe; an
+ * uncertain or refused cancellation fails at once.
+ */
+const cancelReservationPatiently = (
+  { cancelReservation }: Pick<DotyposService["Service"], "cancelReservation">,
+  reservationId: DotyposReservationId
+) =>
+  cancelReservation(reservationId).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced("2 seconds"),
+      times: 3,
+      while: ({ _tag }) => _tag === "DotyposUnavailable",
+    })
+  );
+
 export const cancelDotyposReservation = (
   config: DatasourceConfig,
   dotyposReservationId: DotyposReservationId
 ): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
     const dotypos = yield* DotyposService;
-    yield* dotypos.cancelReservation(dotyposReservationId);
+    yield* cancelReservationPatiently(dotypos, dotyposReservationId);
     log("Dotypos reservation cancelled after validation");
   }).pipe(
     Effect.provide(getDotyposLayer(config)),
@@ -458,7 +475,8 @@ export const reconcileStaleDotyposReservations = (
       DotyposWriteFailure | WorkspaceE2EError,
       never
     >(interval, apply, {
-      cancelReservation: dotypos.cancelReservation,
+      cancelReservation: (reservationId) =>
+        cancelReservationPatiently(dotypos, reservationId),
       listActiveReservations: dotypos.listActiveReservationsOverlapping,
       loadReservation: (reservationId) =>
         dotypos.getReservation(reservationId).pipe(

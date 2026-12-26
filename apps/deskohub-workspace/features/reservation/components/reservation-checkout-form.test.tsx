@@ -8,8 +8,10 @@ import { useForm } from "react-hook-form";
 import type { SiteToolReservationForm } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { m } from "@/features/i18n";
+import { orderIdSchema } from "@/features/order";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { Input } from "@/shared/components/ui/input";
+import { formatMoney } from "@/shared/money/money";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import { workspaceRouterRefresh } from "@/shared/testing/workspace-component-module-mocks";
 import {
@@ -46,19 +48,26 @@ let checkoutState: {
 let emailVerificationState: { error?: string; isVerifying?: boolean } = {};
 let siteTool: SiteToolReservationForm | undefined;
 
+let refuseOffer: (() => void) | undefined;
+
 mock.module("./use-reservation-checkout", () => ({
-  useReservationCheckout: () => ({
-    capturePrePaymentOutcome,
-    clearSubmissionError,
-    hasPreparedPayRedirect: false,
-    isPreparingCheckout: false,
-    isSubmittingCheckout: false,
-    preparedCheckout: undefined,
-    setSubmissionError,
-    startCheckout,
-    submissionError: undefined,
-    ...checkoutState,
-  }),
+  useReservationCheckout: ({
+    onOfferRefused,
+  }: Parameters<typeof useReservationCheckout>[0]) => {
+    refuseOffer = onOfferRefused;
+    return {
+      capturePrePaymentOutcome,
+      clearSubmissionError,
+      hasPreparedPayRedirect: false,
+      isPreparingCheckout: false,
+      isSubmittingCheckout: false,
+      preparedCheckout: undefined,
+      setSubmissionError,
+      startCheckout,
+      submissionError: undefined,
+      ...checkoutState,
+    };
+  },
 }));
 
 mock.module("./use-checkout-email-verification", () => ({
@@ -126,6 +135,7 @@ function Harness({
   fromSearchParams = () => undefined,
   requiresName = false,
   selectionField,
+  space,
   values,
 }: {
   /** Validates the name with a resolver, as a family's schema does. */
@@ -133,7 +143,7 @@ function Harness({
   readonly fromSearchParams?: CheckoutFormProps["selection"]["fromSearchParams"];
   readonly advertisedPrice: Pick<
     CheckoutFormProps["advertisedPrice"],
-    "isError" | "token" | "sale"
+    "isError" | "token" | "sale" | "total"
   > &
     Partial<Pick<CheckoutFormProps["advertisedPrice"], "isFetching" | "retry">>;
   readonly availability?: CheckoutFormProps["availability"];
@@ -141,6 +151,7 @@ function Harness({
   readonly date?: string;
   /** Another field of the space's step, beside the date. */
   readonly selectionField?: ReactNode;
+  readonly space?: CheckoutFormProps["space"];
   /** Contact values already in the form, as a restored checkout has them. */
   readonly values?: Partial<HarnessValues> & {
     readonly emailConfirmation?: string;
@@ -196,6 +207,7 @@ function Harness({
       locale="en-US"
       selectionSummary={selectionSummary}
       selection={{ kind: "cowork", fromSearchParams }}
+      space={space}
     >
       <Input
         aria-label="Reservation date"
@@ -320,6 +332,7 @@ describe("ReservationCheckoutForm", () => {
     checkoutState = {};
     emailVerificationState = {};
     siteTool = undefined;
+    refuseOffer = undefined;
   });
 
   afterAll(async () => {
@@ -731,6 +744,94 @@ describe("ReservationCheckoutForm", () => {
       expect(
         view.getByText(m.reservationExistingProfileNotice({}, en))
       ).toBeDefined();
+    });
+  });
+
+  describe("what a space adds to its booking", () => {
+    const advertised = {
+      ...signedPrice,
+      sale: familySale,
+      total: { amount: money(29_000) },
+    };
+
+    test("shows the space's price and no sale of the advertised one, and books under the signed price", async () => {
+      const entryPackId = orderIdSchema.make(
+        "b53b3c15-9799-45d2-95b5-20f3ef69f3d2"
+      );
+      const view = render(
+        <Harness
+          advertisedPrice={advertised}
+          checkoutCustomer={linked()}
+          space={{
+            price: { total: { amount: money(5000) } },
+            checkoutExtras: () => ({ entryPackId }),
+          }}
+        />
+      );
+
+      const shown = view.container.textContent;
+      expect(shown).toContain(formatMoney(money(5000), "en-US"));
+      expect(shown).not.toContain(formatMoney(money(29_000), "en-US"));
+      expect(
+        view.container.querySelector("[data-reservation-sale-banner]")
+      ).toBeNull();
+
+      fireEvent.click(getSubmitButton(view));
+      await waitFor(() => expect(startCheckout).toHaveBeenCalledTimes(1));
+      expect(startCheckout.mock.calls[0]?.[0]).toMatchObject({
+        advertisedPriceToken: "signed-price",
+        entryPackId,
+      });
+    });
+
+    test("keeps the space's details with the contact through the email check", async () => {
+      const officeSelection = { kind: "seats", seats: 2 } as const;
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          space={{ contactExtras: () => ({ officeSelection }) }}
+          values={{ name: "Ada Lovelace", email: adaEmail }}
+        />
+      );
+
+      await act(async () => {
+        fireEvent.click(getSubmitButton(view));
+      });
+
+      await waitFor(() => expect(verifyEmail).toHaveBeenCalledTimes(1));
+      expect(verifyEmail.mock.calls[0]?.[0]).toMatchObject({
+        email: adaEmail,
+        officeSelection,
+      });
+    });
+
+    test("returns to the selection when checkout refuses the space's offer", () => {
+      const onOfferRefused = mock(() => undefined);
+      const view = render(
+        <Harness advertisedPrice={signedPrice} space={{ onOfferRefused }} />
+      );
+      expect(querySubmitButton(view)).not.toBeNull();
+
+      act(() => refuseOffer?.());
+
+      expect(onOfferRefused).toHaveBeenCalledTimes(1);
+      expect(queryContinueButton(view)).not.toBeNull();
+    });
+
+    test("books for nobody else where only the account holder can", () => {
+      const view = render(
+        <Harness
+          advertisedPrice={signedPrice}
+          checkoutCustomer={linked()}
+          space={{ holderOnly: true }}
+        />
+      );
+
+      expect(
+        view.queryByRole("button", {
+          name: m.reservationBookForSomeoneElse({}, en),
+        })
+      ).toBeNull();
     });
   });
 

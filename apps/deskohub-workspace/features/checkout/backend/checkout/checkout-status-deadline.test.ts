@@ -174,6 +174,12 @@ const loadStatusPageOnTestClock = (options: {
                 });
               },
               findDisplayableForReservation: () => Effect.succeed(null),
+              findNewestForReservation: () =>
+                Effect.succeed({
+                  ...pendingAttempt,
+                  state: "expired",
+                  failureCode: "payment_expired",
+                }),
             }),
             Layer.mock(LatePaymentRecoveryRepository, {
               findLatestByWorkspaceReservationId: () => Effect.succeed(null),

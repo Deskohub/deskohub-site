@@ -4,15 +4,19 @@ import {
   generatePostHogFeatureFlagSnapshot,
   PostHogFeatureFlagError,
   type PostHogFeatureFlagSyncResult,
+  writePostHogFeatureFlagSnapshot,
 } from "@deskohub/analytics-posthog/feature-flags/codegen";
 import {
   listPostHogFeatureFlagDefinitions,
   postHogFeatureFlagFailureLogFields,
 } from "@deskohub/analytics-posthog/feature-flags/management";
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
+import { featureFlagSnapshotMaxAge } from "@deskohub/workspace-backend/features/feature-flags/backend/feature-flag-classification";
 import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
-import { Effect, Schema } from "effect";
+import { postHogFeatureFlagSnapshot } from "@deskohub/workspace-domain/features/feature-flags/generated/flag-snapshot";
+import { Console, Duration, Effect, Option, Schema } from "effect";
 import { runStandaloneWorkspaceEffect } from "@/shared/backend/standalone-workspace-effect";
+import { releaseFeatureFlagSnapshotMarker } from "./release-feature-flag-snapshot";
 
 const outputFile = new URL(
   "../../../packages/workspace-domain/src/features/feature-flags/generated/contract.ts",
@@ -76,7 +80,8 @@ interface RefreshPostHogFeatureFlagSnapshotOptions {
  * Refreshes the committed contract's definitions snapshot during a Vercel
  * build, so a deployment's snapshot is as fresh as the deployment. Outside
  * Vercel it leaves the committed snapshot alone, and any failure keeps it:
- * the build never depends on the management API.
+ * the build never depends on the management API. A refreshed snapshot is also
+ * logged, for the backend release that follows the website's production build.
  */
 export const refreshPostHogFeatureFlagSnapshotForBuild = Effect.fn(function* ({
   environment,
@@ -100,10 +105,15 @@ export const refreshPostHogFeatureFlagSnapshotForBuild = Effect.fn(function* ({
         snapshotFile,
       })
     ),
-    Effect.flatMap(({ flagCount }) =>
+    Effect.tap(() =>
       Effect.logInfo("Workspace PostHog feature flag snapshot refreshed", {
-        flagCount,
+        flagCount: keys.length,
       })
+    ),
+    Effect.flatMap((snapshot) =>
+      Console.log(
+        `${releaseFeatureFlagSnapshotMarker} ${JSON.stringify(snapshot)}`
+      )
     ),
     Effect.catch((error) =>
       Effect.logWarning(
@@ -111,6 +121,62 @@ export const refreshPostHogFeatureFlagSnapshotForBuild = Effect.fn(function* ({
         postHogFeatureFlagFailureLogFields(error)
       )
     )
+  );
+});
+
+interface ApplyReleaseFeatureFlagSnapshotOptions {
+  /** The snapshot the release's website build logged; empty when it had none. */
+  readonly handedOver: string | undefined;
+  readonly committed: { readonly generatedAt: string };
+  readonly keys: readonly string[];
+  readonly snapshotFile: string | URL;
+}
+
+/**
+ * Gives the backend release the snapshot its website build read from PostHog.
+ * Without a usable one it keeps the committed snapshot and warns, and the
+ * release goes on: the runtime ignores a snapshot past its age limit. Until
+ * then, a feature switched off after the read can still open for a process
+ * that starts during an outage, as with every snapshot.
+ */
+export const applyReleaseFeatureFlagSnapshot = Effect.fn(function* ({
+  committed,
+  handedOver,
+  keys,
+  snapshotFile,
+}: ApplyReleaseFeatureFlagSnapshotOptions) {
+  const snapshot = yield* Schema.decodeUnknownEffect(
+    Schema.fromJsonString(
+      Schema.Struct({
+        generatedAt: Schema.String.check(
+          Schema.makeFilter((value) => !Number.isNaN(Date.parse(value)))
+        ),
+        constantValues: Schema.Record(
+          Schema.Literals(keys),
+          Schema.NullOr(Schema.Boolean)
+        ),
+      })
+    )
+  )(handedOver).pipe(Effect.option);
+
+  if (Option.isSome(snapshot)) {
+    yield* writePostHogFeatureFlagSnapshot({
+      snapshot: snapshot.value,
+      snapshotFile,
+    });
+    yield* Effect.logInfo(
+      "The backend release carries the website build's feature flag snapshot",
+      { generatedAt: snapshot.value.generatedAt }
+    );
+    return;
+  }
+
+  const usableUntil = new Date(
+    Date.parse(committed.generatedAt) +
+      Duration.toMillis(featureFlagSnapshotMaxAge)
+  ).toISOString();
+  yield* Console.log(
+    `::warning title=Backend released without fresh feature flags::The website build handed over no feature flags read from PostHog, so this backend carries the committed ones from ${committed.generatedAt}. From ${usableUntil}, a backend that starts while PostHog is unreachable closes the features behind them. Run this workflow again from main once PostHog answers.`
   );
 });
 
@@ -366,6 +432,14 @@ const selectSync = () => {
   if (process.argv.includes("--build")) {
     return refreshPostHogFeatureFlagSnapshotForBuild({
       environment: process.env,
+      keys: postHogFeatureFlags.keys,
+      snapshotFile,
+    });
+  }
+  if (process.argv.includes("--release")) {
+    return applyReleaseFeatureFlagSnapshot({
+      committed: postHogFeatureFlagSnapshot,
+      handedOver: process.env.RELEASE_FEATURE_FLAG_SNAPSHOT,
       keys: postHogFeatureFlags.keys,
       snapshotFile,
     });

@@ -14,7 +14,6 @@ import { Deferred, Effect, Fiber, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { reservationAccessGrants } from "@/db/schema";
-import { makeTestReservationAuditAttempt } from "@/features/reservation/backend/reservation-audit.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -383,22 +382,48 @@ describe.skipIf(!testDatabase)(
         });
       });
 
-      test.each([
-        "issued",
-        "provisioning",
-        "uncertain",
-        "pending",
-        "failed",
-      ] as const)("refuses a %s grant without changing it", async (state) => {
-        const reservationId = await insertReservation();
-        const grant = await insertGrant(reservationId, state);
+      test.each(["pending", "failed"] as const)(
+        "issues access for a %s grant, whose code was never issued",
+        async (state) => {
+          const reservationId = await insertReservation();
+          const grant = await insertGrant(reservationId, state);
+          const issuing = igloohomeIssuing(
+            Effect.succeed({
+              pin: restoredPin,
+              pinId: IgloohomePinIdSchema.make("synthetic-restored-pin"),
+            })
+          );
 
-        expect(await prepare(reservationId)).toBe("uncertain");
-        expect(await loadGrant(reservationId)).toMatchObject({
-          state,
-          updatedAt: grant.updatedAt,
-        });
-      });
+          expect(await prepare(reservationId)).toBe("issue");
+          expect(await loadGrant(reservationId)).toMatchObject({
+            id: grant.id,
+            state: "pending",
+            failedAt: null,
+            failureCode: null,
+          });
+          expect(
+            await run(
+              (service) =>
+                service.issueRestoredAccess({ reservationId, ...upcoming }),
+              issuing.layer
+            )
+          ).toBe("issued");
+        }
+      );
+
+      test.each(["issued", "provisioning", "uncertain"] as const)(
+        "refuses a %s grant without changing it",
+        async (state) => {
+          const reservationId = await insertReservation();
+          const grant = await insertGrant(reservationId, state);
+
+          expect(await prepare(reservationId)).toBe("uncertain");
+          expect(await loadGrant(reservationId)).toMatchObject({
+            state,
+            updatedAt: grant.updatedAt,
+          });
+        }
+      );
 
       test("creates a pending grant for a reservation without one", async () => {
         const reservationId = await insertReservation();
@@ -502,8 +527,8 @@ describe.skipIf(!testDatabase)(
           const cancelling = yield* Effect.flatMap(
             WorkspaceReservationRepository,
             (reservations) =>
-              reservations.claimAdministrationCancellation({
-                audit: makeTestReservationAuditAttempt(),
+              reservations.claimRequestedCancellation({
+                cause: "operator",
                 id: reservationId,
                 staleCancellingBefore: restoredAt,
               })

@@ -71,6 +71,7 @@ const detail: StoredPassDetail = {
       exponent: 2,
       currency: "CZK",
       createdAt: instant("2026-09-09T08:01:00.5Z"),
+      unsettledProblem: null,
     },
   ],
   consent: [

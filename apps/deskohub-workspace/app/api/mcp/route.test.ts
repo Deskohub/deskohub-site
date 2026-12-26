@@ -992,15 +992,15 @@ describe("cowork passes through agent transports", () => {
 
   test("a valid pass grant cannot quote or open another holder's pass", async () => {
     const headers = { authorization: "Bearer other-holder-grant" };
-    for (const call of [
-      { name: "get_quote", arguments: funded() },
-      { name: "show_pass_access", arguments: heldPass },
-    ]) {
+    for (const [call, code] of [
+      [{ name: "get_quote", arguments: funded() }, "entry_pack_unavailable"],
+      [{ name: "show_pass_access", arguments: heldPass }, "passes_unavailable"],
+    ] as const) {
       const { result } = await readJsonRpc(
         await postRpc("tools/call", call, headers)
       );
       expect(result.structuredContent).toEqual({
-        error: expect.objectContaining({ code: "passes_unavailable" }),
+        error: expect.objectContaining({ code }),
       });
     }
     expect(bookingCalls).toEqual([]);
@@ -1303,7 +1303,7 @@ describe("cowork passes through agent transports", () => {
       cookie: "deskohub-test-session=another-account",
     });
     expect(await foreignAccount.json()).toMatchObject({
-      error: { code: "passes_unavailable" },
+      error: { code: "entry_pack_unavailable" },
     });
   });
 
@@ -1993,16 +1993,18 @@ describe("customer MCP route for signed-in tools", () => {
     expect(memoryBudget.spends()).toEqual([]);
   });
 
-  test("returns a generic 500 and logs a fixed code while the authorization server is unreachable", async () => {
+  test("asks the agent to retry and logs a fixed code while the authorization server is unreachable", async () => {
     workspaceLogs.reset();
     accessTokens.set("valid", "reservations:read");
     authorizationServerReachable = false;
 
     const response = await callToolAs("whoami", {}, bearer("valid"));
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("5");
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("www-authenticate")).toBeNull();
-    expect(await response.json()).toEqual({ error: "The MCP request failed." });
+    expect(await response.text()).toBe("");
     const logged = JSON.stringify(
       workspaceLogs.records().map(({ body, attributes }) => ({
         body,
@@ -2367,6 +2369,7 @@ describe("customer MCP route for administration tools", () => {
     for (const operation of [
       "AdminReservations.getBooking",
       "AdminReservations.settleWithdrawal",
+      "AdminPasses.listHeldChanges",
       "AdminPasses.listHeldWithdrawals",
       "AdminPasses.retryWithdrawal",
     ]) {

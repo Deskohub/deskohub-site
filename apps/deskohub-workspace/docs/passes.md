@@ -44,7 +44,8 @@ the first attempt to cancel decides if a later one has to finish it. The pack's
 last day doesn't change, so an entry returned to an expired pack can't be used.
 The cancellation email says that the entry is back and until when it can be
 used. A withdrawn or cancelled pack gets no entry back, because ending it has
-already settled what was used.
+already settled what was used. While the cancellation of a pack is still
+unfinished, the entries of the bookings it cancels do go back.
 
 A booking staff cancelled only in Dotypos stays confirmed, with its entry used,
 until staff finish the cancellation in Workspace. The same rule then applies to

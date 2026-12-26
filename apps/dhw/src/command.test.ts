@@ -557,6 +557,67 @@ describe("dhw mutation commands", () => {
     givenAwayDays: [{ date: "2026-12-12", bookedOn: ["2027-01-06"] }],
   } as const;
 
+  test("lists each held-up pass change with the days that hold it up", async () => {
+    const change = {
+      passId,
+      product: "unlimited",
+      change: "validity",
+      requestedAt: "2026-12-01T08:00:00Z",
+      lastAttemptAt: "2026-12-01T10:00:00Z",
+      isBeingUndone: true,
+      days: ["2026-12-10", "2026-12-11"],
+      undecidedBookings: [
+        { reservationId: "undecided-reservation", day: "2026-12-12" },
+      ],
+    } as const;
+    const unreleased = {
+      passId: AdministrationPassId.make("01980000-0000-7000-8000-0000000000c9"),
+      validFrom: "2026-12-05",
+      days: [
+        {
+          date: "2026-12-20",
+          reason: "two-bookings",
+          bookedOn: ["2026-12-20", "2026-12-22"],
+        },
+        {
+          date: "2026-12-24",
+          reason: "not-cancelled",
+          bookedOn: ["2026-12-28"],
+        },
+      ],
+    } as const;
+    const { layer, output } = makeCommandLayer({
+      listHeldPassChanges: () =>
+        Effect.succeed({
+          total: 7,
+          changes: [change],
+          unreleased: { total: 13, passes: [unreleased] },
+        }),
+    });
+
+    await runCommand(["passes", "held-changes"], layer).pipe(Effect.runPromise);
+
+    const lines = output.join("\n");
+    for (const shown of [
+      "7",
+      passId,
+      change.change,
+      change.requestedAt,
+      change.lastAttemptAt,
+      ...change.days,
+      "2026-12-12",
+      "dhw reservations cancel undecided-reservation --cancelled-in-time",
+      "13",
+      unreleased.passId,
+      "two-bookings",
+      "2026-12-20",
+      "2026-12-22",
+      "2026-12-24",
+      "2026-12-28",
+    ])
+      expect(lines).toContain(shown);
+  });
+
   test("lists each held-up pass withdrawal with the days that hold it up", async () => {
     const { layer, output } = makeCommandLayer({
       listHeldPassWithdrawals: () =>
@@ -819,6 +880,70 @@ describe("dhw mutation commands", () => {
     ]);
   });
 
+  describe("a restored reservation whose restore is unfinished", () => {
+    const finish = async (
+      owed: { readonly email: boolean; readonly invoice: boolean },
+      flags: readonly string[] = []
+    ) => {
+      const restorations: unknown[] = [];
+      const { errors, layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({ restoration: null, restorationOwed: owed } as never),
+        restoreReservation: (_accessToken, _id, input) =>
+          Effect.sync(() => {
+            restorations.push(input);
+            return {
+              outcome: "already_confirmed",
+              email: "not_requested",
+              access: "not_needed",
+              invoice: null,
+            } as const;
+          }),
+      });
+      await runCommand(
+        ["reservations", "restore", reservationId, "--yes", ...flags],
+        layer
+      ).pipe(Effect.runPromise);
+      return { confirmation: errors.join("\n").split("\n"), restorations };
+    };
+    const emailOwed = { email: true, invoice: false };
+
+    test("sends or declines the owed email only when told to", async () => {
+      const left = await finish(emailOwed);
+      const sent = await finish(emailOwed, ["--send-restoration-email"]);
+      const declined = await finish(emailOwed, ["--decline-restoration-email"]);
+
+      expect(
+        [left, sent, declined].map(({ restorations }) => restorations)
+      ).toEqual([
+        [{ acknowledgeRefundedPayment: false, sendRestorationEmail: false }],
+        [{ acknowledgeRefundedPayment: false, sendRestorationEmail: true }],
+        [
+          {
+            acknowledgeRefundedPayment: false,
+            sendRestorationEmail: false,
+            declineOwedRestorationEmail: true,
+          },
+        ],
+      ]);
+      // The confirmation tells the three apart.
+      expect(
+        new Set(
+          [left, sent, declined].map(({ confirmation }) =>
+            confirmation.join("\n")
+          )
+        ).size
+      ).toBe(3);
+    });
+
+    test("confirms each owed item on its own line", async () => {
+      const email = await finish(emailOwed);
+      const both = await finish({ email: true, invoice: true });
+
+      expect(both.confirmation).toHaveLength(email.confirmation.length + 1);
+    });
+  });
+
   test("requires explicit confirmation for non-interactive restoration", async () => {
     let restorations = 0;
     const { layer } = makeCommandLayer({
@@ -966,6 +1091,7 @@ describe("dhw mutation commands", () => {
         discounts: [],
         orders: [],
         paymentAttempts: [],
+        unsettledPayments: [],
         reservation: {
           id: reservationId,
           customerId: "booked-for-customer",
@@ -1030,6 +1156,7 @@ describe("dhw mutation commands", () => {
         discounts: [],
         orders: [],
         paymentAttempts: [],
+        unsettledPayments: [],
         reservation: {
           id: reservationId,
           customerId: "meeting-room-customer",
@@ -1056,6 +1183,69 @@ describe("dhw mutation commands", () => {
     expect(output.filter((line) => line.startsWith("Early setup"))).toEqual([
       "Early setup: from 2026-08-10T07:45:00Z, booked 2026-08-10T08:00:00Z to 2026-08-10T09:00:00Z",
     ]);
+  });
+
+  test("names each payment staff have to settle in Nexi, with its own instruction", async () => {
+    const output: string[] = [];
+    const capturedOutput = Layer.succeed(Console.Console, {
+      ...globalThis.console,
+      log: (...args: ReadonlyArray<unknown>) => {
+        output.push(args.join(" "));
+      },
+    } satisfies Console.Console);
+    const paymentLines = async (
+      problem: "not_captured" | "mismatch" | "partly_refunded",
+      restorationOwed?: AdministrationReservationDetailType["restorationOwed"]
+    ) => {
+      output.length = 0;
+      const { layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({
+            author: null,
+            accessGrant: null,
+            discounts: [],
+            orders: [],
+            paymentAttempts: [
+              {
+                id: "synthetic-attempt",
+                providerOrderId: "synthetic-nexi-order",
+              },
+            ],
+            unsettledPayments: [
+              { paymentAttemptId: "synthetic-attempt", problem },
+            ],
+            ...(restorationOwed && { restorationOwed }),
+            reservation: {
+              id: reservationId,
+              customerId: "synthetic-customer",
+              customer: null,
+              date: "2026-08-10",
+              typeLabel: "Cowork",
+              status: { label: "Recovery review" },
+            },
+          } as unknown as AdministrationReservationDetailType),
+      });
+      await runCommand(
+        ["reservations", "get", reservationId],
+        Layer.mergeAll(layer, capturedOutput)
+      ).pipe(Effect.runPromise);
+      return output.filter((line) => line.includes("synthetic-attempt"));
+    };
+
+    const held = await paymentLines("not_captured");
+    const mismatched = await paymentLines("mismatch");
+    const partlyRefunded = await paymentLines("partly_refunded");
+    const linesWithoutOwed = output.length;
+    // What an unfinished restore owes is printed as well as the payment.
+    expect(
+      await paymentLines("partly_refunded", { email: true, invoice: true })
+    ).toEqual(partlyRefunded);
+    expect(output.length).toBeGreaterThan(linesWithoutOwed);
+    const lines = [held, mismatched, partlyRefunded].flat();
+    expect(lines).toHaveLength(3);
+    expect(new Set(lines).size).toBe(3);
+    expect(lines.join()).not.toContain("undefined");
+    expect(held[0]).toContain("synthetic-nexi-order");
   });
 
   test("dry-runs the product-details backfill across every batch without confirmation", async () => {
@@ -2478,6 +2668,7 @@ const makeCommandLayer = ({
   authenticatedSession = session,
   revokeSession = () => Effect.succeed({ changed: false }),
   retryReservationWithdrawal = () => Effect.die("not used"),
+  listHeldPassChanges = () => Effect.die("not used"),
   listHeldPassWithdrawals = () => Effect.die("not used"),
   retryPassWithdrawal = () => Effect.die("not used"),
   stateDirectory = `/tmp/dhw-command-test-${crypto.randomUUID()}`,
@@ -2506,6 +2697,7 @@ const makeCommandLayer = ({
   readonly authenticatedSession?: CliSessionType;
   readonly revokeSession?: WorkspaceAdminApiClient["Service"]["revokeSession"];
   readonly retryReservationWithdrawal?: WorkspaceAdminApiClient["Service"]["retryReservationWithdrawal"];
+  readonly listHeldPassChanges?: WorkspaceAdminApiClient["Service"]["listHeldPassChanges"];
   readonly listHeldPassWithdrawals?: WorkspaceAdminApiClient["Service"]["listHeldPassWithdrawals"];
   readonly retryPassWithdrawal?: WorkspaceAdminApiClient["Service"]["retryPassWithdrawal"];
   readonly stateDirectory?: string;
@@ -2525,6 +2717,7 @@ const makeCommandLayer = ({
     backfillReservationProductDetails,
     cancelReservation,
     retryReservationWithdrawal,
+    listHeldPassChanges,
     listHeldPassWithdrawals,
     retryPassWithdrawal,
     restoreReservation,

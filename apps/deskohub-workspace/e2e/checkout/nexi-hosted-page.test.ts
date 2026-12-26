@@ -2,13 +2,15 @@ import { expect, test } from "bun:test";
 import { parseNexiBuildResponses } from "./nexi-build-api";
 import {
   classifyNexiHostedPage,
-  countNexiCardDataRejections,
   findNexiCardField,
   findNexiControl,
   formatNexiBuildFailures,
+  hasNexiControl,
+  isNexiCardDataRejection,
   isTerminalNexiHostedPageState,
   type NexiHostedPageObservation,
   parseNexiSnapshot,
+  toNexiHostedPageStateCode,
 } from "./nexi-hosted-page";
 
 // Shape of the Nexi XPay sandbox card page as Playwright reports it from the
@@ -64,6 +66,8 @@ const observe = (
   overrides: Partial<NexiHostedPageObservation> = {}
 ): NexiHostedPageObservation => ({
   cardDataRejections: 0,
+  cardFormFaults: { browserCheckFailed: false, failedFields: [] },
+  challengeScriptMissing: false,
   isReturnUrl: false,
   responses: [],
   serverErrors: 0,
@@ -92,6 +96,30 @@ test("locates each hosted card field and the iframe that owns it", () => {
   });
   // A sibling outside an iframe is not attributed to the preceding iframe.
   expect(nodes.find((node) => node.ref === "e76")?.frameRef).toBeUndefined();
+});
+
+test("locates a framed card field from a default-mode iframe snapshot without child refs", () => {
+  const nodes = parseNexiSnapshot(
+    [
+      '- textbox "Card number"',
+      "- iframe [ref=e47]:",
+      '  - textbox "CVV":',
+      "    - /placeholder: e.g. 123",
+      "- iframe [ref=e36]:",
+      '  - textbox "Expiration date" [disabled]:',
+    ].join("\n")
+  );
+
+  // An unframed textbox without a ref has no locator target.
+  expect(findNexiCardField(nodes, "card_number")).toBeUndefined();
+  expect(findNexiCardField(nodes, "security_code")).toEqual({
+    enabled: true,
+    frameRef: "e47",
+  });
+  expect(findNexiCardField(nodes, "expiration_date")).toEqual({
+    enabled: false,
+    frameRef: "e36",
+  });
 });
 
 test("matches Nexi controls by role and accessible name, not substrings", () => {
@@ -190,7 +218,7 @@ test("keeps only Nexi hosted-field API statuses from the session log", () => {
     { endpoint: "validate-and-pay", method: "GET", status: 500 },
     { endpoint: "gdi-result", method: "GET", status: 200 },
   ]);
-  expect(countNexiCardDataRejections(responses)).toBe(1);
+  expect(responses.filter(isNexiCardDataRejection)).toHaveLength(1);
   expect(formatNexiBuildFailures(responses)).toBe(
     "Nexi build API failures: card-data HTTP 400, state HTTP 500, validate-and-pay HTTP 500"
   );
@@ -201,29 +229,32 @@ test("keeps only Nexi hosted-field API statuses from the session log", () => {
 
 test("counts only failed card-data saves as rejections", () => {
   expect(
-    countNexiCardDataRejections(
-      parseNexiBuildResponses(
-        [
-          "500 POST https://xpaysandbox.nexigroup.com/fe/build/text/",
-          "400 GET https://xpaysandbox.nexigroup.com/fe/build/text/",
-          "200 POST https://xpaysandbox.nexigroup.com/fe/build/text/",
-          "400 POST https://example.com/fe/build/text/",
-        ].join("\n")
-      )
-    )
-  ).toBe(1);
+    parseNexiBuildResponses(
+      [
+        "500 POST https://xpaysandbox.nexigroup.com/fe/build/text/",
+        "400 GET https://xpaysandbox.nexigroup.com/fe/build/text/",
+        "200 POST https://xpaysandbox.nexigroup.com/fe/build/text/",
+        "400 POST https://example.com/fe/build/text/",
+      ].join("\n")
+    ).filter(isNexiCardDataRejection)
+  ).toHaveLength(1);
 });
 
 test("classifies the card form, including the inert form after a rejected save", () => {
   expect(classifyNexiHostedPage(observe())).toEqual({
     kind: "card-entry",
+    providerServerError: false,
     ready: true,
   });
   expect(
     classifyNexiHostedPage(
       observe({ snapshot: cardFormSnapshot({ fieldsDisabled: true }) })
     )
-  ).toEqual({ kind: "card-entry", ready: false });
+  ).toEqual({
+    kind: "card-entry",
+    providerServerError: false,
+    ready: false,
+  });
 
   const rejected = classifyNexiHostedPage(
     observe({
@@ -300,5 +331,171 @@ test("blames a Nexi server error only for an unknown page of Nexi's own", () => 
     providerServerError({
       url: "https://workspace.example.test/en-US/checkout/pay/return/synthetic",
     })
+  ).toBe(false);
+});
+
+test("blames a missing Nexi script only for a blank page of Nexi's own", () => {
+  const blank = { challengeScriptMissing: true, snapshot: "" };
+  const kind = (overrides: Partial<NexiHostedPageObservation>) =>
+    classifyNexiHostedPage(observe({ ...blank, ...overrides })).kind;
+
+  const missing = classifyNexiHostedPage(observe(blank));
+  expect(missing).toEqual({ kind: "provider-script-missing" });
+  expect(isTerminalNexiHostedPageState(missing)).toBe(true);
+  expect(kind({ challengeScriptMissing: false })).toBe("snapshot-unavailable");
+  expect(kind({ snapshot: cardFormSnapshot() })).toBe("card-entry");
+  expect(kind({ url: undefined })).toBe("snapshot-unavailable");
+  expect(
+    kind({ url: "https://workspace.example.test/en-US/checkout/pay" })
+  ).toBe("snapshot-unavailable");
+});
+
+test("blames Nexi for a stuck card form only for what its own server failed at", () => {
+  const withoutExpiry = cardFormSnapshot().replace(
+    'textbox "Expiration date"',
+    "generic"
+  );
+  const code = (
+    cardFormFaults: Partial<NexiHostedPageObservation["cardFormFaults"]>,
+    snapshot = cardFormSnapshot()
+  ) =>
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          cardFormFaults: {
+            browserCheckFailed: false,
+            failedFields: [],
+            ...cardFormFaults,
+          },
+          snapshot,
+        })
+      )
+    );
+
+  expect(code({ failedFields: ["EXPIRATION_DATE"] }, withoutExpiry)).toBe(
+    "provider_server_error"
+  );
+  // Another field failed, or the failed one is there after all.
+  expect(code({ failedFields: ["CARD_NUMBER"] }, withoutExpiry)).toBe(
+    "card_entry_incomplete"
+  );
+  expect(code({ failedFields: ["EXPIRATION_DATE"] })).toBe("card_entry_ready");
+  expect(code({ browserCheckFailed: true })).toBe("provider_server_error");
+
+  // Cardholder name and email iframes are also part of Nexi's card form: when
+  // Nexi returns 5xx for their field_settings, the iframe stays empty and
+  // Continue stays disabled.
+  const withoutEmail = cardFormSnapshot({ continueDisabled: true }).replace(
+    '          - textbox "Email" [ref=f5e6]:\n',
+    ""
+  );
+  const withoutName = cardFormSnapshot({ continueDisabled: true }).replace(
+    '          - textbox "First Name" [ref=f4e6]:\n',
+    ""
+  );
+
+  expect(code({ failedFields: ["CARDHOLDER_EMAIL"] }, withoutEmail)).toBe(
+    "provider_server_error"
+  );
+  expect(code({ failedFields: ["CARDHOLDER_NAME"] }, withoutName)).toBe(
+    "provider_server_error"
+  );
+  // Missing cardholder field without its own 5xx (or with only an unrelated
+  // 5xx or a different field's 5xx) must stay our failure.
+  expect(code({ failedFields: [] }, withoutEmail)).toBe("card_entry_ready");
+  expect(code({ failedFields: ["CARDHOLDER_NAME"] }, withoutEmail)).toBe(
+    "card_entry_ready"
+  );
+  expect(code({ failedFields: ["CARDHOLDER_EMAIL"] }, withoutName)).toBe(
+    "card_entry_ready"
+  );
+  expect(
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          cardFormFaults: { browserCheckFailed: false, failedFields: [] },
+          serverErrors: 1,
+          snapshot: withoutEmail,
+        })
+      )
+    )
+  ).toBe("card_entry_ready");
+  // When the field actually rendered despite an earlier fault, keep it ours.
+  expect(code({ failedFields: ["CARDHOLDER_EMAIL"] })).toBe("card_entry_ready");
+  expect(code({ failedFields: ["CARDHOLDER_NAME"] })).toBe("card_entry_ready");
+});
+
+test("blames Nexi for a stuck Pay control only after a finalize_payment 5xx on Nexi's own page", () => {
+  const paySnapshot = '- button "Pay" [ref=e134]';
+  const stuckPay = classifyNexiHostedPage(
+    observe({
+      payFinalizationServerError: true,
+      snapshot: paySnapshot,
+    })
+  );
+  expect(stuckPay).toEqual({
+    control: "pay",
+    enabled: true,
+    kind: "control",
+    providerServerError: true,
+  });
+  expect(toNexiHostedPageStateCode(stuckPay)).toBe("provider_server_error");
+  expect(isTerminalNexiHostedPageState(stuckPay)).toBe(false);
+
+  // Without finalize_payment 5xx, on our own host, or on another control, keep the control state.
+  expect(
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          payFinalizationServerError: false,
+          serverErrors: 1,
+          snapshot: paySnapshot,
+        })
+      )
+    )
+  ).toBe("pay_enabled");
+  expect(
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          payFinalizationServerError: true,
+          snapshot: paySnapshot,
+          url: "https://workspace.example.test/en-US/checkout/pay",
+        })
+      )
+    )
+  ).toBe("pay_enabled");
+  expect(
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          payFinalizationServerError: true,
+          snapshot: '- button "Authentication successful" [ref=e20]',
+        })
+      )
+    )
+  ).toBe("challenge_enabled");
+});
+
+test("detects a disabled Nexi control even when Playwright omits its ref", () => {
+  const nodes = parseNexiSnapshot(
+    [
+      "- main [ref=e3]:",
+      "  - iframe [ref=e10]:",
+      '    - button "Continue" [disabled]:',
+      '  - button "Continue" [disabled]:',
+      '  - button "Abort payment" [ref=e20]:',
+    ].join("\n")
+  );
+  expect(findNexiControl(nodes, "continue")).toBeUndefined();
+  expect(hasNexiControl(nodes, "continue")).toBe(true);
+  expect(hasNexiControl(nodes, "pay")).toBe(false);
+  expect(
+    hasNexiControl(
+      parseNexiSnapshot(
+        ["- iframe [ref=e10]:", '  - button "Continue" [disabled]:'].join("\n")
+      ),
+      "continue"
+    )
   ).toBe(false);
 });

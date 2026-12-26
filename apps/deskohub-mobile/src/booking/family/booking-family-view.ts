@@ -203,6 +203,7 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
 const restartReasons: Record<CheckoutRestartReason, true> = {
   hold_expired: true,
   availability_changed: true,
+  entry_pack_unavailable: true,
   checkout_conflict: true,
   quote_expired: true,
   offer_replaced: true,

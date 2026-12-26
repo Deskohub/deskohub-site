@@ -1,5 +1,9 @@
 import { Suspense } from "react";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
+import {
+  PassChangeAttention,
+  UnreleasedPassAttention,
+} from "@/features/passes/admin/pass-change-attention";
 import { PassWithdrawalAttention } from "@/features/passes/admin/pass-withdrawal-attention";
 import { CustomerSearch } from "./customer-search";
 import { FioRefundAttention } from "./fio-staff-queue";
@@ -67,6 +71,12 @@ export async function AdministrationOverview() {
       </Suspense>
       <Suspense fallback={null}>
         <PassWithdrawalAttention locale={locale} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <PassChangeAttention locale={locale} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <UnreleasedPassAttention locale={locale} />
       </Suspense>
       <section
         aria-labelledby="reservation-counts-heading"

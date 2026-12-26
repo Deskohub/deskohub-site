@@ -189,7 +189,7 @@ function CtaButtonForm({
         <DialogFooter>
           {onRemove && (
             <Button
-              className="sm:mr-auto"
+              className="sm:mr-auto sm:ml-6"
               onClick={onRemove}
               size="sm"
               type="button"

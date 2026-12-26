@@ -50,6 +50,7 @@ import {
 } from "./mock-payment-url";
 import { isNexiHostedPaymentUrl } from "./nexi-hosted-page";
 import type { NexiHostedNavigation } from "./nexi-hosted-page-ownership";
+import { explainMissingPaymentPage } from "./nexi-page-creation-refusal";
 import { nexiReviewReadyUrl } from "./nexi-review-navigation";
 import { retryPaymentInPlace } from "./payment-retry";
 import {
@@ -617,10 +618,13 @@ export const submitPaymentAndWaitForHostedPage = ({
     addRedaction(
       parseUrl(checkoutPageUrl)?.searchParams.get("payState") ?? undefined
     );
+    const earlierAlerts = yield* session
+      .use("read checkout payment alerts", readShownAlerts)
+      .pipe(Effect.orElseSucceed((): readonly string[] => []));
     const checkoutPage = yield* submitPayment(session, timeouts);
 
     let isHandoffDocument: HostedPaymentPage["isHandoffDocument"];
-    const hostedPaymentUrl = yield* waitForPageUrl({
+    const awaitHostedPaymentUrl = waitForPageUrl({
       description: `${paymentProvider} hosted payment page`,
       matches: (url) =>
         paymentProvider === "mock"
@@ -636,6 +640,16 @@ export const submitPaymentAndWaitForHostedPage = ({
       session,
       timeoutMs: timeouts.providerTransition,
     });
+    const hostedPaymentUrl = yield* Effect.raceFirst(
+      awaitHostedPaymentUrl,
+      failOnPayPageAlert(
+        session,
+        checkoutPage,
+        checkoutPageUrl,
+        earlierAlerts,
+        timeouts.providerTransition
+      )
+    );
     if (paymentProvider === "mock") {
       const mockUrl = readMockHostedPaymentUrl(hostedPaymentUrl, [
         config.baseUrl,
@@ -677,6 +691,80 @@ export const getOrderStatusPageUrl = (
       payUrl.origin
     ).toString();
   });
+
+/** The page's own alerts; Next announces each navigation in one too. */
+const readShownAlerts = (page: Page) =>
+  page
+    .locator('[role="alert"]:not(#__next-route-announcer__)')
+    .filter({ hasText: /\S/, visible: true })
+    .allInnerTexts();
+
+const unexplainedPaymentStart = "read checkout payment alert";
+const isUnexplainedPaymentStart = ({ operation }: WorkspaceE2EError) =>
+  operation === unexplainedPaymentStart;
+
+/** Fails once the Pay page says why no payment started, naming no cause. */
+const failOnPayPageAlert = (
+  session: E2EBrowserSession,
+  checkoutPage: Page,
+  checkoutPageUrl: string,
+  earlierAlerts: readonly string[],
+  timeoutMs: number
+) =>
+  pollUntil(
+    session
+      .use("read shown payment alert", async () => {
+        const alerts = await readShownAlerts(checkoutPage);
+        const onPayPage =
+          parseUrl(checkoutPage.url())?.pathname ===
+          parseUrl(checkoutPageUrl)?.pathname;
+        return onPayPage
+          ? alerts.find((alert) => !earlierAlerts.includes(alert))
+          : undefined;
+      })
+      // The page can navigate away or close while it is read.
+      .pipe(Effect.orElseSucceed(() => undefined)),
+    {
+      intervalMs: workspaceE2EPollIntervalMs.browser,
+      label: "checkout payment alert",
+      timeoutMs,
+    }
+  ).pipe(
+    Effect.catch(() => Effect.never),
+    Effect.flatMap((alert) =>
+      Effect.fail(
+        workspaceE2EError(
+          `The Pay page refused to start the payment: ${redact(alert)}`,
+          {
+            diagnosticCode: "checkout_payment_not_started",
+            operation: unexplainedPaymentStart,
+          }
+        )
+      )
+    )
+  );
+
+/** Names the cause of a payment start the Pay page's alert ended, once. */
+export const explainFailedPaymentStart = <A, R>(
+  config: Pick<WorkspaceE2EConfig, "previewLogs">,
+  orderId: string,
+  launch: Effect.Effect<A, WorkspaceE2EError, R>,
+  explain = explainMissingPaymentPage
+) =>
+  launch.pipe(
+    Effect.catchIf(isUnexplainedPaymentStart, (error) =>
+      explain(config, orderId).pipe(
+        Effect.flatMap((diagnosticCode) =>
+          Effect.fail(
+            workspaceE2EError(error.message, {
+              diagnosticCode,
+              operation: "start checkout payment",
+            })
+          )
+        )
+      )
+    )
+  );
 
 // The runner's and the database's clocks may differ slightly, and the app needs
 // a moment before and after its request to Nexi.
@@ -791,21 +879,34 @@ const failOnUnansweredNexiSession = <A, R>(
         timeoutMs: config.timeouts.providerTransition,
       }
     ).pipe(Effect.catch(() => Effect.never));
+    const unansweredError = workspaceE2EError(
+      "Nexi did not answer the app's payment session request within its limit",
+      {
+        diagnosticCode: "nexi_payment_session_unanswered",
+        operation: "start Nexi hosted payment",
+      }
+    );
     return yield* Effect.raceFirst(
-      launch,
-      unanswered.pipe(
-        Effect.andThen(
-          Effect.fail(
-            workspaceE2EError(
-              "Nexi did not answer the app's payment session request within its limit",
-              {
-                diagnosticCode: "nexi_payment_session_unanswered",
-                operation: "start Nexi hosted payment",
-              }
+      // The Pay page's alert comes with the answer; Nexi's silence explains it.
+      launch.pipe(
+        Effect.catchIf(isUnexplainedPaymentStart, (error) =>
+          readCheckoutRow(orderId).pipe(
+            Effect.orElseSucceed(() => undefined),
+            Effect.flatMap((row) =>
+              Effect.fail(
+                isNexiPaymentSessionUnanswered(
+                  observation,
+                  previousAttemptId,
+                  row
+                )
+                  ? unansweredError
+                  : error
+              )
             )
           )
         )
-      )
+      ),
+      unanswered.pipe(Effect.andThen(Effect.fail(unansweredError)))
     );
   });
 
@@ -823,34 +924,44 @@ export const submitPaymentWithConnectionFallback = (
     return submitted;
   }
   const launch = failOnUnansweredNexiSession(orderId, options, submitted);
-  if (config.paymentProvider !== "fallback") return launch;
+  if (config.paymentProvider !== "fallback")
+    return explainFailedPaymentStart(config, orderId, launch);
   return Effect.gen(function* () {
     const previousAttemptId = (yield* readCheckoutRow(orderId))
       ?.payment_attempt_id;
     const payUrl = yield* readPageUrl(session);
-    const connectionFailure = pollUntil(
-      readCheckoutRow(orderId).pipe(
-        Effect.map((row) =>
-          row?.payment_attempt_id &&
-          row.payment_attempt_id !== previousAttemptId &&
-          row.provider === "nexi" &&
-          row.payment_attempt_state === "failed" &&
-          row.payment_failure_code === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE &&
-          row.last_provider_status === NEXI_HPP_REQUEST_NOT_SENT_STATUS
-            ? row
-            : undefined
-        ),
-        // The next poll can observe the terminal attempt after a transient read failure.
-        Effect.catch(() => Effect.undefined)
+    const readConnectionFailure = readCheckoutRow(orderId).pipe(
+      Effect.map((row) =>
+        row?.payment_attempt_id &&
+        row.payment_attempt_id !== previousAttemptId &&
+        row.provider === "nexi" &&
+        row.payment_attempt_state === "failed" &&
+        row.payment_failure_code === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE &&
+        row.last_provider_status === NEXI_HPP_REQUEST_NOT_SENT_STATUS
+          ? row
+          : undefined
       ),
-      {
-        intervalMs: workspaceE2EPollIntervalMs.browser,
-        label: "Nexi connection failure",
-        timeoutMs: config.timeouts.providerTransition,
-      }
+      // The next poll can observe the terminal attempt after a transient read failure.
+      Effect.catch(() => Effect.undefined)
     );
+    const connectionFailure = pollUntil(readConnectionFailure, {
+      intervalMs: workspaceE2EPollIntervalMs.browser,
+      label: "Nexi connection failure",
+      timeoutMs: config.timeouts.providerTransition,
+    });
     const hosted = yield* Effect.raceFirst(
-      launch,
+      explainFailedPaymentStart(
+        config,
+        orderId,
+        launch.pipe(
+          // The Pay page's alert can come before the poll sees the attempt.
+          Effect.catchIf(isUnexplainedPaymentStart, (error) =>
+            Effect.flatMap(readConnectionFailure, (row) =>
+              row ? Effect.undefined : Effect.fail(error)
+            )
+          )
+        )
+      ),
       connectionFailure.pipe(
         Effect.as(undefined),
         Effect.catch(() => Effect.never)

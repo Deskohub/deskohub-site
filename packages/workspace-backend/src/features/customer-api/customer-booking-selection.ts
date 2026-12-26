@@ -63,7 +63,10 @@ export const toBookingSelectionInput = (
   });
 
 export const entryPackUnavailableAnswer = () =>
-  new CustomerSelectionUnavailable({ reason: "availability_changed" });
+  new CustomerSelectionUnavailable({
+    reason: "availability_changed",
+    entryPackUnavailable: true,
+  });
 
 /** The public error a selection the booking pages wouldn't accept answers with. */
 const toSelectionRejectionAnswer = <Unavailable>(

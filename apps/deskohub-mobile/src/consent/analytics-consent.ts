@@ -133,6 +133,8 @@ export interface AnalyticsConsent {
   readonly status: () => AnalyticsConsentStatus;
   /** The stored answer, or `undefined` while it loads. */
   readonly current: () => StoredConsent | undefined;
+  /** Who last changed the stored answer, or `undefined` while it loads. */
+  readonly changedBy: () => ConsentChange | undefined;
   /** Calls the listener when the answer or its date changes. */
   readonly subscribe: (listener: (change: ConsentChange) => void) => () => void;
   readonly grant: () => void;
@@ -179,6 +181,7 @@ export const createAnalyticsConsent = (
   context: ConsentChoiceContext
 ): AnalyticsConsent => {
   let stored: StoredConsent | undefined;
+  let changedBy: ConsentChange | undefined;
   let readGeneration = 0;
   const listeners = new Set<(change: ConsentChange) => void>();
 
@@ -186,6 +189,7 @@ export const createAnalyticsConsent = (
     const before = consentChoiceMark(stored);
     stored = next;
     if (consentChoiceMark(next) === before) return;
+    changedBy = change;
     for (const listener of listeners) listener(change);
   };
 
@@ -261,6 +265,7 @@ export const createAnalyticsConsent = (
     status: () =>
       stored === undefined ? "loading" : analyticsConsentStatusOf(stored),
     current: () => stored,
+    changedBy: () => changedBy,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {

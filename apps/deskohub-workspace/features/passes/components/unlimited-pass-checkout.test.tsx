@@ -1918,6 +1918,37 @@ test("later calendar months load their own authoritative availability", async ()
   ).toBe(true);
 });
 
+test("a replaced purchase says so at Pay and can only start again", async () => {
+  const view = render(
+    <QueryProvider>
+      <UnlimitedPassCheckout
+        {...base}
+        initialDetails={{ ...base.initialOptions, startDate: openSpaceStart }}
+        beginCheckout={async () => ({ data: readyCheckout })}
+        payCheckout={async () => ({
+          data: {
+            status: "purchase_error",
+            reason: "holds-unavailable",
+            replacedByNewerPurchase: true,
+          },
+        })}
+      />
+    </QueryProvider>
+  );
+  fireEvent.click(view.getByRole("button", { name: /continue/i }));
+  const pay = await view.findByRole("button", { name: /pay/i });
+  fireEvent.click(view.getByRole("checkbox"));
+  fireEvent.click(pay);
+  await view.findByText(m.unlimitedPassCheckoutReplaced({}, { locale }));
+  expect(view.queryByRole("button", { name: /pay/i })).toBeNull();
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.entryPackCheckoutRefreshQuote({}, { locale }),
+    })
+  );
+  expect(view.getByRole("button", { name: /continue/i })).toBeDefined();
+});
+
 test("Refresh quote from first Pay carries the existing order into the next Continue", async () => {
   const selection = { ...base.initialOptions, startDate: openSpaceStart };
   const beginCheckout = mock(

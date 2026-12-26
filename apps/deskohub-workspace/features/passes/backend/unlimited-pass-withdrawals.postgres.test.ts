@@ -709,6 +709,51 @@ describe.skipIf(!testDatabase)("Unlimited pass withdrawals on Postgres", () => {
     ]);
   });
 
+  test("names both bookings of a day whose copy staff edited, until one is cancelled", async () => {
+    await pool.query("delete from contract_withdrawals");
+    const pass = await withdrawHoursAgo(50);
+    const date = "2027-04-01";
+    await pool.query(
+      `update workspace_reservations set reservation_state = 'cancelled'
+       where pass_id = $1 and service_date >= '2027-03-29' and service_date <> $2`,
+      [pass.id, date]
+    );
+    const generation = crypto.randomUUID();
+    (await bookingOn(pass.id, date))({
+      status: "NEW",
+      note: formatPassDayMarker(
+        pass.id,
+        Temporal.PlainDate.from(date),
+        generation
+      ),
+    });
+    const [first] = [...dotypos.reservations.values()].filter(({ note }) =>
+      note?.includes(generation)
+    );
+    if (!first) throw new Error("Expected the booking");
+    const id = DotyposReservationIdSchema.make(crypto.randomUUID());
+    dotypos.reservations.set(id, { ...first, id, seats: "2" });
+    await pool.query(
+      `update workspace_reservations set reservation_state = 'creating_hold',
+         dotypos_reservation_id = null, pass_day_hold_generation = $2,
+         pass_day_hold_requested_at = now() - interval '50 hours'
+       where pass_id = $1 and service_date = $3`,
+      [pass.id, generation, date]
+    );
+
+    for (const _attempt of [1, 2])
+      expect(await retry(pass.id)).toMatchObject({
+        outcome: "failed",
+        withdrawal: {
+          isHeldUp: true,
+          days: [{ date, reason: "two-bookings", bookedOn: [date, date] }],
+        },
+      });
+    dotypos.reservations.set(first.id, { ...first, status: "CANCELLED" });
+    expect((await retry(pass.id)).outcome).toBe("settled");
+    expect(dotypos.reservations.get(id)?.status).toBe("CANCELLED");
+  });
+
   test("keeps a held-up withdrawal visible while Dotypos can't be read or the pass is changing", async () => {
     await pool.query("delete from contract_withdrawals");
     const pass = await withdrawHoursAgo(2);

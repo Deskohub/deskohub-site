@@ -1382,6 +1382,18 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
         )
       ),
       after: createAuthMiddleware(async (ctx) => {
+        const { returned } = ctx.context;
+        if (
+          ctx.path === "/oauth2/token" &&
+          isAPIError(returned) &&
+          returned.statusCode === 503
+        ) {
+          await runEffect("account.agent-token.issue", { boundary: "route" })(
+            Effect.logWarning("An agent was asked to retry its token request", {
+              code: "account.agent-token.unavailable",
+            })
+          );
+        }
         await recordEntryPackGiftSignIn(ctx, config);
         return (
           completeAuthRequest(ctx) ??
@@ -1442,6 +1454,13 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
       ...makeCustomerAgentAuthorizationPlugins({
         resource: config.customerMcpResource,
         clientMetadataTransport: config.clientMetadataTransport,
+        onClientResolutionFailed: (failure) =>
+          runEffect("account.agent-client.resolve", { boundary: "route" })(
+            Effect.logWarning(
+              "An agent's client metadata couldn't be refreshed",
+              failure
+            )
+          ),
       }),
       googleSignIn({ enabled: config.googleSignIn !== undefined }),
       nativeSignIn({

@@ -24,9 +24,9 @@ import {
   readEntryPackPaymentDisclosure,
 } from "@/features/passes/backend/entry-pack-purchase";
 import { readPassCheckoutHandoffForPage } from "@/features/passes/backend/pass-checkout-handoff";
+import { readPassPurchaseBuyer } from "@/features/passes/backend/pass-purchase-buyer";
 import { EntryPackCheckout } from "@/features/passes/components/entry-pack-checkout";
 import {
-  type EntryPackBuyer,
   getEntryPackDetailsPath,
   getEntryPackPayPath,
   passCheckoutHandoffTokenSchema,
@@ -108,37 +108,6 @@ export default async function EntryPackPage({
   });
 }
 
-const readBuyer = Effect.fn("readEntryPackBuyer")(function* () {
-  const account = yield* CurrentCustomerAccount;
-  const standing = yield* account.peek;
-  switch (standing.kind) {
-    case "signed-out":
-    case "unverified":
-      return { kind: "signed-out" } satisfies EntryPackBuyer;
-    case "unlinked":
-      return {
-        kind: "profile-required",
-        email: standing.session.email,
-      } satisfies EntryPackBuyer;
-    case "linked": {
-      const contacts = yield* CustomerAccountContactService;
-      const contact = yield* contacts.linkedContact({
-        ...standing.account,
-        email: standing.session.email,
-      });
-      return contact
-        ? ({
-            kind: "linked",
-            name: contact.name,
-            email: contact.email,
-          } satisfies EntryPackBuyer)
-        : ({ kind: "unavailable" } satisfies EntryPackBuyer);
-    }
-    default:
-      return { kind: "unavailable" } satisfies EntryPackBuyer;
-  }
-});
-
 async function EntryPackPageContent({
   locale,
   searchParams,
@@ -175,7 +144,7 @@ async function EntryPackPageContent({
     })(
       Effect.gen(function* () {
         const now = yield* currentInstant;
-        const buyer = yield* readBuyer();
+        const buyer = yield* readPassPurchaseBuyer();
         const handoff =
           handoffToken && buyer.kind !== "signed-out"
             ? yield* readPassCheckoutHandoffForPage(

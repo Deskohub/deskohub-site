@@ -64,6 +64,7 @@ const customerFunctions: readonly string[] = [
   "features/contact/actions/submit-contact.ts#submitContactForm",
   "features/legal/actions.ts#clearMarketingManagementAction",
   "features/legal/actions.ts#confirmMarketingManagementAction",
+  "features/legal/actions.ts#readSignedInAccountAnalyticsPreference",
   "features/legal/actions.ts#recordDeviceAnalyticsConsent",
   "features/legal/actions.ts#resolveSilentAnalyticsGrantForDevice",
   "features/legal/actions.ts#saveAccountAnalyticsPreference",

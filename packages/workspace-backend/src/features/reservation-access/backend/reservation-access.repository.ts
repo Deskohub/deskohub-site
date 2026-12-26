@@ -68,7 +68,7 @@ export class ReservationAccessStorageError extends Data.TaggedError(
     | "mark_issued"
     | "mark_uncertain"
     | "reconcile_uncertain"
-    | "reopen_expired"
+    | "reopen_for_restoration"
     | "reschedule_issued";
   readonly reservationId?: WorkspaceReservationId;
   readonly message: string;
@@ -246,12 +246,13 @@ export interface IReservationAccessRepository {
     WorkspaceTransaction
   >;
   /**
-   * In the caller's transaction: resets an `expired` grant to `pending`
-   * without a credential, so normal issuance claims it again. Keeps its
-   * access name and bounds; issuance records the reservation's current ones.
-   * Returns null, writing nothing, when the grant is not `expired`.
+   * In the caller's transaction: resets an `expired`, `pending` or `failed`
+   * grant to a fresh `pending` one without a credential, so normal issuance
+   * claims it again. Keeps its access name and bounds; issuance records the
+   * reservation's current ones.
+   * Returns null, writing nothing, when the grant is in another state.
    */
-  readonly reopenExpired: (input: {
+  readonly reopenForRestoration: (input: {
     readonly id: ReservationAccessGrantId;
     readonly reservationId: WorkspaceReservationId;
     readonly reopenedAt: Temporal.Instant;
@@ -392,8 +393,8 @@ export class ReservationAccessRepository extends Context.Service<
         return row ?? null;
       });
 
-      const reopenExpired = Effect.fn(
-        "ReservationAccessRepository.reopenExpired"
+      const reopenForRestoration = Effect.fn(
+        "ReservationAccessRepository.reopenForRestoration"
       )(function* (input: {
         readonly id: ReservationAccessGrantId;
         readonly reservationId: WorkspaceReservationId;
@@ -419,7 +420,11 @@ export class ReservationAccessRepository extends Context.Service<
                 reservationAccessGrants.workspaceReservationId,
                 input.reservationId
               ),
-              eq(reservationAccessGrants.state, "expired")
+              inArray(reservationAccessGrants.state, [
+                "expired",
+                "pending",
+                "failed",
+              ])
             )
           )
           .returning(reservationAccessGrantSelection)
@@ -427,9 +432,9 @@ export class ReservationAccessRepository extends Context.Service<
             Effect.mapError(
               () =>
                 new ReservationAccessStorageError({
-                  operation: "reopen_expired",
+                  operation: "reopen_for_restoration",
                   reservationId: input.reservationId,
-                  message: "Expired reservation access could not be reopened.",
+                  message: "Restored reservation access could not be reopened.",
                 })
             )
           );
@@ -469,7 +474,7 @@ export class ReservationAccessRepository extends Context.Service<
         listForReservations,
         lockForReservation,
         createPending,
-        reopenExpired,
+        reopenForRestoration,
         ensure: Effect.fn("ReservationAccessRepository.ensure")(
           function* (input) {
             const id = yield* generateGrantId();

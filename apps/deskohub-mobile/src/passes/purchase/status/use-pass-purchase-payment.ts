@@ -156,6 +156,9 @@ const retryFailureMessage = (
         case "quote-expired":
           return m.pass_purchase_status_quote_expired({}, { locale });
         case "holds-unavailable":
+          if (failure.replacedByNewerPurchase) {
+            return m.pass_purchase_replaced({}, { locale });
+          }
           return m.pass_purchase_status_hold_unavailable({}, { locale });
         default:
           return m.booking_checkout_retry_service_unavailable({}, { locale });

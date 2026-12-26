@@ -8,6 +8,7 @@ import {
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -96,6 +97,7 @@ describe.skipIf(!testDatabase)(
       Layer.provideMerge(
         Layer.mergeAll(
           repositories,
+          latePaymentMoneyAnswering(),
           WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
           Layer.mock(DotyposService, dotypos),
           Layer.mock(AccountingDocumentSnapshots, {
@@ -481,6 +483,7 @@ describe.skipIf(!testDatabase)(
         Layer.provide(
           Layer.mergeAll(
             repositories,
+            latePaymentMoneyAnswering(),
             WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
             provider,
             TeamTableHoldClaims.Default.pipe(

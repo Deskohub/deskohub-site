@@ -526,7 +526,7 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
     );
     expect(other).toMatchObject({
       _tag: "Failure",
-      failure: { details: { code: "selection_unavailable" } },
+      failure: { details: { code: "entry_pack_unavailable" } },
     });
     expect(await claims()).toEqual(firstClaims);
     expect(dotypos.createReservation.mock.calls.length).toBe(creates + 1);

@@ -38,7 +38,7 @@ import { reservationContactEmailSchema } from "@deskohub/workspace-domain/featur
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { moneyWithValue } from "@deskohub/workspace-domain/shared/money/money";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
@@ -122,6 +122,8 @@ export class EntryPackPurchaseError extends Data.TaggedError(
   readonly earlyStartRequired?: boolean;
   readonly orderId?: OrderId;
   readonly renewal?: UnlimitedAutoRenewalDisclosure;
+  /** With `holds-unavailable`: the buyer's newer purchase ended this one. */
+  readonly replacedByNewerPurchase?: true;
 }> {}
 
 const decodeBilling = Schema.decodeEffect(reservationBillingSelectionSchema, {
@@ -401,6 +403,36 @@ const readOwnedPayablePass = Effect.fn("readOwnedPayablePass")(function* (
   };
 });
 
+/** Starting an Unlimited purchase voids the buyer's earlier unpaid one. */
+const requireUnreplacedUnlimitedPass = Effect.fnUntraced(function* ({
+  order,
+  purchase,
+}: {
+  readonly order: Pick<typeof orders.$inferSelect, "createdAt">;
+  readonly purchase: PassPurchase;
+}) {
+  if (purchase.product !== "unlimited" || purchase.status !== "void") return;
+  const { db } = yield* WorkspaceDatabase;
+  const [newer] = yield* db
+    .select({ id: passPurchases.id })
+    .from(passPurchases)
+    .innerJoin(orders, eq(orders.id, passPurchases.id))
+    .where(
+      and(
+        eq(passPurchases.buyerAccountId, purchase.buyerAccountId),
+        eq(passPurchases.product, "unlimited"),
+        gt(orders.createdAt, order.createdAt)
+      )
+    )
+    .limit(1);
+  if (newer) {
+    return yield* new EntryPackPurchaseError({
+      reason: "holds-unavailable",
+      replacedByNewerPurchase: true,
+    });
+  }
+});
+
 const requireOpenUnlimitedPassQuote = Effect.fnUntraced(function* (
   purchase: PassPurchase
 ) {
@@ -603,6 +635,7 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
             reason: "payment-in-progress",
           });
         }
+        yield* requireUnreplacedUnlimitedPass({ order, purchase });
         const bookedAt = yield* currentInstant;
         if (hasPassQuoteExpired(bookedAt, purchase)) {
           return yield* new EntryPackPurchaseError({ reason: "quote-expired" });
@@ -797,6 +830,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           .limit(1);
         if (scheduled) return { status: "pending" as const, statusUrl };
       }
+      yield* requireUnreplacedUnlimitedPass({ order, purchase });
       yield* requireOpenUnlimitedPassQuote(purchase);
       const accepted = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
         purchase.quote
