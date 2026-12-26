@@ -123,6 +123,7 @@ export const loadAdministrationReservationDetail = (
             detail && {
               ...detail,
               dotyposCancellation: detail.dotyposCancellation ?? null,
+              unsettledPayments: detail.unsettledPayments ?? [],
               orders: detail.orders.map(orderFromWire),
             }
         )

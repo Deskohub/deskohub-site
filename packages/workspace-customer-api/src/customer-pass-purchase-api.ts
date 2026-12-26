@@ -236,6 +236,11 @@ export class CustomerPassPurchaseRefused extends Schema.TaggedError<CustomerPass
     ]),
     blockingDates: Schema.optionalKey(Schema.Array(CustomerPlainDate)),
     orderId: Schema.optionalKey(CustomerPassId),
+    /**
+     * With `holds-unavailable`: the buyer started a newer Unlimited purchase,
+     * which ended this one. Start again to buy it.
+     */
+    replacedByNewerPurchase: Schema.optionalKey(Schema.Literal(true)),
   }
 ) {
   static schema = this.pipe(HttpApiSchema.status("Conflict"));

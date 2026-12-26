@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { within } from "@testing-library/react";
 import { prerender } from "react-dom/static";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { Locale } from "@/features/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
@@ -84,6 +86,56 @@ describe("AdministrationReservationDetail", () => {
   afterAll(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await unregisterWorkspaceComponentTestEnv();
+  });
+
+  test("alerts staff to each payment Nexi still holds money of, with its Nexi order", async () => {
+    locale = "en-US";
+    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
+    const [attempt] = fixture?.paymentAttempts ?? [];
+    if (!fixture || !attempt) throw new Error("Missing fixture payment");
+    const paymentAttempts = (
+      ["held", "mismatched", "partly-refunded"] as const
+    ).map((order) => ({
+      ...attempt,
+      id: paymentAttemptIdSchema.make(`attempt-${order}`),
+      providerOrderId: NexiOrderIdSchema.make(`synthetic-${order}`),
+    }));
+    detail = {
+      ...fixture,
+      operatorNotice: null,
+      paymentAttempts,
+      unsettledPayments: [
+        {
+          paymentAttemptId: paymentAttemptIdSchema.make("attempt-held"),
+          problem: "not_captured",
+        },
+        {
+          paymentAttemptId: paymentAttemptIdSchema.make("attempt-mismatched"),
+          problem: "mismatch",
+        },
+        {
+          paymentAttemptId: paymentAttemptIdSchema.make(
+            "attempt-partly-refunded"
+          ),
+          problem: "partly_refunded",
+        },
+      ],
+    };
+
+    const view = await prerenderReservationDetail();
+
+    const alerts = view.getAllByRole("alert");
+    expect(alerts).toHaveLength(3);
+    expect(new Set(alerts.map(({ textContent }) => textContent)).size).toBe(3);
+    expect(
+      alerts.map((alert) =>
+        within(alert).getByRole("link").getAttribute("href")?.split("/").at(-1)
+      )
+    ).toEqual([
+      "synthetic-held",
+      "synthetic-mismatched",
+      "synthetic-partly-refunded",
+    ]);
   });
 
   test("renders the reservation detail in Czech on a Czech route", async () => {

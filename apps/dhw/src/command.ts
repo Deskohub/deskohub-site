@@ -290,6 +290,35 @@ const reservationsListCommand = Command.make(
     )
 ).pipe(Command.withDescription("List and filter reservations"));
 
+const unsettledPaymentInstructions = {
+  not_captured:
+    "Nexi holds its money without charging it. Cancel the authorization in Nexi.",
+  mismatch:
+    "Nexi reports a different amount or order than Workspace asked for. Compare them, then cancel or refund the payment in Nexi.",
+  partly_refunded: "Nexi refunded only part of it. Refund the rest in Nexi.",
+} satisfies Record<
+  AdministrationReservationDetailType["unsettledPayments"][number]["problem"],
+  string
+>;
+
+/** Each payment staff have to settle in Nexi, and how. */
+const formatUnsettledPayments = ({
+  paymentAttempts,
+  unsettledPayments,
+}: Pick<
+  AdministrationReservationDetailType,
+  "paymentAttempts" | "unsettledPayments"
+>) =>
+  unsettledPayments.map(({ paymentAttemptId, problem }) => {
+    const nexiOrderId = paymentAttempts.find(
+      ({ id }) => id === paymentAttemptId
+    )?.providerOrderId;
+    const payment = nexiOrderId
+      ? `${paymentAttemptId} (Nexi order ${nexiOrderId})`
+      : paymentAttemptId;
+    return `Payment needs review: ${payment}. It ended unpaid and pays for nothing here. ${unsettledPaymentInstructions[problem]} Workspace notices within about an hour.`;
+  });
+
 const reservationsGetCommand = Command.make(
   "get",
   {
@@ -315,6 +344,9 @@ const reservationsGetCommand = Command.make(
             reservation.status.label,
           ].join("\t")
         );
+        for (const line of formatUnsettledPayments(detail)) {
+          yield* Console.log(line);
+        }
         if (reservation.setupStartsAt) {
           yield* Console.log(formatReservationEarlySetup(reservation));
         }

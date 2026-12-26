@@ -76,6 +76,7 @@ type CheckoutRefusal =
   | {
       readonly status: "purchase_error";
       readonly reason: EntryPackPurchaseError["reason"];
+      readonly replacedByNewerPurchase?: true;
     }
   | { readonly status: "signed_out" };
 
@@ -83,7 +84,13 @@ const checkoutOutcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.catch((error): Effect.Effect<CheckoutRefusal, E> => {
       if (error instanceof EntryPackPurchaseError) {
-        const { reason, locale, earlyStartRequired, renewal } = error;
+        const {
+          reason,
+          locale,
+          earlyStartRequired,
+          renewal,
+          replacedByNewerPurchase,
+        } = error;
         return Effect.succeed(
           reason === "terms-changed" && locale
             ? {
@@ -94,7 +101,11 @@ const checkoutOutcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
                   ...(renewal && { renewal }),
                 },
               }
-            : { status: "purchase_error", reason }
+            : {
+                status: "purchase_error",
+                reason,
+                ...(replacedByNewerPurchase && { replacedByNewerPurchase }),
+              }
         );
       }
       return error instanceof CustomerAccountAccessError

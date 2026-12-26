@@ -45,6 +45,10 @@ import {
   workspaceReservations,
 } from "../../db/schema";
 import { pendingFioRefundOfFoundTransfer } from "../checkout/backend/repositories/fio-payment-settlement.repository";
+import {
+  type UnsettledPaymentProblem,
+  unsettledPaymentProblem,
+} from "../checkout/backend/repositories/unsettled-provider-money";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import {
@@ -262,6 +266,7 @@ export type SafePaymentAttemptRow = {
   readonly provider: typeof paymentAttempts.$inferSelect.provider;
   readonly state: PaymentAttemptState;
   readonly failureCode: string | null;
+  readonly unsettledProblem: UnsettledPaymentProblem | null;
   readonly refundState: PaymentRefundState;
   readonly refundTargetValue: number | null;
   readonly refundedAmountValue: number | null;
@@ -297,6 +302,7 @@ export const safePaymentAttemptSelection = {
   provider: paymentAttempts.provider,
   state: paymentAttempts.state,
   failureCode: paymentAttempts.failureCode,
+  unsettledProblem: unsettledPaymentProblem,
   refundState: paymentAttempts.refundState,
   refundTargetValue: paymentAttempts.refundTargetValue,
   refundedAmountValue: paymentAttempts.refundedAmountValue,

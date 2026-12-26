@@ -6670,6 +6670,28 @@
               }
             ]
           },
+          "paymentRetryUnavailable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentUnfinishedAtBankStep": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "startsAt": {
             "anyOf": [
               {
@@ -6949,6 +6971,10 @@
           "reason": {
             "type": "string",
             "enum": ["availability_changed", "checkout_conflict"]
+          },
+          "entryPackUnavailable": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag", "reason"],
@@ -7789,6 +7815,10 @@
           },
           "orderId": {
             "$ref": "#/components/schemas/CustomerPassId"
+          },
+          "replacedByNewerPurchase": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag", "reason"],
@@ -10890,6 +10920,28 @@
             ]
           },
           "paymentPageReopenable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentRetryUnavailable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentUnfinishedAtBankStep": {
             "anyOf": [
               {
                 "type": "boolean",

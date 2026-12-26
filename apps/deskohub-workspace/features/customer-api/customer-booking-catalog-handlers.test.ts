@@ -1197,6 +1197,7 @@ describe("getQuote", () => {
     expect(await response.json()).toEqual({
       _tag: "CustomerSelectionUnavailable",
       reason: "availability_changed",
+      entryPackUnavailable: true,
     });
     expect(database.statements).toHaveLength(rows.length);
   });
@@ -1308,6 +1309,7 @@ describe("getQuote", () => {
       expect(await response.json()).toEqual({
         _tag: "CustomerSelectionUnavailable",
         reason: "availability_changed",
+        entryPackUnavailable: true,
       });
       expect(database.statements).toEqual([]);
     }
@@ -1348,6 +1350,7 @@ describe("getQuote", () => {
       expect(await response.json()).toEqual({
         _tag: "CustomerSelectionUnavailable",
         reason: "availability_changed",
+        entryPackUnavailable: true,
       });
     }
   );

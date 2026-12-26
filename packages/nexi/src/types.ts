@@ -244,11 +244,16 @@ export const checkNexiWebhookSecurityToken = (input: {
   };
 };
 
+/**
+ * `cancelled` is only the customer's own choice to leave the payment. A void
+ * gives back money that was already held, which staff or Nexi do, so it is a
+ * failed payment like a refund.
+ */
 export const classifyNexiFailureStatus = (
   providerStatus: string | undefined
 ): NexiFailureStatusKind => {
   const normalized = cleanOptionalString(providerStatus)?.toUpperCase();
-  if (["CANCELED", "CANCELLED", "VOIDED"].includes(normalized ?? "")) {
+  if (["CANCELED", "CANCELLED"].includes(normalized ?? "")) {
     return "cancelled";
   }
   if (["EXPIRED", "TIMEOUT", "TIMED_OUT"].includes(normalized ?? "")) {
@@ -458,12 +463,27 @@ export interface VerifyPaymentOutcomeInput {
 
 export type PaymentOutcomeStatus = "success" | "failure" | "pending";
 
+/**
+ * What is left of the money an order's payments took:
+ *
+ * - `kept`: a captured payment of at least the expected amount.
+ * - `returned`: nothing, it all went back to the cardholder.
+ * - `partly_returned`: some went back, or how much did isn't certain.
+ * - `not_captured`: no captured money, though an authorization may hold some.
+ */
+export type NexiPaymentMoney =
+  | "kept"
+  | "returned"
+  | "partly_returned"
+  | "not_captured";
+
 export interface ProviderPaymentFacts {
   readonly orderId: NexiOrderId;
   readonly operationId?: NexiOperationId;
   readonly operationCount: number;
   /** Every operation was declined or is known to be unfinished. */
   readonly operationsHoldNoMoney: boolean;
+  readonly money: NexiPaymentMoney;
   readonly amount?: string;
   readonly currency?: string;
   readonly authorizedAmount?: string;
