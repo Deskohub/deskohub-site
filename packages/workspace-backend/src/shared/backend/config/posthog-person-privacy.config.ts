@@ -1,8 +1,5 @@
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
-import {
-  getPostHogPersonDeletionWorstCase,
-  type PostHogPersonsConfigInput,
-} from "@deskohub/analytics-posthog/persons";
+import type { PostHogPersonsConfigInput } from "@deskohub/analytics-posthog/persons";
 import {
   byStage,
   type DeploymentEnvironment,
@@ -40,14 +37,6 @@ export const getPostHogPersonDeletionAttemptTimeout = (
  * the telemetry flush. The deletion is cut off at this budget.
  */
 export const postHogPersonDeletionBudget = Duration.seconds(240);
-
-/** The longest a person deletion of this deployment can take. */
-export const getPostHogPersonDeletionWorstCaseDuration = (
-  deploymentEnvironment: DeploymentEnvironment
-) =>
-  getPostHogPersonDeletionWorstCase(
-    getPostHogPersonDeletionAttemptTimeout(deploymentEnvironment)
-  );
 
 export interface PostHogPersonPrivacyConfigObj {
   /**

@@ -7,10 +7,7 @@ import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipie
 import { testEmailAddress } from "@deskohub/test-email";
 import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { Effect, Layer, Option, Schema } from "effect";
 import { ReservationAuthorDirectory } from "@/features/account";
 import { customerAgentClientIdSchema } from "@/features/account/backend/auth/customer-agent-authorization.service";
@@ -67,6 +64,7 @@ import {
 import type { PreparePayStateInput } from "./prepare-pay-state.schema";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 
 mock.module("server-only", () => ({}));
 const nextHeaders = await import("next/headers");

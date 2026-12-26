@@ -3,8 +3,10 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { makePassPurchaseInvoiceDocument } from "@deskohub/workspace-backend/features/accounting/pass-purchase-invoice-document";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  normalizedCoworkReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { tableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Schema } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
@@ -19,7 +21,6 @@ import { currencyCZK } from "@/shared/money/currencies";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { makeAccountingDocumentSnapshot } from "./accounting-document-snapshot";
 import {
-  decodeInvoiceDocument,
   formatInvoiceNumber,
   getInvoiceNumberingYear,
   invoiceDocumentSchema,
@@ -28,6 +29,11 @@ import {
 } from "./invoice";
 import { makeTestManualInvoiceDocument } from "./invoice.test-utils";
 import { getInvoiceStatedLines } from "./invoice-presentation";
+
+const decodeInvoiceDocument = Schema.decodeUnknownEffect(
+  invoiceDocumentSchema,
+  { onExcessProperty: "error" }
+);
 
 const coworkOrder = {
   entryTier: "basic",

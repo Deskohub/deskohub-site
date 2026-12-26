@@ -7,11 +7,3 @@ export interface WorkspaceEmailDetail {
   /** A muted remark below the values. */
   readonly note?: string;
 }
-
-export const renderWorkspaceEmailDetailsText = (
-  details: readonly WorkspaceEmailDetail[]
-): readonly string[] =>
-  details.map(
-    ({ label, value, lines = [], note }) =>
-      `${label}: ${[value, ...lines].join(", ")}${note ? ` (${note})` : ""}`
-  );

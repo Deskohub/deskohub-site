@@ -310,7 +310,7 @@ describe("queue delivery", () => {
         "@/features/email-campaigns/automation/backend/automation-unit-queue-consumer"
       ),
     ]);
-    expect(hold.processReservationHoldCleanupScheduleMessage).toBeFunction();
+    expect(hold.reservationHoldCleanupConsumer).toBeFunction();
     expect(automation.processAutomationUnitMessage).toBeFunction();
   });
 

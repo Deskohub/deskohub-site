@@ -4,11 +4,7 @@ import type {
   CustomerCheckoutSummaryItem,
 } from "@deskohub/workspace-customer-api";
 import { czk } from "../testing/sample-booking-catalog";
-import {
-  type PriceLine,
-  priceBreakdown,
-  priceLineAmount,
-} from "./price-breakdown";
+import { type PriceLine, priceBreakdown } from "./price-breakdown";
 import {
   meetingRoomHour,
   meetingRoomHourEarlySetup,
@@ -16,6 +12,7 @@ import {
   officeSixSeatsDiscounted,
   openSpaceWithCoffee,
   priceFixtures,
+  priceLineAmount,
 } from "./testing/price-fixtures";
 
 const signedTotal = (lines: ReadonlyArray<PriceLine>) =>

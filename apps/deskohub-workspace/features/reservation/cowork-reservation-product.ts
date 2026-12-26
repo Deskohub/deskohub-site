@@ -1,6 +1,5 @@
 export type { WorkspaceProductMonitorOption } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 export {
-  coworkReservationProductSchema,
   getStoredCoworkReservationDetails,
   getWorkspaceCoworkProductKey,
   normalizedCoworkReservationProductSchema,

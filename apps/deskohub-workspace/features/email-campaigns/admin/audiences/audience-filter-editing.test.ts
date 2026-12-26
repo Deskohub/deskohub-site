@@ -4,12 +4,12 @@ import {
   type AudienceAttribute,
   audienceAttributeCatalogue,
 } from "@deskohub/workspace-admin-api";
+import { canHoldAttribute } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter-usage";
 import { Schema } from "effect";
 import {
   type AudienceFilter,
   audienceFilterSchema,
 } from "../../audience-filter";
-import { isSavedAudienceAttribute } from "../../audience-filter-usage";
 import type { DatePeriod } from "../../date-period";
 import { audienceAttributeMenu } from "./audience-attribute-menu";
 import {
@@ -180,7 +180,9 @@ describe("the attribute catalogue in the builder", () => {
       ({ attributes: sectionAttributes }) => sectionAttributes
     );
     expect(listed.toSorted()).toEqual(
-      attributes.filter(isSavedAudienceAttribute).toSorted()
+      attributes
+        .filter((attribute) => canHoldAttribute("saved-audience", attribute))
+        .toSorted()
     );
     // Saved audiences hold the first visit, so the menu offers it.
     expect(listed).toContain("firstVisit");

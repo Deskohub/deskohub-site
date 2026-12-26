@@ -1147,7 +1147,7 @@ export const staffWorkflowTool: AgentTool<AdministratorAgentAuthorization> = {
  * administrator grant first, and an operation it runs goes through the
  * administration API, which authenticates them again.
  */
-const bindAdministrationAgentOperationTools = (
+export const bindAdministrationAgentOperationTools = (
   operationTools: ReadonlyArray<AdministrationOperationTool>
 ) => {
   type AgentRequirements =
@@ -1207,19 +1207,3 @@ const bindAdministrationAgentOperationTools = (
 
 export const administrationToolsByReference =
   bindAdministrationAgentOperationTools(administrationOperationTools);
-
-export const makeAdministrationAgentTools = (
-  operationTools: ReadonlyArray<AdministrationOperationTool>
-): ReadonlyArray<
-  AgentTool<
-    | AdministrationApiClient
-    | AdministrationAgentDocuments
-    | AdministratorAgentAuthorization
-  >
-> =>
-  Array.from(
-    (operationTools === administrationOperationTools
-      ? administrationToolsByReference
-      : bindAdministrationAgentOperationTools(operationTools)
-    ).values()
-  );

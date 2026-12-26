@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { Schema } from "effect";
 import {
   CacheInvalidationRequest,
-  cloudinaryImageTag,
   Mutation,
+  workspaceCacheTag,
   workspaceCacheTags,
 } from "./cache-tags";
 
@@ -12,7 +12,9 @@ const decode = Schema.decodeUnknownSync(CacheInvalidationRequest);
 test("the largest batch fits in the Cloud Tasks payload budget", () => {
   const prefix = "workspace-cdn:img:";
   const tags = Array.from({ length: 128 }, (_, index) =>
-    cloudinaryImageTag(String(index).padStart(256 - prefix.length, '"'))
+    workspaceCacheTag(
+      `${prefix}${String(index).padStart(256 - prefix.length, '"')}`
+    )
   );
   expect(tags.every((tag) => tag.length === 256)).toBe(true);
   const json = JSON.stringify(decode({ tags }));

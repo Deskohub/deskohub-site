@@ -206,10 +206,7 @@ export {
   MinimumDhwVersion,
   OutdatedDhwRefusal,
 } from "./dhw-version";
-export {
-  type DiscountOperations,
-  discountOperations,
-} from "./discount-operations";
+export { discountOperations } from "./discount-operations";
 export {
   emailAutomationScheduleMinutes,
   emailAutomationTickMinutes,
@@ -461,8 +458,6 @@ export {
   emailDocumentRequiredTriggers,
   emailDocumentUsesDiscounts,
   emailDraftProblems,
-  emailPublicationProblems,
-  englishEmailDocumentProblem,
   referencedEmailValueNames,
   requiredEmailLocale,
   requiredEmailValueNames,
@@ -516,10 +511,7 @@ export {
   reservationAuditReasons,
   reservationAuditStates,
 } from "./reservation-audit";
-export {
-  WORKSPACE_SITE_TIME_ZONE,
-  type WorkspaceSiteTimeZone,
-} from "./site-time-zone";
+export { WORKSPACE_SITE_TIME_ZONE } from "./site-time-zone";
 export {
   ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS,
   ADMINISTRATION_STANDALONE_ACCESS_CODE_MINIMUM_DURATION_HOURS,

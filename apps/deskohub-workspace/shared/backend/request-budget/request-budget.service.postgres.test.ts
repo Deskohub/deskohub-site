@@ -11,12 +11,11 @@ import {
 import { DateTime, Duration, Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { databaseClient, databasePostgresLayer } from "@/db/database-client";
 import {
-  databaseClient,
-  databasePostgresLayer,
   makeDatabaseClient,
-} from "@/db/database-client";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import {
   holdPostgresTransaction,
   waitForPostgresLockWaiter,

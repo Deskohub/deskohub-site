@@ -1,5 +1,5 @@
 import { testEmailAddress } from "@deskohub/test-email";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { Effect, Schema } from "effect";
 import {
   checkoutSessionIdSchema,

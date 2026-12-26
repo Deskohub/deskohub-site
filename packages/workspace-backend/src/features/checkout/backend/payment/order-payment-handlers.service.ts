@@ -20,8 +20,6 @@ export type ReservationPaymentAdmissionDetails = Pick<
 
 import type { EntryPackPaymentAdmissionDetails } from "../../../passes/backend/entry-pack-order-payment-handler";
 
-export type { EntryPackPaymentAdmissionDetails } from "../../../passes/backend/entry-pack-order-payment-handler";
-
 interface PaymentAdmissionDetails {
   readonly reservation: ReservationPaymentAdmissionDetails;
   readonly "pass-purchase": EntryPackPaymentAdmissionDetails;

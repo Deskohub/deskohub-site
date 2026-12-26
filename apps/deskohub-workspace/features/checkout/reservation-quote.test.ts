@@ -16,7 +16,7 @@ import type { AppliedDiscount, DiscountQuote } from "@/features/discounts";
 import { discountIdSchema } from "@/features/discounts/contracts";
 import "@/shared/polyfills/temporal";
 import { testEmailAddress } from "@deskohub/test-email";
-import { buildReservationQuote } from "./reservation-quote";
+import { buildReservationQuote } from "./reservation-quote.test-utils";
 
 const buildQuote = (...args: Parameters<typeof buildReservationQuote>) =>
   Effect.runSync(buildReservationQuote(...args));

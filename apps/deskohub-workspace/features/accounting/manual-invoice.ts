@@ -8,7 +8,6 @@ import { makeManualInvoiceInputSchema } from "@deskohub/workspace-backend/featur
 
 export {
   findInvoicePaymentAccount,
-  type ManualInvoicePayment,
   ManualInvoiceValidationError,
   normalizeManualInvoiceInput,
 } from "@deskohub/workspace-backend/features/accounting/manual-invoice";

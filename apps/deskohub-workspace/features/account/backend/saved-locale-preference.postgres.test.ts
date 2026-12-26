@@ -17,10 +17,8 @@ import {
   testAccountDeletion,
 } from "./auth/auth-hook-services.test-utils";
 import { makeWorkspaceAuth } from "./auth/auth-server";
-import {
-  CustomerAuthentication,
-  makeAuthoritySessionRead,
-} from "./customer-authentication.service";
+import { makeAuthoritySessionRead } from "./authority-session-read.test-utils";
+import { CustomerAuthentication } from "./customer-authentication.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 const database = () => requireTestDatabase(testDatabase);

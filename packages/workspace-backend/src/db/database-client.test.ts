@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Logger, References } from "effect";
-import { setStandaloneWorkspaceObservability } from "../shared/backend/standalone-workspace-effect";
+import { setStandaloneWorkspaceObservability } from "../shared/backend/standalone-workspace-observability";
 import { makeDatabasePool } from "./database-client";
 
 test("an idle connection's failure is logged and leaves the process running", async () => {

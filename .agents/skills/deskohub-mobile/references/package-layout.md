@@ -30,7 +30,7 @@ Paths are relative to `apps/deskohub-mobile`.
   A `*.native.ts` / `*.web.ts` pair splits a module by platform; Metro picks
   the file, and the platform-neutral name is what callers import.
 - `src/customer-api/` is the data layer: `CustomerApi` wraps
-  `makeWorkspaceCustomerApiClient` from `@deskohub/workspace-customer-api`,
+  `makeWorkspaceCustomerApiClientWithTeamTable` from `@deskohub/workspace-customer-api`,
   and `customer-data-live.ts` composes it with `CustomerAuthApi`, the platform
   transport, the account-read budget, account scope and session recheck per
   signed-in account. Screens read through these Effect services, never with

@@ -1,25 +1,24 @@
+import {
+  type coworkReservationProductInputSchema,
+  normalizeCoworkReservationProduct,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 import { Effect, Schema } from "effect";
 import { getCoworkCheckoutSummary } from "@/features/checkout/checkout-summary-cowork";
 import type { DiscountQuote } from "@/features/discounts";
 import { discountIdSchema } from "@/features/discounts/contracts";
-import { coworkReservationProductSchema } from "@/features/reservation/cowork-reservation-product";
 import {
   buildCoworkReservationQuote as buildCoworkReservationQuoteEffect,
   type CoworkReservationQuote,
 } from "./reservation-quote-cowork";
 
 export type CoworkReservationQuoteOrder =
-  typeof coworkReservationProductSchema.Encoded;
-
-const decodeCoworkReservationProduct = Schema.decodeUnknownSync(
-  coworkReservationProductSchema
-);
+  typeof coworkReservationProductInputSchema.Type;
 
 const getNormalizedCoworkReservation = (
   order: CoworkReservationQuoteOrder
 ) => ({
   kind: "cowork" as const,
-  ...decodeCoworkReservationProduct(order),
+  ...normalizeCoworkReservationProduct(order),
   date: "2099-01-01",
 });
 

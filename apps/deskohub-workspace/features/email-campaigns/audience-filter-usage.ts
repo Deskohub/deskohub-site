@@ -5,5 +5,4 @@ export {
   canHoldPeriod,
   canHoldSavedAudienceMembership,
   ensureSavedAudienceFilter,
-  isSavedAudienceAttribute,
 } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter-usage";

@@ -265,7 +265,6 @@ export class EmailRecipientPreparation extends Context.Service<
                   ),
                 "not-found": () => Effect.fail(conflict),
                 "issuance-conflict": () => Effect.fail(conflict),
-                "delivery-conflict": () => Effect.fail(conflict),
               })
             )
           )

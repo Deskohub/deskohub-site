@@ -3,7 +3,13 @@
   "extends": ["//"],
   "tasks": {
     "lint": {
-      "dependsOn": ["$TURBO_EXTENDS$", "lint:biome", "lint:eslint", "lint:knip"]
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "lint:biome",
+        "lint:eslint",
+        "lint:knip",
+        "lint:knip-packages"
+      ]
     },
     "lint:biome": {
       "inputs": ["$TURBO_DEFAULT$", "../../biome.json", "../../lint/*.grit"]
@@ -22,6 +28,28 @@
         "../../knip.jsonc",
         "../../package.json",
         "package.json"
+      ]
+    },
+    "lint:knip-packages": {
+      "dependsOn": [
+        "@deskohub/dotypos#generate",
+        "@deskohub/igloohome#generate",
+        "@deskohub/nexi#generate",
+        "i18n:compile",
+        "booking-widget:build",
+        "temporal-polyfill:build"
+      ],
+      "inputs": [
+        "$TURBO_ROOT$/knip.production.jsonc",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/issue-pool.config.ts",
+        "$TURBO_ROOT$/scripts/**",
+        "$TURBO_ROOT$/.github/actions/**",
+        "$TURBO_ROOT$/{apps,packages}/**/*.{ts,tsx,js,mjs,cjs}",
+        "$TURBO_ROOT$/{apps,packages}/*/{app,package,tsconfig}.json",
+        "!$TURBO_ROOT$/**/node_modules/**",
+        "!$TURBO_ROOT$/**/generated/**",
+        "!$TURBO_ROOT$/**/.next/**"
       ]
     },
     "build:compile": {

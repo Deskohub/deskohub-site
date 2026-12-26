@@ -15,6 +15,7 @@ import {
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
+import { deliverScheduledHoldCleanup } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-delivery.test-utils";
 import { reservationOrderIssuanceSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { asc, eq, inArray } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Schedule, Schema } from "effect";
@@ -24,7 +25,6 @@ import { customerAgentClientIdSchema } from "@/features/account/backend/auth/cus
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import {
-  processReservationHoldCleanupScheduleMessage,
   ReservationHoldCleanupScheduleService,
   ReservationHoldCleanupService,
   UnpaidHoldRelease,
@@ -290,7 +290,7 @@ describe.skipIf(!postgresDatabase)(
         hold,
         cleanUp,
         deliver: (row: Row, checkedAt: Temporal.Instant) =>
-          processReservationHoldCleanupScheduleMessage(
+          deliverScheduledHoldCleanup(
             {
               orderId: row.id,
               reservationHoldExpiresAtIso: requireValue(

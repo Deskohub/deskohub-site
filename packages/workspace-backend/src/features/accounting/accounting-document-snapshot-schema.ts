@@ -179,8 +179,3 @@ export type PassPurchaseAccountingSnapshot =
 export const encodeStoredAccountingDocumentSnapshot = Schema.encodeSync(
   accountingDocumentSnapshotSchema
 );
-
-export const decodeStoredAccountingDocumentSnapshot =
-  Schema.decodeUnknownEffect(accountingDocumentSnapshotSchema, {
-    onExcessProperty: "error",
-  });

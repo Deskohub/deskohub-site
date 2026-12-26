@@ -7,13 +7,6 @@ import {
 } from "libphonenumber-js";
 
 /**
- * Whether a region, an ISO 3166-1 alpha-2 code such as `CZ`, has a numbering
- * plan that reads a number entered without an international prefix.
- */
-export const isPhoneRegion = (region: string): boolean =>
-  isSupportedCountry(region);
-
-/**
  * The numbering plan of a default region. A region without one, such as an
  * unknown code, reads only a number with a leading `+`.
  */

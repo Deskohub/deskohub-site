@@ -41,7 +41,7 @@ import {
 import { readUnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal";
 import {
   cancelSessionUnlimitedAutoRenewal,
-  cancelUnlimitedAutoRenewal,
+  stopUnlimitedAutoRenewal,
 } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
 import { runUnlimitedAutoRenewalReminders } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-reminders";
 import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
@@ -856,10 +856,10 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         });
         expect((yield* listUnlimitedAutoRenewals(otherBuyer)).size).toBe(0);
         expect(
-          yield* cancelUnlimitedAutoRenewal(otherBuyer, purchase.id).pipe(
+          yield* stopUnlimitedAutoRenewal(otherBuyer, purchase.id).pipe(
             Effect.provide(accountSectionsFor(otherBuyer))
           )
-        ).toBe("unavailable");
+        ).toEqual({ status: "unavailable" });
 
         yield* handler.fulfill(purchase.id);
         expect(delivered).toHaveLength(1);
@@ -929,15 +929,15 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         });
         yield* TestClock.setTime(now.epochMilliseconds);
         const inFlight = yield* replace("afterstop", latest.providerContractId);
-        const stop = cancelUnlimitedAutoRenewal(accountId, purchase.id).pipe(
+        const stop = stopUnlimitedAutoRenewal(accountId, purchase.id).pipe(
           Effect.provide(accountSectionsFor(accountId))
         );
-        expect(yield* stop).toBe("cancelled");
+        expect(yield* stop).toMatchObject({ status: "cancelled" });
         expect(yield* cards.activateReplacement(inFlight)).toBeUndefined();
         const [cancelled] = yield* evidence;
         expect(cancelled?.providerContractId).toBe(latest.providerContractId);
         expect(cancelled?.cancelledAt).not.toBeNull();
-        expect(yield* stop).toBe("cancelled");
+        expect(yield* stop).toEqual({ status: "already-cancelled" });
         expect((yield* evidence)[0]?.cancelledAt).toEqual(
           cancelled?.cancelledAt
         );
@@ -1127,11 +1127,11 @@ it.each([
           ).toBeUndefined();
           // A stale dialog for the old pass must not confirm that the successor stopped.
           expect(
-            yield* cancelUnlimitedAutoRenewal(
+            yield* stopUnlimitedAutoRenewal(
               source.buyerAccountId,
               source.id
             ).pipe(Effect.provide(accountSectionsFor(source.buyerAccountId)))
-          ).toBe("unavailable");
+          ).toEqual({ status: "unavailable" });
           const plans = yield* currentPlans;
           expect(plans.get(source.id)?.status).toBe(
             refunded ? undefined : "cancelled"

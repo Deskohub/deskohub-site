@@ -22,7 +22,7 @@ import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { completePassChange } from "@deskohub/workspace-backend/features/passes/admin/complete-pass-change";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
-import { getBookableUnlimitedStarts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-capacity";
+import { getBookableUnlimitedStartMatrix } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-capacity";
 import { createUnlimitedPassDayHold } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-dotypos-holds";
 import { confirmUnlimitedPassDays } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-holds";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
@@ -337,9 +337,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         edit({ _tableId: makeTable("B6", "6").id });
 
         expect(await openSpaceSeats()).toEqual({ A4: 4 });
-        const passStarts = await run(
-          getBookableUnlimitedStarts({
-            selection: { tier: "open-space" },
+        const { "open-space": passStarts } = await run(
+          getBookableUnlimitedStartMatrix({
             startsOn: day,
             endsBefore: day.add({ days: 1 }),
           })

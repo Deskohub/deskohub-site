@@ -29,8 +29,17 @@ import {
   EmailPublicationInvalid,
 } from "../emails/backend/email-persistence.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import { AdminEmailsRpcHandlersOver } from "./admin-emails-rpc-handlers";
+import { adminEmailsRpcHandlersWith } from "./admin-emails-rpc-handlers";
 import { CampaignImageService } from "./backend/campaign-image.service";
+
+/** The handlers over the services each test provides. */
+const AdminEmailsRpcHandlersOver = Layer.unwrap(
+  Effect.map(CampaignImageService, (images) =>
+    adminEmailsRpcHandlersWith((effect) =>
+      Effect.provideService(effect, CampaignImageService, images)
+    )
+  )
+);
 
 const actionLog = inMemoryAdministrationActionLog();
 

@@ -4,7 +4,6 @@ export {
   type DatabasePoolSettings,
   databaseClient,
   databasePostgresLayer,
-  makeDatabaseClient,
   makeDatabasePool,
   type RootDatabaseClient,
 } from "@deskohub/workspace-backend/db/database-client";

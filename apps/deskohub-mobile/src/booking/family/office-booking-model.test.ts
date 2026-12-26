@@ -18,7 +18,7 @@ import {
 import { fakeBooking } from "../testing/fake-booking-api";
 import { officePeopleOf } from "../testing/office-people-fixtures";
 import { czk } from "../testing/sample-booking-catalog";
-import { priceLineAmount } from "../ui/price-breakdown";
+import { priceLineAmount } from "../ui/testing/price-fixtures";
 import {
   officeBookingModel,
   officeFromPrice,

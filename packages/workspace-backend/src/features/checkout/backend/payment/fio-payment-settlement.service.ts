@@ -17,10 +17,7 @@ import {
   type PaidFulfillmentQueueError,
   PaidFulfillmentQueueService,
 } from "../fulfillment/paid-fulfillment-queue.service";
-import {
-  type FioAccountSettlementPage,
-  FioPaymentSettlementRepository,
-} from "../repositories/fio-payment-settlement.repository";
+import { FioPaymentSettlementRepository } from "../repositories/fio-payment-settlement.repository";
 import {
   PaymentLifecycleRepository,
   type PaymentLifecycleRepositoryError,
@@ -70,9 +67,6 @@ interface IFioPaymentSettlementService {
   readonly retryPendingDispatch: (
     accountKey: string
   ) => Effect.Effect<void, RecordMovementError>;
-  readonly listForAccount: (
-    input: FioAccountSettlementPage
-  ) => Effect.Effect<readonly FioPaymentSettlement[], DatabaseQueryError>;
   readonly listForOrder: (
     orderId: OrderId
   ) => Effect.Effect<readonly FioPaymentSettlement[], DatabaseQueryError>;
@@ -236,7 +230,6 @@ export class FioPaymentSettlementService extends Context.Service<
       return FioPaymentSettlementService.of({
         recordMovement,
         retryPendingDispatch,
-        listForAccount: settlements.listForAccount,
         listForOrder: settlements.listForOrder,
         markManualRefunded: settlements.markManualRefunded,
       });

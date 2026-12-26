@@ -17,16 +17,10 @@ import { isTableReservationInterval } from "./table-reservation-time";
 
 export {
   getTableAdvertisedPriceReservation,
-  getTableReservationDetails,
   getTableReservationProductIdentity,
   type TableReservationDetails,
   tableAdvertisedPriceReservationSchema,
 } from "./table-reservation-pricing";
-
-export {
-  type StoredTableReservationDetails,
-  storedTableReservationDetailsSchema,
-} from "./table-reservation-product";
 
 const _getStoredTableReservationDetails = (
   reservation: TableReservationDetails

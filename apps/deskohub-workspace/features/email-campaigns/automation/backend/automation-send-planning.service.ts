@@ -1,7 +1,4 @@
 // Registers the Next feature flag sources the moved services read.
 import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-export {
-  AutomationSendPlanning,
-  emptyAutomationSendPlan,
-} from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-send-planning.service";
+export { AutomationSendPlanning } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-send-planning.service";

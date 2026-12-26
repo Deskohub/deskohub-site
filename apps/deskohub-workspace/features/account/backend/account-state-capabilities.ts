@@ -1,8 +1,7 @@
-import {
-  type AccountReleaseLayers,
-  accountStateCapabilitiesForRun as capabilitiesForRun,
-  type AccountServiceLayers as ServiceLayers,
-  type AccountStateLayers as StateLayers,
+import type {
+  AccountReleaseLayers,
+  AccountServiceLayers as ServiceLayers,
+  AccountStateLayers as StateLayers,
 } from "@deskohub/workspace-backend/features/account/backend/account-state-capabilities";
 import type { Layer } from "effect";
 import {
@@ -65,14 +64,3 @@ export const runAccountReleaseLayers: AccountReleaseLayers = {
   passkeyRelease: PasskeyReleaseGateForRun,
   avatarRelease: AccountAvatarReleaseGateForRun,
 };
-
-/**
- * The account state's capabilities for one request served outside Next.js,
- * over the live account services and run release gates unless the caller
- * supplies its own.
- */
-export const accountStateCapabilitiesForRun = (
-  request: Parameters<typeof capabilitiesForRun>[0],
-  services: AccountServiceLayers = liveAccountServiceLayers,
-  releases: AccountReleaseLayers = runAccountReleaseLayers
-) => capabilitiesForRun(request, services, releases);

@@ -24,7 +24,7 @@ import { AccountAuthExportRecords } from "@deskohub/workspace-backend/features/a
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { accountDataExportManifestPath } from "@deskohub/workspace-domain/features/account/account-data-export-sections";
 import { administrationAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
