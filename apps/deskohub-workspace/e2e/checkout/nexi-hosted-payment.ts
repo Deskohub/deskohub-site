@@ -2,9 +2,10 @@ import type { Page } from "@playwright/test";
 import { Effect, Exit } from "effect";
 import {
   locateSnapshotRef,
-  readNetworkLog,
+  readNetworkLogWindow,
   readPageSnapshot,
   readPageUrl,
+  sliceNetworkLogSince,
 } from "../browser";
 import type { E2EBrowserSession } from "../browser-session";
 import {
@@ -59,10 +60,13 @@ const optionalCardFieldTimeoutMs = 10_000;
 const continueAbsentAfterMs = 15_000;
 
 type NexiHostedPaymentSession = {
-  // Card-data rejections already in the session log before this payment.
-  readonly cardDataRejectionBaseline: number;
+  // Card-data rejections observed since this payment started.
+  cardDataRejections: number;
   readonly isReturnUrl: (url: string | undefined) => boolean;
-  readonly serverErrorBaseline: number;
+  // Monotonic request-log cursor so evicted prior entries never mask new faults.
+  requestCursor: number;
+  // Nexi host 5xx responses observed since this payment started.
+  serverErrors: number;
   readonly session: E2EBrowserSession;
 };
 
@@ -100,13 +104,12 @@ export const completeNexiHostedPayment = <R = never>({
     addRedaction(nexiSandboxTestCard.cvv, true);
     addRedaction(nexiSandboxTestCard.expiry, true);
 
-    const earlierLog = yield* readNetworkLog(session);
+    const initialWindow = yield* readNetworkLogWindow(session);
     const page: NexiHostedPaymentSession = {
-      cardDataRejectionBaseline: countNexiCardDataRejections(
-        parseNexiBuildResponses(earlierLog)
-      ),
+      cardDataRejections: 0,
       isReturnUrl,
-      serverErrorBaseline: countNexiServerErrors(earlierLog),
+      requestCursor: initialWindow.total,
+      serverErrors: 0,
       session,
     };
     const required = { required: true, timeoutMs: timeouts.providerTransition };
@@ -202,21 +205,27 @@ const observeNexiHostedPage = (
       : yield* readPageSnapshot(page.session).pipe(
           Effect.orElseSucceed(() => "")
         );
-    const networkLog = yield* readNetworkLog(page.session);
+    const window = yield* readNetworkLogWindow(page.session);
+    const networkLog = window.entries.join("\n");
+    const { log: newLog, nextCursor } = sliceNetworkLogSince(
+      window,
+      page.requestCursor
+    );
+    page.requestCursor = nextCursor;
+    if (newLog) {
+      page.cardDataRejections += countNexiCardDataRejections(
+        parseNexiBuildResponses(newLog)
+      );
+      page.serverErrors += countNexiServerErrors(newLog);
+    }
     const responses = parseNexiBuildResponses(networkLog);
     const observation: NexiHostedPageObservation = {
-      cardDataRejections: Math.max(
-        0,
-        countNexiCardDataRejections(responses) - page.cardDataRejectionBaseline
-      ),
+      cardDataRejections: page.cardDataRejections,
       cardFormFaults: findNexiCardFormFaults(networkLog),
       challengeScriptMissing: lacksNexiChallengeScript(networkLog),
       isReturnUrl,
       responses,
-      serverErrors: Math.max(
-        0,
-        countNexiServerErrors(networkLog) - page.serverErrorBaseline
-      ),
+      serverErrors: page.serverErrors,
       snapshot,
       ...(url ? { url } : {}),
     };

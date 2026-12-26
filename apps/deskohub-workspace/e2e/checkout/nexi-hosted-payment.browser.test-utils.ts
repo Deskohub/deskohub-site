@@ -23,9 +23,15 @@ export type HostedScenario = {
   readonly keepPopup?: boolean;
   readonly disabledChallenge?: boolean;
   /** Where the challenge leaves the customer, on a page without controls. */
-  readonly stuckAfterChallenge?: "nexi-page" | "own-page";
+  readonly stuckAfterChallenge?:
+    | "nexi-page"
+    | "notify-500"
+    | "notify-400"
+    | "own-page";
   /** When Nexi answers one of its page's calls with a 503. */
   readonly serverError?: "before-payment" | "during-payment";
+  /** Pushes >500 requests during the payment so earlier session entries leave the cap. */
+  readonly evictPriorRequests?: boolean;
   /** Simulates a Nexi card-form field_settings response and missing iframe input. */
   readonly cardFieldFault?: {
     readonly field: "cardholder_email" | "cardholder_name";
@@ -98,6 +104,20 @@ export const hostedPaymentServer = Bun.serve({
         correct: url.searchParams.get("correct") === "true",
       });
       return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/noise") {
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/monetaweb/3ds2/notify") {
+      const status =
+        state.options.stuckAfterChallenge === "notify-400" ? 400 : 500;
+      return new Response(
+        "<!doctype html><html><head><title>Errore</title></head><body><p>Provider error</p></body></html>",
+        {
+          status,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        }
+      );
     }
     if (url.pathname === "/fe/build/text") {
       return new Response("{}", {
@@ -201,7 +221,22 @@ export const hostedPaymentServer = Bun.serve({
     const content =
       views.get(view ?? "") ??
       `${heading}<button data-action="return" ${state.options.returnActivation ? 'data-reject="true"' : ""}>Back to the shop</button>`;
+    const afterChallengeUrl =
+      new Map<HostedScenario["stuckAfterChallenge"], string>([
+        ["own-page", ownBrokenReturnUrl],
+        ["notify-500", `/monetaweb/3ds2/notify${query}`],
+        ["notify-400", `/monetaweb/3ds2/notify${query}`],
+      ]).get(state.options.stuckAfterChallenge) ?? `/hpp/nexi/stuck${query}`;
     return html(`${content}<script>
+      const floodRequests = async () => {
+        for (let batch = 0; batch < 13; batch += 1) {
+          await Promise.all(
+            Array.from({ length: 20 }, (_, index) =>
+              fetch('/noise${query}&n=' + (batch * 20 + index))
+            )
+          );
+        }
+      };
       document.addEventListener('click', async event => {
         const action = event.target.dataset.action;
         if (!action) return;
@@ -209,20 +244,25 @@ export const hostedPaymentServer = Bun.serve({
         if (action === 'continue') {
           const outcome = ${JSON.stringify(state.options.continueOutcome ?? "pay")};
           if (outcome === 'reject') {
+            if (${state.options.evictPriorRequests === true}) await floodRequests();
             await fetch('/fe/build/text${query}', {method:'POST'});
             document.querySelector('button').disabled = true;
             for (const frame of document.querySelectorAll('iframe')) frame.contentDocument.querySelector('input').disabled = true;
             return;
           }
-          if (outcome === 'stall') return;
+          if (outcome === 'stall') {
+            if (${state.options.evictPriorRequests === true}) await floodRequests();
+            return;
+          }
           location.href = '/hpp/nexi/' + outcome + '${query}';
         } else if (action === 'pay') {
+          if (${state.options.evictPriorRequests === true}) await floodRequests();
           if (${state.options.serverError === "during-payment"}) await fetch('/fe/build/state${query}');
           location.href = '${state.options.snapshotGap ? "/gap" : "/hpp/nexi/challenge"}${query}';
         } else if (action === 'challenge_failure') {
           location.href = '/hpp/nexi/error${query}';
         } else if (${state.options.stuckAfterChallenge !== undefined}) {
-          location.href = '${state.options.stuckAfterChallenge === "own-page" ? ownBrokenReturnUrl : `/hpp/nexi/stuck${query}`}';
+          location.href = ${JSON.stringify(afterChallengeUrl)};
         } else if (action === 'challenge' && !${state.options.directReturn === true}) {
           location.href = '/hpp/nexi/return${query}';
         } else if (${state.options.returnActivation !== "reject"}) {

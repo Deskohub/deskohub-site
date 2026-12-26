@@ -57,6 +57,8 @@ beforeAll(async () => {
               <button type="button" onclick="console.log('popup checked')">Log from popup</button>
             </body>`
           );
+        case "/ping":
+          return new Response(null, { status: 204 });
         case "/noisy": {
           const count = Number(url.searchParams.get("count"));
           return html(
@@ -384,6 +386,49 @@ test.skipIf(!chromiumAvailable)(
     expect(JSON.stringify(captured)).not.toContain(lateSecret);
     expect(afterClear.console).toEqual([]);
     expect(afterClear.errors).toEqual(captured.errors);
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "keeps totalRequests monotonic past the request cap and across clearing requests",
+  async () => {
+    const result = await withSession((session) =>
+      Effect.gen(function* () {
+        yield* goto(session, "/");
+        yield* session.use("send over 500 request entries", async (page) => {
+          await page.evaluate(async () => {
+            for (let batch = 0; batch < 13; batch += 1) {
+              await Promise.all(
+                Array.from({ length: 20 }, (_, index) =>
+                  fetch(`/ping?n=${batch * 20 + index}`)
+                )
+              );
+            }
+          });
+        });
+        const beforeClear = yield* session.diagnostics;
+        yield* session.clearDiagnostics("requests");
+        const rightAfterClear = yield* session.diagnostics;
+        yield* session.use("send one request after clear", async (page) => {
+          await page.evaluate(async () => {
+            await fetch("/ping?after=1");
+          });
+        });
+        const afterOneMore = yield* session.diagnostics;
+        return { afterOneMore, beforeClear, rightAfterClear };
+      })
+    );
+
+    expect(result.beforeClear.requests).toHaveLength(500);
+    expect(result.beforeClear.totalRequests).toBeGreaterThan(500);
+    expect(result.rightAfterClear.requests).toEqual([]);
+    expect(result.rightAfterClear.totalRequests).toBe(
+      result.beforeClear.totalRequests
+    );
+    expect(result.afterOneMore.requests.length).toBeGreaterThanOrEqual(2);
+    expect(result.afterOneMore.totalRequests).toBe(
+      result.beforeClear.totalRequests + result.afterOneMore.requests.length
+    );
   }
 );
 

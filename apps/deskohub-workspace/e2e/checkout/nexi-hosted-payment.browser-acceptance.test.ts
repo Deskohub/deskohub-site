@@ -253,12 +253,39 @@ for (const [name, scenario, state] of [
     { serverError: "during-payment", stuckAfterChallenge: "own-page" },
     "unknown",
   ],
+  [
+    "blames Nexi for a 500 on 3ds2 notify even after an earlier attempt's 503 left the ring buffer",
+    {
+      evictPriorRequests: true,
+      serverError: "before-payment",
+      stuckAfterChallenge: "notify-500",
+    },
+    "provider_server_error",
+  ],
+  [
+    "ignores an evicted earlier Nexi 503 when this payment gets no server error",
+    {
+      evictPriorRequests: true,
+      serverError: "before-payment",
+      stuckAfterChallenge: "nexi-page",
+    },
+    "unknown",
+  ],
+  [
+    "keeps a 400 on 3ds2 notify as our failure even after an evicted earlier Nexi 503",
+    {
+      evictPriorRequests: true,
+      serverError: "before-payment",
+      stuckAfterChallenge: "notify-400",
+    },
+    "unknown",
+  ],
 ] as const)
   browserTest(
     name,
     async () => {
       const result = await exercise(
-        `${scenario.serverError}-${scenario.stuckAfterChallenge}`,
+        `${scenario.serverError}-${scenario.stuckAfterChallenge}-${"evictPriorRequests" in scenario ? "evicted" : "retained"}`,
         scenario,
         { providerTransition: 2500 }
       );
@@ -267,6 +294,42 @@ for (const [name, scenario, state] of [
     },
     60_000
   );
+
+browserTest(
+  "fails fast on a card-data rejection even after an earlier rejection left the ring buffer",
+  async () => {
+    const result = await exercise(
+      "evicted-rejection-baseline",
+      {
+        continueOutcome: "reject",
+        evictPriorRequests: true,
+        rejectionBaseline: true,
+      },
+      { providerTransition: 2500 }
+    );
+    expectFailure(result, "nexi_hosted_continue_card_submission_rejected");
+    expect(result.state.actions).toEqual(["continue"]);
+  },
+  60_000
+);
+
+browserTest(
+  "ignores an evicted earlier card-data rejection when this payment stalls without rejecting",
+  async () => {
+    const result = await exercise(
+      "evicted-rejection-baseline-stall",
+      {
+        continueOutcome: "stall",
+        evictPriorRequests: true,
+        rejectionBaseline: true,
+      },
+      { providerTransition: 2500 }
+    );
+    expectFailure(result, "nexi_hosted_continue_card_entry_ready", true);
+    expect(result.state.actions).toEqual(["continue"]);
+  },
+  60_000
+);
 
 for (const [name, id, scenario, state] of [
   [

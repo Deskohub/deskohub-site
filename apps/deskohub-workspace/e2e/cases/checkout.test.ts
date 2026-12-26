@@ -57,7 +57,12 @@ const unreadableBrowserSession: E2EBrowserSession = {
   clearDiagnostics: () => Effect.void,
   close: () => unreadablePage,
   describeCookie: () => unreadablePage,
-  diagnostics: Effect.succeed({ console: [], errors: [], requests: [] }),
+  diagnostics: Effect.succeed({
+    console: [],
+    errors: [],
+    requests: [],
+    totalRequests: 0,
+  }),
   evaluate: () => unreadablePage,
   primePreviewAccess: () => unreadablePage,
   setSessionCookie: () => unreadablePage,

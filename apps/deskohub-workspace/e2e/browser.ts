@@ -367,6 +367,11 @@ export const readActivePage = (
     return page;
   });
 
+type NetworkLogWindow = {
+  readonly entries: readonly string[];
+  readonly total: number;
+};
+
 /**
  * The session's request and response log, one entry per line. The session
  * redacts each entry.
@@ -375,6 +380,34 @@ export const readNetworkLog = (
   session: E2EBrowserSession
 ): Effect.Effect<string> =>
   session.diagnostics.pipe(Effect.map(({ requests }) => requests.join("\n")));
+
+/**
+ * The retained tail of the session's request log together with its monotonic
+ * total entry count, so callers can read only entries added since a cursor
+ * even after earlier entries leave the ring buffer.
+ */
+export const readNetworkLogWindow = (
+  session: E2EBrowserSession
+): Effect.Effect<NetworkLogWindow> =>
+  session.diagnostics.pipe(
+    Effect.map(({ requests, totalRequests }) => ({
+      entries: requests,
+      total: totalRequests,
+    }))
+  );
+
+/** Returns the retained request-log lines added at or after `cursor`. */
+export const sliceNetworkLogSince = (
+  window: NetworkLogWindow,
+  cursor: number
+): { readonly log: string; readonly nextCursor: number } => {
+  const firstRetained = Math.max(0, window.total - window.entries.length);
+  const start = Math.max(0, cursor - firstRetained);
+  return {
+    log: window.entries.slice(start).join("\n"),
+    nextCursor: window.total,
+  };
+};
 
 /**
  * The active page's URL with registered secrets redacted, or `undefined`
