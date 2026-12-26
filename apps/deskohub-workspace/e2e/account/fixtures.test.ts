@@ -1,49 +1,15 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import {
-  DotyposBranchIdSchema,
-  DotyposClientIdSchema,
-  DotyposCloudIdSchema,
-  DotyposCustomerIdSchema,
-  DotyposEmployeeIdSchema,
-} from "@deskohub/dotypos";
+import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { Effect, Exit, Schema } from "effect";
 import { withInstantSleepsAroundFetch } from "@/shared/testing/workspace-test-clock.test-utils";
 import type { DatasourceConfig } from "../config";
-import { validE2ERuntimeEnvironment } from "../e2e-env.test-fixture";
-import { workspaceE2ETimeouts } from "../timeouts";
+import { makeLocalDotyposConfig } from "../integrations/dotypos.test-utils";
 import {
   expireSyntheticCustomerProfile,
   setSyntheticCustomerProfileTags,
 } from "./fixtures";
-
-const makeLocalDotyposConfig = (port: number | undefined): DatasourceConfig => {
-  assert(port, "expected a local Dotypos server port");
-  return {
-    databaseUrl: "postgres://localhost/fake",
-    databaseUrlUnpooled: "postgres://localhost/fake",
-    dotypos: {
-      apiTimeout: 1_000,
-      apiUrl: `http://127.0.0.1:${port}`,
-      branchId: DotyposBranchIdSchema.make("11111111"),
-      clientId: DotyposClientIdSchema.make("e2e-client"),
-      clientSecret: "e2e-client-secret",
-      cloudId: DotyposCloudIdSchema.make("cloud-id"),
-      employeeId: DotyposEmployeeIdSchema.make("22222222"),
-      refreshToken: "e2e-refresh-token",
-    },
-    fixtureCapacityTarget: {
-      baseUrl: validE2ERuntimeEnvironment.WORKSPACE_E2E_BASE_URL,
-      githubRunAttempt: undefined,
-      githubRunId: undefined,
-      targetSha: undefined,
-    },
-    expectedCurrency: "CZK",
-    nexiApiOrigin: "https://xpaysandbox.nexigroup.com",
-    timeouts: workspaceE2ETimeouts,
-  };
-};
 
 const customerPatchSchema = Schema.Struct({
   expireDate: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -55,7 +21,9 @@ const decodeCustomerPatch = Schema.decodeUnknownSync(
 
 const patchCustomerAgainst = async (input: {
   readonly appliedOnDrop: boolean;
+  readonly conflictOnFirstPatch?: boolean;
   readonly dropPatches: number;
+  readonly dropSettleReads?: boolean;
   readonly initialTags?: readonly string[];
   readonly run: (
     config: DatasourceConfig,
@@ -69,6 +37,7 @@ const patchCustomerAgainst = async (input: {
   let expireDate: string | null = null;
   let tags: readonly string[] = input.initialTags ?? ["campaign-tag"];
   let remainingPatchDrops = input.dropPatches;
+  let patchCount = 0;
 
   const customerBody = () =>
     JSON.stringify({
@@ -101,6 +70,10 @@ const patchCustomerAgainst = async (input: {
       request.method === "GET" &&
       path === `/clouds/cloud-id/customers/${customerId}`
     ) {
+      if (input.dropSettleReads && patchCount > 0) {
+        request.socket.destroy();
+        return;
+      }
       response.writeHead(200, {
         connection: "close",
         "content-type": "application/json",
@@ -117,6 +90,15 @@ const patchCustomerAgainst = async (input: {
       const chunks: Buffer[] = [];
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
       request.on("end", () => {
+        patchCount += 1;
+        if (input.conflictOnFirstPatch && patchCount === 1) {
+          response.writeHead(412, {
+            connection: "close",
+            "content-type": "application/json",
+          });
+          response.end("{}");
+          return;
+        }
         const ifMatch = request.headers["if-match"];
         if (ifMatch !== etag) {
           response.writeHead(412, {
@@ -191,6 +173,13 @@ test("expireSyntheticCustomerProfile settles a dropped PATCH that already expire
   expect(result.succeeded).toBe(true);
   expect(result.expireDate).not.toBeNull();
   expect(result.tags).toEqual([]);
+  // 1 dropped PATCH + 1 inner replay that hits 412; settled via GET with no second outer PATCH.
+  expect(
+    result.requests.filter((request) => request.startsWith("PATCH "))
+  ).toHaveLength(2);
+  expect(
+    result.requests.filter((request) => request.startsWith("GET "))
+  ).toHaveLength(2);
 });
 
 test("expireSyntheticCustomerProfile retries after dropped PATCHes that did not apply", async () => {
@@ -218,6 +207,12 @@ test("setSyntheticCustomerProfileTags settles a dropped PATCH that already clear
 
   expect(result.succeeded).toBe(true);
   expect(result.tags).toEqual([]);
+  expect(
+    result.requests.filter((request) => request.startsWith("PATCH "))
+  ).toHaveLength(2);
+  expect(
+    result.requests.filter((request) => request.startsWith("GET "))
+  ).toHaveLength(2);
 });
 
 test("setSyntheticCustomerProfileTags fails once the retry limit is exhausted", async () => {
@@ -234,4 +229,37 @@ test("setSyntheticCustomerProfileTags fails once the retry limit is exhausted", 
   expect(
     result.requests.filter((request) => request.startsWith("GET "))
   ).toHaveLength(8);
+});
+
+test("expireSyntheticCustomerProfile stops without repeating an outer PATCH when the settling read fails", async () => {
+  const result = await patchCustomerAgainst({
+    appliedOnDrop: true,
+    dropPatches: 1,
+    dropSettleReads: true,
+    run: (config, customerId) =>
+      expireSyntheticCustomerProfile(config, customerId),
+  });
+
+  expect(result.succeeded).toBe(false);
+  expect(
+    result.requests.filter((request) => request.startsWith("PATCH "))
+  ).toHaveLength(2);
+});
+
+test("setSyntheticCustomerProfileTags stops immediately on a plain version conflict", async () => {
+  const result = await patchCustomerAgainst({
+    appliedOnDrop: false,
+    conflictOnFirstPatch: true,
+    dropPatches: 0,
+    run: (config, customerId) =>
+      setSyntheticCustomerProfileTags(config, customerId, []),
+  });
+
+  expect(result.succeeded).toBe(false);
+  expect(
+    result.requests.filter((request) => request.startsWith("PATCH "))
+  ).toHaveLength(1);
+  expect(
+    result.requests.filter((request) => request.startsWith("GET "))
+  ).toHaveLength(1);
 });

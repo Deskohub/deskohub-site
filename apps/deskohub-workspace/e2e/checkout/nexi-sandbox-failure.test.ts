@@ -82,3 +82,28 @@ test("never skips a Nexi sandbox failure whose cleanup also failed, while keepin
     },
   ]);
 });
+
+test("rethrows a combined non-Nexi body failure and cleanup failure without adding a Nexi annotation", async () => {
+  const original = failureWith("checkout_payment_not_started");
+  const combined = workspaceE2EError("case failed and its cleanup failed", {
+    cause: original,
+    cleanupFailure: new Error("cleanup failed"),
+    diagnosticCode: "checkout_payment_not_started",
+    operation: "test",
+  });
+
+  const annotations: { description?: string; type: string }[] = [];
+  const skip = mock(() => undefined);
+  let thrown: unknown;
+  try {
+    await continueAfterNexiSandboxFailure({ annotations, skip }, async () => {
+      throw combined;
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(thrown).toBe(combined);
+  expect(skip).not.toHaveBeenCalled();
+  expect(annotations).toEqual([]);
+});
