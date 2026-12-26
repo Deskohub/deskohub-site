@@ -348,8 +348,8 @@ describe.skipIf(!database)(
       expect(rows).toEqual([
         {
           actor_account_id: null,
-          actor_account_email: null,
-          source: "customer-withdrawal",
+          actor_account_email: "customer-withdrawal",
+          source: "admin-ui",
           withdrawal_id: expect.any(String),
         },
       ]);

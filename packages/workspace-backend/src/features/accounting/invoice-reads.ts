@@ -147,6 +147,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
         replacedByInvoiceId: successor.id,
         cancelledAt: invoiceCancellations.cancelledAt,
         cancellationCause: invoiceCancellations.cause,
+        cancellationWithdrawalId: invoiceCancellations.withdrawalId,
         correctiveDocumentNumber: correctiveDocuments.documentNumber,
         archivedAt: invoiceArchives.archivedAt,
       })
@@ -554,6 +555,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
         documentSnapshotRecordedAt: accountingDocumentSnapshots.createdAt,
         cancelledAt: invoiceCancellations.cancelledAt,
         cancellationCause: invoiceCancellations.cause,
+        cancellationWithdrawalId: invoiceCancellations.withdrawalId,
         correctiveDocumentNumber: correctiveDocuments.documentNumber,
         archivedAt: invoiceArchives.archivedAt,
       })
@@ -592,12 +594,18 @@ export const makeInvoiceReads = Effect.gen(function* () {
         invoiceId,
         cancelledAt,
         cancellationCause,
+        cancellationWithdrawalId,
         correctiveDocumentNumber,
         ...row
       }): Effect.Effect<InvoiceMetadata, AccountingRecordUnavailable> => {
         const id = invoiceIdSchema.make(invoiceId);
         return toCancellationFact(
-          { cancelledAt, cancellationCause, correctiveDocumentNumber },
+          {
+            cancelledAt,
+            cancellationCause,
+            cancellationWithdrawalId,
+            correctiveDocumentNumber,
+          },
           { type: "invoiceId", id }
         ).pipe(
           Effect.map((cancellation) => ({
@@ -670,6 +678,7 @@ const toCancellationFact = Effect.fn("InvoiceRepository.toCancellationFact")(
     row: {
       readonly cancelledAt: Temporal.Instant | null;
       readonly cancellationCause: InvoiceCancellationCause | null;
+      readonly cancellationWithdrawalId: string | null;
       readonly correctiveDocumentNumber: CorrectiveDocumentNumber | null;
     },
     reference: AccountingRecordReference
@@ -687,7 +696,10 @@ const toCancellationFact = Effect.fn("InvoiceRepository.toCancellationFact")(
     }
     return {
       cancelledAt: row.cancelledAt,
-      cause: row.cancellationCause,
+      cause:
+        row.cancellationWithdrawalId !== null
+          ? "customer_withdrawal"
+          : row.cancellationCause,
       correctiveDocumentNumber: row.correctiveDocumentNumber,
     } satisfies InvoiceCancellationFact;
   }

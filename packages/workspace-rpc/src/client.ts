@@ -109,9 +109,11 @@ import type {
   SubmitReservationRequest,
 } from "./checkout";
 import type { ContactSubmissionRequest } from "./contact";
-import type {
-  CustomerInvoiceRequest,
-  CustomerPartialCreditRequest,
+import {
+  type CustomerInvoiceRequest,
+  type CustomerPartialCreditRequest,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
 } from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
@@ -932,14 +934,33 @@ export const makeWorkspaceRpcClient = () =>
       accountDataExport: () =>
         withBackendFailures(client("AccountDataExport.snapshot", undefined)),
       customerInvoices: () =>
-        withBackendFailures(client("CustomerInvoices.list", undefined)),
+        withBackendFailures(
+          client("CustomerInvoices.list", undefined, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
       customerInvoice: (payload: typeof CustomerInvoiceRequest.Type) =>
-        withBackendFailures(client("CustomerInvoices.invoice", payload)),
+        withBackendFailures(
+          client("CustomerInvoices.invoice", payload, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
       customerCorrectiveDocument: (
         payload: typeof CustomerInvoiceRequest.Type
       ) =>
         withBackendFailures(
-          client("CustomerInvoices.correctiveDocument", payload)
+          client("CustomerInvoices.correctiveDocument", payload, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
         ),
       customerPartialCreditDocument: (
         payload: typeof CustomerPartialCreditRequest.Type

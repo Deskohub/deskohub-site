@@ -3,14 +3,24 @@ import {
   CustomerInvoicesLoadFailed,
   CustomerInvoicesRpcs,
   CustomerInvoicesUnavailable,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
-import type { CorrectiveDocument } from "../accounting/corrective-document-schema";
-import { correctiveDocumentSchema } from "../accounting/corrective-document-schema";
+import {
+  type CorrectiveDocument,
+  correctiveDocumentSchema,
+  legacyCorrectiveDocumentSchema,
+  toLegacyCorrectiveDocument,
+} from "../accounting/corrective-document-schema";
 import type { Invoice } from "../accounting/invoice-record";
-import { invoiceRecordSchema } from "../accounting/invoice-record-schema";
+import {
+  invoiceRecordSchema,
+  legacyInvoiceRecordSchema,
+  toLegacyInvoiceRecord,
+} from "../accounting/invoice-record-schema";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import {
   type CustomerInvoiceLoadFailureCode,
@@ -83,15 +93,32 @@ const orDocumentRefusal = <A extends object, E extends Tagged, R>(
 
 const toJsonObject = Schema.decodeUnknownEffect(Schema.JsonObject);
 
+const acceptsExtendedFormat = (headers: Readonly<Record<string, string>>) =>
+  headers[customerInvoiceRecordFormatHeader] ===
+  extendedCustomerInvoiceRecordFormat;
+
 /** The stored JSON form a record travels in; an unencodable one fails to load. */
-const encodeInvoice = (invoice: Invoice) =>
-  Schema.encodeEffect(invoiceRecordSchema)(invoice).pipe(
+const encodeInvoice = (invoice: Invoice, extended: boolean) =>
+  (extended
+    ? Schema.encodeEffect(invoiceRecordSchema)(invoice)
+    : Schema.encodeEffect(legacyInvoiceRecordSchema)(
+        toLegacyInvoiceRecord(invoice)
+      )
+  ).pipe(
     Effect.flatMap(toJsonObject),
     Effect.catch((cause) => failCustomerInvoicesLoad("invoice.read", cause))
   );
 
-const encodeCorrectiveDocument = (document: CorrectiveDocument) =>
-  Schema.encodeEffect(correctiveDocumentSchema)(document).pipe(
+const encodeCorrectiveDocument = (
+  document: CorrectiveDocument,
+  extended: boolean
+) =>
+  (extended
+    ? Schema.encodeEffect(correctiveDocumentSchema)(document)
+    : Schema.encodeEffect(legacyCorrectiveDocumentSchema)(
+        toLegacyCorrectiveDocument(document)
+      )
+  ).pipe(
     Effect.flatMap(toJsonObject),
     Effect.catch((cause) =>
       failCustomerInvoicesLoad("corrective-document.read", cause)
@@ -100,33 +127,48 @@ const encodeCorrectiveDocument = (document: CorrectiveDocument) =>
 
 export const CustomerInvoicesRpcHandlers = CustomerInvoicesRpcs.toLayer(
   CustomerInvoicesRpcs.of({
-    "CustomerInvoices.list": () =>
-      Effect.flatMap(CustomerInvoiceRecords, (records) => records.list).pipe(
-        Effect.flatMap((invoices) => Effect.forEach(invoices, encodeInvoice)),
+    "CustomerInvoices.list": (_payload, { headers }) => {
+      const extended = acceptsExtendedFormat(headers);
+      return Effect.flatMap(
+        CustomerInvoiceRecords,
+        (records) => records.list
+      ).pipe(
+        Effect.flatMap((invoices) =>
+          Effect.forEach(invoices, (invoice) =>
+            encodeInvoice(invoice, extended)
+          )
+        ),
         Effect.provide(customerInvoiceRecords),
         orRefusal
-      ),
-    "CustomerInvoices.invoice": ({ invoiceId }) =>
-      Effect.flatMap(CustomerInvoiceRecords, (records) =>
+      );
+    },
+    "CustomerInvoices.invoice": ({ invoiceId }, { headers }) => {
+      const extended = acceptsExtendedFormat(headers);
+      return Effect.flatMap(CustomerInvoiceRecords, (records) =>
         records.find(invoiceId)
       ).pipe(
-        Effect.flatMap(encodeInvoice),
+        Effect.flatMap((invoice) => encodeInvoice(invoice, extended)),
         Effect.provide(customerInvoiceRecords),
         orDocumentRefusal
-      ),
-    "CustomerInvoices.correctiveDocument": ({ invoiceId }) =>
-      Effect.flatMap(CustomerInvoiceRecords, (records) =>
+      );
+    },
+    "CustomerInvoices.correctiveDocument": ({ invoiceId }, { headers }) => {
+      const extended = acceptsExtendedFormat(headers);
+      return Effect.flatMap(CustomerInvoiceRecords, (records) =>
         records.correctiveDocument(invoiceId)
       ).pipe(
-        Effect.flatMap(encodeCorrectiveDocument),
+        Effect.flatMap((document) =>
+          encodeCorrectiveDocument(document, extended)
+        ),
         Effect.provide(customerInvoiceRecords),
         orDocumentRefusal
-      ),
+      );
+    },
     "CustomerInvoices.partialCreditDocument": ({ invoiceId, creditNoteId }) =>
       Effect.flatMap(CustomerInvoiceRecords, (records) =>
         records.partialCreditDocument(invoiceId, creditNoteId)
       ).pipe(
-        Effect.flatMap(encodeCorrectiveDocument),
+        Effect.flatMap((document) => encodeCorrectiveDocument(document, true)),
         Effect.provide(customerInvoiceRecords),
         orDocumentRefusal
       ),

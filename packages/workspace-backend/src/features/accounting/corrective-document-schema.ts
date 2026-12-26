@@ -103,3 +103,94 @@ export const decodeCorrectiveDocument = Schema.decodeUnknownEffect(
   correctiveDocumentSchema,
   { onExcessProperty: "error" }
 );
+
+const legacyCorrectiveDocumentCauses = [
+  "invoice_cancellation",
+  "reservation_cancellation",
+] as const;
+
+/**
+ * The strict full-cancellation corrective document shape accepted by the
+ * previous release's `{ onExcessProperty: "error" }` decoders. Stored in
+ * `corrective_documents.encrypted_document` and returned on legacy RPC calls
+ * so rolling deploys and rollbacks never fail strict decoding.
+ */
+export const legacyCorrectiveDocumentSchema = Schema.Struct({
+  documentKind: Schema.Literal("invoice-cancellation"),
+  documentNumber: correctiveDocumentNumberSchema,
+  issuedAt: instantStringSchema,
+  locale: accountingDocumentIdentitySchema.fields.locale,
+  dotyposCustomerId: accountingDocumentIdentitySchema.fields.dotyposCustomerId,
+  cause: Schema.Literals(legacyCorrectiveDocumentCauses),
+  correctedInvoice: Schema.Struct({
+    invoiceId: invoiceIdSchema,
+    invoiceNumber: invoiceNumberSchema,
+    issuedAt: instantStringSchema,
+  }),
+  supplier: invoiceSupplierSchema,
+  buyer: storedInvoiceBuyerSchema,
+  currency: Schema.NonEmptyString,
+  lines: Schema.Array(
+    Schema.Struct({
+      description: Schema.NonEmptyString,
+      amount: Schema.String,
+    })
+  ).check(Schema.isMinLength(1)),
+  total: Schema.String,
+  settlement: Schema.Literals(correctiveDocumentSettlements),
+  provenance: Schema.Struct({
+    source: Schema.Literals(administrationSources),
+    actor: Schema.NonEmptyString,
+    system: Schema.Literal("deskohub-workspace"),
+    generatedAt: instantStringSchema,
+  }),
+}).annotate({
+  identifier: "LegacyCorrectiveDocument",
+  description:
+    "Full-cancellation corrective document shape compatible with previous release strict decoders.",
+});
+
+export type LegacyCorrectiveDocument =
+  typeof legacyCorrectiveDocumentSchema.Type;
+
+export const decodeLegacyCorrectiveDocument = Schema.decodeUnknownEffect(
+  legacyCorrectiveDocumentSchema,
+  { onExcessProperty: "error" }
+);
+
+/**
+ * Projects a full-cancellation corrective document down to the strict
+ * previous-release shape: omits `eventAt` and `priorCorrectiveDocumentNumbers`
+ * (stored in dedicated columns on `corrective_documents`) and maps customer
+ * withdrawals to `invoice_cancellation` with non-PII `customer-withdrawal`
+ * actor provenance.
+ */
+export const toLegacyCorrectiveDocument = (
+  document: CorrectiveDocument
+): LegacyCorrectiveDocument => ({
+  documentKind: "invoice-cancellation",
+  documentNumber: document.documentNumber,
+  issuedAt: document.issuedAt,
+  locale: document.locale,
+  dotyposCustomerId: document.dotyposCustomerId,
+  cause:
+    document.cause === "reservation_cancellation"
+      ? "reservation_cancellation"
+      : "invoice_cancellation",
+  correctedInvoice: document.correctedInvoice,
+  supplier: document.supplier,
+  buyer: document.buyer,
+  currency: document.currency,
+  lines: document.lines,
+  total: document.total,
+  settlement: document.settlement,
+  provenance:
+    document.provenance.source === "customer-withdrawal"
+      ? {
+          source: "admin-ui",
+          actor: "customer-withdrawal",
+          system: document.provenance.system,
+          generatedAt: document.provenance.generatedAt,
+        }
+      : document.provenance,
+});

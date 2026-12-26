@@ -45,6 +45,7 @@ export const readReservationInvoiceStanding = (
       id: invoices.id,
       invoiceNumber: invoices.invoiceNumber,
       cancellationCause: invoiceCancellations.cause,
+      cancellationWithdrawalId: invoiceCancellations.withdrawalId,
       archived: exists(
         db
           .select({ invoiceId: invoiceArchives.invoiceId })
@@ -83,7 +84,10 @@ export const readReservationInvoiceStanding = (
               id: invoiceIdSchema.make(row.id),
               invoiceNumber: row.invoiceNumber,
               state: row.cancellationCause !== null ? "cancelled" : "live",
-              cancellationCause: row.cancellationCause,
+              cancellationCause:
+                row.cancellationWithdrawalId !== null
+                  ? "customer_withdrawal"
+                  : row.cancellationCause,
               archived: row.archived === true,
               customerNotice:
                 row.customerNoticeOwed === true ? "owed" : "not_owed",

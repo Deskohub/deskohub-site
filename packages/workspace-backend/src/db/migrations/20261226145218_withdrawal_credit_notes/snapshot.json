@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "69f2109f-fdb2-48da-90f8-41d0485edc72",
+  "id": "df1bb240-703d-417a-9295-319bfa38542a",
   "prevIds": [
     "09f56e66-dc27-4980-8855-def1b7b05549"
   ],
@@ -2764,6 +2764,32 @@
       "generated": null,
       "identity": null,
       "name": "issued_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "corrective_documents"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "event_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "corrective_documents"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "prior_corrective_document_numbers",
       "entityType": "columns",
       "schema": "public",
       "table": "corrective_documents"
@@ -7727,7 +7753,7 @@
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
       "default": null,
       "generated": null,
@@ -26149,29 +26175,22 @@
       "table": "invoice_cancellation_notice_deliveries"
     },
     {
-      "value": "\"cause\" in ('invoice_cancellation', 'reservation_cancellation', 'customer_withdrawal')",
+      "value": "\"cause\" in ('invoice_cancellation', 'reservation_cancellation')",
       "name": "invoice_cancellations_cause_check",
       "entityType": "checks",
       "schema": "public",
       "table": "invoice_cancellations"
     },
     {
-      "value": "(\"source\" = 'customer-withdrawal' and \"actor_account_email\" is null) or (\"source\" <> 'customer-withdrawal' and \"actor_account_email\" is not null and btrim(\"actor_account_email\") <> '')",
+      "value": "btrim(\"actor_account_email\") <> ''",
       "name": "invoice_cancellations_email_check",
       "entityType": "checks",
       "schema": "public",
       "table": "invoice_cancellations"
     },
     {
-      "value": "\"source\" in ('admin-ui', 'dhw-cli', 'assistant', 'customer-withdrawal')",
+      "value": "\"source\" in ('admin-ui', 'dhw-cli', 'assistant')",
       "name": "invoice_cancellations_source_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "invoice_cancellations"
-    },
-    {
-      "value": "(\"source\" = 'customer-withdrawal' and \"cause\" = 'customer_withdrawal' and \"withdrawal_id\" is not null) or (\"source\" <> 'customer-withdrawal' and \"cause\" <> 'customer_withdrawal' and \"withdrawal_id\" is null)",
-      "name": "invoice_cancellations_withdrawal_check",
       "entityType": "checks",
       "schema": "public",
       "table": "invoice_cancellations"

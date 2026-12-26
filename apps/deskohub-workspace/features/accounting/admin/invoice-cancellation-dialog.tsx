@@ -71,6 +71,7 @@ export function InvoiceCancellation({
   const [preview, setPreview] = useState<InvoiceCancellationPreview | null>(
     null
   );
+  const [mode, setMode] = useState<CorrectionMode>("full");
   const [error, setError] = useState<string | null>(null);
   const previewAction = useWorkspaceAction(
     previewAdministrationInvoiceCancellation,
@@ -78,7 +79,16 @@ export function InvoiceCancellation({
       onSuccess: ({ data }) => {
         if (!data) return;
         setPreview(data);
-        if (data.state === "cancelled") router.refresh();
+        if (data.state === "live") {
+          setMode(
+            data.partialCreditAllowed === true && data.suggestedCreditAmount
+              ? "partial"
+              : "full"
+          );
+        } else {
+          setMode("full");
+          router.refresh();
+        }
       },
       onError: ({ error: actionError }) =>
         setError(
@@ -155,6 +165,7 @@ export function InvoiceCancellation({
         setOpen(nextOpen);
         if (nextOpen) {
           setPreview(null);
+          setMode("full");
           previewAction.execute({ invoiceId });
         }
       }}
@@ -183,13 +194,23 @@ export function InvoiceCancellation({
       <DialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>
-            {m.accountingInvoiceCancelTitle({ invoiceNumber }, { locale })}
+            {mode === "partial"
+              ? m.accountingInvoicePartialCreditTitle(
+                  { invoiceNumber },
+                  { locale }
+                )
+              : m.accountingInvoiceCancelTitle({ invoiceNumber }, { locale })}
           </DialogTitle>
           <DialogDescription>
-            {m.accountingInvoiceCancelDescription(
-              { invoiceNumber },
-              { locale }
-            )}
+            {mode === "partial"
+              ? m.accountingInvoicePartialCreditDescription(
+                  { invoiceNumber },
+                  { locale }
+                )
+              : m.accountingInvoiceCancelDescription(
+                  { invoiceNumber },
+                  { locale }
+                )}
           </DialogDescription>
         </DialogHeader>
         {/* One region for the dialog's life: a re-read plan changes the
@@ -204,7 +225,9 @@ export function InvoiceCancellation({
             isExecuting={isExecuting}
             key={`${preview.invoiceNumber}-${preview.remainingAmount ?? ""}-${preview.suggestedCreditAmount ?? ""}`}
             locale={locale}
+            mode={mode}
             onError={setError}
+            onModeChange={setMode}
             onSubmitCancel={(values) => {
               setError(null);
               cancelAction.execute({
@@ -298,14 +321,18 @@ const submitButtonLabel = (
 function InvoiceCancellationForm({
   isExecuting,
   locale,
+  mode,
   onError,
+  onModeChange,
   onSubmitCancel,
   onSubmitCredit,
   preview,
 }: {
   readonly isExecuting: boolean;
   readonly locale: Locale;
+  readonly mode: CorrectionMode;
   readonly onError: (message: string | null) => void;
+  readonly onModeChange: (mode: CorrectionMode) => void;
   readonly onSubmitCancel: (values: ReservationCancellationFormValues) => void;
   readonly onSubmitCredit: (input: {
     readonly creditedAmount: string;
@@ -316,9 +343,6 @@ function InvoiceCancellationForm({
   const form = useReservationCancellationForm();
   const amountInputId = useId();
   const partialCreditAllowed = preview.partialCreditAllowed === true;
-  const [mode, setMode] = useState<CorrectionMode>(() =>
-    partialCreditAllowed && preview.suggestedCreditAmount ? "partial" : "full"
-  );
   const [amount, setAmount] = useState(
     () => preview.suggestedCreditAmount ?? ""
   );
@@ -382,7 +406,7 @@ function InvoiceCancellationForm({
                 disabled={isExecuting}
                 onClick={() => {
                   onError(null);
-                  setMode("full");
+                  onModeChange("full");
                 }}
                 type="button"
                 variant={mode === "full" ? "primary" : "secondary"}
@@ -394,7 +418,7 @@ function InvoiceCancellationForm({
                 disabled={isExecuting}
                 onClick={() => {
                   onError(null);
-                  setMode("partial");
+                  onModeChange("partial");
                 }}
                 type="button"
                 variant={mode === "partial" ? "primary" : "secondary"}

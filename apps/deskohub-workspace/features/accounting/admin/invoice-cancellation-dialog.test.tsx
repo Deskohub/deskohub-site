@@ -384,6 +384,35 @@ describe("InvoiceCancellation", () => {
       suggestedCreditAmount: "250.00",
     });
 
+    expect(
+      dialog.getByRole("heading", {
+        name: m.accountingInvoicePartialCreditTitle(
+          { invoiceNumber: "2026000001" },
+          { locale }
+        ),
+      })
+    ).toBeDefined();
+
+    // Toggling to Full cancellation switches the dialog heading to Cancel invoice.
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: m.accountingInvoiceCreditModeFull({}, { locale }),
+      })
+    );
+    expect(
+      dialog.getByRole("heading", {
+        name: m.accountingInvoiceCancelTitle(
+          { invoiceNumber: "2026000001" },
+          { locale }
+        ),
+      })
+    ).toBeDefined();
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: m.accountingInvoiceCreditModePartial({}, { locale }),
+      })
+    );
+
     const amountInput = dialog.getByRole("textbox");
     if (!(amountInput instanceof HTMLInputElement)) {
       throw new Error("Expected partial credit amount input");

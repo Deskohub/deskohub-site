@@ -5,14 +5,16 @@ import type {
   CorrectiveDocumentNumber,
 } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import {
-  type InvoiceCancellationCause,
   type InvoiceCorrectionSource,
   type InvoicePartialCreditCause,
-  invoiceCancellationCauses,
   invoiceCorrectionSources,
   invoicePartialCreditCauses,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  type AdministrationSource,
+  administrationSources,
+} from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WithdrawalId } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
 import { sql } from "drizzle-orm";
 import {
@@ -38,12 +40,34 @@ import { invoices } from "./invoices";
 import { quotedSqlList } from "./sql-list";
 
 /**
+ * Stored `invoice_cancellations.cause` values kept compatible with previous
+ * releases. Customer-withdrawal full cancellations store `"invoice_cancellation"`
+ * alongside a non-null `withdrawal_id`, which current readers interpret as
+ * `"customer_withdrawal"`.
+ */
+export const storedInvoiceCancellationCauses = [
+  "invoice_cancellation",
+  "reservation_cancellation",
+] as const;
+export type StoredInvoiceCancellationCause =
+  (typeof storedInvoiceCancellationCauses)[number];
+
+/**
+ * Non-PII placeholder written into `invoice_cancellations.actor_account_email`
+ * for customer-withdrawal full cancellations so previous releases' non-empty
+ * column check and strict decoders continue reading the row without storing
+ * customer login emails.
+ */
+export const customerWithdrawalCompatibilityActor = "customer-withdrawal";
+
+/**
  * The invoice was cancelled in full by an administrator or by a customer
  * withdrawal. Issued invoices are immutable, so the cancellation lives beside
  * the invoice: one per invoice, never undone. It has no immutability trigger,
  * so the actor's account can be detached when it is deleted. Customer login
- * emails are never stored here (`actor_account_email` is null for customer
- * withdrawals).
+ * emails are never stored here: customer withdrawals store a non-null
+ * `withdrawal_id` and the fixed `customer-withdrawal` sentinel in
+ * `actor_account_email` so previous releases still decode every column.
  */
 export const invoiceCancellations = pgTable(
   "invoice_cancellations",
@@ -54,16 +78,16 @@ export const invoiceCancellations = pgTable(
       // Annotated: `invoices.replaces_invoice_id` references this table back.
       .references((): AnyPgColumn => invoices.id),
     cancelledAt: instant("cancelled_at").notNull(),
-    cause: text("cause").notNull().$type<InvoiceCancellationCause>(),
+    cause: text("cause").notNull().$type<StoredInvoiceCancellationCause>(),
     actorAccountId: text("actor_account_id")
       .$type<CustomerAccountId>()
       .references(() => authUser.id, { onDelete: "set null" }),
     /**
-     * The administrator's login email when they cancelled the invoice; null
-     * when a customer withdrawal triggered the cancellation.
+     * The administrator's login email when they cancelled the invoice, or
+     * `customer-withdrawal` when `withdrawal_id` is set.
      */
-    actorAccountEmail: sensitiveText("actor_account_email"),
-    source: text("source").notNull().$type<InvoiceCorrectionSource>(),
+    actorAccountEmail: sensitiveText("actor_account_email").notNull(),
+    source: text("source").notNull().$type<AdministrationSource>(),
     withdrawalId: text("withdrawal_id")
       .$type<WithdrawalId>()
       .references(() => contractWithdrawals.id),
@@ -71,19 +95,15 @@ export const invoiceCancellations = pgTable(
   (t) => [
     check(
       "invoice_cancellations_cause_check",
-      sql`${t.cause} in (${quotedSqlList(invoiceCancellationCauses)})`
+      sql`${t.cause} in (${quotedSqlList(storedInvoiceCancellationCauses)})`
     ),
     check(
       "invoice_cancellations_email_check",
-      sql`(${t.source} = 'customer-withdrawal' and ${t.actorAccountEmail} is null) or (${t.source} <> 'customer-withdrawal' and ${t.actorAccountEmail} is not null and btrim(${t.actorAccountEmail}) <> '')`
+      sql`btrim(${t.actorAccountEmail}) <> ''`
     ),
     check(
       "invoice_cancellations_source_check",
-      sql`${t.source} in (${quotedSqlList(invoiceCorrectionSources)})`
-    ),
-    check(
-      "invoice_cancellations_withdrawal_check",
-      sql`(${t.source} = 'customer-withdrawal' and ${t.cause} = 'customer_withdrawal' and ${t.withdrawalId} is not null) or (${t.source} <> 'customer-withdrawal' and ${t.cause} <> 'customer_withdrawal' and ${t.withdrawalId} is null)`
+      sql`${t.source} in (${quotedSqlList(administrationSources)})`
     ),
     uniqueIndex("invoice_cancellations_invoice_withdrawal_unique_idx")
       .on(t.invoiceId, t.withdrawalId)
@@ -94,7 +114,9 @@ export const invoiceCancellations = pgTable(
 /**
  * The corrective document a full cancellation issues, numbered in its own
  * annual series and encrypted like the invoice document. A trigger rejects
- * every update and delete.
+ * every update and delete. New metadata (`event_at`,
+ * `prior_corrective_document_numbers`) lives in dedicated immutable columns
+ * so `encrypted_document` stays strictly readable by previous releases.
  */
 export const correctiveDocuments = pgTable(
   "corrective_documents",
@@ -111,6 +133,12 @@ export const correctiveDocuments = pgTable(
     keyId: text("key_id").notNull().$type<AccountingSnapshotKeyId>(),
     encryptedDocument: bytea("encrypted_document").notNull(),
     issuedAt: instant("issued_at").notNull(),
+    /** Accounting event date when different from issue date (e.g. withdrawal submittedAt). */
+    eventAt: instant("event_at"),
+    /** Ordered prior partial credit note numbers already applied against the invoice. */
+    priorCorrectiveDocumentNumbers: text("prior_corrective_document_numbers")
+      .$type<CorrectiveDocumentNumber>()
+      .array(),
   },
   (t) => [
     check(

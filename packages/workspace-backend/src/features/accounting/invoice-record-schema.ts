@@ -45,3 +45,60 @@ export const invoiceRecordSchema = Schema.Struct({
   replacesInvoiceId: Schema.NullOr(invoiceIdSchema),
   replacedByInvoiceId: Schema.NullOr(invoiceIdSchema),
 }) satisfies Schema.Codec<Invoice, unknown>;
+
+const legacyInvoiceCancellationCauses = [
+  "invoice_cancellation",
+  "reservation_cancellation",
+] as const;
+
+/**
+ * The previous release's wire shape for `CustomerInvoices.list` and
+ * `CustomerInvoices.invoice`: omits `partialCredits` and maps
+ * `customer_withdrawal` cancellations to `invoice_cancellation`.
+ */
+export const legacyInvoiceRecordSchema = Schema.Struct({
+  id: invoiceIdSchema,
+  workspaceReservationId: Schema.NullOr(Schema.String),
+  paymentAttemptId: Schema.NullOr(Schema.String),
+  dotyposCustomerId: Schema.String,
+  invoiceNumber: invoiceNumberSchema,
+  issuedAt: instantFromIsoStringSchema,
+  document: invoiceDocumentSchema,
+  cancellation: Schema.NullOr(
+    Schema.Struct({
+      cancelledAt: instantFromIsoStringSchema,
+      cause: Schema.Literals(legacyInvoiceCancellationCauses),
+      correctiveDocumentNumber: correctiveDocumentNumberSchema,
+    })
+  ),
+  archivedAt: Schema.NullOr(instantFromIsoStringSchema),
+  replacesInvoiceId: Schema.NullOr(invoiceIdSchema),
+  replacedByInvoiceId: Schema.NullOr(invoiceIdSchema),
+});
+
+export type LegacyInvoiceRecord = typeof legacyInvoiceRecordSchema.Type;
+
+export const toLegacyInvoiceRecord = (
+  invoice: Invoice
+): LegacyInvoiceRecord => ({
+  id: invoice.id,
+  workspaceReservationId: invoice.workspaceReservationId,
+  paymentAttemptId: invoice.paymentAttemptId,
+  dotyposCustomerId: invoice.dotyposCustomerId,
+  invoiceNumber: invoice.invoiceNumber,
+  issuedAt: invoice.issuedAt,
+  document: invoice.document,
+  cancellation: invoice.cancellation
+    ? {
+        cancelledAt: invoice.cancellation.cancelledAt,
+        cause:
+          invoice.cancellation.cause === "reservation_cancellation"
+            ? "reservation_cancellation"
+            : "invoice_cancellation",
+        correctiveDocumentNumber: invoice.cancellation.correctiveDocumentNumber,
+      }
+    : null,
+  archivedAt: invoice.archivedAt,
+  replacesInvoiceId: invoice.replacesInvoiceId,
+  replacedByInvoiceId: invoice.replacedByInvoiceId,
+});

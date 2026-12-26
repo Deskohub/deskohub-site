@@ -4,6 +4,7 @@ import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounti
 import {
   InvoiceCancellationError,
   type InvoiceCancellationRecord,
+  type InvoiceNoticeStatus,
   type InvoiceNoticeSummary,
   type InvoicePartialCreditRecord,
   isCustomerCancellationNoticeOwed,
@@ -15,7 +16,6 @@ import {
 import {
   remainingInvoiceAmount,
   resolveSuggestedPartialCreditAmount,
-  resolveWithdrawalCreditNoteScope,
   sumDecimalAmounts,
 } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
@@ -58,6 +58,7 @@ import {
 import { InvoiceCancellationNotices } from "./invoice-cancellation-notices";
 import { isEntryPackInvoiceDocument } from "./invoice-document-schema";
 import { InvoiceEmailDeliveryRepository } from "./invoice-email-delivery.repository";
+import { isChainTail } from "./invoice-reads";
 import { getInvoiceTotal } from "./invoice-settlement";
 import {
   type OwedInvoiceEmails,
@@ -684,93 +685,43 @@ export class InvoiceCancellationService extends Context.Service<
         } satisfies ReservationInvoiceRecording;
       });
 
-      const recordWithdrawalForInvoice = Effect.fnUntraced(function* (input: {
-        readonly invoice: Invoice;
+      const recordWithdrawalForInvoiceId = Effect.fnUntraced(function* (input: {
+        readonly invoiceId: InvoiceId;
         readonly withdrawalId: WithdrawalId;
         readonly accountId: CustomerAccountId;
         readonly refundAmount: Pick<Money, "value" | "exponent">;
         readonly isFullWithdrawal: boolean;
         readonly submittedAt: Temporal.Instant;
       }) {
-        const { invoice } = input;
         const actor = {
           source: "customer-withdrawal" as const,
           customerAccountId: input.accountId,
           withdrawalId: input.withdrawalId,
         };
-        const existingPartial = yield* cancellations
-          .findPartialCreditByWithdrawal({
-            invoiceId: invoice.id,
+        return yield* cancellations
+          .recordForWithdrawal({
+            invoiceId: input.invoiceId,
             withdrawalId: input.withdrawalId,
-          })
-          .pipe(Effect.mapError(persistenceFailed(invoice.id)));
-        if (existingPartial) {
-          return {
-            kind: "partial_credit",
-            invoiceNumber: invoice.invoiceNumber,
-            changed: false,
-            record: existingPartial,
-            claims: [],
-          } satisfies WithdrawalInvoiceRecording;
-        }
-        if (invoice.cancellation !== null) {
-          const existingCancellation = yield* findCancellation(invoice.id);
-          if (existingCancellation) {
-            return {
-              kind: "full_cancellation",
-              invoiceNumber: invoice.invoiceNumber,
-              changed: false,
-              record: existingCancellation,
-              claims: [],
-            } satisfies WithdrawalInvoiceRecording;
-          }
-          return null;
-        }
-
-        const total = getInvoiceTotal(invoice.document);
-        const alreadyCredited = sumDecimalAmounts(
-          invoice.partialCredits.map((credit) => credit.creditedAmount)
-        );
-        const scope = resolveWithdrawalCreditNoteScope({
-          invoiceTotal: total.amount,
-          alreadyCredited,
-          refundAmount: input.refundAmount,
-          isFullWithdrawal: input.isFullWithdrawal,
-        });
-        if (scope.kind === "none") return null;
-
-        if (scope.kind === "full_cancellation") {
-          const recording = yield* cancellations
-            .record({
-              invoiceId: invoice.id,
-              cause: "customer_withdrawal",
-              actor,
-              confirmedCustomerNotice: true,
-              eventAt: input.submittedAt,
-            })
-            .pipe(Effect.mapError(asCancellationError(invoice.id)));
-          return {
-            kind: "full_cancellation",
-            invoiceNumber: invoice.invoiceNumber,
-            ...recording,
-          } satisfies WithdrawalInvoiceRecording;
-        }
-
-        const recording = yield* cancellations
-          .recordPartialCredit({
-            invoiceId: invoice.id,
-            creditedAmount: scope.creditedAmount,
-            cause: "customer_withdrawal",
             actor,
-            confirmedCustomerNotice: true,
-            eventAt: input.submittedAt,
+            refundAmount: input.refundAmount,
+            isFullWithdrawal: input.isFullWithdrawal,
+            submittedAt: input.submittedAt,
           })
-          .pipe(Effect.mapError(asCancellationError(invoice.id)));
-        return {
-          kind: "partial_credit",
-          invoiceNumber: invoice.invoiceNumber,
-          ...recording,
-        } satisfies WithdrawalInvoiceRecording;
+          .pipe(Effect.mapError(asCancellationError(input.invoiceId)));
+      });
+
+      const findLatestReservationInvoiceId = Effect.fnUntraced(function* (
+        txDb: WorkspaceTransaction["Service"]["db"],
+        reservationId: WorkspaceReservationId
+      ) {
+        const [row] = yield* txDb
+          .select({ id: invoices.id })
+          .from(invoices)
+          .where(
+            and(eq(invoices.workspaceReservationId, reservationId), isChainTail)
+          )
+          .limit(1);
+        return row ? invoiceIdSchema.make(row.id) : null;
       });
 
       const recordForWithdrawal = Effect.fn(
@@ -783,12 +734,14 @@ export class InvoiceCancellationService extends Context.Service<
         readonly isFullWithdrawal: boolean;
         readonly submittedAt: Temporal.Instant;
       }) {
-        const latest = yield* invoiceRepository
-          .findLatestByReservationId(input.reservationId)
-          .pipe(Effect.mapError(readFailed(null)));
-        if (!latest) return null;
-        return yield* recordWithdrawalForInvoice({
-          invoice: latest,
+        const { db: txDb } = yield* WorkspaceTransaction;
+        const invoiceId = yield* findLatestReservationInvoiceId(
+          txDb,
+          input.reservationId
+        ).pipe(Effect.mapError(persistenceFailed(null)));
+        if (!invoiceId) return null;
+        return yield* recordWithdrawalForInvoiceId({
+          invoiceId,
           withdrawalId: input.withdrawalId,
           accountId: input.accountId,
           refundAmount: input.refundAmount,
@@ -914,13 +867,8 @@ export class InvoiceCancellationService extends Context.Service<
             if (!passInvoiceRow) return null;
 
             const passInvoiceId = invoiceIdSchema.make(passInvoiceRow.id);
-            const invoice = yield* invoiceRepository
-              .findById(passInvoiceId)
-              .pipe(Effect.mapError(readFailed(passInvoiceId)));
-            if (!invoice) return null;
-
-            return yield* recordWithdrawalForInvoice({
-              invoice,
+            return yield* recordWithdrawalForInvoiceId({
+              invoiceId: passInvoiceId,
               withdrawalId: input.withdrawalId,
               accountId: input.accountId,
               refundAmount: input.refundAmount,
@@ -949,36 +897,29 @@ export class InvoiceCancellationService extends Context.Service<
             });
           }
 
-          let lastDelivery: NoticeDelivery | null = null;
           let anyChanged = false;
+          const updatedNotices: InvoiceNoticeSummary[] = [];
           for (const credit of partialCredits) {
-            if (!credit.notices.needsAttention) continue;
-            const delivery = yield* retryPartialCreditNoticesInternal(credit);
-            anyChanged ||= delivery.changed;
-            lastDelivery = delivery;
+            if (credit.notices.needsAttention) {
+              const delivery = yield* retryPartialCreditNoticesInternal(credit);
+              anyChanged ||= delivery.changed;
+              updatedNotices.push(delivery.notices);
+            } else {
+              updatedNotices.push(credit.notices);
+            }
           }
           if (record) {
             const delivery = yield* retryCancellationNoticesInternal(record);
             anyChanged ||= delivery.changed;
-            return { ...delivery, changed: anyChanged };
+            updatedNotices.push(delivery.notices);
           }
-          if (lastDelivery) {
-            return { ...lastDelivery, changed: anyChanged };
-          }
-          const latestCredit = partialCredits.at(-1);
-          if (!latestCredit) {
-            return yield* new InvoiceCancellationError({
-              code: "not_found",
-              invoiceId,
-              message: "The invoice has no corrective documents.",
-            });
-          }
+          const notices = mergeNoticeSummaries(updatedNotices);
           return {
-            changed: false,
-            notices: latestCredit.notices,
+            changed: anyChanged,
+            notices,
             owed: owedEmailsAfterDelivery({
-              changed: false,
-              needsAttention: latestCredit.notices.needsAttention,
+              changed: anyChanged,
+              needsAttention: notices.needsAttention,
             }),
           };
         }
@@ -1035,6 +976,31 @@ export class InvoiceCancellationService extends Context.Service<
     Layer.provide(WorkspaceDatabase.Default)
   );
 }
+
+const noticeStatusSeverity = {
+  not_owed: 0,
+  accepted: 1,
+  processing: 2,
+  failed: 3,
+} as const satisfies Record<InvoiceNoticeStatus, number>;
+
+const worstNoticeStatus = (
+  left: InvoiceNoticeStatus,
+  right: InvoiceNoticeStatus
+): InvoiceNoticeStatus =>
+  noticeStatusSeverity[right] > noticeStatusSeverity[left] ? right : left;
+
+const mergeNoticeSummaries = (
+  summaries: readonly InvoiceNoticeSummary[]
+): InvoiceNoticeSummary =>
+  summaries.reduce<InvoiceNoticeSummary>(
+    (acc, next) => ({
+      customer: worstNoticeStatus(acc.customer, next.customer),
+      internal: worstNoticeStatus(acc.internal, next.internal),
+      needsAttention: acc.needsAttention || next.needsAttention,
+    }),
+    { customer: "not_owed", internal: "not_owed", needsAttention: false }
+  );
 
 const toCustomerNotice = (
   summary: Parameters<typeof isCustomerCancellationNoticeOwed>[0] | undefined

@@ -935,18 +935,26 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     };
     let partialNotices: InvoiceNoticeSummary | null = null;
     if ((stored.partialCredits?.length ?? 0) > 0) {
-      const partialRetry = yield* cancellation
-        .retryNotices(stored.id)
-        .pipe(Effect.catch(() => Effect.succeed(null)));
+      const partialRetry = yield* cancellation.retryNotices(stored.id).pipe(
+        Effect.catchIf(
+          (cause) => cause.code === "not_found",
+          () => Effect.succeed(null)
+        )
+      );
       if (partialRetry) {
         partialNotices = partialRetry.notices;
         if (partialRetry.changed) retried.changed = true;
         if (partialRetry.notices.needsAttention) retried.needsAttention = true;
       }
     }
-    yield* reportOwedEmails(
-      yield* orStillSending(owedEmailsOf(result, retried.needsAttention))
-    );
+    const owed =
+      result.status === "delivered" || partialNotices !== null
+        ? owedEmailsAfterDelivery({
+            changed: retried.changed,
+            needsAttention: retried.needsAttention,
+          })
+        : "none_owed";
+    yield* reportOwedEmails(yield* orStillSending(owed));
     return {
       invoiceId: AdministrationInvoiceId.make(id),
       ...retried,

@@ -110,37 +110,22 @@ export class ReservationWithdrawals extends Context.Service<
                     )
                   );
           const full = refundBasis.kind === "full";
-          const result = yield* cancellation
-            .cancelWith(
-              {
-                reservationId: reservationId.value,
-                cause: "customer_withdrawal",
-                // Every withdrawal owes exactly its refund, so a smaller Nexi
-                // refund never settles it; a zero-total payment owes nothing.
-                refund: {
-                  ...(refundAmount.value > 0 && {
-                    targetValue: refundAmount.value,
-                  }),
-                  releasesPromotions: full,
-                },
+          // Commit the reservation cancellation and refund mark first so an
+          // accounting document failure never rolls back the cancellation or
+          // blocks the customer's refund.
+          yield* cancellation
+            .cancel({
+              reservationId: reservationId.value,
+              cause: "customer_withdrawal",
+              // Every withdrawal owes exactly its refund, so a smaller Nexi
+              // refund never settles it; a zero-total payment owes nothing.
+              refund: {
+                ...(refundAmount.value > 0 && {
+                  targetValue: refundAmount.value,
+                }),
+                releasesPromotions: full,
               },
-              () =>
-                Effect.succeed({
-                  claimed: () => Effect.void,
-                  completed: () =>
-                    resolvedFacts
-                      ? invoiceCancellations.recordForWithdrawal({
-                          reservationId: reservationId.value,
-                          withdrawalId: resolvedFacts.withdrawalId,
-                          accountId: resolvedFacts.accountId,
-                          refundAmount,
-                          isFullWithdrawal: full,
-                          submittedAt: resolvedFacts.submittedAt,
-                        })
-                      : Effect.succeed(null),
-                  failed: () => Effect.void,
-                })
-            )
+            })
             .pipe(
               Effect.mapError(
                 (error) =>
@@ -153,14 +138,11 @@ export class ReservationWithdrawals extends Context.Service<
                   })
               )
             );
-          if (result.outcome === "cancelled") {
-            yield* invoiceCancellations.deliverWithdrawalNotices(
-              result.recorded
-            );
-          } else if (resolvedFacts) {
-            // Replay after an earlier cancellation (or crash during notice
-            // delivery): ensures the credit note exists once and retries any
-            // pending or failed notices.
+          if (resolvedFacts) {
+            // Issue the corrective document idempotently after cancellation
+            // commits; any failure leaves the withdrawal unsettled so retries
+            // create the document once and settle its notices without
+            // repeating Dotypos cancellation or refund marking.
             yield* invoiceCancellations
               .reconcileForWithdrawal({
                 reservationId: reservationId.value,

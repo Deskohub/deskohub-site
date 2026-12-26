@@ -106,10 +106,12 @@ export { fioPaymentSettlements } from "./fio-payment-settlements";
 export { invoiceArchives } from "./invoice-archives";
 export {
   correctiveDocuments,
+  customerWithdrawalCompatibilityActor,
   invoiceCancellationNoticeDeliveries,
   invoiceCancellations,
   invoicePartialCreditNoticeDeliveries,
   invoicePartialCredits,
+  type StoredInvoiceCancellationCause,
 } from "./invoice-cancellations";
 export {
   invoiceEmailDeliveries,

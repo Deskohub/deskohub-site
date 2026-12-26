@@ -1,6 +1,6 @@
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, gt, ne } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
@@ -93,33 +93,14 @@ export class EntryPackWithdrawals extends Context.Service<
                 asc(passEntryClaims.reservationId)
               );
             for (const { reservationId } of claims) {
-              const cancelled = yield* reservations.cancelWith(
-                {
-                  reservationId,
-                  cause: "customer_withdrawal",
-                  entryPackWithdrawal,
-                  force: true,
-                },
-                () =>
-                  Effect.succeed({
-                    claimed: () => Effect.void,
-                    completed: () =>
-                      invoiceCancellations.recordForWithdrawal({
-                        reservationId,
-                        withdrawalId: withdrawal.id,
-                        accountId: withdrawal.accountId,
-                        refundAmount: { value: 0, exponent: 2 },
-                        isFullWithdrawal: true,
-                        submittedAt: withdrawal.submittedAt,
-                      }),
-                    failed: () => Effect.void,
-                  })
-              );
-              if (cancelled.outcome === "cancelled") {
-                yield* invoiceCancellations.deliverWithdrawalNotices(
-                  cancelled.recorded
-                );
-              }
+              // Commit the booking cancellation, refund mark, and claim release
+              // first so a corrective document failure never rolls them back.
+              const cancelled = yield* reservations.cancel({
+                reservationId,
+                cause: "customer_withdrawal",
+                entryPackWithdrawal,
+                force: true,
+              });
               yield* transaction(
                 Effect.gen(function* () {
                   if (cancelled.outcome === "already_cancelled") {
@@ -168,16 +149,42 @@ export class EntryPackWithdrawals extends Context.Service<
                     );
                 })
               );
-              if (cancelled.outcome === "already_cancelled") {
-                yield* invoiceCancellations.reconcileForWithdrawal({
-                  reservationId,
-                  withdrawalId: withdrawal.id,
-                  accountId: withdrawal.accountId,
-                  refundAmount: { value: 0, exponent: 2 },
-                  isFullWithdrawal: true,
-                  submittedAt: withdrawal.submittedAt,
-                });
-              }
+            }
+            // Reconcile every released post-withdrawal booking cancelled by
+            // customer withdrawal (including ones whose claims were released
+            // before an earlier document failure).
+            const releasedWithdrawalBookings = yield* db
+              .select({ reservationId: passEntryClaims.reservationId })
+              .from(passEntryClaims)
+              .innerJoin(
+                workspaceReservations,
+                eq(workspaceReservations.id, passEntryClaims.reservationId)
+              )
+              .where(
+                and(
+                  eq(passEntryClaims.passId, id.value),
+                  eq(passEntryClaims.status, "released"),
+                  gt(passEntryClaims.date, entryPackWithdrawal.submittedOn),
+                  eq(workspaceReservations.reservationState, "cancelled"),
+                  eq(
+                    workspaceReservations.cancellationCause,
+                    "customer_withdrawal"
+                  )
+                )
+              )
+              .orderBy(
+                asc(passEntryClaims.date),
+                asc(passEntryClaims.reservationId)
+              );
+            for (const { reservationId } of releasedWithdrawalBookings) {
+              yield* invoiceCancellations.reconcileForWithdrawal({
+                reservationId,
+                withdrawalId: withdrawal.id,
+                accountId: withdrawal.accountId,
+                refundAmount: { value: 0, exponent: 2 },
+                isFullWithdrawal: true,
+                submittedAt: withdrawal.submittedAt,
+              });
             }
             yield* invoiceCancellations.reconcileForPassWithdrawal({
               orderId: id.value,

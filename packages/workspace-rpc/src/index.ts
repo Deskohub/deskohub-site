@@ -294,6 +294,8 @@ export {
   CustomerInvoicesRpcs,
   CustomerInvoicesUnavailable,
   CustomerPartialCreditRequest,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
 } from "./customer-invoices";
 export {
   authGatewayPasskeyGateHeader,

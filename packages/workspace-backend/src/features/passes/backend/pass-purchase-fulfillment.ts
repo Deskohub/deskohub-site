@@ -244,6 +244,9 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
         });
         // If a partial withdrawal was recorded while pass invoicing was
         // delayed, issue its partial credit note now that the invoice exists.
+        // Never mark the order fulfilled if credit-note reconciliation fails so
+        // `reconcilePassPurchases` retries until the credit note exists.
+        let withdrawalCreditNoteReconciled = true;
         if (Option.isSome(invoiceCancellations)) {
           const [recordedWithdrawal] = yield* db
             .select({
@@ -265,7 +268,7 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
             )
             .limit(1);
           if (recordedWithdrawal) {
-            yield* invoiceCancellations.value
+            withdrawalCreditNoteReconciled = yield* invoiceCancellations.value
               .reconcileForPassWithdrawal({
                 orderId,
                 withdrawalId: recordedWithdrawal.id,
@@ -278,15 +281,17 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
                 submittedAt: recordedWithdrawal.submittedAt,
               })
               .pipe(
+                Effect.as(true),
                 Effect.catch((error) =>
                   Effect.logWarning(
                     "Pass withdrawal credit note reconciliation failed after late invoicing",
                     { orderId, invoiceId, code: error.code }
-                  )
+                  ).pipe(Effect.as(false))
                 )
               );
           }
         }
+        if (!withdrawalCreditNoteReconciled) return false;
         if (delivery.status === "cancelled") return true;
         const ledger = (yield* invoiceDeliveryLedger.status([invoiceId])).get(
           invoiceId

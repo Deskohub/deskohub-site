@@ -377,7 +377,7 @@ function InvoicePartialCreditsSection({
                 </div>
                 <div>
                   <dt className="text-navy-blue/60">
-                    {m.accountingInvoiceCancellationActor({}, { locale })}
+                    {m.accountingInvoicePartialCreditActor({}, { locale })}
                   </dt>
                   <dd className="font-semibold">
                     {credit.actor ??
