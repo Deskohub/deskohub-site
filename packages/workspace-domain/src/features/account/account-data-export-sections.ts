@@ -9,7 +9,7 @@
  * The version of the exported archive shape. Increase it whenever an
  * exported section's meaning changes, never to flag data freshness.
  */
-export const accountDataExportSchemaVersion = 6;
+export const accountDataExportSchemaVersion = 7;
 
 /**
  * The fixed manifest entry name. Every other archive entry must appear in
@@ -87,7 +87,7 @@ export const accountDataExportSections = [
   {
     path: "access-grants.json",
     manifestDescription:
-      "Door-access grants for your reservations: grant state and the access interval. No access codes, PINs, or credentials.",
+      "Door-access grants for your reservations: grant state and the access interval, and for every PIN issued the hours the lock accepts it, when it was issued, and when and why it was replaced or withdrawn. No access codes, PINs, or credentials.",
   },
   {
     path: "withdrawals.json",

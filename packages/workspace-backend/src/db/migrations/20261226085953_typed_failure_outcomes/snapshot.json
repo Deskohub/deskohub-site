@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "b5c73e26-0687-4d0a-8ff7-c8e01e5b345a",
+  "id": "09f56e66-dc27-4980-8855-def1b7b05549",
   "prevIds": [
-    "9dc0191f-88c8-4f54-bad4-c5e2f92ca989"
+    "ea2b82bc-0a7c-4688-9149-7577135e412a"
   ],
   "ddl": [
     {
@@ -19,6 +19,12 @@
     {
       "isRlsEnabled": false,
       "name": "discount_codes",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "reservation_access_grants",
       "entityType": "tables",
       "schema": "public"
     },
@@ -492,7 +498,7 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "reservation_access_grants",
+      "name": "reservation_access_pins",
       "entityType": "tables",
       "schema": "public"
     },
@@ -877,6 +883,240 @@
       "entityType": "columns",
       "schema": "public",
       "table": "discount_codes"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuid_generate_v7()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "workspace_reservation_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'igloohome'",
+      "generated": null,
+      "identity": null,
+      "name": "provider",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'algopin_hourly'",
+      "generated": null,
+      "identity": null,
+      "name": "credential_type",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "device_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provider_credential_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "access_code",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "access_name",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "reservation_starts_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "access_starts_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "access_ends_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provisioning_started_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "issued_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failed_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failure_code",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "reservation_access_grants"
     },
     {
       "type": "text",
@@ -10382,7 +10622,7 @@
       "name": "id",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "text",
@@ -10392,36 +10632,10 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "workspace_reservation_id",
+      "name": "grant_id",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "'igloohome'",
-      "generated": null,
-      "identity": null,
-      "name": "provider",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "'algopin_hourly'",
-      "generated": null,
-      "identity": null,
-      "name": "credential_type",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "text",
@@ -10434,25 +10648,12 @@
       "name": "device_id",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "state",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
@@ -10460,25 +10661,12 @@
       "name": "provider_credential_id",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "access_code",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
       "default": null,
       "generated": null,
@@ -10486,7 +10674,7 @@
       "name": "access_name",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "timestamp with time zone",
@@ -10496,10 +10684,10 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "reservation_starts_at",
+      "name": "valid_from",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "timestamp with time zone",
@@ -10509,41 +10697,15 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "access_starts_at",
+      "name": "valid_until",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "access_ends_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "provisioning_started_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
@@ -10551,7 +10713,7 @@
       "name": "issued_at",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "timestamp with time zone",
@@ -10561,10 +10723,10 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "failed_at",
+      "name": "retired_at",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "text",
@@ -10574,36 +10736,10 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "failure_code",
+      "name": "retirement_reason",
       "entityType": "columns",
       "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "type": "uuid",
@@ -15500,6 +15636,55 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "workspace_reservation_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "reservation_access_grants_reservation_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "state",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "updated_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "reservation_access_grants_state_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "account_id",
           "isExpression": false,
           "asc": true,
@@ -18468,35 +18653,14 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "workspace_reservation_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": true,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "reservation_access_grants_reservation_unique_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
-          "value": "state",
+          "value": "grant_id",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
           "opclass": null
         },
         {
-          "value": "updated_at",
+          "value": "issued_at",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
@@ -18508,10 +18672,31 @@
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "reservation_access_grants_state_idx",
+      "name": "reservation_access_pins_grant_idx",
       "entityType": "indexes",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "grant_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"retired_at\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "reservation_access_pins_current_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "reservation_access_pins"
     },
     {
       "nameExplicit": true,
@@ -20259,6 +20444,23 @@
       "entityType": "fks",
       "schema": "public",
       "table": "discount_codes"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "workspace_reservation_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "workspace_reservations",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "reservation_access_grants_uG6VqspNF3w8_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "reservation_access_grants"
     },
     {
       "nameExplicit": false,
@@ -22127,19 +22329,19 @@
     {
       "nameExplicit": false,
       "columns": [
-        "workspace_reservation_id"
+        "grant_id"
       ],
       "schemaTo": "public",
-      "tableTo": "workspace_reservations",
+      "tableTo": "reservation_access_grants",
       "columnsTo": [
         "id"
       ],
       "onUpdate": "NO ACTION",
-      "onDelete": "NO ACTION",
-      "name": "reservation_access_grants_uG6VqspNF3w8_fkey",
+      "onDelete": "CASCADE",
+      "name": "reservation_access_pins_XJMZvBzIDIsF_fkey",
       "entityType": "fks",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "nameExplicit": true,
@@ -23055,6 +23257,16 @@
         "id"
       ],
       "nameExplicit": false,
+      "name": "reservation_access_grants_pkey",
+      "schema": "public",
+      "table": "reservation_access_grants",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
       "name": "account_analytics_consent_decisions_pkey",
       "schema": "public",
       "table": "account_analytics_consent_decisions",
@@ -23675,9 +23887,9 @@
         "id"
       ],
       "nameExplicit": false,
-      "name": "reservation_access_grants_pkey",
+      "name": "reservation_access_pins_pkey",
       "schema": "public",
-      "table": "reservation_access_grants",
+      "table": "reservation_access_pins",
       "entityType": "pks"
     },
     {
@@ -24088,6 +24300,62 @@
       "entityType": "checks",
       "schema": "public",
       "table": "discount_codes"
+    },
+    {
+      "value": "\"provider\" = 'igloohome' and \"credential_type\" = 'algopin_hourly'",
+      "name": "reservation_access_grants_provider_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "value": "\"state\" in ('pending', 'provisioning', 'issued', 'expired', 'uncertain', 'failed')",
+      "name": "reservation_access_grants_state_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "value": "\"access_ends_at\" > \"access_starts_at\"",
+      "name": "reservation_access_grants_interval_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "value": "\"state\" <> 'issued' or (\n        \"provider_credential_id\" is not null\n        and \"access_code\" is not null\n        and \"issued_at\" is not null\n      )",
+      "name": "reservation_access_grants_issued_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "value": "\"state\" <> 'provisioning' or \"provisioning_started_at\" is not null",
+      "name": "reservation_access_grants_provisioning_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "value": "\"state\" <> 'expired' or \"access_code\" is null",
+      "name": "reservation_access_grants_expired_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "value": "\"state\" <> 'failed' or (\"failed_at\" is not null and \"failure_code\" is not null)",
+      "name": "reservation_access_grants_failure_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "reservation_access_grants"
+    },
+    {
+      "value": "\"state\" <> 'uncertain' or \"failure_code\" is not null",
+      "name": "reservation_access_grants_uncertain_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "reservation_access_grants"
     },
     {
       "value": "\"decision\" in ('grant', 'withdraw')",
@@ -25721,60 +25989,25 @@
       "table": "referral_signup_intents"
     },
     {
-      "value": "\"provider\" = 'igloohome' and \"credential_type\" = 'algopin_hourly'",
-      "name": "reservation_access_grants_provider_check",
+      "value": "\"valid_until\" > \"valid_from\"",
+      "name": "reservation_access_pins_validity_check",
       "entityType": "checks",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
-      "value": "\"state\" in ('pending', 'provisioning', 'issued', 'expired', 'uncertain', 'failed')",
-      "name": "reservation_access_grants_state_check",
+      "value": "(\"retired_at\" is null) = (\"retirement_reason\" is null)",
+      "name": "reservation_access_pins_retirement_check",
       "entityType": "checks",
       "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
-      "value": "\"access_ends_at\" > \"access_starts_at\"",
-      "name": "reservation_access_grants_interval_check",
+      "value": "\"retirement_reason\" in ('booking_moved', 'booking_cancelled', 'lock_changed', 'issue_unclear')",
+      "name": "reservation_access_pins_retirement_reason_check",
       "entityType": "checks",
       "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "value": "\"state\" <> 'issued' or (\n        \"provider_credential_id\" is not null\n        and \"access_code\" is not null\n        and \"issued_at\" is not null\n      )",
-      "name": "reservation_access_grants_issued_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "value": "\"state\" <> 'provisioning' or \"provisioning_started_at\" is not null",
-      "name": "reservation_access_grants_provisioning_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "value": "\"state\" <> 'expired' or \"access_code\" is null",
-      "name": "reservation_access_grants_expired_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "value": "\"state\" <> 'failed' or (\"failed_at\" is not null and \"failure_code\" is not null)",
-      "name": "reservation_access_grants_failure_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "reservation_access_grants"
-    },
-    {
-      "value": "\"state\" <> 'uncertain' or \"failure_code\" is not null",
-      "name": "reservation_access_grants_uncertain_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "reservation_access_grants"
+      "table": "reservation_access_pins"
     },
     {
       "value": "\"source\" in ('admin-ui', 'dhw-cli', 'assistant')",

@@ -389,17 +389,8 @@ export function CoworkReservationForm({
 
   const checkoutForm = (
     <ReservationCheckoutForm
-      applyEntryPack={applyEntryPack}
       checkoutCustomer={checkoutCustomer}
-      advertisedPrice={
-        appliedPack
-          ? {
-              ...advertisedPrices.checkout,
-              sale: undefined,
-              total: { amount: packTotal },
-            }
-          : advertisedPrices.checkout
-      }
+      advertisedPrice={advertisedPrices.checkout}
       availability={
         packUnavailable
           ? {
@@ -412,19 +403,9 @@ export function CoworkReservationForm({
           : availability
       }
       checkoutSessionId={checkoutSessionId}
-      entryPackId={appliedPack?.id}
       form={form}
       getReservation={getCoworkCurrentReservationOrder}
       locale={locale}
-      onEntryPackUnavailable={(outcome) => {
-        if (appliedPack)
-          setRejectedBooking({
-            date: selection.date,
-            packId: appliedPack.id,
-            ...outcome,
-          });
-        router.refresh();
-      }}
       selectionSummary={getCoworkReservationSelectionSummary(selection, locale)}
       fields={{
         selection: coworkSelectionLink.params,
@@ -450,6 +431,25 @@ export function CoworkReservationForm({
             visit(name, value);
           }
         },
+      }}
+      space={{
+        // The pack pays for the desk, so only its add-ons are charged.
+        price: appliedPack && { total: { amount: packTotal } },
+        holderOnly: appliedPack !== undefined,
+        checkoutExtras: () => ({
+          ...(appliedPack && { entryPackId: appliedPack.id }),
+        }),
+        onOfferRefused: (outcome) => {
+          if (appliedPack) {
+            setRejectedBooking({
+              date: selection.date,
+              packId: appliedPack.id,
+              ...outcome,
+            });
+          }
+          router.refresh();
+        },
+        siteTool: { applyEntryPack, entryPackId: appliedPack?.id },
       }}
     >
       <div aria-live="polite" className="empty:absolute">

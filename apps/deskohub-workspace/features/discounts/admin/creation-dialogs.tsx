@@ -22,8 +22,10 @@ import type { AdminDiscount } from "./discount-administration.service";
  * The discount dialogs' frame. Its narrower padding on phones leaves each
  * half of a date pair room for a whole date.
  */
-export const discountDialogContentClassName =
-  "max-h-[calc(100vh-2rem)] max-w-4xl overflow-y-auto p-4 sm:p-6";
+export const discountDialogFrame = {
+  bodyClassName: "p-4 sm:p-6",
+  className: "max-w-4xl",
+};
 
 export function DiscountCodeCreationDialog({
   discounts,
@@ -39,7 +41,7 @@ export function DiscountCodeCreationDialog({
           {m.discountsCodeCreateButton({}, { locale })}
         </Button>
       </DialogTrigger>
-      <DialogContent className={discountDialogContentClassName} locale={locale}>
+      <DialogContent {...discountDialogFrame} locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {m.discountsCodeCreateTitle({}, { locale })}
@@ -72,7 +74,7 @@ export function SaleDiscountCreationDialog() {
           {m.discountsSaleCreateButton({}, { locale })}
         </Button>
       </DialogTrigger>
-      <DialogContent className={discountDialogContentClassName} locale={locale}>
+      <DialogContent {...discountDialogFrame} locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {m.discountsSaleCreateTitle({}, { locale })}
@@ -122,7 +124,7 @@ export function VoucherCreationDialog() {
           {m.discountsVoucherCreateButton({}, { locale })}
         </Button>
       </DialogTrigger>
-      <DialogContent className={discountDialogContentClassName} locale={locale}>
+      <DialogContent {...discountDialogFrame} locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {m.discountsVoucherCreateTitle({}, { locale })}

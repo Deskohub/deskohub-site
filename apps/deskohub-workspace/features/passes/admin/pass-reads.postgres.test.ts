@@ -172,10 +172,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       dayReservationId = workspaceReservationIdSchema.make(dayRow.id);
       await pool.query(
         `insert into reservation_access_grants
-          (workspace_reservation_id, device_id, state, reservation_starts_at,
-           access_starts_at, access_ends_at, issued_at)
+          (workspace_reservation_id, device_id, state, access_starts_at,
+           access_ends_at, issued_at)
          values ($1, 'synthetic-device', 'expired', now(),
-           now(), now() + interval '1 hour', now())`,
+           now() + interval '1 hour', now())`,
         [dayReservationId]
       );
       await pool.query(

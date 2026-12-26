@@ -83,6 +83,9 @@ const acceptedCategories = (): ConsentCategory[] =>
 // until the saved choice carries the decision's instant.
 let savingAccountDecision = false;
 
+// The save mark of the visitor's own latest choice in this tab.
+let ownChoiceMark: string | undefined;
+
 /**
  * The visitor's cookie consent. The consent cookie every tab writes is the
  * one source: a category counts as accepted only when every copy of the
@@ -111,6 +114,16 @@ export const visitorConsent = {
     globalThis.document === undefined
       ? ""
       : getConsentCookieValuesFromCookie(globalThis.document.cookie).join("\n"),
+
+  /**
+   * Whether the visitor's own choice in this tab replaced the consent marked
+   * `mark` and still stands. An account decision, or a change another tab
+   * made, doesn't count.
+   */
+  choseHereSince: (mark: string): boolean => {
+    const current = visitorConsent.saveMark();
+    return current !== mark && current === ownChoiceMark;
+  },
 
   /**
    * Calls `onChange` after consent may have changed. Read `accepts` again
@@ -293,6 +306,7 @@ function dateSavedChoice(lastConsentAt: string) {
  */
 export function announceVisitorConsentChange(): void {
   if (savingAccountDecision) return;
+  ownChoiceMark = visitorConsent.saveMark();
   announce("local");
 }
 

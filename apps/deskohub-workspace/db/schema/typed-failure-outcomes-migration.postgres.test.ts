@@ -12,7 +12,7 @@ import {
   workspaceMigrationsFolder,
 } from "../migration-scratch-database.test-utils";
 
-const migration = "20261225023949_typed_failure_outcomes";
+const migration = "20261226085953_typed_failure_outcomes";
 const testDatabaseUrl = process.env.WORKSPACE_TEST_DATABASE_URL;
 
 type StoredReservation = {

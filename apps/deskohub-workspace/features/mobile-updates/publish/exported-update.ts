@@ -28,6 +28,8 @@ export interface ExportedUpdate {
 /** What a publication adds to an exported update. */
 export interface UpdateRelease {
   readonly id: string;
+  /** The commit the update was exported from. */
+  readonly commit: string;
   readonly runtimeVersion: string;
   readonly expoClient: Schema.Json;
   /** The URL of every stored file, by its pathname. */
@@ -110,7 +112,7 @@ export const readExportedUpdates = Effect.fn("readExportedUpdates")(function* (
 /** The publication of an exported update whose files are all stored. */
 export const toUpdatePublication = (
   { platform, launchAsset, assets }: ExportedUpdate,
-  { id, runtimeVersion, expoClient, assetUrls }: UpdateRelease
+  { id, commit, runtimeVersion, expoClient, assetUrls }: UpdateRelease
 ): MobileUpdatePublication => {
   const withUrl = ({ pathname, asset }: UpdateFile): MobileUpdateAsset => {
     const url = assetUrls.get(pathname);
@@ -127,7 +129,7 @@ export const toUpdatePublication = (
     runtimeVersion,
     launchAsset: withUrl(launchAsset),
     assets: assets.map(withUrl),
-    metadata: {},
+    metadata: { commit },
     extra: { expoClient },
   };
 };

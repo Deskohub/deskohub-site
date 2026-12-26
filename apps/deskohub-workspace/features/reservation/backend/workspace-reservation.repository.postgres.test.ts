@@ -1078,7 +1078,6 @@ describe.skipIf(!testDatabase)(
             testDatabase.db.insert(reservationAccessGrants).values({
               workspaceReservationId: id,
               deviceId: IgloohomeDeviceIdSchema.make("synthetic-keypad"),
-              scheduledAccessStartsAt: at(0),
               accessStartsAt: at(0),
               accessEndsAt: Temporal.Instant.from("2099-01-01T00:00:00Z"),
               updatedAt: at(2),
@@ -1111,7 +1110,6 @@ describe.skipIf(!testDatabase)(
                 state: "pending",
                 workspaceReservationId: id,
                 deviceId: IgloohomeDeviceIdSchema.make("synthetic-keypad"),
-                scheduledAccessStartsAt: at(0),
                 accessStartsAt: at(0),
                 accessEndsAt,
               })

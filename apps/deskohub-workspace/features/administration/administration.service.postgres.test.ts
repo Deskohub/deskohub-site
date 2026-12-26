@@ -2439,7 +2439,6 @@ describe.skipIf(!testDatabase)(
               workspaceReservationId: reservationId,
               deviceId: IgloohomeDeviceIdSchema.make("EK1"),
               ...values,
-              scheduledAccessStartsAt: startsAt,
               accessStartsAt: startsAt,
               accessEndsAt: startsAt.add({ hours: 8 }),
             })

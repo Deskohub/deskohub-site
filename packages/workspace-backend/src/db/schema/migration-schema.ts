@@ -1,19 +1,23 @@
 /**
  * What drizzle-kit generates migrations from: the application's schema, plus
- * what the database still keeps for releases that use it. The application's
- * tables leave these out, so no query can name them, and this module keeps
- * `db:generate` from dropping them:
+ * the columns and tables that database triggers maintain only for releases
+ * that still read them. The application's tables leave them out, so no query
+ * can name them, and this module keeps `db:generate` from dropping them:
  *
- * - The copies of a promotion's fields and customers on discount codes.
- *   Database triggers maintain them.
- * - The first Nexi event ID column of webhook events. A database trigger
- *   fills it.
+ * - the copies of a promotion's fields and customers on discount codes;
+ * - the second copy of an access grant's start;
+ * - the first Nexi event ID column of webhook events.
  *
- * Remove a table's declaration here in the release that drops what it keeps
- * and the triggers. With the last one, delete this module and point
- * drizzle-kit back at `./index`.
+ * Delete each replacement below in the release that drops its columns and
+ * triggers, and this module, pointing drizzle-kit back at `./index`, with the
+ * last of them.
  */
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import type {
+  AlgoPin,
+  IgloohomeDeviceId,
+  IgloohomePinId,
+} from "@deskohub/igloohome";
 import type {
   PaymentAttemptId,
   StoredWebhookEventId,
@@ -24,6 +28,12 @@ import type {
   PromotionCodeId,
   StoredDiscountId,
 } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type {
+  ReservationAccessGrantId,
+  ReservationAccessGrantState,
+} from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
+import { reservationAccessGrantStates } from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { sql } from "drizzle-orm";
 import {
@@ -50,6 +60,7 @@ import {
   webhookEventStates,
   webhookProviders,
 } from "./webhook-events";
+import { workspaceReservations } from "./workspace-reservations";
 
 // biome-ignore lint/plugin: every table of the schema, now and later, must reach drizzle-kit, and only a star export lets the names below replace it.
 export * from "./index";
@@ -142,6 +153,82 @@ export const discountCodeCustomers = pgTable(
     check(
       "discount_code_customers_customer_check",
       sql`btrim(${t.dotyposCustomerId}) <> ''`
+    ),
+  ]
+);
+
+/** Replaces the application's `reservationAccessGrants` from `./index`. */
+export const reservationAccessGrants = pgTable(
+  "reservation_access_grants",
+  {
+    id: text("id")
+      .primaryKey()
+      .default(postgresUuidV7)
+      .$type<ReservationAccessGrantId>(),
+    workspaceReservationId: text("workspace_reservation_id")
+      .notNull()
+      .$type<WorkspaceReservationId>()
+      .references(() => workspaceReservations.id),
+    provider: text("provider").notNull().default("igloohome"),
+    credentialType: text("credential_type").notNull().default("algopin_hourly"),
+    deviceId: text("device_id").notNull().$type<IgloohomeDeviceId>(),
+    state: text("state").notNull().$type<ReservationAccessGrantState>(),
+    providerCredentialId: text(
+      "provider_credential_id"
+    ).$type<IgloohomePinId>(),
+    accessCode: sensitiveText("access_code").$type<AlgoPin>(),
+    accessName: text("access_name"),
+    /** Kept equal to `access_starts_at` by a trigger. */
+    reservationStartsAt: instant("reservation_starts_at").notNull(),
+    accessStartsAt: instant("access_starts_at").notNull(),
+    accessEndsAt: instant("access_ends_at").notNull(),
+    provisioningStartedAt: instant("provisioning_started_at"),
+    issuedAt: instant("issued_at"),
+    failedAt: instant("failed_at"),
+    failureCode: text("failure_code"),
+    createdAt: instant("created_at").notNull().default(sql`now()`),
+    updatedAt: instant("updated_at").notNull().default(sql`now()`),
+  },
+  (t) => [
+    uniqueIndex("reservation_access_grants_reservation_unique_idx").on(
+      t.workspaceReservationId
+    ),
+    index("reservation_access_grants_state_idx").on(t.state, t.updatedAt),
+    check(
+      "reservation_access_grants_provider_check",
+      sql`${t.provider} = 'igloohome' and ${t.credentialType} = 'algopin_hourly'`
+    ),
+    check(
+      "reservation_access_grants_state_check",
+      sql`${t.state} in (${quotedSqlList(reservationAccessGrantStates)})`
+    ),
+    check(
+      "reservation_access_grants_interval_check",
+      sql`${t.accessEndsAt} > ${t.accessStartsAt}`
+    ),
+    check(
+      "reservation_access_grants_issued_check",
+      sql`${t.state} <> 'issued' or (
+        ${t.providerCredentialId} is not null
+        and ${t.accessCode} is not null
+        and ${t.issuedAt} is not null
+      )`
+    ),
+    check(
+      "reservation_access_grants_provisioning_check",
+      sql`${t.state} <> 'provisioning' or ${t.provisioningStartedAt} is not null`
+    ),
+    check(
+      "reservation_access_grants_expired_check",
+      sql`${t.state} <> 'expired' or ${t.accessCode} is null`
+    ),
+    check(
+      "reservation_access_grants_failure_check",
+      sql`${t.state} <> 'failed' or (${t.failedAt} is not null and ${t.failureCode} is not null)`
+    ),
+    check(
+      "reservation_access_grants_uncertain_check",
+      sql`${t.state} <> 'uncertain' or ${t.failureCode} is not null`
     ),
   ]
 );

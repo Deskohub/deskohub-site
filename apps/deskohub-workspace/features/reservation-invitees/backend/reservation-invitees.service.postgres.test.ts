@@ -276,9 +276,6 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
         repository.ensure({
           reservationId: rescheduled,
           deviceId: IgloohomeDeviceIdSchema.make("synthetic-keypad"),
-          scheduledAccessStartsAt: Temporal.Instant.from(
-            "2030-03-10T08:00:00Z"
-          ),
           accessStartsAt: Temporal.Instant.from("2030-03-10T08:00:00Z"),
           accessEndsAt: Temporal.Instant.from("2030-03-10T23:00:00Z"),
           replacingIssued: null,

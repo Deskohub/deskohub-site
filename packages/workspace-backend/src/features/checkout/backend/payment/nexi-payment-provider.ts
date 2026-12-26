@@ -42,9 +42,10 @@ const moneyReturnedByOutcome = {
 const encodeAmount = Schema.encodeEffect(NexiAmountFromWorkspaceMoney);
 
 /**
- * Why Nexi created no payment page, from its response status and error code, or
- * the kind of transport failure. The Nexi client has already reduced a code
- * outside the documented ones to a form that can't echo customer data.
+ * Why Nexi created no payment page, from its response status, error code, and
+ * recognized reason, or the kind of transport failure. The Nexi client has
+ * already reduced both code and reason to closed forms that can't echo
+ * customer data.
  */
 const getCreationFailureStatus = (cause: ExternalAPIError | NetworkError) => {
   if (cause._tag === "NetworkError") {
@@ -56,6 +57,7 @@ const getCreationFailureStatus = (cause: ExternalAPIError | NetworkError) => {
     "hpp_create_http",
     cause.statusCode,
     cause.errorCode ?? cause.unrecognizedErrorCode,
+    cause.reason,
   ]
     .filter((part) => part !== undefined)
     .join("_");
