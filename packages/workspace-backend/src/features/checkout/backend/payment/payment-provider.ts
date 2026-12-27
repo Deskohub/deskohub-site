@@ -5,8 +5,8 @@ import type {
 } from "@deskohub/nexi";
 import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
-import { Context, Data, type Duration, type Effect } from "effect";
-import type { CheckoutError } from "../checkout/checkout-error";
+import { Context, Data, type Duration, Effect } from "effect";
+import { CheckoutError } from "../checkout/checkout-error";
 import type { PaymentAttempt } from "../repositories/payment-attempt.repository";
 
 export type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
@@ -147,6 +147,24 @@ export interface PaymentProviderAdapter {
     input: VerifyPayment
   ) => Effect.Effect<PaymentVerification, PaymentProviderError>;
 }
+
+/** An inactive provider may still be named on a stored attempt. */
+export const unavailablePaymentProvider = (
+  unconfirmedSessionFailureCode: ProviderPaymentFailureCode,
+  message: string,
+  sessionMessage = message
+): PaymentProviderAdapter => {
+  const refuse = () => Effect.fail(new PaymentProviderError({ message }));
+  return {
+    unconfirmedSessionFailureCode,
+    prepareSession: () =>
+      Effect.fail(
+        new CheckoutError({ code: "checkout_failed", message: sessionMessage })
+      ),
+    lookup: refuse,
+    verify: refuse,
+  };
+};
 
 export class PaymentProviders extends Context.Service<
   PaymentProviders,

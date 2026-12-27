@@ -8,7 +8,7 @@ import { paymentStatusServices } from "./payment-status-runtime";
 
 /**
  * The checkout status service in the API process. Provider settings are read
- * when the layer is built and Nexi only when a payment is read, so importing
+ * when the layer is built. Only a Nexi lookup needs its credentials. Importing
  * this builds nothing. The seating map gate reads the standalone feature
  * flags.
  */

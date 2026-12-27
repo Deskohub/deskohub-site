@@ -1,6 +1,5 @@
-import { Context, Data, Effect, Layer } from "effect";
+import { Data, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
-import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
 import { makeWorkspaceEmailLayer } from "../../shared/backend/config/email.config";
 import {
@@ -9,7 +8,6 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerIgloohome } from "../../shared/container-igloohome";
-import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
@@ -20,8 +18,6 @@ import { invoiceCancellationNoticesLayer } from "../accounting/backend/invoice-c
 import { InvoiceEmailDeliveryService } from "../accounting/backend/invoice-email-delivery.service";
 import { InvoiceRepository } from "../accounting/invoice.repository";
 import { InvoiceEmailDeliveryRepository } from "../accounting/invoice-email-delivery.repository";
-import { CheckoutAnalyticsDefault } from "../checkout/backend/analytics/checkout-analytics-live";
-import { ReservationAnalyticsPerson } from "../checkout/backend/analytics/reservation-analytics-person";
 import { configuredCheckoutSubmitDeadline } from "../checkout/backend/checkout/configured-checkout-submit-deadline";
 import { checkoutDiscountLabels } from "../checkout/checkout-discount-labels";
 import { checkoutDiscountService } from "../checkout/checkout-discount-runtime";
@@ -29,7 +25,6 @@ import { containerPaymentChannel } from "../checkout/container-payment-channel";
 import { decideDiscountReleaseGates } from "../discounts/discount-release-decision";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
-import { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
 import { publishedPaymentDocuments } from "../legal/published-payment-documents";
 import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
@@ -47,7 +42,11 @@ import { GoogleCalendarWorkspaceLimitationsService } from "../reservation/backen
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReservationAccessRepository } from "../reservation-access/backend/reservation-access.repository";
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
-import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import {
+  ContainerAccountSections,
+  ContainerCurrentAccount,
+} from "./container-customer-account";
+import { customerContainerServices } from "./customer-container-services";
 import {
   type CustomerPassLayerSet,
   CustomerPassLayers,
@@ -99,7 +98,7 @@ const calendarLimitations =
 
 const renewalManagement = (database: Layer.Layer<WorkspaceDatabase>) =>
   Layer.mergeAll(
-    CustomerAccountSections.ForProvidedAuthentication,
+    ContainerAccountSections,
     makeWorkspaceEmailLayer(database).pipe(
       Layer.provide(WorkspaceServerAnalyticsLayer)
     )
@@ -112,10 +111,6 @@ const accountDependencies = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(CustomerAccountLinkRepository.Default),
   Layer.provideMerge(ContainerDotypos)
-);
-
-const currentAccount = CurrentCustomerAccount.Default.pipe(
-  Layer.provide(accountDependencies)
 );
 
 const inventory = Layer.merge(
@@ -134,22 +129,6 @@ const accessCodes = ReservationAccessService.Default.pipe(
     Layer.merge(
       ReservationAccessRepository.WithSecureRandom,
       ContainerIgloohome
-    )
-  )
-);
-
-const checkoutAnalytics = CheckoutAnalyticsDefault.pipe(
-  Layer.provide(
-    Layer.merge(
-      WorkspaceServerAnalyticsLayer,
-      ReservationAnalyticsPerson.Default.pipe(
-        Layer.provide(
-          Layer.merge(
-            WorkspaceReservationRepository.Default,
-            AnalyticsConsentLedger.Default
-          )
-        )
-      )
     )
   )
 );
@@ -187,7 +166,6 @@ const purchases = (database: Layer.Layer<WorkspaceDatabase>) =>
   passCheckoutServices({
     channel: {
       ...containerPaymentChannel,
-      analytics: checkoutAnalytics,
       passPurchase: Effect.flatMap(
         makePassPurchaseFulfillment,
         makeEntryPackOrderPaymentHandler
@@ -222,12 +200,6 @@ const unavailableOnFailure = <A, E, R>(
     )
   );
 
-/** What the container's process provides to every request. */
-type ContainerServices =
-  | WorkspaceDatabase
-  | WorkspaceDatabaseAdvisoryLock
-  | ReviewAccounts;
-
 /**
  * The pass handlers' Layers in the API container, from backend services
  * only. Each builds per request, so provider configuration is read only when
@@ -236,15 +208,11 @@ type ContainerServices =
 export const CustomerPassContainerLayers = Layer.effect(
   CustomerPassLayers,
   Effect.gen(function* () {
-    const processContext = yield* Effect.context<ContainerServices>();
+    const processServices = yield* customerContainerServices;
     const submitDeadline = yield* Effect.cached(
       configuredCheckoutSubmitDeadline
     );
-    const processServices = Layer.succeedContext(processContext);
-    const database = Layer.succeed(
-      WorkspaceDatabase,
-      Context.get(processContext, WorkspaceDatabase)
-    );
+    const database = Layer.succeed(WorkspaceDatabase, yield* WorkspaceDatabase);
     const perRequest = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
       unavailableOnFailure(layer.pipe(Layer.provide(processServices)));
     const purchase = perRequest(
@@ -260,8 +228,8 @@ export const CustomerPassContainerLayers = Layer.effect(
         reprice: purchase,
         status: purchase,
       },
-      currentAccount: perRequest(currentAccount),
-      giftInvitation: perRequest(accountDependencies),
+      currentAccount: perRequest(ContainerCurrentAccount),
+      giftInvitation: perRequest(ContainerAccountSections),
       passes: CustomerPasses.Default,
       release,
       unlimitedAutoRenewalRelease: perRequest(unlimitedAutoRenewalRelease),

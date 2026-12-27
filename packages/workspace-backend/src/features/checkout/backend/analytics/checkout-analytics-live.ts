@@ -2,6 +2,7 @@ import type { CheckoutAttemptId } from "@deskohub/workspace-domain/features/chec
 import type { ReservationLifecycleEvent } from "@deskohub/workspace-domain/features/checkout/reservation-lifecycle-events";
 import { moneyMajorAmount } from "@deskohub/workspace-domain/shared/money/money";
 import { Cache, Duration, Effect, Exit, Layer, Option } from "effect";
+import { WorkspaceDatabase } from "../../../../db/database.service";
 import type { WorkspaceReservationRow } from "../../../../db/schema";
 import {
   ServerAnalytics,
@@ -175,14 +176,18 @@ export const CheckoutAnalyticsDefault = Layer.effect(
   })
 );
 
-/** Checkout analytics over the deployment's PostHog project and database. */
-export const CheckoutAnalyticsLive = CheckoutAnalyticsDefault.pipe(
+/** Resolve reservation ownership and consent on the serving host's database. */
+export const CheckoutAnalyticsOverDatabase = CheckoutAnalyticsDefault.pipe(
   Layer.provide(
-    Layer.mergeAll(
+    Layer.merge(
       WorkspaceServerAnalyticsLayer,
-      ReservationAnalyticsPerson.Live
+      ReservationAnalyticsPerson.OverDatabase
     )
   )
+);
+
+export const CheckoutAnalyticsLive = CheckoutAnalyticsOverDatabase.pipe(
+  Layer.provide(WorkspaceDatabase.Default)
 );
 
 const paymentProperties = (

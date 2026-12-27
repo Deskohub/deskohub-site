@@ -52,11 +52,9 @@ import {
   PaymentProviderError,
   type PaymentProviderMode,
   PaymentProviders,
+  unavailablePaymentProvider,
 } from "./backend/payment/payment-provider";
-import {
-  selectCheckoutPaymentProvider,
-  testPaymentsAllowed,
-} from "./backend/payment/payment-provider-selection";
+import { selectCheckoutPaymentProvider } from "./backend/payment/payment-provider-selection";
 import {
   testPaymentProvider,
   unavailableMockProvider,
@@ -72,11 +70,13 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
-import type { CheckoutRelease } from "./checkout-release-decision";
 import {
   checkoutNexiService,
-  reservationPaymentAccount,
-} from "./reopen-payment-page-rpc";
+  checkoutPaymentSelection,
+  installedMockPaymentProvider,
+} from "./checkout-payment-lookup";
+import type { CheckoutRelease } from "./checkout-release-decision";
+import { reservationPaymentAccount } from "./reopen-payment-page-rpc";
 
 /** The queues a payment step follows up on, over one publisher. */
 const paymentQueues = (publisher: Layer.Layer<QueuePublisher>) =>
@@ -97,8 +97,8 @@ export type ReservationFulfillmentRun = (
  * no surface can leave a payment service out or build it another way.
  */
 export interface PaymentChannel<AE, AR, PE = never, PR = never> {
-  /** What the caller asks for; test payments still need a test stage. */
-  readonly provider: PaymentProviderMode;
+  /** A website requests a mode. The container uses its own verified provider. */
+  readonly provider: PaymentProviderMode | "host";
   /** Collects follow-up messages for the caller, or sends them at once. */
   readonly publisher: Layer.Layer<QueuePublisher>;
   readonly analytics: Layer.Layer<CheckoutAnalytics, AE, AR>;
@@ -150,18 +150,28 @@ const orderHandlers = <PE, PR>({
     })
   );
 
-/** The provider mode a request gets: what it asks for on a test stage only. */
 export const checkoutPaymentMode = (requested: PaymentProviderMode) =>
-  Effect.map(testPaymentsAllowed, (allowed) => (allowed ? requested : "nexi"));
+  Effect.map(checkoutPaymentSelection(requested), ({ mode }) => mode);
+
+const unavailableNexi = unavailablePaymentProvider(
+  "nexi_hpp_create_unconfirmed",
+  "Nexi is unavailable on an installed preview."
+);
 
 export const getProviderRuntime = Effect.fnUntraced(function* (
-  requested: PaymentProviderMode
+  requested: PaymentProviderMode | "host"
 ) {
-  const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-    Config.withDefault("")
-  );
+  const { stage, mode, installed } = yield* checkoutPaymentSelection(requested);
   const timeout = getNexiRequestTimeoutMilliseconds(stage);
-  const mode = yield* checkoutPaymentMode(requested);
+  if (installed) {
+    const mock = yield* installedMockPaymentProvider;
+    const providers = Layer.succeed(PaymentProviders, {
+      activeProviders: ["mock"],
+      selectForCustomer: () => Effect.succeed("mock"),
+      forAttempt: (provider) => (provider === "mock" ? mock : unavailableNexi),
+    });
+    return { providers, mode, timeout };
+  }
   const loadNexi = Effect.gen(function* () {
     const origin = yield* Config.String("NEXI_API_ORIGIN");
     const sandbox = URL.parse(origin)?.hostname === "xpaysandbox.nexigroup.com";

@@ -41,6 +41,7 @@ import { InvoiceEmailDeliveryRepository } from "../accounting/invoice-email-deli
 import { AdministrationService } from "../administration/administration.service";
 import { AdministrationCustomerDirectory } from "../administration/customer-directory.service";
 import { PaymentAdministrationService } from "../administration/payment-administration.service";
+import { withPreviewLocalPaymentAdministration } from "../administration/payment-administration-provider";
 import {
   PostHogHistoryRuntimeConfig,
   PostHogReservationHistory,
@@ -208,6 +209,11 @@ const fulfillment = ReservationFulfillment.Default.pipe(
   )
 );
 
+/** Show local payment records without a Nexi connection on installed previews. */
+const paymentAdministration = withPreviewLocalPaymentAdministration(
+  PaymentAdministrationService.Default.pipe(Layer.provide(WorkspaceNexiLayer))
+);
+
 /** Refunds use the deployment stage's providers: Nexi in production, and
  * the mock provider too in preview and sandbox stages. */
 const paymentRefunds = PaymentRefundService.Default.pipe(
@@ -243,9 +249,7 @@ const administration = AdministrationService.Default.pipe(
     Layer.mergeAll(
       ContainerDotypos,
       WorkspaceReservationRepository.Default,
-      PaymentAdministrationService.Default.pipe(
-        Layer.provide(WorkspaceNexiLayer)
-      ),
+      paymentAdministration,
       PostHogReservationHistory.Default.pipe(
         Layer.provide(postHogHistoryConfig),
         Layer.provide(FetchHttpClient.layer)

@@ -12,14 +12,42 @@ import {
 } from "bun:test";
 import { createHash } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
+import {
+  forbidCheckoutNetwork,
+  refusedCheckoutProviders,
+  withNexiCredentials,
+} from "@deskohub/workspace-backend/features/checkout/checkout-payment-host.test-utils";
 import {
   authorizeMockPaymentRpc,
   decideMockPaymentRpc,
+  processMockPaymentWebhookRpc,
 } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
+import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
+import type { QueuePublication } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
+import {
+  type PreviewExternalProviders,
+  previewExternalProviders,
+} from "@deskohub/workspace-backend/shared/preview-external-providers";
+import {
+  bindingFor,
+  configured,
+  runtimeFor,
+  runtimeSettingsFor,
+  type Settings,
+} from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { MockPaymentWebhookRefused } from "@deskohub/workspace-rpc";
 import { eq, sql } from "drizzle-orm";
-import { ConfigProvider, Effect } from "effect";
+import { Effect, Exit, Layer } from "effect";
 
 import type { WorkspaceDatabase } from "@/db/database.service";
+import {
+  paymentAttempts,
+  webhookEvents,
+  workspaceReservations,
+} from "@/db/schema";
 import { mockPaymentSessions } from "@/db/schema/mock-payment-sessions";
 import {
   readMockHostedPaymentPage,
@@ -34,6 +62,7 @@ import {
   resetDeploymentConfig,
   setDeploymentConfig,
 } from "@/shared/testing/deployment-config.test-utils";
+import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { GET, POST } from "./route";
 
@@ -45,6 +74,9 @@ const preview = await import("@/shared/rpc/workspace-backend-preview.server");
 const localCheckoutBackend = preview.checkoutBackend;
 const rpc = await import("@/shared/rpc/workspace-rpc-client.server");
 let useRpc = false;
+let rpcBackendConfig: Settings = { WORKSPACE_DEPLOYMENT_STAGE: "preview" };
+let rpcBackendProviders: Layer.Layer<PreviewExternalProviders> | undefined;
+
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   ...preview,
   checkoutBackend: Effect.suspend(() =>
@@ -69,10 +101,12 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     if (!database || !useRpc) throw new Error("Unexpected RPC call.");
     const backend = <A, E>(effect: Effect.Effect<A, E, WorkspaceDatabase>) =>
       effect.pipe(
-        Effect.provide(database.layer),
-        Effect.provideService(
-          ConfigProvider.ConfigProvider,
-          ConfigProvider.fromUnknown({ WORKSPACE_DEPLOYMENT_STAGE: "preview" })
+        Effect.provide(
+          Layer.mergeAll(
+            database.layer,
+            configured(rpcBackendConfig),
+            rpcBackendProviders ?? Layer.empty
+          )
         )
       );
     return run({
@@ -88,7 +122,7 @@ const input: PaymentSessionInput = {
     name: "Synthetic Customer",
     email: testEmailAddress("delivered+mock-provider-checkout"),
   },
-  locale: "en",
+  locale: "en-US",
   correlationId: "fixture-checkout",
   resultUrl: "https://checkout.example.test/en/checkout/pay/return/order",
   cancelUrl:
@@ -99,13 +133,23 @@ const input: PaymentSessionInput = {
 describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
   if (!database) return;
 
+  forbidCheckoutNetwork();
+
   beforeEach(() => {
+    useRpc = false;
+    rpcBackendConfig = { WORKSPACE_DEPLOYMENT_STAGE: "preview" };
+    rpcBackendProviders = undefined;
     setDeploymentConfig({
       VERCEL_ENV: "preview",
       VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-test-protection",
     });
   });
-  afterEach(resetDeploymentConfig);
+  afterEach(() => {
+    useRpc = false;
+    rpcBackendConfig = { WORKSPACE_DEPLOYMENT_STAGE: "preview" };
+    rpcBackendProviders = undefined;
+    resetDeploymentConfig();
+  });
   afterAll(() => database.close());
 
   const run = <A, E>(effect: Effect.Effect<A, E, WorkspaceDatabase>) =>
@@ -172,18 +216,272 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
     };
   };
 
+  const seedWebhookOrder = async () => {
+    const created = await createSession();
+    const reservation = await run(
+      workspaceFixtures(database.db).reservation({
+        stage: { reservation: "held", payment: "pending" },
+      })
+    );
+    const attemptId = paymentAttemptIdSchema.make(crypto.randomUUID());
+    await run(
+      database.db.insert(paymentAttempts).values({
+        id: attemptId,
+        orderId: orderIdSchema.make(reservation.id),
+        workspaceReservationId: reservation.id,
+        provider: "mock",
+        providerOrderId: created.session.providerOrderId,
+        securityToken: created.session.securityToken,
+        state: "pending",
+        amountValue: input.amount.value,
+        amountExponent: input.amount.exponent,
+        currency: input.amount.currency,
+      })
+    );
+    await run(
+      database.db
+        .update(workspaceReservations)
+        .set({ activePaymentAttemptId: attemptId })
+        .where(eq(workspaceReservations.id, reservation.id))
+    );
+    await run(
+      database.db
+        .update(mockPaymentSessions)
+        .set({ outcome: "approved", decidedAt: sql`now()` })
+        .where(
+          eq(mockPaymentSessions.paymentId, created.session.providerOrderId)
+        )
+    );
+    return {
+      ...created,
+      reservationId: reservation.id,
+      attemptId,
+    };
+  };
+
+  const runWebhookRpc = async (
+    notification: {
+      readonly eventId: string;
+      readonly paymentId: string;
+      readonly token: string;
+    },
+    settings: Settings,
+    providers?: Layer.Layer<PreviewExternalProviders>
+  ) => {
+    const publications: QueuePublication[] = [];
+    const exit = await Effect.runPromiseExit(
+      processMockPaymentWebhookRpc({ notification }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            database.layer,
+            WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
+            collectQueuePublications(publications),
+            configured({
+              WORKSPACE_PUBLIC_ORIGIN: "https://workspace-preview.example.test",
+              RESERVATION_ACCESS_TOKEN_SECRET:
+                "synthetic-preview-reservation-access-secret",
+              ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_MOCK_GATE:
+                "synthetic accounting key for mock payment gate",
+              ...settings,
+            }),
+            providers ?? Layer.empty
+          )
+        )
+      )
+    );
+    return { exit, publications };
+  };
+
   test("authorizes a hosted page and persists its decision through the RPC handlers", async () => {
     setDeploymentConfig({ WORKSPACE_PAYMENT_PROVIDER: "mock" });
     useRpc = true;
-    try {
-      const { session, request, read } = await createSession();
-      expect((await GET(new Request(session.hostedPage))).status).toBe(200);
-      const response = await POST(request("approved"));
-      expect(response.status).toBe(303);
-      expect(response.headers.get("location")).toBe(input.resultUrl);
-      expect(await read()).toMatchObject([{ outcome: "approved" }]);
-    } finally {
-      useRpc = false;
+    const { session, request, read } = await createSession();
+    expect((await GET(new Request(session.hostedPage))).status).toBe(200);
+    const response = await POST(request("approved"));
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(input.resultUrl);
+    expect(await read()).toMatchObject([{ outcome: "approved" }]);
+  });
+
+  test("refused installed preview settings block hosted RPCs and webhook mutations on Postgres even for valid stored capabilities", async () => {
+    setDeploymentConfig({ WORKSPACE_PAYMENT_PROVIDER: "mock" });
+    const pending = await createSession();
+    const settled = await seedWebhookOrder();
+
+    useRpc = true;
+    for (const [
+      index,
+      { settings, providers },
+    ] of refusedCheckoutProviders().entries()) {
+      rpcBackendConfig = withNexiCredentials(settings);
+      rpcBackendProviders = providers;
+
+      const getResponse = await GET(new Request(pending.session.hostedPage));
+      expect(getResponse.status).toBe(404);
+      expect(await getResponse.text()).toBe("");
+      expect(getResponse.headers.get("Cache-Control")).toBe(
+        "private, no-store"
+      );
+
+      const postResponse = await POST(pending.request("approved"));
+      expect(postResponse.status).toBe(404);
+      expect(await postResponse.text()).toBe("");
+      expect(await pending.read()).toMatchObject([
+        { outcome: "pending", decidedAt: null },
+      ]);
+
+      const eventId = `refused-preview-event-${index}-${crypto.randomUUID()}`;
+      const { exit, publications } = await runWebhookRpc(
+        {
+          eventId,
+          paymentId: settled.session.providerOrderId,
+          token: settled.session.securityToken,
+        },
+        withNexiCredentials(settings),
+        providers
+      );
+      expect(Exit.isFailure(exit)).toBe(true);
+      const failures = Exit.isFailure(exit)
+        ? exit.cause.reasons.flatMap((reason) =>
+            reason._tag === "Fail" ? [reason.error] : []
+          )
+        : [];
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toBeInstanceOf(MockPaymentWebhookRefused);
+      expect(failures[0]).toMatchObject({
+        _tag: "MockPaymentWebhookRefused",
+        failure: "inactive_provider",
+        analytics: [],
+      });
+      expect(publications).toEqual([]);
+
+      const storedEvents = await run(
+        database.db
+          .select()
+          .from(webhookEvents)
+          .where(eq(webhookEvents.eventId, eventId))
+      );
+      expect(storedEvents).toEqual([]);
+      const [storedAttempt] = await run(
+        database.db
+          .select({ state: paymentAttempts.state })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, settled.attemptId))
+      );
+      expect(storedAttempt).toEqual({ state: "pending" });
+      const [storedReservation] = await run(
+        database.db
+          .select({ paymentState: workspaceReservations.paymentState })
+          .from(workspaceReservations)
+          .where(eq(workspaceReservations.id, settled.reservationId))
+      );
+      expect(storedReservation).toEqual({ paymentState: "pending" });
+    }
+  });
+
+  test("explicit verified installed mock preview and ordinary sandbox settle hosted RPCs and webhooks on Postgres", async () => {
+    setDeploymentConfig({ WORKSPACE_PAYMENT_PROVIDER: "mock" });
+    const runtime = runtimeFor(1878, "api");
+    const installedProviders = previewExternalProviders({
+      binding: bindingFor(runtime),
+      role: "api",
+      checkoutPayment: "mock",
+    });
+    const installedSettings = runtimeSettingsFor(runtime);
+
+    for (const host of [
+      { settings: installedSettings, providers: installedProviders },
+      {
+        settings: { WORKSPACE_DEPLOYMENT_STAGE: "sandbox" } satisfies Settings,
+        providers: undefined,
+      },
+    ]) {
+      const pending = await createSession();
+      useRpc = true;
+      rpcBackendConfig = host.settings;
+      rpcBackendProviders = host.providers;
+
+      expect((await GET(new Request(pending.session.hostedPage))).status).toBe(
+        200
+      );
+      const postResponse = await POST(pending.request("approved"));
+      expect(postResponse.status).toBe(303);
+      expect(postResponse.headers.get("location")).toBe(input.resultUrl);
+      const [decided] = await pending.read();
+      expect(decided).toMatchObject({ outcome: "approved" });
+      expect(decided?.decidedAt).not.toBeNull();
+
+      const order = await seedWebhookOrder();
+      const mismatch = await runWebhookRpc(
+        {
+          eventId: `mismatch-${crypto.randomUUID()}`,
+          paymentId: order.session.providerOrderId,
+          token: "0".repeat(64),
+        },
+        host.settings,
+        host.providers
+      );
+      expect(
+        Exit.isFailure(mismatch.exit)
+          ? mismatch.exit.cause.reasons.flatMap((reason) =>
+              reason._tag === "Fail" ? [reason.error] : []
+            )
+          : []
+      ).toMatchObject([
+        {
+          _tag: "MockPaymentWebhookRefused",
+          failure: "verification_mismatch",
+          analytics: [],
+        },
+      ]);
+      expect(mismatch.publications).toEqual([]);
+
+      const eventId = `accepted-${crypto.randomUUID()}`;
+      const accepted = await runWebhookRpc(
+        {
+          eventId,
+          paymentId: order.session.providerOrderId,
+          token: order.session.securityToken,
+        },
+        host.settings,
+        host.providers
+      );
+      expect(Exit.isSuccess(accepted.exit)).toBe(true);
+      if (Exit.isSuccess(accepted.exit)) {
+        expect(accepted.exit.value.result).toEqual({
+          result: {
+            status: "accepted",
+            eventId,
+            orderId: order.session.providerOrderId,
+          },
+          analytics: [],
+        });
+      }
+      expect(accepted.publications.map((item) => item.topic)).toContain(
+        "workspace-paid-fulfillment"
+      );
+
+      const [storedAttempt] = await run(
+        database.db
+          .select({ state: paymentAttempts.state })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, order.attemptId))
+      );
+      expect(storedAttempt).toEqual({ state: "paid" });
+      const [storedReservation] = await run(
+        database.db
+          .select({ paymentState: workspaceReservations.paymentState })
+          .from(workspaceReservations)
+          .where(eq(workspaceReservations.id, order.reservationId))
+      );
+      expect(storedReservation).toEqual({ paymentState: "paid" });
+      const [storedEvent] = await run(
+        database.db
+          .select({ state: webhookEvents.state })
+          .from(webhookEvents)
+          .where(eq(webhookEvents.eventId, eventId))
+      );
+      expect(storedEvent).toEqual({ state: "processed" });
     }
   });
 
@@ -303,9 +601,10 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
     ]);
     expect(responses.map((response) => response.status)).toEqual([303, 303]);
     const [winner] = await racy.read();
-    expect(["approved", "declined"]).toContain(winner?.outcome);
-    expect(winner?.decidedAt).not.toBeNull();
-    await racy.submit(winner?.outcome === "declined" ? "approved" : "declined");
+    if (!winner) throw new Error("Missing winning payment decision");
+    expect(["approved", "declined"]).toContain(winner.outcome);
+    expect(winner.decidedAt).not.toBeNull();
+    await racy.submit(winner.outcome === "declined" ? "approved" : "declined");
     expect(await racy.read()).toEqual([winner]);
 
     const declined = await createSession();

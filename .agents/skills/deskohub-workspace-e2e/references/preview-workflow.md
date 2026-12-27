@@ -251,6 +251,18 @@ Use `containerWebHandlerHost` when a nested admin, customer or agent handler sta
 
 Supply `WorkspaceDatabase` and `WorkspaceDatabaseAdvisoryLock` together from the same host pool. Nested account and campaign services inherit them even when their standard composition calls for a default database or lock. Without a supplied service the default uses the ordinary process pool. The shared Dotypos adapter follows the verified preview provider whenever the host installs one, even if an ordinary request has already populated the process cache.
 
+#### Exercise checkout with simulated payments
+
+Supply `checkoutPayment: "mock"` only to the installed API through `previewExternalProviders`. Use the preview stage and the same verified installation as Dotypos and Calendar. The worker cannot select a checkout provider. Use only synthetic customers. Missing settings, an incompatible payment mode or an existing Nexi attempt must never route a payment to an external provider.
+
+Test the hosted payment page, its decision and the webhook with an existing mock session. A valid payment link alone is insufficient. The API must verify that its own installation still allows mock payments before reading or changing the session.
+
+Exercise checkout, status, reopening and retry on separate host databases. Run `checkout-payment-lookup.postgres.test.ts` with the same order and payment identifiers on both hosts and different payment outcomes. The installed API must use its simulated provider throughout. Require a definite unpaid result before offering another attempt. Neither a missing session nor an inactive provider can authorize a retry.
+
+Check the web, native and PWA destinations for a payment return through the configured checkout transport. Run the public lookup without session cookies. Only a local lookup may open the frontend database pool.
+
+Verify that the installed API uses the same simulated provider for recovery and refunds. Compare local order records on the web and CLI without Nexi credentials. The payment ledger must distinguish an unavailable provider from missing local records and exclude mock payments from the Nexi order list. Ordinary previews and sandboxes retain their test payment and connection fallback rules. Production uses Nexi alone.
+
 #### Check the shared sandbox setup
 
 The owner sets up the shared bucket and federation once with `scripts/preview-sandbox.mjs`. A PR stack needs its state store before it runs, and closing that PR must leave the store and federation intact for siblings. Alchemy beta.87's bucket resource cannot request enforced public access prevention and its pool resource cannot explicitly set the immutable federation mode. The per-PR Alchemy stacks own the repository and application resources.
