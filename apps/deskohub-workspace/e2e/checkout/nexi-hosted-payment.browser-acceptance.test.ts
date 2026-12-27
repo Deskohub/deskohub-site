@@ -503,6 +503,67 @@ for (const [name, id, scenario, state] of [
     60_000
   );
 
+for (const [name, id, scenario, expectedCode] of [
+  [
+    "blames Nexi when BROWSER_DATA returns 503 and leaves card fields disabled",
+    "browser-data-503-disabled",
+    {
+      continueDisabled: true,
+      formSetupFault: { disableFields: true, status: 503 },
+    },
+    "nexi_hosted_card_entry_provider_server_error",
+  ],
+  [
+    "clears a BROWSER_DATA 503 when a later BROWSER_DATA call returns 200",
+    "browser-data-503-then-200",
+    {
+      continueDisabled: true,
+      formSetupFault: { disableFields: true, status: 503, then200: true },
+    },
+    "nexi_hosted_card_entry_card_entry_incomplete",
+  ],
+  [
+    "keeps disabled card fields as our failure when BROWSER_DATA returns 400",
+    "browser-data-400-disabled",
+    {
+      continueDisabled: true,
+      formSetupFault: { disableFields: true, status: 400 },
+    },
+    "nexi_hosted_card_entry_card_entry_incomplete",
+  ],
+  [
+    "ignores a BROWSER_DATA 503 from an earlier hosted session",
+    "earlier-browser-data-503",
+    {
+      continueDisabled: true,
+      formSetupFault: {
+        disableFields: true,
+        status: 503,
+        timing: "before-payment",
+      },
+    },
+    "nexi_hosted_card_entry_card_entry_incomplete",
+  ],
+  [
+    "leaves a ready card form untouched after a BROWSER_DATA 503",
+    "browser-data-503-ready",
+    {
+      continueDisabled: true,
+      formSetupFault: { disableFields: false, status: 503 },
+    },
+    "nexi_hosted_continue_card_entry_ready",
+  ],
+] as const)
+  browserTest(
+    name,
+    async () => {
+      const result = await exercise(id, scenario, { providerTransition: 2500 });
+      expectFailure(result, expectedCode, true);
+      expect(result.state.actions).toEqual([]);
+    },
+    60_000
+  );
+
 for (const [name, id, payOutcome, state] of [
   [
     "blames Nexi when Pay leaves the button enabled after finalize_payment returns 503",

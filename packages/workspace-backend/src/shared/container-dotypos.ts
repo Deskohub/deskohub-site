@@ -6,6 +6,7 @@ import {
 } from "@deskohub/dotypos";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
 import { ReservationWriteInvalidation } from "./dotypos-reservation-write-invalidation";
+import { withPreviewExternalProvider } from "./preview-external-providers";
 
 const dotyposRuntime = Layer.effect(
   DotyposRuntimeConfig,
@@ -31,7 +32,8 @@ const dotyposRuntime = Layer.effect(
   })
 );
 
+const ordinaryDotypos = DotyposService.Live.pipe(Layer.provide(dotyposRuntime));
+
 export const ContainerDotypos = ReservationWriteInvalidation.pipe(
-  Layer.provide(DotyposService.Live),
-  Layer.provide(dotyposRuntime)
+  Layer.provide(withPreviewExternalProvider("dotypos", ordinaryDotypos))
 );

@@ -169,6 +169,9 @@
     "packages/workspace-backend/src/shared/backend/queue/preview-task-delivery.ts": [
       "exports"
     ],
+    "packages/workspace-backend/src/shared/preview-external-providers.ts": [
+      "exports"
+    ],
     // Forwarding a streamed answer from the API, built before its first use.
     "packages/workspace-backend/src/shared/edge-gateway/stream-exchange-response.ts": [
       "exports"

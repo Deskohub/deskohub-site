@@ -20,6 +20,7 @@ export {
 export class WorkspaceE2EError extends Data.TaggedError("WorkspaceE2EError")<{
   readonly cause?: unknown;
   readonly causes?: readonly unknown[];
+  readonly cleanupFailure?: unknown;
   readonly diagnosticCode?: WorkspaceE2EDiagnosticCode;
   readonly message: string;
   readonly operation?: string;
@@ -40,6 +41,7 @@ export const workspaceE2EError = (
   options: {
     readonly cause?: unknown;
     readonly causes?: readonly unknown[];
+    readonly cleanupFailure?: unknown;
     readonly diagnosticCode?: WorkspaceE2EDiagnosticCode;
     readonly operation?: string;
   } = {}
@@ -66,6 +68,7 @@ export const withWorkspaceE2EDiagnosticCode =
           : new WorkspaceE2EError({
               cause: error.cause,
               causes: error.causes,
+              cleanupFailure: error.cleanupFailure,
               diagnosticCode,
               message: error.message,
               operation: error.operation,
@@ -161,6 +164,12 @@ const formatUnknownFailure = (cause: unknown, seen: Set<unknown>): string => {
       );
     } else if (cause.cause !== undefined) {
       parts.push("Caused by:", indent(formatUnknownFailure(cause.cause, seen)));
+    }
+    if (cause.cleanupFailure !== undefined) {
+      parts.push(
+        "Cleanup failed:",
+        indent(formatUnknownFailure(cause.cleanupFailure, seen))
+      );
     }
     return parts.join("\n");
   }
