@@ -1,5 +1,6 @@
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { previewTaskRouting } from "@deskohub/workspace-cloud-run/preview-task-destination";
 import { Context, Effect, Layer, Option, Predicate } from "effect";
 import {
   isPreviewApplicationRole,
@@ -48,6 +49,32 @@ class PreviewTaskTarget {
     this.#settings = settings;
   }
 
+  static #readSettings(target: PreviewTaskTarget) {
+    return Predicate.isObject(target) && #settings in target
+      ? target.#settings
+      : undefined;
+  }
+
+  /** Check that the worker can route the follow-up before it commits a payment. */
+  static workerPublisher(target: PreviewTaskTarget, topic: string) {
+    const settings = PreviewTaskTarget.#readSettings(target);
+    const refused = new QueueMessageSendError({ topic });
+    if (settings?.role !== "tasks-worker") return Effect.fail(refused);
+    const { expected, role } = settings;
+    return previewRuntimeSettings.pipe(
+      Effect.mapError(() => refused),
+      Effect.flatMap(({ env, databaseUrl }) => {
+        const route = previewTaskRouting({ expected, role, env, databaseUrl });
+        if (!route?.(topic)) return Effect.fail(refused);
+        return Effect.succeed(
+          QueuePublisher.of({
+            publish: (message) => PreviewTaskTarget.publish(target, message),
+          })
+        );
+      })
+    );
+  }
+
   /**
    * Publish under the settings the publication runs with. The runtime must
    * match the record and role exactly; it can refuse a target but never
@@ -57,10 +84,7 @@ class PreviewTaskTarget {
     target: PreviewTaskTarget,
     publication: QueuePublication
   ): Effect.Effect<QueuePublishOutcome, QueueMessageSendError> {
-    const settings =
-      Predicate.isObject(target) && #settings in target
-        ? target.#settings
-        : undefined;
+    const settings = PreviewTaskTarget.#readSettings(target);
     const refused = new QueueMessageSendError({ topic: publication.topic });
     if (!settings) return Effect.fail(refused);
     const { expected, role, access, transport } = settings;
@@ -94,6 +118,18 @@ export class PreviewTaskPublication extends Context.Service<
 
 /** Publishes one message through a PR runtime's publication. */
 export const publishPreviewTask = PreviewTaskTarget.publish;
+
+/** Require a verified worker publisher even if startup installed a disabled one. */
+export const previewWorkerPublisher = (topic: string) =>
+  Layer.effect(
+    QueuePublisher,
+    Effect.gen(function* () {
+      const publication = yield* Effect.serviceOption(PreviewTaskPublication);
+      if (Option.isNone(publication))
+        return yield* new QueueMessageSendError({ topic });
+      return yield* PreviewTaskTarget.workerPublisher(publication.value, topic);
+    })
+  );
 
 /**
  * Provides a PR runtime's task publication. Offline: decodes and freezes the

@@ -85,6 +85,14 @@ const dueReservationStates: ReadonlySet<string> = new Set([
   "cancellation_failed",
 ]);
 
+const expiredAsScheduled = (
+  expiresAt: Temporal.Instant,
+  scheduled: Temporal.Instant,
+  now: Temporal.Instant
+) =>
+  toStoredInstant(expiresAt).equals(toStoredInstant(scheduled)) &&
+  Temporal.Instant.compare(expiresAt, now) <= 0;
+
 /**
  * The hold a cleanup scheduled for `holdExpiresAt` may release: the order's
  * current hold while it is unpaid, still has that deadline, and the deadline
@@ -103,10 +111,11 @@ const dueHold = (
     reservation.holdOutcome === "left_for_staff" ||
     !reservation.dotyposReservationId ||
     !reservation.reservationHoldExpiresAt ||
-    !toStoredInstant(reservation.reservationHoldExpiresAt).equals(
-      toStoredInstant(holdExpiresAt)
-    ) ||
-    Temporal.Instant.compare(reservation.reservationHoldExpiresAt, now) > 0
+    !expiredAsScheduled(
+      reservation.reservationHoldExpiresAt,
+      holdExpiresAt,
+      now
+    )
   ) {
     return undefined;
   }
@@ -163,15 +172,29 @@ export interface IReservationHoldCleanupService {
   >;
 }
 
+type ResumePaidHold = (
+  orderId: WorkspaceReservationId,
+  paymentAttemptId: PaymentAttemptId
+) => Effect.Effect<"skipped" | "not_due", Error>;
+
 export class ReservationHoldCleanupService extends Context.Service<
   ReservationHoldCleanupService,
   IReservationHoldCleanupService
 >()("ReservationHoldCleanupService") {
   static Default = makeReservationHoldCleanupServiceLayer(this);
+
+  /** A queue without a background sweep must recover the handoff on redelivery. */
+  static withPaidHoldRecovery(resume: ResumePaidHold) {
+    return makeReservationHoldCleanupServiceLayer(
+      ReservationHoldCleanupService,
+      resume
+    );
+  }
 }
 
 function makeReservationHoldCleanupServiceLayer(
-  service: typeof ReservationHoldCleanupService
+  service: typeof ReservationHoldCleanupService,
+  resumePaidHold?: ResumePaidHold
 ) {
   return Layer.effect(
     service,
@@ -581,6 +604,33 @@ function makeReservationHoldCleanupServiceLayer(
           yield* Effect.logDebug(
             "Reservation hold cancellation active reservation loaded"
           );
+          // A previous delivery may have committed payment but lost the reply
+          // from the queue. Retry only that hold, still under the order lock.
+          if (
+            resumePaidHold &&
+            active?.paymentState === "paid" &&
+            active.reservationState === "held" &&
+            active.holdOutcome === null &&
+            active.fulfillmentState === "not_started" &&
+            active.activePaymentAttemptId &&
+            active.reservationHoldExpiresAt &&
+            expiredAsScheduled(
+              active.reservationHoldExpiresAt,
+              input.holdExpiresAt,
+              checkedAt
+            )
+          ) {
+            return yield* resumePaidHold(
+              active.id,
+              active.activePaymentAttemptId
+            ).pipe(
+              Effect.mapError(
+                ReservationHoldCleanupError.fromError(
+                  "The paid hold could not be handed off for fulfillment."
+                )
+              )
+            );
+          }
           const window = active
             ? yield* qrPayments
                 .findPaymentWindow(input.orderId)

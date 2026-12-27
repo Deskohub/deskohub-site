@@ -1,9 +1,11 @@
+import { paidFulfillmentTopic } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import type { ReservationHoldCleanupService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup.service";
 import { reservationHoldCleanupConsumer } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import type { LatePaymentRecoveryService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery.service";
 import type { AutomationUnitProcessor } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-unit-processor.service";
 import {
   PreviewTaskPublication,
+  previewWorkerPublisher,
   publishPreviewTask,
 } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
@@ -72,7 +74,7 @@ export const PreviewWorkerHoldCleanup = Layer.fresh(
   PreviewReservationHoldCleanup.pipe(
     Layer.provide(
       Layer.merge(
-        PreviewOnlyQueuePublisher,
+        previewWorkerPublisher(paidFulfillmentTopic.topic),
         Layer.effect(
           PreviewExternalProviders,
           Effect.serviceOption(PreviewExternalProviders).pipe(

@@ -27,13 +27,17 @@ import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { ReservationHoldCleanupService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup.service";
+import { reservationHoldCleanupConsumer } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import {
   ProviderPaymentDeferral,
   type ProviderPaymentFinalizationResult,
   ProviderPaymentFinalizationService,
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
 import type { ServerAnalytics } from "@deskohub/workspace-backend/shared/backend/analytics/server-analytics.service";
+import { taskId } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-queue-publisher";
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
+import { previewTaskPublication } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
+import { decodeTask } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publisher.test-utils";
 import type {
   QueuePublication,
   QueuePublisher,
@@ -95,6 +99,7 @@ import {
   readReservationOrderMirror,
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { PreviewWorkerHoldCleanup } from "../../../../../deskohub-workspace-api/src/preview-application-consumers";
 
 const alphaSuiteDatabase = await createWorkspacePostgresSuiteDatabase(
   "preview_holds_alpha"
@@ -1143,6 +1148,273 @@ describe.skipIf(!alphaSuiteDatabase || !betaSuiteDatabase)(
         },
       ]);
     });
+
+    const approvedDelivery = async () => {
+      const orderId = workspaceReservationIdSchema.make(
+        "019c2000-0000-7000-8000-000000002021"
+      );
+      const customer = await seedHostReservation(trackedAlpha, {
+        label: "worker-redelivery",
+        orderId,
+        dotyposReservationId: DotyposReservationIdSchema.make(
+          "preview-mock-redelivery"
+        ),
+        stage: { reservation: "held", payment: "pending" },
+        pendingMock: {
+          providerOrderId: `mock-${crypto.randomUUID()}`,
+          securityToken: "a".repeat(64),
+          outcome: "approved",
+          providerOrderCreatedAt: expiredHoldAt.subtract({ minutes: 5 }),
+        },
+      });
+      const host = createHostFixtures({
+        ...customer,
+        label: "worker-redelivery",
+        database: trackedAlpha.database,
+      });
+      const runtime = runtimeFor(1878, "tasks-worker");
+      const ambient: QueuePublication[] = [];
+      const accepted = new Set<string>();
+      const messages: unknown[] = [];
+      const attempts: string[] = [];
+      const deliver = (
+        deliveryCount: number,
+        mode:
+          | "missing"
+          | "disabled"
+          | "sibling"
+          | "api"
+          | "refused"
+          | "lost-reply"
+          | "accept",
+        deadline = expiredHoldAt
+      ) => {
+        const transport = Object.assign(
+          async (url: RequestInfo | URL, init?: RequestInit) => {
+            const { task } = decodeTask(await new Request(url, init).json());
+            attempts.push(task.name);
+            if (mode === "refused") return new Response(null, { status: 503 });
+            if (accepted.has(task.name)) {
+              return Response.json(
+                { error: { status: "ALREADY_EXISTS" } },
+                { status: 409 }
+              );
+            }
+            accepted.add(task.name);
+            messages.push(
+              JSON.parse(
+                Buffer.from(task.httpRequest.body, "base64").toString("utf8")
+              )
+            );
+            return new Response(null, {
+              status: mode === "lost-reply" ? 503 : 200,
+            });
+          },
+          { preconnect: globalThis.fetch.preconnect }
+        );
+        const publication =
+          mode === "missing"
+            ? Layer.empty
+            : previewTaskPublication(
+                mode === "disabled"
+                  ? undefined
+                  : {
+                      role: mode === "api" ? "api" : "tasks-worker",
+                      binding: bindingFor(
+                        mode === "sibling"
+                          ? runtimeFor(18780, "tasks-worker")
+                          : runtime
+                      ),
+                      access: {
+                        get: Effect.succeed("synthetic-worker"),
+                        invalidate: () => Effect.void,
+                      },
+                      transport,
+                    }
+              );
+        const consume = reservationHoldCleanupConsumer(
+          PreviewWorkerHoldCleanup.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                trackedAlpha.database.layer,
+                WorkspaceDatabaseAdvisoryLock.makeLayer(
+                  trackedAlpha.database.databasePool
+                ),
+                host.dotyposWithInvalidation,
+                host.analytics.layer,
+                host.cacheInvalidation
+              )
+            )
+          )
+        );
+        return runSilent(
+          consume(
+            {
+              payload: {
+                schemaVersion: 1,
+                orderId,
+                reservationHoldExpiresAtIso: deadline.toString(),
+                cleanupDeadlineIso: Temporal.Now.instant()
+                  .add({ minutes: 5 })
+                  .toString(),
+              },
+              topic: "workspace-reservation-hold-cleanup",
+              messageId: "preview-held-payment",
+              deliveryCount,
+            },
+            "preview"
+          ).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                publication,
+                previewExternalProviders({
+                  binding: bindingFor(runtime),
+                  role: "tasks-worker",
+                  paymentFinalization: "mock",
+                }),
+                configured(runtimeSettingsFor(runtime)),
+                collectQueuePublications(ambient)
+              )
+            )
+          )
+        );
+      };
+      return {
+        ...host,
+        ...customer,
+        deliver,
+        accepted,
+        messages,
+        attempts,
+        ambient,
+        attemptId: requireValue(
+          customer.pendingAttemptId,
+          "pending mock attempt"
+        ),
+      };
+    };
+
+    test.each(["missing", "disabled", "sibling", "api"] as const)(
+      "refuses a %s worker publisher before marking a hold paid",
+      async (mode) => {
+        const host = await approvedDelivery();
+        const before = await host.readReservation(host.orderId);
+        const attempt = await host.readPaymentAttempt(host.attemptId);
+        expect(await host.deliver(1, mode)).toMatchObject({
+          _tag: "Failed",
+          action: { _tag: "RetryDefault" },
+        });
+        expect(await host.readReservation(host.orderId)).toEqual(before);
+        expect(await host.readPaymentAttempt(host.attemptId)).toEqual(attempt);
+        expect(host.attempts).toEqual([]);
+        expect(host.ambient).toEqual([]);
+        expect(host.analytics.messages).toEqual([]);
+        expect(host.invalidatedTags).toEqual([]);
+        expect(await host.readDotyposStatus(host.dotyposReservationId)).toBe(
+          "NEW"
+        );
+      }
+    );
+
+    test.each(["refused", "lost-reply"] as const)(
+      "redelivers a %s fulfillment publication for the same paid hold",
+      async (mode) => {
+        const host = await approvedDelivery();
+        expect(await host.deliver(1, mode)).toMatchObject({
+          _tag: "Failed",
+          action: { _tag: "RetryDefault" },
+        });
+        const paid = await host.readReservation(host.orderId);
+        expect(paid).toMatchObject({
+          paymentState: "paid",
+          fulfillmentState: "not_started",
+          reservationState: "held",
+          reservationCancelledAt: null,
+        });
+        expect(host.accepted.size).toBe(mode === "refused" ? 0 : 1);
+        expect(host.attempts).toHaveLength(1);
+        expect(
+          host.attempts[0]?.endsWith(
+            `/tasks/${taskId(`paid-fulfillment:${host.orderId}`)}`
+          )
+        ).toBe(true);
+        expect(
+          (
+            await host.deliver(
+              2,
+              "accept",
+              expiredHoldAt.subtract({ seconds: 1 })
+            )
+          )._tag
+        ).toBe("Handled");
+        expect(host.attempts).toHaveLength(1);
+        expect(await host.deliver(2, "refused")).toMatchObject({
+          _tag: "Failed",
+          action: { _tag: "RetryDefault" },
+        });
+        expect((await host.deliver(3, "accept"))._tag).toBe("Handled");
+        expect((await host.deliver(4, "accept"))._tag).toBe("Handled");
+        expect(host.attempts).toHaveLength(4);
+        expect(new Set(host.attempts)).toEqual(host.accepted);
+        expect(host.accepted.size).toBe(1);
+        expect(host.messages).toEqual([{ orderId: host.orderId }]);
+        expect(await host.readReservation(host.orderId)).toEqual(paid);
+        expect((await host.readPaymentAttempt(host.attemptId)).state).toBe(
+          "paid"
+        );
+        expect(await host.readDotyposStatus(host.dotyposReservationId)).toBe(
+          "NEW"
+        );
+        expect(
+          host.analytics.messages.filter(
+            (entry) => entry.event === "payment completed"
+          )
+        ).toHaveLength(1);
+        expect(host.ambient).toEqual([]);
+        expect(host.invalidatedTags).toEqual([]);
+      }
+    );
+
+    test.each(["processing", "refunding", "nexi", "staff"] as const)(
+      "does not retry the fulfillment handoff after the paid hold changes to %s",
+      async (stage) => {
+        const host = await approvedDelivery();
+        expect((await host.deliver(1, "refused"))._tag).toBe("Failed");
+        expect(host.attempts).toHaveLength(1);
+        const db = trackedAlpha.database.db;
+        if (stage === "processing" || stage === "staff") {
+          await db
+            .update(workspaceReservations)
+            .set(
+              stage === "processing"
+                ? { fulfillmentState: "processing" }
+                : { holdOutcome: "left_for_staff" }
+            )
+            .where(eq(workspaceReservations.id, host.orderId))
+            .pipe(Effect.runPromise);
+        } else {
+          await db
+            .update(paymentAttempts)
+            .set(
+              stage === "refunding"
+                ? { refundState: "required" }
+                : { provider: "nexi" }
+            )
+            .where(eq(paymentAttempts.id, host.attemptId))
+            .pipe(Effect.runPromise);
+        }
+        const before = await host.readReservation(host.orderId);
+        expect((await host.deliver(2, "accept"))._tag).toBe("Handled");
+        expect(host.attempts).toHaveLength(1);
+        expect(host.accepted.size).toBe(0);
+        expect(await host.readReservation(host.orderId)).toEqual(before);
+        expect(host.ambient).toEqual([]);
+        expect(host.invalidatedTags).toEqual([]);
+        expect(await host.readDotyposStatus(host.dotyposReservationId)).toBe(
+          "NEW"
+        );
+      }
+    );
 
     test("finalizes an approved-but-unnotified mock attempt as paid, keeps the hold, and queues fulfillment", async () => {
       const orderId = workspaceReservationIdSchema.make(

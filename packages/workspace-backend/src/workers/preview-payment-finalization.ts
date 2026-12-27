@@ -80,12 +80,11 @@ const workerPaymentFollowUpQueues = Layer.merge(
 );
 
 /**
- * Real `ProviderPaymentFinalizationService.Default` over shared reservation
- * order handlers (queued follow-ups) and verification-only preview mock
- * providers, sharing the caller's `paymentRecords` and `CheckoutAnalytics`.
+ * No scheduler sweeps the installed worker's paid orders. Its only fulfillment
+ * handoff is a queued one, so return publication failures to the delivery.
  */
 export const previewPaymentFinalizationCore =
-  ProviderPaymentFinalizationService.Default.pipe(
+  ProviderPaymentFinalizationService.ForRedelivery.pipe(
     Layer.provide(
       Layer.mergeAll(
         orderPaymentHandlers({ fulfillReservation: "queued" }).pipe(
