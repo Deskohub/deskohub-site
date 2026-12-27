@@ -10,6 +10,7 @@ import { makeReviewSandboxOwnership } from "./review-sandbox-ownership";
 export type { ReviewSandboxHoldRequest } from "./review-sandbox-holds";
 
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { getMeetingRoomBookedStart } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, isNull } from "drizzle-orm";
@@ -184,12 +185,27 @@ const toSandboxReservation = (
 ): ReviewSandboxReservation => ({
   orderId: hold.id,
   details: hold.reservationDetails,
-  startsAt: hold.startsAt,
+  ...getHoldStart(hold),
   endsAt: hold.endsAt,
   seats: hold.seats,
   total: getHoldTotal(hold),
   state: getHoldState(hold, now),
 });
+
+/** The booked start of a hold, whose stored start is where it is held from. */
+const getHoldStart = ({
+  reservationDetails: details,
+  startsAt,
+}: WithStoredReservationDetails<ReviewAccountHold>): Pick<
+  ReviewSandboxReservation,
+  "startsAt" | "setupStartsAt"
+> =>
+  details.kind === "meeting-room" && details.earlySetup === true
+    ? {
+        startsAt: getMeetingRoomBookedStart(startsAt),
+        setupStartsAt: startsAt,
+      }
+    : { startsAt };
 
 const getHoldState = (
   hold: Pick<ReviewAccountHold, "cancelledAt" | "expiresAt">,

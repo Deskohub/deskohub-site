@@ -14,6 +14,7 @@ import {
 import {
   ReservationEmailActionPanel,
   ReservationEmailLocationPanel,
+  showPinAction,
 } from "./_components/reservation-email-sections";
 import {
   WorkspaceEmailHeading,
@@ -93,10 +94,7 @@ export function CustomerReservationEmail(props: CustomerReservationEmailProps) {
       </WorkspaceEmailHeading>
 
       <ReservationEmailActionPanel
-        action={{
-          button: m.reservationShowPinCode({}, { locale }),
-          url: accessUrl,
-        }}
+        action={showPinAction(accessUrl, locale)}
         locale={locale}
         openSpace={
           reservationDetails.kind === "cowork" &&

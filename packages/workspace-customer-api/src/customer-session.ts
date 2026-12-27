@@ -71,8 +71,10 @@ export class CustomerRateLimited extends Schema.TaggedError<CustomerRateLimited>
 }
 
 /**
- * A provider or store the request needs is unavailable or not configured;
- * the request changed nothing it can't retry.
+ * A provider or store the request needs is unavailable or not configured.
+ * It doesn't say whether a write was applied: a later step, such as reading
+ * the saved state back, may have failed after it. Read the state again before
+ * saying that nothing changed.
  */
 export class CustomerServiceUnavailable extends Schema.TaggedError<CustomerServiceUnavailable>()(
   "CustomerServiceUnavailable",

@@ -43,6 +43,7 @@ describe("email campaign preview case planning", () => {
     expect(first.customerTag).not.toBe(second.customerTag);
     expect(first.audienceTitle).not.toBe(second.audienceTitle);
     expect(first.campaignTitle).not.toBe(second.campaignTitle);
+    expect(first.libraryEmailTitle).not.toBe(second.libraryEmailTitle);
     expect(first.recipientEmail).not.toBe(second.recipientEmail);
     expect(first.recipientEmail.endsWith(`@${EMAIL_TEST_DOMAIN}`)).toBe(true);
   });

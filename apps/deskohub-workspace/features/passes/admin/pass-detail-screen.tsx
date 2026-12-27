@@ -18,6 +18,7 @@ import {
   getRefundAmountDue,
 } from "@/features/administration/payment-presentation";
 import { AdministrationTableFrame } from "@/features/administration/table-frame";
+import { UnsettledPaymentNotice } from "@/features/administration/unsettled-payment-notice";
 import { getWorkspaceProductMonitorTitle } from "@/features/checkout/product-catalog.i18n";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
@@ -40,6 +41,7 @@ import {
   passValidityRange,
 } from "./pass-presentation";
 import type { AdminPassDetail } from "./pass-reads";
+import { PassWithdrawalSection } from "./pass-withdrawal-section";
 import { UnlimitedDayCalendar } from "./unlimited-day-calendar";
 
 export async function AdminPassDetailScreen({
@@ -68,6 +70,26 @@ type PassDetailProps = {
   readonly locale: Locale;
 };
 
+const unsettledPaymentMessages = {
+  not_captured: m.passesPaymentNotCaptured,
+  mismatch: m.passesPaymentMismatch,
+  partly_refunded: m.passesPaymentPartlyRefunded,
+};
+
+/** The table of the member's next day, else of the pass's last booked day. */
+const nextPassTableId = ({
+  days,
+  today,
+}: Pick<AdminPassDetail, "days" | "today">) => {
+  const booked = days.filter(
+    ({ status, tableId }) =>
+      tableId && status !== "cancelled" && status !== "hold_expired"
+  );
+  const next =
+    booked.find(({ date }) => date && date >= today) ?? booked.at(-1);
+  return next?.tableId;
+};
+
 export function AdminPassDetailView({
   detail,
   locale,
@@ -79,7 +101,7 @@ export function AdminPassDetailView({
 }) {
   const { pass } = detail;
   const purchaseDateLabel = detail.paidAt ? m.passesOrderedAt : m.passesCreated;
-  const tableId = pass.tier === "open-space" ? null : detail.days[0]?.tableId;
+  const tableId = pass.tier === "open-space" ? null : nextPassTableId(detail);
   const desk = tableId ? (detail.deskLabels.get(tableId) ?? tableId) : null;
   return (
     <AdministrationPage>
@@ -106,6 +128,20 @@ export function AdminPassDetailView({
         </div>
         {actions}
       </header>
+      {detail.attempts.map(
+        ({ id, providerOrderId, unsettledProblem }) =>
+          unsettledProblem && (
+            <UnsettledPaymentNotice
+              key={id}
+              locale={locale}
+              message={unsettledPaymentMessages[unsettledProblem](
+                {},
+                { locale }
+              )}
+              nexiOrderId={providerOrderId}
+            />
+          )
+      )}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <div className="flex flex-wrap justify-between gap-2 text-sm">
@@ -114,6 +150,12 @@ export function AdminPassDetailView({
               {passValidityRange(pass, locale)}
             </p>
           </div>
+          {detail.withdrawalProgress && (
+            <PassWithdrawalSection
+              locale={locale}
+              withdrawal={detail.withdrawalProgress}
+            />
+          )}
           {pass.product === "entry-pack" ? (
             <EntryLedger detail={detail} locale={locale} />
           ) : (
@@ -431,8 +473,7 @@ function Consent({ detail, locale }: PassDetailProps) {
               {" · "}
               {formatAdministrationDateTime(item.acceptedAt, locale)}
             </p>
-            {(item.acknowledgements?.entryPackEarlyStartRequested ||
-              item.acknowledgements?.unlimitedPassEarlyStartRequested) && (
+            {item.acknowledgements?.earlyPerformanceConsent && (
               <p>{m.passesEarlyStart({}, { locale })}</p>
             )}
           </li>

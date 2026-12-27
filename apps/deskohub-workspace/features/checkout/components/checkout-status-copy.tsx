@@ -1,3 +1,7 @@
+import {
+  type AccessUpdate,
+  getOrderAccessUpdate,
+} from "@deskohub/workspace-domain/features/checkout/access-update";
 import Interpolate from "@doist/react-interpolate";
 import { Predicate } from "effect";
 import {
@@ -163,6 +167,43 @@ const statusCopy: Readonly<Record<CheckoutStatusKind, StatusCopyEntry>> = {
   },
 };
 
+/** A finished booking whose new access details haven't reached the customer. */
+const accessUpdateCopy: Readonly<Record<AccessUpdate, StatusCopyEntry>> = {
+  pending: {
+    title: m.checkoutStatusAccessUpdatePendingTitle,
+    lead: m.checkoutStatusAccessUpdatePendingLead,
+    tone: "pending",
+    Icon: MailCheck,
+  },
+  failed: {
+    title: m.checkoutStatusAccessUpdateFailedTitle,
+    lead: m.checkoutStatusAccessUpdateFailedLead,
+    tone: "warning",
+    Icon: AlertTriangle,
+  },
+};
+
+/** An order released while its payment was unfinished at the bank step. */
+const unfinishedBankStepCopy: StatusCopyEntry = {
+  title: m.checkoutStatusUnfinishedBankStepTitle,
+  lead: m.checkoutStatusUnfinishedBankStepLead,
+  tone: "warning",
+  Icon: Clock3,
+};
+
+const getStatusCopyEntry = (status: CheckoutStatusViewModel) => {
+  const accessUpdate = getOrderAccessUpdate(status);
+  if (accessUpdate) return accessUpdateCopy[accessUpdate];
+  if (status.status === "not_found") return statusCopy.not_found;
+  if (status.paymentUnfinishedAtBankStep) return unfinishedBankStepCopy;
+  return status.paymentRetryUnavailable
+    ? {
+        ...statusCopy[status.status],
+        lead: m.checkoutStatusPaymentRetryUnavailableLead,
+      }
+    : statusCopy[status.status];
+};
+
 /** Shows the recipient so the customer can spot a mistyped address. */
 const getConfirmationRecipientLead = (
   template: string,
@@ -204,7 +245,7 @@ export const getCheckoutStatusCopy = (
   status: CheckoutStatusViewModel,
   locale: Locale
 ): CheckoutStatusCopy => {
-  const { title, lead, tone, Icon } = statusCopy[status.status];
+  const { title, lead, tone, Icon } = getStatusCopyEntry(status);
   return {
     title: title({}, { locale }),
     lead: getStatusLead(lead, status, locale),

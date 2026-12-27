@@ -27,6 +27,7 @@ import {
   type EmailPreparationOutcome,
   EmailRecipientPersistence,
 } from "../../backend/email-recipient-persistence.service";
+import { onceEmailContentLocale } from "../../email-content-locale";
 import { CustomerValues } from "../customer/customer-values.service";
 import { EmailDiscountValues } from "../discount/email-discount-values.service";
 import {
@@ -143,7 +144,6 @@ export class EmailRecipientPreparation extends Context.Service<
         Match.value(prepared.preparation).pipe(
           Match.discriminatorsExhaustive("state")({
             selected: () => Effect.die("An open preparation has no outcome"),
-            preparing: () => Effect.die("An open preparation has no outcome"),
             ready: () => replay(prepared),
             skipped: () =>
               recordedReason(skipReason, prepared.preparation).pipe(
@@ -211,6 +211,7 @@ export class EmailRecipientPreparation extends Context.Service<
       const valueSnapshot = (input: {
         readonly preparation: EmailPreparationRow;
         readonly definition: EmailValueDefinition;
+        readonly locale: string;
       }) =>
         Match.value(input.definition.source).pipe(
           Match.discriminatorsExhaustive("kind")({
@@ -218,7 +219,7 @@ export class EmailRecipientPreparation extends Context.Service<
               customerValueSnapshot({
                 customerId: input.preparation.dotyposCustomerId,
                 definition: { ...input.definition, source },
-                locale: input.preparation.locale,
+                locale: input.locale,
               }).pipe(Effect.provideService(CustomerValues, customers)),
             discount: () => discountValueSnapshot(input),
             trigger: () =>
@@ -238,6 +239,7 @@ export class EmailRecipientPreparation extends Context.Service<
       const storeValue = (input: {
         readonly preparation: EmailPreparationRow;
         readonly definition: EmailValueDefinition;
+        readonly locale: string;
       }) =>
         valueSnapshot(input).pipe(
           Effect.flatMap((value) =>
@@ -292,15 +294,6 @@ export class EmailRecipientPreparation extends Context.Service<
                         valueName,
                       })
                     ),
-                  preparing: () =>
-                    Effect.succeed(
-                      PreparedRecipient.Unavailable({
-                        preparation,
-                        version: prepared.version,
-                        reason,
-                        valueName,
-                      })
-                    ),
                   ready: () =>
                     recorded({ preparation, version: prepared.version }),
                   skipped: () =>
@@ -316,10 +309,16 @@ export class EmailRecipientPreparation extends Context.Service<
         prepared: Prepared
       ): Effect.Effect<PreparedRecipient, PreparationFailure> =>
         Effect.Do.pipe(
-          Effect.tap(() =>
+          Effect.let("locale", () =>
+            onceEmailContentLocale(
+              prepared.version.document,
+              prepared.preparation.locale
+            )
+          ),
+          Effect.tap(({ locale }) =>
             requirePublishedLanguage({
               document: prepared.version.document,
-              locale: prepared.preparation.locale,
+              locale,
             })
           ),
           Effect.bind("stored", () =>
@@ -332,14 +331,18 @@ export class EmailRecipientPreparation extends Context.Service<
                 )
               )
           ),
-          Effect.tap(({ stored }) =>
+          Effect.tap(({ locale, stored }) =>
             Effect.forEach(
               referencedDefinitions(
                 prepared.version.document,
                 prepared.preparation.requiredValueNames
               ).filter((definition) => !stored.has(definition.name)),
               (definition) =>
-                storeValue({ preparation: prepared.preparation, definition }),
+                storeValue({
+                  preparation: prepared.preparation,
+                  definition,
+                  locale,
+                }),
               { discard: true }
             )
           ),
@@ -366,7 +369,6 @@ export class EmailRecipientPreparation extends Context.Service<
         Match.value(prepared.preparation).pipe(
           Match.discriminatorsExhaustive("state")({
             selected: () => generate(prepared),
-            preparing: () => generate(prepared),
             ready: () => recorded(prepared),
             skipped: () => recorded(prepared),
             failed: () => recorded(prepared),
@@ -387,8 +389,7 @@ export class EmailRecipientPreparation extends Context.Service<
             Effect.catchIf(isDatabaseQueryError, (error) =>
               current(prepared).pipe(
                 Effect.filterOrFail(
-                  ({ preparation: latest }) =>
-                    latest.state !== "selected" && latest.state !== "preparing",
+                  ({ preparation: latest }) => latest.state !== "selected",
                   () => error
                 ),
                 Effect.flatMap(recorded)

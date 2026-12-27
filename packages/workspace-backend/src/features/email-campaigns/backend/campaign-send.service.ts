@@ -1,5 +1,6 @@
 import { type EmailMessage, EmailServiceTag } from "@deskohub/email";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import { reportVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AudienceFilter } from "@deskohub/workspace-domain/features/email-campaigns/audience-filter";
 import type {
   CampaignAudienceId,
@@ -54,10 +55,7 @@ import { WorkspaceServerAnalyticsLayer } from "../../../shared/backend/analytics
 import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "../../../shared/backend/config/email.config";
 import { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
-import {
-  hashCampaignContent,
-  hashCampaignEmailVersion,
-} from "../body/campaign-content-hash";
+import { hashCampaignContent } from "../body/campaign-content-hash";
 import { CampaignEmailOccasion, campaignEmailMessage } from "../campaign-email";
 import { ensureCampaignRecipientsAllowed } from "../recipient-domain-guard";
 import { AudienceFactsService } from "./audience-facts.service";
@@ -68,7 +66,9 @@ import { CampaignConfirmationCodeService } from "./campaign-confirmation-code.se
 import { CampaignEmailConfig } from "./campaign-email.config";
 import {
   getCampaignEmailPublication,
+  hashPublishedCampaignEmail,
   sampleCampaignEmailContent,
+  writtenCampaignContent,
 } from "./campaign-published-email";
 import { CampaignRecipientService } from "./campaign-recipient.service";
 import { CampaignSendQueueService } from "./campaign-send-queue.service";
@@ -96,6 +96,9 @@ type CampaignRetryStarted = {
   readonly sendId: CampaignSendId;
   readonly retriedCount: number;
 };
+
+/** A send stays `sending` until its queued delivery is through. */
+const reportDelivering = () => reportVerdict("pending");
 
 /**
  * Campaign email or signing configuration a sending operation can't run
@@ -283,26 +286,45 @@ export class CampaignSendService extends Context.Service<
         readonly campaign: CampaignRow;
         readonly audienceFilter: Option.Option<AudienceFilter>;
       }) =>
-        Effect.succeed(input).pipe(
+        writtenContent(input.campaign).pipe(
           Effect.filterOrFail(
-            ({ campaign, audienceFilter }) =>
-              campaign.emailId !== null ||
-              campaignContentCoversAudience({
-                content: campaign.content,
-                audienceFilter,
-              }),
-            ({ campaign }) =>
-              new CampaignFallbackContentMissing({ campaignId: campaign.id })
+            Option.match({
+              // Publishing already requires a language every recipient reaches.
+              onNone: () => true,
+              onSome: (content) =>
+                campaignContentCoversAudience({
+                  content,
+                  audienceFilter: input.audienceFilter,
+                }),
+            }),
+            () =>
+              new CampaignFallbackContentMissing({
+                campaignId: input.campaign.id,
+              })
           ),
           Effect.asVoid
         );
+
+      /** The campaign's texts: its own, or those of its written library email. */
+      const writtenContent = (campaign: CampaignRow) =>
+        campaign.emailId === null
+          ? Effect.succeedSome(campaign.content)
+          : getCampaignEmailPublication(db, campaign.emailId).pipe(
+              Effect.map((publication) =>
+                Option.fromUndefinedOr(publication).pipe(
+                  Option.flatMap(({ document }) =>
+                    writtenCampaignContent(document)
+                  )
+                )
+              )
+            );
 
       const issueTestCode = (campaign: CampaignRow, publication: Publication) =>
         confirmation
           .issue({
             campaignId: campaign.id,
             contentHash: publication
-              ? hashCampaignEmailVersion(publication.versionId)
+              ? hashPublishedCampaignEmail(publication)
               : hashCampaignContent({
                   purpose: campaign.purpose,
                   templateKey: campaign.templateKey,
@@ -537,6 +559,7 @@ export class CampaignSendService extends Context.Service<
             Effect.tap(({ campaignId, sendId }) =>
               enqueueOrFail({ campaignId, sendId, deliveryAttempt: 1 })
             ),
+            Effect.tap(reportDelivering),
             Effect.map(
               ({ sendId, recipients }): CampaignSendStarted => ({
                 sendId,
@@ -561,6 +584,7 @@ export class CampaignSendService extends Context.Service<
               Effect.tap(({ sendId, deliveryAttempt }) =>
                 enqueueOrFail({ campaignId, sendId, deliveryAttempt })
               ),
+              Effect.tap(reportDelivering),
               Effect.map(
                 ({ sendId, retriedCount }): CampaignRetryStarted => ({
                   sendId,

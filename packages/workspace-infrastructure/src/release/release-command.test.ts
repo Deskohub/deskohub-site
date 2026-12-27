@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ import { sandboxConfig } from "../config/stack-config.test-utils";
 import {
   fakeCredentialsLayer,
   makeFakeCloudStorage,
+  respondWith,
 } from "./fake-cloud-storage.test-utils";
 import { releaseRecordLocation } from "./gcs-release-store";
 import {
@@ -273,9 +274,11 @@ describe("workspace release command", () => {
 const runOnRuntime = async (
   args: ReadonlyArray<string>,
   config: WorkspaceStackConfig,
-  initial: ReleaseRecord
+  initial: ReleaseRecord,
+  bucketAnswers: ReadonlyArray<number> = []
 ) => {
   const storage = makeFakeCloudStorage();
+  storage.intercept(...bucketAnswers.map((status) => respondWith(status)));
   const location = releaseRecordLocation(config);
   storage.put(location.bucket, location.object, JSON.stringify(initial));
   const cloudRunReads: Array<string> = [];
@@ -307,21 +310,72 @@ const runOnRuntime = async (
       })
     )
   );
-  const exit = await Effect.runPromiseExit(
+  const running = Effect.runPromiseExit(
     Command.runWith(releaseCommand, { version: "0.0.0" })(args).pipe(
       Effect.provide(
         Layer.mergeAll(releaseRuntime(config, access), BunServices.layer)
       )
     )
   );
+  let settled = false;
+  let waitedSeconds = 0;
+  void running.finally(() => {
+    settled = true;
+  });
+  // The test clock stands still. Let pending answers arrive before each step,
+  // so a step never times out a request that was answered.
+  while (!settled && waitedSeconds < 1200) {
+    await new Promise((resolve) => setImmediate(resolve));
+    jest.advanceTimersByTime(1000);
+    waitedSeconds += 1;
+  }
+  const exit = await running;
   const stored = storage.get(location.bucket, location.object);
   return {
     exit,
     record: stored === undefined ? undefined : decodeStoredRecord(stored.body),
     writes: storage.requests.filter(({ method }) => method === "POST"),
+    bucketReads: storage.requests.filter(({ url }) =>
+      url.pathname.endsWith(`/b/${config.stateBucket}`)
+    ).length,
     cloudRunReads,
+    waitedSeconds,
   };
 };
+
+describe("workspace release runtime during a Cloud Storage outage", () => {
+  // One round of quick attempts reads five times.
+  const outage = (reads: number) => Array.from({ length: reads }, () => 503);
+  const confirmDuring = (bucketAnswers: ReadonlyArray<number>) =>
+    runOnRuntime(
+      ["confirm", "--release-id", "r1-aaaaaaa"],
+      sandboxConfig,
+      emptyReleaseRecord,
+      bucketAnswers
+    );
+
+  test("confirm waits until the state bucket answers again", async () => {
+    const result = await confirmDuring(outage(23));
+    expect(result.bucketReads).toBe(24);
+    // It got as far as the record, which names no such release.
+    expect(String(result.exit)).toContain("ReleaseNoLongerServes");
+  });
+
+  test("an outage that never ends stops it before it reads Cloud Run", async () => {
+    const result = await confirmDuring(outage(1000));
+    expect(String(result.exit)).toContain("StateBucketUnreadable");
+    expect(result.waitedSeconds).toBeGreaterThan(4 * 60);
+    expect(result.waitedSeconds).toBeLessThan(6 * 60);
+    expect(result.cloudRunReads).toEqual([]);
+    expect(result.writes).toEqual([]);
+  });
+
+  test("a refused read is not tried again", async () => {
+    const result = await confirmDuring([403]);
+    expect(String(result.exit)).toContain("StateBucketUnreadable");
+    expect(result.bucketReads).toBe(1);
+  });
+});
 
 describe("workspace release runtime region", () => {
   const otherRegion: WorkspaceStackConfig = {

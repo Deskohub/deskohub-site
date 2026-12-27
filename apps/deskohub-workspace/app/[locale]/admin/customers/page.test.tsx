@@ -15,6 +15,7 @@ import type {
   AdministrationCustomerListInput,
   AdministrationCustomerSummary,
 } from "@/features/administration/administration.service";
+import { m } from "@/features/administration/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
@@ -175,9 +176,15 @@ describe("CustomersAdministrationPage", () => {
     ).toBeDefined();
     // Membership is unknown, so the list claims neither rows nor no matches.
     expect(
-      view.queryByText("Těmto filtrům neodpovídá žádný zákazník.")
+      view.queryByText(
+        m.administrationCustomerListEmptyFiltered({}, { locale: "cs-CZ" })
+      )
     ).toBeNull();
-    expect(view.queryByText("Zatím žádný zákazník nemá rezervaci.")).toBeNull();
+    expect(
+      view.queryByText(
+        m.administrationCustomerListEmpty({}, { locale: "cs-CZ" })
+      )
+    ).toBeNull();
   });
 
   test("shows no warning for an unfiltered list", async () => {
@@ -190,6 +197,8 @@ describe("CustomersAdministrationPage", () => {
     expect(
       view.queryAllByRole("alert").map(({ textContent }) => textContent)
     ).toEqual([""]);
-    expect(view.getByText("No customers have reservations yet.")).toBeDefined();
+    expect(
+      view.getByText(m.administrationCustomerListEmpty({}, { locale: "en-US" }))
+    ).toBeDefined();
   });
 });

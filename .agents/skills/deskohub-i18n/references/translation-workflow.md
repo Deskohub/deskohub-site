@@ -6,7 +6,7 @@ The register for each locale and surface is in [style-guide.md §2](glossary/sty
 
 ## Parity check
 
-No test compares catalogs, so check every translated catalog against its `cs-CZ` counterpart before review:
+No Workspace test compares a catalog's locales with each other, so check every translated catalog against its `cs-CZ` counterpart before review:
 
 1. Keys: the target has exactly the source's keys, with none missing or extra, in the source's order.
 2. Shape: each key has the source's shape: a string, or a variant array with the same `declarations` and `selectors`.

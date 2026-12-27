@@ -89,6 +89,10 @@ export interface GoogleApiCall<A, E> {
   readonly onAttemptFailure?: (error: E) => Effect.Effect<void>;
 }
 
+/** An HTTP status as an error message names it. */
+export const describeStatus = (status: number | null) =>
+  status === null ? "no response" : `HTTP ${status}`;
+
 /** The token lookup failed; it ends the call without a retry. */
 class CredentialsUnavailable extends Data.TaggedError(
   "CredentialsUnavailable"

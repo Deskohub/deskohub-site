@@ -4,7 +4,15 @@ import { describe, expect, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
 import { DotyposTableSchema, DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { customerAvailabilityReplacementHeader } from "@deskohub/workspace-customer-api";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import {
+  getPublishedPaymentDocuments,
+  publishedPaymentDocuments,
+} from "@deskohub/workspace-backend/features/legal/published-payment-documents";
+import {
+  CustomerAvailability,
+  customerAvailabilityReplacementHeader,
+} from "@deskohub/workspace-customer-api";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Layer, Schema } from "effect";
@@ -36,10 +44,10 @@ import {
 import { releaseGateForRunOverFlags } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import type { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { WorkspaceFeatureFlagServiceMock } from "@/features/feature-flags/backend/workspace-feature-flag.service.mock";
-import { getPaymentSubmitLegalDocuments } from "@/features/legal/payment-submit-evidence";
 import { MeetingRoomReleaseGate } from "@/features/meeting-room/backend/meeting-room-release-gate";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
@@ -454,17 +462,27 @@ describe("listOfferings", () => {
     expect(response.status).toBe(400);
   });
 
-  test("answers unavailable while a sale source can't answer, rather than prices that may miss a sale", async () => {
-    const api = makeCustomerApiTestServer({
-      bookingCatalog: pricedCatalog({ pricing: pricingWith(incompleteSale) }),
-    });
+  test("keeps every space at its regular price while a sale can't be checked", async () => {
+    const listWith = async (discover: Parameters<typeof pricingWith>[0]) => {
+      const api = makeCustomerApiTestServer({
+        bookingCatalog: pricedCatalog({
+          pricing: pricingWith(discover),
+          releases: officeOpen,
+        }),
+      });
+      const response = await api.handle(customerApiRequest(listOfferings));
+      expect(response.status).toBe(200);
+      return await response.json();
+    };
 
-    const response = await api.handle(customerApiRequest(listOfferings));
+    const unchecked = await listWith(incompleteSale);
 
-    expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({
-      _tag: "CustomerServiceUnavailable",
-    });
+    expect(
+      new Set(
+        unchecked.offerings.map(({ family }: { family: string }) => family)
+      )
+    ).toEqual(new Set(["cowork", "meeting-room", "office"]));
+    expect(unchecked).toEqual(await listWith(noSale));
   });
 
   test("answers unavailable while the sale source can't be read", async () => {
@@ -528,11 +546,34 @@ const testAvailability: WorkspaceAvailability = {
   notices: [
     {
       date: "2026-11-10",
+      startsAt: "09:00",
+      endsAt: "13:00",
+    },
+  ],
+};
+
+/** How the customer API sends {@link testAvailability}. */
+const sentAvailability = {
+  ...testAvailability,
+  notices: [
+    {
+      date: "2026-11-10",
       startsAt: "2026-11-10T08:00:00Z",
       endsAt: "2026-11-10T12:00:00Z",
     },
   ],
 };
+
+/**
+ * A copy of how every app released from 0.1.0 through 0.2.9 reads a notice's
+ * time. Installed apps before 0.2.9 never change it, so keep it as it is.
+ */
+const releasedAppTime = (time: string, locale: string) =>
+  new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Prague",
+  }).format(new Date(time));
 
 /** A signed cowork pay state, as a client changing that booking sends it. */
 const coworkReplacementToken = Effect.runPromise(
@@ -599,7 +640,7 @@ describe("getAvailability", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(testAvailability);
+    expect(await response.json()).toEqual(sentAvailability);
     expect(queries).toEqual([
       {
         query: {
@@ -636,9 +677,74 @@ describe("getAvailability", () => {
     );
 
     expect(response.status).toBe(200);
-    const { date: _date, ...range } = testAvailability;
+    const { date: _date, ...range } = sentAvailability;
     expect(await response.json()).toEqual(range);
   });
+
+  test.each([
+    {
+      name: "within a winter day",
+      notice: { date: "2026-12-24", startsAt: "14:00", endsAt: "17:30" },
+      instants: ["2026-12-24T13:00:00Z", "2026-12-24T16:30:00Z"],
+      shown: ["14:00", "17:30"],
+    },
+    {
+      name: "within a summer day",
+      notice: { date: "2026-07-01", startsAt: "14:00", endsAt: "17:30" },
+      instants: ["2026-07-01T12:00:00Z", "2026-07-01T15:30:00Z"],
+      shown: ["14:00", "17:30"],
+    },
+    {
+      name: "until a winter midnight, over the year end",
+      notice: { date: "2026-12-31", startsAt: "20:00", endsAt: "24:00" },
+      instants: ["2026-12-31T19:00:00Z", "2026-12-31T23:00:00Z"],
+      shown: ["20:00", "00:00"],
+    },
+    {
+      name: "from a summer midnight",
+      notice: { date: "2026-07-01", startsAt: "00:00", endsAt: "12:00" },
+      instants: ["2026-06-30T22:00:00Z", "2026-07-01T10:00:00Z"],
+      shown: ["00:00", "12:00"],
+    },
+    {
+      name: "over the day the clocks go forward",
+      notice: { date: "2027-03-28", startsAt: "00:00", endsAt: "24:00" },
+      instants: ["2027-03-27T23:00:00Z", "2027-03-28T22:00:00Z"],
+      shown: ["00:00", "00:00"],
+    },
+    {
+      name: "over the day the clocks go back",
+      notice: { date: "2026-10-25", startsAt: "00:00", endsAt: "24:00" },
+      instants: ["2026-10-24T22:00:00Z", "2026-10-25T23:00:00Z"],
+      shown: ["00:00", "00:00"],
+    },
+  ])(
+    "sends notice times released apps can read, $name",
+    async ({ notice, instants, shown }) => {
+      const api = makeCustomerApiTestServer({
+        bookingCatalog: {
+          availability: availabilityWith({
+            getAvailability: () =>
+              Effect.succeed({ ...testAvailability, notices: [notice] }),
+          }),
+        },
+      });
+
+      const response = await api.handle(customerApiRequest(getAvailability));
+      const { notices } = Schema.decodeUnknownSync(CustomerAvailability)(
+        await response.json()
+      );
+
+      expect(
+        notices.map(({ startsAt, endsAt }) =>
+          [startsAt, endsAt].map((time) => releasedAppTime(time, "cs-CZ"))
+        )
+      ).toEqual([shown]);
+      expect(notices).toEqual([
+        { date: notice.date, startsAt: instants[0], endsAt: instants[1] },
+      ]);
+    }
+  );
 
   test("ignores the hold of the pay state the client replaces", async () => {
     const queries: AvailabilityRequest[] = [];
@@ -1096,6 +1202,7 @@ describe("getQuote", () => {
     expect(await response.json()).toEqual({
       _tag: "CustomerSelectionUnavailable",
       reason: "availability_changed",
+      entryPackUnavailable: true,
     });
     expect(database.statements).toHaveLength(rows.length);
   });
@@ -1207,6 +1314,7 @@ describe("getQuote", () => {
       expect(await response.json()).toEqual({
         _tag: "CustomerSelectionUnavailable",
         reason: "availability_changed",
+        entryPackUnavailable: true,
       });
       expect(database.statements).toEqual([]);
     }
@@ -1247,6 +1355,7 @@ describe("getQuote", () => {
       expect(await response.json()).toEqual({
         _tag: "CustomerSelectionUnavailable",
         reason: "availability_changed",
+        entryPackUnavailable: true,
       });
     }
   );
@@ -1369,16 +1478,28 @@ describe("getQuote", () => {
     expect(product).not.toHaveProperty("earlySetup");
   });
 
-  test("refuses early setup for a family without one", async () => {
-    const api = makeCustomerApiTestServer({ bookingCatalog: pricedCatalog() });
+  test.each([
+    {
+      family: "cowork",
+      query: `family=cowork&tier=open-space&date=${workspaceDateFromToday(2)}`,
+    },
+    {
+      family: "office",
+      query: `family=office&seats=1&date=${workspaceDateFromToday(2)}`,
+    },
+  ])("refuses early setup for $family, which has none", async ({ query }) => {
+    const quote = (suffix = "") =>
+      makeCustomerApiTestServer({
+        bookingCatalog: pricedCatalog({
+          releases: officeOpen,
+          inventory: officeInventory,
+        }),
+      }).handle(
+        customerApiRequest({ method: "GET", path: quotePath(query + suffix) })
+      );
 
-    const response = await api.handle(
-      customerApiRequest({
-        method: "GET",
-        path: `${coworkToday}&earlySetup=true`,
-      })
-    );
-
+    expect((await quote()).status).toBe(200);
+    const response = await quote("&earlySetup=true");
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
       _tag: "CustomerBookingSelectionInvalid",
@@ -1561,21 +1682,74 @@ describe("getQuote", () => {
     });
   });
 
-  test.each([["a sale source that can't answer", incompleteSale]])(
-    "answers %s as retryable unavailable",
-    async (_case, discover) => {
+  test.each([
+    ["cowork", "family=cowork&tier=open-space&coffee=true"],
+    ["meeting-room", "family=meeting-room&duration=hour:1&startTime=10:00"],
+    ["office", "family=office&seats=2"],
+  ])(
+    "quotes %s at its regular price while a sale can't be checked",
+    async (family, selection) => {
       const api = makeCustomerApiTestServer({
-        bookingCatalog: pricedCatalog({ pricing: pricingWith(discover) }),
+        bookingCatalog: pricedCatalog({
+          pricing: pricingWith(incompleteSale),
+          releases: officeOpen,
+          inventory: officeInventory,
+        }),
       });
 
-      const response = await api.handle(customerApiRequest(getQuote));
+      const response = await api.handle(
+        customerApiRequest({
+          method: "GET",
+          path: quotePath(`${selection}&date=${workspaceDateFromToday(1)}`),
+        })
+      );
 
-      expect(response.status).toBe(503);
-      expect(await response.json()).toEqual({
-        _tag: "CustomerServiceUnavailable",
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.family).toBe(family);
+      expect(body.total).toEqual(body.regularPrice);
+      expect(body.total.value).toBeGreaterThan(0);
+      expect(body.discount.value).toBe(0);
+      expect(body.summary.total).toEqual(body.total);
+      const advertisement = await Effect.runPromise(
+        openAdvertisedPriceState(body.advertisedPriceToken).pipe(
+          Effect.provide(TestSealedStateKeys)
+        )
+      );
+      expect(advertisement).toMatchObject({
+        quote: { payment: { expectedPrice: body.total, discounts: [] } },
       });
     }
   );
+
+  test("lets a pass holder list and quote a cowork day while a sale can't be checked", async () => {
+    const { layer } = await passQuoteLayer();
+    const api = makeCustomerApiTestServer({
+      bookingCatalog: pricedCatalog({
+        pricing: pricingWith(incompleteSale),
+        entryPackQuote: layer,
+      }),
+    });
+
+    const listed = await api.handle(
+      customerApiRequest({
+        method: "GET",
+        path: "/booking/offerings?locale=en-US",
+      })
+    );
+    const quoted = await api.handle(
+      customerApiRequest({
+        method: "GET",
+        path: quotePath(
+          `family=cowork&tier=open-space&coffee=false&date=${workspaceDateFromToday(1)}&passId=${passId}`
+        ),
+      })
+    );
+
+    expect(listed.status).toBe(200);
+    expect(quoted.status).toBe(200);
+    expect((await quoted.json()).total.value).toBe(0);
+  });
 
   test.each([
     [
@@ -1629,9 +1803,37 @@ describe("listLegalDocuments", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      documents: getPaymentSubmitLegalDocuments("cs-CZ"),
+      documents: listPaymentSubmitDocuments(
+        getPublishedPaymentDocuments("cs-CZ", false)
+      ),
     });
   });
+
+  test.each(["cs-CZ", "en-US"] as const)(
+    "lists the %s documents that cover automatic renewal once it is offered",
+    async (locale) => {
+      const api = makeCustomerApiTestServer({
+        bookingCatalog: {
+          paymentDocuments: publishedPaymentDocuments(
+            CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(true)
+          ),
+        },
+      });
+
+      const response = await api.handle(
+        customerApiRequest({
+          method: "GET",
+          path: `/booking/legal-documents?locale=${locale}`,
+        })
+      );
+
+      expect(await response.json()).toEqual({
+        documents: listPaymentSubmitDocuments(
+          getPublishedPaymentDocuments(locale, true)
+        ),
+      });
+    }
+  );
 
   test("refuses a language the site doesn't speak", async () => {
     const api = makeCustomerApiTestServer();

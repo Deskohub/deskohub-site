@@ -1,6 +1,7 @@
 "use server";
 
 import { Effect, Layer } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
@@ -44,6 +45,8 @@ const discountAdminMutationNotices = {
 const discountAdminMutationAction = defineAdministrationAction(
   {
     operation: "discount-administration.mutate",
+    change: (mutation) =>
+      administrationRpcChange("AdminDiscounts.mutate", { mutation }),
     failureCopy,
     schema: discountAdminMutationStandardSchema,
     capabilities: Layer.empty,

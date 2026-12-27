@@ -21,7 +21,7 @@ import {
   initialVersion,
   isSecretCreateTime,
   readInitialDeploymentVersion,
-} from "./database-version.mjs";
+} from "./secret-version.mjs";
 import { applicationBindings, installedDeploymentBinding } from "./deployment-binding-evidence.mjs";
 import { readDeploymentBinding } from "./deployment-binding-journal.mjs";
 import { verifyOriginalDeploymentContainer } from "./environment-secret.mjs";

@@ -22,6 +22,12 @@ export const getDiscountCodeRejectionMessage = (
     Match.when("unavailable", () =>
       m.checkoutDiscountCodeUnavailable({}, { locale })
     ),
+    Match.when("not-checked", () =>
+      m.checkoutDiscountCodeNotChecked({}, { locale })
+    ),
+    Match.when("payment-in-progress", () =>
+      m.checkoutDiscountCodePaymentInProgress({}, { locale })
+    ),
     Match.when("referral-already-attributed", () =>
       m.checkoutReferralCodeAlreadyAttributed({}, { locale })
     ),

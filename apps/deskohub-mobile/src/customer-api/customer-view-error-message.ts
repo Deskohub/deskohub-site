@@ -19,6 +19,8 @@ export const sharedViewErrorMessage = (
       Unavailable: () => m.account_error_unavailable({}, { locale }),
       TimedOut: () => m.account_error_timeout({}, { locale }),
       Unconfirmed: () => m.account_save_unconfirmed({}, { locale }),
+      NotSaved: () => m.account_save_not_saved({}, { locale }),
+      SaveUnknown: () => m.account_save_unknown({}, { locale }),
       Unexpected: () => m.account_error_unexpected({}, { locale }),
       LinkRequired: ({ reason }) =>
         ({

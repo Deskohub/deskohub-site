@@ -81,6 +81,8 @@ const restorationErrorMessages = {
     m.administrationReservationRestorationErrorRefundCheckFailed,
   table_unavailable:
     m.administrationReservationRestorationErrorTableUnavailable,
+  entry_unavailable:
+    m.administrationReservationRestorationErrorEntryUnavailable,
   changed_in_dotypos:
     m.administrationReservationRestorationErrorChangedInDotypos,
   dotypos_failed: m.administrationReservationRestorationErrorDotyposFailed,

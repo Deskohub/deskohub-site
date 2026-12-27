@@ -16,6 +16,7 @@ const PlaywrightCheckoutConfig = Schema.Struct({
       ),
     })
   ),
+  reporter: Schema.Array(Schema.Array(Schema.Unknown)),
 });
 type PlaywrightCheckoutConfig = typeof PlaywrightCheckoutConfig.Type;
 
@@ -71,6 +72,16 @@ describe("workspace account e2e graph", () => {
     expect(project?.use?.screenshot).toBe("off");
     expect(project?.use?.trace).toBe("off");
     expect(project?.use?.video).toBe("off");
+  });
+
+  test("reruns the ordered account cases only as a whole", async () => {
+    const { reporter } = await playwrightConfigStructure();
+
+    // Any project not listed here counts as ordered.
+    expect(reporter).toContainEqual([
+      expect.stringContaining("playwright-run-report"),
+      { independentProjects: ["checkout-cases"], suite: "checkout" },
+    ]);
   });
 
   test("journals only exact identifiers", async () => {

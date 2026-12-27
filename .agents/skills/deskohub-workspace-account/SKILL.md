@@ -93,7 +93,7 @@ Read the reference that matches your change before editing:
   preference, opt-out, cross-device withdrawal), header sign-in state,
   profile edits, and deletion.
 - [Account data export](references/account-data-export.md): the
-  `/account/data-export` ZIP archive (schema v5 sections and invoice and
+  `/account/data-export` ZIP archive (schema v6 sections and invoice and
   credit-note PDFs), its section owner reads including the auth-boundary
   passkey and assistant reads, export policy limits, ZIP caps, failure codes,
   the RPC wire, route responses, and tests.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { extendFixture } from "./request-history.test-utils.mjs";
 import * as Redacted from "effect/Redacted";
 import { previewQueueLogicalIds, previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { sampleClosedDrain } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
@@ -108,5 +109,5 @@ export function removingQueues(current,mock,journals, journalToken=journalAccess
         accessToken:Redacted.make(options.sandboxAccessToken)},
     };
   };
-  return {...current,options,inspect,hooks,removed,row,name,cloud,journal,approvals};
+  return extendFixture(current, { options, inspect, hooks, removed, row, name, cloud, journal, approvals });
 }

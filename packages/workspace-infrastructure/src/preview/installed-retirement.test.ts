@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { previewDeliverySteps } from "@deskohub/workspace-cloud-run/preview-environment";
 
 const { isPreviewMetadataRead } = await import(
-  new URL("./installed-preview.test-utils.mjs", import.meta.url).href
+  new URL("./preview-review.test-utils.mjs", import.meta.url).href
 );
 const { installedRetirement } = await import(
   new URL("./installed-retirement.test-utils.mjs", import.meta.url).href

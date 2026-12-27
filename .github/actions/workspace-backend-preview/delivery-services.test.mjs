@@ -22,7 +22,7 @@ const frontendGrant = "PreviewEnvironmentFrontendInvoker";
 const steps = [
   "tasks-worker-invoker", "scheduler-worker-invoker",
   "tasks-worker-service", "scheduler-worker-service", "api-service",
-  "database-access", "database-secret", "tasks-invocation",
+  "database-access", "database-secret", "settings-access", "settings-secret", "tasks-invocation",
   "api-account", "worker-account", "tasks-invoker-account", "scheduler-invoker-account", "frontend-invoker-account",
 ];
 const survivors = (afterStep) => {

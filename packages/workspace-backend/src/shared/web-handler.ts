@@ -1,6 +1,7 @@
 import { NodeHttpServer } from "@effect/platform-node";
-import { ConfigProvider, Layer } from "effect";
+import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
+import type { Configuration } from "./env/inherited-configuration";
 
 type HttpServices = Layer.Success<typeof NodeHttpServer.layerHttpServices>;
 
@@ -18,7 +19,7 @@ export interface WebHandlerHost {
    */
   readonly memoMap: Layer.MemoMap;
   /** Configuration shared by the host and API when the handler builds. */
-  readonly configuration?: ConfigProvider.ConfigProvider;
+  readonly configuration?: Configuration;
   /** Runs for every response, for example to flush telemetry once it settles. */
   readonly onResponse?: (response: Promise<Response>) => void;
 }
@@ -38,9 +39,7 @@ export const toWebHandler = <A, E>(
   // was built for, so a memo map handlers shared would leave a later
   // handler's router without them.
   const memoMap = Layer.forkMemoMapUnsafe(host.memoMap);
-  const configuration = host.configuration
-    ? ConfigProvider.layer(host.configuration)
-    : Layer.empty;
+  const configuration = host.configuration ?? Layer.empty;
   let handler: ((request: Request) => Promise<Response>) | undefined;
   return (request) => {
     handler ??= HttpRouter.toWebHandler(

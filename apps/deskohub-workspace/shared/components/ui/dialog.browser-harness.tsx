@@ -2,14 +2,18 @@ import Link from "next/link";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button } from "./button";
+import { CardDialogContent } from "./card-dialog-content";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogTitle,
   DialogTrigger,
 } from "./dialog";
+import { DialogSheetContent } from "./dialog-sheet";
 import { FieldControlButton } from "./field-control-button";
+import { FlushDialogContent } from "./flush-dialog-content";
 import {
   Sheet,
   SheetContent,
@@ -17,6 +21,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "./sheet";
+import { WideDialogContent } from "./wide-dialog-content";
 
 function SlottedButtonFixture() {
   const [loading, setLoading] = useState(false);
@@ -78,6 +83,18 @@ function LoadingFocusFixture() {
   );
 }
 
+/** Longer than any small screen, with an action at its very end. */
+function TallContent({ surface }: { readonly surface: string }) {
+  return (
+    <div>
+      <DialogTitle>Tall {surface}</DialogTitle>
+      <DialogDescription>Choose a reservation option.</DialogDescription>
+      <div className="h-400" />
+      <Button>Last action</Button>
+    </div>
+  );
+}
+
 const root = document.getElementById("root");
 if (!root) throw new Error("The dialog browser harness root is missing.");
 
@@ -131,5 +148,116 @@ createRoot(root).render(
         <SheetDescription>Choose a reservation option.</SheetDescription>
       </SheetContent>
     </Sheet>
+    <Dialog>
+      <DialogTrigger>Open card</DialogTrigger>
+      <CardDialogContent closeLabel="Close">
+        <DialogTitle>Reservation card</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+      </CardDialogContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open compact</DialogTrigger>
+      <DialogSheetContent closeLabel="Close">
+        <DialogTitle>Reservation compact</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+      </DialogSheetContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open wide</DialogTrigger>
+      <WideDialogContent closeLabel="Close">
+        <DialogTitle>Reservation wide</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+      </WideDialogContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open tall dialog</DialogTrigger>
+      <DialogContent>
+        <TallContent surface="dialog" />
+      </DialogContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open tall flush</DialogTrigger>
+      <FlushDialogContent>
+        <TallContent surface="flush" />
+      </FlushDialogContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open tall card</DialogTrigger>
+      <CardDialogContent closeLabel="Close">
+        <TallContent surface="card" />
+      </CardDialogContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open tall compact</DialogTrigger>
+      <DialogSheetContent closeLabel="Close">
+        <TallContent surface="compact" />
+      </DialogSheetContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open tall wide</DialogTrigger>
+      <WideDialogContent closeLabel="Close">
+        <TallContent surface="wide" />
+      </WideDialogContent>
+    </Dialog>
+    {(["left", "right", "top", "bottom"] as const).map((side) => (
+      <Sheet key={side}>
+        <SheetTrigger>Open tall {side} sheet</SheetTrigger>
+        <SheetContent side={side}>
+          <TallContent surface={`${side} sheet`} />
+        </SheetContent>
+      </Sheet>
+    ))}
+    <div className="h-400" />
+    <Dialog>
+      <DialogTrigger>Open tall form</DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Tall form</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+        <input aria-label="First field" className="h-10 w-full" />
+        <input aria-label="Second field" className="h-10 w-full" />
+        <div className="h-400" />
+        <DialogFooter>
+          <Button>Last action</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Sheet>
+      <SheetTrigger>Open tall form sheet</SheetTrigger>
+      <SheetContent side="bottom">
+        <SheetTitle>Tall form sheet</SheetTitle>
+        <SheetDescription>Choose a reservation option.</SheetDescription>
+        <input aria-label="First field" className="h-10 w-full" />
+        <div className="h-400" />
+        <Button>Last action</Button>
+      </SheetContent>
+    </Sheet>
+    <Dialog>
+      <DialogTrigger>Open long list</DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Long list</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+        {["one", "two", "three", "four", "five", "six", "seven", "eight"].map(
+          (row) => (
+            <div key={row}>
+              <a className="block h-10" href="#list">
+                Row {row}
+              </a>
+              <Button>Pick {row}</Button>
+            </div>
+          )
+        )}
+      </DialogContent>
+    </Dialog>
+    <Dialog>
+      <DialogTrigger>Open long labels</DialogTrigger>
+      <DialogContent>
+        <DialogTitle>Long labels</DialogTitle>
+        <DialogDescription>Choose a reservation option.</DialogDescription>
+        <DialogFooter>
+          <Button variant="secondary">Keep using the entry pack</Button>
+          <Button>Create and send the invoice</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </>
 );

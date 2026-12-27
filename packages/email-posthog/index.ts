@@ -31,7 +31,7 @@
  * PostHog queued the email, the status read reports delivery.
  *
  * Each attempt is bounded by `config.timeout`, else 5 seconds in production
- * and 30 seconds elsewhere (`VERCEL_ENV`). A send retries twice under the same
+ * and 30 seconds elsewhere (`servesProduction`). A send retries twice under the same
  * key, with a jittered backoff from 1 second, and waits out a `Retry-After` of
  * up to 30 seconds; a longer one ends the retries at once.
  *

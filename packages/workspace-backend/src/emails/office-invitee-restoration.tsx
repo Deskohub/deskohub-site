@@ -5,7 +5,10 @@ import {
   officeInviteeEmailDetails,
   officeInviteeEmailReason,
 } from "./_components/office-invitee-email-details";
-import { ReservationEmailActionPanel } from "./_components/reservation-email-sections";
+import {
+  ReservationEmailActionPanel,
+  showPinAction,
+} from "./_components/reservation-email-sections";
 import {
   WorkspaceEmailBody,
   WorkspaceEmailHeading,
@@ -70,10 +73,7 @@ export function OfficeInviteeRestorationEmail(
       )}
       {invitationUrl && (
         <ReservationEmailActionPanel
-          action={{
-            button: m.reservationShowPinCode({}, { locale }),
-            url: invitationUrl,
-          }}
+          action={showPinAction(invitationUrl, locale)}
           locale={locale}
         />
       )}

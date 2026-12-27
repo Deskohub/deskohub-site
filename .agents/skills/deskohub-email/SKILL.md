@@ -26,7 +26,9 @@ services in `service.ts`.
   timestamp, error }`), `EmailBatchResult`.
 - `@deskohub/email-resend`: `makeResendEmailProvider({ apiKey, timeouts })`
   and `deploymentResendRequestTimeouts` (5 s, 10 s for a batch, in
-  production; 30 s elsewhere, by `VERCEL_ENV`). It owns Resend's retries.
+  production; 30 s elsewhere, by `servesProduction` of
+  `@deskohub/provider-request/production-deployment`, which reads
+  `WORKSPACE_DEPLOYMENT_STAGE` before `VERCEL_ENV`). It owns Resend's retries.
   The app reads `EMAIL_API_KEY` and passes it in. Keys over 256 characters
   go to Resend as `sha256-<hex>`, and once an attempt had an unknown outcome
   the send stays unknown unless a later attempt succeeds. Its error
@@ -85,7 +87,14 @@ take, such as several `to` addresses at PostHog) and on `NetworkError` with
 provider's own retries). It stops on `EmailServiceError` `"message"`
 (validation, suppressed or unreachable recipient, attachments) and on
 `NetworkError` `"unknown-outcome"` (a 409 for a key in flight or reused):
-the message may have been sent, so any replay reuses the same key. A call
+the message may have been sent, so any replay reuses the same key. Resend
+answers 409 when the content changed under a key it still remembers (24
+hours), so render a retried email only from facts fixed before its first
+attempt. Resend answers an identical repeat as accepted without mailing it, so
+the send still reports `sent`. `EmailServiceTag.send` keys a message without an
+`idempotencyKey` that names a `workspaceReservationId` by category and
+reservation: give an email a reservation can get more than once its own key per
+event. A call
 with `replay: true` (`EmailBatchOptions.replay`) keeps each message on its chain's first provider, so a
 replay never sends the same message through a second provider (campaign
 replay rules: `deskohub-workspace-domain` skill,

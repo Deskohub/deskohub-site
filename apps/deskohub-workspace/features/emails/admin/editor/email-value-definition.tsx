@@ -265,17 +265,11 @@ function EmailValueSourceSettings({
   const changeSource = (next: EmailDraftValueSource) =>
     update((current) => ({ ...current, source: next }));
   const choosePath = (path: EmailCustomerFieldPath) =>
-    update(
-      ({
-        customerShape: _selectedField,
-        customerSortShape: _sortField,
-        ...current
-      }) => ({
-        ...current,
-        name: current.name || suggestedEmailValueName(path, takenNames()),
-        source: { kind: "customer", path: [...path] },
-      })
-    );
+    update(({ customerShape: _selectedField, ...current }) => ({
+      ...current,
+      name: current.name || suggestedEmailValueName(path, takenNames()),
+      source: { kind: "customer", path: [...path] },
+    }));
 
   if (source?.kind === "discount")
     return (

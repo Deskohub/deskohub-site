@@ -32,12 +32,13 @@ const pageUrl = (route: StaticLocalizedPageRoute) =>
 
 /**
  * The coworking page's facts as Markdown, in page order: the hero, both
- * desks with their prices, the amenities, the steps and the closing booking
- * section. The breadcrumbs and photos stay out.
+ * desks with their prices, the pass link while passes are released, the
+ * amenities, the steps and the closing booking section. The breadcrumbs and photos stay out.
  */
 export const coworkingPageMarkdown = (
   locale: Locale,
-  offerings: ReadonlyArray<PublicOffering>
+  offerings: ReadonlyArray<PublicOffering>,
+  { passesReleased }: { readonly passesReleased: boolean }
 ): MarkdownBlocks => {
   const reservationUrl = getWorkspacePageUrl(
     getShareableReservationStartPath("cowork")
@@ -100,6 +101,16 @@ export const coworkingPageMarkdown = (
           markdownLink(pageUrl("/[locale]/pricing"), ...content),
       })
     ),
+    ...(passesReleased
+      ? [
+          markdownParagraph(
+            markdownLink(
+              pageUrl("/[locale]/pricing"),
+              m.coworkingComparePassesLink({}, { locale })
+            )
+          ),
+        ]
+      : []),
     markdownHeading(2, m.coworkingAmenitiesTitle({}, { locale })),
     ...getCoworkingAmenities(locale).flatMap((amenity) => [
       markdownHeading(3, amenity.title),

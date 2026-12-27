@@ -41,13 +41,22 @@ export function separateRunAccess(context, ...additional) {
   return distinctAccessTokens(tokens) && !tokens.includes(credentials.VERCEL_CLIENT_SECRET);
 }
 
-export function previewRunAuthority({ context, publication, demand, migration }, selection, dispatchJournalToken, writer, approve, ...additionalWriters) {
+// Shared freshness check for a read-only review and a separately authorized
+// write. A current controller alone never grants permission to publish.
+export function currentPreviewRun({ context, publication, demand, migration }, selection, dispatchJournalToken, ...access) {
   const { workflowId, env, request, credentials, connectCoordinator } = context;
-  if (!separateRunAccess(context, dispatchJournalToken, writer, ...additionalWriters) ||
-      typeof approve !== "function" || selection.e2e_workflow_id === workflowId ||
+  if (!separateRunAccess(context, dispatchJournalToken, ...access) ||
+      selection.e2e_workflow_id === workflowId ||
       selection.controller_sha === selection.head_sha) return;
   const run = { workflowId, env, request, githubToken: credentials.GH_TOKEN, desired: demand.scope.desired,
     readLease: createLeaseReader(connectCoordinator) };
-  return async (permission = selection) => await approve(permission) === true && await migration.stillCurrent() &&
+  return async () => await migration.stillCurrent() &&
     isDeepStrictEqual(publication.claim, await verifyBuildAuthority(run)) && demand.stillRequested();
+}
+
+export function previewRunAuthority(proof, selection, dispatchJournalToken, writer, approve, ...additionalWriters) {
+  if (typeof approve !== "function") return;
+  const active = currentPreviewRun(proof, selection, dispatchJournalToken, writer, ...additionalWriters);
+  if (!active) return;
+  return async (permission = selection) => await approve(permission) === true && await active();
 }

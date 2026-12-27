@@ -107,7 +107,7 @@ export const publicPageDefinitions: Readonly<
   "/pricing": {
     title: m.pricingMetadataTitle,
     description: m.pricingMetadataDescription,
-    contentDate: "2026-12-17",
+    contentDate: "2026-12-23",
   },
   "/meeting-room": {
     title: m.meetingRoomMetadataTitle,
@@ -157,7 +157,7 @@ export const publicPageDefinitions: Readonly<
   "/reservation/table": {
     title: m.reservationTableProductTitle,
     description: m.reservationTableMetadataDescription,
-    contentDate: "2026-12-02",
+    contentDate: "2026-12-23",
     releaseGate: "team-table-page",
   },
 };

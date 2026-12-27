@@ -24,7 +24,7 @@ import {
 } from "../../customer-api/testing/fake-customer-data";
 import { completeProfileAtom } from "../profile/profile-save";
 import {
-  type CompletionRequiredAccount,
+  type OnboardingAccount,
   saveCompletionEditsAtom,
   useOnboardingDraft,
 } from "./onboarding-draft";
@@ -46,7 +46,7 @@ function Step({
   account,
 }: {
   readonly name: string;
-  readonly account: CompletionRequiredAccount;
+  readonly account: OnboardingAccount;
 }) {
   steps[name] = useOnboardingDraft(account);
   return null;
@@ -325,6 +325,7 @@ describe("onboarding draft", () => {
       const after = await before.restart({
         accountId: id ?? before.workspace.data.accountId,
         sessionStartedAt: 1,
+        sessionId: "1",
       });
       after.show("about-you");
       expect(step("about-you").draft.firstName).toBe("");
@@ -347,6 +348,7 @@ describe("onboarding draft", () => {
         scope: "account",
         accountId: initial.workspace.data.accountId,
         sessionStartedAt: 0,
+        sessionId: "0",
       }).pipe(
         Effect.provide(
           Layer.merge(
@@ -429,7 +431,7 @@ describe("onboarding submit", () => {
 
     step("billing").submit();
     await submitted(...both);
-    expect(step("billing").state._tag).toBe("Failed");
+    expect(step("billing").state._tag).toBe("NotSaved");
     expect(step("about-you").draft.firstName).toBe("Jordan");
     expect(workspace.data.account.kind).toBe("completion-required");
 

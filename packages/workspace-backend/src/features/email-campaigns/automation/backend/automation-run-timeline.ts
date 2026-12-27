@@ -15,7 +15,7 @@ import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 
 /**
  * Kinds a run records while it is open. An ended run's entry, whose kind is
- * its outcome, is written only by `AutomationRunTransitions.end`.
+ * its outcome, is written only by `AutomationRunTransitions`.
  */
 type AutomationRunProgressKind = Exclude<
   AutomationRunEventKind,
@@ -60,8 +60,8 @@ export const appendAutomationRunProgress = (
 
 /**
  * Appends ended runs' entries like `appendAutomationRunProgress`. Only
- * `AutomationRunTransitions.end` calls it, in the statement pair that ends
- * the runs (the `automation-state-writers` Grit rule).
+ * `AutomationRunTransitions` calls it, in the statement pair that ends the
+ * runs or corrects their ending (the `automation-state-writers` Grit rule).
  */
 export const appendAutomationRunEndings = (
   entries: readonly AutomationRunEndingEntry[]

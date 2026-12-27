@@ -3,20 +3,38 @@ import {
   desiredPreviewEnvironment,
   environmentIdPattern,
   namesPreviewEnvironmentResource,
+  previewAccountLogicalIds,
+  previewCloudTasksAgent,
+  previewDatabaseSecretLogicalIds,
+  previewDeliveryGrantProps,
+  previewDeliveryStep,
+  previewDeliverySteps,
   previewDeploymentSecret,
   previewEnvironmentId,
   previewEnvironmentResources,
   previewEnvironmentSecretId,
   previewEnvironmentVersion,
+  previewFoundationLogicalIds,
+  previewFoundationSecrets,
+  previewFrontendGrantLogicalId,
   previewFrontendPool,
   previewFrontendPrincipal,
   previewFrontendProvider,
   previewImageRegistry,
+  previewInitialServiceDependents,
+  previewPublishingDependents,
+  previewQueueInvokerGrantLogicalIds,
+  previewQueueLogicalIds,
   previewRecordPlan,
   previewRecordRemoval,
   previewRecordStack,
   previewRegistryProps,
   previewRevisionTag,
+  previewSandboxProject,
+  previewSandboxProjectNumber,
+  previewServiceInvokerLogicalIds,
+  previewServiceLogicalIds,
+  previewSettingsSecretLogicalIds,
   sandboxSecretIdFromName,
 } from "./preview-environment.mjs";
 import {
@@ -51,6 +69,7 @@ const ownedNames = (prNumber: number) => {
     ...Object.values(resources.queues),
     resources.image_repository,
     previewEnvironmentSecretId(resources.environment_id, "database"),
+    previewEnvironmentSecretId(resources.environment_id, "settings"),
     `${resources.state.stack}/${resources.state.stage}/`,
   ];
 };
@@ -908,5 +927,268 @@ describe("preview record removal", () => {
 
   test("refuses a call without arguments", () => {
     expect(() => untyped()).toThrow(TypeError);
+  });
+});
+
+describe("preview foundation settings secret plan", () => {
+  test("exports frozen settings secret logical IDs and foundation secret registry", () => {
+    expect(previewSettingsSecretLogicalIds).toEqual({
+      secret: "PreviewEnvironmentSettingsSecret",
+      accessors: {
+        api: "PreviewEnvironmentSettingsSecretAccessorApi",
+        worker: "PreviewEnvironmentSettingsSecretAccessorWorker",
+      },
+    });
+    expect(Object.isFrozen(previewSettingsSecretLogicalIds)).toBe(true);
+    expect(Object.isFrozen(previewSettingsSecretLogicalIds.accessors)).toBe(
+      true
+    );
+    expect(previewFoundationSecrets).toEqual({
+      database: previewDatabaseSecretLogicalIds,
+      settings: previewSettingsSecretLogicalIds,
+    });
+    expect(previewFoundationSecrets.database).toBe(
+      previewDatabaseSecretLogicalIds
+    );
+    expect(previewFoundationSecrets.settings).toBe(
+      previewSettingsSecretLogicalIds
+    );
+    expect(Object.isFrozen(previewFoundationSecrets)).toBe(true);
+  });
+
+  test("extends previewFoundationLogicalIds with settings secret and accessors before tasks invoker grants", () => {
+    expect(previewFoundationLogicalIds).toEqual([
+      ...Object.values(previewAccountLogicalIds),
+      ...Object.values(previewQueueLogicalIds),
+      previewDatabaseSecretLogicalIds.secret,
+      previewDatabaseSecretLogicalIds.accessors.api,
+      previewDatabaseSecretLogicalIds.accessors.worker,
+      previewSettingsSecretLogicalIds.secret,
+      previewSettingsSecretLogicalIds.accessors.api,
+      previewSettingsSecretLogicalIds.accessors.worker,
+      previewQueueInvokerGrantLogicalIds.tokenCreator,
+      previewQueueInvokerGrantLogicalIds.actAs.api,
+      previewQueueInvokerGrantLogicalIds.actAs.worker,
+    ]);
+    expect(new Set(previewFoundationLogicalIds).size).toBe(
+      previewFoundationLogicalIds.length
+    );
+    expect(Object.isFrozen(previewFoundationLogicalIds)).toBe(true);
+  });
+
+  test("extends previewDeliveryGrantProps with api and worker settings accessors for both project spellings", () => {
+    const resources = previewEnvironmentResources({
+      repositoryId,
+      prNumber: 1878,
+    });
+    for (const parent of [
+      previewSandboxProject,
+      previewSandboxProjectNumber,
+    ] as const) {
+      expect(previewDeliveryGrantProps(resources, parent)).toEqual([
+        {
+          logicalId: previewDatabaseSecretLogicalIds.accessors.api,
+          props: {
+            kind: "secretmanager.secret",
+            name: `projects/${parent}/secrets/${resources.environment_id}-database`,
+            role: "roles/secretmanager.secretAccessor",
+            member: `serviceAccount:${resources.service_accounts.api}`,
+          },
+        },
+        {
+          logicalId: previewDatabaseSecretLogicalIds.accessors.worker,
+          props: {
+            kind: "secretmanager.secret",
+            name: `projects/${parent}/secrets/${resources.environment_id}-database`,
+            role: "roles/secretmanager.secretAccessor",
+            member: `serviceAccount:${resources.service_accounts.worker}`,
+          },
+        },
+        {
+          logicalId: previewSettingsSecretLogicalIds.accessors.api,
+          props: {
+            kind: "secretmanager.secret",
+            name: `projects/${parent}/secrets/${resources.environment_id}-settings`,
+            role: "roles/secretmanager.secretAccessor",
+            member: `serviceAccount:${resources.service_accounts.api}`,
+          },
+        },
+        {
+          logicalId: previewSettingsSecretLogicalIds.accessors.worker,
+          props: {
+            kind: "secretmanager.secret",
+            name: `projects/${parent}/secrets/${resources.environment_id}-settings`,
+            role: "roles/secretmanager.secretAccessor",
+            member: `serviceAccount:${resources.service_accounts.worker}`,
+          },
+        },
+        {
+          logicalId: previewQueueInvokerGrantLogicalIds.tokenCreator,
+          props: {
+            kind: "iam.serviceAccount",
+            name: `projects/${previewSandboxProject}/serviceAccounts/${resources.service_accounts["tasks-invoker"]}`,
+            role: "roles/iam.serviceAccountTokenCreator",
+            member: previewCloudTasksAgent,
+          },
+        },
+        {
+          logicalId: previewQueueInvokerGrantLogicalIds.actAs.api,
+          props: {
+            kind: "iam.serviceAccount",
+            name: `projects/${previewSandboxProject}/serviceAccounts/${resources.service_accounts["tasks-invoker"]}`,
+            role: "roles/iam.serviceAccountUser",
+            member: `serviceAccount:${resources.service_accounts.api}`,
+          },
+        },
+        {
+          logicalId: previewQueueInvokerGrantLogicalIds.actAs.worker,
+          props: {
+            kind: "iam.serviceAccount",
+            name: `projects/${previewSandboxProject}/serviceAccounts/${resources.service_accounts["tasks-invoker"]}`,
+            role: "roles/iam.serviceAccountUser",
+            member: `serviceAccount:${resources.service_accounts.worker}`,
+          },
+        },
+      ]);
+    }
+  });
+
+  test("makes only api and tasks-worker depend on their settings accessors, never scheduler-worker", () => {
+    expect(Object.keys(previewInitialServiceDependents)).toEqual([
+      ...previewFoundationLogicalIds,
+    ]);
+    expect(
+      previewInitialServiceDependents[previewSettingsSecretLogicalIds.secret]
+    ).toEqual([]);
+    expect(
+      previewInitialServiceDependents[
+        previewSettingsSecretLogicalIds.accessors.api
+      ]
+    ).toEqual([previewServiceLogicalIds.api]);
+    expect(
+      previewInitialServiceDependents[
+        previewSettingsSecretLogicalIds.accessors.worker
+      ]
+    ).toEqual([previewServiceLogicalIds["tasks-worker"]]);
+    expect(
+      previewInitialServiceDependents[
+        previewDatabaseSecretLogicalIds.accessors.worker
+      ]
+    ).toEqual([
+      previewServiceLogicalIds["tasks-worker"],
+      previewServiceLogicalIds["scheduler-worker"],
+    ]);
+    expect(
+      previewInitialServiceDependents[
+        previewAccountLogicalIds["frontend-invoker"]
+      ]
+    ).toEqual([
+      previewServiceInvokerLogicalIds.api,
+      previewFrontendGrantLogicalId,
+    ]);
+    for (const id of [
+      previewSettingsSecretLogicalIds.secret,
+      previewSettingsSecretLogicalIds.accessors.api,
+      previewSettingsSecretLogicalIds.accessors.worker,
+    ]) {
+      expect(previewPublishingDependents[id]).toEqual([]);
+    }
+  });
+
+  test("inserts settings-access and settings-secret immediately after database-secret and before tasks-invocation", () => {
+    const ids = previewDeliverySteps.map(({ id }) => id);
+    expect(ids).toEqual([
+      "tasks-worker-invoker",
+      "scheduler-worker-invoker",
+      "tasks-worker-service",
+      "scheduler-worker-service",
+      "api-service",
+      "database-access",
+      "database-secret",
+      "settings-access",
+      "settings-secret",
+      "tasks-invocation",
+      "api-account",
+      "worker-account",
+      "tasks-invoker-account",
+      "scheduler-invoker-account",
+      "frontend-invoker-account",
+    ]);
+    expect(previewDeliveryStep("tasks-worker-service")).toEqual({
+      id: "tasks-worker-service",
+      kind: "service",
+      target: "tasks-worker",
+      rows: [
+        {
+          logicalId: previewServiceLogicalIds["tasks-worker"],
+          parents: [
+            previewAccountLogicalIds.worker,
+            previewDatabaseSecretLogicalIds.accessors.worker,
+            previewSettingsSecretLogicalIds.accessors.worker,
+          ],
+        },
+      ],
+    });
+    expect(previewDeliveryStep("scheduler-worker-service")).toEqual({
+      id: "scheduler-worker-service",
+      kind: "service",
+      target: "scheduler-worker",
+      rows: [
+        {
+          logicalId: previewServiceLogicalIds["scheduler-worker"],
+          parents: [
+            previewAccountLogicalIds.worker,
+            previewDatabaseSecretLogicalIds.accessors.worker,
+          ],
+        },
+      ],
+    });
+    expect(previewDeliveryStep("api-service")).toEqual({
+      id: "api-service",
+      kind: "service",
+      target: "api",
+      rows: [
+        {
+          logicalId: previewServiceLogicalIds.api,
+          parents: [
+            previewAccountLogicalIds.api,
+            previewDatabaseSecretLogicalIds.accessors.api,
+            previewSettingsSecretLogicalIds.accessors.api,
+          ],
+        },
+      ],
+    });
+    expect(previewDeliveryStep("settings-access")).toEqual({
+      id: "settings-access",
+      kind: "grant",
+      target: "settings",
+      rows: [
+        {
+          logicalId: previewSettingsSecretLogicalIds.accessors.api,
+          parents: [
+            previewSettingsSecretLogicalIds.secret,
+            previewAccountLogicalIds.api,
+          ],
+        },
+        {
+          logicalId: previewSettingsSecretLogicalIds.accessors.worker,
+          parents: [
+            previewSettingsSecretLogicalIds.secret,
+            previewAccountLogicalIds.worker,
+          ],
+        },
+      ],
+    });
+    expect(previewDeliveryStep("settings-secret")).toEqual({
+      id: "settings-secret",
+      kind: "secret",
+      target: "settings",
+      rows: [
+        {
+          logicalId: previewSettingsSecretLogicalIds.secret,
+          parents: [],
+        },
+      ],
+    });
   });
 });

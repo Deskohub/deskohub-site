@@ -7,6 +7,7 @@ import {
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Effect, Layer, Predicate, Schema, SchemaGetter } from "effect";
 import { redirect } from "next/navigation";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import {
   administrationHref,
   localizeAdministrationHref,
@@ -70,6 +71,8 @@ const revocationSchema: StandardSchemaV1<
 const approveCliAuthenticationAction = defineAdministrationAction(
   {
     operation: "cli-authentication.approve",
+    change: (input) =>
+      administrationRpcChange("AdminCli.approveAuthentication", input),
     failureCopy,
     schema: approvalSchema,
     // The code authenticates the waiting CLI.
@@ -122,6 +125,7 @@ export async function approveCliAuthentication(formData: FormData) {
 const revokeCliSessionAction = defineAdministrationAction(
   {
     operation: "cli-authentication.revoke",
+    change: (input) => administrationRpcChange("AdminCli.revokeSession", input),
     failureCopy,
     schema: revocationSchema,
     capabilities: Layer.empty,
@@ -166,6 +170,7 @@ export async function revokeCliSession(formData: FormData) {
 const renameCliSessionAction = defineAdministrationAction(
   {
     operation: "cli-authentication.rename-session",
+    change: (input) => administrationRpcChange("AdminCli.renameSession", input),
     schema: renameCliSessionStandardSchema,
     failureCopy,
     fallback: m.adminCliRenameFailed,

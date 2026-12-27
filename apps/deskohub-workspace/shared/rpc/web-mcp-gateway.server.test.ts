@@ -11,7 +11,7 @@ import { ConfigProvider, Effect } from "effect";
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 
 const forwarded: (typeof HttpExchangeRequest.Type)[] = [];
-const reply: Effect.Effect<
+let reply: Effect.Effect<
   typeof HttpExchangeResponse.Type,
   GatewaySurfaceRejected
 > = Effect.succeed({
@@ -47,7 +47,9 @@ const checkRateLimit = mock(async () => rateLimit);
 const firewall = await import("@vercel/firewall");
 mock.module("@vercel/firewall", () => ({ ...firewall, checkRateLimit }));
 
-const { forwardWebMcp } = await import("./web-mcp-gateway.server");
+const { forwardWebMcp, routeWebMcp: runWebMcpRoute } = await import(
+  "./web-mcp-gateway.server"
+);
 
 let transport: string | undefined;
 
@@ -182,3 +184,33 @@ test.each([
     expect(checkRateLimit).not.toHaveBeenCalled();
   }
 );
+
+test("finishes a forwarded call after its client disconnects", async () => {
+  const received = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const answered = reply;
+  const previousTransport = process.env.WORKSPACE_WEB_MCP_TRANSPORT;
+  process.env.WORKSPACE_WEB_MCP_TRANSPORT = "rpc";
+  reply = Effect.sync(received.resolve).pipe(
+    Effect.andThen(Effect.promise(() => release.promise)),
+    Effect.andThen(answered)
+  );
+  try {
+    const client = new AbortController();
+    const response = runWebMcpRoute(
+      new Request(webMcpRequest("tools/list"), { signal: client.signal }),
+      noLocal
+    );
+    await received.promise;
+    client.abort();
+    release.resolve();
+
+    expect((await response).status).toBe(200);
+    expect(forwarded).toHaveLength(1);
+  } finally {
+    reply = answered;
+    if (previousTransport === undefined) {
+      delete process.env.WORKSPACE_WEB_MCP_TRANSPORT;
+    } else process.env.WORKSPACE_WEB_MCP_TRANSPORT = previousTransport;
+  }
+});

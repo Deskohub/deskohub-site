@@ -138,7 +138,6 @@ describe("native analytics consent evaluation", () => {
       isNativeAnalyticsConsentedForAccount(
         {
           consent: () => device.consent,
-          gate: () => consentAnalyticsGate(device.consent),
           accountCheck: () => device.check,
           readSession: () => signedInSession("acc-1"),
         },
@@ -154,7 +153,6 @@ describe("native analytics consent evaluation", () => {
     });
     const input = {
       consent: () => device.consent,
-      gate: () => consentAnalyticsGate(device.consent),
       accountCheck: () => device.check,
       readSession: () => signedInSession("acc-1"),
     };
@@ -188,7 +186,6 @@ describe("native analytics consent evaluation", () => {
       isNativeAnalyticsConsentedForAccount(
         {
           consent: () => loading.consent,
-          gate: () => consentAnalyticsGate(loading.consent),
           accountCheck: () => loading.check,
           readSession: () => signedInSession("acc-1"),
         },
@@ -217,7 +214,6 @@ describe("native analytics consent evaluation", () => {
         isNativeAnalyticsConsentedForAccount(
           {
             consent: () => device.consent,
-            gate: () => consentAnalyticsGate(device.consent),
             accountCheck: () => device.check,
             readSession: () => signedInSession("acc-1"),
           },
@@ -235,7 +231,6 @@ describe("native analytics consent evaluation", () => {
     device.check.settle("acc-1", nativeGrant);
     const base = {
       consent: () => device.consent,
-      gate: () => consentAnalyticsGate(device.consent),
       accountCheck: () => device.check,
     };
 

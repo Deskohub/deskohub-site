@@ -188,9 +188,11 @@ function setupAction(
   {
     pauseAt,
     failure,
+    replaced,
   }: {
     readonly pauseAt?: "session" | "dispatch";
     readonly failure?: CustomerPassPurchaseRefused["reason"] | "unconfirmed";
+    readonly replaced?: true;
   } = {}
 ) {
   const actionPaused = Promise.withResolvers<void>();
@@ -233,6 +235,7 @@ function setupAction(
               {
                 _tag: "CustomerPassPurchaseRefused",
                 reason: failure,
+                ...(replaced && { replacedByNewerPurchase: true }),
               },
               409
             )
@@ -395,7 +398,7 @@ test("Android draft launch only checks status after the app returns", async () =
 });
 
 test.each([
-  ["payment-in-progress", m.reservations_payment_retry_settling],
+  ["payment-in-progress", m.reservationPaymentRetrySettling],
   ["quote-expired", m.pass_purchase_status_quote_expired],
   ["holds-unavailable", m.pass_purchase_status_hold_unavailable],
 ] as const)(
@@ -413,6 +416,22 @@ test.each([
     }
   }
 );
+
+test("a refusal for a replaced purchase says a newer one replaced it", async () => {
+  const action = setupAction(status, {
+    failure: "holds-unavailable",
+    replaced: true,
+  });
+  try {
+    await action.mount();
+    await act(async () => action.payment().retry(approved));
+    expect(action.payment().notice).toBe(
+      m.pass_purchase_replaced({}, { locale: "en-US" })
+    );
+  } finally {
+    await action.dispose();
+  }
+});
 
 test("an uncertain dispatched payment starts settlement reconciliation", async () => {
   const action = setupAction(status, { failure: "unconfirmed" });

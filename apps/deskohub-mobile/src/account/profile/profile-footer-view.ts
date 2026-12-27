@@ -15,6 +15,8 @@ export type ProfileFooterMessage =
   | { readonly kind: "fix-fields"; readonly count: number }
   /** The fields to fix are on another screen sharing the draft. */
   | { readonly kind: "fix-elsewhere" }
+  /** The profile, read again, doesn't hold the changes yet. */
+  | { readonly kind: "not-saved" }
   /** The save request failed. */
   | { readonly kind: "failed"; readonly error: CustomerViewError };
 
@@ -23,6 +25,16 @@ export interface ProfileFooterView {
   readonly saveEnabled: boolean;
   readonly saving: boolean;
 }
+
+const isUnsettledSave = (state: ProfileSubmitState) =>
+  state._tag === "NotSaved" ||
+  (state._tag === "Failed" && state.error._tag === "Unconfirmed");
+
+const restingMessage = (
+  saving: boolean,
+  unsaved: boolean
+): ProfileFooterMessage | undefined =>
+  saving || unsaved ? undefined : { kind: "no-changes" };
 
 /**
  * The footer of a profile form for its submit state, whether the draft
@@ -47,12 +59,17 @@ export const profileFooterView = (
           ? { kind: "fix-fields", count }
           : { kind: "fix-elsewhere" };
       },
+      NotSaved: (): ProfileFooterMessage => ({ kind: "not-saved" }),
       Failed: ({ error }): ProfileFooterMessage => ({ kind: "failed", error }),
     })
   );
+  // A later account read can show that the save landed after all.
+  const settledSince = !unsaved && isUnsettledSave(state);
   return {
     message:
-      message ?? (!saving && !unsaved ? { kind: "no-changes" } : undefined),
+      message === undefined || settledSince
+        ? restingMessage(saving, unsaved)
+        : message,
     saveEnabled: unsaved && !saving,
     saving,
   };

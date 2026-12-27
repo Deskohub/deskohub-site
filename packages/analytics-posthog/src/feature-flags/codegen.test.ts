@@ -127,10 +127,13 @@ describe("generatePostHogFeatureFlagSnapshot", () => {
         }).pipe(respondWith(definitions))
       );
 
-      expect(result).toEqual({ flagCount: 2 });
+      expect(result.constantValues).toEqual({
+        feature_a: true,
+        feature_c: null,
+      });
       expect(await import(snapshot)).toHaveProperty(
-        "postHogFeatureFlagSnapshot.constantValues",
-        { feature_a: true, feature_c: null }
+        "postHogFeatureFlagSnapshot",
+        result
       );
     });
   });

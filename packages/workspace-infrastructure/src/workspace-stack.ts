@@ -51,10 +51,7 @@ import {
   queueProps,
   queuePublishers,
 } from "./resources/queue-declarations";
-import {
-  sandboxProofScheduleJobs,
-  scheduleJobProps,
-} from "./resources/schedule-declarations";
+import { scheduleJobProps } from "./resources/schedule-declarations";
 import {
   apiServiceProps,
   webhooksServiceProps,
@@ -132,10 +129,6 @@ export const declareWorkspaceFoundation = Effect.fn(
         )
       )
     : [];
-  const proofJobs = yield* Effect.forEach(
-    sandboxProofScheduleJobs(config),
-    ({ id, props }) => CloudScheduler.Job(id, props)
-  );
   yield* Effect.forEach(alertPolicyDeclarations(config), ({ id, props }) =>
     Monitoring.AlertPolicy(id, props)
   );
@@ -157,7 +150,7 @@ export const declareWorkspaceFoundation = Effect.fn(
     repository: repository.name,
     mobileUpdatesBucket: mobileUpdates.bucketName,
     queues: queues.map((queue) => queue.name),
-    jobs: [...jobs, ...proofJobs].map((job) => job.name),
+    jobs: jobs.map((job) => job.name),
   };
 });
 

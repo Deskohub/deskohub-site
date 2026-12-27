@@ -1,4 +1,8 @@
 import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
+import {
+  reportAnsweredFailure,
+  reportChanged,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { getMeetingRoomEarlySetupField } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup";
 import { findMeetingRoomReservationDuration } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-time";
 import { getOfficeReservationSelection } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
@@ -118,6 +122,15 @@ const isComplete = Match.type<StoredWorkspaceReservationDetails>().pipe(
       seats !== undefined && dayCount !== undefined,
   })
 );
+
+/** A batch that could resolve none of its incomplete rows did nothing. */
+const reportBatch = ({
+  unresolved,
+  updated,
+}: ReservationProductDetailsBackfillBatch) =>
+  updated === 0 && unresolved.length > 0
+    ? reportAnsweredFailure("ReservationProductDetailsUnresolved")
+    : reportChanged(updated > 0);
 
 const unresolvedRow = ({
   row,
@@ -390,7 +403,8 @@ export class ReservationProductDetailsBackfill extends Context.Service<
                   unresolved: [...triaged.unresolved, ...resolution.unresolved],
                   nextCursor: nextCursor({ rows }),
                 })
-              )
+              ),
+              Effect.tap(reportBatch)
             )
         ),
       } satisfies IReservationProductDetailsBackfill;

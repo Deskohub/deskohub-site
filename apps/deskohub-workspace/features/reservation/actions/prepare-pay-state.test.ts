@@ -78,6 +78,7 @@ import {
   CheckoutPricingServiceMock,
   customerQuotePricingFrom,
 } from "@/features/checkout/backend/checkout/checkout-pricing.service.mock";
+import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
 import {
   checkoutAttemptIdSchema,
@@ -808,7 +809,8 @@ const runReusableReservationScenario = async (input: {
     input.findSupersedableByAgentClient ?? mock(() => Effect.succeed([]));
   const createDraft = input.createDraft ?? mock(() => Effect.die("unused"));
   const claimHoldCreation =
-    input.claimHoldCreation ?? mock(() => Effect.succeed(true));
+    input.claimHoldCreation ??
+    mock(() => Effect.succeed(Temporal.Now.instant()));
   const findById = input.findById ?? mock(() => Effect.succeed(null));
   const claimSupersessionCancellation =
     input.claimSupersessionCancellation ?? mock(() => Effect.succeed(null));
@@ -944,6 +946,7 @@ const runReusableReservationScenario = async (input: {
       findByAttemptKeys:
         input.findByAttemptKeys ?? mock(() => Effect.succeed(null)),
       findLatestByAgentSelectionKey,
+      findLatestByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findSupersedableByAgentClient,
       findCurrentByCheckoutSessionKey:
         input.findCurrentByCheckoutSessionKey ??
@@ -978,8 +981,7 @@ const runReusableReservationScenario = async (input: {
     recordCheckoutAnalytics().layer,
     Layer.mock(DotyposService, {
       findOrCreateCustomer,
-      getReservationStatus,
-      cancelReservation,
+      ...holdReleaseDotypos({ getReservationStatus, cancelReservation }),
       createReservation,
     })
   );
@@ -1266,7 +1268,7 @@ const runMeetingRoomNewHoldScenario = async (
       findCurrentByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findStoredCheckoutSessionKey: mock(() => Effect.succeed(null)),
       createDraft,
-      claimHoldCreation: mock(() => Effect.succeed(true)),
+      claimHoldCreation: mock(() => Effect.succeed(Temporal.Now.instant())),
       attachHold,
       findById: mock(() => Effect.succeed(null)),
       releaseHoldCreation: mock(() => Effect.void),
@@ -4445,12 +4447,26 @@ describe("prepareWorkspacePayState", () => {
     });
 
     test("resolves the Dotypos customer from the submitted contact without an account booking", async () => {
+      const customerEmailLockProbe = { held: false };
+      const findOrCreateCustomer = mock(() =>
+        Effect.sync(() => {
+          expect(customerEmailLockProbe.held).toBe(true);
+          return { id: "customer-id" };
+        })
+      );
       const scenario = await runReusableReservationScenario({
+        accountAuthority: {
+          session: {},
+          activityState: "active",
+          customerEmailLockProbe,
+        },
+        findOrCreateCustomer,
         findByAttemptKeys: mock(() => Effect.succeed(null)),
         createDraft: createFreshDraft(),
       });
 
       expect(scenario.result?.status).toBe("ready");
+      expect(customerEmailLockProbe.held).toBe(false);
       expect(scenario.peekStanding).not.toHaveBeenCalled();
       expect(scenario.findOrCreateCustomer).toHaveBeenCalledTimes(1);
       expect(scenario.findOrCreateCustomer.mock.calls[0]?.[0]).toMatchObject({

@@ -6,7 +6,7 @@ import {
   previewFoundationLogicalIds,
   previewQueueLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { readPreviewFoundation } from "./foundation-inventory.mjs";
+import { readPinnedPreviewFoundation, readPreviewFoundation } from "./foundation-inventory.mjs";
 import { foundationSandbox } from "./foundation.test-utils.mjs";
 import { desiredFor, queueName } from "./queue.test-utils.mjs";
 import { previewStagePrefix, previewStateKey } from "./preview-state.mjs";
@@ -33,7 +33,7 @@ const fixture = () => {
 const stageListing = (url) => url.hostname === "storage.googleapis.com" && url.searchParams.get("prefix") === prefix;
 
 describe("first draining foundation", () => {
-  test("pins all state rows, direct policies, account identities and the empty secret", async () => {
+  test("pins all state rows, direct policies, account identities and both empty secrets", async () => {
     const { own, other, calls } = fixture();
     const [one, two] = await Promise.all([own, other].map(({ options }) => readPreviewFoundation(options)));
     assert.ok(one);
@@ -47,6 +47,9 @@ describe("first draining foundation", () => {
     });
     assert.equal(one.database.etag, own.secret.live.etag);
     assert.equal(one.access, own.accessPolicy.etag);
+    assert.equal(one.settings.generation, own.receipt.PreviewEnvironmentSettingsSecret);
+    assert.equal(one.settingsAccess, own.settingsPolicy.etag);
+    assert.equal(Object.hasOwn(one, "settingsVersion"), false);
     assert.equal(one.accountPolicies.api, "AgME");
     assert.equal(one.queuePolicies[topic], "BwU=");
     assert.equal(calls.filter(({ url }) => stageListing(url)).length, 2);
@@ -108,6 +111,11 @@ describe("first draining foundation", () => {
       });
     }],
     ["an unexpected account ID", ({ own }) => { own.accounts.values().next().value.live.uniqueId = "109999999999999999999"; }],
+    ["a missing settings container", ({ own, secrets }) => { secrets.delete(own.settings.live.name); }],
+    ["an existing settings version", ({ own }) => { own.settingsVersions.versions = [{ name: own.settings.live.name + "/versions/1" }]; }],
+    ["a settings grant on the database", ({ own, queues }) => { queues.objects.get(key("PreviewEnvironmentSettingsSecretAccessorApi")).body.props.name = own.secret.live.name; }],
+    ["a settings policy with a missing reader", ({ own }) => { own.settingsPolicy.bindings[0].members.pop(); }],
+    ["reused settings metadata from the database", ({ own }) => { own.settings.live.labels = own.secret.live.labels; }],
     ["a database secret version", ({ own }) => { own.versions.versions = [{ name: own.secret.live.name + "/versions/1" }]; }],
     ["a foreign database owner", ({ own }) => { own.secret.live.labels["alchemy-stage"] = sibling.environment_id; }],
     ["the wrong database access", ({ own }) => { own.accessPolicy.bindings[0].members.pop(); }],
@@ -155,4 +163,48 @@ describe("first draining foundation", () => {
       assert.equal(count, 2);
     });
   }
+});
+
+describe("pinned PR application settings", () => {
+  const created = { version: "1", createTime: "2026-12-15T10:38:00Z", etag: '"version-one"' };
+
+  const pinnedVersion = (entry) => ({
+    name: `${entry.secret.live.name}/versions/1`,
+    createTime: created.createTime,
+    state: "ENABLED",
+    replicationStatus: { userManaged: { replicas: [{ location: desired.resources.region }] } },
+    etag: created.etag,
+    clientSpecifiedPayloadChecksum: true,
+  });
+
+  const pinnedFixture = () => {
+    const world = fixture();
+    const versionByPath = new Map();
+    for (const entry of [world.own, world.other]) {
+      const version = pinnedVersion(entry);
+      entry.versions.versions = [version];
+      versionByPath.set(`/v1/${version.name}`, version);
+      const settings = { ...pinnedVersion({ secret: entry.settings }), etag: '"settings-version"' };
+      entry.settingsVersions.versions = [settings];
+      versionByPath.set(`/v1/${settings.name}`, settings);
+    }
+    world.hooks.push((url) => {
+      if (url.hostname === "secretmanager.googleapis.com" && versionByPath.has(url.pathname)) {
+        return Response.json(versionByPath.get(url.pathname));
+      }
+    });
+    return world;
+  };
+
+  test("requires one enabled pinned settings version independently of the database version", async () => {
+    const { own } = pinnedFixture();
+    const current = () => readPinnedPreviewFoundation(own.options, created);
+    assert.deepEqual((await current())?.settingsVersion, { ...created, etag: '"settings-version"' });
+    const [settings] = own.settingsVersions.versions;
+    for (const damaged of [[], [settings, settings], [{ ...settings, state: "DISABLED" }],
+      [{...settings, etag: '"different"'}], [{ ...settings, name: own.secret.live.name + "/versions/1" }]]) {
+      own.settingsVersions.versions = damaged;
+      assert.equal(await current(), undefined);
+    }
+  });
 });

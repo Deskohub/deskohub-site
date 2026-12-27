@@ -11,11 +11,18 @@ import {
   markdownPlainText,
 } from "@/shared/markdown/markdown.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import { coworkReservationPageMarkdown } from "./cowork-reservation-page-markdown";
+import {
+  type CoworkReservationPageReleases,
+  coworkReservationPageMarkdown,
+} from "./cowork-reservation-page-markdown";
 
 const discountValue = 5_000;
 
-const render = (locale: Locale, discount = 0) =>
+const render = (
+  locale: Locale,
+  discount = 0,
+  releases: Partial<CoworkReservationPageReleases> = {}
+) =>
   serializeMarkdown(
     coworkReservationPageMarkdown(
       locale,
@@ -23,7 +30,8 @@ const render = (locale: Locale, discount = 0) =>
         discountValue: discount,
         locale,
         office: {},
-      })
+      }),
+      { passesReleased: false, teamTablePublished: false, ...releases }
     )
   );
 
@@ -102,5 +110,18 @@ describe.each(locales)("coworkReservationPageMarkdown in %s", (locale) => {
     expect(markdownLinkUrls(render(locale))).toEqual([
       "https://workspace.deskohub.cz/reservation/cowork",
     ]);
+  });
+
+  test("links each released alternative to a day booking before the booking link", () => {
+    const teamTable = "https://workspace.deskohub.cz/reservation/table";
+    const pricing = "https://workspace.deskohub.cz/pricing";
+    const booking = "https://workspace.deskohub.cz/reservation/cowork";
+
+    expect(
+      markdownLinkUrls(render(locale, 0, { passesReleased: true }))
+    ).toEqual([pricing, booking]);
+    expect(
+      markdownLinkUrls(render(locale, 0, { teamTablePublished: true }))
+    ).toEqual([teamTable, booking]);
   });
 });

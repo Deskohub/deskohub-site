@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as BunServices from "@effect/platform-bun/BunServices";
 import { havePropsChanged } from "alchemy";
 import { isOutput } from "alchemy/Output";
+import * as Clock from "effect/Clock";
+import * as Console from "effect/Console";
+import { Command } from "effect/cli";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -9,6 +16,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import {
   ImageDigest,
@@ -16,7 +24,6 @@ import {
   type WorkspaceWorkload,
 } from "../config/stack-config";
 import {
-  hostedProofConfig,
   previewConfig,
   sandboxConfig,
 } from "../config/stack-config.test-utils";
@@ -33,9 +40,11 @@ import {
   declareWorkspaceServices,
 } from "../workspace-stack";
 import { requireRecordCoversLiveService } from "./live-release-services";
+import { ReleaseStack, releaseCommand } from "./release-command";
 import {
   applyReleaseFoundation,
-  deliverRelease,
+  confirmRelease,
+  deliverRelease as deliverUnverified,
   promoteRelease,
   type ReleaseReadbackPolicy,
   readFencedReleaseRecord,
@@ -53,6 +62,7 @@ import {
 } from "./release-image-pins.test-utils";
 import {
   ReleaseImagePins,
+  ReleaseReadbackUnavailable,
   ReleaseServiceApply,
   ReleaseServiceApplyFailed,
   ReleaseServiceReadback,
@@ -68,6 +78,7 @@ import {
 import {
   makeInMemoryReleaseRecordStore,
   ReleaseRecordStore,
+  ReleaseStoreUnavailable,
   runReleaseStep,
 } from "./release-record-store";
 import {
@@ -89,10 +100,29 @@ const policy: ReleaseReadbackPolicy = {
   spacing: Duration.zero,
 };
 
+/** Deliver one build whose checks pass, so it becomes the good release. */
+const deliverRelease = (
+  ...[config, input, readbackPolicy]: Parameters<typeof deliverUnverified>
+) =>
+  Effect.gen(function* () {
+    const { releaseId } = yield* deliverUnverified(
+      config,
+      input,
+      readbackPolicy
+    );
+    const confirmed = yield* confirmRelease(config, releaseId, readbackPolicy);
+    if (confirmed === null) {
+      return yield* Effect.die("a confirmed release is active");
+    }
+    return confirmed;
+  });
+
 interface FakeCloudRunOptions {
   /** Fail the apply of these generations before the process starts. */
   readonly notStartedApplyOf?: ReadonlySet<number>;
-  /** Fail the apply of these generations as if the run died mid-apply. */
+  /** Fail the plan of these generations, before anything is deployed. */
+  readonly failPlanOf?: ReadonlySet<number>;
+  /** Fail the deploy of these generations as if the run died mid-apply. */
   readonly interruptApplyOf?: ReadonlySet<number>;
   /** Readback keeps showing the old traffic for this many reads per apply. */
   readonly trafficLagReads?: number;
@@ -129,6 +159,12 @@ interface CloudRunFaults {
   unsettledWorkerReads?: number;
   /** Services report a rollout in progress. */
   reconciling?: boolean;
+  /** This many plans fail while a killed deploy's state lease lasts. */
+  leasedPlans?: number;
+  /** Services report a rollout in progress for this many API reads. */
+  reconcilingReads?: number;
+  /** Cloud Run deleted these revisions. */
+  goneRevisions?: ReadonlySet<string>;
   /** The live API template's revision is not ready. */
   failedTemplate?: boolean;
   /** The stack config the apply declares from, after a config change. */
@@ -145,6 +181,7 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
   Effect.gen(function* () {
     const store = yield* ReleaseRecordStore;
     const faults: CloudRunFaults = { resolvedDigest: options.resolvedDigest };
+    /** The generation of each deploy, in order. */
     const applies: Array<number | null> = [];
     const revisions = new Map<string, ImageDigest>();
     /** The spec fingerprint each revision was created with. */
@@ -160,7 +197,7 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
       readonly revision: string | undefined;
       readonly specFingerprint: string | undefined;
     }> = [];
-    /** The API template each plan previewed, in order. */
+    /** The API template each `plan` command previewed, in order. */
     const plannedTemplates: Array<string | undefined> = [];
     /** Every stack run's declared record and clock, in order. */
     const stackRuns: Array<{
@@ -183,13 +220,27 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
               reason: "the apply command did not start",
             });
           }
-          applies.push(generation);
+          const planning = request.action === "plan";
+          if (!planning) {
+            applies.push(generation);
+          }
           const failed = (reason: string) =>
             new ReleaseServiceApplyFailed({
               generation,
-              outcome: "unknown",
+              outcome: planning ? "not-started" : "unknown",
               reason,
             });
+          if (planning && (faults.leasedPlans ?? 0) > 0) {
+            faults.leasedPlans = (faults.leasedPlans ?? 0) - 1;
+            return yield* failed("another deploy holds the state lease");
+          }
+          if (
+            planning &&
+            generation !== null &&
+            options.failPlanOf?.has(generation)
+          ) {
+            return yield* failed("a permission is missing");
+          }
           // The stack's own checks: the held lock's token, then the fence.
           const record = yield* (
             generation === null
@@ -205,10 +256,13 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
           ) {
             return yield* failed("ReleaseWriterLost");
           }
-          yield* (options.afterRecordRead?.(request) ?? Effect.void).pipe(
-            Effect.provideService(ReleaseRecordStore, store)
-          );
+          if (!planning) {
+            yield* (options.afterRecordRead?.(request) ?? Effect.void).pipe(
+              Effect.provideService(ReleaseRecordStore, store)
+            );
+          }
           if (
+            !planning &&
             generation !== null &&
             options.interruptApplyOf?.has(generation)
           ) {
@@ -229,11 +283,13 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
             declaring,
             now: yield* DateTime.now,
           });
-          if (request.action === "plan") {
-            plannedTemplates.push(
-              apiServiceProps(config, declaring, yield* DateTime.now)?.template
-                ?.revision
-            );
+          if (planning) {
+            if (record.writer.operation === "plan") {
+              plannedTemplates.push(
+                apiServiceProps(config, declaring, yield* DateTime.now)
+                  ?.template?.revision
+              );
+            }
             return;
           }
           if (request.scope === "absence") {
@@ -379,11 +435,15 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
             return visible;
           }
           visible = api;
+          const rollingOut = (faults.reconcilingReads ?? 0) > 0;
+          if (rollingOut) {
+            faults.reconcilingReads = (faults.reconcilingReads ?? 0) - 1;
+          }
           return api === null
             ? null
             : {
                 ...api,
-                reconciling: faults.reconciling === true,
+                reconciling: rollingOut || faults.reconciling === true,
                 templateReady: faults.failedTemplate !== true,
               };
         }),
@@ -392,7 +452,7 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
           Effect.provideService(ReleaseRecordStore, store),
           Effect.orDie,
           Effect.as(
-            revisions.has(revision)
+            revisions.has(revision) && !faults.goneRevisions?.has(revision)
               ? {
                   revision,
                   imageDigest: revisions.get(revision) ?? null,
@@ -435,7 +495,32 @@ const setup = (
   registryOptions?: FakeImageRegistryOptions
 ) =>
   Effect.gen(function* () {
-    const store = yield* makeInMemoryReleaseRecordStore(emptyReleaseRecord);
+    const reachable = yield* makeInMemoryReleaseRecordStore(emptyReleaseRecord);
+    /** How many of the next calls Google Cloud does not answer. */
+    const outages = { store: 0, readback: 0, lostAnswers: 0 };
+    const answers = (service: "store" | "readback") => {
+      outages[service] = Math.max(0, outages[service] - 1);
+      return outages[service] === 0;
+    };
+    const storeDown = (operation: "read" | "write") =>
+      new ReleaseStoreUnavailable({
+        operation,
+        status: 503,
+        reason: "Cloud Storage answered 503",
+      });
+    const store = ReleaseRecordStore.of({
+      read: Effect.suspend(() =>
+        answers("store") ? reachable.read : Effect.fail(storeDown("read"))
+      ),
+      write: (record, version) =>
+        Effect.suspend(() => {
+          if (!answers("store")) return Effect.fail(storeDown("write"));
+          const written = reachable.write(record, version);
+          if (outages.lostAnswers === 0) return written;
+          outages.lostAnswers -= 1;
+          return Effect.andThen(written, Effect.fail(storeDown("write")));
+        }),
+    });
     const cloudRun = yield* makeFakeCloudRun(options).pipe(
       Effect.provideService(ReleaseRecordStore, store)
     );
@@ -463,11 +548,26 @@ const setup = (
       effect.pipe(
         Effect.provideService(ReleaseRecordStore, store),
         Effect.provideService(ReleaseServiceApply, apply),
-        Effect.provideService(ReleaseServiceReadback, cloudRun.readback),
+        Effect.provideService(ReleaseServiceReadback, {
+          ...cloudRun.readback,
+          service: (workload) =>
+            Effect.suspend(() =>
+              answers("readback")
+                ? cloudRun.readback.service(workload)
+                : Effect.fail(
+                    new ReleaseReadbackUnavailable({
+                      resource: workload,
+                      status: 503,
+                      reason: "Cloud Run answered HTTP 503",
+                    })
+                  )
+            ),
+        }),
         Effect.provideService(ReleaseImagePins, registry.registry)
       );
     return {
       store,
+      outages,
       events,
       registry,
       applies: cloudRun.applies,
@@ -1452,14 +1552,20 @@ describe("release writer lock", () => {
   test("a plain stack run applies unfenced and releases the lock", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
-        const { store, applies, provide } = yield* setup();
+        const { store, applies, stackRuns, provide } = yield* setup();
         yield* provide(deliver(shaA, digestA));
         yield* provide(runStack(sandboxConfig, "deploy"));
         yield* provide(runStack(sandboxConfig, "plan"));
-        return { applies, record: (yield* store.read).record };
+        return { applies, stackRuns, record: (yield* store.read).record };
       })
     );
-    expect(result.applies.slice(-2)).toEqual([null, null]);
+    expect(result.applies.at(-1)).toBeNull();
+    // A deploy is planned first; the plan command deploys nothing.
+    expect(result.stackRuns.slice(-3).map(({ action }) => action)).toEqual([
+      "plan",
+      "deploy",
+      "plan",
+    ]);
     expect(result.record.writer).toBeNull();
   });
 });
@@ -1725,15 +1831,21 @@ describe("declared API template", () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
         const { store, faults, applies, declaredTemplates, provide } =
-          yield* setup({ notStartedApplyOf: new Set([7]) });
+          yield* setup({ interruptApplyOf: new Set([7]) });
         yield* provide(deliver(shaA, digestA));
         yield* provide(deliver(shaB, digestB));
         faults.failedTemplate = true;
-        // The restore mints a name, but its apply never starts.
-        const notStarted = yield* provide(
+        // The restore mints a name, but its apply dies before the template.
+        const interrupted = yield* provide(
           restoreFirst((yield* store.read).record.generation).pipe(Effect.exit)
         );
         faults.failedTemplate = false;
+        yield* provide(
+          unlockReleaseWriter(
+            sandboxConfig,
+            fingerprintOf((yield* store.read).record)
+          )
+        );
         const pending = (yield* store.read).record;
         faults.config = changed;
         const appliesBefore = applies.length;
@@ -1753,7 +1865,7 @@ describe("declared API template", () => {
           )
         );
         return {
-          notStarted,
+          interrupted,
           pending,
           refused,
           newApplies,
@@ -1764,11 +1876,7 @@ describe("declared API template", () => {
         };
       })
     );
-    expect(errorOf(result.notStarted)).toMatchObject({
-      outcome: "not-started",
-    });
-    // The outcome was known, so the lock was released.
-    expect(result.pending.writer).toBeNull();
+    expect(errorOf(result.interrupted)).toMatchObject({ outcome: "unknown" });
     expect(result.pending.materialized?.template?.revision).toBe(
       "workspace-api-r1-aaaaaaa-t7"
     );
@@ -2110,8 +2218,8 @@ interface StackRun {
 const declaredStackProps = async ({ declaring, now }: StackRun) => {
   const { exit, resources } = await evaluate(
     Effect.gen(function* () {
-      yield* declareWorkspaceFoundation(hostedProofConfig);
-      yield* declareWorkspaceServices(hostedProofConfig, declaring, now);
+      yield* declareWorkspaceFoundation(sandboxConfig);
+      yield* declareWorkspaceServices(sandboxConfig, declaring, now);
     })
   );
   expect(exit._tag).toBe("Success");
@@ -2132,11 +2240,9 @@ describe("release plan after a release command", () => {
     const checkpoints = await Effect.runPromise(
       Effect.gen(function* () {
         // The third delivery's staging apply (generation 7) is interrupted.
-        const { store, stackRuns, faults, provide } = yield* setup({
+        const { store, stackRuns, provide } = yield* setup({
           interruptApplyOf: new Set([7]),
         });
-        // The stack declares the hosted proof's config.
-        faults.config = hostedProofConfig;
         const checkpoints: Array<{
           readonly step: string;
           readonly deploy: StackRun;
@@ -2146,7 +2252,7 @@ describe("release plan after a release command", () => {
         const planAfter = (step: string) =>
           Effect.gen(function* () {
             const deploy = stackRuns.findLast((run) => run.action === "deploy");
-            yield* provide(runStack(hostedProofConfig, "plan"));
+            yield* provide(runStack(sandboxConfig, "plan"));
             const plan = stackRuns.at(-1);
             if (deploy === undefined || plan?.action !== "plan") {
               return yield* Effect.die(new Error(`no stack runs for ${step}`));
@@ -2154,9 +2260,7 @@ describe("release plan after a release command", () => {
             checkpoints.push({ step, deploy, plan });
           });
         const deliver = (sha: GitSha, imageDigest: ImageDigest) =>
-          provide(
-            deliverRelease(hostedProofConfig, { sha, imageDigest }, policy)
-          );
+          provide(deliverRelease(sandboxConfig, { sha, imageDigest }, policy));
 
         const first = yield* deliver(shaA, digestA);
         yield* planAfter("deliver v1");
@@ -2172,11 +2276,11 @@ describe("release plan after a release command", () => {
         const { writer } = (yield* store.read).record;
         yield* provide(
           unlockReleaseWriter(
-            hostedProofConfig,
+            sandboxConfig,
             writer === null ? "" : writerFingerprint(writer.holderDigest)
           )
         );
-        expect(yield* provide(recoverRelease(hostedProofConfig, policy))).toBe(
+        expect(yield* provide(recoverRelease(sandboxConfig, policy))).toBe(
           null
         );
         yield* deliver(shaC, digestC);
@@ -2188,7 +2292,7 @@ describe("release plan after a release command", () => {
         const { record } = yield* store.read;
         yield* provide(
           restoreRelease(
-            hostedProofConfig,
+            sandboxConfig,
             {
               releaseId: first.releaseId,
               expectedGeneration: record.generation,
@@ -2199,7 +2303,7 @@ describe("release plan after a release command", () => {
         yield* planAfter("restore v1");
 
         // What `release deploy` runs after the state snapshot is restored.
-        yield* provide(runStack(hostedProofConfig, "deploy"));
+        yield* provide(runStack(sandboxConfig, "deploy"));
         yield* planAfter("plain deploy");
         return checkpoints;
       })
@@ -2214,15 +2318,11 @@ describe("release plan after a release command", () => {
     ]);
     for (const { step, deploy, plan } of checkpoints) {
       const applied = apiServiceProps(
-        hostedProofConfig,
+        sandboxConfig,
         deploy.declaring,
         deploy.now
       );
-      const planned = apiServiceProps(
-        hostedProofConfig,
-        plan.declaring,
-        plan.now
-      );
+      const planned = apiServiceProps(sandboxConfig, plan.declaring, plan.now);
       expect({ step, planned }).toEqual({ step, planned: applied });
       if (applied === undefined || planned === undefined) {
         throw new Error(`${step} declared no API service`);
@@ -2233,7 +2333,7 @@ describe("release plan after a release command", () => {
         changed: false,
       });
       const deployedStack = await declaredStackProps(deploy);
-      // The hosted proof's whole stack: three private services, no edge.
+      // The whole stack: three private services, no edge.
       expect(Object.keys(deployedStack)).toEqual(
         expect.arrayContaining([
           "WorkspaceApi",
@@ -2337,9 +2437,7 @@ describe("coordinated release", () => {
             policy
           )
         );
-        const promoted = yield* provide(releaseBaseline);
-        expect(promoted.webhooksPresent).toBe(true);
-        expect(promoted.active?.imageDigest).toBe(digestB);
+        expect(faults.webhooksAbsent).toBe(false);
 
         yield* provide(
           restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
@@ -2390,10 +2488,929 @@ describe("coordinated release", () => {
         expect(restored.readback.every(({ traffic }) => traffic === null)).toBe(
           true
         );
-        expect(applies).toEqual([2, 3]);
+        expect(applies).toEqual([2, 2]);
       })
     );
   });
+});
+
+/**
+ * One coordinated release of B over a live A, up to its promotion. Tests
+ * then fail the promotion and run the workflow's own restore.
+ */
+const failedCutover = (options: FakeCloudRunOptions) =>
+  Effect.gen(function* () {
+    const harness = yield* setup(options);
+    const { provide, store } = harness;
+    yield* provide(
+      deliverRelease(sandboxConfig, { sha: shaA, imageDigest: digestA }, policy)
+    );
+    const baseline = yield* provide(releaseBaseline);
+    const staged = yield* provide(
+      stageRelease(
+        sandboxConfig,
+        {
+          sha: shaB,
+          imageDigest: digestB,
+          expectedGeneration: baseline.generation,
+        },
+        policy
+      )
+    );
+    const promotion = yield* provide(
+      promoteRelease(
+        sandboxConfig,
+        { releaseId: staged.releaseId, expectedGeneration: staged.generation },
+        policy
+      ).pipe(Effect.exit)
+    );
+    const rollback = provide(
+      restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
+    );
+    return {
+      ...harness,
+      baseline,
+      staged,
+      promotion,
+      rollback,
+      record: store.read.pipe(Effect.map(({ record }) => record)),
+    };
+  });
+
+// The first delivery ends at generation 3 and staging B writes 4, so the
+// promotion's apply runs at 5 and the workflow's restore at 6.
+const promotionGeneration = 5;
+const rollbackGeneration = 6;
+
+describe("a promotion that fails while planning", () => {
+  test("changes nothing, frees the lock and lets the next release start", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({
+          failPlanOf: new Set([promotionGeneration]),
+        });
+        expect(errorOf(cutover.promotion)).toMatchObject({
+          _tag: "ReleaseServiceApplyFailed",
+          outcome: "not-started",
+        });
+        expect(yield* cutover.record).toMatchObject({
+          writer: null,
+          pendingApply: null,
+          active: { releaseId: cutover.baseline.active?.releaseId },
+        });
+        const next = yield* cutover.provide(releaseBaseline);
+        expect(next.readback).toEqual(cutover.baseline.readback);
+        const restaged = yield* cutover.provide(
+          stageRelease(
+            sandboxConfig,
+            {
+              sha: shaC,
+              imageDigest: digestC,
+              expectedGeneration: next.generation,
+            },
+            policy
+          )
+        );
+        const promoted = yield* cutover.provide(
+          promoteRelease(
+            sandboxConfig,
+            {
+              releaseId: restaged.releaseId,
+              expectedGeneration: restaged.generation,
+            },
+            policy
+          )
+        );
+        expect(promoted.imageDigest).toBe(digestC);
+      })
+    ));
+
+  test("is rolled back by proving the baseline still serves, without a deploy", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({
+          failPlanOf: new Set([promotionGeneration]),
+        });
+        const before = [...cutover.applies];
+        const restored = yield* cutover.rollback;
+        expect(restored?.releaseId).toBe(cutover.baseline.active?.releaseId);
+        expect(cutover.applies).toEqual(before);
+        expect((yield* cutover.record).writer).toBeNull();
+      })
+    ));
+
+  test("still restores when the live services differ from the baseline", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({
+          failPlanOf: new Set([promotionGeneration]),
+        });
+        cutover.faults.webhooksAbsent = true;
+        const before = cutover.applies.length;
+        yield* cutover.rollback;
+        expect(cutover.applies.length).toBe(before + 1);
+        const live = yield* cutover.provide(releaseBaseline);
+        expect(live.webhooksPresent).toBe(true);
+      })
+    ));
+});
+
+describe("a promotion that fails while applying", () => {
+  const interrupted = new Set([promotionGeneration]);
+
+  test("is rolled back by the workflow without a manual unlock", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({ interruptApplyOf: interrupted });
+        expect((yield* cutover.record).writer).toMatchObject({
+          operation: "promote",
+          state: "in-doubt",
+        });
+        const restored = yield* cutover.rollback;
+        expect(restored?.releaseId).toBe(cutover.baseline.active?.releaseId);
+        expect(yield* cutover.record).toMatchObject({
+          writer: null,
+          pendingApply: null,
+        });
+        const live = yield* cutover.provide(releaseBaseline);
+        expect(live.active?.imageDigest).toBe(digestA);
+      })
+    ));
+
+  test("is rolled back only once its last rollout has ended", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({ interruptApplyOf: interrupted });
+        cutover.faults.reconciling = true;
+        const early = yield* Effect.exit(cutover.rollback);
+        expect(errorOf(early)).toMatchObject({
+          _tag: "ReleaseServicesReconciling",
+        });
+        expect((yield* cutover.record).writer).toMatchObject({
+          operation: "promote",
+          state: "in-doubt",
+        });
+        cutover.faults.reconciling = false;
+        cutover.faults.reconcilingReads = 1;
+        yield* cutover.rollback;
+        expect((yield* cutover.record).writer).toBeNull();
+      })
+    ));
+
+  test("is rolled back once a killed deploy's state lease has expired", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({ interruptApplyOf: interrupted });
+        cutover.faults.leasedPlans = 3;
+        yield* cutover.rollback;
+        expect((yield* cutover.record).writer).toBeNull();
+      })
+    ));
+
+  test("stays locked while its holder may still be running", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({ interruptApplyOf: interrupted });
+        const { record, version } = yield* cutover.store.read;
+        if (record.writer === null) {
+          throw new Error("expected a lock");
+        }
+        yield* cutover.store.write(
+          { ...record, writer: { ...record.writer, state: "held" } },
+          version
+        );
+        const before = [...cutover.applies];
+        const refused = yield* Effect.exit(cutover.rollback);
+        expect(errorOf(refused)).toMatchObject({
+          _tag: "ReleaseWriterBusy",
+          state: "held",
+        });
+        expect(cutover.applies).toEqual(before);
+        expect((yield* cutover.record).writer?.state).toBe("held");
+      })
+    ));
+
+  test("keeps every other writer out", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({ interruptApplyOf: interrupted });
+        const { provide, baseline, staged } = cutover;
+        const generation = (yield* cutover.record).generation;
+        const attempts = [
+          provide(
+            restoreRelease(
+              sandboxConfig,
+              {
+                releaseId: ReleaseId.make("r1-aaaaaaa"),
+                expectedGeneration: generation,
+              },
+              policy
+            )
+          ).pipe(Effect.exit),
+          provide(recoverRelease(sandboxConfig, policy)).pipe(Effect.exit),
+          provide(applyReleaseFoundation(sandboxConfig)).pipe(Effect.exit),
+          // Evidence of another release is no claim to this one's lock.
+          provide(
+            restoreCoordinatedRelease(
+              sandboxConfig,
+              {
+                baseline,
+                staged: { ...staged, releaseId: ReleaseId.make("r4-ccccccc") },
+              },
+              policy
+            )
+          ).pipe(Effect.exit),
+        ];
+        for (const attempt of attempts) {
+          const refused = yield* attempt;
+          expect(errorOf(refused)).toMatchObject({
+            _tag: "ReleaseWriterBusy",
+          });
+        }
+      })
+    ));
+
+  test("a lock another operation left in doubt is never taken over", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({ interruptApplyOf: interrupted });
+        const { record, version } = yield* cutover.store.read;
+        if (record.writer === null) {
+          throw new Error("expected a lock");
+        }
+        yield* cutover.store.write(
+          { ...record, writer: { ...record.writer, operation: "restore" } },
+          version
+        );
+        const refused = yield* Effect.exit(cutover.rollback);
+        expect(errorOf(refused)).toMatchObject({ _tag: "ReleaseWriterBusy" });
+      })
+    ));
+
+  test.each([
+    ["planning", { failPlanOf: new Set([rollbackGeneration]) }],
+    [
+      "applying",
+      {
+        interruptApplyOf: new Set([promotionGeneration, rollbackGeneration]),
+      },
+    ],
+  ])("stays in doubt when its rollback fails while %s", (_phase, faults) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({
+          interruptApplyOf: interrupted,
+          ...faults,
+        });
+        expect(Exit.isFailure(yield* Effect.exit(cutover.rollback))).toBe(true);
+        expect((yield* cutover.record).writer).toMatchObject({
+          operation: "restore",
+          state: "in-doubt",
+        });
+      })
+    )
+  );
+
+  test("stays in doubt until readback shows the baseline serving", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const cutover = yield* failedCutover({ interruptApplyOf: interrupted });
+        cutover.faults.splitTraffic = true;
+        expect(errorOf(yield* Effect.exit(cutover.rollback))).toMatchObject({
+          _tag: "ReleaseApplyNotObserved",
+        });
+        expect((yield* cutover.record).writer?.state).toBe("in-doubt");
+      })
+    ));
+
+  test("a first release is rolled back to no services", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const interruptApplyOf = new Set([2]);
+        const { provide, store } = yield* setup({ interruptApplyOf });
+        const baseline = yield* provide(releaseBaseline);
+        const staged = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            { sha: shaA, imageDigest: digestA, expectedGeneration: 0 },
+            policy
+          )
+        );
+        const promotion = yield* provide(
+          promoteRelease(
+            sandboxConfig,
+            {
+              releaseId: staged.releaseId,
+              expectedGeneration: staged.generation,
+            },
+            policy
+          ).pipe(Effect.exit)
+        );
+        expect(Exit.isFailure(promotion)).toBe(true);
+        // The rollback removes the services at the promotion's generation.
+        interruptApplyOf.clear();
+        yield* provide(
+          restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
+        );
+        expect((yield* store.read).record).toMatchObject({
+          writer: null,
+          active: null,
+          pendingApply: null,
+          candidate: null,
+        });
+      })
+    ));
+});
+
+/**
+ * Runs the release commands as the workflow does: each writes the JSON the
+ * next one reads. Waits between attempts take no time.
+ */
+const commandLine = (
+  harness: Effect.Success<ReturnType<typeof setup>>,
+  directory: string
+) =>
+  Effect.fn("ReleaseDeliveryTest.command")(function* (
+    args: ReadonlyArray<string>,
+    file = "output.json"
+  ) {
+    const output: Array<string> = [];
+    const clock = yield* Clock.Clock;
+    const exit = yield* harness
+      .provide(
+        Command.runWith(releaseCommand, { version: "0.0.0" })(args).pipe(
+          Effect.provideService(ReleaseStack, sandboxConfig),
+          Effect.provideService(Console.Console, {
+            ...globalThis.console,
+            log: (...lines: ReadonlyArray<unknown>) => {
+              output.push(lines.join(" "));
+            },
+          } satisfies Console.Console),
+          Effect.provideService(Clock.Clock, {
+            currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+            currentTimeMillis: clock.currentTimeMillis,
+            currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+            currentTimeNanos: clock.currentTimeNanos,
+            monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+            monotonicTimeNanos: clock.monotonicTimeNanos,
+            sleep: () => Effect.void,
+          }),
+          Effect.provide(BunServices.layer)
+        )
+      )
+      .pipe(Effect.exit);
+    const path = join(directory, file);
+    yield* Effect.promise(() => Bun.write(path, output.join("\n")));
+    return { exit, path };
+  });
+
+/**
+ * A promotion of `sha` that goes live, up to where the workflow either
+ * confirms its checks or rolls it back, all through the real release commands.
+ */
+const settledCutover = Effect.fn("ReleaseDeliveryTest.settledCutover")(
+  function* (
+    harness: Effect.Success<ReturnType<typeof setup>>,
+    directory: string,
+    { sha, imageDigest }: { sha: GitSha; imageDigest: ImageDigest }
+  ) {
+    const run = commandLine(harness, directory);
+    const { record } = yield* harness.store.read;
+    const baseline = yield* run(["baseline"], "baseline.json");
+    const staged = yield* run(
+      [
+        "stage",
+        "--sha",
+        sha,
+        "--image-digest",
+        imageDigest,
+        "--expected-generation",
+        String(record.generation),
+      ],
+      "staged.json"
+    );
+    const { candidate, generation } = (yield* harness.store.read).record;
+    const promoted = yield* run([
+      "promote",
+      "--release-id",
+      candidate?.releaseId ?? "",
+      "--expected-generation",
+      String(generation),
+    ]);
+    expect(Exit.isSuccess(promoted.exit)).toBe(true);
+    return {
+      run,
+      record: harness.store.read.pipe(Effect.map(({ record }) => record)),
+      promoted: (yield* harness.store.read).record,
+      confirm: run(["confirm", "--release-id", candidate?.releaseId ?? ""]),
+      rollback: run([
+        "restore",
+        "--baseline",
+        baseline.path,
+        "--staged",
+        staged.path,
+      ]),
+    };
+  }
+);
+
+const inScratchDirectory = async <A, E>(
+  run: (directory: string) => Effect.Effect<A, E>
+) => {
+  const directory = await mkdtemp(join(tmpdir(), "workspace-release-"));
+  try {
+    return await Effect.runPromise(run(directory));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+};
+
+describe("a rollback after the release went live and a later check failed", () => {
+  const releaseB = { sha: shaB, imageDigest: digestB };
+
+  test("that fails while planning refuses the next release until recover finishes it", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const failPlanOf = new Set<number>();
+        const harness = yield* setup({ failPlanOf });
+        yield* harness.provide(deliver(shaA, digestA));
+        const cutover = yield* settledCutover(harness, directory, releaseB);
+        failPlanOf.add(cutover.promoted.generation + 1);
+        const failed = yield* cutover.rollback;
+        expect(errorOf(failed.exit)).toMatchObject({
+          _tag: "ReleaseServiceApplyFailed",
+          outcome: "not-started",
+        });
+        // The release that failed its checks still serves, so nothing may
+        // take it for a good one.
+        expect(yield* cutover.record).toMatchObject({
+          writer: null,
+          active: { imageDigest: digestA },
+          pendingApply: {
+            operation: "restore",
+            target: { imageDigest: digestA },
+          },
+        });
+        const next = yield* cutover.run(["baseline"]);
+        expect(errorOf(next.exit)).toMatchObject({
+          _tag: "ReleaseApplyPending",
+        });
+
+        failPlanOf.clear();
+        const recovered = yield* cutover.run(["recover"]);
+        expect(Exit.isSuccess(recovered.exit)).toBe(true);
+        const after = yield* harness.provide(releaseBaseline);
+        expect(after.active?.imageDigest).toBe(digestA);
+        expect(
+          after.readback.map(({ traffic }) => traffic?.servingImageDigest)
+        ).toEqual([digestA, digestA, digestA, digestA]);
+      })
+    ));
+
+  test("retries a plan that fails once", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const harness = yield* setup();
+        yield* harness.provide(deliver(shaA, digestA));
+        const cutover = yield* settledCutover(harness, directory, releaseB);
+        harness.faults.leasedPlans = 1;
+        const restored = yield* cutover.rollback;
+        expect(Exit.isSuccess(restored.exit)).toBe(true);
+        expect(yield* cutover.record).toMatchObject({
+          writer: null,
+          pendingApply: null,
+          active: { imageDigest: digestA },
+        });
+      })
+    ));
+
+  test("that fails before it is recorded leaves the release unverified", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const harness = yield* setup();
+        yield* harness.provide(deliver(shaA, digestA));
+        const cutover = yield* settledCutover(harness, directory, releaseB);
+        harness.registry.pins.clear();
+        harness.registry.missing.add(digestA);
+        const failed = yield* cutover.rollback;
+        expect(errorOf(failed.exit)).toMatchObject({
+          _tag: "ReleaseImageMissing",
+        });
+        expect(yield* cutover.record).toEqual(cutover.promoted);
+        const next = yield* cutover.run(["baseline"]);
+        expect(errorOf(next.exit)).toMatchObject({
+          _tag: "ReleaseApplyPending",
+          unverified: true,
+        });
+      })
+    ));
+
+  test("that fails before it is recorded locks releases once the checks were recorded", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const harness = yield* setup();
+        yield* harness.provide(deliver(shaA, digestA));
+        const cutover = yield* settledCutover(harness, directory, releaseB);
+        // The workflow was cancelled right after it recorded the checks.
+        expect(Exit.isSuccess((yield* cutover.confirm).exit)).toBe(true);
+        harness.registry.pins.clear();
+        harness.registry.missing.add(digestA);
+        yield* cutover.rollback;
+        expect(yield* cutover.record).toMatchObject({
+          active: { imageDigest: digestB },
+          pendingApply: null,
+          writer: { operation: "restore", state: "in-doubt" },
+        });
+        const next = yield* cutover.run(["baseline"]);
+        expect(errorOf(next.exit)).toMatchObject({ _tag: "ReleaseWriterBusy" });
+      })
+    ));
+
+  test("of a first release refuses the next one until the rollback runs again", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const failPlanOf = new Set<number>();
+        const harness = yield* setup({ failPlanOf });
+        const cutover = yield* settledCutover(harness, directory, releaseB);
+        // Removing the services has no traffic change to record.
+        failPlanOf.add(cutover.promoted.generation);
+        const failed = yield* cutover.rollback;
+        expect(errorOf(failed.exit)).toMatchObject({ outcome: "not-started" });
+        expect((yield* cutover.record).writer).toBeNull();
+        const next = yield* cutover.run(["baseline"]);
+        expect(errorOf(next.exit)).toMatchObject({
+          _tag: "ReleaseApplyPending",
+          unverified: true,
+        });
+
+        failPlanOf.clear();
+        const again = yield* cutover.rollback;
+        expect(Exit.isSuccess(again.exit)).toBe(true);
+        expect(yield* cutover.record).toMatchObject({
+          writer: null,
+          active: null,
+          pendingApply: null,
+        });
+      })
+    ));
+
+  test("chosen by an operator stays pending when its plan fails", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const failPlanOf = new Set<number>();
+        const harness = yield* setup({ failPlanOf });
+        yield* harness.provide(deliver(shaA, digestA));
+        const cutover = yield* settledCutover(harness, directory, releaseB);
+        failPlanOf.add(cutover.promoted.generation + 1);
+        yield* cutover.run([
+          "restore",
+          "--release-id",
+          cutover.promoted.active?.releaseId ?? "",
+          "--expected-generation",
+          String(cutover.promoted.generation),
+        ]);
+        expect(yield* cutover.record).toMatchObject({
+          writer: null,
+          pendingApply: { operation: "restore" },
+        });
+      })
+    ));
+});
+
+describe("a release whose checks never finished", () => {
+  const releaseB = { sha: shaB, imageDigest: digestB };
+  /** B live over a good A; the runner is lost before any check finishes. */
+  const unverifiedB = Effect.fn("ReleaseDeliveryTest.unverifiedB")(function* (
+    directory: string,
+    options?: FakeCloudRunOptions
+  ) {
+    const harness = yield* setup(options);
+    yield* harness.provide(deliver(shaA, digestA));
+    return {
+      ...harness,
+      ...(yield* settledCutover(harness, directory, releaseB)),
+    };
+  });
+
+  test("is never the release the next one would return to", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const cutover = yield* unverifiedB(directory);
+        const deploys = [...cutover.applies];
+        const generation = String(cutover.promoted.generation);
+        for (const command of [
+          ["baseline"],
+          ["deploy"],
+          [
+            ...["stage", "--sha", shaC, "--image-digest", digestC],
+            ...["--expected-generation", generation],
+          ],
+        ]) {
+          const next = yield* cutover.run(command);
+          expect(Exit.isFailure(next.exit), command[0]).toBe(true);
+        }
+        expect(errorOf((yield* cutover.run(["baseline"])).exit)).toMatchObject({
+          _tag: "ReleaseApplyPending",
+          unverified: true,
+        });
+        expect(cutover.applies).toEqual(deploys);
+        expect(yield* cutover.record).toMatchObject({
+          writer: null,
+          active: { imageDigest: digestA },
+        });
+      })
+    ));
+
+  test("becomes the release to return to once its checks are recorded", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const cutover = yield* unverifiedB(directory);
+        expect(Exit.isSuccess((yield* cutover.confirm).exit)).toBe(true);
+        const next = yield* cutover.provide(releaseBaseline);
+        expect(next.active?.imageDigest).toBe(digestB);
+        expect((yield* cutover.record).previous?.imageDigest).toBe(digestA);
+        // The workflow can still undo it if it was cancelled just then.
+        yield* cutover.rollback;
+        const restored = yield* cutover.provide(releaseBaseline);
+        expect(restored.active?.imageDigest).toBe(digestA);
+      })
+    ));
+
+  test("is not confirmed while a writer works or once it stopped serving", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const cutover = yield* unverifiedB(directory);
+        const locked = yield* cutover
+          .provide(
+            cutover.confirm.pipe(withReleaseWriter(sandboxConfig, "restore"))
+          )
+          .pipe(Effect.map(({ exit }) => errorOf(exit)));
+        expect(locked).toMatchObject({ _tag: "ReleaseCheckResultUnrecorded" });
+        cutover.faults.webhooksAbsent = true;
+        expect(errorOf((yield* cutover.confirm).exit)).toMatchObject({
+          _tag: "ReleaseNoLongerServes",
+        });
+        expect(yield* cutover.record).toEqual(cutover.promoted);
+      })
+    ));
+
+  test("is confirmed once a long outage of the store or of Cloud Run ends", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        for (const service of ["store", "readback"] as const) {
+          const cutover = yield* unverifiedB(directory);
+          cutover.outages[service] = 12;
+          const confirmed = yield* cutover.confirm;
+          expect(Exit.isSuccess(confirmed.exit), service).toBe(true);
+          expect((yield* cutover.record).active?.imageDigest).toBe(digestB);
+        }
+      })
+    ));
+
+  test("is confirmed when its write landed but every answer was lost", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const cutover = yield* unverifiedB(directory);
+        cutover.outages.lostAnswers = 1;
+        expect(Exit.isSuccess((yield* cutover.confirm).exit)).toBe(true);
+        const recorded = yield* cutover.store.read;
+        // Confirming it once more changes nothing.
+        expect(Exit.isSuccess((yield* cutover.confirm).exit)).toBe(true);
+        expect(yield* cutover.store.read).toEqual(recorded);
+        // Unless it stopped serving since.
+        cutover.faults.webhooksAbsent = true;
+        expect(errorOf((yield* cutover.confirm).exit)).toMatchObject({
+          _tag: "ReleaseNoLongerServes",
+        });
+      })
+    ));
+
+  test("stays live and refused when the outage never ends", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        for (const service of ["store", "readback"] as const) {
+          const cutover = yield* unverifiedB(directory);
+          const deploys = [...cutover.applies];
+          cutover.outages[service] = Number.POSITIVE_INFINITY;
+          expect(errorOf((yield* cutover.confirm).exit)).toMatchObject({
+            _tag: "ReleaseCheckResultUnrecorded",
+          });
+          cutover.outages[service] = 0;
+          expect(yield* cutover.record).toEqual(cutover.promoted);
+          expect(cutover.applies).toEqual(deploys);
+          expect(
+            errorOf((yield* cutover.run(["baseline"])).exit)
+          ).toMatchObject({ unverified: true });
+        }
+      })
+    ));
+
+  test("is reported as gone when someone restored Cloud Run, whose rollback then has nothing left to do", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const cutover = yield* unverifiedB(directory);
+        yield* cutover.run([
+          "restore",
+          "--release-id",
+          cutover.promoted.active?.releaseId ?? "",
+          "--expected-generation",
+          String(cutover.promoted.generation),
+        ]);
+        const failed = errorOf((yield* cutover.confirm).exit);
+        expect(failed).toMatchObject({ _tag: "ReleaseNoLongerServes" });
+        // The workflow reads this exit code to return Vercel as well.
+        expect(Runtime.getErrorExitCode(failed)).toBe(3);
+        const deploys = [...cutover.applies];
+        const rollback = yield* cutover.rollback;
+        expect(Exit.isSuccess(rollback.exit)).toBe(true);
+        expect(cutover.applies).toEqual(deploys);
+        // It proves that the baseline serves; it never assumes it.
+        cutover.faults.webhooksAbsent = true;
+        expect(errorOf((yield* cutover.rollback).exit)).toMatchObject({
+          _tag: "CoordinatedReleaseState",
+        });
+        expect(cutover.applies).toEqual(deploys);
+      })
+    ));
+
+  test("stays unverified when its interrupted promotion is recovered", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const interruptApplyOf = new Set([promotionGeneration]);
+        const cutover = yield* failedCutover({ interruptApplyOf });
+        const { writer } = yield* cutover.record;
+        interruptApplyOf.clear();
+        yield* cutover.provide(
+          unlockReleaseWriter(
+            sandboxConfig,
+            writer === null ? "" : writerFingerprint(writer.holderDigest)
+          )
+        );
+        yield* cutover.provide(recoverRelease(sandboxConfig, policy));
+        const next = yield* cutover.provide(releaseBaseline).pipe(Effect.exit);
+        expect(errorOf(next)).toMatchObject({ unverified: true });
+      })
+    ));
+
+  test("is rolled back to the good release when its own rollback was killed", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const interruptApplyOf = new Set<number>();
+        const cutover = yield* unverifiedB(directory, { interruptApplyOf });
+        interruptApplyOf.add(cutover.promoted.generation + 1);
+        yield* cutover.rollback;
+        const { writer } = yield* cutover.record;
+        expect(writer?.state).toBe("in-doubt");
+        interruptApplyOf.clear();
+        yield* cutover.run([
+          "unlock",
+          "--holder",
+          writer === null ? "" : writerFingerprint(writer.holderDigest),
+        ]);
+        expect(errorOf((yield* cutover.run(["baseline"])).exit)).toMatchObject({
+          _tag: "ReleaseApplyPending",
+        });
+        yield* cutover.run(["recover"]);
+        const next = yield* cutover.provide(releaseBaseline);
+        expect(next.active?.imageDigest).toBe(digestA);
+      })
+    ));
+
+  test("stays refused, and can be kept, when the good release's revision is gone", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const cutover = yield* unverifiedB(directory);
+        const { active } = cutover.promoted;
+        cutover.faults.goneRevisions = new Set([active?.revision ?? ""]);
+        const deploys = [...cutover.applies];
+        const failed = yield* cutover.rollback;
+        expect(errorOf(failed.exit)).toMatchObject({
+          _tag: "ReleaseRevisionGone",
+          releaseId: active?.releaseId,
+        });
+        // Nothing moved, nothing is locked, and B is still unverified.
+        expect(cutover.applies).toEqual(deploys);
+        expect(yield* cutover.record).toEqual(cutover.promoted);
+        expect(Exit.isSuccess((yield* cutover.confirm).exit)).toBe(true);
+      })
+    ));
+
+  test("can be returned to when the restore that undid it never finishes", () =>
+    inScratchDirectory((directory) =>
+      Effect.gen(function* () {
+        const failPlanOf = new Set<number>();
+        const cutover = yield* unverifiedB(directory, { failPlanOf });
+        failPlanOf.add(cutover.promoted.generation + 1);
+        yield* cutover.rollback;
+        const stuck = yield* cutover.record;
+        const back = yield* cutover.run([
+          "restore",
+          "--release-id",
+          stuck.pendingApply?.undoes?.releaseId ?? "",
+          "--expected-generation",
+          String(stuck.generation),
+        ]);
+        expect(Exit.isSuccess(back.exit)).toBe(true);
+        expect(errorOf((yield* cutover.run(["baseline"])).exit)).toMatchObject({
+          unverified: true,
+        });
+        yield* cutover.confirm;
+        const next = yield* cutover.provide(releaseBaseline);
+        expect(next.active?.imageDigest).toBe(digestB);
+      })
+    ));
+
+  test("is never followed by a second one that would return to it", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, store } = yield* setup();
+        // Only a first release may be replaced while unverified: nothing good
+        // has served yet, and nothing good is on record afterwards either.
+        yield* provide(
+          deliverUnverified(
+            sandboxConfig,
+            { sha: shaA, imageDigest: digestA },
+            policy
+          )
+        );
+        const second = yield* provide(
+          deliverUnverified(sandboxConfig, releaseB, policy)
+        );
+        expect((yield* store.read).record).toMatchObject({
+          active: null,
+          previous: null,
+          pendingApply: { target: { releaseId: second.releaseId } },
+        });
+        yield* provide(confirmRelease(sandboxConfig, second.releaseId, policy));
+        const third = { sha: shaC, imageDigest: digestC };
+        yield* provide(deliverUnverified(sandboxConfig, third, policy));
+        const fourth = yield* provide(
+          deliverUnverified(sandboxConfig, third, policy)
+        ).pipe(Effect.exit);
+        expect(errorOf(fourth)).toMatchObject({ unverified: true });
+        expect((yield* store.read).record.active?.imageDigest).toBe(digestB);
+      })
+    ));
+});
+
+describe("a promotion refused before it was decided", () => {
+  test("is rolled back by proving the baseline still serves, even when no plan works", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, store, applies, faults } = yield* setup();
+        yield* provide(deliver(shaA, digestA));
+        const baseline = yield* provide(releaseBaseline);
+        const staged = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            {
+              sha: shaB,
+              imageDigest: digestB,
+              expectedGeneration: baseline.generation,
+            },
+            policy
+          )
+        );
+        const before = [...applies];
+        faults.leasedPlans = 100;
+        yield* provide(
+          restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
+        );
+        expect(applies).toEqual(before);
+        expect((yield* store.read).record).toMatchObject({
+          writer: null,
+          pendingApply: null,
+        });
+      })
+    ));
+});
+
+describe("a stage that fails while planning", () => {
+  test("frees the lock and leaves the next release a clean baseline", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        // The candidate's own plan, at the generation staging B writes.
+        const { provide, store } = yield* setup({ failPlanOf: new Set([4]) });
+        yield* provide(
+          deliverRelease(
+            sandboxConfig,
+            { sha: shaA, imageDigest: digestA },
+            policy
+          )
+        );
+        const failed = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            { sha: shaB, imageDigest: digestB, expectedGeneration: 3 },
+            policy
+          ).pipe(Effect.exit)
+        );
+        expect(errorOf(failed)).toMatchObject({ outcome: "not-started" });
+        expect((yield* store.read).record.writer).toBeNull();
+        const next = yield* provide(releaseBaseline);
+        expect(next.active?.releaseId).toBe(ReleaseId.make("r1-aaaaaaa"));
+      })
+    ));
 });
 
 describe("rollback image pins", () => {
@@ -2440,6 +3457,7 @@ describe("rollback image pins", () => {
           "list pins",
           `pin ${digestB}`,
           `pin ${digestA}`,
+          "apply plan:foundation",
           "apply deploy:foundation",
           "list pins",
         ]);
@@ -2457,7 +3475,11 @@ describe("rollback image pins", () => {
             policy
           )
         );
-        expect(events).toEqual(["list pins", "apply deploy:candidate"]);
+        expect(events).toEqual([
+          "list pins",
+          "apply plan:candidate",
+          "apply deploy:candidate",
+        ]);
 
         events.length = 0;
         yield* provide(
@@ -2471,16 +3493,19 @@ describe("rollback image pins", () => {
           )
         );
         // The target is pinned before the promotion is recorded, and the
-        // apply checks its pins again; A is stale only once C serves with
-        // B as its rollback target.
+        // apply checks its pins again.
         expect(events).toEqual([
           "list pins",
           `pin ${digestC}`,
           "list pins",
+          "apply plan",
           "apply deploy",
           "list pins",
-          `unpin ${digestA}`,
         ]);
+        // A is stale only once C is confirmed with B as its rollback target.
+        expect(registry.pinned()).toEqual([digestB, digestA, digestC]);
+        yield* provide(confirmRelease(sandboxConfig, staged.releaseId, policy));
+        yield* provide(applyReleaseFoundation(sandboxConfig));
         expect(registry.pinned()).toEqual([digestB, digestC]);
       })
     );
@@ -2588,6 +3613,7 @@ describe("rollback image pins", () => {
         expect(events).toEqual([
           "list pins",
           "list pins",
+          "apply plan",
           "apply deploy",
           "list pins",
         ]);
@@ -2609,6 +3635,7 @@ describe("rollback image pins", () => {
         yield* provide(runStack(sandboxConfig, "deploy"));
         expect(events).toEqual([
           "list pins",
+          "apply plan",
           "apply deploy",
           "list pins",
           `unpin ${digestC}`,
@@ -2628,7 +3655,7 @@ describe("rollback image pins", () => {
               sandboxConfig,
               { sha: shaC, imageDigest: digestC },
               policy
-            )
+            ).pipe(Effect.andThen(applyReleaseFoundation(sandboxConfig)))
           )
         );
         expect(Exit.isSuccess(exit)).toBe(true);
@@ -2674,6 +3701,7 @@ describe("rollback image pins", () => {
           restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
         );
         expect(events).toEqual([
+          "apply plan:absence",
           "apply deploy:absence",
           "list pins",
           `unpin ${digestA}`,

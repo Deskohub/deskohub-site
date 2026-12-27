@@ -21,7 +21,7 @@ import { color, space } from "../ui/tokens";
 import { useContentColumn } from "../ui/viewport";
 import { WorkspaceBrand } from "../ui/workspace-brand";
 import { type AccountNotice, accountIndexModel } from "./account-gating";
-import { useAccountRelease } from "./account-release";
+import { useAccountRelease, useRefreshAccountPasses } from "./account-release";
 import type { AccountSectionMenu } from "./account-root";
 import {
   AccountProfileCard,
@@ -84,7 +84,12 @@ export function AccountIndexScreen({
 }) {
   const locale = useAppLocale();
   const account = useAtomValue(accountAtom);
-  const refresh = useAtomRefresh(accountAtom);
+  const refreshAccount = useAtomRefresh(accountAtom);
+  const refreshPasses = useRefreshAccountPasses();
+  const refresh = () => {
+    refreshAccount();
+    refreshPasses();
+  };
   const release = useAccountRelease();
   const { top } = useSafeAreaInsets();
   const column = useContentColumn("wide");

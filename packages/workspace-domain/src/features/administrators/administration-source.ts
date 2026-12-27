@@ -1,11 +1,7 @@
+import { administrationSources } from "@deskohub/workspace-admin-api/administration-source";
 import type { AdministratorAccountActor } from "./account-role";
 
-/** The administration channels an administrator acts through. */
-export const administrationSources = [
-  "admin-ui",
-  "dhw-cli",
-  "assistant",
-] as const;
+export { administrationSources };
 
 export type AdministrationSource = (typeof administrationSources)[number];
 

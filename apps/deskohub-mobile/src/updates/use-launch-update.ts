@@ -11,7 +11,7 @@ import {
   runLaunchUpdate,
   shouldCheckLaunchUpdate,
 } from "./launch-update";
-import type { ReadyUpdate } from "./ota-update";
+import { pendingUpdate } from "./pending-update";
 import { launchUpdates } from "./reload-source";
 import { configuredWorkspaceUpdateUrls } from "./workspace-update-urls";
 
@@ -19,7 +19,6 @@ export interface LaunchUpdateState {
   /** Includes a download that continued after the splash wait expired. */
   readonly settled: boolean;
   readonly phase: LaunchUpdatePhase;
-  readonly lateReadyUpdate: ReadyUpdate | undefined;
 }
 
 /**
@@ -27,6 +26,7 @@ export interface LaunchUpdateState {
  * 0`) in native release builds. Keeps `phase` at `"checking"` while the
  * manifest request is in flight, switches to `"updating"` while downloading
  * and reloading into a new update, and settles on `"done"` otherwise.
+ * A download it couldn't restart into stays in `pendingUpdate`.
  */
 export function useLaunchUpdate(
   downloadTimeoutMs = launchDownloadTimeoutMs
@@ -62,16 +62,16 @@ export function useLaunchUpdate(
     checks ? "checking" : "done"
   );
   const [completed, setCompleted] = useState(!checks);
-  const [lateReadyUpdate, setLateReadyUpdate] = useState<ReadyUpdate>();
 
   useEffect(() => {
+    pendingUpdate.startLaunch();
     if (!checks) return;
     const fiber = Effect.runFork(
       runLaunchUpdate({
         updates: launchUpdates,
         downloadTimeoutMs,
         onPhase: setPhase,
-        onLateReadyUpdate: setLateReadyUpdate,
+        onLateReadyUpdate: pendingUpdate.keep,
       }).pipe(Effect.andThen(Effect.sync(() => setCompleted(true))))
     );
     return () => {
@@ -82,6 +82,5 @@ export function useLaunchUpdate(
   return {
     settled: completed && !checkingConfig && phase === "done",
     phase: checkingConfig && phase === "done" ? "checking" : phase,
-    lateReadyUpdate,
   };
 }

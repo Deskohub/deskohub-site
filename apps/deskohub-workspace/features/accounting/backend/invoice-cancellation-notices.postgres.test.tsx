@@ -12,8 +12,11 @@ import {
   EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
+import { dispatchDeliveryReport } from "@deskohub/workspace-backend/shared/backend/email/delivery-reports";
+import { postHogDeliveryReport } from "@deskohub/workspace-backend/shared/backend/email/posthog-delivery-report";
+import { standaloneDeliveryReportHandlers } from "@deskohub/workspace-backend/workers/email-delivery-report-handlers";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Exit, Layer, Schema } from "effect";
 import type { InvoiceEmailDeliveryAudience } from "@/features/accounting/invoice-email-delivery";
 import { workspaceDefaultFromAddress } from "@/shared/backend/config/email.config";
 import {
@@ -68,9 +71,14 @@ const emailConfig: EmailProviderConfig = {
 
 const noticeCategory = "workspace-invoice-cancellation-notice";
 
-/** A fake email service that records each message and can refuse some. */
+/**
+ * A fake email service that records each message and can refuse some. As the
+ * provider does, it delivers one message per idempotency key and answers a
+ * repeated key with the first message's ID.
+ */
 const makeMailbox = () => {
   const sent: EmailMessage[] = [];
+  let onAccepted = (_message: EmailMessage): Effect.Effect<void> => Effect.void;
   let failing = (_message: EmailMessage) => false;
   let onSend = (_message: EmailMessage): Effect.Effect<void> => Effect.void;
   const service = {
@@ -80,9 +88,14 @@ const makeMailbox = () => {
         if (failing(message)) {
           return yield* new EmailServiceError("synthetic provider failure");
         }
-        sent.push(message);
+        assert(message.idempotencyKey !== undefined);
+        const earlier = sent.findIndex(
+          ({ idempotencyKey }) => idempotencyKey === message.idempotencyKey
+        );
+        const position = earlier === -1 ? sent.push(message) : earlier + 1;
+        yield* onAccepted(message);
         return {
-          id: EmailDeliveryIdSchema.make(`email-${sent.length}`),
+          id: EmailDeliveryIdSchema.make(`email-${position}`),
           status: "sent" as const,
           provider: "test",
           timestamp: new Date(),
@@ -99,6 +112,12 @@ const makeMailbox = () => {
     },
     beforeSend: (effect: (message: EmailMessage) => Effect.Effect<void>) => {
       onSend = effect;
+    },
+    /** Runs once the provider has the message, before the sender knows. */
+    afterAcceptance: (
+      effect: (message: EmailMessage) => Effect.Effect<void>
+    ) => {
+      onAccepted = effect;
     },
     layer: Layer.mergeAll(
       Layer.succeed(EmailServiceTag, service),
@@ -401,6 +420,171 @@ describe.skipIf(!testDatabase)(
         { audience: "customer", state: "accepted", attempt_count: 1 },
         { audience: "internal", state: "processing" },
       ]);
+    });
+
+    const expireClaims = (table: string, invoiceId: InvoiceId) =>
+      query(
+        `update ${table} set updated_at = updated_at - interval '90 seconds'
+         where invoice_id = $1`,
+        [invoiceId]
+      );
+    const retryNotices = async (
+      mailbox: ReturnType<typeof makeMailbox>,
+      invoiceId: InvoiceId
+    ) => {
+      for (const audience of ["customer", "internal"] as const) {
+        const claim = await claimNotice(invoiceId, audience);
+        if (claim)
+          await deliverNotices(mailbox, { invoiceId, claims: [claim] });
+      }
+    };
+    const audiencesPerEmail = (messages: readonly EmailMessage[]) =>
+      messages.map(audienceOf).sort();
+
+    test("a sender that dies before or after the provider accepts leaves each email sent exactly once", async () => {
+      const mailbox = makeMailbox();
+      const actor = await makeActor("notice-sender-dies");
+      const invoice = await issueManualInvoice(actor);
+      const originals = () =>
+        mailbox.sent.filter((message) => message.tags?.[0] !== noticeCategory);
+      const dies = () => Effect.die(new Error("synthetic worker death"));
+      const deliverOriginalSafely = () =>
+        deliverOriginal(mailbox, invoice.id).then(Exit.succeed, Exit.fail);
+
+      // Nothing reached the provider.
+      mailbox.beforeSend(dies);
+      expect(Exit.isFailure(await deliverOriginalSafely())).toBe(true);
+      expect(originals()).toEqual([]);
+      mailbox.beforeSend(() => Effect.void);
+      // Within the lease the lost claim still holds the customer's email back.
+      await deliverOriginal(mailbox, invoice.id);
+      expect(audiencesPerEmail(originals())).toEqual(["internal"]);
+      await expireClaims("invoice_email_deliveries", invoice.id);
+      // The provider took the customer's email and the sender died.
+      mailbox.afterAcceptance(dies);
+      expect(Exit.isFailure(await deliverOriginalSafely())).toBe(true);
+      mailbox.afterAcceptance(() => Effect.void);
+      await expireClaims("invoice_email_deliveries", invoice.id);
+      await deliverOriginal(mailbox, invoice.id);
+      await deliverOriginal(mailbox, invoice.id);
+
+      expect(audiencesPerEmail(originals())).toEqual(["customer", "internal"]);
+      expect(
+        await query(
+          `select audience, state from invoice_email_deliveries
+           where invoice_id = $1 order by audience`,
+          [invoice.id]
+        )
+      ).toEqual([
+        { audience: "customer", state: "accepted" },
+        { audience: "internal", state: "accepted" },
+      ]);
+
+      const { claims } = await run(
+        cancel({ invoiceId: invoice.id, actor, confirmedCustomerNotice: true })
+      );
+      // The recording's claims are lost, then a retry dies after acceptance.
+      expect(claims).toHaveLength(2);
+      await retryNotices(mailbox, invoice.id);
+      expect(mailbox.notices()).toEqual([]);
+      await expireClaims("invoice_cancellation_notice_deliveries", invoice.id);
+      mailbox.afterAcceptance(dies);
+      const died = await retryNotices(mailbox, invoice.id).then(
+        Exit.succeed,
+        Exit.fail
+      );
+      expect(Exit.isFailure(died)).toBe(true);
+      mailbox.afterAcceptance(() => Effect.void);
+      await expireClaims("invoice_cancellation_notice_deliveries", invoice.id);
+      await retryNotices(mailbox, invoice.id);
+      await retryNotices(mailbox, invoice.id);
+
+      expect(audiencesPerEmail(mailbox.notices())).toEqual([
+        "customer",
+        "internal",
+      ]);
+      expect(await readNotices(invoice.id)).toMatchObject([
+        { audience: "customer", state: "accepted" },
+        { audience: "internal", state: "accepted" },
+      ]);
+    });
+
+    test("a slow sender and the worker that took over its expired claim send one notice", async () => {
+      const mailbox = makeMailbox();
+      const actor = await makeActor("notice-slow-sender");
+      const invoice = await issueManualInvoice(actor);
+      const { claims } = await run(cancel({ invoiceId: invoice.id, actor }));
+      // The takeover runs while the first sender waits for the provider.
+      mailbox.beforeSend(() =>
+        Effect.promise(async () => {
+          mailbox.beforeSend(() => Effect.void);
+          await expireClaims(
+            "invoice_cancellation_notice_deliveries",
+            invoice.id
+          );
+          await retryNotices(mailbox, invoice.id);
+        })
+      );
+
+      await deliverNotices(mailbox, { invoiceId: invoice.id, claims });
+      await retryNotices(mailbox, invoice.id);
+
+      expect(audiencesPerEmail(mailbox.notices())).toEqual(["internal"]);
+      expect(await readNotices(invoice.id)).toMatchObject([
+        { audience: "internal", state: "accepted", attempt_count: 2 },
+      ]);
+    });
+
+    test("a delivery report about either email changes no ledger and allows no second send", async () => {
+      const mailbox = makeMailbox();
+      const actor = await makeActor("notice-late-report");
+      const invoice = await issueManualInvoice(actor);
+      await deliverOriginal(mailbox, invoice.id);
+      const { claims } = await run(
+        cancel({ invoiceId: invoice.id, actor, confirmedCustomerNotice: true })
+      );
+      await deliverNotices(mailbox, { invoiceId: invoice.id, claims });
+      const readLedgers = () =>
+        query(
+          `select 'email' as ledger, d.* from invoice_email_deliveries d
+             where invoice_id = $1
+           union all
+           select 'notice', d.* from invoice_cancellation_notice_deliveries d
+             where invoice_id = $1
+           order by ledger, audience`,
+          [invoice.id]
+        );
+      const before = await readLedgers();
+
+      for (const message of mailbox.sent) {
+        for (const status of ["bounced", "failed", "delivered"] as const) {
+          const outcome = await run(
+            dispatchDeliveryReport(
+              postHogDeliveryReport({
+                messageId: EmailDeliveryIdSchema.make("email-1"),
+                status,
+                statusAt: null,
+                polledAt: Temporal.Now.instant().add({ hours: 48 }),
+                tags: {
+                  category: message.tags?.[0] ?? "",
+                  deploymentEnvironment: "development",
+                },
+                deploymentEnvironment: "development",
+              }),
+              standaloneDeliveryReportHandlers
+            )
+          );
+          expect(outcome).toEqual({
+            status: "ignored",
+            reason: "unhandled_email_kind",
+          });
+        }
+      }
+      await retryNotices(mailbox, invoice.id);
+
+      expect(before).toHaveLength(4);
+      expect(await readLedgers()).toEqual(before);
+      expect(mailbox.sent).toHaveLength(4);
     });
   }
 );

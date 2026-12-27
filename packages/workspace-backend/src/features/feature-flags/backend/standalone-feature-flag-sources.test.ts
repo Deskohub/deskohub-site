@@ -9,12 +9,16 @@ import {
 // The sources read configuration as a worker's would: a preview without
 // PostHog management settings, with one override.
 const standaloneFeatureFlagSources = makeStandaloneFeatureFlagSources(
-  ConfigProvider.fromEnv({
-    env: {
-      POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({ discount_codes: true }),
-      VERCEL_ENV: "preview",
-    },
-  })
+  ConfigProvider.layer(
+    ConfigProvider.fromEnv({
+      env: {
+        POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+          discount_codes: true,
+        }),
+        VERCEL_ENV: "preview",
+      },
+    })
+  )
 );
 const StandaloneFeatureFlagSourcesLayer = Layer.succeed(
   WorkspaceFeatureFlagSourcesLoader,

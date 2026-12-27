@@ -176,7 +176,14 @@ describe("sample booking", () => {
     expect(
       await run((api) => documentsOf(api, submission.orderId))
     ).toMatchObject({
-      access: { _tag: "Success", success: { code: "000000" } },
+      // Booked for a later day, so the PIN shows only then.
+      access: {
+        _tag: "Failure",
+        failure: {
+          _tag: "CustomerAccessCodeUnavailable",
+          shownFrom: expect.any(String),
+        },
+      },
       invoice: {
         _tag: "Failure",
         failure: { _tag: "CustomerInvoiceNotIssued" },
@@ -225,7 +232,14 @@ describe("sample booking", () => {
     expect(
       await run((api) => documentsOf(api, submission.orderId))
     ).toMatchObject({
-      access: { _tag: "Success", success: { code: "000000" } },
+      // Booked for a later day, so the PIN shows only then.
+      access: {
+        _tag: "Failure",
+        failure: {
+          _tag: "CustomerAccessCodeUnavailable",
+          shownFrom: expect.any(String),
+        },
+      },
       invoice: { _tag: "Success" },
     });
 

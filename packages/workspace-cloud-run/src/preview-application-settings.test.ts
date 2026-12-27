@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import {
   decodePreviewApplicationSettings,
   generatePreviewApplicationSettings,
+  isPreviewApplicationSetting,
   previewApplicationSettingsVariable,
 } from "./preview-application-settings.mjs";
 import {
@@ -107,6 +108,24 @@ describe("preview application settings contract", () => {
     expect(previewApplicationSettingsVariable).toBe(
       "WORKSPACE_PREVIEW_APPLICATION_SETTINGS"
     );
+  });
+
+  test("identifies each individual setting and every accounting key outside the combined record", () => {
+    const record = decodePreviewApplicationSettings(
+      generatePreviewApplicationSettings(pr1878),
+      pr1878
+    );
+    if (!record) throw new Error("Missing synthetic settings");
+    for (const key of Object.keys(record)) {
+      expect(isPreviewApplicationSetting(key), key).toBe(true);
+    }
+    expect(
+      isPreviewApplicationSetting("ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_OLD")
+    ).toBe(true);
+    expect(
+      isPreviewApplicationSetting(previewApplicationSettingsVariable)
+    ).toBe(false);
+    expect(isPreviewApplicationSetting("DATABASE_URL")).toBe(false);
   });
 
   test("generates a strictly bounded canonical JSON string and decodes to a frozen exact 5-key mapping", () => {

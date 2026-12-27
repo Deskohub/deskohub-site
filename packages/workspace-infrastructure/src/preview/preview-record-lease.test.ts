@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { previewRecordPlan } from "@deskohub/workspace-cloud-run/preview-environment";
 import { withPreviewRecordLease } from "./preview-record-deploy";
 
@@ -146,5 +146,38 @@ test("a failed installation or changed state ends the callback's authority witho
     expect(saved, fault).toBeFunction();
     expect(await saved?.(), fault).toBe(false);
     expect(first.rows.has(first.lease), fault).toBe(false);
+  }
+}, 30000);
+
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+// Start once the limit is running, then move in steps so the lease can renew.
+const passInstallation = async (
+  durationMs: number,
+  owned: () => Promise<boolean>
+) => {
+  const stepMs = 10_000;
+  await settle();
+  for (let left = durationMs; left > 0; left -= stepMs) {
+    jest.advanceTimersByTime(Math.min(stepMs, left));
+    await settle();
+    if (!(await owned())) return false;
+  }
+  return true;
+};
+
+test("an installation may take just under 11 minutes and no longer", async () => {
+  const limitMs = 11 * 60 * 1000;
+  for (const durationMs of [limitMs - 1, limitMs]) {
+    const { first, input } = await ready();
+    let held: boolean | undefined;
+    const result = await withPreviewRecordLease(input, async (owned) => {
+      held = await passInstallation(durationMs, owned);
+      return "verified";
+    });
+    const inTime = durationMs < limitMs;
+    expect(held).toBe(inTime);
+    expect(result).toBe(inTime ? "verified" : undefined);
+    expect(first.rows.has(first.lease)).toBe(false);
   }
 }, 30000);

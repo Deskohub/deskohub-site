@@ -54,6 +54,7 @@ export function EntryPackCheckout({
   validity,
   discountCodeEntryEnabled,
   continuation,
+  initialDiscountCodeOrderId,
   initialPayment,
 }: {
   readonly buyer: PassPurchaseBuyer;
@@ -68,6 +69,8 @@ export function EntryPackCheckout({
     readonly validUntil?: string;
     readonly handoffToken?: string;
   };
+  /** The order last shown on Pay, when the link's own order is another. */
+  readonly initialDiscountCodeOrderId?: OrderId;
   readonly initialPayment?: {
     readonly orderId: OrderId;
     readonly state: EntryPackPayState;
@@ -77,6 +80,13 @@ export function EntryPackCheckout({
     initialPayment?.state.priorPaymentAttemptId !== undefined;
   const [product, setProduct] = useState(initialProduct);
   const [savedOrderId, setSavedOrderId] = useState(continuation?.orderId);
+  // Its discount code goes to the order that replaces it. The checkout link
+  // keeps it too, so signing in or reloading doesn't lose the code.
+  const [discountCodeOrderId, setDiscountCodeOrderId] = useState(
+    initialPayment?.orderId ??
+      initialDiscountCodeOrderId ??
+      continuation?.orderId
+  );
   const [confirmedValidity, setConfirmedValidity] = useState(
     continuation?.validUntil
   );
@@ -141,6 +151,8 @@ export function EntryPackCheckout({
         locale,
         buyerEmail: buyer.email,
         ...(handoffToken && { handoffToken }),
+        ...(discountCodeOrderId &&
+          discountCodeOrderId !== orderId && { discountCodeOrderId }),
         ...(holderEmail !== undefined && { holderEmail }),
         ...(values.buyerProfile !== undefined && {
           buyerProfile: values.buyerProfile,
@@ -156,7 +168,8 @@ export function EntryPackCheckout({
               : getEntryPackDetailsPath(
                   locale,
                   product,
-                  savedOrderId === orderId ? savedOrderId : undefined
+                  savedOrderId === orderId ? savedOrderId : undefined,
+                  discountCodeOrderId
                 )
           )
         );
@@ -173,6 +186,7 @@ export function EntryPackCheckout({
           getEntryPackDetailsPath(locale, result.data.product, orderId)
         );
         setSavedOrderId(orderId);
+        setDiscountCodeOrderId(orderId);
         setDetails(values);
         setConfirmedValidity(result.data.lastUsableDate);
         setPaymentRequested(false);
@@ -260,7 +274,12 @@ export function EntryPackCheckout({
             window.history.replaceState(
               null,
               "",
-              getEntryPackDetailsPath(locale, next)
+              getEntryPackDetailsPath(
+                locale,
+                next,
+                undefined,
+                discountCodeOrderId
+              )
             );
             setProduct(next);
           }}
@@ -275,6 +294,7 @@ export function EntryPackCheckout({
           validUntil={displayedValidity[product.size]}
           initialValues={details}
           orderId={savedOrderId}
+          discountCodeOrderId={discountCodeOrderId}
           error={error}
           onChangeSelection={() => moveTo("choose")}
           onSubmit={submitDetails}
@@ -308,7 +328,12 @@ export function EntryPackCheckout({
             window.history.replaceState(
               null,
               "",
-              getEntryPackDetailsPath(locale, product)
+              getEntryPackDetailsPath(
+                locale,
+                product,
+                undefined,
+                discountCodeOrderId
+              )
             );
             moveTo("details");
           }}

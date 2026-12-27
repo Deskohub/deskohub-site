@@ -5,6 +5,7 @@ export {
   readReservationAccessCookie,
   reservationAccessCookieMaxAgeMilliseconds,
   reservationAccessCookieMaxAgeSeconds,
+  reservationAccessCookieNamePrefix,
   sealReservationAccessCookie,
   writeReservationAccessCookie,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-cookie";

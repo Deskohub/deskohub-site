@@ -1,5 +1,6 @@
 import type { EmailDraft } from "@deskohub/workspace-admin-api";
-import { Data, type Option } from "effect";
+import { Data, type Option, Predicate } from "effect";
+import type { CampaignBodyNode } from "../../email-campaigns/body/campaign-body-document";
 import { isCampaignImageSource } from "../../email-campaigns/body/campaign-body-rules";
 import { isUploadedCampaignImage } from "../../email-campaigns/body/campaign-image-account";
 
@@ -11,11 +12,23 @@ export type EmailImage = {
 
 /** The images an email or draft shows, in body order. */
 export const emailImages = (draft: EmailDraft): readonly EmailImage[] =>
-  (draft.structure ?? []).flatMap((component) =>
-    component._tag === "Image" && component.id && component.src
-      ? [{ componentId: component.id, source: component.src }]
-      : []
-  );
+  (draft.structure ?? []).flatMap(({ _tag, id, src, bodies }) => {
+    if (!id) return [];
+    const sources =
+      _tag === "WrittenBody"
+        ? Object.values(bodies ?? {}).flatMap(({ doc }) => bodyImages(doc))
+        : [_tag === "Image" ? src : undefined];
+    return sources.flatMap((source) =>
+      source ? [{ componentId: id, source }] : []
+    );
+  });
+
+const bodyImages = (node: CampaignBodyNode): readonly string[] => [
+  ...(node.type === "image" && Predicate.isString(node.attrs?.src)
+    ? [node.attrs.src]
+    : []),
+  ...(node.content ?? []).flatMap(bodyImages),
+];
 
 /**
  * An image publication refuses: not uploaded through the email editor, and

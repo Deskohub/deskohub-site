@@ -59,6 +59,7 @@ test("distinct synthetic credentials wrap the run's own transport", () => {
   expect(record.request).not.toBe(run.options.request);
   expect(Object.isFrozen(record.runtime)).toBe(true);
   expect(record.runtime.api(record.identity.version)).toBeUndefined();
+  expect(record.runtime.worker(record.identity.version)).toBeUndefined();
   expect(() => record.runtime.record).toThrow();
 });
 
@@ -114,17 +115,28 @@ test("two PRs share one sandbox, one version each, readable only once granted", 
   expect(record.runtime.record).toEqual(one.sample.record);
   // Services granted, frontend not yet.
   expect(record.runtime.api(name)).toEqual(one.sample.record);
+  const workerBytes = record.runtime.worker(name);
+  expect(workerBytes).toEqual(one.sample.record);
+  workerBytes.fill(0);
+  expect(record.runtime.worker(name)).toEqual(one.sample.record);
   expect(() => record.runtime.frontend()).toThrow();
   expect(wrong.runtime.api(name)).toBeUndefined();
+  expect(wrong.runtime.worker(name)).toBeUndefined();
   expect(() => wrong.runtime.frontend()).toThrow();
   expect(second.record.runtime.api(name)).toBeUndefined();
+  expect(second.record.runtime.worker(name)).toBeUndefined();
 
   const other = await provisionPreviewRecord(two.install);
   expect(other.state).toBe("record-prepared");
   expect(second.record.runtime.api(second.record.identity.version)).toEqual(
     two.sample.record
   );
+  expect(second.record.runtime.worker(second.record.identity.version)).toEqual(
+    two.sample.record
+  );
   expect(record.runtime.api(name)).toEqual(one.sample.record);
+  expect(record.runtime.worker(name)).toEqual(one.sample.record);
+  expect(record.runtime.worker(second.record.identity.version)).toBeUndefined();
 
   const admitted = await admitPreviewRecord(one.admission(prepared));
   expect(admitted).toEqual({
@@ -281,7 +293,30 @@ test("only one exact, canonical, in-scope addVersion is stored", async () => {
   expect(record.secret().versions.versions).toHaveLength(1);
   // Not granted to anyone yet.
   expect(record.runtime.api(record.identity.version)).toBeUndefined();
+  expect(record.runtime.worker(record.identity.version)).toBeUndefined();
   expect(() => record.runtime.frontend()).toThrow();
+  // API and worker reads are gated independently by each PR runtime account.
+  const liveEntry = sandbox.sandbox.secrets.get(record.identity.name);
+  const { api: apiAccount, worker: workerAccount } =
+    first.run.desired.resources.service_accounts;
+  const grantMembers = (members: string[]) => {
+    liveEntry.accessPolicy = {
+      ...liveEntry.accessPolicy,
+      bindings:
+        members.length > 0
+          ? [{ role: "roles/secretmanager.secretAccessor", members }]
+          : [],
+    };
+  };
+  grantMembers([`serviceAccount:${workerAccount}`]);
+  expect(record.runtime.worker(record.identity.version)).toEqual(sample.record);
+  expect(record.runtime.api(record.identity.version)).toBeUndefined();
+  grantMembers([`serviceAccount:${apiAccount}`]);
+  expect(record.runtime.api(record.identity.version)).toEqual(sample.record);
+  expect(record.runtime.worker(record.identity.version)).toBeUndefined();
+  grantMembers([]);
+  expect(record.runtime.api(record.identity.version)).toBeUndefined();
+  expect(record.runtime.worker(record.identity.version)).toBeUndefined();
   const copy = record.runtime.record;
   copy.fill(0);
   expect(record.runtime.record).toEqual(sample.record);

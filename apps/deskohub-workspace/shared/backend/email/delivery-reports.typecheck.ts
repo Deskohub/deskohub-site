@@ -1,28 +1,31 @@
 import type { EmailDeliveryId } from "@deskohub/email";
-import type { ResendEmailId, ResendWebhookEventId } from "./delivery-reports";
+import type {
+  DeliveryReportEventId,
+  ReportedEmailId,
+} from "./delivery-reports";
 
 type IsAssignable<From, To> = [From] extends [To] ? true : false;
 type AssertFalse<Value extends false> = Value;
 type AssertTrue<Value extends true> = Value;
 
-export type RawStringIsNotResendWebhookEventId = AssertFalse<
-  IsAssignable<string, ResendWebhookEventId>
+export type RawStringIsNotDeliveryReportEventId = AssertFalse<
+  IsAssignable<string, DeliveryReportEventId>
 >;
-export type RawStringIsNotResendEmailId = AssertFalse<
-  IsAssignable<string, ResendEmailId>
+export type RawStringIsNotReportedEmailId = AssertFalse<
+  IsAssignable<string, ReportedEmailId>
 >;
-export type ResendEmailIdIsNotWebhookEventId = AssertFalse<
-  IsAssignable<ResendEmailId, ResendWebhookEventId>
+export type ReportedEmailIdIsNotEventId = AssertFalse<
+  IsAssignable<ReportedEmailId, DeliveryReportEventId>
 >;
-export type ResendWebhookEventIdIsNotEmailId = AssertFalse<
-  IsAssignable<ResendWebhookEventId, ResendEmailId>
+export type DeliveryReportEventIdIsNotEmailId = AssertFalse<
+  IsAssignable<DeliveryReportEventId, ReportedEmailId>
 >;
-export type ResendWebhookEventIdIsNotDeliveryId = AssertFalse<
-  IsAssignable<ResendWebhookEventId, EmailDeliveryId>
+export type DeliveryReportEventIdIsNotDeliveryId = AssertFalse<
+  IsAssignable<DeliveryReportEventId, EmailDeliveryId>
 >;
-export type ResendEmailIdIsAnEmailDeliveryId = AssertTrue<
-  IsAssignable<ResendEmailId, EmailDeliveryId>
+export type ReportedEmailIdIsAnEmailDeliveryId = AssertTrue<
+  IsAssignable<ReportedEmailId, EmailDeliveryId>
 >;
-export type GenericDeliveryIdIsNotProviderSpecific = AssertFalse<
-  IsAssignable<EmailDeliveryId, ResendEmailId>
+export type GenericDeliveryIdIsNotReportedEmailId = AssertFalse<
+  IsAssignable<EmailDeliveryId, ReportedEmailId>
 >;

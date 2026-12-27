@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { recordedRequests } from "./request-history.test-utils.mjs";
 import {
   previewEnvironmentState,
   previewSandboxProject,
@@ -26,7 +27,6 @@ const keyOf = (path) => decodeURIComponent(path).replace(/^\/v[12]\//, "");
 export const foundationProvider = ({ recordCalls = true } = {}) => {
   const storage = syntheticStorage(previewEnvironmentState.bucket, { recordCalls });
   const sandbox = foundationSandbox();
-  // An unrecorded history must not be mistaken for proof of zero calls.
   const calls = recordCalls ? [] : undefined;
   const writes = [];
   let totalCalls = 0;
@@ -152,5 +152,8 @@ export const foundationProvider = ({ recordCalls = true } = {}) => {
   };
   const callCount = () => totalCalls;
   const forPr = (suite, number, fault, after) => forBuild(firstRollout(suite, number), fault, after);
-  return { storage, sandbox, calls, writes, callCount, resources, forBuild, forPr };
+  return {
+    storage, sandbox, writes, callCount, resources, forBuild, forPr,
+    get calls() { return recordedRequests(calls); },
+  };
 };

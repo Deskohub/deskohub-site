@@ -1,4 +1,5 @@
 import { Match } from "effect";
+import type { CustomerViewError } from "../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
@@ -21,6 +22,17 @@ export interface ProfileFormElsewhere {
   readonly onPress: () => void;
 }
 
+const failureMessage = (error: CustomerViewError, locale: AppLocale) => {
+  if (error._tag === "LinkRequired")
+    return m.profile_link_required({}, { locale });
+  if (error._tag === "Unconfirmed")
+    return m.profile_save_unknown({}, { locale });
+  return (
+    sharedViewErrorMessage(error, locale) ??
+    m.profile_save_failed({}, { locale })
+  );
+};
+
 const footerMessage = (
   message: ProfileFooterMessage | undefined,
   elsewhere: ProfileFormElsewhere,
@@ -36,11 +48,8 @@ const footerMessage = (
               ? m.profile_fix_one_field({}, { locale })
               : m.profile_fix_fields({ count }, { locale }),
           "fix-elsewhere": () => elsewhere.message,
-          failed: ({ error }) =>
-            error._tag === "LinkRequired"
-              ? m.profile_link_required({}, { locale })
-              : (sharedViewErrorMessage(error, locale) ??
-                m.profile_save_failed({}, { locale })),
+          "not-saved": () => m.profile_save_not_saved({}, { locale }),
+          failed: ({ error }) => failureMessage(error, locale),
         })
       );
 

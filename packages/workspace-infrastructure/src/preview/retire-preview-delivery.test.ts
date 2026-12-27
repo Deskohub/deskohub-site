@@ -2,10 +2,17 @@ import { expect, test } from "bun:test";
 import {
   previewDeliverySteps,
   previewQueueTopics,
+  previewSandboxProjectNumber,
   previewServiceGrantProps,
   previewServiceInvokerLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 
+const { installedSettingsValue } = await import(
+  new URL(
+    "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs",
+    import.meta.url
+  ).href
+);
 const { deliveryFixture } = await import(
   new URL("./delivery-progress.test-utils.mjs", import.meta.url).href
 );
@@ -23,7 +30,41 @@ test("only the next verified retirement may run and each completion binds the ne
     pair,
     journals,
     current,
+    mock,
   } = await deliveryFixture();
+  const { service_accounts: accounts } = current.desired.resources;
+  const prefix = `projects/${previewSandboxProjectNumber}/secrets/${current.desired.environment_id}-`;
+  const settings = mock.sandbox.secrets.get(prefix + "settings");
+  const original = installedSettingsValue(settings, accounts.api);
+  expect(Boolean(original)).toBe(true);
+  expect(installedSettingsValue(settings, accounts.worker) === original).toBe(
+    true
+  );
+  const grant = structuredClone(settings.accessPolicy);
+  const requireStableSettings = async () => {
+    const uploads = journals.uploads().length;
+    const mutations = writes.length;
+    const decisions = approvals.length;
+    for (const resource of [
+      settings.accessPolicy,
+      settings.versions.versions[0],
+    ]) {
+      const etag = resource.etag;
+      resource.etag =
+        resource === settings.accessPolicy ? "Bgc=" : '"replacement"';
+      try {
+        expect(await retireNextPreviewDelivery(options)).toEqual({
+          state: "unknown",
+          reason: "delivery-unverified",
+        });
+        expect(journals.uploads()).toHaveLength(uploads);
+        expect(writes).toHaveLength(mutations);
+        expect(approvals).toHaveLength(decisions);
+      } finally {
+        resource.etag = etag;
+      }
+    }
+  };
   let previous = progress.previous;
   for (const [index, step] of previewDeliverySteps.entries()) {
     const start = approvals.length;
@@ -32,6 +73,40 @@ test("only the next verified retirement may run and each completion binds the ne
       step: step.id,
     });
     expect(writes).toHaveLength(index + 1);
+    if (step.id === "database-secret") {
+      expect(mock.sandbox.secrets.has(prefix + "database")).toBe(false);
+      expect(mock.sandbox.secrets.get(prefix + "settings") === settings).toBe(
+        true
+      );
+      expect(installedSettingsValue(settings, accounts.api) === original).toBe(
+        true
+      );
+      expect(
+        installedSettingsValue(settings, accounts.worker) === original
+      ).toBe(true);
+      expect(settings.accessPolicy).toEqual(grant);
+      expect(writes.at(-1)).toEndWith("-database");
+      await requireStableSettings();
+    } else if (step.id === "settings-access") {
+      expect(writes.at(-1)).toEndWith("-settings:setIamPolicy");
+      expect(settings.accessPolicy.bindings).toEqual([]);
+      expect(settings.accessPolicy.etag).not.toBe(grant.etag);
+      expect(installedSettingsValue(settings, accounts.api) === undefined).toBe(
+        true
+      );
+      expect(
+        installedSettingsValue(settings, accounts.worker) === undefined
+      ).toBe(true);
+      await requireStableSettings();
+    } else if (step.id === "settings-secret") {
+      expect(writes.at(-1)).toEndWith("-settings");
+      expect(mock.sandbox.secrets.has(prefix + "settings")).toBe(false);
+      // A stale local reference cannot recover bytes after deletion.
+      settings.accessPolicy = grant;
+      expect(installedSettingsValue(settings, accounts.api) === undefined).toBe(
+        true
+      );
+    }
     expect(approvals.length - start).toBeGreaterThanOrEqual(3);
     for (const p of approvals.slice(start)) {
       expect(p.step).toBe(step.id);

@@ -1,9 +1,13 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
+import type {
+  OrderId,
+  OrderKind,
+} from "@deskohub/workspace-domain/features/order/order";
 import {
   and,
   desc,
   eq,
+  exists,
   getColumns,
   gt,
   inArray,
@@ -11,8 +15,10 @@ import {
   isNull,
   lt,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { Context, Effect, Layer } from "effect";
 import {
   WorkspaceDatabase,
@@ -44,26 +50,102 @@ export type FioAccountSettlementPage = {
 
 export type FioStaffSettlement = FioPaymentSettlement & {
   readonly refundTargetValue: number | null;
+  /** Staff can record that they sent the transfer back. */
+  readonly canRecordRefund: boolean;
+  /** What the transfer's order bought, or null for one without an order. */
+  readonly orderKind: OrderKind | null;
+  /**
+   * Its late-payment recovery couldn't tell what happened to the booking, so
+   * Dotypos may hold the original booking, a replacement or both.
+   */
+  readonly recoveryNeededReview: boolean;
 };
 
-// Foreign receipts retain Fio's decimal text. Check the sign and nonzero
-// digits without rounding a fractional credit or accepting negative zero.
-const pendingManualRefund = and(
-  isNotNull(fioPaymentSettlements.orderId),
-  or(
-    gt(fioPaymentSettlements.amountValue, 0),
-    sql`${fioPaymentSettlements.decimalAmount} ~ '^[0-9]+([.][0-9]+)?$'
-      and ${fioPaymentSettlements.decimalAmount} ~ '[1-9]'`
-  ),
-  or(
-    eq(fioPaymentSettlements.disposition, "refund_required"),
-    and(
-      eq(fioPaymentSettlements.disposition, "discrepancy"),
-      inArray(fioPaymentSettlements.discrepancyReason, [
-        "amount_mismatch",
-        "currency_mismatch",
-      ])
+/**
+ * Money came in. Foreign receipts retain Fio's decimal text. Check the sign
+ * and nonzero digits without rounding a fractional credit or accepting
+ * negative zero.
+ */
+const incomingCredit = or(
+  gt(fioPaymentSettlements.amountValue, 0),
+  sql`${fioPaymentSettlements.decimalAmount} ~ '^[0-9]+([.][0-9]+)?$'
+    and ${fioPaymentSettlements.decimalAmount} ~ '[1-9]'`
+);
+
+const reservationEnded = inArray(workspaceReservations.reservationState, [
+  "cancelled",
+  "hold_expired",
+]);
+
+/**
+ * A received transfer staff still have to send back. One whose late-payment
+ * recovery needs a review is owed once its reservation no longer stands.
+ * Until then staff cancel the reservation first, as they do for an accepted
+ * payment.
+ */
+const pendingFioRefund = (transferReservationEnded: SQL) =>
+  and(
+    isNotNull(fioPaymentSettlements.orderId),
+    incomingCredit,
+    or(
+      eq(fioPaymentSettlements.disposition, "refund_required"),
+      and(
+        eq(fioPaymentSettlements.disposition, "review_required"),
+        transferReservationEnded
+      ),
+      and(
+        eq(fioPaymentSettlements.disposition, "discrepancy"),
+        inArray(fioPaymentSettlements.discrepancyReason, [
+          "amount_mismatch",
+          "currency_mismatch",
+        ])
+      )
     )
+  );
+
+/**
+ * Transfers staff still have to send back. It reads every ended reservation
+ * once, which suits a query that searches the transfers.
+ */
+export const pendingFioRefundCondition = pendingFioRefund(
+  inArray(
+    fioPaymentSettlements.orderId,
+    new QueryBuilder()
+      .select({ id: sql<OrderId>`${workspaceReservations.id}` })
+      .from(workspaceReservations)
+      .where(reservationEnded)
+  )
+);
+
+/**
+ * The same rule for transfers a query already found by key. It looks each
+ * one's reservation up by key too, so it can run in a subquery per row.
+ */
+export const pendingFioRefundOfFoundTransfer = pendingFioRefund(
+  exists(
+    new QueryBuilder()
+      .select({ found: sql`1` })
+      .from(workspaceReservations)
+      .where(
+        and(
+          eq(workspaceReservations.id, fioPaymentSettlements.orderId),
+          reservationEnded
+        )
+      )
+  )
+);
+
+/**
+ * A received transfer whose return staff can record: one they owe, or one
+ * that belongs to no order. Staff may keep the latter, so nothing asks them
+ * to return it, but a return that isn't recorded could be made twice.
+ */
+const recordableFioRefundCondition = or(
+  pendingFioRefundCondition,
+  and(
+    isNull(fioPaymentSettlements.orderId),
+    eq(fioPaymentSettlements.disposition, "discrepancy"),
+    incomingCredit
   )
 );
 
@@ -147,7 +229,7 @@ export class FioPaymentSettlementRepository extends Context.Service<
           .select({
             ...getColumns(fioPaymentSettlements),
             disposition: sql<FioSettlementDisposition>`case
-              when ${pendingManualRefund} then 'refund_required'
+              when ${pendingFioRefundCondition} then 'refund_required'
               else ${fioPaymentSettlements.disposition} end`,
             // Only discrepancies can store a reason. After completion the
             // original QR quote and the receipt still explain the mismatch.
@@ -167,6 +249,9 @@ export class FioPaymentSettlementRepository extends Context.Service<
                 and ${paymentAttempts.refundState} = 'required'
                 and ${paymentAttempts.lastProviderOperationId} = ${fioPaymentSettlements.movementId}
               then ${paymentAttempts.refundTargetValue} end`,
+            canRecordRefund: sql<boolean>`coalesce(${recordableFioRefundCondition}, false)`,
+            orderKind: orders.kind,
+            recoveryNeededReview: sql<boolean>`${latePaymentRecoveries.paymentAttemptId} is not null`,
           })
           .from(fioPaymentSettlements)
           .leftJoin(
@@ -174,6 +259,21 @@ export class FioPaymentSettlementRepository extends Context.Service<
             and(
               eq(paymentAttempts.id, fioPaymentSettlements.paymentAttemptId),
               eq(paymentAttempts.provider, "fio")
+            )
+          )
+          .leftJoin(orders, eq(orders.id, fioPaymentSettlements.orderId))
+          .leftJoin(
+            latePaymentRecoveries,
+            and(
+              eq(
+                latePaymentRecoveries.paymentAttemptId,
+                fioPaymentSettlements.paymentAttemptId
+              ),
+              eq(
+                latePaymentRecoveries.providerOperationId,
+                fioPaymentSettlements.movementId
+              ),
+              eq(latePaymentRecoveries.state, "review_required")
             )
           );
 
@@ -290,7 +390,13 @@ export class FioPaymentSettlementRepository extends Context.Service<
                   ),
                   and(
                     eq(fioPaymentSettlements.disposition, "recovery_pending"),
-                    eq(latePaymentRecoveries.state, "pending"),
+                    // A run that died leaves its recovery processing after
+                    // its message expired. The queue drops a duplicate, and
+                    // the claim waits out a run that is still working.
+                    inArray(latePaymentRecoveries.state, [
+                      "pending",
+                      "processing",
+                    ]),
                     eq(
                       latePaymentRecoveries.providerOperationId,
                       fioPaymentSettlements.movementId
@@ -308,12 +414,10 @@ export class FioPaymentSettlementRepository extends Context.Service<
           selectStaffSettlements()
             .where(
               and(
+                // A returned one stays listed, so nobody returns it again.
                 kind === "unmatched"
-                  ? and(
-                      isNull(fioPaymentSettlements.orderId),
-                      eq(fioPaymentSettlements.disposition, "discrepancy")
-                    )
-                  : pendingManualRefund,
+                  ? isNull(fioPaymentSettlements.orderId)
+                  : pendingFioRefundCondition,
                 beforeId === undefined
                   ? undefined
                   : lt(fioPaymentSettlements.id, beforeId)
@@ -338,16 +442,12 @@ export class FioPaymentSettlementRepository extends Context.Service<
                   .limit(1);
               const [settlement] = yield* findSettlement();
               if (settlement?.disposition === "refunded") return settlement;
-              if (
-                settlement?.disposition !== "refund_required" &&
-                settlement?.disposition !== "discrepancy"
-              )
-                return null;
+              if (!settlement) return null;
 
               // Cancellation and restoration update the attempt before its
               // evidence. Keep that lock order while recording a manual refund.
               const [attempt] =
-                settlement.disposition === "refund_required" &&
+                settlement.disposition !== "discrepancy" &&
                 settlement.paymentAttemptId
                   ? yield* db
                       .select()
@@ -372,11 +472,9 @@ export class FioPaymentSettlementRepository extends Context.Service<
                 .where(
                   and(
                     eq(fioPaymentSettlements.id, settlementId),
-                    eq(
-                      fioPaymentSettlements.disposition,
-                      settlement.disposition
-                    ),
-                    pendingManualRefund
+                    // Read again under the attempt's lock: a cancellation
+                    // or restoration may have moved it meanwhile.
+                    recordableFioRefundCondition
                   )
                 )
                 .returning();
@@ -386,8 +484,11 @@ export class FioPaymentSettlementRepository extends Context.Service<
                 return current?.disposition === "refunded" ? current : null;
               }
 
+              // The attempt of a reviewed payment may never have been marked
+              // for a refund.
               if (
-                attempt?.refundState === "required" &&
+                attempt &&
+                attempt.refundState !== "refunded" &&
                 attempt.lastProviderOperationId === updated.movementId
               ) {
                 yield* db

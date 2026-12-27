@@ -78,6 +78,7 @@ mock.module("@/features/account/actions", () => ({
   completeCustomerProfile: () =>
     Promise.resolve({ data: { status: "completed" } }),
   deleteCustomerAccount: () => Promise.resolve({ data: { status: "deleted" } }),
+  readCustomerProfile: () => Promise.resolve({ serverError: "unused" }),
   updateCustomerProfile,
 }));
 
@@ -89,6 +90,8 @@ mock.module(
 mock.module("@/features/account/unlimited-auto-renewal-actions", () => ({
   cancelAccountUnlimitedAutoRenewal: () =>
     Promise.resolve({ data: { status: "unavailable" } }),
+  readAccountUnlimitedAutoRenewal: () =>
+    Promise.resolve({ serverError: "unused" }),
 }));
 
 mock.module("@/features/account/avatar-actions", () => ({

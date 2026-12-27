@@ -1737,7 +1737,6 @@ test.each(previewRoles)(
   "manual %s retries and readback reject stray Fio settings",
   (role) => {
     for (const setting of [
-      { name: "FIO_QR_PAYMENTS_ENABLED", value: "true" },
       secret("FIO_RECEIVING_ACCOUNTS", "synthetic-unexpected-accounts", "1"),
     ]) {
       const drift = withEnvironment(readback(role, paymentTarget), (env) => [
@@ -2381,6 +2380,29 @@ test("both opt-ins bind the same calendar versions on the API and workers", () =
     verifyPreviewRouting(role, service, target);
   }
   expect(previewWorkerTag(target)).not.toBe(previewWorkerTag(providerTarget));
+});
+
+test("feature flag overrides reach every role and make a new generation", () => {
+  const overrides = { cowork_passes: true, qr_payments: false };
+  const target: PreviewTarget = { ...b, featureFlagOverrides: overrides };
+  const overridesOf = (role: PreviewRole, of: PreviewTarget) =>
+    readback(role, of).template?.containers[0]?.env?.flatMap(
+      ({ name, value }) =>
+        name === "POSTHOG_FEATURE_FLAG_OVERRIDES" ? [value] : []
+    );
+  for (const role of previewRoles) {
+    expect(overridesOf(role, target)).toEqual([JSON.stringify(overrides)]);
+    expect(overridesOf(role, b)).toEqual([]);
+  }
+  expect(
+    new Set(
+      [
+        b,
+        target,
+        { ...b, featureFlagOverrides: { ...overrides, qr_payments: true } },
+      ].map(previewWorkerTag)
+    ).size
+  ).toBe(3);
 });
 
 test("enabling, rotating or removing API Calendar creates a new generation", () => {

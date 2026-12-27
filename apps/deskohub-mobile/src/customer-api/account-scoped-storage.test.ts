@@ -25,9 +25,21 @@ const apiOrigin = "https://x.example";
 const cache = "deskohub.reservations.v1";
 const cacheKeyOf = (accountId: string) =>
   accountStorageKey(cache, { apiOrigin, accountId });
-const sessionA1: AccountSession = { accountId: "a", sessionStartedAt: 1 };
-const sessionA2: AccountSession = { accountId: "a", sessionStartedAt: 2 };
-const sessionB: AccountSession = { accountId: "b", sessionStartedAt: 3 };
+const sessionA1: AccountSession = {
+  accountId: "a",
+  sessionStartedAt: 1,
+  sessionId: "1",
+};
+const sessionA2: AccountSession = {
+  accountId: "a",
+  sessionStartedAt: 2,
+  sessionId: "2",
+};
+const sessionB: AccountSession = {
+  accountId: "b",
+  sessionStartedAt: 3,
+  sessionId: "3",
+};
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 

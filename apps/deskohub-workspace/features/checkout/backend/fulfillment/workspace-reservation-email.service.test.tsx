@@ -25,6 +25,7 @@ import type {
   EmailService,
 } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
+import { heldReservationLinkMaxAgeSeconds } from "@deskohub/workspace-backend/features/reservation/backend/held-reservation-link";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { getQueriesForElement } from "@testing-library/react";
 import { Effect, Layer, Logger, Option, Schema } from "effect";
@@ -103,6 +104,7 @@ mock.module("osm", () => ({
   }),
 }));
 
+const cancelledAt = Temporal.Instant.from("2027-01-10T09:00:00Z");
 const customerId = DotyposCustomerIdSchema.make("dotypos-customer-id");
 const dotyposReservationId = DotyposReservationIdSchema.make(
   "dotypos-reservation-id"
@@ -569,7 +571,11 @@ describe("workspace reservation email details", () => {
           reservation,
           customerEmailLocale: "en-US",
         });
-        yield* service.sendCancellationEmail({ reservation });
+        yield* service.sendCancellationEmail({
+          reservation,
+          cancelledAt,
+          returnedEntry: null,
+        });
       }).pipe(
         Effect.provide(
           WorkspaceReservationEmailService.Default.pipe(
@@ -1649,7 +1655,7 @@ describe("sendPaidReservationEmails reservation access capability", () => {
         secure: hasCookieAttribute("Secure"),
         httpOnly: hasCookieAttribute("HttpOnly"),
         sameSite: hasCookieAttribute("SameSite=Lax"),
-        maxAge: Number.isInteger(maxAge) && maxAge > 0 && maxAge <= 86400,
+        maxAge: maxAge === heldReservationLinkMaxAgeSeconds,
       }).toEqual({
         namedCookie: true,
         signedValue: true,
@@ -1794,7 +1800,12 @@ describe("reservation customer email language", () => {
 
     const { exit, sentMessages, reads } = await runCustomerNoticeScenario(
       { kind: "account", locale: "cs-CZ" },
-      (service) => service.sendCancellationEmail({ reservation })
+      (service) =>
+        service.sendCancellationEmail({
+          reservation,
+          cancelledAt,
+          returnedEntry: null,
+        })
     );
 
     expect(exit._tag).toBe("Success");
@@ -1813,7 +1824,12 @@ describe("sendRestorationEmail", () => {
     const { exit, sentMessages, reads } = await runCustomerNoticeScenario(
       { kind: "guest" },
       (service) =>
-        service.sendRestorationEmail({ reservation, accessReissued: true })
+        service.sendRestorationEmail({
+          reservation,
+          cancelledAt,
+          accessReissued: true,
+          entryRetaken: false,
+        })
     );
 
     expect(exit._tag).toBe("Success");
@@ -1842,7 +1858,12 @@ describe("sendRestorationEmail", () => {
     const { exit, sentMessages } = await runCustomerNoticeScenario(
       { kind: "guest" },
       (service) =>
-        service.sendRestorationEmail({ reservation, accessReissued: false })
+        service.sendRestorationEmail({
+          reservation,
+          cancelledAt,
+          accessReissued: false,
+          entryRetaken: false,
+        })
     );
 
     expect(exit._tag).toBe("Success");
@@ -1858,7 +1879,12 @@ describe("sendRestorationEmail", () => {
     const { exit, sentMessages } = await runCustomerNoticeScenario(
       { kind: "account", locale: "cs-CZ" },
       (service) =>
-        service.sendRestorationEmail({ reservation, accessReissued: true })
+        service.sendRestorationEmail({
+          reservation,
+          cancelledAt,
+          accessReissued: true,
+          entryRetaken: false,
+        })
     );
 
     expect(exit._tag).toBe("Success");
@@ -1878,7 +1904,12 @@ describe("sendRestorationEmail", () => {
     const { exit, sentMessages } = await runCustomerNoticeScenario(
       { kind: "guest" },
       (service) =>
-        service.sendRestorationEmail({ reservation, accessReissued: true })
+        service.sendRestorationEmail({
+          reservation,
+          cancelledAt,
+          accessReissued: true,
+          entryRetaken: false,
+        })
     );
 
     expect(exit._tag).toBe("Failure");
@@ -1891,7 +1922,12 @@ describe("sendRestorationEmail", () => {
     const { exit, sentMessages } = await runCustomerNoticeScenario(
       { kind: "read-error", code: "customer-email-locale.read" },
       (service) =>
-        service.sendRestorationEmail({ reservation, accessReissued: false })
+        service.sendRestorationEmail({
+          reservation,
+          cancelledAt,
+          accessReissued: false,
+          entryRetaken: false,
+        })
     );
 
     expect(exit._tag).toBe("Failure");

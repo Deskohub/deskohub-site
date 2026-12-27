@@ -13,6 +13,9 @@ const qrLabel = (v) => {
   if (v.qKept.length > 0) {
     return v.qFulfil ? `QR credit kept${refund}` : `QR credit kept, fulfillment not queued${refund}`;
   }
+  if (rows.some((row) => row === "review" || row === "endedReview")) {
+    return `Late payment needs a staff review${refund}`;
+  }
   if (v.qPay === "pending") return "Waiting for payment";
   return `Window ended unpaid${refund}`;
 };
@@ -81,7 +84,11 @@ export function step(action, from, to) {
     case "RecoveryRuns":
       return values(to.qRec).includes("recovered") && !values(from.qRec).includes("recovered")
         ? "recovery books the reservation again"
-        : "recovery marks the payment for refund";
+        : values(to.qRec).includes("review") && !values(from.qRec).includes("review")
+          ? "recovery stops for a staff review"
+          : "recovery marks the payment for refund";
+    case "StaffCancels":
+      return "staff cancel the reservation, and the payment is marked for refund";
     case "CustomerPays":
       return "the customer pays on a card page";
     case "NexiRefuses":
@@ -103,6 +110,11 @@ export function step(action, from, to) {
         return "the late payment is marked for refund";
       }
       return "Workspace handles a notification";
+    case "NotificationUnanswered":
+      return "Nexi doesn't answer the check of a notification";
+    case "SweepChecksHeld":
+      if (to.pOrder === "paid" && from.pOrder !== "paid") return "the sweep finds the payment and activates the pass";
+      return "the sweep asks Nexi about the unsettled notification";
     case "FulfilSends":
       return "fulfillment sends the confirmation";
     case "FulfilCrashes":

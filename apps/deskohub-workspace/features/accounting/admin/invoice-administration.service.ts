@@ -23,6 +23,7 @@ export {
   type InvoiceAdministrationListItem,
   type InvoiceAdministrationTableItem,
   type InvoiceAdministrationUnreadableListItem,
+  InvoiceEmailAlreadyAcceptedError,
   sortInvoiceAdministrationItems,
 } from "@deskohub/workspace-backend/features/accounting/admin/invoice-administration.service";
 

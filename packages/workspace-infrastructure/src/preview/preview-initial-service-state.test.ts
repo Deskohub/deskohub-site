@@ -357,7 +357,7 @@ describe("the first service deploy", () => {
       ].sort()
     );
     expect([...declared.keys()].sort()).toEqual([...allIds].sort());
-    // Only accounts and database accessors gain dependents.
+    // Only accounts and reader grants gain service dependents.
     expect(
       foundationIds.filter((id) => serviceEdges(id).length > 0).sort()
     ).toEqual(
@@ -369,6 +369,8 @@ describe("the first service deploy", () => {
         "PreviewEnvironmentAccountSchedulerInvoker",
         "PreviewEnvironmentDatabaseSecretAccessorApi",
         "PreviewEnvironmentDatabaseSecretAccessorWorker",
+        "PreviewEnvironmentSettingsSecretAccessorApi",
+        "PreviewEnvironmentSettingsSecretAccessorWorker",
       ].sort()
     );
   });

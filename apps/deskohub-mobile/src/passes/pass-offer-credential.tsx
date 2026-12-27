@@ -4,7 +4,6 @@ import {
   Pressable,
   type StyleProp,
   StyleSheet,
-  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -25,6 +24,7 @@ import { followLinkOnEnter } from "../ui/link-activation";
 import { LogoMarkShape, logoMarkHeight } from "../ui/logo-mark";
 import { Text } from "../ui/text";
 import { color, radius, shadow, space } from "../ui/tokens";
+import { useFontScale } from "../ui/viewport";
 import { PassOfferAction } from "./pass-offer-action";
 
 /**
@@ -43,7 +43,7 @@ export function UnlimitedCredential({
   readonly onPress: () => void;
 }) {
   const locale = useAppLocale();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const large = fontScale >= largeText;
   return (
     <Pressable

@@ -1,5 +1,5 @@
 // The first environment apply is a create-only, draining declaration with
-// no services, database payload, frontend grant or queue publishers.
+// no services, secret payloads, frontend grant or queue publishers.
 import { Providers } from "@alchemy.run/gcp";
 import * as GcpRetry from "@distilled.cloud/gcp/Retry";
 import { apply } from "alchemy/Apply";
@@ -12,7 +12,6 @@ import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import type * as Redacted from "effect/Redacted";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import {
   foundationProviders,
   foundationResources,
@@ -20,6 +19,7 @@ import {
   pendingWrite,
   previewStack,
 } from "./preview-environment-deploy";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import {
   onlyNewResources,
   previewGcpRuntime,
@@ -56,7 +56,7 @@ const deploy = Effect.fn("CreatePreviewFoundation")(function* ({
   });
   if (!provider) return;
   return yield* Effect.gen(function* () {
-    yield* declarePreviewEnvironmentDatabase({ prNumber, mode: "draining" });
+    yield* declarePreviewEnvironmentSecrets({ prNumber, mode: "draining" });
     const plan = yield* Plan.make(stack);
     if (!onlyNewResources(plan, stack, foundationTypes)) return;
     yield* apply(plan);

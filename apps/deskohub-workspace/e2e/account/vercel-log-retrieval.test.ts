@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { testEmailAddress } from "@deskohub/test-email";
+import { renderMagicLinkEmail } from "@deskohub/workspace-backend/features/account/auth/magic-link-email";
 import {
   BasicTracerProvider,
   InMemorySpanExporter,
@@ -9,7 +10,6 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { renderMagicLinkEmail } from "../../features/account/backend/auth/magic-link-email";
 import { createCensoredOtelSpanExporter } from "../../shared/backend/logging/censorship";
 import { createTracingLive } from "../../shared/backend/observability/telemetry-sinks";
 import { withInstantSleeps } from "../../shared/testing/workspace-test-clock.test-utils";

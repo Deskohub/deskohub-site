@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   previewFoundationLogicalIds as foundationIds,
   previewAccountLogicalIds,
+  previewDeliverySteps,
   previewInitialServiceDependents,
   previewQueueEnqueuerLogicalId,
   previewQueueLogicalIds,
@@ -118,9 +119,13 @@ const suffixes = all.map((_, index) => all.slice(index));
 describe("removing the first remaining queue", () => {
   test("covers each stage size from every queue to the last one", () => {
     expect(suffixes.map((remaining) => receiptIds(remaining).length)).toEqual([
-      21, 20, 19, 18, 17,
+      24, 23, 22, 21, 20,
     ]);
-    expect(unqueued).toHaveLength(16);
+    expect(unqueued).toHaveLength(19);
+    const delivery = previewDeliverySteps.flatMap(({ rows }) =>
+      rows.map(({ logicalId }) => logicalId)
+    );
+    expect(unqueued.toSorted()).toEqual(delivery.toSorted());
   });
 
   for (const remaining of suffixes) {

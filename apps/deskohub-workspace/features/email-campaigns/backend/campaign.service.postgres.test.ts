@@ -3,11 +3,15 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { EmailServiceTag } from "@deskohub/email";
+import type { EmailId } from "@deskohub/workspace-admin-api";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { campaignBodyToMarkdown } from "../body/campaign-body-markdown";
-import type { CampaignLocalizedContent } from "../body/campaign-content";
+import type {
+  CampaignLocalizedContent,
+  CampaignPurpose,
+} from "../body/campaign-content";
 import { markdownCampaignBody } from "../body/campaign-content-codec.test-utils";
 import {
   type CampaignAudienceId,
@@ -19,6 +23,7 @@ import { CampaignService, type ICampaignService } from "./campaign.service";
 import { CampaignAudienceService } from "./campaign-audience.service";
 import { CampaignConfirmationCodeService } from "./campaign-confirmation-code.service";
 import { CampaignEmailConfig } from "./campaign-email.config";
+import { listCampaignEmailPublications } from "./campaign-published-email";
 import { CampaignRecipientService } from "./campaign-recipient.service";
 import { CampaignSendService } from "./campaign-send.service";
 import { CampaignSendQueueService } from "./campaign-send-queue.service";
@@ -29,9 +34,11 @@ import {
   discountEmailDocumentFixture,
   everyoneFilter,
   passReminderEmailDocumentFixture,
+  publishEmailVersion,
   seedAutomationVersion,
   seedCampaignDiscount,
   seedPublishedEmail,
+  writtenEmailDocumentFixture,
 } from "./email-campaigns.test-utils";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
@@ -995,6 +1002,7 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
           campaigns.update({
             campaignId: onceDraft.id,
             emailId: triggerEmail.emailId,
+            purpose: "marketing",
           })
         )
       )
@@ -1137,5 +1145,334 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
     );
     campaignIds.push(created.id);
     expect(created.emailId).toBe(discountEmail.emailId);
+  });
+
+  describe("a library email's purpose", () => {
+    const deliveries = ["once", "automated"] as const;
+    const purposes = ["marketing", "operational"] as const;
+
+    const emailDocument = (purpose: CampaignPurpose) => ({
+      purpose,
+      templateKey: "workspace" as const,
+      values: [],
+      structure: [{ _tag: "Paragraph" as const, id: "p", textKey: "p" }],
+      translations: {
+        "cs-CZ": {
+          subject: [{ _tag: "Text" as const, text: "Synthetic subject" }],
+          preheader: [],
+          texts: { p: [{ _tag: "Text" as const, text: "Synthetic text" }] },
+        },
+      },
+    });
+
+    const linkedDraft = (
+      delivery: (typeof deliveries)[number],
+      purpose: CampaignPurpose,
+      emailId: EmailId
+    ) => ({
+      title: "Autumn offer",
+      purpose,
+      templateKey: "workspace" as const,
+      content: {},
+      audienceId: null,
+      delivery,
+      emailId,
+    });
+
+    const createLinked = async (
+      delivery: (typeof deliveries)[number],
+      purpose: CampaignPurpose
+    ) => {
+      const email = await seedPublishedEmail(db, {
+        document: emailDocument(purpose),
+      });
+      const campaign = succeeded(
+        await withCampaigns((campaigns) =>
+          campaigns.create(linkedDraft(delivery, purpose, email.emailId))
+        )
+      );
+      campaignIds.push(campaign.id);
+      return { campaign, emailId: email.emailId };
+    };
+
+    const stored = async (campaignId: CampaignId) =>
+      (
+        await pool.query(
+          "select title, purpose, email_id from email_campaigns where id = $1",
+          [campaignId]
+        )
+      ).rows[0];
+
+    const otherPurpose = {
+      marketing: "operational",
+      operational: "marketing",
+    } as const;
+
+    const republishedCases = deliveries.flatMap((delivery) =>
+      purposes.map((purpose) => [delivery, purpose] as const)
+    );
+
+    test.each(republishedCases)(
+      "a %s %s campaign keeps its purpose when its email was republished with the other one",
+      async (delivery, purpose) => {
+        const { campaign, emailId } = await createLinked(delivery, purpose);
+        const republished = otherPurpose[purpose];
+        await publishEmailVersion(db, emailId, emailDocument(republished), 2);
+        const before = await stored(campaign.id);
+
+        // What the composer sends for a changed title, then what `dhw` and a
+        // composer that picked the email again could send.
+        for (const asked of [purpose, undefined, republished]) {
+          expect(
+            failure(
+              await withCampaigns((campaigns) =>
+                campaigns.update({
+                  campaignId: campaign.id,
+                  title: "Autumn offer 2",
+                  emailId,
+                  ...(asked && { purpose: asked }),
+                })
+              )
+            )
+          ).toMatchObject({
+            _tag: "CampaignPublishedEmailInvalid",
+            reason: "purpose-mismatch",
+          });
+          expect(await stored(campaign.id)).toEqual(before);
+        }
+
+        // A copy takes over the campaign's purpose, not the email's.
+        const copy = succeeded(
+          await withCampaigns((campaigns) => campaigns.duplicate(campaign.id))
+        );
+        campaignIds.push(copy.id);
+        expect(copy).toMatchObject({ purpose, emailId });
+        expect(
+          failure(
+            await withCampaigns((campaigns) =>
+              campaigns.update({ campaignId: copy.id, emailId })
+            )
+          )
+        ).toMatchObject({ reason: "purpose-mismatch" });
+
+        // Unlinking and linking again is the deliberate change.
+        succeeded(
+          await withCampaigns((campaigns) =>
+            campaigns.update({ campaignId: campaign.id, emailId: null })
+          )
+        );
+        const relinked = succeeded(
+          await withCampaigns((campaigns) =>
+            campaigns.update({
+              campaignId: campaign.id,
+              emailId,
+              purpose: republished,
+            })
+          )
+        );
+        expect(relinked).toMatchObject({ purpose: republished, emailId });
+      }
+    );
+
+    test.each(deliveries)(
+      "a %s campaign refuses an email of another purpose than the one submitted",
+      async (delivery) => {
+        const { emailId } = await seedPublishedEmail(db, {
+          document: emailDocument("marketing"),
+        });
+        expect(
+          failure(
+            await withCampaigns((campaigns) =>
+              campaigns.create(linkedDraft(delivery, "operational", emailId))
+            )
+          )
+        ).toMatchObject({ reason: "purpose-mismatch" });
+
+        const { campaign } = await createLinked(delivery, "operational");
+        const before = await stored(campaign.id);
+        expect(
+          failure(
+            await withCampaigns((campaigns) =>
+              campaigns.update({
+                campaignId: campaign.id,
+                purpose: "operational",
+                emailId,
+              })
+            )
+          )
+        ).toMatchObject({ reason: "purpose-mismatch" });
+        expect(await stored(campaign.id)).toEqual(before);
+      }
+    );
+
+    test.each(republishedCases)(
+      "a %s %s campaign takes an email of the other purpose only when the save says so",
+      async (delivery, purpose) => {
+        const other = otherPurpose[purpose];
+        const { emailId } = await seedPublishedEmail(db, {
+          document: emailDocument(other),
+        });
+        const ownText = succeeded(
+          await withCampaigns((campaigns) =>
+            campaigns.create({
+              title: "Autumn offer",
+              purpose,
+              templateKey: "workspace",
+              content: campaignContentFixture(),
+              audienceId: null,
+              delivery,
+            })
+          )
+        );
+        campaignIds.push(ownText.id);
+        const { campaign: linked } = await createLinked(delivery, purpose);
+
+        for (const { id: campaignId } of [ownText, linked]) {
+          const before = await stored(campaignId);
+          expect(
+            failure(
+              await withCampaigns((campaigns) =>
+                campaigns.patch({ campaignId, emailId })
+              )
+            )
+          ).toMatchObject({ reason: "purpose-mismatch" });
+          expect(await stored(campaignId)).toEqual(before);
+
+          expect(
+            succeeded(
+              await withCampaigns((campaigns) =>
+                campaigns.patch({ campaignId, emailId, purpose: other })
+              )
+            )
+          ).toMatchObject({ emailId, purpose: other });
+        }
+      }
+    );
+
+    test.each(republishedCases)(
+      "a %s %s campaign links an email written as one body per language",
+      async (delivery, purpose) => {
+        const { emailId } = await seedPublishedEmail(db, {
+          document: writtenEmailDocumentFixture({
+            purpose,
+            content: campaignContentFixture(),
+          }),
+        });
+        const campaign = succeeded(
+          await withCampaigns((campaigns) =>
+            campaigns.create(linkedDraft(delivery, purpose, emailId))
+          )
+        );
+        campaignIds.push(campaign.id);
+        expect(campaign).toMatchObject({ emailId, purpose });
+      }
+    );
+
+    test("the composer is offered emails of both purposes", async () => {
+      const linked = await Promise.all(
+        purposes.map((purpose) =>
+          seedPublishedEmail(db, { document: emailDocument(purpose) })
+        )
+      );
+      const offered = await Effect.runPromise(
+        listCampaignEmailPublications(db)
+      );
+      expect(offered.map(({ emailId }) => emailId)).toEqual(
+        expect.arrayContaining(linked.map(({ emailId }) => emailId))
+      );
+    });
+  });
+
+  describe("a campaign whose text is a written library email", () => {
+    const createWritten = async () => {
+      const content = campaignContentFixture("Z knihovny");
+      const email = await seedPublishedEmail(db, {
+        document: writtenEmailDocumentFixture({
+          purpose: "operational",
+          content,
+        }),
+      });
+      const campaign = succeeded(
+        await withCampaigns((campaigns) =>
+          campaigns.create({
+            title: "Moved notice",
+            purpose: "operational",
+            templateKey: "workspace",
+            content: {},
+            audienceId: null,
+            emailId: email.emailId,
+          })
+        )
+      );
+      campaignIds.push(campaign.id);
+      return { campaign, content, email };
+    };
+    const latestDocument = async (emailId: EmailId) =>
+      (
+        await pool.query(
+          "select version_number, document from email_versions where email_id = $1 order by version_number desc limit 1",
+          [emailId]
+        )
+      ).rows[0];
+
+    test("a text edit changes this campaign only and keeps its other languages", async () => {
+      const { campaign, content, email } = await createWritten();
+      const before = await latestDocument(email.emailId);
+      const edited = succeeded(
+        await withCampaigns((campaigns) =>
+          campaigns.patch({
+            campaignId: campaign.id,
+            content: {
+              "en-US": {
+                subject: "News",
+                preheader: "",
+                bodyMarkdown: "Hello",
+              },
+            },
+          })
+        )
+      );
+      expect(edited).toMatchObject({
+        emailId: null,
+        purpose: "operational",
+        content: { ...content, "en-US": { subject: "News" } },
+      });
+      expect(await latestDocument(email.emailId)).toEqual(before);
+    });
+
+    test("its purpose can still be changed on its own", async () => {
+      const { campaign, content } = await createWritten();
+      expect(
+        succeeded(
+          await withCampaigns((campaigns) =>
+            campaigns.patch({ campaignId: campaign.id, purpose: "marketing" })
+          )
+        )
+      ).toMatchObject({ emailId: null, purpose: "marketing", content });
+    });
+
+    test("a title edit keeps the email", async () => {
+      const { campaign, email } = await createWritten();
+      expect(
+        succeeded(
+          await withCampaigns((campaigns) =>
+            campaigns.patch({ campaignId: campaign.id, title: "Renamed" })
+          )
+        )
+      ).toMatchObject({ emailId: email.emailId, content: {} });
+    });
+
+    test("a copy gets the text as its own", async () => {
+      const { campaign, content } = await createWritten();
+      const copy = succeeded(
+        await withCampaigns((campaigns) => campaigns.duplicate(campaign.id))
+      );
+      campaignIds.push(copy.id);
+      expect(copy).toMatchObject({
+        emailId: null,
+        purpose: "operational",
+        content,
+      });
+    });
   });
 });

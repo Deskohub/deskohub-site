@@ -1,6 +1,7 @@
-// A first deploy can create the PR's accounts, its sole empty regional
-// secret and its queues. Only two newly created parents can receive the
-// specific grants in previewFoundationPolicy. There is no update or repair.
+// A first deploy can create the PR's accounts, its empty regional database and
+// settings secrets and its queues. Only those three newly created parents
+// (both secrets and the tasks invoker) can receive the specific grants in
+// previewFoundationPolicy. There is no update or repair.
 import { previewFoundationLogicalIds } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

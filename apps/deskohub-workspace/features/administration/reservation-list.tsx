@@ -16,11 +16,14 @@ import {
 import { AdministrationAlert } from "./notice";
 import {
   type AdministrationSearchParams,
-  loadAdministrationRefundAttention,
+  loadAdministrationReservationAttention,
   loadAdministrationReservationsPage,
 } from "./page-data.server";
 import { AdministrationPage } from "./page-frame";
-import { RefundAttention } from "./refund-attention";
+import {
+  ReservationAttention,
+  type ReservationAttentionCounts,
+} from "./reservation-attention";
 import {
   getAdministrationReservationDateShortcuts,
   getAdministrationReservationListDefaultDateRange,
@@ -49,7 +52,7 @@ export async function AdministrationReservationList({
   readonly searchParams: AdministrationSearchParams;
 }) {
   const { input, result } = loadAdministrationReservationsPage(searchParams);
-  const refundAttention = loadAdministrationRefundAttention();
+  const attention = loadAdministrationReservationAttention();
   const locale = await getRequestLocale();
 
   return (
@@ -58,7 +61,7 @@ export async function AdministrationReservationList({
         {m.administrationReservationListTitle({}, { locale })}
       </h1>
       <Suspense fallback={null}>
-        <ReservationRefundAttention count={refundAttention} input={input} />
+        <ReservationListAttention counts={attention} input={input} />
       </Suspense>
       <AdministrationTableToolbar
         count={
@@ -118,16 +121,14 @@ async function ReservationCount({
   );
 }
 
-async function ReservationRefundAttention({
-  count,
+async function ReservationListAttention({
+  counts,
   input,
 }: {
-  readonly count: Promise<number>;
+  readonly counts: Promise<ReservationAttentionCounts>;
   readonly input: Promise<ReservationsData["input"]>;
 }) {
-  // The filtered list already is the refund work queue.
-  if ((await input).status === "needs_refund") return null;
-  return <RefundAttention count={count} />;
+  return <ReservationAttention counts={counts} status={(await input).status} />;
 }
 
 async function ReservationFiltersContent({

@@ -1,5 +1,4 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { getWorkspaceAvailabilityRange } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
 import {
@@ -8,18 +7,17 @@ import {
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect } from "effect";
-import { findOwnedPassPurchaseOrder } from "./owned-pass-purchase-order";
 import {
   getBookableUnlimitedStartMatrix,
   unlimitedStartRangeMaxDays,
 } from "./unlimited-pass-capacity";
+import { findUnfinishedUnlimitedDrafts } from "./unlimited-pass-drafts";
 
 export const readUnlimitedPassStartDates = Effect.fn(
   "passes.readUnlimitedStartDates"
 )(function* (input: {
   readonly startsOn?: PlainDate;
   readonly buyerAccountId?: CustomerAccountId;
-  readonly predecessorOrderIds?: Iterable<OrderId>;
 }) {
   const today = getCurrentWorkspaceDate(yield* currentInstant);
   const lastStartDate = Temporal.PlainDate.from(
@@ -38,28 +36,14 @@ export const readUnlimitedPassStartDates = Effect.fn(
     Temporal.PlainDate.compare(rangeEnd, lastStartDate) > 0
       ? lastStartDate.add({ days: 1 })
       : rangeEnd;
-  let supersedeOrderId: OrderId | undefined;
-  if (input.buyerAccountId && input.predecessorOrderIds) {
-    for (const predecessorOrderId of input.predecessorOrderIds) {
-      const owned = yield* findOwnedPassPurchaseOrder(
-        predecessorOrderId,
-        input.buyerAccountId,
-        "unlimited"
-      );
-      if (
-        owned?.order.paymentState === "not_started" &&
-        !owned.order.activePaymentAttemptId &&
-        owned.purchase.status === "pending_payment"
-      ) {
-        supersedeOrderId = owned.order.id;
-        break;
-      }
-    }
-  }
+  // Starting a purchase retires these, so the places they hold are free to them.
+  const drafts = input.buyerAccountId
+    ? yield* findUnfinishedUnlimitedDrafts(input.buyerAccountId)
+    : [];
   const matrix = yield* getBookableUnlimitedStartMatrix({
     startsOn,
     endsBefore,
-    ...(supersedeOrderId && { supersedeOrderId }),
+    supersededOrderIds: new Set(drafts.map(({ id }) => id)),
   });
   const toDates = (dates: readonly Temporal.PlainDate[]) =>
     dates.map((date) => plainDateStringSchema.make(date.toString()));

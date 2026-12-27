@@ -143,6 +143,7 @@ export {
   AdminInvoiceCustomer,
   AdminInvoiceCustomerRejected,
   AdminInvoiceDetail,
+  AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceListRequest,
   AdminInvoiceNotFound,
   AdminInvoicePage,
@@ -160,6 +161,8 @@ export {
 export {
   AdminCustomerPasses,
   AdminCustomerPassesRequest,
+  AdminHeldPassChanges,
+  AdminHeldPassWithdrawals,
   AdminPassChangeRefused,
   AdminPassChangeRequest,
   AdminPassChangeResult,
@@ -171,8 +174,12 @@ export {
   AdminPassPage,
   AdminPassRequest,
   AdminPassSummary,
+  AdminPassWithdrawal,
+  AdminPassWithdrawalNotFound,
+  AdminPassWithdrawalRetryResult,
   AdminReservationPassLink,
   AdminReservationPassLinksRequest,
+  AdminUnreleasedPasses,
 } from "./admin-passes";
 export {
   AdminPaymentsRpcs,
@@ -191,6 +198,7 @@ export {
   StaffOrderLink,
   StaffOrderListRequest,
   StaffOrderRequest,
+  StaffPassOrderLink,
 } from "./admin-payments";
 export {
   AdminBookingBreadcrumb,
@@ -241,6 +249,7 @@ export {
   decodeCallerHeaders,
   InvalidCallerHeaders,
   layerCallerContextClient,
+  maxCallerVisitorIdLength,
   RequireAdministrator,
   RequireCustomer,
 } from "./caller";
@@ -295,6 +304,7 @@ export {
   HttpExchangeChunk,
   HttpExchangeRequest,
   HttpExchangeResponse,
+  PersonAnonymisationRequest,
 } from "./edge-gateway";
 export {
   CampaignUnsubscribeOutcome,

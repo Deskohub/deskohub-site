@@ -5,6 +5,7 @@ import type { CustomerAgentClientId } from "@deskohub/workspace-domain/features/
 import type { CheckoutSessionId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { PreparedOfficeCheckout } from "@deskohub/workspace-domain/features/checkout/prepared-office-checkout";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
+import { getMeetingRoomOccupiedInterval } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup";
 import type { NormalizedReservationOrder } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -207,7 +208,10 @@ const digest = (kind: string, ...parts: readonly string[]) =>
     .update([`deskohub-workspace/review-sandbox-${kind}`, ...parts].join("\0"))
     .digest("base64url");
 
-/** What a hold stores of a booking: the product, interval, and seats. */
+/**
+ * What a hold stores of a booking: the product, seats, and the interval it
+ * occupies, which includes a meeting room's early setup as in Dotypos.
+ */
 const getSandboxSelection = (reservation: NormalizedReservationOrder) => {
   const { interval, seats } = Match.value(reservation).pipe(
     Match.discriminatorsExhaustive("kind")({
@@ -219,8 +223,8 @@ const getSandboxSelection = (reservation: NormalizedReservationOrder) => {
         ),
         seats: 1,
       }),
-      "meeting-room": ({ startsAt, endsAt }) => ({
-        interval: { startsAt, endsAt },
+      "meeting-room": (meetingRoom) => ({
+        interval: getMeetingRoomOccupiedInterval(meetingRoom),
         seats: 1,
       }),
       office: (office) => ({

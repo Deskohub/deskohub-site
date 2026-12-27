@@ -1,11 +1,25 @@
 // Offline, protected main only. Prove the direct and runtime connections
 // point at the same live PR writer. Neither connection leaves this function.
+import { types } from "node:util";
 import * as Redacted from "effect/Redacted";
-import { isPreviewConnectionPair } from "../../../../.github/actions/workspace-backend-preview/database-connection.mjs";
+import { isPreviewConnectionPair, maxPreviewConnectionBytes } from "../../../../.github/actions/workspace-backend-preview/database-connection.mjs";
 import { unknown } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { readProbedPreview } from "./probed-preview.mjs";
 
 const unverified = () => unknown("migration-unverified");
+
+export function copyRedactedConnection(value) {
+  if (types.isProxy(value) || !Redacted.isRedacted(value)) return;
+  const raw = Redacted.value(value);
+  if (
+    typeof raw !== "string" ||
+    raw.length === 0 ||
+    Buffer.byteLength(raw) > maxPreviewConnectionBytes
+  ) {
+    return;
+  }
+  return Redacted.make(raw);
+}
 
 export function previewWriterCheck({ direct, pooled }) {
   return Redacted.isRedacted(direct) && Redacted.isRedacted(pooled)

@@ -1,6 +1,9 @@
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import { withLogsOnStderr } from "../src/command-line";
+import {
+  missingProductionSettings,
+  productionBackendSettings,
+} from "../src/config/production-backend-settings";
 import {
   type BackendPlainEnvironment,
   decodeWorkspaceStackConfig,
@@ -27,96 +30,73 @@ const backendWorkloads = [
   "webhooks",
 ] as const;
 
-class CapabilitySigningReferenceMissing extends Data.TaggedError(
-  "CapabilitySigningReferenceMissing"
-)<Record<never, never>> {}
-
-class FioReceivingAccountsReferenceMissing extends Data.TaggedError(
-  "FioReceivingAccountsReferenceMissing"
-)<Record<never, never>> {}
-
-class CloudinaryCloudNameMissing extends Data.TaggedError(
-  "CloudinaryCloudNameMissing"
-)<Record<never, never>> {}
-
 /**
- * Secrets bound only once the owner provisions them and pins a version.
- * Until then the binding is absent and the readers fall back or fail at
- * use; a supplied version that is not a positive integer fails the build.
+ * Secrets bound at the version the deploy job pins. The stack config binds
+ * the ones it is given; `productionBackendSettings` says which ones a
+ * release can't go without. A version that is not a positive integer fails
+ * the build.
  */
-export const optionalSecrets = [
+const versionedSecrets = [
   {
     environmentVariable: "FIO_RECEIVING_ACCOUNTS",
     secretId: "workspace-fio-receiving-accounts",
-    versionVariable: "GCP_PRODUCTION_FIO_RECEIVING_ACCOUNTS_VERSION",
     // The API reaches the fio accounts through the checkout payment RPCs.
     consumers: ["api", "tasks-worker"],
   },
   {
     environmentVariable: "CHECKOUT_PAY_STATE_KEYS",
     secretId: "workspace-checkout-pay-state-keys",
-    versionVariable: "GCP_PRODUCTION_CHECKOUT_PAY_STATE_KEYS_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "CLOUDINARY_API_KEY",
     secretId: "workspace-cloudinary-api-key",
-    versionVariable: "GCP_PRODUCTION_CLOUDINARY_API_KEY_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "CLOUDINARY_API_SECRET",
     secretId: "workspace-cloudinary-api-secret",
-    versionVariable: "GCP_PRODUCTION_CLOUDINARY_API_SECRET_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "DOTYPOS_CLIENT_SECRET",
     secretId: "workspace-dotypos-client-secret",
-    versionVariable: "GCP_PRODUCTION_DOTYPOS_CLIENT_SECRET_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "DOTYPOS_REFRESH_TOKEN",
     secretId: "workspace-dotypos-refresh-token",
-    versionVariable: "GCP_PRODUCTION_DOTYPOS_REFRESH_TOKEN_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "GOOGLE_CLIENT_SECRET",
     secretId: "workspace-google-client-secret",
-    versionVariable: "GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION",
     // Only the API serves Better Auth, which signs customers in with Google.
     consumers: ["api"],
   },
   {
     environmentVariable: "IGLOOHOME_CLIENT_SECRET",
     secretId: "workspace-igloohome-client-secret",
-    versionVariable: "GCP_PRODUCTION_IGLOOHOME_CLIENT_SECRET_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "GOOGLE_CALENDAR_PRIVATE_KEY",
     secretId: "workspace-google-calendar-private-key",
-    versionVariable: "GCP_PRODUCTION_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "NEXI_API_KEY",
     secretId: "workspace-nexi-api-key",
-    versionVariable: "GCP_PRODUCTION_NEXI_API_KEY_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "POSTHOG_EMAIL_SECRET_KEY",
     secretId: "workspace-posthog-email-secret-key",
-    versionVariable: "GCP_PRODUCTION_POSTHOG_EMAIL_SECRET_KEY_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "RESEND_WEBHOOK_SECRET",
     secretId: "workspace-resend-webhook-secret",
-    versionVariable: "GCP_PRODUCTION_RESEND_WEBHOOK_SECRET_VERSION",
     // The API verifies forwarded deliveries; the webhooks service verifies
     // Resend's own calls.
     consumers: ["api", "webhooks"],
@@ -124,8 +104,6 @@ export const optionalSecrets = [
   {
     environmentVariable: "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
     secretId: "workspace-posthog-email-webhook-signing-secret",
-    versionVariable:
-      "GCP_PRODUCTION_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION",
     // The API verifies forwarded deliveries; the webhooks service verifies
     // PostHog's own calls.
     consumers: ["api", "webhooks"],
@@ -133,27 +111,22 @@ export const optionalSecrets = [
   {
     environmentVariable: "POSTHOG_API_KEY",
     secretId: "workspace-posthog-api-key",
-    versionVariable: "GCP_PRODUCTION_POSTHOG_API_KEY_VERSION",
     consumers: backendWorkloads,
   },
   {
     environmentVariable: "MOBILE_UPDATES_SIGNING_PRIVATE_KEY",
     secretId: "workspace-mobile-updates-signing-private-key",
-    versionVariable:
-      "GCP_PRODUCTION_MOBILE_UPDATES_SIGNING_PRIVATE_KEY_VERSION",
     // Only the API serves the mobile update RPCs.
     consumers: ["api"],
   },
   {
     environmentVariable: "MOBILE_UPDATES_PUBLISH_TOKEN",
     secretId: "workspace-mobile-updates-publish-token",
-    versionVariable: "GCP_PRODUCTION_MOBILE_UPDATES_PUBLISH_TOKEN_VERSION",
     consumers: ["api"],
   },
   {
     environmentVariable: "ANALYTICS_WAREHOUSE_SOURCE_TOKEN",
     secretId: "workspace-analytics-warehouse-source-token",
-    versionVariable: "GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION",
     // The API serves the source RPC; the webhooks service serves the
     // warehouse's direct pull.
     consumers: ["api", "webhooks"],
@@ -161,14 +134,12 @@ export const optionalSecrets = [
   {
     environmentVariable: "DOTYPOS_RESERVATION_WEBHOOK_SECRET",
     secretId: "workspace-dotypos-reservation-webhook-secret",
-    versionVariable:
-      "GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION",
     // Only the webhooks service receives Dotypos reservation notifications.
     consumers: ["webhooks"],
   },
 ] as const;
 
-type OptionalSecret = (typeof optionalSecrets)[number]["environmentVariable"];
+type OptionalSecret = (typeof versionedSecrets)[number]["environmentVariable"];
 
 /**
  * Plain settings read from the deploy job's environment. The active
@@ -184,7 +155,7 @@ type BackendPlainInputs = Partial<
   >
 >;
 
-export const backendPlainVariables = [
+const backendPlainVariables = [
   "DOTYPOS_API_TIMEOUT",
   "DOTYPOS_API_URL",
   "DOTYPOS_BRANCH_ID",
@@ -194,7 +165,6 @@ export const backendPlainVariables = [
   "EMAIL_CAMPAIGN_ADMIN_INBOX",
   "EMAIL_CAMPAIGN_FROM",
   "EMAIL_CAMPAIGN_REPLY_TO",
-  "FIO_QR_PAYMENTS_ENABLED",
   "GOOGLE_CALENDAR_SALES_ID",
   "GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL",
   "GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID",
@@ -230,7 +200,6 @@ interface ProductionInputs {
   readonly webhooksCustomDomain?: string | undefined;
   /** The origin providers call, once it serves TLS; unset advertises none. */
   readonly webhooksOrigin?: string | undefined;
-  readonly capabilitiesTransport?: string | undefined;
   readonly reservationAccessVersion?: string | undefined;
   readonly optionalSecretVersions?: Partial<Record<OptionalSecret, string>>;
   readonly accountingSnapshotKey?: {
@@ -247,26 +216,6 @@ interface ProductionInputs {
 
 export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
   function* (inputs: ProductionInputs) {
-    if (
-      inputs.capabilitiesTransport === "rpc" &&
-      !inputs.reservationAccessVersion
-    ) {
-      return yield* new CapabilitySigningReferenceMissing();
-    }
-    if (
-      inputs.backendEnvironment?.FIO_QR_PAYMENTS_ENABLED === "true" &&
-      !inputs.optionalSecretVersions?.FIO_RECEIVING_ACCOUNTS
-    ) {
-      return yield* new FioReceivingAccountsReferenceMissing();
-    }
-    // Cloudinary credentials without the account they sign for fail every
-    // gallery read at runtime, so the deploy stops instead.
-    if (
-      inputs.optionalSecretVersions?.CLOUDINARY_API_KEY &&
-      !inputs.backendEnvironment?.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
-    ) {
-      return yield* new CloudinaryCloudNameMissing();
-    }
     const accountingKey = inputs.accountingSnapshotKey;
     const config = {
       stage: "production",
@@ -317,7 +266,7 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
               },
             ]
           : []),
-        ...optionalSecrets.flatMap(
+        ...versionedSecrets.flatMap(
           ({ environmentVariable, secretId, consumers }) => {
             const version =
               inputs.optionalSecretVersions?.[environmentVariable];
@@ -403,56 +352,50 @@ const required = (name: string) => {
   return value;
 };
 
+/** The pinned version the deploy job supplies for a secret, if any. */
+const secretVersion = (environmentVariable: string) => {
+  const setting = productionBackendSettings[environmentVariable];
+  return setting?.from === "deploy"
+    ? process.env[setting.variable] || undefined
+    : undefined;
+};
+
 if (import.meta.main) {
-  const ingestHost = process.env.POSTHOG_INGEST_HOST || undefined;
-  const projectToken =
-    process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN || undefined;
-  const posthog =
-    ingestHost === undefined && projectToken === undefined
-      ? {}
-      : {
-          posthogOtlp: {
-            ingestHost: required("POSTHOG_INGEST_HOST"),
-            projectToken: required("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN"),
-          },
-        };
-  const reservationAccessVersion =
-    process.env.GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION;
-  const accountingKeyId =
-    process.env.ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID || undefined;
-  const accountingSnapshotKey =
-    accountingKeyId === undefined &&
-    !process.env.GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION
-      ? {}
-      : {
-          accountingSnapshotKey: {
-            keyId: required("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID"),
-            version: required(
-              "GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION"
-            ),
-          },
-        };
+  // Every job that touches production builds this config first, so a missing
+  // setting stops the release before anything is deployed.
+  const missing = missingProductionSettings(process.env);
+  if (missing.length > 0) {
+    for (const problem of missing) {
+      console.error(`::error title=Missing backend setting::${problem}`);
+    }
+    process.exit(1);
+  }
   const config = productionStackConfig({
     cacheInvalidationEnabled:
       process.env.WORKSPACE_CACHE_INVALIDATION_ENABLED === "true",
-    reservationAccessVersion,
+    reservationAccessVersion: secretVersion("RESERVATION_ACCESS_TOKEN_SECRET"),
     webhooksCustomDomain:
       process.env.WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN || undefined,
     webhooksOrigin: required("WORKSPACE_WEBHOOKS_ORIGIN"),
-    capabilitiesTransport: process.env.WORKSPACE_CAPABILITIES_TRANSPORT,
     stateBucket: required("GCP_PRODUCTION_STATE_BUCKET"),
     databaseVersion: required("GCP_PRODUCTION_DATABASE_URL_VERSION"),
     authVersion: required("GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION"),
-    emailApiKeyVersion: process.env.GCP_PRODUCTION_EMAIL_CREDENTIAL_VERSION,
-    reviewAccountCredentialsVersion:
-      process.env.GCP_PRODUCTION_REVIEW_ACCOUNT_CREDENTIALS_VERSION,
+    emailApiKeyVersion: secretVersion("EMAIL_API_KEY"),
+    reviewAccountCredentialsVersion: secretVersion(
+      "REVIEW_ACCOUNT_CREDENTIALS"
+    ),
     optionalSecretVersions: Object.fromEntries(
-      optionalSecrets.flatMap(({ environmentVariable, versionVariable }) => {
-        const version = process.env[versionVariable];
+      versionedSecrets.flatMap(({ environmentVariable }) => {
+        const version = secretVersion(environmentVariable);
         return version ? [[environmentVariable, version]] : [];
       })
     ),
-    ...accountingSnapshotKey,
+    accountingSnapshotKey: {
+      keyId: required("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID"),
+      version: required(
+        "GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION"
+      ),
+    },
     backendEnvironment: Object.fromEntries(
       backendPlainVariables.flatMap((name) => {
         const value = process.env[name];
@@ -462,7 +405,10 @@ if (import.meta.main) {
     alertChannels: required("GCP_PRODUCTION_ALERT_CHANNELS")
       .split(",")
       .map((channel) => channel.trim()),
-    ...posthog,
+    posthogOtlp: {
+      ingestHost: required("POSTHOG_INGEST_HOST"),
+      projectToken: required("NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN"),
+    },
   });
   process.stdout.write(
     `${await Effect.runPromise(withLogsOnStderr(config))}\n`

@@ -42,9 +42,14 @@ import {
   AdministrationInvoiceCreateInput,
   AdministrationInvoiceDetail,
   AdministrationInvoiceListItem,
+  AdministrationNexiOrderId,
+  AdministrationOperation,
+  AdministrationOrder,
   AdministrationOverview,
   AdministrationOverviewMetric,
+  AdministrationPassId,
   AdministrationPaymentAttempt,
+  AdministrationPaymentAttemptId,
   AdministrationReservationAccessGrant,
   AdministrationReservationAccessMutation,
   AdministrationReservationDetail,
@@ -633,6 +638,14 @@ describe("administration contract", () => {
     expect(
       Schema.decodeUnknownSync(AdministrationInvoiceListItem)(rest)
     ).toMatchObject({ customerId: null, reservationId: null });
+    expect(invoice.passProduct).toBeNull();
+    expect(
+      Schema.decodeUnknownSync(AdministrationInvoiceListItem)({
+        ...invoice,
+        source: "legacy",
+        passProduct: "unlimited",
+      })
+    ).toMatchObject({ source: "legacy", passProduct: "unlimited" });
   });
 
   test("validates discount mutations at the shared HTTP boundary", () => {
@@ -920,7 +933,11 @@ describe("overview contract", () => {
         value: 1,
       },
       newCustomers: { customers: [], unavailable: false, value: 0 },
+      attention: { unavailable: false, value: 3 },
       refundAttention: { unavailable: false, value: 2 },
+      passWithdrawalAttention: { unavailable: false, value: 1 },
+      passChangeAttention: { unavailable: false, value: 1 },
+      passBookingAttention: { unavailable: false, value: 1 },
     });
 
     expect(
@@ -937,8 +954,75 @@ describe("overview contract", () => {
       ...reservationMetrics,
       uniqueCustomers: { ...unreported, customers: [] },
       newCustomers: { ...unreported, customers: [] },
+      attention: unreported,
       refundAttention: unreported,
+      passWithdrawalAttention: unreported,
+      passChangeAttention: unreported,
+      passBookingAttention: unreported,
     });
+  });
+});
+
+describe("payment order contract", () => {
+  // As dhw binaries up to 1.44 decode them, before pass payments.
+  const ReleasedAdministrationOrder = AdministrationOrder.mapFields(
+    Struct.omit(["passLink"])
+  );
+  const ReleasedAdministrationOperation = AdministrationOperation.mapFields(
+    Struct.omit(["linkedPassId"])
+  );
+  const releasedOrder = {
+    orderId: AdministrationNexiOrderId.make("pass-order"),
+    provider: null,
+    providerAvailable: true,
+    providerStatus: "not_returned",
+    link: null,
+  } as const;
+  const passId = AdministrationPassId.make(
+    "01980000-0000-7000-8000-0000000000bb"
+  );
+
+  test("keeps pass payments readable by released dhw, as unlinked", () => {
+    const money = { value: 250_000, exponent: 2, currency: "CZK" };
+    const order = Schema.encodeSync(AdministrationOrder)({
+      ...releasedOrder,
+      passLink: {
+        paymentAttemptId: AdministrationPaymentAttemptId.make("attempt-1"),
+        passId,
+        state: "paid",
+        statusLabel: "Paid",
+        refundState: "required",
+        amount: money,
+        refundTarget: money,
+        refundedAmount: null,
+        refundedAt: null,
+        attemptCreatedAt: "2026-12-01T09:00:00Z",
+        providerOrderCreatedAt: null,
+        providerOrderCreatedAtEstimated: true,
+      },
+    });
+    expect(
+      Schema.decodeUnknownSync(ReleasedAdministrationOrder)(order)
+    ).toEqual(releasedOrder);
+    expect(
+      Schema.decodeUnknownSync(ReleasedAdministrationOperation)(
+        Schema.encodeSync(AdministrationOperation)({
+          linkedReservationId: null,
+          linkedPassId: passId,
+        })
+      )
+    ).toEqual({ linkedReservationId: null });
+  });
+
+  test("reads an older server's payments as having no pass", () => {
+    expect(
+      Schema.decodeUnknownSync(AdministrationOrder)(releasedOrder)
+    ).toEqual({ ...releasedOrder, passLink: null });
+    expect(
+      Schema.decodeUnknownSync(AdministrationOperation)({
+        linkedReservationId: null,
+      })
+    ).toEqual({ linkedReservationId: null, linkedPassId: null });
   });
 });
 
@@ -997,7 +1081,7 @@ describe("reservation detail contract", () => {
   // before restoring reservations.
   const ReleasedAdministrationReservationDetail =
     AdministrationReservationDetail.mapFields(
-      Struct.omit(["canRestore", "restoration"])
+      Struct.omit(["canRestore", "restoration", "restorationOwed"])
     );
   const detail = {
     reservation: {
@@ -1074,6 +1158,7 @@ describe("reservation detail contract", () => {
 
     expect(decoded.canRestore).toBe(false);
     expect(decoded.restoration).toBeNull();
+    expect(decoded.restorationOwed).toBeNull();
   });
 });
 

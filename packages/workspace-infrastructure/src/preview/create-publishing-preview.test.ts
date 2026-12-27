@@ -151,7 +151,7 @@ test("only a proved deployment receives the declared queue grants, then proves t
 }, 30_000);
 
 test("neither an extra input switch nor a supplied receipt can opt an ordinary service create into publishing", async () => {
-  const mock = initialServiceSandbox();
+  const mock = initialServiceSandbox({ recordCalls: false });
   const run = mock.forPr(setup(), 1);
   const result = await createRequestedInitialServices({
     ...run.options,
@@ -172,7 +172,7 @@ for (const why of [
   "queue policy changed",
 ]) {
   test(`does not grant a publisher after the first probe if ${why}`, async () => {
-    const mock = initialServiceSandbox();
+    const mock = initialServiceSandbox({ recordCalls: false });
     const suite = setup();
     const run = mock.forPr(suite, 1);
     const sendFrontend = async (url: string, init: RequestInit) => {
@@ -225,7 +225,7 @@ for (const failure of [
       failure +
       " with no retry or repair",
     async () => {
-      const mock = initialServiceSandbox();
+      const mock = initialServiceSandbox({ recordCalls: false });
       const suite = setup();
       let interrupted = false;
       const run = mock.forPr(
@@ -315,7 +315,7 @@ for (const failure of [
   "lost approval",
 ]) {
   test(`rechecks the whole published environment after the last frontend exchange on ${failure}`, async () => {
-    const mock = initialServiceSandbox();
+    const mock = initialServiceSandbox({ recordCalls: false });
     const suite = setup();
     const run = mock.forPr(suite, 1);
     const sendFrontend = async (url: string, init: RequestInit) => {
@@ -359,7 +359,7 @@ for (const failure of [
 
 test("one same-head deployment can finish when the other's first grant loses its reply", async () => {
   const suite = setup();
-  const mock = initialServiceSandbox();
+  const mock = initialServiceSandbox({ recordCalls: false });
   const first = mock.forPr(suite, 1, undefined, (call: Call) => {
     if (isGrant(call)) throw new Error("Uncertain write");
   });

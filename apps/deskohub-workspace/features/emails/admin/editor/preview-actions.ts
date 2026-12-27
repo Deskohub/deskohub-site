@@ -6,6 +6,7 @@ import {
   EmailValueSnapshot,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Schema, SchemaGetter } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { previewEmailDraft as renderEmailDraftPreview } from "@/features/emails/admin/email-administration-transport.server";
 import { type Locale, locales } from "@/features/i18n";
@@ -45,6 +46,8 @@ const EmailDraftPreviewInput = Schema.Struct({
 const previewEmailDraftAction = defineAdministrationAction(
   {
     operation: "emails.admin.preview-draft",
+    change: (input) =>
+      administrationRpcChange("AdminEmails.previewDraft", input),
     schema: Schema.toStandardSchemaV1(EmailDraftPreviewInput),
     failureCopy: emailsEditorActionFailureCopy,
     capabilities: Layer.empty,

@@ -90,6 +90,11 @@ export const isWorkspaceCoworkHistoricalTableCandidate = (
   workspaceCoworkHistoricalTiers.some((historical) => historical === tier) &&
   tableTags.has(`tier:${tier}`);
 
+/** Whether a table carries the label of a saleable cowork offer. */
+export const isWorkspaceCoworkTable = (tableTags: ReadonlySet<string>) =>
+  tableTags.has(workspaceCoworkOpenSpaceTableTag) ||
+  tableTags.has(workspaceCoworkReservedDeskTableTag);
+
 const fallbackRoomKey = "__workspace-table-selection:fallback-room__";
 
 const tableNameCollator = new Intl.Collator("en", {
@@ -431,9 +436,7 @@ const hasWorkspaceReservationTableTag = (
         // the saleable offer labels.
         workspaceCoworkHistoricalTiers.some((tier) =>
           tableTags.has(`tier:${tier}`)
-        ) ||
-        tableTags.has(workspaceCoworkOpenSpaceTableTag) ||
-        tableTags.has(workspaceCoworkReservedDeskTableTag),
+        ) || isWorkspaceCoworkTable(tableTags),
       "meeting-room": () =>
         tableTags.has(workspaceMeetingRoomReservationTableTag),
       office: () => tableTags.has(workspaceOfficeReservationTableTag),

@@ -49,6 +49,16 @@ export const isOpenOnCurrentWorkspaceDate = (
     getWorkspaceDate(now)
   ) <= 0 && Temporal.Instant.compare(interval.endsAt, now) > 0;
 
+/**
+ * When a reservation's door code first shows: Prague midnight opening the day
+ * its access starts, early setup included. A code can't be cancelled at the
+ * lock, so nothing hands it out earlier.
+ */
+export const getAccessCodeShownFrom = (accessStartsAt: Temporal.Instant) =>
+  getWorkspaceDate(accessStartsAt)
+    .toZonedDateTime(workspaceSiteConstants.location.timeZone)
+    .toInstant();
+
 export const isTodayOrFutureWorkspaceDate = (date: string) =>
   date >= getCurrentWorkspaceDate().toString();
 

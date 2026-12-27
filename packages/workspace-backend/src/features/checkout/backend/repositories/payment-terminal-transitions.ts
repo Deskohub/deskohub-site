@@ -19,7 +19,14 @@ import {
   type PaymentLifecycleStateError,
   type PaymentLifecycleTransition,
   paymentAbandonedAfterProviderCutoffFailureCode,
+  paymentUnfinishedAtBankStepFailureCode,
 } from "./payment-lifecycle-state";
+
+/** Cleanup's own codes: the hold release that follows frees the Entry pack claim. */
+const holdReleaseFailureCodes: ReadonlySet<string> = new Set([
+  paymentAbandonedAfterProviderCutoffFailureCode,
+  paymentUnfinishedAtBankStepFailureCode,
+]);
 
 export interface IPaymentTerminalTransitions {
   /**
@@ -125,10 +132,7 @@ export class PaymentTerminalTransitions extends Context.Service<
                 .returning({ updatedAt: workspaceReservations.updatedAt });
 
               if (reservation) {
-                if (
-                  input.failureCode !==
-                  paymentAbandonedAfterProviderCutoffFailureCode
-                ) {
+                if (!holdReleaseFailureCodes.has(input.failureCode)) {
                   yield* releaseReservedEntryPackClaim(workspaceReservationId);
                 }
                 yield* PromotionClaims.release({

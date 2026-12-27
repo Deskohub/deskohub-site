@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { m } from "../../i18n/messages";
+import { asWebApp } from "../../testing/web-platform";
 import {
   elementTree,
   findAll,
@@ -7,6 +8,7 @@ import {
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
+import { attachRadios, pressKey } from "../../ui/testing/radio-keys";
 import { space } from "../../ui/tokens";
 import type { MeetingRoomStartChoice } from "../selection/meeting-room-selection";
 import {
@@ -71,9 +73,8 @@ describe("MeetingRoomStartTimes", () => {
     expect(disclosure?.["aria-expanded"]).toBe(false);
   });
 
-  test("a taken start is disabled, named as taken and skipped by keyboard navigation", () => {
-    const onSelect = mock((_startTime: string) => undefined);
-    const { chips, tree } = render("09:00", onSelect);
+  test("a taken start is disabled, named as taken and never the chosen one", () => {
+    const { chips, tree } = render("09:00");
     const taken = chips[1];
 
     expect(taken?.disabled).toBe(true);
@@ -87,13 +88,6 @@ describe("MeetingRoomStartTimes", () => {
         chips[0]?.accessibilityLabel ??
         timesOf(tree)[0]
     ).toBe("08:00");
-
-    const onKeyDown = chips[0]?.onKeyDown;
-    if (typeof onKeyDown !== "function") {
-      throw new Error("The start chip has no keyboard handler");
-    }
-    onKeyDown({ nativeEvent: { key: "ArrowRight" }, preventDefault: () => {} });
-    expect(onSelect.mock.calls).toEqual([["10:00"]]);
   });
 
   test("checks the chosen start and chooses a free one on press", () => {
@@ -106,11 +100,47 @@ describe("MeetingRoomStartTimes", () => {
       true,
       false,
     ]);
-    expect(chips.map((chip) => chip.tabIndex)).toEqual([-1, -1, 0, -1]);
     press(chips[2]);
     expect(onSelect).not.toHaveBeenCalled();
     press(chips[3]);
     expect(onSelect).toHaveBeenCalledWith("11:00");
+  });
+
+  describe("in a browser", () => {
+    asWebApp();
+
+    test("is one tab stop, on the first free start while the chosen one is taken", () => {
+      const tabStops = (selected: string) =>
+        render(selected).chips.map((chip) => chip.tabIndex);
+      expect(tabStops("10:00")).toEqual([-1, -1, 0, -1]);
+      expect(tabStops("09:00")).toEqual([0, -1, -1, -1]);
+    });
+
+    test("arrows choose past a taken start and Space keeps the chosen one", () => {
+      const onSelect = mock((_startTime: string) => undefined);
+      const { chips } = render("08:00", onSelect);
+      const instances = attachRadios(chips);
+      pressKey(chips[0], " ");
+      expect(onSelect).not.toHaveBeenCalled();
+      pressKey(chips[0], "ArrowRight");
+      expect(instances[2]?.focus).toHaveBeenCalled();
+      expect(onSelect.mock.calls).toEqual([["10:00"]]);
+    });
+
+    test("Alt+Left stays the browser's shortcut", () => {
+      const onSelect = mock((_startTime: string) => undefined);
+      const { chips } = render("10:00", onSelect);
+      const event = pressKey(chips[2], "ArrowLeft", { altKey: true });
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
+  test("in the installed app every start keeps the system's own focus and click", () => {
+    for (const chip of render("10:00").chips) {
+      expect(chip.tabIndex).toBeUndefined();
+      expect(chip.focusable).toBeUndefined();
+    }
   });
 
   test("opens by itself, in time order, when the chosen start is an early or late one", () => {

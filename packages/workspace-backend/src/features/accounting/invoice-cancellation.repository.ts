@@ -1,4 +1,3 @@
-import type { EmailDeliveryId } from "@deskohub/email";
 import { formatCorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import {
   type InvoiceCancellationCause,
@@ -7,14 +6,11 @@ import {
   type InvoiceNoticeStatus,
   type InvoiceNoticeSummary,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
-import type {
-  InvoiceEmailDeliveryAudience,
-  InvoiceEmailDeliveryFailureCode,
-} from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
+import type { InvoiceEmailDeliveryAudience } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
-import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import {
@@ -37,14 +33,18 @@ import {
   type CorrectiveDocument,
   decodeCorrectiveDocument,
 } from "./corrective-document-schema";
-import { isStaleDeliveryClaim } from "./delivery-claim-lease";
 import { allocateAnnualNumber } from "./document-numbering";
+import {
+  type AcceptedInvoiceDelivery,
+  type FailedInvoiceDelivery,
+  type InvoiceDeliveryClaim,
+  makeInvoiceDeliveryLedger,
+} from "./invoice-delivery-ledger";
 import { makeInvoiceReads } from "./invoice-reads";
 
 /** A cancellation notice this worker may send: its audience and attempt. */
-export interface InvoiceNoticeClaim {
+export interface InvoiceNoticeClaim extends InvoiceDeliveryClaim {
   readonly audience: InvoiceEmailDeliveryAudience;
-  readonly attemptNumber: number;
 }
 
 export interface InvoiceCancellationRecording {
@@ -109,19 +109,16 @@ export interface IInvoiceCancellationRepository {
     readonly invoiceId: InvoiceId;
     readonly audience: InvoiceEmailDeliveryAudience;
   }) => Effect.Effect<InvoiceNoticeClaim | null, DatabaseQueryError>;
-  readonly markNoticeAccepted: (input: {
-    readonly invoiceId: InvoiceId;
-    readonly audience: InvoiceEmailDeliveryAudience;
-    readonly attemptNumber: number;
-    readonly providerDeliveryId: EmailDeliveryId;
-    readonly acceptedAt: Temporal.Instant;
-  }) => Effect.Effect<void, EffectDrizzleQueryError>;
-  readonly markNoticeFailed: (input: {
-    readonly invoiceId: InvoiceId;
-    readonly audience: InvoiceEmailDeliveryAudience;
-    readonly attemptNumber: number;
-    readonly failureCode: InvoiceEmailDeliveryFailureCode;
-  }) => Effect.Effect<void, EffectDrizzleQueryError>;
+  /**
+   * Records the claimed attempt as accepted. An attempt another claim has
+   * superseded only records that the notice was accepted.
+   */
+  readonly markNoticeAccepted: (
+    accepted: AcceptedInvoiceDelivery
+  ) => Effect.Effect<void, EffectDrizzleQueryError>;
+  readonly markNoticeFailed: (
+    failed: FailedInvoiceDelivery
+  ) => Effect.Effect<void, EffectDrizzleQueryError>;
 }
 
 export class InvoiceCancellationRepository extends Context.Service<
@@ -135,6 +132,10 @@ export class InvoiceCancellationRepository extends Context.Service<
       const sealedDocuments = yield* sealedCorrectiveDocuments;
       const reads = yield* makeInvoiceReads;
       const correctiveDocumentFactory = yield* CorrectiveDocuments;
+      const noticeLedger = makeInvoiceDeliveryLedger(
+        db,
+        invoiceCancellationNoticeDeliveries
+      );
 
       const findMany = Effect.fn("InvoiceCancellationRepository.findMany")(
         function* (invoiceIds: readonly InvoiceId[]) {
@@ -170,7 +171,7 @@ export class InvoiceCancellationRepository extends Context.Service<
                     invoiceId: invoiceCancellationNoticeDeliveries.invoiceId,
                     audience: invoiceCancellationNoticeDeliveries.audience,
                     state: invoiceCancellationNoticeDeliveries.state,
-                    stale: sql<boolean>`${isStaleNotice()}`,
+                    stale: sql<boolean>`${noticeLedger.isStaleClaim()}`,
                   })
                   .from(invoiceCancellationNoticeDeliveries)
                   .where(
@@ -409,21 +410,11 @@ export class InvoiceCancellationRepository extends Context.Service<
           const owedAudiences = invoiceEmailDeliveryAudiences.filter(
             (audience) => audience === "internal" || sentToCustomer
           );
-          const claims = yield* db
-            .insert(invoiceCancellationNoticeDeliveries)
-            .values(
-              owedAudiences.map((audience) => ({
-                invoiceId,
-                audience,
-                state: "processing" as const,
-                attemptCount: 1,
-                updatedAt: allocated.issuedAt,
-              }))
-            )
-            .returning({
-              audience: invoiceCancellationNoticeDeliveries.audience,
-              attemptNumber: invoiceCancellationNoticeDeliveries.attemptCount,
-            });
+          const claims = yield* noticeLedger.claimNew({
+            invoiceId,
+            audiences: owedAudiences,
+            claimedAt: allocated.issuedAt,
+          });
 
           const recorded = yield* find(invoiceId);
           if (!recorded) {
@@ -491,44 +482,6 @@ export class InvoiceCancellationRepository extends Context.Service<
         return delivery?.acceptedAt != null;
       });
 
-      const insertNoticeClaim = Effect.fnUntraced(function* ({
-        invoiceId,
-        audience,
-      }: Parameters<IInvoiceCancellationRepository["claimNotice"]>[0]) {
-        const now = Temporal.Now.instant();
-        const [claimed] = yield* db
-          .insert(invoiceCancellationNoticeDeliveries)
-          .values({
-            invoiceId,
-            audience,
-            state: "processing",
-            attemptCount: 1,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: [
-              invoiceCancellationNoticeDeliveries.invoiceId,
-              invoiceCancellationNoticeDeliveries.audience,
-            ],
-            set: {
-              state: "processing",
-              attemptCount: sql`${invoiceCancellationNoticeDeliveries.attemptCount} + 1`,
-              providerDeliveryId: null,
-              failureCode: null,
-              updatedAt: now,
-            },
-            setWhere: or(
-              eq(invoiceCancellationNoticeDeliveries.state, "failed"),
-              isStaleNotice()
-            ),
-          })
-          .returning({
-            audience: invoiceCancellationNoticeDeliveries.audience,
-            attemptNumber: invoiceCancellationNoticeDeliveries.attemptCount,
-          });
-        return claimed ?? null;
-      });
-
       const claimNotice = Effect.fn(
         "InvoiceCancellationRepository.claimNotice"
       )(function* ({
@@ -560,25 +513,11 @@ export class InvoiceCancellationRepository extends Context.Service<
             ) {
               return null;
             }
-            return yield* insertNoticeClaim({ invoiceId, audience });
+            const claim = yield* noticeLedger.claim({ invoiceId, audience });
+            return claim && { audience, ...claim };
           })
         );
       });
-
-      const matchesClaim = (input: {
-        readonly invoiceId: InvoiceId;
-        readonly audience: InvoiceEmailDeliveryAudience;
-        readonly attemptNumber: number;
-      }) =>
-        and(
-          eq(invoiceCancellationNoticeDeliveries.invoiceId, input.invoiceId),
-          eq(invoiceCancellationNoticeDeliveries.audience, input.audience),
-          eq(invoiceCancellationNoticeDeliveries.state, "processing"),
-          eq(
-            invoiceCancellationNoticeDeliveries.attemptCount,
-            input.attemptNumber
-          )
-        );
 
       return {
         record,
@@ -588,38 +527,14 @@ export class InvoiceCancellationRepository extends Context.Service<
         claimNotice,
         markNoticeAccepted: Effect.fn(
           "InvoiceCancellationRepository.markNoticeAccepted"
-        )(function* (input) {
-          yield* db
-            .update(invoiceCancellationNoticeDeliveries)
-            .set({
-              state: "accepted",
-              providerDeliveryId: input.providerDeliveryId,
-              failureCode: null,
-              acceptedAt: input.acceptedAt,
-              updatedAt: input.acceptedAt,
-            })
-            .where(matchesClaim(input));
-        }),
+        )(noticeLedger.markAccepted),
         markNoticeFailed: Effect.fn(
           "InvoiceCancellationRepository.markNoticeFailed"
-        )(function* (input) {
-          yield* db
-            .update(invoiceCancellationNoticeDeliveries)
-            .set({
-              state: "failed",
-              failureCode: input.failureCode,
-              updatedAt: Temporal.Now.instant(),
-            })
-            .where(matchesClaim(input));
-        }),
+        )(noticeLedger.markFailed),
       } satisfies IInvoiceCancellationRepository;
     })
   );
 }
-
-/** Matches a processing notice whose claim outlived its lease. */
-const isStaleNotice = (): SQL =>
-  isStaleDeliveryClaim(invoiceCancellationNoticeDeliveries);
 
 /**
  * The notice state per audience. A customer notice owed (the customer's

@@ -4,7 +4,7 @@ import { desiredPreviewEnvironment, previewDeploymentSecret } from "../../../pac
 import {
   isEmptyPreviewDatabase, readInitialDatabaseVersion, readInitialDeploymentVersion, readPreviewDatabaseAccess,
   readPreviewDatabaseVersion,
-} from "./database-version.mjs";
+} from "./secret-version.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;

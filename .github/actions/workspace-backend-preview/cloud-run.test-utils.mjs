@@ -17,6 +17,7 @@ const repositoryId = 1015951989;
 const accessToken = "stub-access-token";
 const parent = "projects/deskohub-workspace-sandbox/locations/europe-west1";
 const roles = ["api", "tasks-worker", "scheduler-worker"];
+const applicationSettingsVariable = "WORKSPACE_PREVIEW_APPLICATION_SETTINGS";
 const sha = (char) => char.repeat(40);
 const digest = (char) => `sha256:${char.repeat(64)}`;
 
@@ -168,15 +169,19 @@ const deployed = (desired, role, overrides = {}) => {
             },
           },
           ...runtimeBindingEnv(desired, deployment),
-          {
-            name: "BETTER_AUTH_SECRETS",
-            valueSource: {
-              secretKeyRef: {
-                secret: `projects/deskohub-workspace-sandbox/secrets/${previewEnvironmentSecretId(desired.environment_id, "signing")}`,
-                version: "2",
-              },
-            },
-          },
+          ...(role === "api" || role === "tasks-worker"
+            ? [
+                {
+                  name: applicationSettingsVariable,
+                  valueSource: {
+                    secretKeyRef: {
+                      secret: `projects/deskohub-workspace-sandbox/secrets/${previewEnvironmentSecretId(desired.environment_id, "settings")}`,
+                      version: "1",
+                    },
+                  },
+                },
+              ]
+            : []),
         ],
       },
     ],

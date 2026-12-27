@@ -89,9 +89,11 @@ const reservationId = AdministrationWorkspaceReservationId.make(
 const livePreview = ({
   sent,
   reservation,
+  passStaysActive = null,
 }: {
   readonly sent: boolean;
   readonly reservation: boolean;
+  readonly passStaysActive?: "entry-pack" | "unlimited" | null;
 }): InvoiceCancellationPreview => ({
   state: "live",
   invoiceNumber,
@@ -102,6 +104,7 @@ const livePreview = ({
         label: "Open space, 30 Sept 2026",
       }
     : null,
+  passStaysActive,
 });
 
 const sentWarning = m.accountingInvoiceCancelSentWarning(
@@ -222,6 +225,37 @@ describe("InvoiceCancellation", () => {
         reservation: {
           sendCancellationEmail: false,
         },
+      });
+    }
+  );
+
+  test.each([
+    { passStaysActive: null },
+    { passStaysActive: "entry-pack" },
+    { passStaysActive: "unlimited" },
+  ] as const)(
+    "warns only about the active pass the invoice bills ($passStaysActive)",
+    async ({ passStaysActive }) => {
+      const { view } = renderCancellation();
+      const dialog = await openWith(
+        view,
+        livePreview({ sent: false, reservation: false, passStaysActive })
+      );
+
+      for (const [product, warning] of [
+        ["entry-pack", m.accountingInvoiceCancelEntryPackWarning],
+        ["unlimited", m.accountingInvoiceCancelUnlimitedWarning],
+      ] as const)
+        expect(dialog.queryByText(warning({}, { locale })) !== null).toBe(
+          product === passStaysActive
+        );
+
+      await submit(dialog);
+
+      // The pass needs no confirmation: cancelling leaves it untouched.
+      expect(executeCancel.mock.calls[0]?.[0]).toEqual({
+        invoiceId,
+        confirmedCustomerNotice: false,
       });
     }
   );

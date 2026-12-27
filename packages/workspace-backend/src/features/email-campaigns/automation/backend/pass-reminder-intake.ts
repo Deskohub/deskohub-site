@@ -33,6 +33,10 @@ import {
   takenReceiptKeys,
 } from "./automation-run-entry";
 import {
+  AutomationRunTrigger,
+  passReminderKindOf,
+} from "./automation-run-trigger";
+import {
   AutomationUnitFetchFailure,
   type AutomationUnitHandler,
   type ClaimedAutomationUnit,
@@ -74,10 +78,6 @@ type PassSubject = typeof passSubject.Type;
 
 const empty = [] as const;
 const encodeSubject = Schema.encodeSync(subjectSchema);
-const triggerKind = (product: Subject["kind"]) =>
-  product === "entry-pack"
-    ? ("entry-pack-expiring" as const)
-    : ("unlimited-ending" as const);
 
 // A persisted unit retains the original fire, even when delivery crosses midnight.
 const fireHasPassed = (subject: Subject, now: Temporal.Instant) =>
@@ -129,7 +129,7 @@ const intakeVersion = Effect.fn("passReminderIntake.version")(function* (
   const flow = version.flow.value;
   if (
     !isPassReminderTrigger(flow.trigger) ||
-    automationTriggerKind(flow.trigger) !== triggerKind(subject.kind)
+    automationTriggerKind(flow.trigger) !== passReminderKindOf(subject.kind)
   )
     return null;
   return { ...version, flow, copyVersion: flow.trigger.copyVersion ?? 1 };
@@ -143,7 +143,7 @@ const contextFor = (subject: Subject, now: Temporal.Instant) => ({
   now,
   campaignId: Option.some(subject.campaignId),
   trigger: Option.some({
-    kind: triggerKind(subject.kind),
+    kind: passReminderKindOf(subject.kind),
     at: getPassReminderDueAt(subject.dueDate),
     reservationId: Option.none(),
   }),
@@ -377,14 +377,15 @@ export const makePassReminderIntakeHandler = Effect.gen(function* () {
             occurrences: current.flatMap(Option.toArray).map((pass) => ({
               dotyposCustomerId: pass.dotyposCustomerId,
               dedupKey: receiptKey(pass),
-              kind: triggerKind(kind),
-              at: dueAt,
+              trigger: AutomationRunTrigger.PassReminder({
+                kind: passReminderKindOf(kind),
+                at: dueAt,
+                reminder: Option.some({
+                  passId: pass.passId,
+                  context: reminderContext(pass, version.copyVersion),
+                }),
+              }),
               eventId: null,
-              reservationId: null,
-              pass: {
-                id: pass.passId,
-                context: reminderContext(pass, version.copyVersion),
-              },
             })),
           },
           rejected: [],

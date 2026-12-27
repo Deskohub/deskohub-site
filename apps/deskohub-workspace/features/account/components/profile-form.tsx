@@ -14,6 +14,7 @@ import {
 import { type FieldErrors, useForm } from "react-hook-form";
 import {
   completeCustomerProfile,
+  readCustomerProfile,
   updateCustomerProfile,
 } from "@/features/account/actions";
 import { refreshAnalyticsDotyposCustomerId } from "@/features/account/analytics-customer-link";
@@ -32,16 +33,19 @@ import {
   isProfileFormField,
   type ProfileFormSection,
   type ProfileFormValues,
+  type ProfileSource,
   profileFormDefaults,
   profileFormErrorMessage,
   profileFormFieldOfInputName,
   profileFormSchema,
   toProfileFormErrors,
 } from "@/features/account/components/profile-form-model";
+import { holdsProfileSave } from "@/features/account/components/profile-save-check";
 import { useAresBusinessLookup } from "@/features/account/components/use-ares-business-lookup";
 import type {
   CustomerAvatarPresentation,
   CustomerProfile,
+  CustomerProfileInput,
 } from "@/features/account/contracts";
 import { type Locale, m } from "@/features/i18n";
 import type { ReferralCode } from "@/features/referrals/client";
@@ -49,6 +53,10 @@ import { Form } from "@/shared/components/ui/form";
 import { Label } from "@/shared/components/ui/label";
 import { ReadOnlyInput } from "@/shared/components/ui/read-only-input";
 import { useUnsavedChanges } from "@/shared/components/unsaved-changes-guard";
+import {
+  settleUnclearAction,
+  type UnconfirmedChange,
+} from "@/shared/utils/settle-unclear-action";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 export type CustomerProfileFormMode = "complete" | "edit";
@@ -80,6 +88,34 @@ type SavedIdentity = {
 /** The profile save contract a submission uses. */
 type ProfileSaveAction = "completion" | "update";
 
+/** How an unclear save turned out, once the profile was read again. */
+type SettledProfileSave =
+  | { readonly status: "saved" | "not-saved" }
+  | UnconfirmedChange;
+
+/**
+ * Settles a save by the profile the account holds now. A linked profile alone
+ * proves nothing: it may hold an earlier attempt's details or another
+ * device's, so it counts only when it holds what was sent.
+ */
+const settleProfileSave = async ({
+  sent,
+  before,
+  locale,
+}: {
+  readonly sent: CustomerProfileInput;
+  /** The profile known to be stored before the save; absent when unknown. */
+  readonly before: ProfileSource | undefined;
+  readonly locale: Locale;
+}): Promise<SettledProfileSave> => {
+  const { data, serverError } = await readCustomerProfile({});
+  if (!data) return { status: "unconfirmed", reason: serverError };
+  const saved =
+    data.profile !== null &&
+    holdsProfileSave({ sent, before, now: data.profile, locale });
+  return { status: saved ? "saved" : "not-saved" };
+};
+
 export function ProfileForm({
   avatarPresentation,
   email,
@@ -103,6 +139,11 @@ export function ProfileForm({
   const aresLookup = useAresBusinessLookup(locale);
   const submittedValuesRef = useRef<ProfileFormValues | undefined>(undefined);
   const submittingRef = useRef(false);
+  // The profile last known to be stored. An unsettled save clears it: that
+  // save may still land, so what the account holds is no longer known.
+  const [storedProfile, setStoredProfile] = useState<ProfileSource | undefined>(
+    profile
+  );
 
   const isComplete = mode === "complete";
   const isInitialCompletion = isComplete && !hasCompletedInitialProfile;
@@ -145,7 +186,8 @@ export function ProfileForm({
       { shouldFocus: true }
     );
 
-  const handleSaved = () => {
+  const handleSaved = (sent: CustomerProfileInput) => {
+    setStoredProfile(sent);
     const submittedValues = submittedValuesRef.current;
     if (submittedValues !== undefined) {
       // The saved baseline becomes the values as they were at submit time
@@ -181,24 +223,39 @@ export function ProfileForm({
     : "update";
   const [submittedAction, setSubmittedAction] = useState(initialAction);
   const [previousAction, setPreviousAction] = useState(initialAction);
-  const completion = useWorkspaceAction(completeCustomerProfile, {
-    onSuccess: ({ data }) => {
-      if (data?.status === "referral-code-unavailable") {
-        showReferralCodeUnavailable();
-        return;
-      }
-      handleSaved();
-    },
-  });
-  const update = useWorkspaceAction(updateCustomerProfile, {
-    onSuccess: handleSaved,
-  });
+  const settle = (sent: CustomerProfileInput) =>
+    settleProfileSave({ sent, before: storedProfile, locale });
+  const handleAnswer = (
+    data: { readonly status: string },
+    sent: CustomerProfileInput
+  ) => {
+    if (data.status === "not-saved" || data.status === "unconfirmed") {
+      setStoredProfile(undefined);
+      return;
+    }
+    handleSaved(sent);
+  };
+  const completion = useWorkspaceAction(
+    settleUnclearAction(completeCustomerProfile, settle),
+    {
+      onSuccess: ({ data, input }) => {
+        if (data.status === "referral-code-unavailable") {
+          showReferralCodeUnavailable();
+          return;
+        }
+        handleAnswer(data, input);
+      },
+    }
+  );
+  const update = useWorkspaceAction(
+    settleUnclearAction(updateCustomerProfile, settle),
+    { onSuccess: ({ data, input }) => handleAnswer(data, input) }
+  );
   const saveOf = (action: ProfileSaveAction) =>
     action === "completion" ? completion : update;
   const latestSave = saveOf(submittedAction);
   const { isExecuting } = latestSave;
   const { result } = isExecuting ? saveOf(previousAction) : latestSave;
-  const hasErrored = !isExecuting && latestSave.hasErrored;
 
   useUnsavedChanges({
     enabled: !isRefreshPending,
@@ -298,7 +355,6 @@ export function ProfileForm({
 
   const footer = (
     <ProfileFormFooter
-      hasErrored={hasErrored}
       isComplete={isComplete}
       isExecuting={isExecuting}
       isRefreshPending={isRefreshPending}

@@ -9,7 +9,7 @@ import {
   previewServiceInvokerLogicalIds, previewServiceLogicalIds, remainingPreviewQueues,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { observePreviewServices, observeRetiringServices, previewServiceRoles } from "./cloud-run-inventory.mjs";
-import { initialVersion, readInitialDatabaseVersion } from "./database-version.mjs";
+import { initialVersion, readInitialDatabaseVersion } from "./secret-version.mjs";
 import { matchesSettledStage, readDrainingFoundation, readServingFoundation, readPostDrainFoundation } from "./foundation-inventory.mjs";
 import { readPreviewFrontendAccess } from "./frontend-access.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";

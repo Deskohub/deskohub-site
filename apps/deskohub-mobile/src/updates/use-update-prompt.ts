@@ -13,7 +13,7 @@ import { requirements } from "./app-version";
 import { recordAppliedUpdate } from "./applied-update";
 import { prepareOptionalApk } from "./native-install";
 import { type NativeUpdateOffer, nextNativeUpdate } from "./native-release";
-import type { ReadyUpdate } from "./ota-update";
+import { pendingUpdate } from "./pending-update";
 import { launchUpdates } from "./reload-source";
 import {
   planUpdateCheck,
@@ -32,7 +32,8 @@ import { configuredWorkspaceUpdateUrls } from "./workspace-update-urls";
 // The app's one runtime edge for update work: every Effect here runs in the
 // background, and none reports a failure to the visitor.
 const runInBackground = (
-  effect: Effect.Effect<unknown, unknown, HttpClient.HttpClient>
+  effect: Effect.Effect<unknown, unknown, HttpClient.HttpClient>,
+  signal?: AbortSignal
 ): void => {
   Effect.runFork(
     effect.pipe(
@@ -40,7 +41,8 @@ const runInBackground = (
         Effect.logWarning("Update prompt work failed", cause)
       ),
       Effect.provide(FetchHttpClient.layer)
-    )
+    ),
+    { signal }
   );
 };
 
@@ -52,10 +54,7 @@ const runInBackground = (
  * the downloaded or embedded update, or downloads the offered APK;
  * dismissing hides that offer for the rest of the session.
  */
-export function useUpdatePrompt(
-  initialReadyUpdate?: ReadyUpdate,
-  settled = true
-) {
+export function useUpdatePrompt(settled = true) {
   const requirement = useSyncExternalStore(
     requirements.subscribe,
     requirements.get,
@@ -63,8 +62,11 @@ export function useUpdatePrompt(
   );
   const [updater] = useState(readApkUpdater);
   const [prepared, setPrepared] = useState<NativeUpdateOffer>();
-  const [readyUpdate, setReadyUpdate] = useState<ReadyUpdate>();
-  const [checkedInForeground, setCheckedInForeground] = useState(false);
+  const pending = useSyncExternalStore(
+    pendingUpdate.subscribe,
+    pendingUpdate.get,
+    () => undefined
+  );
   const [nativeUpdate, setNativeUpdate] = useState<NativeUpdateOffer>();
   const [dismissals, setDismissals] = useState(noUpdatePromptDismissals);
 
@@ -86,7 +88,11 @@ export function useUpdatePrompt(
         )
       );
     }
-    return scheduleUpdateChecks({
+    // A check ends with the opening that started it: Android can close the
+    // app and open it again in this JS runtime, where a leftover result would
+    // prompt at once. A native download already running still finishes.
+    const opening = new AbortController();
+    const stopChecks = scheduleUpdateChecks({
       plan,
       appState: AppState,
       now: Date.now,
@@ -100,20 +106,17 @@ export function useUpdatePrompt(
             updates: launchUpdates,
             installedBuildVersion: nativeBuildVersion,
             latestReleaseUrl: configuredWorkspaceUpdateUrls.latestReleaseUrl,
-            // A downloaded update or rollback stays ready until the restart,
-            // so a later empty or failed check keeps it, and a newer one
-            // replaces it: the next start launches only the newest.
-            onReadyUpdate: (update) => {
-              setCheckedInForeground(true);
-              if (update !== undefined) {
-                setReadyUpdate(update);
-              }
-            },
+            onReadyUpdate: pendingUpdate.checkedOnReturn,
             onNativeRelease: (check) =>
               setNativeUpdate((previous) => nextNativeUpdate(previous, check)),
-          })
+          }),
+          opening.signal
         ),
     });
+    return () => {
+      stopChecks();
+      opening.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -129,15 +132,11 @@ export function useUpdatePrompt(
     };
   }, [nativeUpdate, requirement, updater, settled]);
   const consent = useAnalyticsConsent();
-  // The launch screen already handled this download. A timeout or failed
-  // restart leaves it ready for the next start or required recovery. Offer
-  // an optional retry only after a later foreground OTA check.
-  const ready = readyUpdate ?? initialReadyUpdate;
   const prompt = updatePromptWaitsForConsent(consent.status)
     ? undefined
     : selectUpdatePrompt({
         nativeUpdate: prepared === nativeUpdate ? prepared : undefined,
-        readyUpdate: checkedInForeground ? ready : undefined,
+        readyUpdate: pending?.restartDue ? pending.ready : undefined,
         runningUpdateId: Updates.updateId,
         runsEmbeddedUpdate: Updates.isEmbeddedLaunch,
         dismissals,
@@ -146,7 +145,6 @@ export function useUpdatePrompt(
   const actions = useUpdateActions({
     requirement,
     prompt,
-    ready,
     settled,
     release: nativeUpdate,
     updater,

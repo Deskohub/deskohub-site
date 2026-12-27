@@ -8,7 +8,7 @@ import {
   confirmInitialSettingsVersion,
   isEmptyPreviewSettings,
   settingsSecretScope,
-} from "./database-version.mjs";
+} from "./secret-version.mjs";
 import { encodeAddVersionBody, runInitialSecretVersionWrite } from "./initial-secret-version.mjs";
 import {
   accessTokenPattern,

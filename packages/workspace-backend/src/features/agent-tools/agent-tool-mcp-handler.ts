@@ -4,7 +4,10 @@ import {
   type AgentToolErrorCode,
   toAgentToolErrorResult,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
-import type { McpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
+import {
+  type McpRequest,
+  readMcpRequest,
+} from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
 import {
   agentToolAccessMetaKey,
   getAgentToolSecuritySchemes,
@@ -29,6 +32,7 @@ import {
   Exit,
   FiberSet,
   Option,
+  Predicate,
   Schema,
   Scope,
   Stream,
@@ -76,8 +80,9 @@ const agentToolServerVersion = "1.0.0";
  * whatever response mode it is given; 2026-era calls are answered with JSON
  * either way. The Next app and both containers serve finite 2025-era
  * exchanges. The EdgeGateway buffers each exchange, and each stateless
- * reply stream closes after one message. Both containers refuse a
- * `subscriptions/listen` stream with `rejectEventStreams`.
+ * reply stream closes after one message. The customer container and the
+ * browser transport refuse a `subscriptions/listen` stream with
+ * `rejectEventStreams`.
  */
 export const AgentToolLegacyRequests = Context.Reference<"serve" | "reject">(
   "@deskohub-workspace/agent-tools/AgentToolLegacyRequests",
@@ -238,7 +243,45 @@ const serveAgentToolMcpRequest = <R>(exchange: McpExchange<R>) =>
     })
   );
 
-/** The browser transport is already authenticated by the WebMCP route. */
+/**
+ * Refuses a request the MCP server would answer with a stream that stays
+ * open, such as `subscriptions/listen`: a server that buffers its replies, as
+ * the EdgeGateway and the browser transport do, would hold such an exchange
+ * open until the client gives up.
+ */
+export const rejectEventStreams = (request: Request) =>
+  readMcpRequest(request).pipe(
+    Effect.map(({ messages }) =>
+      Option.map(
+        Option.fromNullishOr(
+          messages.find(
+            (message) =>
+              Predicate.hasProperty(message, "method") &&
+              message.method === "subscriptions/listen"
+          )
+        ),
+        (message) =>
+          Response.json(
+            {
+              jsonrpc: "2.0",
+              id: Predicate.hasProperty(message, "id") ? message.id : null,
+              error: {
+                code: -32601,
+                message: "Method not found: subscriptions/listen",
+              },
+            },
+            { status: 404, headers: { "cache-control": "no-store" } }
+          )
+      )
+    )
+  );
+
+/**
+ * The browser transport is already authenticated by the WebMCP route. The
+ * reply is complete when this Effect ends: the site's client sends 2025-era
+ * calls, whose event stream starts before the tool has finished, and a closed
+ * tab cancels a stream it is still reading, which would interrupt the tool.
+ */
 export const serveBrowserAgentToolMcpRequest = <R>({
   tools,
   request,
@@ -246,14 +289,29 @@ export const serveBrowserAgentToolMcpRequest = <R>({
   readonly tools: ReadonlyArray<AgentTool<R>>;
   readonly request: Request;
 }) =>
-  serveAgentToolMcpRequest({
-    surface: "browser",
-    tools,
-    request,
-    instructions: "",
-    client: "other",
-    caller: Option.none(),
-  });
+  rejectEventStreams(request).pipe(
+    Effect.flatMap(
+      Option.match({
+        onSome: Effect.succeed,
+        onNone: () =>
+          serveAgentToolMcpRequest({
+            surface: "browser",
+            tools,
+            request,
+            instructions: "",
+            client: "other",
+            caller: Option.none(),
+          }).pipe(Effect.flatMap(readWholeReply)),
+      })
+    )
+  );
+
+const readWholeReply = (response: Response) =>
+  response.body === null
+    ? Effect.succeed(response)
+    : Effect.tryPromise(() => response.arrayBuffer()).pipe(
+        Effect.map((body) => new Response(body, response))
+      );
 
 /**
  * The client an MCP request comes from: a customer's AI agent, or the site's
@@ -452,26 +510,28 @@ const makeAgentToolMcpServer = <R>({
     const html = viewDocuments.get(view.uri);
     if (html === undefined) continue;
     const resourceMeta = getViewResourceMeta({ view, siteOrigin, client });
-    server.registerResource(
-      view.name,
-      view.uri,
-      {
-        title: view.title,
-        description: view.description,
-        mimeType: agentToolViewMimeType,
-        _meta: resourceMeta,
-      },
-      () => ({
-        contents: [
-          {
-            uri: view.uri,
-            mimeType: agentToolViewMimeType,
-            text: html,
-            _meta: resourceMeta,
-          },
-        ],
-      })
-    );
+    for (const uri of [view.uri, ...(view.replacedUris ?? [])]) {
+      server.registerResource(
+        view.name,
+        uri,
+        {
+          title: view.title,
+          description: view.description,
+          mimeType: agentToolViewMimeType,
+          _meta: resourceMeta,
+        },
+        () => ({
+          contents: [
+            {
+              uri,
+              mimeType: agentToolViewMimeType,
+              text: html,
+              _meta: resourceMeta,
+            },
+          ],
+        })
+      );
+    }
   }
   const callable = new Set(
     tools.filter((tool) => isAgentToolGranted(tool, caller)).map(toName)

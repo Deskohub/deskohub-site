@@ -25,12 +25,18 @@ interface IAdministrationActionLog {
   /** Records that a caller started an operation, before it runs. */
   readonly start: (input: {
     readonly operation: AdministrationOperationReference;
+    /** The record the request names; none when only the operation can. */
+    readonly changedRecordId: string | null;
     readonly caller: CurrentAdministrationCaller["Service"];
   }) => Effect.Effect<AdministrationActionId, EffectDrizzleQueryError>;
-  /** Records how a started request ended. */
+  /**
+   * Records how a started request ended, and the changed record when the
+   * operation named it as it ran.
+   */
   readonly finish: (
     id: AdministrationActionId,
-    end: AdministrationActionEnd
+    end: AdministrationActionEnd,
+    namedRecordId?: string
   ) => Effect.Effect<void, EffectDrizzleQueryError>;
 }
 
@@ -45,12 +51,14 @@ export class AdministrationActionLog extends Context.Service<
 
       const start = Effect.fn("AdministrationActionLog.start")(function* ({
         operation,
+        changedRecordId,
         caller,
       }: Parameters<IAdministrationActionLog["start"]>[0]) {
         const [row] = yield* db
           .insert(administrationActions)
           .values({
             operation,
+            changedRecordId,
             outcome: "started",
             actorAccountId: caller.actor.accountId,
             actorAccountEmail: caller.actor.email,
@@ -65,13 +73,20 @@ export class AdministrationActionLog extends Context.Service<
       });
 
       const finish = Effect.fn("AdministrationActionLog.finish")(
-        (id: AdministrationActionId, end: AdministrationActionEnd) =>
+        (
+          id: AdministrationActionId,
+          end: AdministrationActionEnd,
+          namedRecordId?: string
+        ) =>
           db
             .update(administrationActions)
             .set({
               outcome: end.outcome,
               failure: end.outcome === "failed" ? end.failure : null,
               finishedAt: Temporal.Now.instant(),
+              ...(namedRecordId !== undefined && {
+                changedRecordId: namedRecordId,
+              }),
             })
             .where(
               and(

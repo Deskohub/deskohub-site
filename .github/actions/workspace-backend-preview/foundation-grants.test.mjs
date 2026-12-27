@@ -115,7 +115,18 @@ describe("readFoundationGrantState", () => {
     const { world, desired } = deployed(17, { secretParent: sandboxProject });
     assert.deepEqual(await read(world, desired), expectedAll(world, desired));
     // Resolve the provider's project spelling from one pinned observation.
-    assert.equal(world.calls.filter(({ url }) => new URL(url).pathname.includes("/o/")).length, 5);
+    assert.equal(world.calls.filter(({ url }) => new URL(url).pathname.includes("/o/")).length, Object.keys(ids).length);
+  });
+
+  test("checks the settings parent independently of the database", async () => {
+    const { world, desired } = deployed();
+    for (const [id, row] of foundationGrantRows(desired, { secretParent: sandboxProject })) {
+      if (id !== ids.settingsApi && id !== ids.settingsWorker) continue;
+      world.putObject(keyOf(desired, id), row);
+      const result = await read(world, desired);
+      if (id === ids.settingsApi) assert.equal(result, undefined);
+      else assert.ok(result);
+    }
   });
 
   test("refuses accessor grants that name the secret differently", async () => {
@@ -330,6 +341,8 @@ describe("readFoundationGrantState", () => {
   describe("swapped rows", () => {
     const swaps = {
       "the accessors": [ids.accessorApi, ids.accessorWorker],
+      "the settings accessors": [ids.settingsApi, ids.settingsWorker],
+      "database access and settings access": [ids.settingsApi, ids.accessorApi],
       "the act-as grants": [ids.actAsApi, ids.actAsWorker],
       "the token creator and an act-as grant": [ids.tokenCreator, ids.actAsApi],
       "an accessor and an act-as grant": [ids.accessorWorker, ids.actAsWorker],

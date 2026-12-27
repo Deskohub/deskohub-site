@@ -1,6 +1,10 @@
 import * as m from "@deskohub/i18n/administration/paraglide/messages";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import { type Money, moneyWithValue } from "../../shared/money/money";
+import {
+  formatMoney,
+  type Money,
+  moneyWithValue,
+} from "../../shared/money/money";
 import type {
   PaymentAttemptState,
   PaymentRefundState,
@@ -172,6 +176,34 @@ export const getAdministrationPaymentAttemptStateLabel = (
       return m.administrationPaymentAttemptStateExpired({}, { locale });
   }
 };
+
+/** The recorded refund, full or partial, in words; null while there is none. */
+export const getAdministrationRefundLabel = (
+  payment: Pick<PresentedPaymentAttempt, "refundState"> & {
+    readonly amount: Money;
+    readonly refundedAmount: Money | null;
+    readonly refundedAt: string | null;
+  },
+  locale: Locale
+) => {
+  const { amount, refundState, refundedAmount, refundedAt } = payment;
+  if (refundState !== "refunded" || !refundedAmount || !refundedAt) return null;
+  return refundedAmount.value < amount.value
+    ? m.administrationPaymentStatusPartiallyRefunded(
+        { amount: formatMoney(refundedAmount, locale) },
+        { locale }
+      )
+    : m.administrationPaymentStatusRefunded({}, { locale });
+};
+
+/** An order's payment status: its recorded refund, else its exact local state. */
+export const getAdministrationOrderPaymentStatusLabel = (
+  payment: Parameters<typeof getAdministrationRefundLabel>[0] &
+    Pick<PresentedPaymentAttempt, "state">,
+  locale: Locale
+) =>
+  getAdministrationRefundLabel(payment, locale) ??
+  getAdministrationPaymentAttemptStateLabel(payment.state, locale);
 
 /** How the payment is collected: online through Nexi, or included at no charge. */
 export const getAdministrationPaymentProviderLabel = (

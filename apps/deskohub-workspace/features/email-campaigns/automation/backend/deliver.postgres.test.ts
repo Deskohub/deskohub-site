@@ -1,7 +1,11 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { DotyposCustomerIdSchema, DotyposUnavailable } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposService,
+  DotyposUnavailable,
+} from "@deskohub/dotypos";
 import type { EmailProviderFakeResponse } from "@deskohub/email/testing";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
 import type { EmailDocument } from "@deskohub/workspace-admin-api";
@@ -23,9 +27,11 @@ import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace
 import { getWorkspaceCanonicalUrl } from "@/shared/utils/site-constants";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
+  campaignContentFixture,
   deleteAutomatedCampaigns,
   passReminderEmailDocumentFixture,
   seedPublishedEmail,
+  writtenEmailDocumentFixture,
 } from "../../backend/email-campaigns.test-utils";
 import type { CampaignId } from "../../campaign-identifiers";
 import type { AutomationWorkUnitId } from "../automation-identifiers";
@@ -198,6 +204,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       Layer.provide(
         Layer.mergeAll(
           database.layer,
+          Layer.mock(DotyposService, {}),
           Layer.mock(AdvisoryAvailabilityInventory, {
             tables: Effect.succeed([]),
           })
@@ -291,7 +298,29 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     }
   });
 
-  test("Unlimited reminders budget the advisory read and omit an overlong desk label", async () => {
+  test("a reminder sends its written library email as a campaign's own texts", async () => {
+    const { engine, email } = await seedPassReminder(
+      "entry-pack",
+      1,
+      undefined,
+      {},
+      writtenEmailDocumentFixture({
+        purpose: "marketing",
+        content: campaignContentFixture("Psaný text"),
+      })
+    );
+
+    await engine.tick(startedAt);
+
+    const requests = engine.resend.requests();
+    expect(requests.map(({ to }) => to)).toEqual([[email]]);
+    expect(requests[0]?.payload).toContain("Psaný text");
+    expect(requests[0]?.payload).toContain("List-Unsubscribe");
+    // Library values mark a message sensitive; a campaign's own texts never do.
+    expect(requests[0]?.payload).not.toContain("sensitiveContent");
+  });
+
+  test("Unlimited reminders budget the desk reads and omit an overlong desk label", async () => {
     const deskLabel = "x".repeat(121);
     const {
       campaignId,
@@ -305,7 +334,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       "select request_cost from email_campaign_automation_work_units where campaign_id = $1",
       [campaignId]
     );
-    expect(planned?.request_cost).toBe(2);
+    expect(planned?.request_cost).toBe(3);
     await engine.drain(startedAt);
     const [request] = engine.resend.requests();
     expect(request?.payload).toContain(
@@ -908,6 +937,62 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       [cancelledAgain]: ["ended", "withdrawn", null],
     });
     expect(requireValue(runs.get(startedLater)).events).toEqual(["deferred"]);
+  });
+
+  test("runs whose stored trigger can't be read end failed unmailed and hold back no other run", async () => {
+    const unknown = customerId("unreadable-unknown");
+    const incomplete = customerId("unreadable-incomplete");
+    const healthy = customerId("unreadable-healthy");
+    const { campaignId, versionId } = await seedAutomation({});
+    const [unknownRun, incompleteRun] = await seedRuns(
+      { campaignId, versionId },
+      [{ customer: unknown }, { customer: incomplete }, { customer: healthy }]
+    );
+    const engine = await setUp({
+      customers: [unknown, incomplete, healthy].map((id) => deliverProfile(id)),
+    });
+    // Rows a newer release could store. This release's checks refuse them.
+    const { rows: original } = await pool.query<{ name: string; def: string }>(
+      `select conname as name, pg_get_constraintdef(oid) as def
+         from pg_constraint where conname = any($1)`,
+      [
+        [
+          "email_campaign_automation_runs_trigger_kind_check",
+          "email_campaign_automation_runs_trigger_check",
+        ],
+      ]
+    );
+    expect(original).toHaveLength(2);
+    for (const { name } of original)
+      await pool.query(
+        `alter table email_campaign_automation_runs drop constraint ${name}`
+      );
+    try {
+      await pool.query(
+        `update email_campaign_automation_runs
+            set trigger_kind = case id when $1 then 'reservation-extended' else 'reservation-booked' end
+          where id = any($2)`,
+        [unknownRun, [unknownRun, incompleteRun]]
+      );
+      await engine.tick(startedAt);
+      await engine.tick(startedAt.add({ minutes: 15 }));
+    } finally {
+      for (const { name, def } of original)
+        await pool.query(
+          `alter table email_campaign_automation_runs add constraint ${name} ${def} not valid`
+        );
+    }
+
+    expect(engine.resend.requests().map(({ to }) => to)).toEqual([
+      [testEmailAddress(healthy)],
+    ]);
+    const runs = await runsOf(campaignId);
+    expect(outcomesOf(runs)).toEqual({
+      [healthy]: ["ended", "sent", null],
+      [incomplete]: ["ended", "failed", "evaluation-unavailable"],
+      [unknown]: ["ended", "failed", "evaluation-unavailable"],
+    });
+    expect(runs.get(unknown)?.events).toEqual(["failed"]);
   });
 
   test("a refused first request ends the runs failed / delivery-refused", async () => {

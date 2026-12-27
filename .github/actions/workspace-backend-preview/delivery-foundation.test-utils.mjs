@@ -1,7 +1,6 @@
 // A synthetic sandbox of closed previews part way through delivery
 // teardown. Every value is a stub; nothing here reaches Google.
 import {
-  previewAccountLogicalIds,
   previewDeliverySteps,
   previewQueueLogicalIds,
   previewSandboxProjectNumber,
@@ -14,7 +13,12 @@ import { accessToken, now } from "./queue.test-utils.mjs";
 
 const project = "deskohub-workspace-sandbox";
 export const policyEtags = Object.freeze({
-  account: "AgME", invocationRetired: "BwQ=", access: "BwY=", accessRetired: "BwM=",
+  account: "AgME",
+  invocationRetired: "BwQ=",
+  access: "BwY=",
+  accessRetired: "BwM=",
+  settingsAccess: "Bwg=",
+  settingsAccessRetired: "BwI=",
 });
 
 const notFound = () => Response.json({ error: { code: 404, status: "NOT_FOUND", message: "gone" } }, { status: 404 });
@@ -26,8 +30,20 @@ export const versionFor = (desired) => ({
   etag: '"version-one"', clientSpecifiedPayloadChecksum: true,
 });
 
+export const settingsVersionFor = (desired) => ({
+  name: `projects/${previewSandboxProjectNumber}/secrets/${desired.environment_id}-settings/versions/1`,
+  createTime: "2026-12-15T10:39:00Z", state: "ENABLED",
+  replicationStatus: { userManaged: { replicas: [{ location: "europe-west1" }] } },
+  etag: '"settings-one"', clientSpecifiedPayloadChecksum: true,
+});
+
 export const createdFor = (desired) => {
   const { createTime, etag } = versionFor(desired);
+  return { version: "1", createTime, etag };
+};
+
+export const settingsCreatedFor = (desired) => {
+  const { createTime, etag } = settingsVersionFor(desired);
   return { version: "1", createTime, etag };
 };
 
@@ -54,10 +70,18 @@ export const deliverySandbox = (desireds) => {
       previewServiceInvokerLogicalIds["tasks-worker"], previewServiceInvokerLogicalIds["scheduler-worker"]]) {
       queues.putObject(key(id), { kind: "resource", logicalId: id, status: "created" });
     }
+    deployment.settings.live.createTime = "2026-11-30T00:01:00Z";
+    deployment.settings.live.etag = '"settings-container-etag"';
+    deployment.settings.row.attr.createTime = deployment.settings.live.createTime;
+    deployment.settings.row.attr.etag = deployment.settings.live.etag;
+    queues.putObject(deployment.settings.key, deployment.settings.row);
+
     deployment.accessPolicy.version = 1;
     deployment.accessPolicy.etag = policyEtags.access;
+    deployment.settingsPolicy.version = 1;
+    deployment.settingsPolicy.etag = policyEtags.settingsAccess;
     previews.set(desired.environment_id, {
-      desired, deployment, completed: [], version: versionFor(desired),
+      desired, deployment, completed: [], version: versionFor(desired), settingsVersion: settingsVersionFor(desired),
       options: { desired, accessToken, request: (input, init) => request(input, init), now },
     });
   }
@@ -82,6 +106,11 @@ export const deliverySandbox = (desireds) => {
         preview.deployment.accessPolicy.etag = policyEtags.accessRetired;
       }
       if (step.id === "database-secret") world.secrets.delete(preview.deployment.secret.live.name);
+      if (step.id === "settings-access") {
+        preview.deployment.settingsPolicy.bindings = [];
+        preview.deployment.settingsPolicy.etag = policyEtags.settingsAccessRetired;
+      }
+      if (step.id === "settings-secret") world.secrets.delete(preview.deployment.settings.live.name);
       if (step.id === "tasks-invocation") {
         queues.invokerPolicies.set(accounts["tasks-invoker"], { version: 1, etag: policyEtags.invocationRetired });
       }
@@ -95,6 +124,13 @@ export const deliverySandbox = (desireds) => {
     throw new Error("unknown step");
   };
 
+  const versionForSecret = (secretName) => {
+    for (const preview of previews.values()) {
+      if (preview.deployment.secret.live.name === secretName) return preview.version;
+      if (preview.deployment.settings.live.name === secretName) return preview.settingsVersion;
+    }
+  };
+
   const route = (url, init) => {
     if (url.pathname.endsWith(":access") || url.pathname.endsWith("/keys")) throw new Error("forbidden read");
     const path = decodeURIComponent(url.pathname.slice("/v1/".length));
@@ -106,9 +142,9 @@ export const deliverySandbox = (desireds) => {
     const secretName = path.replace(/(\/versions(\/1)?|:getIamPolicy)$/, "");
     const secret = world.secrets.get(secretName);
     if (!secret) return notFound();
-    const preview = [...previews.values()].find(({ deployment }) => deployment.secret.live.name === secretName);
-    if (path.endsWith("/versions")) return Response.json({ versions: [structuredClone(preview.version)] });
-    if (path.endsWith("/versions/1")) return Response.json(structuredClone(preview.version));
+    const version = versionForSecret(secretName);
+    if (path.endsWith("/versions")) return Response.json({ versions: [structuredClone(version)] });
+    if (path.endsWith("/versions/1")) return Response.json(structuredClone(version));
     if (path.endsWith(":getIamPolicy")) return Response.json(structuredClone(secret.accessPolicy));
     return Response.json(structuredClone(secret.secret.live));
   };

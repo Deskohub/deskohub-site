@@ -143,7 +143,7 @@ export const bookingHandoffs = {
     ),
     access: read(
       "/account",
-      "Sign in and open the reservation to review any available access details privately."
+      "Sign in and open the reservation to review its access details privately. The door PIN shows from 00:00 Prague time on the day access starts."
     ),
     paymentPage: read(
       "/account",

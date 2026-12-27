@@ -18,10 +18,12 @@ import {
   paymentAttempts,
   workspaceReservations,
 } from "../../../db/schema";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import {
   makeLegacySealedState,
   sealedStateClaimsSchema,
 } from "../../../shared/sealed-state";
+import { isRejectedToken } from "../../../shared/sealed-state-error";
 import { SealedStateKeys } from "../../../shared/sealed-state-keys.service";
 import { deriveCheckoutSessionKeys } from "../../checkout/backend/checkout-lookup-keys";
 import { newestPaymentAttemptsFirst } from "../../checkout/backend/newest-payment-attempt";
@@ -73,7 +75,14 @@ export const resolveAvailabilityReplacement = Effect.fnUntraced(function* (
 ) {
   const value = token?.trim();
   if (!value) return undefined;
-  const opened = yield* replacementState.open(value).pipe(Effect.option);
+  const opened = yield* replacementState.open(value).pipe(
+    Effect.tapError((failure) =>
+      isRejectedToken(failure)
+        ? Effect.void
+        : logUnavailableFailure("replacement-unreadable", failure)
+    ),
+    Effect.option
+  );
   if (Option.isNone(opened)) return undefined;
   const state = opened.value;
   if (state.reservation.kind !== kind) return undefined;

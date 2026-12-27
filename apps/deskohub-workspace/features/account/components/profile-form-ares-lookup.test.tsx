@@ -45,6 +45,7 @@ mock.module(
       Promise.resolve({ data: { status: "acknowledged" } }),
     completeCustomerProfile,
     lookupAresBusiness,
+    readCustomerProfile: () => Promise.resolve({ serverError: "unused" }),
     updateCustomerProfile,
     updateLocalePreference: () =>
       Promise.resolve({ data: { status: "saved" } }),

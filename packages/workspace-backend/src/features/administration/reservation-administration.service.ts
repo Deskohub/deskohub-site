@@ -1,10 +1,15 @@
-import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
+import { DotyposService } from "@deskohub/dotypos";
 import type { AdministrationReservationAuditPage } from "@deskohub/workspace-admin-api";
 import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  type AdministrationVerdict,
+  reportVerdict,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Effect, Layer, Match, Option, Result } from "effect";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { Context, Effect, Layer, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import {
@@ -32,13 +37,20 @@ import { PaidFulfillmentQueueService } from "../checkout/backend/fulfillment/pai
 import { PaidFulfillmentQueueService as PaidFulfillmentQueuePublication } from "../checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { WorkspaceReservationEmailService } from "../checkout/backend/fulfillment/workspace-reservation-email.service";
 import { PaymentRefundService } from "../checkout/backend/payment/payment-refund.service";
-import { administrationForcedPaymentCancellationFailureCode } from "../checkout/backend/repositories/payment-lifecycle.repository";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
 import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-feature-flag.service";
+import type { ReturnedPackEntry } from "../passes/backend/entry-pack-redemption";
 import {
-  type ReservationAuditAttempt,
-  startReservationAudit,
-} from "../reservation/backend/reservation-audit";
+  asksCancelledInTime,
+  isByEndOfDay,
+} from "../reservation/backend/dotypos-cancellation";
+import { startReservationAudit } from "../reservation/backend/reservation-audit";
+import {
+  ReservationCancellation,
+  ReservationCancellationError,
+  type ReservationCancellationFailureReason,
+  type ReservationCancellationSteps,
+} from "../reservation/backend/reservation-cancellation.service";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import {
   type WorkspaceReservation,
@@ -48,17 +60,16 @@ import {
   type WorkspaceReservationDetails,
   WorkspaceReservationService,
 } from "../reservation/backend/workspace-reservation.service";
-import {
-  canCancelReservation,
-  REQUESTED_CANCELLATION_RETRY_AFTER_MS,
-} from "../reservation/reservation-cancellation-policy";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
 import { ReservationInvitations } from "../reservation-invitees/backend/reservation-invitations.service";
-import {
-  ReservationAdministrationError,
-  type ReservationCancellationFailureReason,
-} from "./reservation-administration-error";
+import { ReservationAdministrationError } from "./reservation-administration-error";
 import { readReservationAudit } from "./reservation-audit-read";
+import {
+  recordOperatorCancellation,
+  recordOperatorCancellationClaim,
+  recordOperatorCancellationFailure,
+} from "./reservation-cancellation-record";
 import {
   type ReservationRestorationInput,
   type ReservationRestorationResult,
@@ -83,8 +94,9 @@ type ReservationCancellationResult = {
 
 /**
  * The new invoice a restore issues for the one cancelled with the
- * reservation. Issuing or sending it can fail after the restore committed;
- * the restore stands. `retrying`: the paid-fulfillment queue retries it.
+ * reservation, or for the one the cancellation kept from being issued.
+ * Issuing or sending it can fail after the restore committed; the restore
+ * stands. `retrying`: the paid-fulfillment queue retries it.
  * `failed`: nothing retries it on its own; the customer's post-order page
  * offers the invoice (or resends an issued one), and a rerun of the restore
  * issues one still owed. `not_issued`: the cancelled invoice could not be
@@ -99,7 +111,7 @@ type ReservationRestorationInvoice = {
 
 export type ReservationAdministrationRestorationResult =
   ReservationRestorationResult & {
-    /** `null` when the reservation's invoice wasn't cancelled with it, or it had none. */
+    /** `null` when no invoice was owed. */
     readonly invoice: ReservationRestorationInvoice | null;
   };
 
@@ -118,12 +130,59 @@ type ReservationCancellationConfirmedConsequences = {
   readonly customerNotice: boolean;
 };
 
+/** The cancellation in Dotypos that staff saw and are finishing. */
+type SeenDotyposCancellation = {
+  /** The booking's Dotypos version staff saw; any later change refuses. */
+  readonly bookingUpdatedAt: string | null;
+  /** Staff's answer when Workspace first saw it after the booked day. */
+  readonly cancelledInTime?: boolean;
+};
+
 export type ReservationCancellationInput = {
   readonly actor: AdministrationActor;
+  /**
+   * Finishes a cancellation made in Dotypos, and only that: a booking Dotypos
+   * holds again is refused. Released `dhw` binaries omit it.
+   */
+  readonly dotyposCancellation?: SeenDotyposCancellation;
   readonly confirmedConsequences?: ReservationCancellationConfirmedConsequences;
   readonly force?: boolean;
+  /** The pass change that cancels the booking settles its Entry pack entry. */
+  readonly isEntrySettledByPassChange?: boolean;
   readonly reservationId: WorkspaceReservationId;
   readonly sendCancellationEmail: boolean;
+};
+
+/**
+ * What reissuing the restored reservation's invoice did. An invoice that
+ * exists now was issued, whatever happened to its email.
+ */
+const restoredInvoiceVerdict = (
+  invoice: ReservationRestorationInvoice | null
+): AdministrationVerdict => {
+  if (!invoice) return "unchanged";
+  if (invoice.invoiceId) return "changed";
+  return invoice.outcome === "retrying"
+    ? "pending"
+    : { failed: "RestoredInvoiceNotIssued" };
+};
+
+/**
+ * What a restore did. On a reservation already restored, only the email and
+ * the invoice it still owed count: one of them done is a change, though the
+ * other stays owed.
+ */
+const restoreVerdict = (
+  email: AdministrationVerdict,
+  invoice: AdministrationVerdict
+): AdministrationVerdict => {
+  const verdicts = [email, invoice];
+  return (
+    verdicts.find((verdict) => verdict === "changed") ??
+    verdicts.find((verdict) => verdict === "pending") ??
+    verdicts.find((verdict) => verdict !== "unchanged") ??
+    "unchanged"
+  );
 };
 
 interface IReservationAdministrationService {
@@ -155,173 +214,93 @@ export class ReservationAdministrationService extends Context.Service<
     this,
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
+      const cancellations = yield* ReservationCancellation;
       const dotypos = yield* DotyposService;
       const emails = yield* WorkspaceReservationEmailService;
       const invoiceCancellation = yield* InvoiceCancellationService;
       const reservations = yield* WorkspaceReservationRepository;
-      const reservationDetails = yield* WorkspaceReservationService;
       const restoration = yield* ReservationRestorationService;
       const reservationInvoices = yield* ReservationInvoiceService;
       const paidFulfillment = yield* PaidFulfillmentQueueService;
 
-      const claimCancellation = Effect.fnUntraced(function* (
+      /**
+       * Checks a cancellation already made in Dotypos before Workspace
+       * finishes it. Reads the booking again, because Workspace won't write to
+       * Dotypos: a restore since `details` were read would go unnoticed. That
+       * leaves only the moment between this read and the claim. Refuses a
+       * booking that changed there since staff saw it, and one whose Entry pack
+       * entry needs staff's answer. Returns whether Dotypos cancelled it before
+       * the booked day ended, and staff's answer when it decided that.
+       */
+      const checkDotyposCancellation = Effect.fnUntraced(function* (
+        input: ReservationCancellationInput,
         current: WorkspaceReservation,
-        expectedDotyposReservationId: DotyposReservationId,
-        forcedPendingPayment: boolean,
-        audit: ReservationAuditAttempt
+        details: WorkspaceReservationDetails
       ) {
-        const pendingPaymentCancellation = getPendingPaymentCancellation(
-          current,
-          forcedPendingPayment
-        );
-        const claimed = yield* reservations
-          .claimAdministrationCancellation({
-            audit,
-            id: current.id,
-            expectedDotyposReservationId,
-            ...(pendingPaymentCancellation && {
-              pendingPaymentCancellation,
-            }),
-            staleCancellingBefore: Temporal.Now.instant().subtract({
-              milliseconds: REQUESTED_CANCELLATION_RETRY_AFTER_MS,
-            }),
-          })
-          .pipe(
-            Effect.mapError((cause) =>
-              Match.value(cause).pipe(
-                Match.tag(
-                  "LatePaymentRecoveryProcessingError",
-                  (processing) =>
-                    new ReservationAdministrationError({
-                      code: "not_cancellable",
-                      reason: "late_payment_recovery_in_progress",
-                      message: processing.message,
-                      cause: processing,
-                    })
-                ),
-                Match.orElse((failure) =>
-                  cancellationFailed(
-                    "claim_failed",
-                    "The reservation could not be claimed for cancellation.",
-                    failure
+        const booking =
+          details.providerStatus === "CANCELLED"
+            ? yield* dotypos
+                .getReservationWithoutCustomer(details.dotyposReservationId)
+                .pipe(
+                  Effect.map(({ status, versionDate }) => ({
+                    status,
+                    updatedAt: versionDate ?? null,
+                  })),
+                  Effect.mapError((cause) =>
+                    cancellationFailed(
+                      "details_unavailable",
+                      "The current reservation details could not be loaded.",
+                      cause
+                    )
                   )
                 )
-              )
-            )
-          );
-        if (!claimed) {
-          return yield* new ReservationAdministrationError({
+            : {
+                status: details.providerStatus,
+                updatedAt: details.providerUpdatedAt ?? null,
+              };
+        const cancelled = booking.status === "CANCELLED";
+        const seen = input.dotyposCancellation;
+        const seenAt =
+          cancelled || current.dotyposCancellationSeenAt
+            ? yield* reservations.recordDotyposCancellation({
+                id: current.id,
+                cancelled,
+                seenAt: Temporal.Now.instant(),
+              })
+            : null;
+        const changed =
+          booking.status !== details.providerStatus ||
+          booking.updatedAt !== (details.providerUpdatedAt ?? null) ||
+          (seen && (!cancelled || seen.bookingUpdatedAt !== booking.updatedAt));
+        if (changed) {
+          return yield* new ReservationCancellationError({
             code: "not_cancellable",
             reason: "changed",
             message:
-              "The reservation changed while cancellation was starting. Refresh and try again.",
+              "The booking changed in Dotypos since you opened it. Refresh and review it again.",
           });
         }
-        return claimed;
-      });
-
-      /**
-       * Cancels the reservation in Dotypos. When that fails, a reservation
-       * Dotypos already reports as cancelled counts as done; otherwise the
-       * claim is marked failed.
-       */
-      const cancelInDotypos = Effect.fnUntraced(function* (
-        current: WorkspaceReservation,
-        details: WorkspaceReservationDetails,
-        claimed: WorkspaceReservation,
-        administrationForceCancellation: boolean,
-        audit: ReservationAuditAttempt
-      ) {
-        yield* dotypos.cancelReservation(details.dotyposReservationId).pipe(
-          Effect.catch(
-            Effect.fn(function* (cause) {
-              const cancelled = yield* reservationDetails
-                .getReservation(current.id)
-                .pipe(
-                  Effect.map((latest) => latest.providerStatus === "CANCELLED"),
-                  Effect.orElseSucceed(() => false)
-                );
-              if (cancelled) return;
-
-              yield* reservations
-                .markAdministrationCancellationFailed({
-                  audit,
-                  reason: "provider_cancellation_failed",
-                  id: claimed.id,
-                  claimedAt: claimed.updatedAt,
-                  failureCode: getCancellationFailureCode(
-                    administrationForceCancellation,
-                    "admin_dotypos_cancel_failed"
-                  ),
-                })
-                .pipe(Effect.ignore);
-              return yield* Effect.fail(cause);
-            })
-          ),
-          Effect.mapError((cause) =>
-            cancellationFailed(
-              "dotypos_failed",
-              "Dotypos could not cancel the reservation.",
-              cause
-            )
-          )
-        );
-      });
-
-      /**
-       * Records the completed cancellation and cancels the reservation's live
-       * invoice in one transaction, so both happen or neither does. When that
-       * fails, the claim is marked failed. Returns when the reservation was
-       * cancelled and the invoice recording.
-       */
-      const recordCancellation = Effect.fnUntraced(function* (
-        claimed: WorkspaceReservation,
-        administrationForceCancellation: boolean,
-        actor: AdministrationActor,
-        audit: ReservationAuditAttempt
-      ) {
-        const cancelledAt = Temporal.Now.instant();
-        const invoiceRecording = yield* transaction(
-          Effect.gen(function* () {
-            yield* reservations.markAdministrationCancelled({
-              audit,
-              id: claimed.id,
-              cancelledAt,
-              claimedAt: claimed.updatedAt,
-              failureCode: getCancellationFailureCode(
-                administrationForceCancellation,
-                null
-              ),
-            });
-            return yield* invoiceCancellation.recordForReservation({
-              reservationId: claimed.id,
-              actor,
-            });
-          })
-        ).pipe(
-          Effect.tapError(() =>
-            reservations
-              .markAdministrationCancellationFailed({
-                audit,
-                reason: "local_cancellation_failed",
-                id: claimed.id,
-                claimedAt: claimed.updatedAt,
-                failureCode: getCancellationFailureCode(
-                  administrationForceCancellation,
-                  "admin_local_cancel_failed"
-                ),
-              })
-              .pipe(Effect.ignore)
-          ),
-          Effect.mapError((cause) =>
-            cancellationFailed(
-              "record_failed",
-              "The completed cancellation could not be recorded.",
-              cause
-            )
-          )
-        );
-        return { cancelledAt, invoiceRecording };
+        if (!cancelled || !seenAt) return { inTime: false, answer: null };
+        const bookedDay = getWorkspaceDate(details.reservedFrom);
+        const asks =
+          !input.isEntrySettledByPassChange &&
+          (yield* asksCancelledInTime(db, {
+            bookedDay,
+            reservation: current,
+            seenAt,
+          }));
+        if (!asks) {
+          return { inTime: isByEndOfDay(seenAt, bookedDay), answer: null };
+        }
+        if (seen?.cancelledInTime === undefined) {
+          return yield* new ReservationCancellationError({
+            code: "not_cancellable",
+            reason: "cancelled_in_dotypos",
+            message:
+              "Dotypos already cancelled this booking, and Workspace first saw that after the booked day. The operator must say whether it was cancelled before the day ended, which decides if its Entry pack entry goes back. Answer on the reservation page, or with `dhw reservations cancel <reservation-id> --cancelled-in-time yes|no` (update dhw if it doesn't know the option). An assistant asks the operator, then calls admin_cancel_reservation with dotyposCancellation: bookingUpdatedAt from the reservation and the operator's answer as cancelledInTime.",
+          });
+        }
+        return { inTime: seen.cancelledInTime, answer: seen.cancelledInTime };
       });
 
       /**
@@ -356,7 +335,7 @@ export class ReservationAdministrationService extends Context.Service<
           (!confirmed.invoice ||
             (plan.customerNotice === "owed" && !confirmed.customerNotice))
         ) {
-          return yield* new ReservationAdministrationError({
+          return yield* new ReservationCancellationError({
             code: "not_cancellable",
             reason: "confirmation_stale",
             message:
@@ -366,42 +345,68 @@ export class ReservationAdministrationService extends Context.Service<
       });
 
       /**
-       * Claims the reservation and checks its invoice consequences in one
-       * transaction, before the provider call. The claim's row lock makes
-       * invoice issuance wait, and issuance refuses a cancelling reservation,
-       * so the invoice the check reads is the one the completion cancels: an
-       * invoice issued before the claim is seen by the check, one issued after
-       * it is refused. A failed check rolls the claim back.
+       * What a staff cancellation adds to the shared one: the check of a
+       * cancellation made in Dotypos before the claim, the operator's audit
+       * entries, and the invoice cancelled with the reservation. An invoice
+       * issued before the claim is seen by the check, and one issued after it
+       * is refused, so the check reads the one the completion cancels.
        */
-      const claimWithInvoiceConsequences = Effect.fnUntraced(function* (
+      const beginStaffCancellation = Effect.fnUntraced(function* (
         input: ReservationCancellationInput,
-        current: WorkspaceReservation,
-        expectedDotyposReservationId: DotyposReservationId,
-        forcedPendingPayment: boolean,
-        audit: ReservationAuditAttempt
+        {
+          details,
+          reservation,
+        }: {
+          readonly details: WorkspaceReservationDetails;
+          readonly reservation: WorkspaceReservation;
+        }
       ) {
-        return yield* transaction(
-          Effect.gen(function* () {
-            const claimed = yield* claimCancellation(
-              current,
-              expectedDotyposReservationId,
-              forcedPendingPayment,
-              audit
-            );
-            yield* checkInvoiceConsequences(input);
-            return claimed;
-          })
+        const { id } = reservation;
+        const cancelledInDotypos = yield* checkDotyposCancellation(
+          input,
+          reservation,
+          details
         ).pipe(
           Effect.mapError((cause) =>
             isDatabaseQueryError(cause)
               ? cancellationFailed(
-                  "claim_failed",
-                  "The reservation could not be claimed for cancellation.",
+                  "reservation_unavailable",
+                  "The booking's cancellation in Dotypos could not be recorded.",
                   cause
                 )
               : cause
           )
         );
+        const audit = yield* startReservationAudit(input.actor);
+        return {
+          claimed: ({ forcedPendingPayment, reservation: claimed }) =>
+            recordOperatorCancellationClaim({
+              audit,
+              claimed,
+              forcedPendingPayment,
+            }).pipe(Effect.andThen(() => checkInvoiceConsequences(input))),
+          completed: Effect.fnUntraced(function* ({ cancelledAt }) {
+            const returnedEntry = yield* recordOperatorCancellation({
+              audit,
+              id,
+              cancelledAt,
+              bookedDay: getWorkspaceDate(details.reservedFrom),
+              cancelledInDotyposInTime: cancelledInDotypos.inTime,
+              cancelledInTimeAnswer: cancelledInDotypos.answer,
+            });
+            const invoiceRecording =
+              yield* invoiceCancellation.recordForReservation({
+                reservationId: id,
+                actor: input.actor,
+              });
+            return { returnedEntry, invoiceRecording };
+          }),
+          failed: (step) =>
+            recordOperatorCancellationFailure({ audit, id, step }),
+        } satisfies ReservationCancellationSteps<{
+          readonly returnedEntry: ReturnedPackEntry | null;
+          readonly invoiceRecording: ReservationInvoiceRecording | null;
+        }>;
       });
 
       const deliverInvoiceNotices = (
@@ -519,6 +524,53 @@ export class ReservationAdministrationService extends Context.Service<
       };
 
       /**
+       * Issues the invoice a finished booking asked for at payment and never
+       * got, because paid fulfillment issues none for a cancelled booking.
+       * Without a requested invoice, or once one exists, it issues nothing. A
+       * failure keeps the restore, and a rerun of the restore issues it.
+       */
+      const issueWithheldInvoice = Effect.fnUntraced(
+        function* (reservationId: WorkspaceReservationId) {
+          const reservation = yield* reservations.findById(reservationId);
+          if (!reservation || !isFulfilledReservation(reservation)) return null;
+          yield* reservationInvoices.issueAfterFulfillment({ reservationId });
+          const issued = yield* readReservationInvoiceStanding(
+            db,
+            reservationId
+          );
+          return issued
+            ? ({
+                outcome: "issued",
+                invoiceId: issued.id,
+                invoiceNumber: issued.invoiceNumber,
+              } satisfies ReservationRestorationInvoice)
+            : null;
+        },
+        (effect, reservationId) =>
+          effect.pipe(
+            Effect.catch((cause) =>
+              Effect.logFatal(
+                "The restored reservation's invoice could not be issued; a rerun of the restore issues it.",
+                cause
+              ).pipe(
+                Effect.andThen(
+                  readReservationInvoiceStanding(db, reservationId).pipe(
+                    Effect.orElseSucceed(() => null)
+                  )
+                ),
+                Effect.map(
+                  (issued): ReservationRestorationInvoice => ({
+                    outcome: "failed",
+                    invoiceId: issued?.id ?? null,
+                    invoiceNumber: issued?.invoiceNumber ?? null,
+                  })
+                )
+              )
+            )
+          )
+      );
+
+      /**
        * Issues the replacement of the invoice cancelled with the reservation,
        * once the restore committed, through the issuance the cancelled one
        * came from: a credit note is never undone, so the restored reservation
@@ -537,12 +589,12 @@ export class ReservationAdministrationService extends Context.Service<
             Effect.logFatal(
               "The restored reservation's invoice could not be read, so no replacement was issued; a rerun of the restore issues it.",
               cause
-            ).pipe(Effect.as(null))
+            ).pipe(Effect.as("unread" as const))
           )
         );
-        if (!(standing && isInvoiceReplacedOnRestoration(standing))) {
-          return null;
-        }
+        if (standing === "unread") return null;
+        if (!standing) return yield* issueWithheldInvoice(reservationId);
+        if (!isInvoiceReplacedOnRestoration(standing)) return null;
         const plan = yield* reservationInvoices
           .planRestoredInvoice({ reservationId })
           .pipe(Effect.result);
@@ -588,123 +640,72 @@ export class ReservationAdministrationService extends Context.Service<
         readAudit: (input) => transaction(readReservationAudit(input)),
         cancel: Effect.fn("ReservationAdministrationService.cancel")(
           function* (input) {
-            const current = yield* reservations
-              .findById(input.reservationId)
+            const cancellation = yield* cancellations
+              .cancelWith(
+                {
+                  reservationId: input.reservationId,
+                  cause: "operator",
+                  force: input.force,
+                },
+                (booking) => beginStaffCancellation(input, booking)
+              )
               .pipe(
-                Effect.mapError((cause) =>
-                  cancellationFailed(
-                    "reservation_unavailable",
-                    "The reservation could not be loaded.",
-                    cause
-                  )
+                Effect.mapError(
+                  ({ cause, code, message, reason }) =>
+                    new ReservationAdministrationError({
+                      code,
+                      reason,
+                      message,
+                      ...(cause !== undefined && { cause }),
+                    })
                 )
               );
-            if (!current) {
-              return yield* new ReservationAdministrationError({
-                code: "not_found",
-                reason: "not_found",
-                message: "The reservation was not found.",
-              });
-            }
-            if (current.passId) {
-              return yield* new ReservationAdministrationError({
-                code: "not_cancellable",
-                reason: "invalid_state",
-                message: "Cancel or change validity on the Unlimited pass.",
-              });
-            }
-            if (current.reservationState === "cancelled") {
+            if (cancellation.outcome === "already_cancelled") {
+              yield* reportVerdict("unchanged");
               return {
                 outcome: "already_cancelled",
                 email: "not_requested",
                 invoice: null,
               };
             }
-            const forcedPendingPayment =
-              current.paymentState === "pending" && input.force === true;
-            const administrationForceCancellation =
-              forcedPendingPayment ||
-              current.failureCode ===
-                administrationForcedPaymentCancellationFailureCode;
-            if (
-              !canCancelReservation(
-                current,
-                Temporal.Now.instant(),
-                forcedPendingPayment
-              )
-            ) {
-              return yield* getUncancellableReservationError(current);
-            }
-
-            const details = yield* reservationDetails
-              .getReservation(current.id)
-              .pipe(
-                Effect.mapError((cause) =>
-                  cancellationFailed(
-                    "details_unavailable",
-                    "The current reservation details could not be loaded.",
-                    cause
-                  )
-                )
-              );
-            const refusal = getProviderStateRefusal(
-              current,
-              details,
-              forcedPendingPayment
-            );
-            if (refusal) return yield* refusal;
-            const audit = yield* startReservationAudit(input.actor);
-            const claimed = yield* claimWithInvoiceConsequences(
-              input,
-              current,
-              details.dotyposReservationId,
-              forcedPendingPayment,
-              audit
-            );
-
-            if (details.providerStatus !== "CANCELLED") {
-              yield* cancelInDotypos(
-                current,
-                details,
-                claimed,
-                administrationForceCancellation,
-                audit
-              );
-            }
-
-            const { cancelledAt, invoiceRecording } = yield* recordCancellation(
-              claimed,
-              administrationForceCancellation,
-              input.actor,
-              audit
-            );
-
+            const {
+              cancelledAt,
+              recorded: { invoiceRecording, returnedEntry },
+              reservation: details,
+            } = cancellation;
             const email = yield* sendLoadedCancellationEmail({
               send: input.sendCancellationEmail,
+              cancelledAt,
               details,
               emails,
+              returnedEntry,
             });
             if (email === "sent") {
-              yield* recordCancellationEmail({ id: claimed.id, cancelledAt });
+              yield* recordCancellationEmail({
+                id: input.reservationId,
+                cancelledAt,
+              });
             }
-            return {
-              outcome: "cancelled",
-              email,
-              invoice: yield* deliverInvoiceNotices(invoiceRecording),
-            };
+            const invoice = yield* deliverInvoiceNotices(invoiceRecording);
+            yield* reportVerdict("changed");
+            return { outcome: "cancelled", email, invoice };
           }
         ),
         restore: Effect.fn("ReservationAdministrationService.restore")(
           function* (input) {
-            const restored = yield* restoration.restore(input);
-            return {
-              ...restored,
-              invoice: yield* issueReplacementInvoice(input.reservationId),
-            };
+            const { result, verdict } = yield* restoration.restore(input);
+            const invoice = yield* issueReplacementInvoice(input.reservationId);
+            yield* reportVerdict(
+              restoreVerdict(verdict, restoredInvoiceVerdict(invoice))
+            );
+            return { ...result, invoice };
           }
         ),
       } satisfies IReservationAdministrationService;
     })
+  ).pipe(
+    // It has one implementation: tests substitute what it cancels through.
+    Layer.provide(ReservationCancellation.Default)
   );
 
   /**
@@ -782,7 +783,7 @@ export class ReservationAdministrationService extends Context.Service<
           Layer.provide(AccountingSnapshotKeyService.Default)
         ),
         ReservationAccessService.LiveOverDatabase,
-        WorkspaceTableAssignmentService.Default.pipe(
+        WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
           Layer.provide(WorkspaceReservationRepository.Default),
           Layer.provide(WorkspaceDotyposLayer)
         )
@@ -805,116 +806,37 @@ type IWorkspaceReservationEmailService =
   WorkspaceReservationEmailService["Service"];
 
 const sendLoadedCancellationEmail = ({
+  cancelledAt,
   details,
   emails,
+  returnedEntry,
   send,
 }: {
+  readonly cancelledAt: Temporal.Instant;
   readonly details: Parameters<
     IWorkspaceReservationEmailService["sendCancellationEmail"]
   >[0]["reservation"];
   readonly emails: IWorkspaceReservationEmailService;
+  readonly returnedEntry: ReturnedPackEntry | null;
   readonly send: boolean;
 }) =>
-  emails.sendCancellationEmail({ reservation: details }).pipe(
-    Effect.as("sent" as const),
-    Effect.orElseSucceed(() => "failed" as const),
-    Effect.when(Effect.succeed(send)),
-    Effect.map(Option.getOrElse(() => "not_requested" as const))
-  );
+  emails
+    .sendCancellationEmail({ reservation: details, cancelledAt, returnedEntry })
+    .pipe(
+      Effect.as("sent" as const),
+      Effect.orElseSucceed(() => "failed" as const),
+      Effect.when(Effect.succeed(send)),
+      Effect.map(Option.getOrElse(() => "not_requested" as const))
+    );
 
 const cancellationFailed = (
   reason: ReservationCancellationFailureReason,
   message: string,
   cause: unknown
 ) =>
-  new ReservationAdministrationError({
+  new ReservationCancellationError({
     code: "cancellation_failed",
     reason,
     message,
     cause,
   });
-
-/** Why a reservation that can't be cancelled in its current state is refused. */
-const getUncancellableReservationError = (
-  current: Pick<WorkspaceReservation, "fulfillmentState">
-) => {
-  if (current.fulfillmentState === "awaiting_delivery") {
-    return new ReservationAdministrationError({
-      code: "not_cancellable",
-      reason: "delivery_in_progress",
-      message:
-        "The confirmation email is still being delivered. Try again after delivery completes.",
-    });
-  }
-  if (current.fulfillmentState === "processing") {
-    return new ReservationAdministrationError({
-      code: "not_cancellable",
-      reason: "confirmation_in_progress",
-      message:
-        "The reservation is being confirmed. Try again after confirmation finishes.",
-    });
-  }
-  return new ReservationAdministrationError({
-    code: "not_cancellable",
-    reason: "invalid_state",
-    message: "The reservation cannot be cancelled in its current state.",
-  });
-};
-
-/**
- * Refuses a cancellation Dotypos already made outside Workspace, or one a
- * pending payment blocks unless the operator forced it for an active attempt.
- */
-const getProviderStateRefusal = (
-  current: Pick<
-    WorkspaceReservation,
-    "activePaymentAttemptId" | "paymentState" | "reservationState"
-  >,
-  details: Pick<WorkspaceReservationDetails, "providerStatus">,
-  forcedPendingPayment: boolean
-) => {
-  if (
-    details.providerStatus === "CANCELLED" &&
-    !["cancelling", "cancellation_failed"].includes(current.reservationState)
-  ) {
-    return new ReservationAdministrationError({
-      code: "not_cancellable",
-      reason: "cancelled_in_dotypos",
-      message:
-        "Dotypos already reports this reservation as cancelled. Use the recovery workflow instead.",
-    });
-  }
-  if (
-    current.paymentState === "pending" &&
-    (!forcedPendingPayment || !current.activePaymentAttemptId)
-  ) {
-    return new ReservationAdministrationError({
-      code: "not_cancellable",
-      reason: "pending_payment",
-      message:
-        "The reservation has a pending payment. Retry with force only after reviewing the provider payment.",
-    });
-  }
-  return undefined;
-};
-
-/** The pending payment a forced cancellation terminalizes with its claim. */
-const getPendingPaymentCancellation = (
-  current: Pick<WorkspaceReservation, "activePaymentAttemptId">,
-  forcedPendingPayment: boolean
-) =>
-  forcedPendingPayment && current.activePaymentAttemptId
-    ? {
-        paymentAttemptId: current.activePaymentAttemptId,
-        failureCode: administrationForcedPaymentCancellationFailureCode,
-      }
-    : undefined;
-
-/** A forced cancellation keeps its own failure code on every outcome. */
-const getCancellationFailureCode = <Code extends string | null>(
-  administrationForceCancellation: boolean,
-  code: Code
-) =>
-  administrationForceCancellation
-    ? administrationForcedPaymentCancellationFailureCode
-    : code;

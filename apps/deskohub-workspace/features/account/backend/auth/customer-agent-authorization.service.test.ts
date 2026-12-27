@@ -250,6 +250,15 @@ describe("CustomerAgentAuthorization.authorize", () => {
       "authentication.agent-token.verification",
     ],
     [
+      "the provider limits the token check",
+      authorityWith({
+        validateAccessToken: async () => {
+          throw providerError(429);
+        },
+      }),
+      "authentication.agent-token.verification",
+    ],
+    [
       "the token check answers with no claims",
       authorityWith({ validateAccessToken: async () => null }),
       "authentication.agent-token.claims-decode",
@@ -314,6 +323,8 @@ describe("isProviderRejection", () => {
     ["a 400 API error", providerError(400), true],
     ["a 401 API error", providerError(401), true],
     ["a 404 API error", providerError(404), true],
+    ["a 408 API error", providerError(408), false],
+    ["a 429 API error", providerError(429), false],
     ["a 500 API error", providerError(500), false],
     ["a 503 API error", providerError(503), false],
     ["another error", new Error("connection reset"), false],
@@ -571,22 +582,25 @@ describe("CustomerAgentAuthorization database retries", () => {
     }
   );
 
-  test("reports a refusal after a database timeout as unavailable", async () => {
-    const check = failingThen(
-      [databaseTimeout(), providerError(429)],
-      activeClaims()
-    );
+  test.each([
+    ["a temporary limit", 429, "unavailable"],
+    ["a refusal", 401, "invalid-token"],
+  ] as const)(
+    "reports %s after a database timeout as it is",
+    async (_name, status, reason) => {
+      const check = failingThen(
+        [databaseTimeout(), providerError(status)],
+        activeClaims()
+      );
 
-    const outcome = await authorizeRetrying(
-      authorityWith({ validateAccessToken: check.read })
-    );
+      const outcome = await authorizeRetrying(
+        authorityWith({ validateAccessToken: check.read })
+      );
 
-    expect(outcome._tag === "Failure" && outcome.failure).toMatchObject({
-      reason: "unavailable",
-      failureCode: "authentication.agent-token.verification",
-    });
-    expect(check.attempts()).toBe(2);
-  });
+      expect(outcome._tag === "Failure" && outcome.failure.reason).toBe(reason);
+      expect(check.attempts()).toBe(2);
+    }
+  );
 
   test("never retries a token the provider refuses", async () => {
     const check = failingThen([providerRejection()], activeClaims());

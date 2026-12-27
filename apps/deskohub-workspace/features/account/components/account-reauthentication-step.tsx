@@ -389,7 +389,7 @@ function ReauthenticationOptions({
   // The options stack full-width under the centred header, so long labels
   // never overflow.
   return (
-    <DialogFooter className={cn(iconHeader && "sm:flex-col-reverse")}>
+    <DialogFooter className={cn(iconHeader && "sm:ml-0 sm:flex-col-reverse")}>
       <Button
         id={copy.sendId}
         wrap

@@ -1,8 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
 import Moon from "lucide-react-native/icons/moon";
 import Sun from "lucide-react-native/icons/sun";
+import { asWebApp } from "../testing/web-platform";
 import { SegmentedChoice } from "./segmented-choice";
 import { elementTree, find, findAll, hostTree } from "./testing/element-tree";
+import { attachRadios, pressKey } from "./testing/radio-keys";
 
 type Value = "day" | "overnight";
 
@@ -50,6 +52,21 @@ describe("SegmentedChoice", () => {
     if (typeof day?.onPress !== "function") throw new Error("No day radio");
     day.onPress();
     expect(onSelect).toHaveBeenCalledWith("day");
+  });
+
+  describe("in a browser", () => {
+    asWebApp();
+
+    test("with a keyboard it is one tab stop and an arrow moves the choice", () => {
+      const onSelect = mock((_value: Value) => undefined);
+      const { radios } = choice({ onSelect });
+      expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, 0]);
+      const instances = attachRadios(radios);
+      pressKey(radios[1], "ArrowUp");
+      expect(instances[0]?.focus).toHaveBeenCalled();
+      pressKey(radios[0], " ");
+      expect(onSelect.mock.calls).toEqual([["day"], ["day"]]);
+    });
   });
 
   test("a disabled choice disables every option", () => {

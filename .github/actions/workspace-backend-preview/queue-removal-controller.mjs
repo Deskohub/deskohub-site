@@ -2,13 +2,14 @@
 // controller keeps worker and database access intact throughout. A provider
 // write with a lost answer is never repeated.
 import { isDeepStrictEqual } from "node:util";
+import { previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { observeBuildAttempt } from "./build-attempt.mjs";
 import { sampleClosedDrain, sampleInterruptedQueue } from "./closure-controller.mjs";
 import { publishedScope } from "./completed-rollout.mjs";
 import { sameRetiringRecord } from "./retiring-record.mjs";
 import { readRemainingStage, liveDrainedStage } from "./retiring-stage.mjs";
 import { copyDrainDispatch } from "./drain-controller.mjs";
-import { unknown } from "./inventory-evidence.mjs";
+import { closureSummary, confirmDrainReview, drainReviewOutcomes } from "./drain-review-outcomes.mjs";
 import { closedDrainScope, sameClosedBranch } from "./queue-retirement-controller.mjs";
 import {
   afterQueueRemoval, closedDrainTarget,
@@ -17,8 +18,9 @@ import { readQueueRemoval, writeQueueRemoval } from "./queue-removal-journal.mjs
 import {
   appendedIntent, matchesRemovalHistory, queueJournal, remainingQueues, removalHistory, removalIntent, removalMarker,
 } from "./queue-removal-history.mjs";
+import { queueReviewInput } from "./preview-review-input.mjs";
 
-const unverified = () => unknown("queue-removal-unverified");
+const { unverified, safeAlert, safeWait } = drainReviewOutcomes("queue-removal-unverified");
 const alertOrUnknown = (snapshot) => snapshot?.state === "alert" ? snapshot : unverified();
 
 const separateJournal = ({approvalAccessToken, receiptAccessToken, sandboxAccessToken, journalAccessToken,changeAccessToken,progressAccessToken}) =>
@@ -228,6 +230,84 @@ export async function finishQueueMarker(input, finish) {
       return alertOrUnknown(await sampleClosedDrain(context));
     }
     return await confirmMarker(context, before);
+  } catch {
+    return unverified();
+  }
+}
+
+const sameVerified = (first, second) =>
+  !!first &&
+  !!second &&
+  isDeepStrictEqual(first.remaining, second.remaining) &&
+  isDeepStrictEqual(first.stage, second.stage) &&
+  isDeepStrictEqual(first.history, second.history) &&
+  isDeepStrictEqual(first.target, second.target) &&
+  isDeepStrictEqual(first.scope.publication, second.scope.publication) &&
+  isDeepStrictEqual(first.scope.installation, second.scope.installation) &&
+  isDeepStrictEqual(first.scope.stopTarget, second.scope.stopTarget) &&
+  isDeepStrictEqual(first.snapshot, second.snapshot);
+
+const advisoryOutcome = (verified, interrupted) => {
+  const closure = closureSummary(verified.snapshot.closure);
+  if (!closure) return unverified();
+  const { merged, database } = closure;
+  if (interrupted) {
+    const topic = verified.snapshot.marker?.topic;
+    if (
+      typeof topic !== "string" ||
+      !previewQueueTopics.includes(topic) ||
+      verified.snapshot.queues?.[topic]?.state !== "absent"
+    ) {
+      return unverified();
+    }
+    return { state: "finish-queue-marker", topic, merged, database };
+  }
+  const [topic] = verified.remaining;
+  if (topic !== undefined) {
+    if (typeof topic !== "string" || !previewQueueTopics.includes(topic)) return unverified();
+    return { state: "remove-next-queue", topic, merged, database };
+  }
+  if (
+    verified.history.removed.length !== previewQueueTopics.length ||
+    !previewQueueTopics.every((name) => verified.snapshot.queues?.[name]?.state === "absent")
+  ) {
+    return unverified();
+  }
+  return { state: "review-delivery", merged, database };
+};
+
+// Read-only advisory check for a protected operator. Never writes, retries or
+// grants authority, and never accepts write/authorize callbacks or returns
+// handoff or provider data.
+export async function inspectQueueRemoval(input) {
+  try {
+    const context = queueReviewInput(input);
+    if (!context) return unverified();
+    let interrupted = false;
+    let sample = sampleClosedDrain;
+    let snapshot = await sample(context);
+    if (snapshot.state === "unknown" && snapshot.reason === "queues-unverified") {
+      interrupted = true;
+      sample = sampleInterruptedQueue;
+      snapshot = await sample(context);
+    }
+    if (snapshot.state === "alert") return safeAlert(snapshot);
+    if (snapshot.state === "wait") return safeWait(snapshot);
+    if (snapshot.state !== "planned" || snapshot.plan?.remove?.length !== 0) return unverified();
+    const verify = async (current) => {
+      const verified = await verifiedStage(context, current);
+      if (!verified) return;
+      if (interrupted && !(await previousRunFinished(context, verified))) return;
+      return verified;
+    };
+    const result = await confirmDrainReview(snapshot, await verify(snapshot), {
+      sample: () => sample(context),
+      verify,
+      matches: sameVerified,
+      current: async again =>
+        await again.scope.stillCurrent() && (!interrupted || await previousRunFinished(context, again)),
+    });
+    return result.verified ? advisoryOutcome(result.verified, interrupted) : safeAlert(result.failed);
   } catch {
     return unverified();
   }

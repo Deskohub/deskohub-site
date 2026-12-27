@@ -353,12 +353,16 @@ describe("previewInitialServices", () => {
       const [container] = props.template.containers;
       expect(container?.image).toBe(bindings.rollout.image);
       expect(container?.image).toMatch(/@sha256:[0-9a-f]{64}$/);
-      expect(container?.env.at(-1)).toEqual({
-        name: "DATABASE_URL",
-        valueSource: {
-          secretKeyRef: { secret: bindings.database.secretId, version: "1" },
+      expect(
+        container?.env.filter(({ name }) => name === "DATABASE_URL")
+      ).toEqual([
+        {
+          name: "DATABASE_URL",
+          valueSource: {
+            secretKeyRef: { secret: bindings.database.secretId, version: "1" },
+          },
         },
-      });
+      ]);
     }
   });
 

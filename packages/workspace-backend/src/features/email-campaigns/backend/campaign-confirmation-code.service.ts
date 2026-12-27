@@ -30,9 +30,11 @@ import {
 import {
   type CampaignContentHash,
   hashCampaignContent,
-  hashCampaignEmailVersion,
 } from "../body/campaign-content-hash";
-import { lockCampaignEmailPublication } from "./campaign-published-email";
+import {
+  hashPublishedCampaignEmail,
+  lockCampaignEmailPublication,
+} from "./campaign-published-email";
 import { loadCampaignSigningKeys } from "./campaign-signing-keys";
 import {
   type CampaignSendFreeze,
@@ -362,7 +364,7 @@ export class CampaignConfirmationCodeService extends Context.Service<
               };
             }
             const contentHash = publication
-              ? hashCampaignEmailVersion(publication.versionId)
+              ? hashPublishedCampaignEmail(publication)
               : hashCampaignContent({
                   purpose: campaign.purpose,
                   templateKey: campaign.templateKey,

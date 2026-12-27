@@ -31,7 +31,6 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import type { CheckoutPricingService } from "../checkout/backend/checkout/checkout-pricing.service";
@@ -50,10 +49,7 @@ import {
   answerUnavailable,
   type CustomerSessionApiFailure,
 } from "./customer-api-failure";
-import {
-  customerQuoteFields,
-  SalePricesUnavailable,
-} from "./customer-booking-catalog-handlers";
+import { customerQuoteFields } from "./customer-booking-catalog-handlers";
 import { customerTeamTableCheckout } from "./customer-booking-checkout-handlers";
 import { CustomerBookingCatalogLayers } from "./customer-booking-request-layers";
 import {
@@ -103,13 +99,13 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
     const withBookingRelease = <A, E, R>(booking: Effect.Effect<A, E, R>) =>
       requireCustomerTeamTableRelease.pipe(
         Effect.andThen(booking),
-        providePerRequest(teamTableRelease)
+        Effect.provide(teamTableRelease)
       );
 
     return handlers
       .handle("listOfferings", ({ query: { locale } }) =>
         listOfferings(locale, catalog).pipe(
-          providePerRequest(teamTableRelease),
+          Effect.provide(teamTableRelease),
           answerSessionApiFailure("customerApi.listTeamTableOfferings")
         )
       )
@@ -146,7 +142,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
                   headers[customerAvailabilityReplacementHeader],
               })
               .pipe(
-                providePerRequest(availability),
+                Effect.provide(availability),
                 answerTeamTableAvailabilityFailure(
                   "customerApi.getTeamTableAvailability"
                 )
@@ -176,7 +172,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
                   headers[customerAvailabilityReplacementHeader],
               })
               .pipe(
-                providePerRequest(availability),
+                Effect.provide(availability),
                 answerTeamTableAvailabilityFailure(
                   "customerApi.getTeamTableSlots"
                 )
@@ -187,7 +183,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
       .handle("getQuote", ({ query: { locale, ...selection } }) =>
         withBookingRelease(
           quoteTeamTable(selection, locale).pipe(
-            providePerRequest(quoting),
+            Effect.provide(quoting),
             answerTeamTableSelectionFailure("customerApi.getTeamTableQuote")
           )
         )
@@ -209,7 +205,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
       )
       .handle("addInvitees", ({ params: { orderId }, payload }) =>
         addAuthorizedReservationInvitees({ orderId, ...payload }).pipe(
-          providePerRequest(
+          Effect.provide(
             Layer.mergeAll(reservations.invitationAdd, authorization)
           ),
           Effect.catch(
@@ -297,16 +293,11 @@ const listOfferings = <E>(
     if (!(yield* TeamTableReleaseGate.isOpen)) {
       return { ...base, offerings: [] } satisfies CustomerTeamTableOfferings;
     }
-    const rows = yield* loadTeamTableOfferings({ advertisedOn, locale }).pipe(
-      Effect.filterOrFail(
-        (rows) => rows.every(({ discountsComplete }) => discountsComplete),
-        () => new SalePricesUnavailable()
-      ),
-      providePerRequest(catalog)
-    );
     return {
       ...base,
-      offerings: rows.map(({ discountsComplete, ...offering }) => offering),
+      offerings: yield* loadTeamTableOfferings({ advertisedOn, locale }).pipe(
+        Effect.provide(catalog)
+      ),
     } satisfies CustomerTeamTableOfferings;
   });
 
@@ -330,12 +321,9 @@ const quoteTeamTable = Effect.fn("customerApi.getTeamTableQuote")(function* (
   const availability = yield* WorkspaceAvailabilityService;
   yield* availability.ensureAvailable(reservation);
 
-  const advertised = yield* buildAdvertisedPrice(resolved.request).pipe(
-    Effect.filterOrFail(
-      ({ discountsComplete }) => discountsComplete,
-      () => new SalePricesUnavailable()
-    )
-  );
+  // A sale that can't be checked leaves the regular price, as on the website.
+  // Checkout never adds a sale the quote didn't show, so that price holds.
+  const advertised = yield* buildAdvertisedPrice(resolved.request);
   return {
     family: reservation.kind,
     product: getTableReservationProductIdentity(reservation),

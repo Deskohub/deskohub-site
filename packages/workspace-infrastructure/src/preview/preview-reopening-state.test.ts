@@ -345,13 +345,13 @@ const expectConfined = (
 
 describe("the reopening steps", () => {
   test("start from the canonical stages and add only their admission parents' edges", () => {
-    expect(closedIds).toHaveLength(21);
+    expect(closedIds).toHaveLength(24);
     expect(closedServiceIds).toEqual([
       ...serviceIds,
       tasksInvoker,
       schedulerInvoker,
     ]);
-    expect(publishingStep.starting).toHaveLength(23);
+    expect(publishingStep.starting).toHaveLength(26);
     expect(Object.keys(previewPublishingDependents).sort()).toEqual(
       [...publishingStep.starting].sort()
     );

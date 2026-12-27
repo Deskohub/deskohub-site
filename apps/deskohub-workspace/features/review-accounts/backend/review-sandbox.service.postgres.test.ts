@@ -5,7 +5,9 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { getReviewSampleReservations } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-reservation";
 import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
+import { reviewAccountHolds } from "@/db/schema";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
 import { getWorkspaceMeetingRoomPriceForDuration } from "@/features/checkout/product-catalog";
@@ -190,6 +192,73 @@ describe.skipIf(!testDatabase)("ReviewSandbox on disposable Postgres", () => {
       reviewSandbox: true,
     });
   });
+
+  test.each([
+    { earlySetup: true, heldFrom: "2099-07-01T07:45:00Z" },
+    { earlySetup: false, heldFrom: "2099-07-01T08:00:00Z" },
+  ])(
+    "holds a meeting room with early setup $earlySetup from $heldFrom and shows its booked time",
+    async ({ earlySetup, heldFrom }) => {
+      const bookedFrom = "2099-07-01T08:00:00Z";
+      const request = hold("2099-07-01");
+      if (request.reservation.kind !== "meeting-room") {
+        throw new Error("Expected a meeting room");
+      }
+      const held = await run((sandbox) =>
+        sandbox.prepareHold({
+          ...request,
+          reservation: {
+            ...request.reservation,
+            ...(earlySetup && { earlySetup }),
+          },
+        })
+      );
+
+      const [stored] = await Effect.runPromise(
+        testDatabase.db
+          .select({
+            startsAt: reviewAccountHolds.startsAt,
+            endsAt: reviewAccountHolds.endsAt,
+          })
+          .from(reviewAccountHolds)
+          .where(eq(reviewAccountHolds.id, held.orderId))
+      );
+      expect(String(stored?.startsAt)).toBe(heldFrom);
+      expect(String(stored?.endsAt)).toBe("2099-07-01T09:00:00Z");
+
+      // Booking again names the booked start, not the start of the setup.
+      const bookedSelection = {
+        selection: {
+          family: "meeting-room",
+          date: "2099-07-01",
+          duration: "hour:1",
+          startTime: "10:00",
+        },
+        ...(earlySetup && { earlySetup }),
+      };
+      const history = await run((sandbox) => sandbox.history(reviewer));
+      if (history.kind !== "available") throw new Error("Expected a history");
+      const listed = history.groups.current.find(
+        ({ id }) => id === held.orderId
+      );
+      expect(listed).toMatchObject({ startsAt: bookedFrom, bookedSelection });
+      expect(listed?.setupStartsAt).toBe(earlySetup ? heldFrom : undefined);
+
+      const status = Option.getOrThrow(
+        await run((sandbox) =>
+          sandbox.status({ orderId: held.orderId, returnOutcome: "unknown" })
+        )
+      );
+      if (status.status === "not_found" || status.kind !== "meeting-room") {
+        throw new Error("Expected a meeting-room status");
+      }
+      expect(status).toMatchObject({ bookedSelection });
+      expect(String(status.summary?.reservedFrom)).toBe(bookedFrom);
+      expect(status.summary?.setupFrom?.toString()).toBe(
+        earlySetup ? heldFrom : undefined
+      );
+    }
+  );
 
   test("knows no other order", async () => {
     const status = await run((sandbox) =>

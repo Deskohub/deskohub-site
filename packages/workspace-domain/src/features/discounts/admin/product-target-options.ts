@@ -3,6 +3,8 @@ import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as siteMessages from "@deskohub/i18n/paraglide/messages";
 import { Array as Arr, pipe } from "effect";
 import {
+  getWorkspaceMeetingRoomProductTitle,
+  getWorkspaceOfficeProductTitle,
   getWorkspaceProductTierTitle,
   getWorkspaceTableProductTitle,
 } from "../../checkout/product-catalog.i18n";
@@ -41,9 +43,9 @@ export const getDiscountProductTargetLabel = (
   }
   switch (target.kind) {
     case "meeting-room":
-      return m.discountsProductMeetingRoom({}, { locale });
+      return getWorkspaceMeetingRoomProductTitle(locale);
     case "office":
-      return m.discountsProductPrivateOffice({}, { locale });
+      return getWorkspaceOfficeProductTitle(locale);
     case "table":
       return getWorkspaceTableProductTitle(locale);
   }

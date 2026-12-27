@@ -8,7 +8,8 @@ import {
   type EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
-import type { InvoiceEmailDeliveryFailureCode } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
+import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
+import type { InvoiceEmailSendFailureCode } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
@@ -94,7 +95,7 @@ interface ClaimedInvoiceEmailLedger {
     readonly acceptedAt: Temporal.Instant;
   }) => Effect.Effect<void, EffectDrizzleQueryError>;
   readonly markFailed: (
-    failureCode: InvoiceEmailDeliveryFailureCode
+    failureCode: InvoiceEmailSendFailureCode
   ) => Effect.Effect<void, EffectDrizzleQueryError>;
 }
 
@@ -214,7 +215,10 @@ export const makeClaimedInvoiceEmailSender = Effect.gen(function* () {
       Effect.catch((cause) =>
         fail(
           deliveryError({
-            code: "email_delivery_failed",
+            code:
+              cause.code === resendIdempotencyMismatchCode
+                ? "email_already_accepted"
+                : "email_delivery_failed",
             paymentAttemptId: lookupId,
             message: "Invoice email delivery failed.",
             cause,

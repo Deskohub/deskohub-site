@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, type Mock, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
@@ -47,6 +48,7 @@ const runSubmitReservation = async (options?: {
   readonly savedCardsEnabled?: boolean;
   readonly startReservationPayment?: ReturnType<typeof mock>;
   readonly enableQr?: boolean;
+  readonly qrGateOpen?: boolean;
   readonly anotherAccount?: boolean;
   readonly legacyActivePayment?: boolean;
   readonly pinnedAccountKey?: string;
@@ -68,6 +70,9 @@ const runSubmitReservation = async (options?: {
   );
   const { FioAccounts } = await import(
     "@/features/checkout/backend/fio/fio-accounts.service"
+  );
+  const { QrPaymentsReleaseGate } = await import(
+    "@/features/checkout/backend/checkout/public-reservation-payment-account"
   );
   const { BotProtectionServiceMock } = await import(
     "@/shared/backend/bot-protection/bot-protection.service.mock"
@@ -118,18 +123,24 @@ const runSubmitReservation = async (options?: {
   const locale = options?.locale ?? input.locale;
   const effect = withReservationSubmitVerification(
     { locale, savedCardId: options?.savedCardId },
-    submitWorkspaceReservation({
-      ...input,
-      payStateToken,
-      locale,
-      ...(options?.method && { method: options.method }),
-      ...(options?.savedCardId && { savedCardId: options.savedCardId }),
-    })
+    submitWorkspaceReservation(
+      {
+        ...input,
+        payStateToken,
+        locale,
+        ...(options?.method && { method: options.method }),
+        ...(options?.savedCardId && { savedCardId: options.savedCardId }),
+      },
+      getPublishedPaymentDocuments(locale, false)
+    )
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
         SavedPaymentMethodsReleaseGate.fromDecision(
           options?.savedCardsEnabled ?? true
+        ),
+        QrPaymentsReleaseGate.fromDecision(
+          options?.qrGateOpen ?? Boolean(options?.enableQr)
         ),
         BotProtectionServiceMock({ verifyHuman }),
         Layer.succeed(CheckoutService, {
@@ -415,6 +426,37 @@ describe("submitWorkspaceReservation", () => {
     expect(startReservationPayment).not.toHaveBeenCalled();
   });
 
+  test("gates QR checkout off when the qr_payments flag is closed even if a Fio account is configured", async () => {
+    const startReservationPayment = mock(() =>
+      Effect.succeed({ status: "in_progress" as const })
+    );
+    const qrAttempt = await runSubmitReservation({
+      enableQr: true,
+      qrGateOpen: false,
+      method: "qr",
+      startReservationPayment,
+    });
+    expect(
+      await Effect.runPromise(Effect.result(qrAttempt.effect))
+    ).toMatchObject({
+      _tag: "Failure",
+    });
+    expect(qrAttempt.createHostedPaymentCheckout).not.toHaveBeenCalled();
+    expect(startReservationPayment).not.toHaveBeenCalled();
+
+    const cardAttempt = await runSubmitReservation({
+      enableQr: true,
+      qrGateOpen: false,
+      method: "card",
+      startReservationPayment,
+    });
+    expect((await Effect.runPromise(cardAttempt.effect)).status).toBe(
+      "redirect"
+    );
+    expect(cardAttempt.createHostedPaymentCheckout).toHaveBeenCalledTimes(1);
+    expect(startReservationPayment).not.toHaveBeenCalled();
+  });
+
   test("starts a gated QR payment and returns only the Workspace status URL", async () => {
     const orderId = "658d5a17-1ccc-4d97-baab-6cbb015125ca" as const;
     const startReservationPayment = mock(() =>
@@ -441,6 +483,7 @@ describe("submitWorkspaceReservation", () => {
         earlyPerformanceConsent: true,
         method: "qr",
         fio: { accountKey: "synthetic-key" },
+        documents: getPublishedPaymentDocuments("en-US", false),
       },
       "en-US"
     );
@@ -488,6 +531,7 @@ describe("submitWorkspaceReservation", () => {
         payStateToken: input.payStateToken,
         legalConsent: true,
         earlyPerformanceConsent: true,
+        documents: getPublishedPaymentDocuments("en-US", false),
       },
       "en-US"
     );

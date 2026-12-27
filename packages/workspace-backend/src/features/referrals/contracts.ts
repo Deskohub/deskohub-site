@@ -53,8 +53,9 @@ type ReferralFailureReason =
   | ReferralRejection
   | "account_unavailable"
   /**
-   * The code's owner relinked their account, or the code changed hands, while
-   * acceptance took its locks. Not a verdict: a later attempt decides.
+   * The code's owner relinked their account, or the code changed hands or
+   * became usable, while acceptance took its locks. Not a verdict: a later
+   * attempt decides.
    */
   | "referrer_changed"
   /**

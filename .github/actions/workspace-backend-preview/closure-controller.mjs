@@ -71,6 +71,7 @@ async function inspect(context, observe) {
 
 // Only internal comparison uses these full snapshots. Keep the approval,
 // generation and queue details out of the public closure results.
+export const sampleOpenAdmission = (context) => inspect(context, observeAdmissionSnapshot);
 export const sampleOpenDrain = (context) => inspect(context, observeQueueGrantSnapshot);
 export const sampleClosedDrain = (context) => inspect(context, observeClosedDrainSnapshot);
 export const sampleInterruptedQueue = (context) =>

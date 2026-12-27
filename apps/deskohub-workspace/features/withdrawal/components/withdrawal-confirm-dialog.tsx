@@ -1,5 +1,6 @@
 "use client";
 
+import Interpolate from "@doist/react-interpolate";
 import { CheckCircle2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { type Locale, m } from "@/features/i18n";
@@ -21,24 +22,38 @@ import {
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 import { Skeleton } from "@/shared/components/ui/skeleton";
+import { textLink } from "@/shared/components/ui/text-link";
 import { formatMoney } from "@/shared/money/money";
+import type { UnconfirmedChange } from "@/shared/utils/settle-unclear-action";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 
 /** What the withdrawal dialog shows, step by step. */
 export type WithdrawalDialogView =
   /** The quote is being read. */
   | { readonly step: "loading" }
-  /** The customer can't withdraw (any more), for `reason`. */
-  | { readonly step: "refused"; readonly reason: WithdrawalRefusal }
+  /**
+   * The customer can't withdraw (any more), for `reason`; `notReceived` after
+   * a submission that wasn't recorded.
+   */
+  | {
+      readonly step: "refused";
+      readonly reason: WithdrawalRefusal;
+      readonly notReceived: boolean;
+    }
   /** The quote couldn't be read; `message` is the server's, if any. */
-  | { readonly step: "failed"; readonly message: string | undefined }
+  | {
+      readonly step: "failed";
+      readonly message: string | undefined;
+      readonly retryable: boolean;
+    }
   /** The statement to confirm. */
   | {
       readonly step: "statement";
       readonly quote: WithdrawalQuoteData;
       readonly refundChanged: boolean;
       readonly pending: boolean;
-      /** The last submission failed: the server's message, or a fallback. */
-      readonly submitError: string | undefined;
+      /** Whether the last submission is recorded couldn't be made certain. */
+      readonly unsettled: UnconfirmedChange | undefined;
       /** The server asked for a typed name the profile couldn't supply. */
       readonly nameRequired: boolean;
     }
@@ -47,7 +62,28 @@ export type WithdrawalDialogView =
       readonly step: "received";
       readonly quote: WithdrawalQuoteData;
       readonly receipt: WithdrawalReceiptData;
-    };
+    }
+  /** The withdrawal is recorded, but its receipt couldn't be read. */
+  | { readonly step: "recorded"; readonly receiptEmail: string };
+
+/** Withdrawal copy whose `emailLink` tag writes to the provider. */
+function WithdrawalContactCopy({ copy }: { readonly copy: string }) {
+  return (
+    <Interpolate
+      string={copy}
+      mapping={{
+        emailLink: (label) => (
+          <a
+            className={textLink({ tone: "inherit" })}
+            href={`mailto:${workspaceSiteConstants.contact.infoEmail}`}
+          >
+            {label}
+          </a>
+        ),
+      }}
+    />
+  );
+}
 
 function ContractRow({
   label,
@@ -144,7 +180,7 @@ export function WithdrawalConfirmDialog({
             ? undefined
             : "withdrawal-dialog-description"
         }
-        className="flex max-h-[calc(100dvh-2rem)] max-w-2xl flex-col"
+        className="max-w-2xl"
         locale={locale}
         // Open on the close button: focusing the name input would select a
         // typed name, one keystroke from erasing it.
@@ -160,18 +196,15 @@ export function WithdrawalConfirmDialog({
           closeButton.focus();
         }}
       >
-        {/* The body scrolls inside the dialog; the inset keeps focus rings visible. */}
-        <div className="-m-1 min-h-0 overflow-y-auto p-1">
-          <WithdrawalDialogBody
-            isPass={contractKind !== "reservation"}
-            locale={locale}
-            onClose={close}
-            onConfirm={onConfirm}
-            onRetry={onRetry}
-            reference={reference}
-            view={view}
-          />
-        </div>
+        <WithdrawalDialogBody
+          isPass={contractKind !== "reservation"}
+          locale={locale}
+          onClose={close}
+          onConfirm={onConfirm}
+          onRetry={onRetry}
+          reference={reference}
+          view={view}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -201,9 +234,24 @@ function WithdrawalDialogBody({
       return (
         <WithdrawalNotice
           locale={locale}
-          message={(isPass ? passRefusalMessages : refusalMessages)[
-            view.reason
-          ]({}, { locale })}
+          message={
+            <>
+              {(isPass ? passRefusalMessages : refusalMessages)[view.reason](
+                {},
+                { locale }
+              )}
+              {view.reason !== "already_withdrawn" && (
+                <>
+                  {" "}
+                  <WithdrawalContactCopy
+                    copy={(view.notReceived
+                      ? m.withdrawalNotReceivedRefused
+                      : m.withdrawalRefusedEmail)({}, { locale })}
+                  />
+                </>
+              )}
+            </>
+          }
           onClose={onClose}
           title={(isPass
             ? m.withdrawalConfirmTitle
@@ -214,9 +262,16 @@ function WithdrawalDialogBody({
       return (
         <WithdrawalNotice
           locale={locale}
-          message={view.message ?? m.withdrawalLoadFailed({}, { locale })}
+          message={
+            <>
+              {view.message ?? m.withdrawalLoadFailed({}, { locale })}{" "}
+              <WithdrawalContactCopy
+                copy={m.withdrawalLoadFailedEmail({}, { locale })}
+              />
+            </>
+          }
           onClose={onClose}
-          onRetry={onRetry}
+          onRetry={view.retryable ? onRetry : undefined}
           title={m.withdrawalConfirmTitle({}, { locale })}
         />
       );
@@ -232,7 +287,19 @@ function WithdrawalDialogBody({
           quote={view.quote}
           reference={reference}
           refundChanged={view.refundChanged}
-          submitError={view.submitError}
+          unsettled={view.unsettled}
+        />
+      );
+    case "recorded":
+      return (
+        <WithdrawalNotice
+          locale={locale}
+          message={m.withdrawalRecorded(
+            { email: view.receiptEmail },
+            { locale }
+          )}
+          onClose={onClose}
+          title={m.withdrawalReceivedTitle({}, { locale })}
         />
       );
     case "received":
@@ -303,7 +370,11 @@ function WithdrawalSkeletonBlock({
   );
 }
 
-/** Why the statement can't be shown, with a retry where one can help. */
+/**
+ * Why the statement can't be shown, with a retry where one can help. Unless
+ * the withdrawal is received, `message` says where to email one instead: the
+ * right to withdraw doesn't depend on this dialog.
+ */
 function WithdrawalNotice({
   locale,
   message,
@@ -312,9 +383,9 @@ function WithdrawalNotice({
   title,
 }: {
   readonly locale: Locale;
-  readonly message: string;
+  readonly message: ReactNode;
   readonly onClose: () => void;
-  readonly onRetry?: () => void;
+  readonly onRetry?: (() => void) | undefined;
   readonly title: string;
 }) {
   return (
@@ -329,7 +400,7 @@ function WithdrawalNotice({
       </DialogHeader>
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         {onRetry && (
-          <Button onClick={onRetry} size="lg" type="button">
+          <Button onClick={onRetry} size="lg" type="button" wrap>
             {m.withdrawalRetry({}, { locale })}
           </Button>
         )}
@@ -337,6 +408,7 @@ function WithdrawalNotice({
           onClick={onClose}
           size="lg"
           type="button"
+          wrap
           variant={onRetry ? "secondary" : "primary"}
         >
           {m.withdrawalClose({}, { locale })}
@@ -356,7 +428,7 @@ function WithdrawalStatementForm({
   quote,
   reference,
   refundChanged,
-  submitError,
+  unsettled,
 }: {
   readonly isPass: boolean;
   readonly locale: Locale;
@@ -367,7 +439,7 @@ function WithdrawalStatementForm({
   readonly quote: WithdrawalQuoteData;
   readonly reference: string;
   readonly refundChanged: boolean;
-  readonly submitError: string | undefined;
+  readonly unsettled: UnconfirmedChange | undefined;
 }) {
   // The name comes from the account; an input stands in only when the
   // account has none to show (its contact details couldn't be read).
@@ -510,7 +582,21 @@ function WithdrawalStatementForm({
           className="empty:hidden text-sm font-medium text-admin-danger"
           role="alert"
         >
-          {!pending && submitError}
+          {!pending && unsettled && (
+            <>
+              {unsettled.reason && `${unsettled.reason} `}
+              {/* A reason brings its own next step, so the copy after it adds
+                  only what to do when that doesn't help. */}
+              <WithdrawalContactCopy
+                copy={(unsettled.reason
+                  ? m.withdrawalUnconfirmedAfterReason
+                  : m.withdrawalUnconfirmed)(
+                  { email: quote.receiptEmail },
+                  { locale }
+                )}
+              />
+            </>
+          )}
         </p>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

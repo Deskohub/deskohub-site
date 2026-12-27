@@ -1,25 +1,5 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import csCZ from "@deskohub/i18n/messages/passes/cs-CZ.json" with {
-  type: "json",
-};
-import deDE from "@deskohub/i18n/messages/passes/de-DE.json" with {
-  type: "json",
-};
-import enUS from "@deskohub/i18n/messages/passes/en-US.json" with {
-  type: "json",
-};
-import hiIN from "@deskohub/i18n/messages/passes/hi-IN.json" with {
-  type: "json",
-};
-import skSK from "@deskohub/i18n/messages/passes/sk-SK.json" with {
-  type: "json",
-};
-import ukUA from "@deskohub/i18n/messages/passes/uk-UA.json" with {
-  type: "json",
-};
-import viVN from "@deskohub/i18n/messages/passes/vi-VN.json" with {
-  type: "json",
-};
+import * as m from "@deskohub/i18n/paraglide/messages";
 import type {
   EntryPackSize,
   PassTier,
@@ -34,21 +14,11 @@ import type { WorkspaceDatabaseClient } from "../../../db/database.service";
 import { passPurchases } from "../../../db/schema";
 import { decodePassWithdrawalOrderId } from "./pass-withdrawal-payment";
 
-const catalog = {
-  "cs-CZ": csCZ,
-  "de-DE": deDE,
-  "en-US": enUS,
-  "hi-IN": hiIN,
-  "sk-SK": skSK,
-  "uk-UA": ukUA,
-  "vi-VN": viVN,
-};
-
 const tierMessages = {
-  "open-space": "passTierOpenSpace",
-  "reserved-desk": "passTierReservedDesk",
-  "reserved-desk-workstation": "passTierWorkstation",
-} as const satisfies Record<PassTier, keyof typeof enUS>;
+  "open-space": m.passTierOpenSpace,
+  "reserved-desk": m.passTierReservedDesk,
+  "reserved-desk-workstation": m.passTierWorkstation,
+};
 
 export const getPassWithdrawalLabel = (
   pass: {
@@ -58,12 +28,11 @@ export const getPassWithdrawalLabel = (
   },
   locale: Locale
 ) => {
-  const messages = catalog[locale];
-  const tier = messages[tierMessages[pass.tier]];
+  const tier = tierMessages[pass.tier]({}, { locale });
   if (pass.entryCount !== null) {
     return [
-      messages.passEntryPack,
-      messages.passEntryCount.replace("{count}", pass.entryCount.toString()),
+      m.passEntryPack({}, { locale }),
+      m.passEntryCount({ count: pass.entryCount }, { locale }),
       tier,
     ].join(" · ");
   }
@@ -73,7 +42,7 @@ export const getPassWithdrawalLabel = (
     start,
     end: start.add({ days: unlimitedPassDays - 1 }),
   });
-  return [messages.passUnlimited, tier, dates].join(" · ");
+  return [m.passUnlimited({}, { locale }), tier, dates].join(" · ");
 };
 
 export const readPassWithdrawalLabel = Effect.fn("readPassWithdrawalLabel")(
@@ -103,9 +72,7 @@ export const readPassWithdrawalLabel = Effect.fn("readPassWithdrawalLabel")(
         );
       if (pass) return getPassWithdrawalLabel(pass, input.locale);
     }
-    const messages = catalog[input.locale];
-    return product === "entry-pack"
-      ? messages.passEntryPack
-      : messages.passUnlimited;
+    const label = product === "entry-pack" ? m.passEntryPack : m.passUnlimited;
+    return label({}, { locale: input.locale });
   }
 );

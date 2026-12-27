@@ -31,9 +31,13 @@ import {
   hasCandidateCapacity,
   isWorkspaceCoworkTableCandidate,
 } from "../../checkout/backend/reservation/workspace-table-selection";
+import { isActiveReservation } from "../../reservation/backend/booked-reservation";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { movablePassDay } from "./movable-pass-day";
-import { getBookingsWithCapacityClaims } from "./pass-day-capacity-bookings";
+import {
+  getBookingsWithCapacityClaims,
+  locateOmittedPassDays,
+} from "./pass-day-capacity-bookings";
 import type { MovablePassDay, PassDayMovePlan } from "./pass-day-move-plan";
 import {
   createUnlimitedPassDayHold,
@@ -231,7 +235,7 @@ const makePassDayMoves = Effect.gen(function* () {
         yield* markAmbiguous(move);
         return false;
       }
-      if (record.status === "NEW" || record.status === "CONFIRMED") {
+      if (isActiveReservation(record)) {
         yield* setHoldStatus(id, hold, "CANCELLED");
         const released = yield* readRecord(id);
         if (released && released.status !== "CANCELLED") return false;
@@ -326,10 +330,20 @@ const makePassDayMoves = Effect.gen(function* () {
     const capacity = decodeTableSeatCapacity(table);
     if (Result.isFailure(capacity)) return "taken" as const;
     const excluded = new Set([...expired, move.targetReservationId]);
+    const teamTableReservationIds = new Set(
+      yield* reservations.selectTeamTableDotyposReservationIds(
+        records.map(({ id }) => id)
+      )
+    );
+    const located = yield* locateOmittedPassDays(
+      dotypos.getReservationsByIds,
+      records,
+      claims
+    );
     const bookings = getBookingsWithCapacityClaims(
-      records.filter(({ id }) => !excluded.has(id)),
+      located.records.filter(({ id }) => !excluded.has(id)),
       {
-        passDayIntents: claims.filter(
+        passDayIntents: located.intents.filter(
           (claim) =>
             !(
               claim.moveClaim &&
@@ -338,6 +352,7 @@ const makePassDayMoves = Effect.gen(function* () {
             )
         ),
         localTableClaims,
+        teamTableReservationIds,
       }
     );
     return hasCandidateCapacity(
@@ -430,7 +445,7 @@ const makePassDayMoves = Effect.gen(function* () {
       yield* markSettled(bound);
       return false;
     }
-    if (target.status !== "NEW" && target.status !== "CONFIRMED") return false;
+    if (!isActiveReservation(target)) return false;
 
     const [current] = yield* readSource(
       key,

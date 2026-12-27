@@ -1,6 +1,9 @@
 "use client";
 
-import { checkoutContactQueryParam } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import {
+  type CheckoutOfficeSelection,
+  checkoutContactQueryParam,
+} from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { startEmailSignIn } from "@/features/account/auth-return";
@@ -18,6 +21,12 @@ const getCheckoutContactReturnPath = (token: string) => {
   const url = new URL(window.location.href);
   url.searchParams.set(checkoutContactQueryParam, token);
   return `${url.pathname}${url.search}`;
+};
+
+/** What a space can keep with the typed contact until the email is verified. */
+export type CheckoutContactExtras = {
+  /** Who is coming to an office or Team Table, or its unnamed seats. */
+  readonly officeSelection?: CheckoutOfficeSelection;
 };
 
 /**

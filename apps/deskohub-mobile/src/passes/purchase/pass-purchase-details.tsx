@@ -1,8 +1,9 @@
-import { CustomerProfileInput } from "@deskohub/workspace-customer-api";
+import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import { Schema } from "effect";
 import Mail from "lucide-react-native/icons/mail";
 import { StyleSheet, View } from "react-native";
 import { AccountAvatar } from "../../account/account-avatar";
+import { isEmailAddress } from "../../auth/email-address";
 import {
   checkoutBillingInput,
   type DetailsDraft,
@@ -43,13 +44,16 @@ export interface PurchaseDetailsProblems {
   readonly recipientName?: boolean;
 }
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
+/**
+ * Checks the form as the Workspace does. `phoneRegion` is the region of the
+ * language the purchase is sent in, where it reads a new buyer's phone.
+ */
 export const validatePurchaseDetails = (
   kind: PurchaseKind,
   details: PurchaseDetails,
   profile: DetailsProfile,
-  needsProfile: boolean
+  needsProfile: boolean,
+  phoneRegion: string
 ) => {
   const holderEmail = details.holderEmail.trim();
   const recipientName = details.recipientName.trim();
@@ -65,10 +69,11 @@ export const validatePurchaseDetails = (
   const problems: PurchaseDetailsProblems = {
     ...(invoiceInvalid && { invoice: invoice.problems }),
     ...(needsProfile &&
-      !Schema.is(CustomerProfileInput)(buyer) && { buyer: true }),
+      !Schema.is(customerProfileSchemas(phoneRegion).input)(buyer) && {
+        buyer: true,
+      }),
     ...(details.gift &&
-      (holderEmail.length > 255 ||
-        !emailPattern.test(holderEmail) ||
+      (!isEmailAddress(holderEmail) ||
         holderEmail.toLowerCase() === profile.self.email.toLowerCase()) && {
         holderEmail: true,
       }),

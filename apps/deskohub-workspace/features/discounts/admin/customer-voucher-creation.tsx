@@ -12,7 +12,7 @@ import {
 } from "@/shared/components/ui/dialog";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { CreateVoucherForm } from "./admin-tables";
-import { discountDialogContentClassName } from "./creation-dialogs";
+import { discountDialogFrame } from "./creation-dialogs";
 import type { AdminCustomerProfile } from "./discount-administration.service";
 
 type VoucherCustomer = Pick<
@@ -63,7 +63,7 @@ export function CustomerVoucherCreationDialog({
       }}
       open
     >
-      <DialogContent className={discountDialogContentClassName} locale={locale}>
+      <DialogContent {...discountDialogFrame} locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {m.discountsCustomerVoucherCreateTitle(

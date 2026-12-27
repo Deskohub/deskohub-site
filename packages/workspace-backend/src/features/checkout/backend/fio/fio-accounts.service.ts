@@ -40,17 +40,12 @@ export class FioAccounts extends Context.Service<FioAccounts, IFioAccounts>()(
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const { raw, setting } = yield* Config.all({
-        raw: Config.Redacted("FIO_RECEIVING_ACCOUNTS").pipe(
-          Config.withDefault(Redacted.make("[]"))
-        ),
-        setting: Config.String("FIO_QR_PAYMENTS_ENABLED").pipe(
-          Config.withDefault("false")
-        ),
-      }).pipe(Effect.orDie);
+      const raw = yield* Config.Redacted("FIO_RECEIVING_ACCOUNTS").pipe(
+        Config.withDefault(Redacted.make("[]")),
+        Effect.orDie
+      );
       const accounts = parseAccounts(Redacted.value(raw));
-      const enabled = setting === "true";
-      if (!accounts || (enabled && accounts.length === 0)) {
+      if (!accounts) {
         yield* Effect.logError(
           "Fio receiving accounts unavailable. Check Workspace FIO_RECEIVING_ACCOUNTS configuration."
         );
@@ -58,13 +53,12 @@ export class FioAccounts extends Context.Service<FioAccounts, IFioAccounts>()(
       const byKey = new Map(
         accounts?.map((account) => [account.accountKey, account])
       );
-      const defaultAccount = enabled ? accounts?.[0] : undefined;
 
       return {
         getReceivingAccount: (accountKey) => byKey.get(accountKey),
-        getDefaultReceivingAccount: () => displayAccount(defaultAccount),
+        getDefaultReceivingAccount: () => displayAccount(accounts?.[0]),
         getReceivingAccountDisplay: (accountKey) =>
-          enabled ? displayAccount(byKey.get(accountKey)) : undefined,
+          displayAccount(byKey.get(accountKey)),
       };
     })
   );

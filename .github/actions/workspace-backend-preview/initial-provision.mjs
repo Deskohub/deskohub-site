@@ -7,7 +7,7 @@ import { refuse } from "./inventory-evidence.mjs";
 import { arePreviewStagesAbsent, canonicalPreviewStage, observePreviewStages } from "./preview-state.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 
-const initialPlan = (plan, desired) => {
+export const isInitialProvisionPlan = (plan, desired) => {
   const { services, queues } = desired.resources;
   return plan.action === "provision" &&
     plan.environment_id === desired.environment_id &&
@@ -22,7 +22,7 @@ const initialPlan = (plan, desired) => {
 // The normal rollout observations on either side check all canonical queues.
 export const observeInitialProvision = async (plan, context) => {
   const desired = canonicalPreviewStage(context.requested.environment);
-  if (!desired || !initialPlan(plan, desired)) return refuse("initial-provision-required");
+  if (!desired || !isInitialProvisionPlan(plan, desired)) return refuse("initial-provision-required");
   return observeEmptyPreview({ desired, accessToken: context.sandboxAccessToken, request: context.request });
 };
 

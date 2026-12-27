@@ -15,7 +15,6 @@ import {
   type CheckoutSummaryChangedKeys,
   getCheckoutSummaryChangedKeys,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
-import type { LegalEvidenceMap } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type { PriceVerdict } from "@deskohub/workspace-domain/features/checkout/price-verdict";
 import {
@@ -41,7 +40,7 @@ import {
   currentPreciseInstant,
   localDateTimeToInstant,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Context, Effect, Layer, Match, Option, Schema } from "effect";
+import { Context, Effect, Layer, Match, Schema } from "effect";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { CustomerAccountSections } from "../../../account/backend/customer-account-sections";
 import { SavedCardContractRepository } from "../../../account/backend/saved-card/saved-card-contract.repository";
@@ -73,7 +72,7 @@ import {
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { formatWorkspaceReservationNote } from "../reservation/dotypos-reservation.adapter";
-import { CheckoutError } from "./checkout-error";
+import { CheckoutError, CheckoutRefused } from "./checkout-error";
 import {
   CheckoutPricingService,
   type PaymentPriceAffirmation,
@@ -91,10 +90,13 @@ import {
 } from "./pay-state";
 import { type OpenCheckout, PayableCheckout } from "./payable-checkout.service";
 import { PaymentPageProviderStatus } from "./payment-page-provider-status";
+import { findReopenablePaymentPage } from "./payment-page-reopening";
 import {
-  decidePaymentPageReopening,
+  type AcceptedPaymentDocuments,
+  makePaymentSubmitDocumentEvidence,
+} from "./payment-submit-documents";
+import {
   getPaymentPageToReopen,
-  getReusableProviderRedirectUrl,
   isReusableAttemptState,
 } from "./reusable-payment-attempt";
 
@@ -148,7 +150,7 @@ const ensureReservationHasNotEnded = Effect.fn(
         // the current offers instead of creating a payment attempt at old
         // amounts.
         if (!isWorkspaceCoworkCurrentProductTier(coworkReservation.entryTier)) {
-          return new CheckoutError({
+          return new CheckoutRefused({
             code: "cowork_offer_replaced",
             message:
               "This cowork offer is no longer available. Please start a new reservation with the current offers.",
@@ -160,7 +162,7 @@ const ensureReservationHasNotEnded = Effect.fn(
         // before the current local date. Idempotent
         // provider-session reuse above is not affected.
         if (isCoworkReservationExclusiveEndReached(coworkReservation)) {
-          return new CheckoutError({
+          return new CheckoutRefused({
             code: "cowork_reservation_ended",
             message:
               coworkReservation.entryTier === "open-space"
@@ -172,21 +174,21 @@ const ensureReservationHasNotEnded = Effect.fn(
       },
       "meeting-room": (meetingRoomReservation) => {
         if (!hasReservationIntervalEnded(meetingRoomReservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "meeting_room_reservation_ended",
           message: "Meeting-room reservation has already ended.",
         });
       },
       table: (reservation) => {
         if (!hasReservationIntervalEnded(reservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "table_reservation_ended",
           message: "Team Table reservation has already ended.",
         });
       },
       office: (officeReservation) => {
         if (!hasOfficeReservationEnded(officeReservation)) return;
-        return new CheckoutError({
+        return new CheckoutRefused({
           code: "office_reservation_ended",
           message: "Office reservation has already ended.",
         });
@@ -202,7 +204,7 @@ const ensureReservationHasNotEnded = Effect.fn(
 });
 
 const savedCardUnavailable = () =>
-  new CheckoutError({
+  new CheckoutRefused({
     code: "checkout_failed",
     message: "The selected payment card is unavailable.",
   });
@@ -211,6 +213,12 @@ interface CheckoutSubmitInput {
   readonly savedCardId?: string;
   readonly payStateToken: string;
   readonly legalConsent?: boolean;
+  /**
+   * The documents this submission accepts, recorded as its evidence. The
+   * caller reads them once and checks what the customer saw against the same
+   * copy, so a release that opens meanwhile can't change what is recorded.
+   */
+  readonly documents: AcceptedPaymentDocuments;
   readonly earlyPerformanceConsent?: boolean;
   /** The app the hosted payment returns to. Omit for the Workspace site. */
   readonly returnTarget?: PaymentReturnTarget;
@@ -350,11 +358,6 @@ interface CheckoutPolicy {
     readonly reservation: SignedPayState["reservation"];
     readonly contractAt: Temporal.Instant;
   }) => boolean;
-  readonly legalEvidence: (input: {
-    readonly locale: Locale;
-    readonly acceptedAt: string;
-    readonly earlyPerformanceConsent: boolean;
-  }) => LegalEvidenceMap;
   readonly accountingSnapshot: (input: {
     readonly workspaceReservationId: WorkspaceReservationId;
     readonly dotyposReservationId: DotyposReservationId;
@@ -368,7 +371,6 @@ export function makeCheckoutServiceLayer({
   reservationStatusPath: getReservationStatusPath,
   paymentSession: startPaymentSession,
   earlyPerformanceRequired: isEarlyPerformanceRequestRequired,
-  legalEvidence: getPaymentSubmitLegalEvidence,
   accountingSnapshot: makeAccountingDocumentSnapshot,
 }: CheckoutPolicy) {
   return Layer.effect(
@@ -386,21 +388,14 @@ export function makeCheckoutServiceLayer({
       const accountSections = yield* CustomerAccountSections;
       const cards = yield* SavedCardContractRepository;
       const passRelease = yield* CoworkPassesReleaseGate;
-      const lifecycle = Option.getOrUndefined(
-        yield* Effect.serviceOption(PaymentLifecycleRepository)
-      );
-      const qrPayments = Option.getOrUndefined(
-        yield* Effect.serviceOption(QrPaymentRepository)
-      );
-      const accountingSnapshots = Option.getOrUndefined(
-        yield* Effect.serviceOption(AccountingDocumentSnapshots)
-      );
-      const fioWake = Option.getOrUndefined(
-        yield* Effect.serviceOption(FioPollWake)
-      );
+      const lifecycle = yield* PaymentLifecycleRepository;
+      const qrPayments = yield* QrPaymentRepository;
+      const accountingSnapshots = yield* AccountingDocumentSnapshots;
+      const fioWake = yield* FioPollWake;
 
-      const providerPageStatus = Option.getOrUndefined(
-        yield* Effect.serviceOption(PaymentPageProviderStatus)
+      const provideProviderPageStatus = Effect.provideService(
+        PaymentPageProviderStatus,
+        yield* PaymentPageProviderStatus
       );
       const provideSealedStateKeys = Effect.provideService(
         SealedStateKeys,
@@ -432,27 +427,15 @@ export function makeCheckoutServiceLayer({
           readonly locale: Locale;
         }) {
           const { attempt, reservation, expiresAt, locale } = input;
-          if (
-            !providerPageStatus ||
-            !qrPayments ||
-            attempt.provider !== "nexi"
-          ) {
+          if (attempt.provider !== "nexi") {
             return paymentInProgress;
           }
-          const page = getPaymentPageToReopen(
-            attempt,
-            yield* currentPreciseInstant,
-            expiresAt
-          );
-          if ("closed" in page) return paymentInProgress;
-
-          const observation = yield* providerPageStatus.observe({
+          const page = yield* findReopenablePaymentPage({
             attempt,
             reservation,
-          });
-          if (observation === "activity" || observation === "inactive") {
-            return paymentInProgress;
-          }
+            cutoff: expiresAt,
+          }).pipe(provideProviderPageStatus);
+          if ("closed" in page) return paymentInProgress;
 
           // A settlement or termination can commit while the provider is
           // answering. Confirm the hold and the same card attempt again.
@@ -468,23 +451,12 @@ export function makeCheckoutServiceLayer({
           if (!currentCard || currentCard.id !== attempt.id)
             return paymentInProgress;
 
-          const now = yield* currentPreciseInstant;
           const currentPage = getPaymentPageToReopen(
             currentCard,
-            now,
+            yield* currentPreciseInstant,
             expiresAt
           );
-          if (
-            "closed" in currentPage ||
-            decidePaymentPageReopening(
-              currentCard,
-              now,
-              observation,
-              expiresAt
-            ) !== "open"
-          ) {
-            return paymentInProgress;
-          }
+          if ("closed" in currentPage) return paymentInProgress;
           return getHostedPaymentCheckoutResult(getReservationStatusPath, {
             locale,
             providerRedirectUrl: currentPage.providerRedirectUrl,
@@ -572,7 +544,7 @@ export function makeCheckoutServiceLayer({
           }).pipe(providePaymentSession);
           const { attachedAttempt, hostedPaymentPage } = session;
           if ("reused" in session) {
-            if (!fio || !qrPayments) return paymentInProgress;
+            if (!fio) return paymentInProgress;
             const window = yield* qrPayments.findPaymentWindow(
               input.workspaceReservationId
             );
@@ -759,10 +731,7 @@ export function makeCheckoutServiceLayer({
         }
         // Shared-window attempts are only reopened through the method-aware
         // path, including when a stale Pay form omits the payment method.
-        if (
-          qrPayments &&
-          (yield* qrPayments.findPaymentWindow(input.reservation.id))
-        ) {
+        if (yield* qrPayments.findPaymentWindow(input.reservation.id)) {
           return paymentInProgress;
         }
         return yield* findActiveAttemptResult(input);
@@ -790,7 +759,8 @@ export function makeCheckoutServiceLayer({
       });
 
       // An existing provider session can settle independently. Returning its
-      // matching URL is idempotent recovery, not new payment initiation.
+      // matching URL is idempotent recovery, not new payment initiation. A
+      // page the provider closed leaves the customer to wait for its outcome.
       const findActiveAttemptResult = Effect.fnUntraced(function* ({
         reservation,
         state,
@@ -820,11 +790,12 @@ export function makeCheckoutServiceLayer({
         ) {
           return { status: "in_progress" as const };
         }
-        const providerRedirectUrl = getReusableProviderRedirectUrl(attempt);
-        if (
-          providerRedirectUrl &&
-          moneyEquals(attempt.amount, state.acceptedTotal)
-        ) {
+        const page = moneyEquals(attempt.amount, state.acceptedTotal)
+          ? yield* findReopenablePaymentPage({ attempt, reservation }).pipe(
+              provideProviderPageStatus
+            )
+          : undefined;
+        if (page && !("closed" in page)) {
           yield* Effect.logInfo(
             "Hosted payment checkout reused active provider session"
           );
@@ -835,13 +806,13 @@ export function makeCheckoutServiceLayer({
           });
           return getHostedPaymentCheckoutResult(getReservationStatusPath, {
             locale,
-            providerRedirectUrl,
+            providerRedirectUrl: page.providerRedirectUrl,
             workspaceReservationId: reservation.id,
           });
         }
 
         yield* Effect.logInfo(
-          "Hosted payment checkout returned in_progress: active attempt is not reusable for signed summary"
+          "Hosted payment checkout returned in_progress: active attempt has no page to reuse for signed summary"
         );
 
         return { status: "in_progress" as const };
@@ -935,8 +906,7 @@ export function makeCheckoutServiceLayer({
       const readQrPayment = Effect.fnUntraced(function* (
         reservationId: WorkspaceReservationId
       ) {
-        const attempt =
-          qrPayments && (yield* qrPayments.findForReservation(reservationId));
+        const attempt = yield* qrPayments.findForReservation(reservationId);
         return attempt
           ? {
               status: "qr_pending" as const,
@@ -958,7 +928,7 @@ export function makeCheckoutServiceLayer({
           },
           locale: Locale
         ) {
-          if (!qrPayments || !lifecycle || !input.fio) return undefined;
+          if (!input.fio) return undefined;
           const window = yield* qrPayments.findPaymentWindow(
             input.reservationId
           );
@@ -1012,7 +982,6 @@ export function makeCheckoutServiceLayer({
           };
 
           if (input.method === "qr") {
-            if (!fioWake) return paymentInProgress;
             yield* lifecycle
               .createPendingQrAttempt({
                 orderId,
@@ -1024,9 +993,7 @@ export function makeCheckoutServiceLayer({
             return yield* readQrPayment(input.reservationId);
           }
 
-          const snapshot =
-            accountingSnapshots &&
-            (yield* accountingSnapshots.find(accepted.id));
+          const snapshot = yield* accountingSnapshots.find(accepted.id);
           if (!snapshot || !providers.activeProviders.includes("nexi"))
             return paymentInProgress;
           const customerDetails = {
@@ -1107,7 +1074,7 @@ export function makeCheckoutServiceLayer({
               "Hosted payment checkout rejected: missing legal consent"
             );
 
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "legal_consent_required",
               message: "Legal consent is required before checkout.",
             });
@@ -1117,13 +1084,12 @@ export function makeCheckoutServiceLayer({
             .open({
               payStateToken: input.payStateToken,
               page: { locale },
-              blockPaymentRetry:
-                !input.method && qrPayments
-                  ? (reservationId) =>
-                      qrPayments
-                        .findPaymentWindow(reservationId)
-                        .pipe(Effect.map((window) => window !== null))
-                  : undefined,
+              blockPaymentRetry: input.method
+                ? undefined
+                : (reservationId) =>
+                    qrPayments
+                      .findPaymentWindow(reservationId)
+                      .pipe(Effect.map((window) => window !== null)),
             })
             .pipe(
               Effect.catchTags({
@@ -1152,7 +1118,7 @@ export function makeCheckoutServiceLayer({
           const entryPackFunded =
             "entryPack" in state.quote && Boolean(state.quote.entryPack);
           if (entryPackFunded && input.method === "qr") {
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "checkout_failed",
               message: "Entry pack add-ons are payable by card.",
             });
@@ -1196,7 +1162,7 @@ export function makeCheckoutServiceLayer({
           if (progressResult) return progressResult;
 
           if (entryPackFunded && !(yield* passRelease.isOpen)) {
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "entry_pack_unavailable",
               message: "Entry pack funding is unavailable for this checkout.",
             });
@@ -1240,7 +1206,7 @@ export function makeCheckoutServiceLayer({
               "Hosted payment checkout rejected: missing early performance consent"
             );
 
-            return yield* new CheckoutError({
+            return yield* new CheckoutRefused({
               code: "early_performance_consent_required",
               message: "Early performance consent is required before checkout.",
             });
@@ -1332,11 +1298,14 @@ export function makeCheckoutServiceLayer({
                   locale,
                 });
 
-                const legalEvidence = getPaymentSubmitLegalEvidence({
-                  locale,
-                  acceptedAt: contractAt.toString(),
-                  earlyPerformanceConsent: earlyPerformanceRequired,
-                });
+                const legalEvidence = makePaymentSubmitDocumentEvidence(
+                  input.documents,
+                  {
+                    locale,
+                    acceptedAt: contractAt.toString(),
+                    earlyPerformanceConsent: earlyPerformanceRequired,
+                  }
+                );
                 const checkoutDetails = getCheckoutDetails({
                   locale,
                   priced: prepared,
@@ -1393,8 +1362,8 @@ export function makeCheckoutServiceLayer({
                     ? input.fio
                     : undefined;
                 const startQrPayment = Effect.gen(function* () {
-                  if (!eligibleFio || !lifecycle || !qrPayments || !fioWake) {
-                    return yield* new CheckoutError({
+                  if (!eligibleFio) {
+                    return yield* new CheckoutRefused({
                       code: "checkout_failed",
                       message:
                         "QR transfer is unavailable for this reservation.",
@@ -1515,11 +1484,12 @@ export function makeCheckoutServiceLayer({
             .pipe(
               Effect.catchTag(
                 "CustomerAccountAccessError",
-                () =>
+                (cause) =>
                   new CheckoutError({
                     code: "checkout_failed",
                     message:
                       "Reservation checkout is unavailable for this account.",
+                    cause,
                   })
               )
             );

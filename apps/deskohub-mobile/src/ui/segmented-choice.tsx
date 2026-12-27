@@ -2,6 +2,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, type IconComponent } from "./icon";
 import { Text } from "./text";
 import { color, radius, space } from "./tokens";
+import { useChoiceGroup } from "./use-choice-group";
 
 /** One option of a `SegmentedChoice`. */
 export interface SegmentedChoiceOption<Value extends string> {
@@ -28,6 +29,11 @@ export function SegmentedChoice<Value extends string>({
   readonly onSelect: (value: Value) => void;
   readonly disabled?: boolean;
 }) {
+  const radio = useChoiceGroup({
+    options: options.map(({ value }) => ({ value, disabled })),
+    selected,
+    onSelect,
+  });
   return (
     <View role="radiogroup" aria-label={label} style={styles.segment}>
       {options.map((option, index) => {
@@ -35,11 +41,7 @@ export function SegmentedChoice<Value extends string>({
         return (
           <Pressable
             key={option.value}
-            role="radio"
-            aria-checked={on}
-            aria-disabled={disabled}
-            disabled={disabled}
-            onPress={() => onSelect(option.value)}
+            {...radio(option.value)}
             style={({ pressed }) => [
               styles.segmentOption,
               index > 0 && styles.segmentDivider,

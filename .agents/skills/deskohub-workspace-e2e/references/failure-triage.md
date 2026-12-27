@@ -65,7 +65,22 @@ The hosted driver reports `nexi_hosted_<step>_card_submission_rejected` when Nex
 
 ### Nexi fails the authorization after 3-D Secure
 
-The sandbox can mark the order `FAILED` with zero authorized amount after the 3DS success click. Workspace correctly settles it unpaid, and the fulfillment wait fails at once with `checkout_payment_terminal_before_fulfillment` or `checkout_fulfillment_failed_before_marker`. Confirm the provider verdict in the preview's `Nexi payment outcome verification completed` logs before you suspect Workspace. It hits a small fraction of preview orders across amounts; a slow gap between the 3DS notification and `challenge_hpp.html` is a common sign.
+The sandbox can mark the order `FAILED` with zero authorized amount after the 3DS success click. Workspace correctly settles it unpaid, and the fulfillment wait fails at once with `checkout_payment_terminal_before_fulfillment` or `checkout_fulfillment_failed`. Confirm the provider verdict in the preview's `Nexi payment outcome verification completed` logs before you suspect Workspace. It hits a small fraction of preview orders across amounts; a slow gap between the 3DS notification and `challenge_hpp.html` is a common sign.
+
+### The app never delivers a paid booking
+
+Paid flows wait for the app's own delivery with `waitForAppDelivery` (`e2e/integrations/app-delivery.ts`), which only reads. No runner code may move a booking to `fulfilled`; that would pass a run whose delivery never worked. The wait lasts `timeouts.appDelivery`, and its diagnostic code names the first step the app didn't finish:
+
+| Code | Look at |
+| --- | --- |
+| `app_delivery_payment_not_recorded` | Webhook replay and payment finalization |
+| `app_delivery_not_started` | The `workspace-paid-fulfillment` queue and its consumer |
+| `app_delivery_reservation_not_confirmed` | The Dotypos confirmation |
+| `app_delivery_access_not_issued` | Reading the confirmed reservation, and access code issuance |
+| `app_delivery_email_not_accepted` | The confirmation email send |
+| `app_delivery_report_not_received` | The deployment stage: only production waits for a delivery report |
+
+`checkout_fulfillment_failed` ends the wait at once, with the stored failure code in its message.
 
 ### Dotypos cleanup convergence times out
 

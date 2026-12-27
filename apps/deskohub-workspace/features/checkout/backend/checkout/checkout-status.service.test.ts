@@ -18,6 +18,7 @@ import { reservationInviteeIdSchema } from "@/features/reservation-invitees/rese
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { LatePaymentVerificationService } from "../payment/late-payment-verification.service";
 import type {
+  IProviderPaymentFinalizationService,
   ProviderPaymentFinalizationResult,
   ProviderPaymentFinalizationService as ProviderPaymentFinalizationServiceType,
 } from "../payment/provider-payment-finalization.service";
@@ -153,6 +154,7 @@ describe("CheckoutStatusService", () => {
       Effect.succeed("paid" as const)
     );
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -251,6 +253,7 @@ describe("CheckoutStatusService", () => {
                 finalizePendingProviderPayment,
               }),
               Layer.mock(WorkspaceReservationRepository, {
+                isWithdrawn: () => Effect.succeed(false),
                 findById: mock(() => Effect.succeed(null)),
               }),
               Layer.mock(PaymentAttemptRepository, {}),
@@ -295,6 +298,7 @@ describe("CheckoutStatusService", () => {
       ),
     };
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() => Effect.succeed(makeReservation())),
     };
     const paymentAttempts = {
@@ -363,6 +367,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -541,6 +546,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -753,6 +759,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -907,6 +914,7 @@ describe("CheckoutStatusService", () => {
       );
 
       const reservations = {
+        isWithdrawn: () => Effect.succeed(false),
         findById: mock(() =>
           Effect.succeed(
             makeReservation({
@@ -1030,12 +1038,25 @@ describe("CheckoutStatusService", () => {
         invitees = NoReservationInvitees,
         webAuthorized,
         sharedWindowExpiresAt,
+        sharedWindowCard,
         onProviderRefresh,
+        accessUpdateFailed = false,
+        withdrawn = false,
       }: {
+        /** Whether the customer withdrew from the booking online. */
+        readonly withdrawn?: boolean;
+        /** Whether a finished booking's new access details are not getting through. */
+        readonly accessUpdateFailed?: boolean;
         readonly dotypos?: ReturnType<typeof makeDotypos>;
         readonly includeSupportContact?: boolean;
         readonly sharedWindowExpiresAt?: Temporal.Instant;
-        readonly onProviderRefresh?: () => void;
+        /** The card payment offered beside the QR code. */
+        readonly sharedWindowCard?: ReturnType<typeof makePaymentAttempt>;
+        readonly onProviderRefresh?: (
+          input: Parameters<
+            IProviderPaymentFinalizationService["finalizePendingProviderPayment"]
+          >[0]
+        ) => void;
         /** What the provider's order shows when the status asks. */
         readonly provider?: ReturnType<typeof observePaymentPagesAs>;
         /** Refreshes first, with this finalization result, instead of a plain lookup. */
@@ -1093,20 +1114,28 @@ describe("CheckoutStatusService", () => {
       }).pipe(
         Effect.provide(
           CheckoutStatusService.Configured.pipe(
-            Layer.provide(testReservationPaymentWindow(sharedWindowExpiresAt)),
+            Layer.provide(
+              testReservationPaymentWindow(
+                sharedWindowExpiresAt,
+                sharedWindowCard
+              )
+            ),
             Layer.provide(invitees),
             Layer.provide(provider.layer),
             Layer.provide(
               Layer.mergeAll(
                 Layer.mock(ProviderPaymentFinalizationService, {
-                  finalizePendingProviderPayment: mock(() => {
-                    onProviderRefresh?.();
+                  finalizePendingProviderPayment: mock((input) => {
+                    onProviderRefresh?.(input);
                     return refreshedAs
                       ? Effect.succeed(refreshedAs)
                       : Effect.die("not used");
                   }),
                 }),
                 Layer.mock(WorkspaceReservationRepository, {
+                  isAccessUpdateFailed: () =>
+                    Effect.succeed(accessUpdateFailed),
+                  isWithdrawn: () => Effect.succeed(withdrawn),
                   findById: mock(() =>
                     Effect.succeed(
                       makeReservation({
@@ -1156,6 +1185,92 @@ describe("CheckoutStatusService", () => {
         status: "paid_awaiting_delivery",
         supportContactPrefill: { email: testEmailAddress("ada") },
       });
+    });
+
+    test.each([
+      ["not_started", false, "not_started"],
+      ["processing", false, "processing"],
+      ["awaiting_delivery", false, "awaiting_delivery"],
+      ["failed", false, "failed"],
+      ["not_started", true, "failed"],
+      ["awaiting_delivery", true, "failed"],
+    ] as const)(
+      "keeps a delivered booking confirmed and reachable for support while its new access details are %p (not getting through: %p)",
+      async (fulfillmentState, accessUpdateFailed, fulfillmentStatus) => {
+        const status = await getPaidStatus(
+          paidAt.add({ hours: 24 }),
+          { fulfillmentState, fulfilledAt: paidAt },
+          { accessUpdateFailed }
+        );
+
+        expect(status).toMatchObject({
+          status: "fulfilled",
+          fulfillmentStatus,
+          supportContactPrefill: { email: testEmailAddress("ada") },
+        });
+      }
+    );
+
+    test.each([
+      ["confirmed", "awaiting_delivery", null],
+      ["confirmed", "fulfilled", paidAt],
+      ["cancelling", "fulfilled", paidAt],
+      ["cancellation_failed", "fulfilled", paidAt],
+    ] as const)(
+      "shows a booking the customer withdrew from as cancelled while it is %s with its confirmation %s",
+      async (reservationState, fulfillmentState, fulfilledAt) => {
+        const status = await getPaidStatus(
+          paidAt.add({ hours: 24 }),
+          { reservationState, fulfillmentState, fulfilledAt },
+          { withdrawn: true }
+        );
+
+        expect(status).toMatchObject({ status: "reservation_cancelled" });
+      }
+    );
+
+    test.each([
+      ["held", "pending", null],
+      ["cancelled", "cancelled", "customer_withdrawal"],
+    ] as const)(
+      "shows a %s booking with its payment %s as cancelled once its Entry pack is withdrawn",
+      async (reservationState, paymentState, cancellationCause) => {
+        const status = await getPaidStatus(
+          paidAt,
+          {
+            reservationState,
+            paymentState,
+            cancellationCause,
+            paidAt: null,
+            fulfillmentState: "not_started",
+            activeCustomerEmailDeliveryId: null,
+          },
+          { withdrawn: cancellationCause === null }
+        );
+
+        expect(status).toMatchObject({ status: "reservation_cancelled" });
+      }
+    );
+
+    test("shows a booking its withdrawn Entry pack is cancelling as cancelled", async () => {
+      const status = await getPaidStatus(paidAt.add({ hours: 24 }), {
+        reservationState: "cancellation_failed",
+        cancellationCause: "customer_withdrawal",
+        fulfillmentState: "fulfilled",
+        fulfilledAt: paidAt,
+      });
+
+      expect(status).toMatchObject({ status: "reservation_cancelled" });
+    });
+
+    test("leaves the contact lookup out once the access details are delivered", async () => {
+      const status = await getPaidStatus(paidAt.add({ hours: 24 }), {
+        fulfillmentState: "fulfilled",
+        fulfilledAt: paidAt,
+      });
+
+      expect(status).toMatchObject({ status: "fulfilled" });
+      expect(status).not.toHaveProperty("supportContactPrefill");
     });
 
     test.each([
@@ -1404,20 +1519,48 @@ describe("CheckoutStatusService", () => {
       expect(status).toMatchObject({ status: "pending" });
     });
 
-    test("refreshes shared-window status from Workspace without invoking provider finalization", async () => {
+    test.each([
+      { card: "none", sharedWindowCard: undefined },
+      { card: "ended", sharedWindowCard: { state: "failed" as const } },
+    ])(
+      "refreshes a QR order from Workspace alone when its card payment is $card",
+      async ({ sharedWindowCard }) => {
+        const onProviderRefresh = mock();
+        const status = await getPaidStatus(
+          paidAt.add({ minutes: 1 }),
+          pendingPayment,
+          {
+            sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
+            sharedWindowCard:
+              sharedWindowCard && makePaymentAttempt(sharedWindowCard),
+            refreshedAs: "awaiting_payment",
+            webAuthorized: true,
+            onProviderRefresh,
+          }
+        );
+        expect(status).toMatchObject({ status: "pending" });
+        expect(onProviderRefresh).not.toHaveBeenCalled();
+      }
+    );
+
+    test("asks the provider about the open card payment of a QR order", async () => {
       const onProviderRefresh = mock();
-      const status = await getPaidStatus(
-        paidAt.add({ minutes: 1 }),
-        pendingPayment,
-        {
-          sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
-          refreshedAs: "awaiting_payment",
-          webAuthorized: true,
-          onProviderRefresh,
-        }
+      const card = makePaymentAttempt({
+        id: "card-beside-qr",
+        state: "pending" as const,
+      });
+      await getPaidStatus(paidAt.add({ minutes: 1 }), pendingPayment, {
+        sharedWindowExpiresAt: paidAt.add({ minutes: 30 }),
+        sharedWindowCard: card,
+        refreshedAs: "paid",
+        webAuthorized: true,
+        onProviderRefresh,
+      });
+
+      expect(onProviderRefresh).toHaveBeenCalledTimes(1);
+      expect(onProviderRefresh).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentAttemptId: "card-beside-qr" })
       );
-      expect(status).toMatchObject({ status: "pending" });
-      expect(onProviderRefresh).not.toHaveBeenCalled();
     });
 
     test("never offers legacy card reopening at the shared cutoff even when the card page has no activity", async () => {
@@ -1577,6 +1720,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -1592,6 +1736,8 @@ describe("CheckoutStatusService", () => {
       ),
     };
     const paymentAttempts = {
+      findNewestForReservation: () =>
+        Effect.succeed(makePaymentAttempt({ state: "failed" })),
       findDisplayableForReservation: mock(() =>
         Effect.succeed(
           makePaymentAttempt({
@@ -1666,6 +1812,7 @@ describe("CheckoutStatusService", () => {
     );
 
     const reservations = {
+      isWithdrawn: () => Effect.succeed(false),
       findById: mock(() =>
         Effect.succeed(
           makeReservation({
@@ -1760,9 +1907,11 @@ describe("CheckoutStatusService summary reconstruction", () => {
                 ),
               }),
               Layer.mock(WorkspaceReservationRepository, {
+                isWithdrawn: () => Effect.succeed(false),
                 findById: mock(() => Effect.succeed(input.reservation)),
               }),
               Layer.mock(PaymentAttemptRepository, {
+                findNewestForReservation: () => Effect.succeed(input.attempt),
                 findDisplayableForReservation: mock(() =>
                   Effect.succeed(input.attempt)
                 ),
@@ -1871,12 +2020,17 @@ describe("CheckoutStatusService retry selection", () => {
     dotypos = makeDotypos(),
     elapsed,
     latePaymentRecovery = null,
+    newestAttempt = makePaymentAttempt({ state: "failed" }),
+    paymentWindowEnd,
     reservation,
   }: {
     readonly dotypos?: ReturnType<typeof makeDotypos>;
     /** Runs on a test clock advanced by this much while the status loads. */
     readonly elapsed?: Duration.Input;
     readonly latePaymentRecovery?: object | null;
+    readonly newestAttempt?: ReturnType<typeof makePaymentAttempt>;
+    /** The order could be paid by QR as well as by card until then. */
+    readonly paymentWindowEnd?: Temporal.Instant;
     readonly reservation: ReturnType<typeof makeReservation>;
   }) => {
     const { CheckoutStatusService } = await import("./checkout-status.service");
@@ -1909,7 +2063,7 @@ describe("CheckoutStatusService retry selection", () => {
     ).pipe(
       Effect.provide(
         CheckoutStatusService.Configured.pipe(
-          Layer.provide(testReservationPaymentWindow()),
+          Layer.provide(testReservationPaymentWindow(paymentWindowEnd)),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
           Layer.provide(
@@ -1920,9 +2074,11 @@ describe("CheckoutStatusService retry selection", () => {
                 ),
               }),
               Layer.mock(WorkspaceReservationRepository, {
+                isWithdrawn: () => Effect.succeed(false),
                 findById: mock(() => Effect.succeed(reservation)),
               }),
               Layer.mock(PaymentAttemptRepository, {
+                findNewestForReservation: () => Effect.succeed(newestAttempt),
                 findDisplayableForReservation: mock(() =>
                   Effect.succeed(makePaymentAttempt({ state: "failed" }))
                 ),
@@ -2133,6 +2289,84 @@ describe("CheckoutStatusService retry selection", () => {
     expect(result.status).toBe("cancelled");
     expect(result).not.toHaveProperty("retrySelection");
   });
+
+  test.each([
+    { paymentState: "cancelled", status: "cancelled" },
+    { paymentState: "expired", status: "expired" },
+  ])(
+    "marks a $paymentState payment released at an unfinished bank step, which can't be retried in place",
+    async ({ paymentState, status }) => {
+      const reservation = makeReservation({
+        paymentState,
+        reservationState: "cancelled",
+        reservationDetails: {
+          kind: "cowork",
+          entryTier: "reserved-desk",
+          coffee: true,
+          monitorOption: "2x27-qhd",
+        },
+      });
+      const dotypos = makeDotypos({
+        getReservationWithoutCustomer: mock(() =>
+          Effect.succeed({
+            id: "dotypos-reservation-id",
+            _customerId: "customer-id",
+            startDate: "2099-06-12T00:00:00.000+02:00",
+            endDate: "2099-06-13T00:00:00.000+02:00",
+            seats: "1",
+            status: "CANCELLED",
+          })
+        ),
+      });
+      const released = await getStatusFor({
+        reservation,
+        dotypos,
+        newestAttempt: makePaymentAttempt({
+          state: paymentState,
+          failureCode: "payment_unfinished_at_bank_step",
+        }),
+      });
+
+      expect(released).toMatchObject({
+        status,
+        paymentRetryUnavailable: true,
+        paymentUnfinishedAtBankStep: true,
+      });
+      expect(released).toHaveProperty("retrySelection");
+      expect(await getStatusFor({ reservation })).not.toHaveProperty(
+        "paymentUnfinishedAtBankStep"
+      );
+    }
+  );
+
+  test.each([
+    { paymentState: "failed", status: "payment_failed" },
+    { paymentState: "cancelled", status: "cancelled" },
+    { paymentState: "expired", status: "expired" },
+  ])(
+    "marks a $paymentState order that a bank transfer could also pay, which can't be retried in place",
+    async ({ paymentState, status }) => {
+      const reservation = makeReservation({ paymentState });
+      const paymentWindowEnd = Temporal.Instant.from("2099-06-12T10:00:00Z");
+
+      const payableByQr = await getStatusFor({ reservation, paymentWindowEnd });
+      expect(payableByQr).toMatchObject({
+        status,
+        paymentRetryUnavailable: true,
+      });
+      expect(payableByQr).not.toHaveProperty("paymentUnfinishedAtBankStep");
+      expect(await getStatusFor({ reservation })).not.toHaveProperty(
+        "paymentRetryUnavailable"
+      );
+      // An order with another outcome offers no retry to refuse.
+      expect(
+        await getStatusFor({
+          reservation: makeReservation({ paymentState: "pending" }),
+          paymentWindowEnd,
+        })
+      ).not.toHaveProperty("paymentRetryUnavailable");
+    }
+  );
 
   test("offers no retry once a late payment for the expired checkout takes over", async () => {
     const result = await getStatusFor({

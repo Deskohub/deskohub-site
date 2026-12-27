@@ -2484,7 +2484,7 @@
             }
           }
         },
-        "description": "Returns a reservation's door code and access window."
+        "description": "Returns a reservation's door code and access window, from midnight in Prague on the day its access starts. Before that it answers CustomerAccessCodeUnavailable with shownFrom, the instant the code shows from."
       }
     },
     "/api/customer/reservations/{orderId}/invitees/{inviteeId}/invitation": {
@@ -6670,6 +6670,28 @@
               }
             ]
           },
+          "paymentRetryUnavailable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentUnfinishedAtBankStep": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "startsAt": {
             "anyOf": [
               {
@@ -6749,6 +6771,17 @@
           },
           "tableName": {
             "type": "string"
+          },
+          "inviteeAdditionEndsAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601 instant."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6938,6 +6971,10 @@
           "reason": {
             "type": "string",
             "enum": ["availability_changed", "checkout_conflict"]
+          },
+          "entryPackUnavailable": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag", "reason"],
@@ -7778,6 +7815,10 @@
           },
           "orderId": {
             "$ref": "#/components/schemas/CustomerPassId"
+          },
+          "replacedByNewerPurchase": {
+            "type": "boolean",
+            "enum": [true]
           }
         },
         "required": ["_tag", "reason"],
@@ -7846,6 +7887,20 @@
           },
           "appliedDiscountCode": {
             "type": "string"
+          },
+          "unappliedDiscountCode": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "enum": ["not-checked", "unavailable"]
+              }
+            },
+            "required": ["code", "reason"],
+            "additionalProperties": false
           },
           "discounts": {
             "type": "array",
@@ -8467,6 +8522,9 @@
             "additionalProperties": false
           },
           "supersedeOrderId": {
+            "$ref": "#/components/schemas/CustomerPassId"
+          },
+          "discountCodeOrderId": {
             "$ref": "#/components/schemas/CustomerPassId"
           }
         },
@@ -10324,6 +10382,10 @@
           "_tag": {
             "type": "string",
             "enum": ["CustomerAccessCodeUnavailable"]
+          },
+          "shownFrom": {
+            "type": "string",
+            "description": "ISO 8601 instant."
           }
         },
         "required": ["_tag"],
@@ -10875,6 +10937,28 @@
             ]
           },
           "paymentPageReopenable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentRetryUnavailable": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentUnfinishedAtBankStep": {
             "anyOf": [
               {
                 "type": "boolean",

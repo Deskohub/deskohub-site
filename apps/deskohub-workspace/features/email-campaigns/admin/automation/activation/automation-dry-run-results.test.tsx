@@ -2,7 +2,6 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import type {
-  AdministrationCampaignContent,
   AutomationDryRunRow,
   AutomationRunSkipReason,
 } from "@deskohub/workspace-admin-api";
@@ -40,12 +39,10 @@ const beforeFire = Temporal.Instant.from(asOf).subtract({ milliseconds: 1 });
 const renderResults = (
   dryRun: AutomationDryRunWithLifecycle,
   {
-    content = {},
     cursor,
     now = beforeFire,
     trigger = flow.trigger,
   }: {
-    readonly content?: AdministrationCampaignContent;
     readonly cursor?: string;
     readonly now?: Temporal.Instant;
     readonly trigger?: typeof flow.trigger;
@@ -54,7 +51,6 @@ const renderResults = (
   render(
     <RouteLocaleProvider locale={locale}>
       <AutomationDryRunResults
-        content={content}
         cursor={cursor}
         dryRun={dryRun}
         flow={{ ...flow, trigger }}
@@ -564,25 +560,20 @@ describe("AutomationDryRunResults", () => {
       text: "Hi",
     };
     const withPreheader = renderResults(
-      automationDryRunFixture({ emails: [{ locale: "cs-CZ", ...email }] }),
-      {
-        content: {
-          "cs-CZ": {
-            subject: "Synthetic subject",
-            preheader: "Synthetic preheader",
-            bodyMarkdown: "Hi",
-          },
-        },
-      }
+      automationDryRunFixture({
+        emails: [
+          { locale: "cs-CZ", ...email, preheader: "Synthetic preheader" },
+        ],
+      })
     );
     expect(withPreheader.getByText("Synthetic preheader")).not.toBeNull();
     cleanup();
 
-    const withoutContent = renderResults(
+    const withoutPreheader = renderResults(
       automationDryRunFixture({ emails: [{ locale: "cs-CZ", ...email }] })
     );
     expect(
-      withoutContent.getByText(
+      withoutPreheader.getByText(
         m.emailCampaignsEmailPreviewNoPreheader({}, { locale })
       )
     ).not.toBeNull();
@@ -596,37 +587,19 @@ describe("AutomationDryRunResults", () => {
     ).toBeNull();
   });
 
-  test("shows the code-owned preheader when the draft contains different copy", () => {
+  test("labels a pass reminder's email as an example", () => {
     const view = renderResults(
-      {
-        ...automationDryRunFixture(),
+      automationDryRunFixture({
         emails: [
-          {
-            locale: "cs-CZ",
-            subject: "Reminder sample subject",
-            preheader: "Reminder sample preheader",
-            html: "<p>Reminder sample body</p>",
-            text: "Reminder sample body",
-          },
+          { locale: "cs-CZ", subject: "Reminder", html: "<p></p>", text: "" },
         ],
-      },
-      {
-        trigger: { _tag: "EntryPackExpiring" },
-        content: {
-          "cs-CZ": {
-            subject: "Draft subject",
-            preheader: "Draft preheader",
-            bodyMarkdown: "Draft body",
-          },
-        },
-      }
+      }),
+      { trigger: { _tag: "EntryPackExpiring" } }
     );
     expect(
       view.getByText(
         m.emailAutomationActivationExampleEmailTitle({}, { locale })
       )
     ).not.toBeNull();
-    expect(view.getByText("Reminder sample preheader")).not.toBeNull();
-    expect(view.queryByText("Draft preheader")).toBeNull();
   });
 });

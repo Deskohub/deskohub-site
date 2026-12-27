@@ -131,48 +131,50 @@ describe("customer administration client controls", () => {
     await unregisterWorkspaceComponentTestEnv();
   });
 
-  describe("mutation button", () => {
+  describe("confirmed mutation button", () => {
     const mutation = {
       kind: "make-code-unrestricted",
       codeId,
     } as const;
+    const originalConfirm = globalThis.confirm;
+    const confirm = mock(() => true);
 
-    const renderButton = async (confirmation?: string) => {
-      const { AdminMutationButton } = await import("./customer-admin-client");
+    beforeEach(() => {
+      confirm.mockReset();
+      confirm.mockReturnValue(true);
+      globalThis.confirm = confirm;
+    });
+
+    afterEach(() => {
+      globalThis.confirm = originalConfirm;
+    });
+
+    const renderButton = async () => {
+      const { ConfirmedMutationButton } = await import("./mutation-controls");
       return renderInLocale(
-        <AdminMutationButton confirmation={confirmation} mutation={mutation}>
+        <ConfirmedMutationButton confirmation="Really?" mutation={mutation}>
           Open to everyone
-        </AdminMutationButton>
+        </ConfirmedMutationButton>
       );
     };
 
-    test("runs an unconfirmed mutation and refreshes after it succeeds", async () => {
+    test("runs only when the operator confirms and refreshes after it succeeds", async () => {
       const view = await renderButton();
-      fireEvent.click(view.getByRole("button", { name: "Open to everyone" }));
+      const button = view.getByRole("button", { name: "Open to everyone" });
+
+      confirm.mockReturnValue(false);
+      fireEvent.click(button);
+      expect(confirm).toHaveBeenCalledWith("Really?");
+      expect(execute).not.toHaveBeenCalled();
+
+      confirm.mockReturnValue(true);
+      fireEvent.click(button);
       expect(execute).toHaveBeenCalledWith(mutation);
 
-      await report(mutateDiscountAdmin, ({ onSuccess }) => onSuccess({}));
+      await report(mutateDiscountAdmin, ({ onSuccess }) =>
+        onSuccess({ data: { notice: "Saved." } })
+      );
       expect(refresh).toHaveBeenCalledTimes(1);
-    });
-
-    test("asks for confirmation and runs only when the operator confirms", async () => {
-      const confirm = mock(() => false);
-      const originalConfirm = globalThis.confirm;
-      globalThis.confirm = confirm;
-      try {
-        const view = await renderButton("Really?");
-        const button = view.getByRole("button", { name: "Open to everyone" });
-
-        fireEvent.click(button);
-        expect(confirm).toHaveBeenCalledWith("Really?");
-        expect(execute).not.toHaveBeenCalled();
-
-        confirm.mockReturnValue(true);
-        fireEvent.click(button);
-        expect(execute).toHaveBeenCalledWith(mutation);
-      } finally {
-        globalThis.confirm = originalConfirm;
-      }
     });
 
     test("shows the server's error or a fallback and clears it on the next click", async () => {
@@ -242,6 +244,19 @@ describe("customer administration client controls", () => {
       expect(view.getByRole("status").textContent).toBe("Customer added.");
       expect(input.value).toBe("");
       expect(refresh).toHaveBeenCalledTimes(1);
+
+      // Submitting the emptied field is refused before any request, and the
+      // earlier success no longer describes the form.
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.discountsAddCustomer({}, { locale }),
+        })
+      );
+      await waitFor(() =>
+        expect(input.getAttribute("aria-invalid")).toBe("true")
+      );
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(view.queryByRole("status")).toBeNull();
     });
 
     test("adds a customer to a voucher by the trimmed Dotypos id", async () => {
@@ -298,7 +313,7 @@ describe("customer administration client controls", () => {
         onError({ error: {} })
       );
       expect(view.getByRole("alert").textContent).toBe(
-        m.discountsSaveFailed({}, { locale })
+        m.discountsSaveFailedCheckForm({}, { locale })
       );
 
       await report(mutateDiscountAdmin, ({ onTransportError }) =>
@@ -307,6 +322,29 @@ describe("customer administration client controls", () => {
       expect(view.getByRole("alert").textContent).toBe(
         m.discountsSaveFailedRetry({}, { locale })
       );
+    });
+
+    test("drops an earlier failure as soon as the form is submitted again", async () => {
+      const { CustomerDiscountGroupForm } = await import(
+        "./customer-admin-client"
+      );
+      const view = await renderInLocale(
+        <CustomerDiscountGroupForm
+          currentGroupId={null}
+          customerId={customerId}
+          discountGroups={[]}
+        />
+      );
+      await report(mutateDiscountAdmin, ({ onTransportError }) =>
+        onTransportError()
+      );
+      expect(view.getByRole("alert")).toBeDefined();
+
+      fireEvent.click(
+        view.getByRole("button", { name: m.discountsSaveGroup({}, { locale }) })
+      );
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+      expect(view.queryByRole("alert")).toBeNull();
     });
 
     test("keeps the saved discount group selected after it saves", async () => {
@@ -362,6 +400,11 @@ describe("customer administration client controls", () => {
       expect(select.value).toBe("group-b");
       expect(view.getByRole("status").textContent).toBe("Group saved.");
       expect(refresh).toHaveBeenCalledTimes(1);
+
+      // The message describes the saved group, not one picked afterwards.
+      fireEvent.change(select, { target: { value: "group-a" } });
+      expect(view.queryByRole("status")).toBeNull();
+      expect(select.value).toBe("group-a");
     });
   });
 });

@@ -1,4 +1,3 @@
-import type { EmailDeliveryId } from "@deskohub/email";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { AccountingSnapshotKeyId } from "@deskohub/workspace-domain/features/accounting/accounting-document-snapshot";
 import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
@@ -6,11 +5,6 @@ import {
   type InvoiceCancellationCause,
   invoiceCancellationCauses,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
-import type {
-  InvoiceEmailDeliveryAudience,
-  InvoiceEmailDeliveryFailureCode,
-  InvoiceEmailDeliveryState,
-} from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
   type AdministrationSource,
@@ -21,7 +15,6 @@ import {
   type AnyPgColumn,
   bytea,
   check,
-  index,
   integer,
   pgTable,
   text,
@@ -29,11 +22,10 @@ import {
 } from "drizzle-orm/pg-core";
 import { instant } from "../instant";
 import { sensitiveText } from "../sensitive-text";
-import { postgresUuidV7 } from "../uuid-v7";
 import { authUser } from "./auth";
 import {
-  invoiceEmailDeliveryAudiences,
-  invoiceEmailDeliveryStates,
+  invoiceDeliveryColumns,
+  invoiceDeliveryConstraints,
 } from "./invoice-email-deliveries";
 import { invoices } from "./invoices";
 import { quotedSqlList } from "./sql-list";
@@ -127,47 +119,11 @@ export const correctiveDocuments = pgTable(
 export const invoiceCancellationNoticeDeliveries = pgTable(
   "invoice_cancellation_notice_deliveries",
   {
-    id: text("id").primaryKey().default(postgresUuidV7),
+    ...invoiceDeliveryColumns(),
     invoiceId: text("invoice_id")
       .notNull()
       .$type<InvoiceId>()
       .references(() => invoiceCancellations.invoiceId),
-    audience: text("audience").notNull().$type<InvoiceEmailDeliveryAudience>(),
-    state: text("state").notNull().$type<InvoiceEmailDeliveryState>(),
-    attemptCount: integer("attempt_count").notNull(),
-    providerDeliveryId: text("provider_delivery_id").$type<EmailDeliveryId>(),
-    failureCode: text("failure_code").$type<InvoiceEmailDeliveryFailureCode>(),
-    acceptedAt: instant("accepted_at"),
-    createdAt: instant("created_at").notNull().default(sql`now()`),
-    updatedAt: instant("updated_at").notNull().default(sql`now()`),
   },
-  (t) => [
-    check(
-      "invoice_cancellation_notice_deliveries_audience_check",
-      sql`${t.audience} in (${quotedSqlList(invoiceEmailDeliveryAudiences)})`
-    ),
-    check(
-      "invoice_cancellation_notice_deliveries_state_check",
-      sql`${t.state} in (${quotedSqlList(invoiceEmailDeliveryStates)})`
-    ),
-    check(
-      "invoice_cancellation_notice_deliveries_attempt_count_check",
-      sql`${t.attemptCount} > 0`
-    ),
-    check(
-      "invoice_cancellation_notice_deliveries_accepted_check",
-      sql`${t.state} <> 'accepted' or (${t.providerDeliveryId} is not null and ${t.acceptedAt} is not null and ${t.failureCode} is null)`
-    ),
-    check(
-      "invoice_cancellation_notice_deliveries_failed_check",
-      sql`${t.state} <> 'failed' or ${t.failureCode} is not null`
-    ),
-    uniqueIndex(
-      "invoice_cancellation_notice_deliveries_invoice_audience_unique_idx"
-    ).on(t.invoiceId, t.audience),
-    index("invoice_cancellation_notice_deliveries_state_updated_idx").on(
-      t.state,
-      t.updatedAt
-    ),
-  ]
+  (t) => invoiceDeliveryConstraints("invoice_cancellation_notice_deliveries", t)
 );

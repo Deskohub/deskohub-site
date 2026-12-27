@@ -286,6 +286,8 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
   test("incompatible PR migrations stay isolated under independent branch leases and a one-sided update", () => exerciseMigrations("update"));
   test("cancelling one lease at the database stops that migration and preserves its sibling", () =>
     exerciseMigrations("cancel"));
+  test("installed same-commit previews keep read-only validation and incompatible migrations isolated across branch leases", () =>
+    exerciseMigrations("installed"));
 
   test("finds no lease when the store cannot be reached", async () => {
     const missing = async () => {

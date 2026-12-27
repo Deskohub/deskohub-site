@@ -87,6 +87,17 @@ describe("published emails on automated campaigns", () => {
     ).toBe(true);
   });
 
+  test("accepts an operational email on both deliveries", () => {
+    const document: EmailDocument = {
+      ...discountDocument,
+      purpose: "operational",
+    };
+    for (const delivery of ["once", "automated"] as const)
+      expect(isPublishedEmailCompatibleWithDelivery(document, delivery)).toBe(
+        true
+      );
+  });
+
   test("refuses customer values and trigger values combined with discounts", () => {
     for (const [document, reason] of [
       [customerDiscountDocument, "automated-customer-values"],

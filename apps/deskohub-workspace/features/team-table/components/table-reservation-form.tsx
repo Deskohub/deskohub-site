@@ -76,7 +76,7 @@ import { TablePeopleField } from "./table-people-field";
 
 type TableReservationFormProps = Omit<
   ReservationPageForm<readonly number[], TableBookingFormInput>,
-  "checkoutOfficeSelection" | "heldOfficePrice" | "pageData"
+  "checkoutOfficeSelection" | "heldPrice" | "pageData"
 > & {
   readonly capacities: readonly number[];
   readonly priorDateUnavailable?: boolean;
@@ -322,10 +322,6 @@ export function TableReservationForm({
           marketingConsent: { name: "marketingConsent", value: true },
         }}
         form={form}
-        getOfficeSelection={({ people }) => ({
-          kind: "people",
-          people: toSubmittedOfficePeople(people),
-        })}
         getReservation={getTableBookingOrder}
         locale={locale}
         selection={{
@@ -350,6 +346,17 @@ export function TableReservationForm({
             for (const field of tableSelectionLink.params)
               visit(field, linked[field]);
           },
+        }}
+        space={{
+          checkoutExtras: ({ people }) => ({
+            people: toSubmittedOfficePeople(people),
+          }),
+          contactExtras: ({ people }) => ({
+            officeSelection: {
+              kind: "people",
+              people: toSubmittedOfficePeople(people),
+            },
+          }),
         }}
         selectionSummary={{
           reservationTitle: title,

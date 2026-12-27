@@ -1,7 +1,9 @@
 "use server";
 
+import { reportAnsweredFailure } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { Effect, Layer, Predicate, Result } from "effect";
 import { StandaloneAccessCodeAdministration } from "@/features/access-codes";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
@@ -44,6 +46,7 @@ const createStandaloneAccessCodeLocally = Effect.fn(
         )
       );
     }
+    yield* reportAnsweredFailure(failure.outcome);
     return encodeCreateStandaloneAccessCodeResult(Result.fail(failure));
   }
   return encodeCreateStandaloneAccessCodeResult(
@@ -85,6 +88,8 @@ const createStandaloneAccessCodeWorkflow = (
 const createStandaloneAccessCodeAction = defineAdministrationAction(
   {
     operation: "access-codes.create-standalone",
+    change: (input) =>
+      administrationRpcChange("AdminAccess.createStandaloneAccessCode", input),
     schema: createStandaloneAccessCodeInputSchema,
     logInput: false,
     failureCopy: {

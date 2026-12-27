@@ -1,5 +1,6 @@
 import { CloudinaryPublicIdSchema } from "@deskohub/cloudinary";
 import { CloudinaryService } from "@deskohub/cloudinary/runtime";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import {
   campaignImageFolder,
   campaignImageMaxWidth,
@@ -74,6 +75,7 @@ export class CampaignImageService extends Context.Service<
             ...upload,
             publicId: `${folder}/${publicId}`,
           })),
+          Effect.tap(({ publicId }) => nameChangedRecord(publicId)),
           Effect.withSpan("CampaignImageService.authorizeUpload")
         );
 

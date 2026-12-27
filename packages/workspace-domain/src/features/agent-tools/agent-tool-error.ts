@@ -19,6 +19,7 @@ export type AgentToolErrorCode =
   | "service_unavailable"
   | "profile_incomplete"
   | "selection_unavailable"
+  | "entry_pack_unavailable"
   | "reservation_conflict"
   | "payment_in_progress"
   | "reservation_unavailable"
@@ -84,6 +85,7 @@ const publicErrorCodes = [
   "quote_unavailable",
   "offerings_unavailable",
   "passes_unavailable",
+  "entry_pack_unavailable",
   "rate_limited",
   "service_unavailable",
 ] as const;
@@ -191,6 +193,7 @@ const selectionArgumentNames = {
   coffee: "coffee",
   monitorOption: "monitor_option",
   stay: "stay",
+  earlySetup: "early_setup",
 } satisfies Record<BookingSelectionField, string>;
 
 export class AgentToolError extends Data.TaggedError("AgentToolError")<{
@@ -252,6 +255,7 @@ export class AgentToolError extends Data.TaggedError("AgentToolError")<{
         AgentToolErrorCode,
         | "profile_incomplete"
         | "selection_unavailable"
+        | "entry_pack_unavailable"
         | "reservation_conflict"
         | "payment_in_progress"
         | "account_unavailable"
@@ -306,6 +310,8 @@ export const getAgentToolErrorMessage = (
         m.agentToolErrorProfileIncomplete({}, { locale }),
       selection_unavailable: () =>
         m.agentToolErrorSelectionUnavailable({}, { locale }),
+      entry_pack_unavailable: () =>
+        m.coworkEntryPackUnavailableDescription({}, { locale }),
       reservation_conflict: () =>
         m.agentToolErrorReservationConflict({}, { locale }),
       payment_in_progress: () =>

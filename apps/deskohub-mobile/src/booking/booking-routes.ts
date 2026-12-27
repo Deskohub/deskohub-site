@@ -1,7 +1,4 @@
-import type {
-  CustomerBookedSelection,
-  CustomerReservationProduct,
-} from "@deskohub/workspace-customer-api";
+import type { CustomerReservationProduct } from "@deskohub/workspace-customer-api";
 import type { CheckoutRestartReason } from "./checkout/booking-problem";
 import type { BookingFamily } from "./selection/booking-selection";
 
@@ -35,15 +32,6 @@ export const orderStatusHref = (orderId: string) =>
 
 export const paymentStatusHref = (orderId: string) =>
   `/reservations/${encodeURIComponent(orderId)}?after=payment` as const;
-
-/**
- * Where "Book again" leads: the booked kind of space, or the choice of
- * spaces when the booking can no longer be booked as it was. The family
- * screens don't take a preselection yet, so the stored selection only picks
- * the screen.
- */
-export const bookAgainHref = (booked: CustomerBookedSelection | undefined) =>
-  booked === undefined ? bookHref : bookFamilyHref(booked.selection.family);
 
 /**
  * Booking the same kind of space as a reservation, for Book again where

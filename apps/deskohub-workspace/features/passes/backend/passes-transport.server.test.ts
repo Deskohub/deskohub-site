@@ -166,7 +166,7 @@ const remote = mock(
     })
 );
 const revalidate = mock((_tag: string, _profile: string) => undefined);
-const afterResponse: Array<() => void> = [];
+const afterResponse: Array<() => Promise<void>> = [];
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
   withWorkspaceRpcClient: remote,
@@ -180,7 +180,7 @@ mock.module("next/cache", () => ({
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({
   ...nextServer,
-  after: (callback: () => void) => afterResponse.push(callback),
+  after: (callback: () => Promise<void>) => afterResponse.push(callback),
 }));
 
 const localStartDates = mock(
@@ -269,7 +269,7 @@ test("reads entry packs over RPC and expires its tags after the response", async
   );
   expect(holdings).toEqual(entryPacks);
   expect(revalidate).not.toHaveBeenCalled();
-  for (const callback of afterResponse) callback();
+  for (const callback of afterResponse) await callback();
   expect(revalidate).toHaveBeenCalledWith(
     workspaceCacheTags.reservations,
     "max"
@@ -294,11 +294,19 @@ test.each([
 );
 
 test("reads unlimited passes over RPC and shows none for a refused session", async () => {
+  afterResponse.length = 0;
+  revalidate.mockClear();
+  unlimitedRead.mockImplementationOnce(() =>
+    Effect.succeed({ result: [unlimitedPass], invalidated })
+  );
   expect(
     await Effect.runPromise(
       withRequest(accountUnlimitedPassHoldingsWithTransport("en-US"))
     )
   ).toEqual([unlimitedPass]);
+  expect(revalidate).not.toHaveBeenCalled();
+  for (const callback of afterResponse) await callback();
+  expect(revalidate.mock.calls).toEqual(invalidated.map((tag) => [tag, "max"]));
 
   unlimitedRead.mockImplementationOnce(() =>
     Effect.fail(new CallerUnauthenticated())
@@ -345,12 +353,11 @@ test("reads start dates locally for the signed-in buyer of predecessors", async 
   );
   expect(localStartDates).toHaveBeenCalledWith({
     buyerAccountId: accountId,
-    predecessorOrderIds: new Set([orderId]),
   });
   expect(remote).not.toHaveBeenCalled();
 });
 
-test("reads anonymous start dates locally without predecessors", async () => {
+test("reads start dates locally for a signed-in buyer in a new tab", async () => {
   requireActive.mockClear();
   localStartDates.mockClear();
   await Effect.runPromise(
@@ -362,8 +369,24 @@ test("reads anonymous start dates locally without predecessors", async () => {
       "local"
     )
   );
+  expect(localStartDates).toHaveBeenCalledWith({ buyerAccountId: accountId });
+});
+
+test("reads anonymous start dates locally when signed out", async () => {
+  localStartDates.mockClear();
+  requireActive.mockImplementationOnce(() =>
+    Effect.fail(new CustomerAccountAccessError({ reason: "signed-out" }))
+  );
+  await Effect.runPromise(
+    withRequest(
+      unlimitedPassStartDatesWithTransport({
+        locale: "en-US",
+        predecessorOrderIds: new Set(),
+      }),
+      "local"
+    )
+  );
   expect(localStartDates).toHaveBeenCalledWith({});
-  expect(requireActive).not.toHaveBeenCalled();
 });
 
 test("resolves a gift invitation over RPC as a public caller", async () => {

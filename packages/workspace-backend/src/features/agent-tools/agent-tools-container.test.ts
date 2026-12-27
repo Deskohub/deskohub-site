@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Layer, Option } from "effect";
+import { ConfigProvider, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import {
   databaseClient,
@@ -11,11 +11,9 @@ import { ContainerAuthGateway } from "../account/auth/container-auth";
 import { CustomerAgentTokenAuthority } from "../account/backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { rejectEventStreams } from "./agent-tool-mcp-handler";
 import { AgentToolViewDocuments } from "./agent-tool-view";
-import {
-  AgentToolsGatewayContainer,
-  rejectEventStreams,
-} from "./agent-tools-container";
+import { AgentToolsGatewayContainer } from "./agent-tools-container";
 import { AgentToolsGateway } from "./agent-tools-gateway";
 
 /** What the container's process provides; providers build per request. */
@@ -37,17 +35,22 @@ test("importing the agent tools gateway builds nothing", () => {
   expect(Layer.isLayer(AgentToolsGatewayContainer)).toBe(true);
 });
 
-const mcpPost = (id: number, method: string) =>
+interface ToolCall {
+  readonly name: string;
+  readonly arguments: Record<string, never>;
+}
+
+const mcpPost = (id: number, method: string, params?: ToolCall) =>
   new Request("https://workspace.example.test/mcp", {
     method: "POST",
     headers: {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: {} }),
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params: params ?? {} }),
   });
 
-test("both gateway containers refuse a subscriptions/listen stream", async () => {
+test("refuses a subscriptions/listen stream", async () => {
   const rejection = await Effect.runPromise(
     rejectEventStreams(mcpPost(7, "subscriptions/listen"))
   );
@@ -67,9 +70,11 @@ test("a tools/call reaches the MCP server", async () => {
   expect(Option.isNone(rejection)).toBe(true);
 });
 
-test("serves an authenticated MCP tool listing without checkout or calendar configuration", async () => {
+const resource = "https://workspace.example.test/api/mcp";
+
+/** The gateway with synthetic services, signed in by any bearer token. */
+const syntheticGateway = () => {
   const accountId = "synthetic-account";
-  const resource = "https://workspace.example.test/api/mcp";
   let validatedToken: string | undefined;
   const gateway = AgentToolsGateway.pipe(
     Effect.provide(
@@ -123,33 +128,26 @@ test("serves an authenticated MCP tool listing without checkout or calendar conf
       )
     )
   );
-  const request = mcpPost(1, "tools/list");
-  request.headers.set("authorization", "Bearer synthetic-token");
-  const configNames = [
-    "WORKSPACE_DEPLOYMENT_STAGE",
-    "WORKSPACE_PUBLIC_ORIGIN",
-    "CHECKOUT_PAY_STATE_KEYS",
-    "GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID",
-  ];
+  return { gateway, validatedToken: () => validatedToken };
+};
+
+const configNames = [
+  "WORKSPACE_DEPLOYMENT_STAGE",
+  "WORKSPACE_PUBLIC_ORIGIN",
+  "CHECKOUT_PAY_STATE_KEYS",
+  "GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID",
+];
+
+/** Runs `work` with only `settings` of the settings above in `process.env`. */
+const withEnvironment = async <A>(
+  settings: Readonly<Record<string, string>>,
+  work: () => Promise<A>
+): Promise<A> => {
   const previous = configNames.map((name) => process.env[name]);
   for (const name of configNames) delete process.env[name];
-  process.env.WORKSPACE_DEPLOYMENT_STAGE = "development";
-  process.env.WORKSPACE_PUBLIC_ORIGIN = new URL(resource).origin;
+  Object.assign(process.env, settings);
   try {
-    const result = await Effect.runPromise(
-      gateway.pipe(
-        Effect.flatMap((handler) =>
-          Effect.promise(async () => {
-            if (handler === null) throw new Error("expected an MCP handler");
-            const response = await handler(request);
-            return { status: response.status, text: await response.text() };
-          })
-        )
-      )
-    );
-    expect(result.status).toBe(200);
-    expect(result.text).toContain('"name":"list_my_reservations"');
-    expect(validatedToken).toBe("synthetic-token");
+    return await work();
   } finally {
     for (const [index, name] of configNames.entries()) {
       const value = previous[index];
@@ -157,4 +155,58 @@ test("serves an authenticated MCP tool listing without checkout or calendar conf
       else delete process.env[name];
     }
   }
+};
+
+const settings = {
+  WORKSPACE_DEPLOYMENT_STAGE: "development",
+  WORKSPACE_PUBLIC_ORIGIN: new URL(resource).origin,
+};
+
+const authenticated = (request: Request) => {
+  request.headers.set("authorization", "Bearer synthetic-token");
+  return request;
+};
+
+test("serves an authenticated MCP tool listing without checkout or calendar configuration", async () => {
+  const { gateway, validatedToken } = syntheticGateway();
+  const result = await withEnvironment(settings, async () => {
+    const handler = await Effect.runPromise(gateway);
+    if (handler === null) throw new Error("expected an MCP handler");
+    const response = await handler(authenticated(mcpPost(1, "tools/list")));
+    return { status: response.status, text: await response.text() };
+  });
+  expect(result.status).toBe(200);
+  expect(result.text).toContain('"name":"list_my_reservations"');
+  expect(validatedToken()).toBe("synthetic-token");
+});
+
+test("a tool call reads its settings from the configuration the gateway was built with", async () => {
+  const reads: string[] = [];
+  const provider = ConfigProvider.fromUnknown(settings);
+  const recording = ConfigProvider.make((path) => {
+    reads.push(path.join("."));
+    return provider.load(path);
+  });
+  const { gateway, validatedToken } = syntheticGateway();
+  const status = await withEnvironment({}, async () => {
+    const handler = await Effect.runPromise(
+      Effect.provideService(gateway, ConfigProvider.ConfigProvider, recording)
+    );
+    if (handler === null) throw new Error("expected an MCP handler");
+    // Only what the call itself reads counts.
+    reads.length = 0;
+    const response = await handler(
+      authenticated(
+        mcpPost(1, "tools/call", {
+          name: "list_my_reservations",
+          arguments: {},
+        })
+      )
+    );
+    await response.text();
+    return response.status;
+  });
+  expect(status).toBe(200);
+  expect(reads).not.toEqual([]);
+  expect(validatedToken()).toBe("synthetic-token");
 });

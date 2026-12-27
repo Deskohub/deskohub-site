@@ -7,6 +7,7 @@ import {
   DotyposCustomerIdSchema,
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
+import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
@@ -458,6 +459,43 @@ describe.skipIf(!testDatabase)(
         ])
       ).rejects.toMatchObject(immutable);
     });
+
+    test.each(["awaiting_delivery", "failed"] as const)(
+      "invoices a delivered booking by its first delivery while its new access details are %s",
+      async (fulfillmentState) => {
+        const fixture = await createPaidFixture();
+        await Effect.runPromise(
+          Effect.flatMap(WorkspaceDatabase, ({ db }) =>
+            db
+              .update(workspaceReservations)
+              .set({
+                fulfillmentState,
+                accessDeliveryRefreshAt: Temporal.Now.instant(),
+                ...(fulfillmentState === "failed" && {
+                  fulfillmentFailedAt: Temporal.Now.instant(),
+                  fulfillmentFailureCode: "fulfillment_email_failed",
+                }),
+                ...(fulfillmentState === "awaiting_delivery" && {
+                  activeCustomerEmailDeliveryId: EmailDeliveryIdSchema.make(
+                    `synthetic-delivery-${randomUUID()}`
+                  ),
+                }),
+              })
+              .where(eq(workspaceReservations.id, fixture.reservationId))
+          ).pipe(Effect.provide(requireTestDatabase(testDatabase).layer))
+        );
+
+        const { invoice } = await issue(fixture.paymentAttemptId);
+
+        assert(invoice.document.fulfilledAt !== undefined);
+        assert(fixture.fulfilledAt !== null);
+        expect(
+          Temporal.Instant.from(invoice.document.fulfilledAt).equals(
+            fixture.fulfilledAt
+          )
+        ).toBe(true);
+      }
+    );
 
     test("numbers concurrent invoices without gaps or duplicates", async () => {
       const fixtures = await Promise.all(

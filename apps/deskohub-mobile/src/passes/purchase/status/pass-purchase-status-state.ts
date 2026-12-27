@@ -25,6 +25,7 @@ import {
 import { customerDataRuntime } from "../../../customer-api/customer-data-runtime";
 import { customerRead } from "../../../customer-api/customer-request";
 import { appForegroundAtom } from "../../../platform/app-foreground";
+import { heldPassesAtom } from "../../pass-reads";
 
 /** Read only in the account session that owns the screen, including on return. */
 export const readPassPurchaseStatus = Effect.fn("readPassPurchaseStatus")(
@@ -63,6 +64,9 @@ interface StatusProgress {
   readonly confirmed?: CustomerPassPurchaseStatus | undefined;
 }
 
+const isSettling = ({ status }: CustomerPassPurchaseStatus) =>
+  status === "pending" || status === "checking";
+
 const canKeepConfirmed = (failure: StatusReadFailure) =>
   failure._tag === "CustomerRateLimited" ||
   failure._tag === "CustomerServiceUnavailable" ||
@@ -91,7 +95,20 @@ interface StatusRefresh {
 const statusUpdates = (
   read: ReturnType<typeof readPassPurchaseStatus>,
   refresh: number,
-  start: StatusProgress
+  start: StatusProgress,
+  {
+    afterPayment,
+    onSettled,
+  }: {
+    /** The customer came back from paying, so the order was settling. */
+    readonly afterPayment: boolean;
+    /**
+     * Runs after each read that settles the order, before the screen shows
+     * it: what other screens read before, such as the held passes, is out of
+     * date.
+     */
+    readonly onSettled: Effect.Effect<void>;
+  }
 ) =>
   Stream.callback((queue: Queue.Queue<StatusProgress, Cause.Done>) =>
     Effect.gen(function* () {
@@ -111,8 +128,14 @@ const statusUpdates = (
           const fresh = Result.isSuccess(outcome) ? outcome.success : undefined;
           const retain =
             Result.isFailure(outcome) && canKeepConfirmed(outcome.failure);
-          const settling =
-            fresh?.status === "pending" || fresh?.status === "checking";
+          const settling = fresh !== undefined && isSettling(fresh);
+          const settles =
+            fresh !== undefined &&
+            !settling &&
+            (state.confirmed === undefined
+              ? afterPayment
+              : state.confirmed.status !== fresh.status);
+          if (settles) yield* onSettled;
           // A failed read cannot resolve a payment. Only an explicit
           // loss of access makes it inappropriate to keep the warning.
           const unresolved = Result.isFailure(outcome)
@@ -195,7 +218,11 @@ export const makePassPurchaseStatusAtoms = (
     return statusUpdates(
       readPassPurchaseStatus(orderId, locale),
       request.revision,
-      start
+      start,
+      {
+        afterPayment,
+        onSettled: Effect.sync(() => get.refresh(heldPassesAtom(locale))),
+      }
     );
   });
 

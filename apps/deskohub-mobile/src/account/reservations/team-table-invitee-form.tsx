@@ -1,6 +1,6 @@
 import type { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
 import { useAtomSet } from "@effect/atom-react";
-import { Cause, Exit, Option } from "effect";
+import { Exit } from "effect";
 import Plus from "lucide-react-native/icons/plus";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -64,13 +64,6 @@ export function TeamTableInviteeForm({
     try {
       const exit = await addInvitee({ locale, email: candidate });
       if (Exit.isFailure(exit)) {
-        if (
-          Option.exists(
-            Cause.findErrorOption(exit.cause),
-            (error) => error._tag === "CustomerWriteUnconfirmed"
-          )
-        )
-          onRefresh();
         setError(
           sharedViewErrorMessage(viewErrorOf(exit.cause), locale) ??
             m.account_error_unexpected({}, { locale })
@@ -101,6 +94,12 @@ export function TeamTableInviteeForm({
         case "duplicate":
           setError(m.reservations_table_invitee_duplicate({}, { locale }));
           onRefresh();
+          break;
+        case "not-added":
+          setError(m.reservations_table_invitee_not_added({}, { locale }));
+          break;
+        case "unknown":
+          setError(m.reservations_table_invitee_unknown({}, { locale }));
           break;
         case "invalid-email":
           setError(m.booking_office_person_email_invalid({}, { locale }));

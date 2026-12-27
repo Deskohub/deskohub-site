@@ -6,14 +6,9 @@ import type {
   AutomationRunId,
   AutomationVersionId,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
-import type {
-  AutomationTriggerDisposition,
-  AutomationTriggerKind,
-} from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
-import type { PassReminderContext } from "@deskohub/workspace-domain/features/email-campaigns/automation/pass-reminder-context";
+import type { AutomationTriggerDisposition } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
-import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { CustomerEventId } from "@deskohub/workspace-domain/shared/backend/customer-events/customer-event";
 import type { CampaignPurpose } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { and, eq, inArray } from "drizzle-orm";
@@ -27,6 +22,11 @@ import {
 import type { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
 import { planReachedStep } from "./automation-reached-step";
 import { appendAutomationRunProgress } from "./automation-run-timeline";
+import {
+  type AutomationRunTrigger,
+  automationRunTriggerRowOf,
+  remindedPassOf,
+} from "./automation-run-trigger";
 import { AutomationUnitRecheckFailed } from "./automation-unit-handler";
 
 /** One trigger occurrence for a customer or pass of one automation. */
@@ -34,15 +34,9 @@ export type AutomationTriggerOccurrence = {
   readonly dotyposCustomerId: DotyposCustomerId;
   /** The receipt key (§1.2.7): per reservation, account, or fire and customer. */
   readonly dedupKey: string;
-  readonly kind: AutomationTriggerKind;
-  /** The run's `trigger_at`: the event's occurrence, or the fire time. */
-  readonly at: Temporal.Instant;
+  /** Its `at` is the event's occurrence, or the fire time. */
+  readonly trigger: AutomationRunTrigger;
   readonly eventId: CustomerEventId | null;
-  readonly reservationId: WorkspaceReservationId | null;
-  readonly pass?: {
-    readonly id: OrderId;
-    readonly context: PassReminderContext;
-  };
 };
 
 /** An occurrence that starts no run, with the receipt that records why. */
@@ -82,7 +76,12 @@ const runScopeKey = (customerId: DotyposCustomerId, passId: OrderId | null) =>
   passId === null ? `customer:${customerId}` : `pass:${passId}`;
 
 const occurrenceScopeKey = (occurrence: AutomationTriggerOccurrence) =>
-  runScopeKey(occurrence.dotyposCustomerId, occurrence.pass?.id ?? null);
+  runScopeKey(
+    occurrence.dotyposCustomerId,
+    Option.getOrNull(
+      Option.map(remindedPassOf(occurrence.trigger), ({ passId }) => passId)
+    )
+  );
 
 /** The earliest admitted occurrence for each independent run scope. */
 const earliestOccurrenceByScope = (
@@ -116,14 +115,8 @@ const insertStartedRuns = Effect.fnUntraced(function* (
         campaignId: input.campaignId,
         versionId: input.versionId,
         dotyposCustomerId: occurrence.dotyposCustomerId,
-        triggerKind: occurrence.kind,
-        triggerAt: occurrence.at,
         triggerEventId: occurrence.eventId,
-        triggerReservationId: occurrence.reservationId,
-        ...(occurrence.pass && {
-          triggerPassId: occurrence.pass.id,
-          passReminderContext: occurrence.pass.context,
-        }),
+        ...automationRunTriggerRowOf(occurrence.trigger),
         status: "active" as const,
         stepId: firstStepId,
         phase: "ready" as const,
@@ -209,9 +202,7 @@ const planStartedRunsFirstStep = Effect.fnUntraced(function* (
       ).map((occurrence) => ({
         runId: run.id,
         dotyposCustomerId: run.dotyposCustomerId,
-        triggerKind: occurrence.kind,
-        triggerAt: occurrence.at,
-        triggerReservationId: occurrence.reservationId,
+        trigger: occurrence.trigger,
       }))
     ),
     at: input.at,
@@ -303,7 +294,7 @@ const byOccurrence = (
   left: AutomationTriggerOccurrence,
   right: AutomationTriggerOccurrence
 ) =>
-  Temporal.Instant.compare(left.at, right.at) ||
+  Temporal.Instant.compare(left.trigger.at, right.trigger.at) ||
   left.dedupKey.localeCompare(right.dedupKey);
 
 const receiptRow = (

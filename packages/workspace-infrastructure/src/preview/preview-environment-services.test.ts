@@ -2,12 +2,15 @@ import { expect, test } from "bun:test";
 import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import {
   previewAccountLogicalIds,
+  previewDatabaseSecretLogicalIds,
   previewFrontendGrantLogicalId,
   previewFrontendPool,
   previewQueueLogicalIds,
   previewQueueTopics,
+  previewSandboxProjectNumber,
   previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
+  previewSettingsSecretLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
@@ -58,19 +61,18 @@ const { readQueueGrantState } = await action("queue-grant-state");
 const { previewStateKey } = await action("preview-state");
 const { observePreviewQueues, observeDrainQueues, observeQueueGrantTargets } =
   await action("queue-inventory");
-const { readPreviewDatabaseAccess } = await action("database-version");
+const { readPreviewDatabaseAccess } = await action("secret-version");
 const { observePreviewServices } = await action("cloud-run-inventory");
 const { readPreviewServiceIdentities } = await action("service-state");
 const { desiredFor, sandbox, digest, accessToken, putServiceRow } =
   await action("cloud-run.test-utils");
 
 import { evaluate } from "../stack-evaluation.test-utils";
-
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import type {
   PreviewQueueMode,
   PreviewQueueTopic,
 } from "./preview-environment-queues";
+import { declarePreviewEnvironmentSecrets } from "./preview-environment-secrets";
 import {
   declareAfterPreviewDrain,
   declareClosingPreviewServices,
@@ -485,6 +487,84 @@ test("sibling outputs and swapped accounts cannot satisfy service or invoker dep
     [
       "PreviewEnvironmentApi",
       {
+        PreviewEnvironmentSettingsSecretAccessorApi: {
+          ...own.PreviewEnvironmentSettingsSecretAccessorApi,
+          name: other.PreviewEnvironmentSettingsSecretAccessorApi.name,
+        },
+      },
+    ],
+    [
+      "PreviewEnvironmentApi",
+      {
+        PreviewEnvironmentSettingsSecretAccessorApi:
+          other.PreviewEnvironmentSettingsSecretAccessorApi,
+      },
+    ],
+    [
+      "PreviewEnvironmentApi",
+      {
+        PreviewEnvironmentSettingsSecretAccessorApi:
+          own.PreviewEnvironmentSettingsSecretAccessorWorker,
+      },
+    ],
+    [
+      "PreviewEnvironmentApi",
+      {
+        PreviewEnvironmentSettingsSecretAccessorApi:
+          own.PreviewEnvironmentDatabaseSecretAccessorApi,
+      },
+    ],
+    [
+      "PreviewEnvironmentApi",
+      {
+        PreviewEnvironmentSettingsSecretAccessorApi: {
+          ...own.PreviewEnvironmentSettingsSecretAccessorApi,
+          name: `projects/759037106025/secrets/${scope(1878).environment_id}-settings`,
+        },
+      },
+    ],
+    [
+      "PreviewEnvironmentTasksWorker",
+      {
+        PreviewEnvironmentSettingsSecretAccessorWorker: {
+          ...own.PreviewEnvironmentSettingsSecretAccessorWorker,
+          name: other.PreviewEnvironmentSettingsSecretAccessorWorker.name,
+        },
+      },
+    ],
+    [
+      "PreviewEnvironmentTasksWorker",
+      {
+        PreviewEnvironmentSettingsSecretAccessorWorker:
+          other.PreviewEnvironmentSettingsSecretAccessorWorker,
+      },
+    ],
+    [
+      "PreviewEnvironmentTasksWorker",
+      {
+        PreviewEnvironmentSettingsSecretAccessorWorker:
+          own.PreviewEnvironmentSettingsSecretAccessorApi,
+      },
+    ],
+    [
+      "PreviewEnvironmentTasksWorker",
+      {
+        PreviewEnvironmentSettingsSecretAccessorWorker:
+          own.PreviewEnvironmentDatabaseSecretAccessorWorker,
+      },
+    ],
+    [
+      "PreviewEnvironmentTasksWorker",
+      {
+        PreviewEnvironmentSettingsSecretAccessorWorker: {
+          ...own.PreviewEnvironmentSettingsSecretAccessorWorker,
+          name: `projects/other-project/secrets/${scope(1878).environment_id}-settings`,
+        },
+      },
+    ],
+    [
+      "PreviewEnvironmentApi",
+      {
         PreviewEnvironmentAccountApi:
           outputsFor(1879).PreviewEnvironmentAccountApi,
       },
@@ -508,6 +588,112 @@ test("sibling outputs and swapped accounts cannot satisfy service or invoker dep
     await expect(
       resolve(resources[id]?.Props, { ...own, ...changes })
     ).rejects.toThrow();
+  }
+});
+
+test("only api and tasks-worker depend on their settings accessors, accepting numbered sandbox names", async () => {
+  const input = await inputFor(1878);
+  for (const mode of ["publishing", "draining"] as const) {
+    const stack = await open(input, 1878, mode);
+    expect(stack.exit._tag).toBe("Success");
+    const graph = planGraph(stack);
+    expect(graph.upstream.get(previewServiceLogicalIds.api)).toEqual(
+      [
+        previewAccountLogicalIds.api,
+        previewDatabaseSecretLogicalIds.accessors.api,
+        previewSettingsSecretLogicalIds.accessors.api,
+      ].sort()
+    );
+    expect(
+      graph.upstream.get(previewServiceLogicalIds["tasks-worker"])
+    ).toEqual(
+      [
+        previewAccountLogicalIds.worker,
+        previewDatabaseSecretLogicalIds.accessors.worker,
+        previewSettingsSecretLogicalIds.accessors.worker,
+      ].sort()
+    );
+    expect(
+      graph.upstream.get(previewServiceLogicalIds["scheduler-worker"])
+    ).toEqual(
+      [
+        previewAccountLogicalIds.worker,
+        previewDatabaseSecretLogicalIds.accessors.worker,
+      ].sort()
+    );
+    expect(
+      graph.downstream.get(previewSettingsSecretLogicalIds.secret)
+    ).toEqual(
+      [
+        previewSettingsSecretLogicalIds.accessors.api,
+        previewSettingsSecretLogicalIds.accessors.worker,
+      ].sort()
+    );
+    expect(
+      graph.downstream.get(previewSettingsSecretLogicalIds.accessors.api)
+    ).toEqual([previewServiceLogicalIds.api]);
+    expect(
+      graph.downstream.get(previewSettingsSecretLogicalIds.accessors.worker)
+    ).toEqual([previewServiceLogicalIds["tasks-worker"]]);
+    expect(
+      Object.values(stack.resources).filter((entry) =>
+        entry.Type.startsWith("GCP.SecretManager.")
+      )
+    ).toHaveLength(2);
+    const own = outputs(1878);
+    const numberedSettings = `projects/${previewSandboxProjectNumber}/secrets/${scope(1878).environment_id}-settings`;
+    const apiResolved = await resolve(
+      stack.resources[previewServiceLogicalIds.api]?.Props,
+      {
+        ...own,
+        [previewSettingsSecretLogicalIds.accessors.api]: {
+          ...own[previewSettingsSecretLogicalIds.accessors.api],
+          name: numberedSettings,
+        },
+      }
+    );
+    expect(apiResolved.template.containers[0].env).toContainEqual({
+      name: "WORKSPACE_PREVIEW_APPLICATION_SETTINGS",
+      valueSource: {
+        secretKeyRef: {
+          secret: `${scope(1878).environment_id}-settings`,
+          version: "1",
+        },
+      },
+    });
+    const tasksResolved = await resolve(
+      stack.resources[previewServiceLogicalIds["tasks-worker"]]?.Props,
+      {
+        ...own,
+        [previewSettingsSecretLogicalIds.accessors.worker]: {
+          ...own[previewSettingsSecretLogicalIds.accessors.worker],
+          name: numberedSettings,
+        },
+      }
+    );
+    expect(tasksResolved.template.containers[0].env).toContainEqual({
+      name: "WORKSPACE_PREVIEW_APPLICATION_SETTINGS",
+      valueSource: {
+        secretKeyRef: {
+          secret: `${scope(1878).environment_id}-settings`,
+          version: "1",
+        },
+      },
+    });
+    // The scheduler template has no settings binding. The worker account is shared.
+    const schedulerResolved = await resolve(
+      stack.resources[previewServiceLogicalIds["scheduler-worker"]]?.Props,
+      {
+        ...own,
+        [previewSettingsSecretLogicalIds.accessors.worker]: undefined,
+      }
+    );
+    expect(
+      schedulerResolved.template.containers[0].env.find(
+        (entry: { name: string }) =>
+          entry.name === "WORKSPACE_PREVIEW_APPLICATION_SETTINGS"
+      )
+    ).toBeUndefined();
   }
 });
 
@@ -1252,7 +1438,7 @@ test("after drain keeps the API-closed draining stack except each deleted queue"
   const input = await inputFor(1878);
   const before = await closing(input, 1878, "draining", "api-closed");
   expect(before.exit._tag).toBe("Success");
-  expect(Object.keys(before.resources)).toHaveLength(21);
+  expect(Object.keys(before.resources)).toHaveLength(24);
   const expected = await resolvedOf(before.resources, 1878);
   const beforeGraph = planGraph(before);
   for (const id of Object.values(previewQueueLogicalIds)) {
@@ -1266,7 +1452,7 @@ test("after drain keeps the API-closed draining stack except each deleted queue"
     const after = await afterDrain(input, 1878, remaining);
     expect(after.exit._tag).toBe("Success");
     const removed = deletedQueues(remaining);
-    expect(Object.keys(after.resources)).toHaveLength(16 + remaining.length);
+    expect(Object.keys(after.resources)).toHaveLength(19 + remaining.length);
     // Every surviving service, invoker, secret, accessor, account and tasks
     // invoker grant, and every remaining queue, keeps its resolved props.
     expect(await resolvedOf(after.resources, 1878)).toEqual(
@@ -1379,7 +1565,7 @@ test("no other declaration deletes a queue through an untyped extra argument", a
       );
       expect(Object.keys(opened.resources).sort()).toEqual(expected);
       const database = await registerPreview(
-        untyped(declarePreviewEnvironmentDatabase)(
+        untyped(declarePreviewEnvironmentSecrets)(
           { prNumber: 1878, mode, remaining: extra },
           extra
         ),
@@ -1448,8 +1634,8 @@ test("after drain on one PR leaves an independent PR at the same head untouched"
     afterDrain(first, 1878, previewQueueTopics.slice(4)),
     afterDrain(second, 1879, previewQueueTopics.slice(1)),
   ]);
-  expect(Object.keys(a.resources)).toHaveLength(17);
-  expect(Object.keys(b.resources)).toHaveLength(20);
+  expect(Object.keys(a.resources)).toHaveLength(20);
+  expect(Object.keys(b.resources)).toHaveLength(23);
   const ownCleanup = await resolve(
     a.resources[previewQueueLogicalIds["workspace-reservation-hold-cleanup"]]
       ?.Props,

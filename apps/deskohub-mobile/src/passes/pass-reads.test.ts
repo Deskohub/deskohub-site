@@ -4,12 +4,14 @@ import type {
   CustomerPassList,
   CustomerUnlimitedAutoRenewals,
 } from "@deskohub/workspace-customer-api";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { CustomerApi } from "../customer-api/customer-api.service";
+import { CustomerViewError } from "../customer-api/customer-view-error";
 import { nativeCustomerApiTransport } from "../customer-api/platform-transports";
 import {
   makeCustomerDataRegistry,
+  makeFakeCustomerData,
   remainingAccountReads,
   settle,
 } from "../customer-api/testing/customer-data-test-registry";
@@ -18,6 +20,7 @@ import {
   makeFakeDevice,
 } from "../customer-api/testing/fake-customer-data";
 import {
+  type FakeRequestOutcome,
   FakeWorkspace,
   fakeWorkspaceOrigin,
 } from "../customer-api/testing/fake-workspace";
@@ -62,10 +65,8 @@ const ownedPasses = {
 } satisfies CustomerPassList;
 
 const harness = ({
-  applyCancellation = true,
   unreadableCancelAnswer = false,
 }: {
-  readonly applyCancellation?: boolean;
   readonly unreadableCancelAnswer?: boolean;
 } = {}) => {
   const calls: Array<{ method: string; path: string; query: URLSearchParams }> =
@@ -103,21 +104,19 @@ const harness = ({
         path === `${passId}/auto-renewal/cancel` &&
         request.method === "POST"
       ) {
-        if (applyCancellation) {
-          autoRenewals = {
-            ...autoRenewals,
-            renewals: autoRenewals.renewals.map((renewal) =>
-              renewal.orderId === passId
-                ? {
-                    orderId: passId,
-                    status: "cancelled" as const,
-                    reason: "customer" as const,
-                    termsPath: renewal.termsPath,
-                  }
-                : renewal
-            ),
-          };
-        }
+        autoRenewals = {
+          ...autoRenewals,
+          renewals: autoRenewals.renewals.map((renewal) =>
+            renewal.orderId === passId
+              ? {
+                  orderId: passId,
+                  status: "cancelled" as const,
+                  reason: "customer" as const,
+                  termsPath: renewal.termsPath,
+                }
+              : renewal
+          ),
+        };
         if (unreadableCancelAnswer) return Effect.succeed(response({}));
         return Effect.succeed(response({ status: "cancelled" }));
       }
@@ -314,42 +313,160 @@ test("an unconfirmed cancellation reconciles against renewal status", async () =
   }
 });
 
-test("an unconfirmed cancellation with a pending server state stays unknown", async () => {
-  const { registry, calls } = harness({
-    applyCancellation: false,
-    unreadableCancelAnswer: true,
-  });
-  const renewalAtom = unlimitedAutoRenewalsAtom("en-US");
-  const unmountRead = registry.mount(renewalAtom);
-  const unmountWrite = registry.mount(cancelUnlimitedAutoRenewalAtom);
+/** Stops the renewal while the Workspace answers `answer`, like the screen. */
+const cancelWith = async (
+  answer: FakeRequestOutcome,
+  arrange: (workspace: FakeWorkspace) => void = () => undefined
+) => {
+  const { registry, workspace } = makeFakeCustomerData("linked");
+  workspace.autoRenewals = {
+    enrollmentAvailable: false,
+    renewalEveryDays: 30,
+    renewals: [
+      {
+        orderId: passId,
+        status: "pending",
+        nextRenewalOn: "2026-12-01",
+        amount: { value: 5200, exponent: 2, currency: "CZK" },
+        termsPath: "/en-US/terms#auto-renewal",
+      },
+    ],
+  };
+  workspace.fail("cancelUnlimitedAutoRenewal", answer);
+  arrange(workspace);
+  const unmount = registry.mount(cancelUnlimitedAutoRenewalAtom);
   try {
-    await settle(registry, renewalAtom);
     registry.set(cancelUnlimitedAutoRenewalAtom, {
       orderId: passId,
       locale: "en-US",
     });
-
     const cancellation = await settle(registry, cancelUnlimitedAutoRenewalAtom);
-    const after = await settle(registry, renewalAtom);
-
-    expect(cancellation).toEqual(Result.succeed({ status: "unconfirmed" }));
-    expect(after).toMatchObject({
-      _tag: "Success",
-      success: { renewals: [{ orderId: passId, status: "pending" }] },
-    });
     expect(
-      calls.filter(({ method }) => method === "POST").map(({ path }) => path)
-    ).toEqual([`${passId}/auto-renewal/cancel`]);
-    expect(
-      calls
-        .slice(2)
-        .some(
-          ({ method, path }) => method === "GET" && path === "auto-renewals"
-        )
-    ).toBe(true);
+      workspace.calls.filter((call) => call === "cancelUnlimitedAutoRenewal")
+    ).toHaveLength(1);
+    return cancellation;
   } finally {
-    unmountWrite();
-    unmountRead();
+    unmount();
     registry.dispose();
   }
+};
+
+test.each([
+  "unavailable-once-applied",
+  "transport-failure",
+  "unreadable-answer",
+] as const)(
+  "a renewal stopped although the answer was %s reads as stopped",
+  async (answer) => {
+    expect(await cancelWith(answer)).toEqual(
+      Result.succeed({ status: "cancelled" })
+    );
+  }
+);
+
+test.each(["service-unavailable", "unreadable-answer"] as const)(
+  "a renewal still on after an answer that was %s reads as not stopped",
+  async (answer) => {
+    const cancellation = await cancelWith(answer, (workspace) => {
+      workspace.autoRenewalCancellationApplied = false;
+    });
+    expect(cancellation).toEqual(Result.succeed({ status: "not-stopped" }));
+  }
+);
+
+test.each([
+  ["service-unavailable", Option.none()],
+  ["session-required", Option.some(CustomerViewError.SessionRequired())],
+  ["rate-limited", Option.some(CustomerViewError.RateLimited())],
+] as const)(
+  "a stop with an unclear answer stays unknown while the check is %s",
+  async (check, reason) => {
+    const cancellation = await cancelWith(
+      "unavailable-once-applied",
+      (workspace) => workspace.fail("getUnlimitedAutoRenewals", check, 3)
+    );
+    expect(cancellation).toEqual(
+      Result.succeed({ status: "unconfirmed", reason })
+    );
+  }
+);
+
+test("a stop with an unclear answer stays unknown when the renewal is no longer listed", async () => {
+  const cancellation = await cancelWith("service-unavailable", (workspace) => {
+    workspace.autoRenewals = { ...workspace.autoRenewals, renewals: [] };
+  });
+  expect(cancellation).toEqual(
+    Result.succeed({ status: "unconfirmed", reason: Option.none() })
+  );
+});
+
+/** Resends a gift's invitation while the Workspace is arranged to fail. */
+const resendWith = async (
+  arrange: (workspace: FakeWorkspace) => void,
+  gift: Partial<CustomerPassList["boughtForOthers"][number]> = {}
+) => {
+  const { registry, workspace } = makeFakeCustomerData("linked");
+  workspace.passList = {
+    held: [],
+    boughtForOthers: ownedPasses.boughtForOthers.map((bought) => ({
+      ...bought,
+      ...gift,
+    })),
+  };
+  arrange(workspace);
+  const unmount = registry.mount(resendPassInvitationAtom);
+  try {
+    registry.set(resendPassInvitationAtom, {
+      passId: otherPassId,
+      locale: "en-US",
+    });
+    const outcome = await settle(registry, resendPassInvitationAtom);
+    expect(
+      workspace.calls.filter((call) => call === "resendPassInvitation")
+    ).toHaveLength(1);
+    return outcome;
+  } finally {
+    unmount();
+    registry.dispose();
+  }
+};
+
+test.each([
+  "unavailable-once-applied",
+  "transport-failure",
+  "unreadable-answer",
+] as const)(
+  "a gift invitation queued although the answer was %s reads as queued",
+  async (answer) => {
+    expect(
+      await resendWith((workspace) =>
+        workspace.fail("resendPassInvitation", answer)
+      )
+    ).toEqual(Result.succeed({ status: "queued" }));
+  }
+);
+
+test("a gift invitation that can still be resent after an unclear answer wasn't", async () => {
+  expect(
+    await resendWith((workspace) =>
+      workspace.fail("resendPassInvitation", "service-unavailable")
+    )
+  ).toEqual(Result.succeed({ status: "not-resent" }));
+});
+
+test("an unclear gift resend stays unknown when the gift can't tell", async () => {
+  expect(
+    await resendWith((workspace) => {
+      workspace.fail("resendPassInvitation", "unavailable-once-applied");
+      workspace.fail("listPasses", "service-unavailable", 3);
+    })
+  ).toEqual(Result.succeed({ status: "unknown" }));
+  // Claimed meanwhile: nothing more is sent, whether or not this one was.
+  expect(
+    await resendWith(
+      (workspace) =>
+        workspace.fail("resendPassInvitation", "service-unavailable"),
+      { claimed: true, canResend: false }
+    )
+  ).toEqual(Result.succeed({ status: "unknown" }));
 });

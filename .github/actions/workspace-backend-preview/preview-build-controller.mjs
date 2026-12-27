@@ -114,7 +114,7 @@ export function createPreviewBuildController({
     return unchangedProof(prepared, expected.copy) ? { state: "unchanged" } : refuse("rollout-unverified");
   };
   return {
-    inspectInitialBuild: () => {
+    inspectInitialBuild: (confirmRequest) => {
       let ledger;
       const pinned = {
         ...context,
@@ -126,7 +126,7 @@ export function createPreviewBuildController({
           return current.approvals;
         },
       };
-      return inspectInitialPreviewBuild(pinned, neonProjectId)
+      return inspectInitialPreviewBuild(pinned, neonProjectId, confirmRequest)
         .catch(() => refuse("initial-build-unverified"));
     },
     initializeBuild: () => initializePreviewBuild(context, neonProjectId)

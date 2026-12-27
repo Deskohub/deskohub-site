@@ -40,15 +40,23 @@ import { noteNamesPaymentOrder } from "../../checkout/backend/reservation/order-
 import {
   getOccupancyWindow,
   getOccupancyWindowDates,
+  getTableBookingOccupancyById,
   workspaceBookingSeatCount,
 } from "../../checkout/backend/reservation/workspace-table-occupancy";
 import {
   decodeTableSeatCapacity,
+  hasCandidateCapacity,
   isWorkspaceCoworkTableCandidate,
 } from "../../checkout/backend/reservation/workspace-table-selection";
 import { movablePassDay } from "../../passes/backend/movable-pass-day";
-import { getCapacityInventory } from "../../passes/backend/pass-day-capacity-bookings";
-import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
+import {
+  getBookingsWithCapacityClaims,
+  locateOmittedPassDays,
+} from "../../passes/backend/pass-day-capacity-bookings";
+import {
+  decodeBookedReservation,
+  isActiveReservation,
+} from "../../reservation/backend/booked-reservation";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { getOrdinaryOpenSpaceMoveStanding } from "./team-table-inventory";
 
@@ -364,7 +372,7 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
       const ownsLiveHold =
         row.dotyposCustomerId === move.customerId &&
         current &&
-        (current.status === "NEW" || current.status === "CONFIRMED") &&
+        isActiveReservation(current) &&
         (current.id === move.sourceReservationId
           ? matchesHold(current, move, move.sourceTableId, move.sourceNoteLine)
           : !row.passId &&
@@ -411,13 +419,8 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
     const date = Temporal.PlainDate.from(move.serviceDate);
     const { tables, records, expired, claims, pendingTargets } =
       yield* Effect.all({
-        tables: dotypos.getTables(),
-        records: dotypos.listActiveReservationsOverlapping(
-          getOccupancyWindowDates(window)
-        ),
-        expired: reservations.selectExpiredHoldDotyposReservationIds({
-          now: yield* currentInstant,
-        }),
+        // Read local claims before the provider list so a booking attached in
+        // between stays visible on at least one side.
         claims: reservations.selectPendingPassDayCapacity({
           first: date,
           last: date,
@@ -425,6 +428,13 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
         pendingTargets: reservations.selectLocalTableCapacity({
           first: date,
           last: date,
+        }),
+        tables: dotypos.getTables(),
+        records: dotypos.listActiveReservationsOverlapping(
+          getOccupancyWindowDates(window)
+        ),
+        expired: reservations.selectExpiredHoldDotyposReservationIds({
+          now: yield* currentInstant,
         }),
       });
     const table = tables.find(({ id }) => id === move.targetTableId);
@@ -440,61 +450,36 @@ const makeOpenSpaceTableMoves = Effect.gen(function* () {
     if (Result.isFailure(capacity)) return false;
 
     const ignored = new Set([...expired, move.targetReservationId]);
-    const observed = records.filter(({ id }) => !ignored.has(id));
-    const startsAndEnds: Array<{ time: bigint; seats: number }> = [];
-    const first = move.startsAt.epochNanoseconds;
-    const last = move.endsAt.epochNanoseconds;
-    const addOccupancy = (startsAt: bigint, endsAt: bigint, seats: number) => {
-      if (startsAt < last && endsAt > first) {
-        startsAndEnds.push(
-          { time: startsAt < first ? first : startsAt, seats },
-          { time: endsAt > last ? last : endsAt, seats: -seats }
-        );
-      }
-    };
-    const inventory = getCapacityInventory(observed, {
-      passDayIntents: claims,
+    const located = yield* locateOmittedPassDays(
+      dotypos.getReservationsByIds,
+      records,
+      claims
+    );
+    const observed = located.records.filter(({ id }) => !ignored.has(id));
+    const bookings = getBookingsWithCapacityClaims(observed, {
+      passDayIntents: located.intents,
       localTableClaims: pendingTargets.filter(
         ({ generation }) => generation !== move.generation
       ),
+      teamTableReservationIds: new Set(
+        yield* reservations.selectTeamTableDotyposReservationIds(
+          observed.map(({ id }) => id)
+        )
+      ),
     });
+    // A booking whose time can't be read could be there for the whole move.
     if (
-      inventory.exclusiveBookings.some(
-        (booking) =>
-          booking.tableId === move.targetTableId &&
-          booking.startsAt < window.endsAt &&
-          booking.endsAt > window.startsAt
+      observed.some(
+        (record) =>
+          record._tableId === move.targetTableId &&
+          isActiveReservation(record) &&
+          Option.isNone(decodeBookedReservation(record).interval)
       )
     )
       return false;
-    for (const record of inventory.records) {
-      if (record._tableId !== move.targetTableId) continue;
-      const { interval, seats } = decodeBookedReservation(record);
-      if (Option.isNone(interval)) return false;
-      addOccupancy(
-        interval.value.startsAt.epochNanoseconds,
-        interval.value.endsAt.epochNanoseconds,
-        Option.getOrElse(seats, () => workspaceBookingSeatCount)
-      );
-    }
-    for (const booked of inventory.unobservedBookings) {
-      if (booked.tableId === move.targetTableId)
-        addOccupancy(
-          BigInt(booked.startsAt) * 1_000_000n,
-          BigInt(booked.endsAt) * 1_000_000n,
-          booked.seats
-        );
-    }
-    startsAndEnds.sort((a, b) => {
-      if (a.time === b.time) return a.seats - b.seats;
-      return a.time < b.time ? -1 : 1;
-    });
-    let occupied = workspaceBookingSeatCount;
-    return (
-      startsAndEnds.every(({ seats }) => {
-        occupied += seats;
-        return occupied <= capacity.success;
-      }) && workspaceBookingSeatCount <= capacity.success
+    return hasCandidateCapacity(
+      [{ table, seatCapacity: capacity.success }],
+      getTableBookingOccupancyById(bookings, window)
     );
   });
 

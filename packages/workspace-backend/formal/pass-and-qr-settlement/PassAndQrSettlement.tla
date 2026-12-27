@@ -15,12 +15,12 @@ VARIABLES kind,
           qPay, qWindow, qKept, qBank, qRow, qDecided, qRetry, qLater,
           qFulfil, qRec, qTask,
           \* Entry pack
-          pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked, pDue,
+          pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pEvent, pDue,
           pSweep, pPass, pIssued, pFulfil, pRunSent, pEmails
 
 qVars == <<qPay, qWindow, qKept, qBank, qRow, qDecided, qRetry, qLater,
            qFulfil, qRec, qTask>>
-pVars == <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked, pDue,
+pVars == <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pEvent, pDue,
            pSweep, pPass, pIssued, pFulfil, pRunSent, pEmails>>
 vars == <<kind, qVars, pVars>>
 
@@ -36,7 +36,9 @@ Min(a, b) == IF a < b THEN a ELSE b
 \* expires_at is still in the future. qKept: payments the order keeps ("card"
 \* or a credit). qBank: what the customer sent. qRow: for a credit, its
 \* fio_payment_settlements disposition ("recovery" is recovery_pending,
-\* "refund" refund_required); for the card, the same outcome of its capture.
+\* "refund" refund_required, "review" review_required while the reservation
+\* stands, "endedReview" review_required once it is cancelled); for the card,
+\* the same outcome of its capture.
 \* qDecided: how often a credit reached recordVerifiedQrPayment.
 \* qRetry: a failed poll delivery Cloud Tasks retries. qLater: another QR
 \* checkout on the account started polling again. qFulfil: paid fulfillment
@@ -60,8 +62,10 @@ QInit ==
 \* orders.active_payment_attempt_id. pAtt, pRefund: payment_attempts.state and
 \* refund_state. pNexi: what Nexi holds for the attempt's page. pSnap: up to
 \* two concurrent deliveries of the attempt's Nexi notification, each with the
-\* attempt state the processor read for it. pAcked: Workspace accepted the
-\* latest notification event, so Nexi stops redelivering it.
+\* attempt state the processor read for it. pEvent: the latest
+\* notification event: "new" until Workspace records it, "held" while it is
+\* recorded but not settled, for example because Nexi didn't answer the lookup,
+\* "accepted" once it is settled. Nexi may never redeliver a held event.
 \* pDue: the 30-minute provider cutoff passed for the active attempt. pSweep:
 \* the reconciliation sweep saw no Nexi activity and will expire the attempt.
 \* pPass: pass_purchases.status. pIssued: times the pass was activated.
@@ -75,7 +79,7 @@ PInit ==
   /\ pRefund = [a \in Attempts |-> "no"]
   /\ pNexi = [a \in Attempts |-> "none"]
   /\ pSnap = [a \in Attempts |-> [d \in Deliveries |-> "none"]]
-  /\ pAcked = [a \in Attempts |-> FALSE]
+  /\ pEvent = [a \in Attempts |-> "new"]
   /\ pDue = FALSE
   /\ pSweep = FALSE
   /\ pPass = "pending_payment"
@@ -237,7 +241,8 @@ DailyBackstop ==
 
 \* checkout/backend/payment/late-payment-recovery.service.ts: the queued
 \* recovery books the reservation again and keeps the payment (a Fio row
-\* becomes winner, fulfillment runs inline), or marks it refund_required.
+\* becomes winner, fulfillment runs inline), marks it refund_required, or
+\* stops for a staff review. It may have cancelled the reservation by then.
 \* The claim and the settling transaction collapse into one step. Cloud Tasks
 \* retries a failed run, and a retried run eventually ends.
 RecoveryRuns(p) ==
@@ -252,21 +257,37 @@ RecoveryRuns(p) ==
      \/ /\ qRec' = [qRec EXCEPT ![p] = "refunded"]
         /\ qRow' = [qRow EXCEPT ![p] = "refund"]
         /\ UNCHANGED <<qPay, qKept, qFulfil>>
+     \/ /\ qRec' = [qRec EXCEPT ![p] = "review"]
+        /\ \E row \in {"review", "endedReview"} : qRow' = [qRow EXCEPT ![p] = row]
+        /\ UNCHANGED <<qPay, qKept, qFulfil>>
   /\ UNCHANGED <<qWindow, qBank, qDecided, qRetry, qLater, qTask>>
+
+\* Staff cancel a reservation whose late payment needs a review.
+\* completeRequestedCancellation marks the payment for refund, and
+\* updateWinningFioRefundDisposition (workspace-reservation.repository.ts)
+\* moves its Fio row along. Not fair: staff may leave the review open.
+StaffCancels(p) ==
+  /\ kind = "qr"
+  /\ UNCHANGED <<kind, pVars>>
+  /\ qRow[p] = "review"
+  /\ qRow' = [qRow EXCEPT ![p] =
+                IF Fault = "leaveReviewOnCancel" THEN "endedReview" ELSE "refund"]
+  /\ UNCHANGED <<qPay, qWindow, qKept, qBank, qDecided, qRetry, qLater,
+                 qFulfil, qRec, qTask>>
 
 \* ===========================================================================
 \* Entry-pack actions.
 
 \* The customer pays on a card page Nexi issued, at any time, also after
 \* Workspace ended its attempt and after Nexi refused an earlier card on the
-\* same page. The capture is a new notification event, so Nexi delivers it
-\* until Workspace accepts it, whatever happened to the refusal's event.
+\* same page. The capture is a new notification event, whatever happened to the
+\* refusal's event.
 CustomerPays(a) ==
   /\ kind = "pack"
   /\ UNCHANGED <<kind, qVars>>
   /\ pAtt[a] \in {"pending", "ended"} /\ pNexi[a] \in {"none", "failed"}
   /\ pNexi' = [pNexi EXCEPT ![a] = "captured"]
-  /\ pAcked' = [pAcked EXCEPT ![a] = FALSE]
+  /\ pEvent' = [pEvent EXCEPT ![a] = "new"]
   /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pSnap, pDue,
                  pSweep, pPass, pIssued, pFulfil, pRunSent, pEmails>>
 
@@ -275,7 +296,7 @@ NexiRefuses(a) ==
   /\ UNCHANGED <<kind, qVars>>
   /\ pAtt[a] = "pending" /\ pNexi[a] = "none"
   /\ pNexi' = [pNexi EXCEPT ![a] = "failed"]
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pSnap, pAcked, pDue,
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pSnap, pEvent, pDue,
                  pSweep, pPass, pIssued, pFulfil, pRunSent, pEmails>>
 
 \* 30 minutes pass after the provider order was created
@@ -285,7 +306,7 @@ CutoffPasses ==
   /\ UNCHANGED <<kind, qVars>>
   /\ pAtt[pActive] = "pending" /\ ~pDue
   /\ pDue' = TRUE
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked,
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pEvent,
                  pSweep, pPass, pIssued, pFulfil, pRunSent, pEmails>>
 
 \* entry-pack-order-payment-handler.ts markTerminal: no-op for an ended or
@@ -312,16 +333,16 @@ Activate ==
 \* passes/backend/pass-purchase-reconciliation.ts: the sweep claims a pending
 \* order past the cutoff and asks Nexi. With no activity it ends the attempt
 \* as payment_abandoned_after_provider_cutoff. It holds no lock across the
-\* Nexi call, so the expiry is a second step. A capture the sweep sees is
-\* settled the same way the notification settles it, which this model leaves
-\* to the notification.
+\* Nexi call, so the expiry is a second step. SweepChecksHeld is its other
+\* question to Nexi. A capture it sees past the cutoff without a held event
+\* settles the same way, which this model leaves to the notification.
 SweepSeesNoActivity ==
   /\ kind = "pack"
   /\ UNCHANGED <<kind, qVars>>
   /\ pOrder = "pending" /\ pAtt[pActive] = "pending" /\ pDue
   /\ pNexi[pActive] = "none" /\ ~pSweep
   /\ pSweep' = TRUE
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked, pDue,
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pEvent, pDue,
                  pPass, pIssued, pFulfil, pRunSent, pEmails>>
 
 SweepExpires ==
@@ -330,7 +351,7 @@ SweepExpires ==
   /\ pSweep
   /\ pSweep' = FALSE
   /\ MarkTerminal(pActive)
-  /\ UNCHANGED <<pActive, pRefund, pNexi, pSnap, pAcked, pDue, pIssued,
+  /\ UNCHANGED <<pActive, pRefund, pNexi, pSnap, pEvent, pDue, pIssued,
                  pFulfil, pRunSent, pEmails>>
 
 \* "Try payment again" (entry-pack-purchase.ts readEntryPackPaymentRetry and
@@ -354,7 +375,7 @@ CustomerRetries ==
   /\ pPass' = IF pPass = "void" THEN "pending_payment" ELSE pPass
   /\ pDue' = FALSE
   /\ pSweep' = FALSE
-  /\ UNCHANGED <<pRefund, pNexi, pSnap, pAcked, pIssued, pFulfil, pRunSent,
+  /\ UNCHANGED <<pRefund, pNexi, pSnap, pEvent, pIssued, pFulfil, pRunSent,
                  pEmails>>
 
 \* checkout/backend/payment/payment-webhook-processor.ts processNotification:
@@ -365,28 +386,29 @@ CustomerRetries ==
 NotificationArrives(a, d) ==
   /\ kind = "pack"
   /\ UNCHANGED <<kind, qVars>>
-  /\ pNexi[a] # "none" /\ ~pAcked[a] /\ pSnap[a][d] = "none"
+  /\ pNexi[a] # "none" /\ pEvent[a] # "accepted" /\ pSnap[a][d] = "none"
   /\ d = 2 => pSnap[a][1] # "none"
   /\ pSnap' = [pSnap EXCEPT ![a][d] =
                   IF pNexi[a] = "failed" THEN "failed"
                   ELSE IF pAtt[a] = "ended" THEN "ended" ELSE "live"]
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pAcked, pDue,
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pEvent, pDue,
                  pSweep, pPass, pIssued, pFulfil, pRunSent, pEmails>>
 
-Ack(a) == pAcked' = [pAcked EXCEPT ![a] = TRUE]
+Ack(a) == pEvent' = [pEvent EXCEPT ![a] = "accepted"]
+Hold(a) == pEvent' = [pEvent EXCEPT ![a] = "held"]
 
 \* A failure notification: markPaymentTerminal accepts the event even when
 \* markTerminal refuses, for example a stale refusal applied after a later
 \* capture paid the attempt. Accepting it does not accept that capture.
 ApplyFailure(a) ==
   /\ MarkTerminal(a)
-  /\ IF pNexi[a] = "failed" THEN Ack(a) ELSE UNCHANGED pAcked
+  /\ IF pNexi[a] = "failed" THEN Ack(a) ELSE UNCHANGED pEvent
   /\ UNCHANGED <<pActive, pRefund, pIssued>>
 
 \* markPaidAndFulfill -> handler markPaid: an attempt already paid is a
 \* no-op; otherwise the order must be pending with this attempt active. A
-\* refusal is uncaught, becomes transition_failed (HTTP 500), and Nexi
-\* redelivers; the redelivery reads the ended attempt and takes recovery.
+\* refusal is uncaught, becomes transition_failed (HTTP 500), and the event is
+\* held; a redelivery or the sweep reads the ended attempt and takes recovery.
 \* The model accepts the event in the markPaid step. In the code, markPaid
 \* commits, fulfillment runs inline, and only then markProcessed accepts the
 \* event; a crash in between makes Nexi redeliver, and the redelivery finds
@@ -404,7 +426,7 @@ ApplyMarkPaid(a) ==
     /\ Ack(a)
     /\ UNCHANGED pRefund
   ELSE
-    /\ IF Fault = "acceptMarkPaidRefusal" THEN Ack(a) ELSE UNCHANGED pAcked
+    /\ IF Fault = "acceptMarkPaidRefusal" THEN Ack(a) ELSE Hold(a)
     /\ UNCHANGED <<pOrder, pAtt, pRefund, pPass, pIssued>>
 
 \* startLatePaymentRecovery -> handler startRecovery -> recoverEntryPack.
@@ -444,6 +466,34 @@ NotificationApplied(a, d) ==
   /\ pSnap' = [pSnap EXCEPT ![a][d] = "none"]
   /\ UNCHANGED <<pActive, pNexi, pDue, pSweep, pFulfil, pRunSent, pEmails>>
 
+\* Nexi doesn't answer the processor's lookup: the event is held. A delivery of
+\* the refusal still in flight when the customer paid again leaves the capture's
+\* event as it is.
+NotificationUnanswered(a, d) ==
+  /\ kind = "pack"
+  /\ UNCHANGED <<kind, qVars>>
+  /\ pSnap[a][d] # "none"
+  /\ pSnap' = [pSnap EXCEPT ![a][d] = "none"]
+  /\ IF pEvent[a] = "accepted" \/ (pSnap[a][d] = "failed" /\ pNexi[a] = "captured")
+     THEN UNCHANGED pEvent ELSE Hold(a)
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pDue, pSweep, pPass,
+                 pIssued, pFulfil, pRunSent, pEmails>>
+
+\* pass-purchase-reconciliation.ts and pass-payment-check.ts: the sweep asks
+\* Nexi about each payment with a held event, until Nexi answers. An open one is
+\* finalized as its notification would; one that ended unpaid, active or
+\* superseded, takes recovery when Nexi captured it. An answer without a capture
+\* closes the question (refund_checked_at) until a newer event.
+SweepChecksHeld(a) ==
+  /\ kind = "pack"
+  /\ UNCHANGED <<kind, qVars>>
+  /\ pEvent[a] = "held" /\ pAtt[a] \in {"pending", "ended"}
+  /\ Fault = "sweepSkipsEndedPayment" => pAtt[a] = "pending"
+  /\ IF pNexi[a] = "failed" THEN ApplyFailure(a)
+     ELSE IF pAtt[a] = "pending" THEN ApplyMarkPaid(a) /\ UNCHANGED pActive
+     ELSE ApplyRecovery(a) /\ UNCHANGED pActive
+  /\ UNCHANGED <<pNexi, pSnap, pDue, pSweep, pFulfil, pRunSent, pEmails>>
+
 \* pass-purchase-fulfillment.ts fulfillBuyer, under the passPurchaseFulfillment
 \* section lock, run inline after payment or by the sweep for paid orders in
 \* not_started or awaiting_delivery. A run that starts in not_started sends the
@@ -456,7 +506,7 @@ FulfilSends ==
   /\ pRunSent' = TRUE
   /\ pEmails' = IF Fault = "emailWithoutIdempotencyKey"
                 THEN Min(pEmails + 1, 2) ELSE 1
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked, pDue,
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pEvent, pDue,
                  pSweep, pPass, pIssued, pFulfil>>
 
 FulfilCrashes ==
@@ -464,7 +514,7 @@ FulfilCrashes ==
   /\ UNCHANGED <<kind, qVars>>
   /\ pRunSent
   /\ pRunSent' = FALSE
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked, pDue,
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pEvent, pDue,
                  pSweep, pPass, pIssued, pFulfil, pEmails>>
 
 FulfilRecordsSent ==
@@ -473,7 +523,7 @@ FulfilRecordsSent ==
   /\ pRunSent
   /\ pRunSent' = FALSE
   /\ pFulfil' = "awaiting"
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked, pDue,
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pEvent, pDue,
                  pSweep, pPass, pIssued, pEmails>>
 
 \* The invoice is issued and its delivery reaches the customer and the
@@ -482,7 +532,7 @@ FulfilRecordsSent ==
 \* the sweep's awaiting_delivery selection comes back to it.
 Invoiced ==
   /\ pFulfil' = "fulfilled"
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked, pDue,
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pEvent, pDue,
                  pSweep, pPass, pIssued, pRunSent, pEmails>>
 
 InlineRunInvoices ==
@@ -505,7 +555,7 @@ QFinished ==
   /\ ~qRetry
 
 PFinished ==
-  /\ \A a \in Attempts : pNexi[a] # "none" => pAcked[a]
+  /\ \A a \in Attempts : pNexi[a] # "none" => pEvent[a] = "accepted" \/ pAtt[a] = "paid"
   /\ \A a \in Attempts, d \in Deliveries : pSnap[a][d] = "none"
   /\ ~pSweep /\ ~pRunSent
   /\ pOrder = "paid" => pFulfil = "fulfilled"
@@ -524,6 +574,7 @@ QNext ==
   \/ PollRedelivers
   \/ DailyBackstop
   \/ \E p \in Payers : RecoveryRuns(p)
+  \/ \E p \in Payers : StaffCancels(p)
 
 PNext ==
   \/ \E a \in Attempts : CustomerPays(a)
@@ -534,6 +585,8 @@ PNext ==
   \/ CustomerRetries
   \/ \E a \in Attempts, d \in Deliveries : NotificationArrives(a, d)
   \/ \E a \in Attempts, d \in Deliveries : NotificationApplied(a, d)
+  \/ \E a \in Attempts, d \in Deliveries : NotificationUnanswered(a, d)
+  \/ \E a \in Attempts : SweepChecksHeld(a)
   \/ FulfilSends
   \/ FulfilCrashes
   \/ FulfilRecordsSent
@@ -543,7 +596,9 @@ PNext ==
 Next == QNext \/ PNext \/ Done
 
 \* Fair: Cloud Tasks redelivery, the recovery worker, the daily backstop,
-\* Nexi redelivery until accepted, and the pass sweep. Customers, the bank,
+\* the first delivery of each Nexi event, and the pass sweep, which Nexi
+\* eventually answers. Nexi's redelivery of an event Workspace held is not fair:
+\* Nexi doesn't document it. Customers, the bank,
 \* the clock and later QR checkouts are not fair. A fulfillment run that
 \* sent the confirmation eventually records it (strong fairness): crashes
 \* do not repeat forever.
@@ -551,7 +606,8 @@ Fairness ==
   /\ WF_vars(PollRedelivers)
   /\ WF_vars(DailyBackstop)
   /\ \A p \in Payers : WF_vars(RecoveryRuns(p))
-  /\ \A a \in Attempts : WF_vars(NotificationArrives(a, 1))
+  /\ \A a \in Attempts : WF_vars(pEvent[a] = "new" /\ NotificationArrives(a, 1))
+  /\ \A a \in Attempts : WF_vars(SweepChecksHeld(a))
   /\ \A a \in Attempts, d \in Deliveries :
        WF_vars(NotificationApplied(a, d))
   /\ WF_vars(SweepExpires)
@@ -581,6 +637,7 @@ QrExactCreditHasExit ==
 \* are positive and order-linked. "wrong" includes amount and currency errors.
 ManualRefundAvailable(m) ==
   \/ qRow[m] = "refund"
+  \/ qRow[m] = "endedReview" /\ Fault # "leaveReviewOnCancel"
   \/ /\ qRow[m] = "discrepancy"
      /\ qBank[m] = "wrong"
      /\ Fault # "hideMismatchedCredit"
@@ -589,15 +646,21 @@ QrCreditHasExit ==
   \A m \in Credits :
     qRow[m] # "none" =>
       IF qBank[m] = "wrong" THEN ManualRefundAvailable(m)
-      ELSE qRow[m] \in {"winner", "recovery"} \/ ManualRefundAvailable(m)
+      ELSE qRow[m] \in {"winner", "recovery", "review", "endedReview"}
+             \/ ManualRefundAvailable(m)
+
+\* QR: once the reservation of a credit under review is cancelled, staff can
+\* record the credit's refund. Before that, StaffCancels leads there.
+QrReviewedCreditReturnable ==
+  \A m \in Credits : qRow[m] = "endedReview" => ManualRefundAvailable(m)
 
 \* QR: a kept credit gets paid fulfillment queued.
 QrKeptCreditFulfilled ==
   \A m \in Credits : (m \in qKept) ~> qFulfil
 
-\* QR: a late credit's recovery ends, recovered or refunded.
+\* QR: a late credit's recovery ends: recovered, refunded or left to staff.
 QrLateCreditResolves ==
-  \A m \in Credits : (qRec[m] = "pending") ~> (qRec[m] \in {"recovered", "refunded"})
+  \A m \in Credits : (qRec[m] = "pending") ~> (qRec[m] \in {"recovered", "refunded", "review"})
 
 \* Pack: at most one card payment is kept. Every other captured payment is
 \* marked for refund.

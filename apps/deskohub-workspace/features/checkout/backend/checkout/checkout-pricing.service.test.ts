@@ -22,6 +22,7 @@ import {
 import { Effect, Layer, Schema } from "effect";
 import { getOfficeEditPriceSummary } from "@/features/checkout/checkout-summary-office";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
+import { CalendarDiscountProviderMock } from "@/features/discounts/calendar-discount-provider.service.mock";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import {
   affirmedDiscountAdvertisementQuoteCodec,
@@ -33,12 +34,17 @@ import {
   discountIdSchema,
   discountQuoteCodec,
 } from "@/features/discounts/contracts";
+import { CustomerDiscountProviderMock } from "@/features/discounts/customer-discount-provider.service.mock";
 import { DiscountServiceMock } from "@/features/discounts/discount.service.mock";
+import { DiscountReleaseGateServiceMock } from "@/features/discounts/discount-release-gate.service.mock";
 import {
   DiscountAffirmationUnavailableError,
   PromotionCodeUnavailableError,
 } from "@/features/discounts/errors";
+import { PromotionCodeProviderMock } from "@/features/discounts/promotion-code-provider.service.mock";
+import type { DiscountCandidateResolution } from "@/features/discounts/provider";
 import type { Locale } from "@/features/i18n";
+import { ReferralServiceMock } from "@/features/referrals/referral.service.mock";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
@@ -55,6 +61,9 @@ mock.module("server-only", () => ({}));
 
 const { buildAdvertisedPriceState } = await import("./advertised-price-state");
 const { CheckoutPricingService } = await import("./checkout-pricing.service");
+const { DiscountService } = await import(
+  "@/features/discounts/discount.service"
+);
 const { decodeSignedPayStatePricing } = await import("./pay-state");
 
 const contact = {
@@ -1165,6 +1174,164 @@ describe("CheckoutPricingService.affirmForPayment", () => {
         quote: { payment: { discounts: [] } },
       });
       expect(result.summary.total).toEqual(result.quote.payment.expectedPrice);
+    });
+  });
+});
+
+describe("a sale that couldn't be checked when the price was advertised", () => {
+  const unchecked: DiscountCandidateResolution = {
+    candidates: [],
+    complete: false,
+  };
+  const saleFound: DiscountCandidateResolution = {
+    candidates: [
+      {
+        discount: {
+          id: saleId,
+          label: "Autumn sale",
+          adjustment: { kind: "percentage", basisPoints: 5000 },
+        },
+        provenance: {
+          providerNamespace: "calendar",
+          providerReference: "autumn-sale",
+        },
+      },
+    ],
+    complete: true,
+  };
+
+  /** The real discount service over a Calendar source that answers so. */
+  const discountsWith = (calendar: {
+    readonly advertising: DiscountCandidateResolution;
+    readonly affirming: DiscountCandidateResolution;
+  }) =>
+    DiscountService.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          CalendarDiscountProviderMock({
+            discover: () => Effect.succeed(calendar.advertising),
+            revalidate: () => Effect.succeed(calendar.affirming),
+          }),
+          CustomerDiscountProviderMock({ resolve: () => Effect.succeed([]) }),
+          PromotionCodeProviderMock({ revalidate: () => Effect.succeed([]) }),
+          DiscountReleaseGateServiceMock({
+            evaluate: () =>
+              Effect.succeed({
+                calendarSales: true,
+                customerDiscounts: true,
+                discountCodes: true,
+              }),
+          }),
+          ReferralServiceMock()
+        )
+      )
+    );
+
+  const orders = [
+    {
+      kind: "cowork",
+      order: coworkOrder,
+      reservation: getCoworkAdvertisedPriceReservation(coworkOrder),
+    },
+    {
+      kind: "meeting-room",
+      order: meetingRoomOrder,
+      reservation: getMeetingRoomAdvertisedPriceReservation(meetingRoomOrder),
+    },
+    {
+      kind: "office",
+      order: officeOrder,
+      reservation: getOfficeAdvertisedPriceReservation(officeOrder),
+    },
+    {
+      kind: "table",
+      order: tableOrder,
+      reservation: getTableAdvertisedPriceReservation(tableOrder),
+    },
+  ] as const;
+
+  /** Advertises the order, then affirms that price for its submission. */
+  const advertiseAndAffirm = ({
+    order,
+    reservation,
+  }: (typeof orders)[number]) =>
+    Effect.gen(function* () {
+      const pricing = yield* CheckoutPricingService;
+      const advertised = yield* pricing.quoteAdvertisement({
+        reservation,
+        locale: "en-US",
+      });
+      const affirmed = yield* pricing
+        .affirmAdvertisement({
+          advertisement: yield* buildAdvertisedPriceState({
+            ...advertised,
+            locale: "en-US",
+          }),
+          reservation: order,
+          locale: "en-US",
+          bookedAt,
+        })
+        .pipe(Effect.result);
+      return { advertised, affirmed };
+    });
+
+  describe.each(orders)("$kind", (family) => {
+    test.each([
+      { later: "answers with a sale", affirming: saleFound },
+      { later: "still can't answer", affirming: unchecked },
+    ])(
+      "charges the regular price shown when the source $later by payment",
+      async ({ affirming }) => {
+        const { advertised, submitted, paid } = await run(
+          Effect.gen(function* () {
+            const { advertised, affirmed } = yield* advertiseAndAffirm(family);
+            const pricing = yield* CheckoutPricingService;
+            const submitted = yield* pricing.quoteForCustomer({
+              advertisement: yield* Effect.fromResult(affirmed),
+              dotyposCustomerId,
+              locale: "en-US",
+            });
+            const signed = yield* decodeSignedPayStatePricing({
+              reservation: family.order,
+              quote: submitted.priced.quote,
+            });
+            const paid = yield* pricing.affirmForPayment({
+              ...signed,
+              dotyposCustomerId,
+              locale: "en-US",
+              acceptedTotal: submitted.priced.quote.payment.expectedPrice,
+              bookedAt,
+            });
+            return { advertised, submitted, paid };
+          }),
+          discountsWith({ advertising: unchecked, affirming })
+        );
+
+        expect(advertised.discountsComplete).toBe(false);
+        const { expectedPrice, undiscountedPrice } = advertised.quote.payment;
+        expect(expectedPrice).toEqual(undiscountedPrice);
+        for (const verdict of [submitted, paid]) {
+          expect(verdict).toMatchObject({
+            status: "affirmed",
+            priced: { quote: { payment: { expectedPrice, discounts: [] } } },
+          });
+        }
+      }
+    );
+
+    test("asks to retry when the shown sale can't be checked at submission", async () => {
+      const { advertised, affirmed } = await run(
+        advertiseAndAffirm(family),
+        discountsWith({ advertising: saleFound, affirming: unchecked })
+      );
+
+      expect(advertised.quote.payment.expectedPrice.value).toBeLessThan(
+        advertised.quote.payment.undiscountedPrice.value
+      );
+      expect(affirmed).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "DiscountAffirmationUnavailableError" },
+      });
     });
   });
 });

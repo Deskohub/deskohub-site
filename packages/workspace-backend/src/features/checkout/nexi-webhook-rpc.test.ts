@@ -234,7 +234,7 @@ test("refuses a notification that does not decode without writing", async () => 
 });
 
 test.each(["nexi", "mock"] as const)(
-  "collects reservation fulfillment for %s and registers pass settlement",
+  "queues reservation fulfillment for %s and registers pass settlement",
   async (provider) => {
     const publications: QueuePublication[] = [];
     const analytics: ICheckoutAnalytics = {
@@ -267,8 +267,15 @@ test.each(["nexi", "mock"] as const)(
           paymentSettlementRuntime({
             provider,
             analytics,
-            publications,
-          }).pipe(Layer.provideMerge(Layer.merge(database, config)))
+          }).pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                database,
+                config,
+                collectQueuePublications(publications)
+              )
+            )
+          )
         )
       )
     );

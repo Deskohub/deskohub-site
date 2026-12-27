@@ -4,7 +4,6 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from "react-native";
 import Svg, { ClipPath, Defs, G, Line, Path, Rect } from "react-native-svg";
@@ -15,6 +14,7 @@ import { followLinkOnEnter } from "../ui/link-activation";
 import { LogoMarkShape, logoMarkHeight } from "../ui/logo-mark";
 import { Text } from "../ui/text";
 import { color, space } from "../ui/tokens";
+import { useFontScale } from "../ui/viewport";
 import { PassOfferAction } from "./pass-offer-action";
 import type { EntryPackSizes } from "./pass-offers";
 
@@ -31,7 +31,7 @@ export function EntryPackTicket({
   readonly onPress: () => void;
 }) {
   const locale = useAppLocale();
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const [frame, setFrame] = useState<LayoutRectangle>();
   // The stub's drawn width: at least its share of the ticket, wider when a
   // translation's unit needs the room.

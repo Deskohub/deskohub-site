@@ -55,6 +55,8 @@ export type WorkspaceReservationDetails = Pick<
    */
   readonly setupFrom?: Temporal.Instant;
   readonly providerStatus: "NEW" | "CONFIRMED" | "CANCELLED";
+  /** The booking's Dotypos version, which every change there moves. */
+  readonly providerUpdatedAt?: string | null;
   readonly seats: number;
   readonly placement: CustomerReservationPlacement;
 };
@@ -224,6 +226,8 @@ export class WorkspaceReservationService extends Context.Service<
             locale: reservation.locale,
             customer: dotyposReservationDetails.customer,
             providerStatus: dotyposReservationDetails.reservation.status,
+            providerUpdatedAt:
+              dotyposReservationDetails.reservation.versionDate ?? null,
             reservedFrom,
             reservedUntil,
             ...Option.match(booked.setupStart, {

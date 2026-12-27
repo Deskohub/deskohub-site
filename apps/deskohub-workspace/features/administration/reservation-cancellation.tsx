@@ -1,6 +1,9 @@
 "use client";
 
-import type { AdministrationWorkspaceReservationIdType } from "@deskohub/workspace-admin-api";
+import type {
+  AdministrationReservationDetailType,
+  AdministrationWorkspaceReservationIdType,
+} from "@deskohub/workspace-admin-api";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ReservationInvoiceStanding } from "@/features/accounting/backend/reservation-invoice-standing";
@@ -27,6 +30,7 @@ import {
   ReservationCancellationEffects,
   type ReservationCancellationForm,
   type ReservationCancellationFormValues,
+  ReservationCancellationInTimeChoice,
   useReservationCancellationForm,
 } from "./reservation-cancellation-consequences";
 
@@ -36,12 +40,19 @@ type ReservationCancellationInvoice = Pick<
   "invoiceNumber" | "state" | "customerNotice"
 >;
 
+/** The cancellation already made in Dotypos that cancelling here finishes. */
+type DotyposCancellation = NonNullable<
+  AdministrationReservationDetailType["dotyposCancellation"]
+>;
+
 export function ReservationCancellation({
   canCancel,
+  dotyposCancellation,
   invoice,
   reservationId,
 }: {
   readonly canCancel: boolean;
+  readonly dotyposCancellation: DotyposCancellation | null;
   /** The reservation's latest invoice; `null` without one. */
   readonly invoice: ReservationCancellationInvoice | null;
   readonly reservationId: AdministrationWorkspaceReservationIdType;
@@ -51,7 +62,14 @@ export function ReservationCancellation({
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const form = useReservationCancellationForm();
+  const [opened, setOpened] = useState<DotyposCancellation | null>(null);
+  // A dialog opened to finish a cancellation never turns into one that
+  // cancels a booking Dotypos holds again: it keeps what staff saw, and the
+  // server refuses that.
+  const finishing = dotyposCancellation ?? (open ? opened : null);
+  const form = useReservationCancellationForm({
+    asksCancelledInTime: finishing?.asksCancelledInTime ?? false,
+  });
   const liveInvoice = invoice?.state === "live" ? invoice : null;
   const { execute, isExecuting } = useWorkspaceAction(
     cancelAdministrationReservation,
@@ -92,12 +110,14 @@ export function ReservationCancellation({
       {canCancel && (
         <ReservationCancellationDialog
           error={error}
+          finishing={finishing}
           form={form}
           invoice={liveInvoice}
           isExecuting={isExecuting}
           locale={locale}
           onOpenChange={(nextOpen) => {
             setError(null);
+            setOpened(nextOpen ? dotyposCancellation : null);
             setOpen(nextOpen);
           }}
           onSubmit={(values) => {
@@ -109,6 +129,14 @@ export function ReservationCancellation({
                 invoice: liveInvoice !== null,
                 customerNotice: liveInvoice?.customerNotice === "owed",
               },
+              ...(finishing && {
+                dotyposCancellation: {
+                  bookingUpdatedAt: finishing.bookingUpdatedAt,
+                  ...(finishing.asksCancelledInTime && {
+                    cancelledInTime: values.cancelledInTime === "yes",
+                  }),
+                },
+              }),
               reservationId,
               sendCancellationEmail: values.sendCancellationEmail,
             });
@@ -131,6 +159,7 @@ export function ReservationCancellation({
  */
 function ReservationCancellationDialog({
   error,
+  finishing,
   form,
   invoice,
   isExecuting,
@@ -140,6 +169,7 @@ function ReservationCancellationDialog({
   open,
 }: {
   readonly error: string | null;
+  readonly finishing: DotyposCancellation | null;
   readonly form: ReservationCancellationForm;
   readonly invoice: ReservationCancellationInvoice | null;
   readonly isExecuting: boolean;
@@ -148,20 +178,34 @@ function ReservationCancellationDialog({
   readonly onSubmit: (values: ReservationCancellationFormValues) => void;
   readonly open: boolean;
 }) {
+  const openLabel = (
+    finishing
+      ? m.administrationReservationCancellationFinish
+      : m.administrationReservationCancellationOpen
+  )({}, { locale });
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogTrigger asChild>
         <Button type="button" variant="secondary">
-          {m.administrationReservationCancellationOpen({}, { locale })}
+          {openLabel}
         </Button>
       </DialogTrigger>
       <DialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>
-            {m.administrationReservationCancellationTitle({}, { locale })}
+            {(finishing
+              ? m.administrationReservationCancellationFinishTitle
+              : m.administrationReservationCancellationTitle)({}, { locale })}
           </DialogTitle>
           <DialogDescription>
-            <ReservationCancellationEffects locale={locale} />
+            {finishing ? (
+              m.administrationReservationCancellationFinishDescription(
+                {},
+                { locale }
+              )
+            ) : (
+              <ReservationCancellationEffects locale={locale} />
+            )}
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -195,6 +239,12 @@ function ReservationCancellationDialog({
                 </div>
               </AdministrationAlert>
             )}
+            {finishing?.asksCancelledInTime && (
+              <ReservationCancellationInTimeChoice
+                form={form}
+                locale={locale}
+              />
+            )}
             <ReservationCancellationConsequences form={form} locale={locale} />
             <div role="alert">
               {error && (
@@ -210,7 +260,12 @@ function ReservationCancellationDialog({
                   type="button"
                   variant="secondary"
                 >
-                  {m.administrationReservationCancellationKeep({}, { locale })}
+                  {(finishing
+                    ? m.administrationReservationCancellationFinishLater
+                    : m.administrationReservationCancellationKeep)(
+                    {},
+                    { locale }
+                  )}
                 </Button>
               </DialogClose>
               <Button
@@ -223,7 +278,9 @@ function ReservationCancellationDialog({
                       {},
                       { locale }
                     )
-                  : m.administrationReservationCancellationSubmit(
+                  : (finishing
+                      ? m.administrationReservationCancellationFinish
+                      : m.administrationReservationCancellationSubmit)(
                       {},
                       { locale }
                     )}

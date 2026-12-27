@@ -21,6 +21,11 @@ interface IAuthCallbackCompletions {
     key: string,
     complete: Effect.Effect<AuthUser, NativeSignInFailure, R>
   ) => Effect.Effect<AuthUser, NativeSignInFailure, R>;
+  /**
+   * Lets `key` run again: its token wasn't used. Callers already waiting
+   * still get the outcome of the run they wait for.
+   */
+  readonly forget: (key: string) => Effect.Effect<void>;
   /** Marks `key` as being finished by a completion running under another key. */
   readonly claim: (key: string) => Effect.Effect<void>;
   /** Waits until a callback starts finishing `key`. */
@@ -71,6 +76,10 @@ export class AuthCallbackCompletions extends Context.Service<
             Effect.andThen(complete),
             Effect.onExit((exit) => Deferred.done(completion.outcome, exit))
           );
+        }),
+      forget: (key) =>
+        Effect.sync(() => {
+          completions.delete(key);
         }),
       claim: (key) =>
         Effect.suspend(() => markClaimed(completionFor(key))).pipe(

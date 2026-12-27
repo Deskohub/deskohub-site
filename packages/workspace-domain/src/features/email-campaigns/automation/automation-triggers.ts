@@ -31,9 +31,21 @@ export const isPassReminderTrigger = (
   { _tag: "EntryPackExpiring" | "UnlimitedEnding" }
 > => trigger._tag === "EntryPackExpiring" || trigger._tag === "UnlimitedEnding";
 
+/** Kinds whose run names the pass it reminds of. */
+export type PassReminderTriggerKind = Extract<
+  AutomationTriggerKind,
+  "entry-pack-expiring" | "unlimited-ending"
+>;
+
+/** Kinds whose run names the reservation that triggered it. */
+export type ReservationTriggerKind = Extract<
+  AutomationTriggerKind,
+  `reservation-${string}`
+>;
+
 export const isPassReminderKind = (
   kind: AutomationTriggerKind
-): kind is "entry-pack-expiring" | "unlimited-ending" =>
+): kind is PassReminderTriggerKind =>
   kind === "entry-pack-expiring" || kind === "unlimited-ending";
 
 /**

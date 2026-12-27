@@ -1,15 +1,16 @@
 import type { CampaignEmailRecipient } from "@deskohub/workspace-domain/features/email-campaigns/campaign-email-kind";
 import type { CampaignRecipientStatus } from "@deskohub/workspace-domain/features/email-campaigns/campaign-states";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { emailCampaignRecipients } from "../../../db/schema";
+import type { DatabaseQueryError } from "../../../db/sql-constraint";
 import {
   type DeliveryReportOutcome,
   ignoredDeliveryReport,
   processedDeliveryReport,
 } from "../../../shared/backend/email/delivery-reports";
+import { AutomationRunTransitions } from "../automation/backend/automation-run-transitions";
 
 /** A provider delivery event for one campaign email. */
 export type CampaignDeliveryEvent = {
@@ -29,12 +30,13 @@ export interface ICampaignDeliveryStatusService {
    * so it settles a recipient in any state short of it, including one whose
    * batch was refused, unconfirmed, or skipped by a later attempt. Statuses
    * only move forward, so a late `delivered` never hides a bounce or
-   * complaint. Bounces and complaints change no consent: the provider
-   * suppresses the address.
+   * complaint. An automation run that ended `unconfirmed` becomes `sent` in
+   * the same transaction as its recipient. Bounces and complaints change no
+   * consent: the provider suppresses the address.
    */
   readonly record: (
     event: CampaignDeliveryEvent
-  ) => Effect.Effect<DeliveryReportOutcome, EffectDrizzleQueryError>;
+  ) => Effect.Effect<DeliveryReportOutcome, DatabaseQueryError>;
 }
 
 /** Every status short of a provider-confirmed delivery. */
@@ -76,7 +78,7 @@ export class CampaignDeliveryStatusService extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const { db } = yield* WorkspaceDatabase;
+      const { db, transaction } = yield* WorkspaceDatabase;
 
       return {
         record: Effect.fn("CampaignDeliveryStatusService.record")(
@@ -104,27 +106,44 @@ export class CampaignDeliveryStatusService extends Context.Service<
               ),
               Option.getOrUndefined
             );
-            const updated = yield* db
-              .update(emailCampaignRecipients)
-              .set({
-                status: transition.status,
-                skipReason: null,
-                statusUpdatedAt: event.occurredAt,
-                providerMessageId: sql`coalesce(${emailCampaignRecipients.providerMessageId}, ${event.providerMessageId})`,
-              })
-              .where(
-                and(
-                  or(
-                    eq(
-                      emailCampaignRecipients.providerMessageId,
-                      event.providerMessageId
+            const updated = yield* transaction(
+              db
+                .update(emailCampaignRecipients)
+                .set({
+                  status: transition.status,
+                  skipReason: null,
+                  statusUpdatedAt: event.occurredAt,
+                  providerMessageId: sql`coalesce(${emailCampaignRecipients.providerMessageId}, ${event.providerMessageId})`,
+                })
+                .where(
+                  and(
+                    or(
+                      eq(
+                        emailCampaignRecipients.providerMessageId,
+                        event.providerMessageId
+                      ),
+                      byTags
                     ),
-                    byTags
-                  ),
-                  inArray(emailCampaignRecipients.status, [...transition.from])
+                    inArray(emailCampaignRecipients.status, [
+                      ...transition.from,
+                    ])
+                  )
                 )
-              )
-              .returning({ sendId: emailCampaignRecipients.sendId });
+                .returning({
+                  sendId: emailCampaignRecipients.sendId,
+                  dotyposCustomerId: emailCampaignRecipients.dotyposCustomerId,
+                })
+                .pipe(
+                  Effect.tap((recipients) =>
+                    recipients.length === 0
+                      ? Effect.void
+                      : AutomationRunTransitions.confirmSent({
+                          recipients,
+                          at: event.occurredAt,
+                        })
+                  )
+                )
+            );
             return updated.length > 0
               ? processedDeliveryReport
               : ignoredDeliveryReport("campaign_recipient_unchanged");

@@ -1,4 +1,5 @@
 import type { AdministrationDiscountMutationResultType } from "@deskohub/workspace-admin-api";
+import { nameChangedRecord } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { DiscountAdminMutation } from "@deskohub/workspace-domain/features/discounts/admin/contracts";
 import { Effect, Match } from "effect";
 import {
@@ -21,6 +22,7 @@ export const executeDiscountAdminMutation = Effect.fn(
     Match.discriminatorsExhaustive("kind")({
       "create-discount": ({ discount, kind }) =>
         admin.createDiscount(discount).pipe(
+          Effect.tap(nameChangedRecord),
           Effect.map(
             (createdDiscountId): AdministrationDiscountMutationResultType => ({
               kind,
@@ -39,6 +41,7 @@ export const executeDiscountAdminMutation = Effect.fn(
         Effect.as(admin.deleteDiscount({ id }), noCreatedIdResult),
       "create-code": ({ code, discount, kind }) =>
         admin.createCode({ code, discount }).pipe(
+          Effect.tap(nameChangedRecord),
           Effect.map(
             (createdCodeId): AdministrationDiscountMutationResultType => ({
               kind,
@@ -50,6 +53,7 @@ export const executeDiscountAdminMutation = Effect.fn(
         ),
       "create-customer-code": ({ code, customerId, discount, kind }) =>
         admin.createCustomerCode({ code, customerId, discount }).pipe(
+          Effect.tap(nameChangedRecord),
           Effect.map(
             (createdCodeId): AdministrationDiscountMutationResultType => ({
               kind,
@@ -82,6 +86,7 @@ export const executeDiscountAdminMutation = Effect.fn(
         ),
       "create-voucher": ({ kind, voucher }) =>
         admin.createVoucher(voucher).pipe(
+          Effect.tap(nameChangedRecord),
           Effect.map(
             (createdVoucherId): AdministrationDiscountMutationResultType => ({
               kind,
@@ -93,6 +98,7 @@ export const executeDiscountAdminMutation = Effect.fn(
         ),
       "create-customer-voucher": ({ kind, voucher }) =>
         admin.createCustomerVoucher(voucher).pipe(
+          Effect.tap(nameChangedRecord),
           Effect.map(
             (createdVoucherId): AdministrationDiscountMutationResultType => ({
               kind,

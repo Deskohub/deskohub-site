@@ -1,4 +1,5 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, type Option } from "effect";
+import type { SignedInAs } from "../signed-in-as";
 import { nativePasskeyCeremonies } from "./native-passkey-ceremonies";
 import type { PasskeyFailure } from "./passkey-failure";
 import { webPasskeyCeremonies } from "./web-passkey-ceremonies";
@@ -14,9 +15,10 @@ export interface PasskeyCeremonyApi {
   readonly isSupported: Effect.Effect<boolean>;
   /**
    * Signs in with a passkey saved for the app's sign-in. On success the
-   * session exists and the auth client has started refreshing it.
+   * session exists and the auth client has started refreshing it; it
+   * succeeds with whom the server's answer names.
    */
-  readonly signIn: Effect.Effect<void, PasskeyFailure>;
+  readonly signIn: Effect.Effect<Option.Option<SignedInAs>, PasskeyFailure>;
   /**
    * Saves a new passkey to the signed-in account. Needs a recent sign-in:
    * a stale one fails as `PasskeyRejected` with `needsReauthentication`.

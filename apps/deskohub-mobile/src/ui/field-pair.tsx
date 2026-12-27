@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { space } from "./tokens";
+import { useFontScale } from "./viewport";
 
 /**
  * At this text scale two fields no longer share a line at phone width, as a
@@ -23,8 +24,7 @@ export function FieldPair({
   /** Keep both fields the same width when the form can fit the pair. */
   readonly equalWidths?: boolean;
 }) {
-  const { fontScale } = useWindowDimensions();
-  const stacked = fontScale >= stackedFontScale;
+  const stacked = useFontScale() >= stackedFontScale;
   return (
     <View
       style={[

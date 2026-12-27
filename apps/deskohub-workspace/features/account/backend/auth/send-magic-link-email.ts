@@ -10,10 +10,7 @@ import {
 } from "@deskohub/workspace-backend/features/account/auth/send-magic-link-email";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 
-export {
-  type MagicLinkDeliveryRequest,
-  magicLinkDeliveryEnvironment,
-} from "@deskohub/workspace-backend/features/account/auth/send-magic-link-email";
+export { magicLinkDeliveryEnvironment } from "@deskohub/workspace-backend/features/account/auth/send-magic-link-email";
 
 export const makeMagicLinkEmailDelivery = (
   render: MagicLinkEmailRenderer,

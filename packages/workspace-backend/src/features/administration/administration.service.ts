@@ -59,11 +59,12 @@ export class AdministrationService extends Context.Service<
     readonly loadOverview: (
       source: AdministrationOverviewSource
     ) => Effect.Effect<AdministrationOverview, EffectDrizzleQueryError>;
-    /**
-     * Reservations with a paid Nexi attempt awaiting refund work, or a
-     * customer's withdrawal owing a refund that its cancellation hasn't
-     * marked yet.
-     */
+    /** Reservations the needs-attention filter finds, refunds included. */
+    readonly countReservationsNeedingAttention: () => Effect.Effect<
+      number,
+      EffectDrizzleQueryError
+    >;
+    /** Reservations the needs-refund filter finds. */
     readonly countReservationsNeedingRefund: () => Effect.Effect<
       number,
       EffectDrizzleQueryError
@@ -193,6 +194,7 @@ export class AdministrationService extends Context.Service<
       const paymentAdministration = yield* PaymentAdministrationService;
       const readCore = yield* makeAdministrationReadCore;
       const {
+        countReservationsNeedingAttention,
         countReservationsNeedingRefund,
         listReservations,
         exportReservations,
@@ -218,6 +220,7 @@ export class AdministrationService extends Context.Service<
       return {
         loadOverviewSource,
         loadOverview,
+        countReservationsNeedingAttention,
         countReservationsNeedingRefund,
         listReservations,
         exportReservations,

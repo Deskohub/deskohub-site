@@ -789,6 +789,60 @@ test("restores a signed current-tier reserved-desk reservation into the form", a
   expectPreloadedFormAvailability(form);
 });
 
+describe("a workstation the form added before a reload", () => {
+  const autoAddedParams = {
+    coffee: "true",
+    date: "2099-08-01",
+    entryTier: "reserved-desk",
+    monitorOption: "2x32-qhd",
+    workstationOrigin: "auto-added",
+  };
+  const restoredReservation = decodeReservedDeskReservation({
+    kind: "cowork",
+    name: "Jan Novák",
+    email: janEmail,
+    phone: "+420712345678",
+    billing: defaultReservationBillingSelection,
+    entryTier: "reserved-desk",
+    coffee: true,
+    monitorOption: "2x27-qhd",
+    date: "2099-08-01",
+  });
+
+  test.each([
+    ["a marked workstation", autoAddedParams, true],
+    [
+      "a workstation the customer chose",
+      { ...autoAddedParams, workstationOrigin: undefined },
+      false,
+    ],
+    ["no workstation", { ...autoAddedParams, monitorOption: "none" }, false],
+  ])("reads the origin of %s", async (_, searchParams, autoAdded) => {
+    const form = await renderCoworkReservationForm({
+      locale: "en-US",
+      searchParams,
+    });
+
+    expect(form.initialValues.initialWorkstationAutoAdded).toBe(autoAdded);
+  });
+
+  test.each([
+    ["the edited selection's workstation", autoAddedParams, true],
+    ["the signed workstation", { workstationOrigin: "auto-added" }, false],
+  ])(
+    "reads the origin of %s after returning from Pay",
+    async (_, searchParams, autoAdded) => {
+      const form = await renderCoworkReservationForm({
+        locale: "en-US",
+        initialReservation: restoredReservation,
+        searchParams,
+      });
+
+      expect(form.initialValues.initialWorkstationAutoAdded).toBe(autoAdded);
+    }
+  );
+});
+
 describe("a linked customer's remembered cowork offer", () => {
   const linkedAccount = (
     lastReservation: CustomerLastReservationForKind<"cowork">

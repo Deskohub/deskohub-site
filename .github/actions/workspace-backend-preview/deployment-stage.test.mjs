@@ -129,6 +129,7 @@ test("only the caller's exact expected phases may account for the entire PR inve
       ),
     (s) => s.secretNames.delete(s.records[1].secretId),
     (s) => s.secretNames.delete(s.input.desired.environment_id + "-database"),
+    (s) => s.secretNames.delete(s.input.desired.environment_id + "-settings"),
     (s) => s.world.objects.delete(s.records[0].keys.worker),
     (s) => s.world.objects.delete(s.records[1].key),
     (s) => s.world.putObject(s.prefix + "extra.json", {}),

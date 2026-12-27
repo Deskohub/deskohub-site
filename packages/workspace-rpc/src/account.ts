@@ -4,6 +4,26 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 
+/** Why an account is refused, wherever a contract says so. */
+export const accountRefusalFields = {
+  reason: Schema.Literals([
+    "not-configured",
+    "unauthenticated",
+    "unverified-email",
+    "link-required",
+    "unavailable",
+  ]),
+  linkReason: Schema.optional(
+    Schema.Literals([
+      "not-found",
+      "ambiguous",
+      "unusable",
+      "claimed",
+      "deletion-requested",
+    ])
+  ),
+};
+
 /**
  * Why the account refused or couldn't serve the operation, as the website's
  * account sections classify it. `code` names the fixed, non-PII cause of an
@@ -12,22 +32,7 @@ import { CallerContext, RequireCustomer } from "./caller";
 export class AccountAccessRefused extends Schema.TaggedError<AccountAccessRefused>()(
   "AccountAccessRefused",
   {
-    reason: Schema.Literals([
-      "not-configured",
-      "unauthenticated",
-      "unverified-email",
-      "link-required",
-      "unavailable",
-    ]),
-    linkReason: Schema.optional(
-      Schema.Literals([
-        "not-found",
-        "ambiguous",
-        "unusable",
-        "claimed",
-        "deletion-requested",
-      ])
-    ),
+    ...accountRefusalFields,
     code: Schema.optional(
       Schema.Literals([
         "account-link.claim",
@@ -97,7 +102,8 @@ const ProfileCompletionReferralOutcome = Schema.Union([
 
 /** A profile as the visitor entered it, read with this default phone region. */
 export const AccountProfileUpdateRequest = Schema.Struct({
-  released: Schema.Boolean,
+  /** Ignored: the backend decides its switches itself. Older websites send it. */
+  released: Schema.optionalKey(Schema.Boolean),
   phoneRegion: Schema.NonEmptyString,
   profile: Schema.Struct(ProfileInput),
 });
@@ -107,7 +113,8 @@ export const AccountProfileUpdateRequest = Schema.Struct({
  * referral cookie, which the website keeps; the result says when to forget it.
  */
 export const AccountProfileCompletionRequest = Schema.Struct({
-  released: Schema.Boolean,
+  /** Ignored: the backend decides its switches itself. Older websites send it. */
+  released: Schema.optionalKey(Schema.Boolean),
   phoneRegion: Schema.NonEmptyString,
   profile: Schema.Struct({
     ...ProfileInput,

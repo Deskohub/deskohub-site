@@ -222,6 +222,7 @@ test("a drifted stage is refused from the start", async () => {
     (s) => s.world.putObject(s.prefix + "__outputs__.json", {}),
     (s) => s.records[1].policy.bindings[0].members.pop(),
     (s) => s.secretNames.delete(s.input.desired.environment_id + "-database"),
+    (s) => s.secretNames.delete(s.input.desired.environment_id + "-settings"),
   ]) {
     const sample = holding();
     change(sample);

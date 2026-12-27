@@ -210,6 +210,7 @@ const signIn = (input: {
               authenticationLayer,
               sectionsLayer,
               Layer.mock(DotyposService, {
+                getCustomer: () => Effect.succeedNone,
                 listReservations: () =>
                   Effect.succeed(input.reservations ?? []),
               })

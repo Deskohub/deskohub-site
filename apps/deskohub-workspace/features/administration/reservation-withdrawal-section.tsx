@@ -2,56 +2,18 @@ import type {
   AdministrationReservationWithdrawalType,
   AdministrationWorkspaceReservationIdType,
 } from "@deskohub/workspace-admin-api";
-import { AlertCircle, CheckCircle2, Clock } from "lucide-react";
 import { type Locale, m as reservationMessages } from "@/features/i18n";
-import {
-  StatusBadge,
-  type StatusTone,
-} from "@/shared/components/ui/status-badge";
 import { formatMoney } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
 import type { AdministrationCustomer } from "./customer-identity";
-import { formatAdministrationDateTime } from "./formatters";
 import { m } from "./i18n";
 import { ReservationWithdrawalRetry } from "./reservation-withdrawal-retry";
-
-type AdministrationWithdrawalStep =
-  AdministrationReservationWithdrawalType["steps"][number];
-
-const settlementTone = {
-  settled: "positive",
-  in_progress: "progress",
-  needs_attention: "attention",
-} as const satisfies Record<
-  AdministrationReservationWithdrawalType["settlement"],
-  StatusTone
->;
-
-const settlementLabel = (
-  settlement: AdministrationReservationWithdrawalType["settlement"],
-  locale: Locale
-) =>
-  ({
-    settled: m.administrationWithdrawalSettled,
-    in_progress: m.administrationWithdrawalInProgress,
-    needs_attention: m.administrationWithdrawalNeedsAttention,
-  })[settlement]({}, { locale });
-
-const stepLabel = (
-  step: AdministrationWithdrawalStep["step"],
-  locale: Locale
-) =>
-  ({
-    receipt: m.administrationWithdrawalStepReceipt,
-    operator_notice: m.administrationWithdrawalStepOperatorNotice,
-    contract_cancellation: m.administrationWithdrawalStepCancellation,
-  })[step]({}, { locale });
-
-const pragueTime = (value: string, locale: Locale) =>
-  m.administrationWithdrawalPragueTime(
-    { time: formatAdministrationDateTime(value, locale) },
-    { locale }
-  );
+import {
+  WithdrawalSettlementBadge,
+  WithdrawalSteps,
+  withdrawalPragueTime,
+  withdrawalStepLabel,
+} from "./withdrawal-steps";
 
 /**
  * A customer's online withdrawal from the reservation: when, who, what is
@@ -88,9 +50,10 @@ export function ReservationWithdrawalSection({
         <h2 className="text-xl" id="withdrawal-heading">
           {m.administrationWithdrawalHeading({}, { locale })}
         </h2>
-        <StatusBadge tone={settlementTone[withdrawal.settlement]}>
-          {settlementLabel(withdrawal.settlement, locale)}
-        </StatusBadge>
+        <WithdrawalSettlementBadge
+          locale={locale}
+          settlement={withdrawal.settlement}
+        />
       </div>
 
       <ReservationWithdrawalRetry locale={locale} reservationId={reservationId}>
@@ -100,7 +63,7 @@ export function ReservationWithdrawalSection({
               {m.administrationWithdrawalFailingTitle(
                 {
                   steps: failing
-                    .map((step) => stepLabel(step.step, locale))
+                    .map((step) => withdrawalStepLabel(step.step, locale))
                     .join(", "),
                 },
                 { locale }
@@ -119,7 +82,7 @@ export function ReservationWithdrawalSection({
             {m.administrationWithdrawalSubmitted({}, { locale })}
           </dt>
           <dd className="mt-1 font-semibold">
-            {pragueTime(withdrawal.submittedAt, locale)}
+            {withdrawalPragueTime(withdrawal.submittedAt, locale)}
           </dd>
         </div>
         <div className="min-w-0">
@@ -178,86 +141,7 @@ export function ReservationWithdrawalSection({
         </div>
       </dl>
 
-      <h3 className="mt-6 text-xs font-semibold uppercase tracking-[0.12em] text-navy-blue/55">
-        {m.administrationWithdrawalSteps({}, { locale })}
-      </h3>
-      <ol className="mt-2 divide-y divide-navy-blue/10 rounded-lg border border-navy-blue/10">
-        {withdrawal.steps.map((step) => (
-          <WithdrawalStepRow key={step.step} locale={locale} step={step} />
-        ))}
-      </ol>
+      <WithdrawalSteps locale={locale} steps={withdrawal.steps} />
     </section>
-  );
-}
-
-const stepProgressIcon = {
-  done: { Icon: CheckCircle2, iconClassName: "text-aquamarine-ink" },
-  failed: { Icon: AlertCircle, iconClassName: "text-red-700" },
-  pending: { Icon: Clock, iconClassName: "text-navy-blue/45" },
-} as const satisfies Record<
-  AdministrationWithdrawalStep["status"],
-  { readonly Icon: typeof Clock; readonly iconClassName: string }
->;
-
-const stepProgressText = (
-  step: AdministrationWithdrawalStep,
-  locale: Locale
-) => {
-  if (step.doneAt) {
-    return m.administrationWithdrawalStepDone(
-      { time: pragueTime(step.doneAt, locale) },
-      { locale }
-    );
-  }
-  return step.status === "pending"
-    ? m.administrationWithdrawalStepPending({}, { locale })
-    : m.administrationWithdrawalStepFailed(
-        { attempts: step.attempts },
-        { locale }
-      );
-};
-
-function WithdrawalStepRow({
-  locale,
-  step,
-}: {
-  readonly locale: Locale;
-  readonly step: AdministrationWithdrawalStep;
-}) {
-  const progress = step.status;
-  const failed = progress === "failed";
-  const { Icon, iconClassName } = stepProgressIcon[progress];
-  return (
-    <li className="flex min-w-0 items-start gap-3 px-4 py-3 text-sm">
-      <Icon
-        aria-hidden="true"
-        className={cn("mt-0.5 size-4 shrink-0", iconClassName)}
-      />
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold">{stepLabel(step.step, locale)}</p>
-        <p
-          className={cn(
-            "mt-0.5",
-            failed ? "text-admin-danger-strong" : "text-navy-blue/65"
-          )}
-        >
-          {stepProgressText(step, locale)}
-        </p>
-        {failed && (
-          <p className="mt-1 text-navy-blue/65">
-            <span className="font-mono text-xs">{step.failureCode}</span>
-            {step.retryAt && (
-              <>
-                {" · "}
-                {m.administrationWithdrawalNextRetry(
-                  { time: pragueTime(step.retryAt, locale) },
-                  { locale }
-                )}
-              </>
-            )}
-          </p>
-        )}
-      </div>
-    </li>
   );
 }

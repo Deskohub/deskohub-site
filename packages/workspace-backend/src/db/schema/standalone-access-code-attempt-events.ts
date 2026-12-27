@@ -9,13 +9,15 @@ import type {
 import type { StandaloneAccessCodeAttemptEventId } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
 import {
   type StandaloneAccessCodeProviderVariance,
-  type StandaloneAccessCodeSource,
   standaloneAccessCodeAttemptEventKinds,
   standaloneAccessCodeFailureCodes,
-  standaloneAccessCodeSources,
   standaloneAccessCodeTerminalEventKinds,
 } from "@deskohub/workspace-domain/features/access-codes/standalone-access-code";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  type AdministrationSource,
+  administrationSources,
+} from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -50,7 +52,7 @@ export const standaloneAccessCodeAttemptEvents = pgTable(
       .$type<CustomerAccountId>()
       .references(() => authUser.id, { onDelete: "set null" }),
     actorAccountEmail: sensitiveText("actor_account_email"),
-    source: text("source").notNull().$type<StandaloneAccessCodeSource>(),
+    source: text("source").notNull().$type<AdministrationSource>(),
     name: text("name")
       .notNull()
       .$type<AdministrationStandaloneAccessCodeName>(),
@@ -104,7 +106,7 @@ export const standaloneAccessCodeAttemptEvents = pgTable(
     ),
     check(
       "standalone_access_code_attempt_events_source_check",
-      sql`${t.source} in (${quotedSqlList(standaloneAccessCodeSources)})`
+      sql`${t.source} in (${quotedSqlList(administrationSources)})`
     ),
     check(
       "standalone_access_code_attempt_events_variance_check",

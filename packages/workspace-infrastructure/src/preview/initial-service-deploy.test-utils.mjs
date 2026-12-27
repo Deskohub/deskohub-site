@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { extendFixture } from "./request-history.test-utils.mjs";
 import { randomUUID } from "node:crypto";
 import { previewSandboxProject } from "@deskohub/workspace-cloud-run/preview-environment";
 import { initialDatabaseFixture } from "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
@@ -98,7 +99,7 @@ export const initialServiceSandbox = (options) => {
       },
       after,
     );
-    const db = initialDatabaseFixture(run.desired, run.options.request);
+    const db = initialDatabaseFixture(run.desired, run.options.request, undefined, foundation.sandbox.secrets);
     const { project, region, services, pr_number } = run.desired.resources;
     const api = `projects/${project}/locations/${region}/services/${services.api}`;
     const probes = [];
@@ -120,5 +121,5 @@ export const initialServiceSandbox = (options) => {
     return { ...run, db, probes, runtime, probe, options: { ...run.options, request: db.request, sendFrontend, acceptRuntimeBinding: runtime.accept } };
   };
   const forPr = (suite, number, before, after) => forBuild(firstRollout(suite, number), before, after);
-  return { ...foundation, running, operations, forPr, forBuild, recordVersions };
+  return extendFixture(foundation, { running, operations, forPr, forBuild, recordVersions });
 };

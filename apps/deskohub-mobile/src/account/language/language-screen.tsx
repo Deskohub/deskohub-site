@@ -43,6 +43,9 @@ export function LanguageScreen() {
         choices={languageChoices}
         selected={locale}
         disabled={state.status === "saving"}
+        // A pick is saved and changes the whole page, so looking through the
+        // list with the arrow keys picks nothing.
+        arrowKeys="focus"
         // Picking the language already shown saves it too: an account
         // without a saved language shows the device's.
         onSelect={(chosen) => save({ locale: chosen, show })}

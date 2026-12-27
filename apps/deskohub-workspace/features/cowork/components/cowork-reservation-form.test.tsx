@@ -6,6 +6,7 @@ import {
   expect,
   mock,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
@@ -81,6 +82,7 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
+import { isLinkedWorkstationAutoAdded } from "../cowork-workstation-origin-link";
 import { formatCoworkOvernightStay } from "./cowork-stay-display";
 
 const testEmailAddressForAda = testEmailAddress("ada");
@@ -1133,6 +1135,57 @@ describe("CoworkReservationForm advertised pricing", () => {
     });
     expect(getAdvertisedPrices).not.toHaveBeenCalled();
     expect(fetchCalls).not.toHaveBeenCalled();
+  });
+
+  test("announces two closures with the same hours apart", () => {
+    workspaceUseSearchParams.mockReturnValue(new URLSearchParams());
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    const initialValues = {
+      ...coworkReservationDefaultValues,
+      date: "2099-07-30",
+    };
+    const notice = { date: "2099-07-30", startsAt: "00:00", endsAt: "24:00" };
+
+    try {
+      const view = renderForm({
+        initialValues,
+        initialAvailability: Object.values(
+          getCoworkAvailabilityQueries({
+            ...initialValues,
+            today: "2099-07-30",
+          })
+        ).map((query) => ({
+          query,
+          availability: {
+            ...availabilityResponse,
+            from: query.from,
+            to: query.to,
+            notices: [
+              { ...notice, summary: "Synthetic closure A" },
+              { ...notice, summary: "Synthetic closure B" },
+            ],
+          },
+          loadedAt: Date.now(),
+        })),
+        today: "2099-07-30",
+      });
+
+      expect(
+        view.getAllByText(
+          m.reservationAvailabilityPartialNotice(
+            { startsAt: notice.startsAt, endsAt: notice.endsAt },
+            { locale: "en-US" }
+          )
+        )
+      ).toHaveLength(2);
+      expect(
+        consoleError.mock.calls.filter(([message]) =>
+          String(message).includes("same key")
+        )
+      ).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   test("shows validation messages when required customer fields are empty", async () => {
@@ -2867,6 +2920,253 @@ describe("CoworkReservationForm advertised pricing", () => {
         "input[type='radio'][value='2x27-4k']"
       )?.checked
     ).toBe(true);
+  });
+
+  describe("the workstation switch and its address", () => {
+    const requiredDate = dateOffsetFromToday(1);
+    const availableDate = dateOffsetFromToday(2);
+    let originalHref = "";
+
+    const workstationSwitch = (view: ReturnType<typeof renderForm>) =>
+      view.getByRole("switch", { name: "Monitor workstation" });
+    const isWorkstationOn = (view: ReturnType<typeof renderForm>) =>
+      workstationSwitch(view).getAttribute("aria-checked") === "true";
+    const monitorList = (view: ReturnType<typeof renderForm>) =>
+      view.container.querySelector("[data-cowork-monitor-options]");
+    const linkedParam = (name: string) =>
+      new URL(window.location.href).searchParams.get(name);
+    const waitForCheckout = (view: ReturnType<typeof renderForm>) =>
+      waitFor(() => {
+        expect(
+          view
+            .getByRole("button", { name: "Continue" })
+            .hasAttribute("disabled")
+        ).toBe(false);
+      });
+    const submitReservation = async (view: ReturnType<typeof renderForm>) => {
+      await waitForCheckout(view);
+      await continueAndSubmitReservation(
+        elementOf(
+          view.getByRole("button", { name: "Continue" }),
+          HTMLButtonElement
+        )
+      );
+      await waitFor(() => {
+        expect(executeAsync).toHaveBeenCalledTimes(1);
+      });
+      return firstCheckoutSubmission();
+    };
+
+    beforeEach(() => {
+      originalHref = window.location.href;
+      window.happyDOM.setURL("https://deskohub.test/en-US/reservation/cowork");
+      getAdvertisedPrices.mockImplementation((requests) =>
+        Promise.resolve(
+          advertisedPricesResult(requests, getCoworkAdvertisedPriceResponse)
+        )
+      );
+      stubFetch((request: RequestInfo | URL) => {
+        const url = String(request);
+        if (!url.startsWith("/api/workspace/availability")) {
+          return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+        }
+        const searchParams = new URL(url, "http://localhost").searchParams;
+        const date = searchParams.get("date");
+        return Promise.resolve(
+          jsonResponse(
+            date === requiredDate
+              ? requiredWorkstationAvailability(
+                  date,
+                  searchParams.get("monitorOption")
+                )
+              : { ...availabilityResponse, date: date ?? undefined }
+          )
+        );
+      });
+    });
+
+    afterEach(() => {
+      window.happyDOM.setURL(originalHref);
+    });
+
+    test("switches off a workstation the form opened with", async () => {
+      const view = renderForm({
+        initialValues: reservedDeskFormValues(availableDate, "2x27-qhd"),
+      });
+      await waitForCheckout(view);
+      expect(isWorkstationOn(view)).toBe(true);
+
+      await act(async () => fireEvent.click(workstationSwitch(view)));
+
+      expect(isWorkstationOn(view)).toBe(false);
+      expect(monitorList(view)).toBeNull();
+      expect(linkedParam("monitorOption")).toBe("none");
+
+      await act(async () => fireEvent.click(workstationSwitch(view)));
+      expect(isWorkstationOn(view)).toBe(true);
+      expect(monitorList(view)).not.toBeNull();
+
+      await act(async () => fireEvent.click(workstationSwitch(view)));
+      const submission = await submitReservation(view);
+      expect(submission.reservation?.monitorOption).toBeUndefined();
+      expect(submission.advertisedPriceToken).toBe(
+        "sealed-reserved-desk-advertised-price"
+      );
+    });
+
+    test("marks a workstation the form added in the address until the customer chooses one", async () => {
+      const view = renderForm({
+        initialValues: reservedDeskFormValues(requiredDate),
+      });
+      await waitForCheckout(view);
+      expect(linkedParam("monitorOption")).toBe("2x32-qhd");
+      expect(linkedParam("workstationOrigin")).toBe("auto-added");
+
+      await act(async () =>
+        fireEvent.click(
+          elementOf(
+            view.container.querySelector(
+              "input[type='radio'][value='2x27-4k']"
+            ),
+            HTMLInputElement
+          )
+        )
+      );
+
+      expect(linkedParam("monitorOption")).toBe("2x27-4k");
+      expect(linkedParam("workstationOrigin")).toBeNull();
+    });
+
+    test("removes a workstation it added before a reload once the day no longer requires one", async () => {
+      window.happyDOM.setURL(
+        "https://deskohub.test/en-US/reservation/cowork?workstationOrigin=auto-added"
+      );
+      const view = renderForm({
+        initialValues: reservedDeskFormValues(requiredDate, "2x32-qhd"),
+        initialWorkstationAutoAdded: true,
+      });
+      await waitForCheckout(view);
+      expect(isWorkstationOn(view)).toBe(true);
+      expect(workstationSwitch(view).hasAttribute("disabled")).toBe(true);
+
+      await selectCalendarDate(view, availableDate);
+
+      await waitFor(() => {
+        expect(isWorkstationOn(view)).toBe(false);
+        expect(monitorList(view)).toBeNull();
+        expect(linkedParam("monitorOption")).toBe("none");
+        expect(linkedParam("workstationOrigin")).toBeNull();
+      });
+      const submission = await submitReservation(view);
+      expect(submission.reservation?.monitorOption).toBeUndefined();
+      expect(submission.advertisedPriceToken).toBe(
+        "sealed-reserved-desk-advertised-price"
+      );
+    });
+
+    test("keeps the workstation's origin out of the submitted reservation", async () => {
+      const view = renderForm({
+        initialValues: reservedDeskFormValues(requiredDate),
+      });
+      await waitForCheckout(view);
+      expect(linkedParam("workstationOrigin")).toBe("auto-added");
+
+      const submission = await submitReservation(view);
+      expect(submission.reservation?.monitorOption).toBe("2x32-qhd");
+      const submitted = JSON.stringify(executeAsync.mock.calls[0]?.[0]);
+      expect(submitted).not.toContain("workstationAutoAdded");
+      expect(submitted).not.toContain("workstationOrigin");
+    });
+
+    test.each([
+      ["another monitor", "2x27-4k"],
+      ["the monitor the form had added", "2x32-qhd"],
+    ] as const)(
+      "keeps %s chosen through the site tool after a reload",
+      async (_, monitorOption) => {
+        const availabilityFetch = globalThis.fetch;
+        const endpoint = mockAgentToolEndpoint(({ params }) =>
+          agentToolEventStream({
+            structuredContent:
+              params.name === "get_quote"
+                ? {
+                    family: "cowork",
+                    total: { amount: "530.00", currency: "CZK" },
+                    regular_price: { amount: "530.00", currency: "CZK" },
+                    quoted_at: "2099-07-29T08:00:00Z",
+                    reservation_url: `https://deskohub.test/reservation/cowork?entryTier=reserved-desk&date=${requiredDate}&coffee=true&monitorOption=${monitorOption}`,
+                  }
+                : {},
+          })
+        );
+        const agentToolFetch = globalThis.fetch;
+        globalThis.fetch = Object.assign(
+          (...args: Parameters<typeof fetch>) =>
+            (String(args[0]) === "/api/mcp"
+              ? agentToolFetch
+              : availabilityFetch)(...args),
+          { preconnect: agentToolFetch.preconnect }
+        );
+        const modelContext = installFakeModelContext();
+
+        try {
+          const view = renderForm({
+            checkoutCustomer: { status: "signed-out" },
+            initialValues: {
+              ...reservedDeskFormValues(requiredDate),
+              name: "",
+              email: "",
+              phone: "",
+            },
+          });
+          await waitForCheckout(view);
+          expect(linkedParam("workstationOrigin")).toBe("auto-added");
+          act(() => publishQuoteTool(publishedQuoteTool));
+          await waitFor(() => {
+            expect(modelContext.registered.has("prepare_reservation")).toBe(
+              true
+            );
+          });
+
+          const result = await modelContext
+            .getTool("prepare_reservation")
+            .execute({
+              family: "cowork",
+              date: requiredDate,
+              tier: "reserved-desk",
+              monitor_option: monitorOption,
+            });
+
+          expect(result).toMatchObject({
+            error: { code: "contact_details_required" },
+          });
+          await waitFor(() => {
+            expect(linkedParam("monitorOption")).toBe(monitorOption);
+            expect(linkedParam("workstationOrigin")).toBeNull();
+          });
+          view.unmount();
+        } finally {
+          act(() => publishQuoteTool(undefined));
+          modelContext.uninstall();
+          endpoint.restore();
+          globalThis.fetch = availabilityFetch;
+        }
+
+        const reloaded = renderForm({
+          initialValues: reservedDeskFormValues(requiredDate, monitorOption),
+          initialWorkstationAutoAdded: isLinkedWorkstationAutoAdded(
+            new URL(window.location.href).searchParams,
+            { monitorOption }
+          ),
+        });
+        await waitForCheckout(reloaded);
+        await selectCalendarDate(reloaded, availableDate);
+        await waitForCheckout(reloaded);
+
+        expect(isWorkstationOn(reloaded)).toBe(true);
+        expect(linkedParam("monitorOption")).toBe(monitorOption);
+      }
+    );
   });
 
   test("starts the calendar at the Prague workspace date instead of the browser date", async () => {

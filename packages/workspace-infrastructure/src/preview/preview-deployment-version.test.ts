@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { runOnRealClock } from "../real-clock.test-utils";
 import {
   type PreviewDeploymentVersion,
   readPreviewDeploymentVersion,
@@ -26,6 +27,8 @@ import {
   versionMetadata,
   versionNameOf,
 } from "./preview-deployment-version.test-utils";
+
+runOnRealClock();
 
 const name = versionNameOf();
 const adderToken = "synthetic-adder";

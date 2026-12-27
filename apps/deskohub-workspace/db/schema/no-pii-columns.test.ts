@@ -165,6 +165,10 @@ const allowedColumns = new Map([
     "public.reservation_access_grants.access_name",
     "Igloohome credential label built from the grant ID",
   ],
+  [
+    "public.reservation_access_pins.access_name",
+    "Igloohome credential label built from the grant ID",
+  ],
 ]);
 
 describe("database schema no-PII persistence", () => {

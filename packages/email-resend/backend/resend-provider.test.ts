@@ -44,6 +44,7 @@ type SendResponse =
       readonly error: {
         readonly message: string;
         readonly statusCode?: number;
+        readonly name?: string;
       };
     }
   | { readonly data?: never; readonly error: UnclassifiedRefusal };
@@ -345,8 +346,14 @@ describe("single durable Resend attempt", () => {
 
 describe("ResendEmailProvider", () => {
   const refusal =
-    (statusCode: number, errorMessage = "Refused"): SendImplementation =>
-    async () => ({ error: { statusCode, message: errorMessage } });
+    (
+      statusCode: number,
+      errorMessage = "Refused",
+      name?: string
+    ): SendImplementation =>
+    async () => ({
+      error: { statusCode, message: errorMessage, ...(name && { name }) },
+    });
   const unclassifiedRefusal =
     (error: UnclassifiedRefusal): SendImplementation =>
     async () => ({ error });
@@ -401,6 +408,15 @@ describe("ResendEmailProvider", () => {
       failureKind: "unknown-outcome",
       code: "http-409",
       attempts: 4,
+      continuesChain: false,
+    },
+    {
+      name: "409 idempotency key reused with other content",
+      respond: refusal(409, "Refused", "invalid_idempotent_request"),
+      tag: "NetworkError",
+      failureKind: "unknown-outcome",
+      code: resendIdempotencyMismatchCode,
+      attempts: 1,
       continuesChain: false,
     },
     {
@@ -578,12 +594,29 @@ describe("ResendEmailProvider", () => {
     expect(send.mock.calls[0]?.[0]?.tags).toBeUndefined();
   });
 
-  for (const [env, single, batch] of [
-    [{ VERCEL_ENV: "production" }, "5 seconds", "10 seconds"],
-    [{ VERCEL_ENV: "preview" }, "30 seconds", "30 seconds"],
-    [{}, "30 seconds", "30 seconds"],
+  for (const [host, env, single, batch] of [
+    [
+      "the production backend",
+      { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+      "5 seconds",
+      "10 seconds",
+    ],
+    [
+      "a preview backend, whatever VERCEL_ENV says",
+      { WORKSPACE_DEPLOYMENT_STAGE: "preview", VERCEL_ENV: "production" },
+      "30 seconds",
+      "30 seconds",
+    ],
+    [
+      "production on Vercel",
+      { VERCEL_ENV: "production" },
+      "5 seconds",
+      "10 seconds",
+    ],
+    ["a Vercel preview", { VERCEL_ENV: "preview" }, "30 seconds", "30 seconds"],
+    ["an unnamed deployment", {}, "30 seconds", "30 seconds"],
   ] as const) {
-    test(`times out each stalled attempt after ${single} (batch ${batch}) in ${env.VERCEL_ENV ?? "an unnamed deployment"}`, async () => {
+    test(`times out each stalled attempt after ${single} (batch ${batch}) on ${host}`, async () => {
       const sendSignals: AbortSignal[] = [];
       const batchSignals: AbortSignal[] = [];
       send = mock<SendImplementation>((_, options) => {

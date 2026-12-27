@@ -2,12 +2,14 @@ import type {
   CustomerAccountState,
   CustomerAvailability,
   CustomerBookableDates,
-  CustomerBookedSelection,
   CustomerBookingSelection,
   CustomerOffering,
 } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
-import { bookingPreselectionKey } from "../booking-preselection";
+import {
+  type BookingPreselection,
+  bookingPreselectionKey,
+} from "../booking-preselection";
 import { detailsAccess } from "../checkout-screen/details-form";
 import {
   canAddOfficePerson,
@@ -62,7 +64,7 @@ export const openingOfficeDraft = ({
   bookableDates,
 }: {
   readonly kept: Option.Option<KeptOfficeDraft>;
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
   /** The office offering's bookable dates. */
   readonly bookableDates: CustomerBookableDates;
 }): OfficeDraft => {

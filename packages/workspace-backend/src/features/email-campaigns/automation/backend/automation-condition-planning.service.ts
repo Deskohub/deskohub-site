@@ -18,6 +18,10 @@ import {
 import { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
 import {
+  automationRunTriggerColumns,
+  withAutomationRunTrigger,
+} from "./automation-run-trigger";
+import {
   automationRunStepKind,
   loadAutomationVersionFlows,
 } from "./automation-version-flows";
@@ -76,9 +80,7 @@ export class AutomationConditionPlanning extends Context.Service<
             versionId: runs.versionId,
             stepId: runs.stepId,
             dotyposCustomerId: runs.dotyposCustomerId,
-            triggerKind: runs.triggerKind,
-            triggerAt: runs.triggerAt,
-            triggerReservationId: runs.triggerReservationId,
+            ...automationRunTriggerColumns,
           })
           .from(runs)
           .where(
@@ -90,7 +92,8 @@ export class AutomationConditionPlanning extends Context.Service<
             )
           )
           .orderBy(runs.id)
-          .for("update", { skipLocked: true });
+          .for("update", { skipLocked: true })
+          .pipe(Effect.map((rows) => rows.map(withAutomationRunTrigger)));
         const flowOf = yield* loadAutomationVersionFlows(
           db,
           locked.map((run) => run.versionId)

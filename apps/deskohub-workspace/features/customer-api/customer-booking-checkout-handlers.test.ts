@@ -1,3 +1,8 @@
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import {
+  getPublishedPaymentDocuments,
+  publishedPaymentDocuments,
+} from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import "@/shared/testing/workspace-test-env";
 
@@ -49,13 +54,13 @@ import {
   DiscountProviderError,
 } from "@/features/discounts/errors";
 import { releaseGateForRunOverFlags } from "@/features/feature-flags/backend/release-cohorts.test-utils";
-import { getPaymentSubmitLegalDocuments } from "@/features/legal/payment-submit-evidence";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import {
   InviteeEmail,
   OfficePeopleIssue,
 } from "@/features/office/office-people";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { ReferralServiceMock } from "@/features/referrals/referral.service.mock";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
@@ -290,6 +295,7 @@ describe("createCheckout", () => {
     expect(await response.json()).toEqual({
       _tag: "CustomerSelectionUnavailable",
       reason: "availability_changed",
+      entryPackUnavailable: true,
     });
     expect(preparation.inputs).toEqual([]);
   });
@@ -844,6 +850,44 @@ describe("createCheckout", () => {
       expect(roomLine).toBeDefined();
       expect(roomLine).not.toHaveProperty("earlySetup");
     });
+
+    test.each([
+      {
+        family: "cowork",
+        tier: "open-space",
+        date: workspaceDateFromToday(2),
+      },
+      { family: "office", seats: 1, date: workspaceDateFromToday(2) },
+    ] as const)(
+      "refuses a $family checkout that asks for it, before any hold",
+      async (selection) => {
+        const preparation = recordingPreparation(readyHold);
+        const api = makeCustomerApiTestServer({
+          bookingCheckout: checkoutWith({
+            inventory: officeInventory,
+            operations: operationsWith(preparation),
+            releases: {
+              referral: ReferralReleaseGate.fromDecision(false),
+              office: OfficeReleaseGate.fromDecision(true),
+              overnightStay: OvernightStayReleaseGate.fromDecision(false),
+            },
+          }),
+        });
+
+        const response = await api.handle(
+          customerApiRequest(
+            createCheckout(createBody({ selection, earlySetup: true }))
+          )
+        );
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({
+          _tag: "CustomerBookingSelectionInvalid",
+          field: "earlySetup",
+        });
+        expect(preparation.inputs).toEqual([]);
+      }
+    );
   });
 });
 
@@ -1576,9 +1620,9 @@ describe("acceptCheckoutPriceChange", () => {
 });
 
 describe("submitCheckout", () => {
-  const currentDocuments = getPaymentSubmitLegalDocuments("en-US").map(
-    ({ key, hash }) => ({ key, hash })
-  );
+  const currentDocuments = listPaymentSubmitDocuments(
+    getPublishedPaymentDocuments("en-US", false)
+  ).map(({ key, hash }) => ({ key, hash }));
   const submitBody = (
     overrides: Partial<typeof SubmitCustomerCheckout.Encoded> = {}
   ): typeof SubmitCustomerCheckout.Encoded => ({
@@ -1632,6 +1676,98 @@ describe("submitCheckout", () => {
     );
 
   testCustomerEndpointGuards(submit());
+
+  test.each(["cs-CZ", "en-US"] as const)(
+    "accepts only the %s terms that cover automatic renewal once it is offered",
+    async (locale) => {
+      const checkout = paymentRequired();
+      const api = makeCustomerApiTestServer({
+        bookingCheckout: {
+          operations: operationsWith(),
+          checkout: checkout.layer,
+        },
+        bookingCatalog: {
+          paymentDocuments: publishedPaymentDocuments(
+            CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(true)
+          ),
+        },
+      });
+      const accepting = async (unlimitedAutoRenewalEnabled: boolean) => {
+        const response = await api.handle(
+          customerApiRequest(
+            submit(
+              submitBody({
+                locale,
+                acceptedLegalDocuments: listPaymentSubmitDocuments(
+                  getPublishedPaymentDocuments(
+                    locale,
+                    unlimitedAutoRenewalEnabled
+                  )
+                ).map(({ key, hash }) => ({ key, hash })),
+              })
+            )
+          )
+        );
+        return response.json();
+      };
+
+      expect(await accepting(false)).toEqual({
+        _tag: "CustomerLegalDocumentsChanged",
+      });
+      expect(checkout.submissions.count).toBe(0);
+      expect(await accepting(true)).toMatchObject({
+        status: "payment_required",
+      });
+    }
+  );
+
+  test.each([
+    [false, true],
+    [true, false],
+  ])(
+    "records the versions it checked when the renewal release moves from %s to %s meanwhile",
+    async (whenChecked, afterwards) => {
+      const checkout = paymentRequired();
+      const decisions = [whenChecked];
+      const api = makeCustomerApiTestServer({
+        bookingCheckout: {
+          operations: operationsWith(),
+          checkout: checkout.layer,
+        },
+        bookingCatalog: {
+          paymentDocuments: publishedPaymentDocuments(
+            Layer.unwrap(
+              Effect.sync(() =>
+                CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(
+                  decisions.shift() ?? afterwards
+                )
+              )
+            )
+          ),
+        },
+      });
+      const accepted = getPublishedPaymentDocuments("en-US", whenChecked);
+      const response = await api.handle(
+        customerApiRequest(
+          submit(
+            submitBody({
+              acceptedLegalDocuments: listPaymentSubmitDocuments(accepted).map(
+                ({ key, hash }) => ({ key, hash })
+              ),
+            })
+          )
+        )
+      );
+
+      expect(await response.json()).toMatchObject({
+        status: "payment_required",
+      });
+      expect(checkout.submissions.inputs).toEqual([
+        expect.objectContaining({ documents: accepted }),
+      ]);
+      expect(decisions).toEqual([]);
+    }
+  );
 
   test.each([true, false])(
     "saved card submission with gate open = %s",

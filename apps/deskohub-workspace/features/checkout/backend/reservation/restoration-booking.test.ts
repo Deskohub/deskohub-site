@@ -322,6 +322,19 @@ describe("getRestorationBooking", () => {
     });
   }
 
+  test("books an Open Space day held until 17:00, as days booked before the longer hours are", async () => {
+    const [cowork] = kinds;
+    const record = { ...cowork.record, endDate: "2099-01-01T16:00:00Z" };
+
+    const result = await run({
+      details: cowork.details,
+      record,
+      findSnapshot: () => Effect.succeed(coworkSnapshot),
+    });
+
+    expect(result.booking).toEqual(bookingOf(record, 1));
+  });
+
   test("refuses unreadable record bounds", async () => {
     const [cowork] = kinds;
 

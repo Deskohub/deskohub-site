@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useLayoutEffect } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import * as CookieConsent from "vanilla-cookieconsent";
 import "vanilla-cookieconsent/dist/cookieconsent.css";
 import {
@@ -8,7 +8,7 @@ import {
   subscribeAnalyticsAccountIdentity,
 } from "@/features/account/analytics-identity";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import type { Locale } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
 import { resolveSilentAnalyticsGrantForDevice } from "@/features/legal/actions";
 import type { ConsentCategory } from "@/shared/utils/consent-cookie";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
@@ -41,11 +41,15 @@ type ConsentBannerProps = {
  * session is known, unless the signed-in account's current decision is a
  * grant for the current privacy notice: the device then accepts analytics
  * only, without the banner (a silent grant).
+ *
+ * The banner takes focus as it appears, unless that would interrupt the
+ * visitor (`isVisitorBusy`); a status region then announces it instead.
  */
 export function ConsentBanner({ locale, revision }: ConsentBannerProps) {
   // Layout effects run before every passive effect, where consent is read.
   useLayoutEffect(() => bindVisitorConsentRevision(revision), [revision]);
 
+  const [announced, setAnnounced] = useState(false);
   const silentGrant = useWorkspaceAction(
     resolveSilentAnalyticsGrantForDevice,
     {}
@@ -80,7 +84,10 @@ export function ConsentBanner({ locale, revision }: ConsentBannerProps) {
     ]);
     void vendorRuns.then(() => {
       if (active && vendorRendered()) {
-        stopPrompting = promptForConsentChoice(askForAccountGrant);
+        stopPrompting = promptForConsentChoice({
+          askForAccountGrant,
+          onFocusWithheld: () => setAnnounced(true),
+        });
       }
     });
 
@@ -90,6 +97,7 @@ export function ConsentBanner({ locale, revision }: ConsentBannerProps) {
     // mode here too, so a withdrawal elsewhere stops this tab's tags. This
     // neither re-announces nor queues consent_update.
     const stopFollowingConsent = visitorConsent.subscribe(() => {
+      if (visitorConsent.hasChoice()) setAnnounced(false);
       const accepted = visitorConsent.acceptedCategories();
       if (appliedCategories === accepted.join(",")) return;
       applyGoogleConsent(accepted, { announceToTagManager: false });
@@ -103,7 +111,14 @@ export function ConsentBanner({ locale, revision }: ConsentBannerProps) {
     };
   }, [locale, revision]);
 
-  return null;
+  // The explicit aria-live keeps the region exposed while a modal dialog hides
+  // the rest of the page.
+  return (
+    <p aria-live="polite" className="sr-only" role="status">
+      {announced &&
+        `${m.cookieConsentConsentModalTitle({}, { locale })} ${m.cookieConsentConsentModalDescription({}, { locale })}`}
+    </p>
+  );
 }
 
 // The vendor's run is asynchronous, and a run while it already runs (a
@@ -139,6 +154,65 @@ function applyConsent(options: GoogleConsentUpdateOptions) {
  */
 const vendorRendered = () => document.getElementById("cc-main") !== null;
 
+const openPopUp =
+  ':is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])[data-state="open"]';
+// A pop-up's trigger counts too: its pop-up may still be loading, as the
+// booking calendar's does, and losing focus cancels it.
+const controlInUse =
+  'input, textarea, select, [contenteditable="true"], [aria-haspopup]';
+
+/**
+ * Whether taking focus now would interrupt the visitor: it would close an
+ * open pop-up or stop their typing.
+ */
+const isVisitorBusy = () =>
+  document.querySelector(openPopUp) !== null ||
+  document.activeElement?.matches(controlInUse) === true;
+
+/**
+ * Shows the banner. The vendor always focuses it, twice and only after a
+ * delay, and has no option against it, so each attempt is checked as it comes.
+ */
+function showBanner(onFocusWithheld: () => void) {
+  CookieConsent.show(true);
+  const banner = document.querySelector("#cc-main .cm");
+  const focusTarget = banner?.querySelector<HTMLElement>(
+    ':scope > [tabindex="-1"]'
+  );
+  if (!(banner && focusTarget)) return;
+
+  focusTarget.focus = (options) => {
+    if (!isVisitorBusy()) {
+      HTMLElement.prototype.focus.call(focusTarget, options);
+      return;
+    }
+    // The page stays usable beside the banner. Without focus in it,
+    // aria-modal would make VoiceOver skip what the visitor is using.
+    banner.removeAttribute("aria-modal");
+    onFocusWithheld();
+  };
+}
+
+/**
+ * Hides the banner without the visitor's answer. The vendor moves focus back
+ * to where it was when the banner appeared, which is right only while focus
+ * is in the banner. It does so synchronously, so focus calls are ignored for
+ * that moment.
+ */
+function hideUnansweredBanner() {
+  if (document.getElementById("cc-main")?.contains(document.activeElement)) {
+    CookieConsent.hide();
+    return;
+  }
+  const { focus } = HTMLElement.prototype;
+  HTMLElement.prototype.focus = () => undefined;
+  try {
+    CookieConsent.hide();
+  } finally {
+    HTMLElement.prototype.focus = focus;
+  }
+}
+
 // How long a device without a consent cookie waits for its session and the
 // account's answer before the banner opens anyway.
 const choiceWaitMs = 5000;
@@ -155,9 +229,14 @@ const choiceWaitMs = 5000;
  * applies and closes it.
  * Stops once the device holds a choice.
  */
-function promptForConsentChoice(
-  askForAccountGrant: () => Promise<string | null>
-): () => void {
+function promptForConsentChoice({
+  askForAccountGrant,
+  onFocusWithheld,
+}: {
+  readonly askForAccountGrant: () => Promise<string | null>;
+  /** The banner appeared without taking focus, so it needs announcing. */
+  readonly onFocusWithheld: () => void;
+}): () => void {
   let stopped = false;
   let shown = false;
   let askedAccount: CustomerAccountId | undefined;
@@ -173,7 +252,7 @@ function promptForConsentChoice(
   const show = () => {
     if (shown) return;
     shown = true;
-    CookieConsent.show(true);
+    showBanner(onFocusWithheld);
   };
 
   const settle = () => {
@@ -188,7 +267,7 @@ function promptForConsentChoice(
 
     if (answer?.accountId === identity.accountId) {
       if (answer.grantedAt === null) return show();
-      if (shown) CookieConsent.hide();
+      if (shown) hideUnansweredBanner();
       visitorConsent.applyAccountDecision({
         analytics: true,
         decidedAt: answer.grantedAt,

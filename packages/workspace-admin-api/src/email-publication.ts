@@ -18,6 +18,7 @@ import {
   selectedEmailCustomerShape,
 } from "./email-customer-selection";
 import type { EmailValueName } from "./email-identifiers";
+import { SavedEmailDraft } from "./email-saved-draft";
 import {
   documentEmailTriggerEvents,
   type EmailTriggerEvent,
@@ -28,8 +29,10 @@ import {
 } from "./email-trigger-selection";
 import {
   EmailBodyComponent,
+  EmailDestination,
   EmailDocument,
-  EmailDraft,
+  type EmailDraft,
+  EmailImageSource,
   EmailValueDefinition,
 } from "./emails";
 import type { AdministrationStoredDiscountId } from "./workspace-admin-api";
@@ -56,6 +59,12 @@ export type EmailContentLocation = {
   readonly textKey?: string;
 };
 
+/** A customer selection's problems, less those of the sort and limit no draft holds. */
+type DraftSelectionProblem = Exclude<
+  EmailCustomerSelectionInvalid["reason"],
+  "list-only" | "invalid-sort"
+>;
+
 /**
  * Why a draft can't be published yet. Each problem names its place so the
  * editor can mark it; `englishEmailDocumentProblem` words it for the
@@ -72,7 +81,7 @@ export type EmailDocumentProblem = Data.TaggedEnum<{
     readonly componentId?: string;
     readonly field: string;
   };
-  /** A link, button, linked image or offer leads somewhere other than https: or mailto:. */
+  /** A link, button, linked image or offer has no usable https: or mailto: address. */
   DestinationInvalid: { readonly componentId: string; readonly field: string };
   OfferBookingLinkInvalid: { readonly componentId: string };
   ImageSourceInvalid: { readonly componentId: string };
@@ -85,7 +94,7 @@ export type EmailDocumentProblem = Data.TaggedEnum<{
   };
   CustomerSelectionInvalid: {
     readonly name: string;
-    readonly reason: EmailCustomerSelectionInvalid["reason"];
+    readonly reason: DraftSelectionProblem;
   };
   LanguageMissing: { readonly locale: string };
   SubjectEmpty: { readonly locale: string };
@@ -124,7 +133,6 @@ export type EmailDocumentProblem = Data.TaggedEnum<{
     readonly name: string;
   };
   ListSortInvalid: { readonly componentId: string; readonly name: string };
-  ListLimitExceeded: { readonly componentId: string; readonly name: string };
   /** The draft fails the publication schema in a way no other problem names. */
   DocumentInvalid: Record<never, never>;
 }>;
@@ -154,11 +162,11 @@ export const englishEmailDocumentProblem = (
     ComponentIncomplete: ({ index, componentId, field }) =>
       `Component ${componentId ?? `#${index + 1}`} needs ${field}.`,
     DestinationInvalid: ({ componentId, field }) =>
-      `${componentId} ${field} must use an https: or mailto: URL.`,
+      `${componentId} ${field} must be an https:// or mailto: URL without spaces.`,
     OfferBookingLinkInvalid: ({ componentId }) =>
       `Offer ${componentId} needs a Workspace cowork booking link to prefill a discount code.`,
     ImageSourceInvalid: ({ componentId }) =>
-      `Image ${componentId} must use an https: URL.`,
+      `Image ${componentId} must be an https:// URL without spaces.`,
     ValueNameDuplicate: ({ name }) => `Duplicate value name: ${name}.`,
     ValueNameInvalid: ({ name }) =>
       `Invalid value name: ${name || "(empty)"}. Use lowercase letters, digits and underscores, starting with a letter.`,
@@ -182,8 +190,6 @@ export const englishEmailDocumentProblem = (
     ComponentFieldsRequired: ({ name }) => `Record fields required: ${name}.`,
     ComponentFieldInvalid: ({ name }) => `Unselected component field: ${name}.`,
     ListSortInvalid: ({ name }) => `Unselected list sort field: ${name}.`,
-    ListLimitExceeded: ({ name }) =>
-      `List component limit exceeds selected source: ${name}.`,
     DocumentInvalid: () => "The email doesn't match the publication schema.",
   });
 
@@ -224,6 +230,7 @@ const componentTexts = {
   List: fieldLabels,
   Divider: () => [],
   Spacer: () => [],
+  WrittenBody: () => [],
 } satisfies Record<
   DraftComponent["_tag"],
   (component: DraftComponent) => EmailComponentText[]
@@ -394,10 +401,20 @@ const samePath = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length &&
   left.every((part, index) => part === right[index]);
 
+const isDecodableDestination = Schema.is(EmailDestination);
+const isDecodableImageSource = Schema.is(EmailImageSource);
+
+/** Whether a new version may lead to `href`: what every version decodes, less `http:`. */
 const isDestination = (href: string): boolean => {
   const protocol = URL.parse(href)?.protocol;
-  return protocol === "https:" || protocol === "mailto:";
+  return (
+    isDecodableDestination(href) &&
+    (protocol === "https:" || protocol === "mailto:")
+  );
 };
+
+const isImageSource = (src: string): boolean =>
+  isDecodableImageSource(src) && URL.parse(src)?.protocol === "https:";
 
 const isBlank = (parts: readonly DraftInlinePart[]): boolean =>
   parts.every((part) => part._tag === "Text" && !part.text?.trim());
@@ -535,6 +552,7 @@ const componentRequirements = {
   ],
   Divider: () => [],
   Spacer: () => [],
+  WrittenBody: (component) => missing("bodies", Boolean(component.bodies)),
 } satisfies Record<
   DraftComponent["_tag"],
   (component: DraftComponent) => string[]
@@ -556,10 +574,8 @@ const definitionRequirements = (definition: DraftDefinition): string[] => {
 const triggerSourceRequirements = (source: DraftSource): string[] =>
   missing("trigger", isEmailTriggerEvent(source.trigger));
 
-const customerSourceRequirements = (source: DraftSource): string[] => [
-  ...missing("path", Boolean(source.path?.length)),
-  ...missing("sort", isCompleteSort(source.sort)),
-];
+const customerSourceRequirements = (source: DraftSource): string[] =>
+  missing("path", Boolean(source.path?.length));
 
 const discountSourceRequirements = (source: DraftSource): string[] => [
   ...missing("discountId", Boolean(source.discountId)),
@@ -581,9 +597,10 @@ type ValueScope = {
 };
 
 /**
- * The one language publication requires a translation in. Every locale's
- * fallback chain reaches it, so a recipient in any language gets a
- * translation; every other language is optional and used when present.
+ * The one language publication requires a translation in, unless the email is
+ * only a written body. Every locale's fallback chain reaches it, so a
+ * recipient in any language gets a translation; every other language is
+ * optional and used when present.
  */
 export const requiredEmailLocale = "cs-CZ" satisfies SupportedLocale;
 
@@ -625,7 +642,7 @@ function draftContentProblems(draft: EmailDraft): EmailDocumentProblem[] {
     ...structure.flatMap((component, index) =>
       componentProblems(component, index, duplicateIds, values)
     ),
-    ...(Object.hasOwn(translations, requiredEmailLocale)
+    ...(Object.hasOwn(translations, requiredEmailLocale) || isWrittenOnly(draft)
       ? []
       : [
           EmailDocumentProblem.LanguageMissing({ locale: requiredEmailLocale }),
@@ -635,6 +652,22 @@ function draftContentProblems(draft: EmailDraft): EmailDocumentProblem[] {
     ),
   ];
 }
+
+/**
+ * Whether the draft is one written body with a language, and so needs no
+ * Czech: a campaign checks such texts against its audience before it sends,
+ * so one restricted to German readers may be German only.
+ */
+const isWrittenOnly = (draft: EmailDraft): boolean => {
+  const [body, ...others] = draft.structure ?? [];
+  return (
+    body?._tag === "WrittenBody" &&
+    !body.when &&
+    others.length === 0 &&
+    referencedEmailValueNames(draft).size === 0 &&
+    Object.keys(draft.translations ?? {}).length > 0
+  );
+};
 
 /** Each component id at every occurrence after its first. */
 const repeatedComponentIds = (
@@ -713,6 +746,10 @@ const invalidSelectionReason = (definition: DraftDefinition) =>
     ),
     Option.filter(isSelectionInvalid),
     Option.map(({ reason }) => reason),
+    Option.filter(
+      (reason): reason is DraftSelectionProblem =>
+        reason !== "list-only" && reason !== "invalid-sort"
+    ),
     Option.getOrUndefined
   );
 
@@ -847,10 +884,8 @@ const componentDestinationProblems = (
   componentId: string
 ): EmailDocumentProblem[] => {
   if (!href) return [];
-  if (_tag === "Offer" && prefillDiscountCode)
-    return parseCoworkBookingLink(href)
-      ? []
-      : [EmailDocumentProblem.OfferBookingLinkInvalid({ componentId })];
+  if (_tag === "Offer" && prefillDiscountCode && !parseCoworkBookingLink(href))
+    return [EmailDocumentProblem.OfferBookingLinkInvalid({ componentId })];
   return isDestination(href)
     ? []
     : [EmailDocumentProblem.DestinationInvalid({ componentId, field: "href" })];
@@ -860,9 +895,7 @@ const imageSourceProblems = (
   component: DraftComponent,
   componentId: string
 ): EmailDocumentProblem[] =>
-  component._tag === "Image" &&
-  component.src &&
-  URL.parse(component.src)?.protocol !== "https:"
+  component._tag === "Image" && component.src && !isImageSource(component.src)
     ? [EmailDocumentProblem.ImageSourceInvalid({ componentId })]
     : [];
 
@@ -956,9 +989,6 @@ function listBoundProblems(
     ...(sort !== undefined && !selectedSortField(sort, source, item)
       ? [EmailDocumentProblem.ListSortInvalid({ componentId, name })]
       : []),
-    ...(exceedsSourceLimit(limit, source)
-      ? [EmailDocumentProblem.ListLimitExceeded({ componentId, name })]
-      : []),
     ...(limit !== undefined && limit <= 0
       ? [
           EmailDocumentProblem.ComponentIncomplete({
@@ -970,12 +1000,6 @@ function listBoundProblems(
       : []),
   ];
 }
-
-const exceedsSourceLimit = (
-  limit: number | undefined,
-  source: CustomerSource
-): boolean =>
-  limit !== undefined && source.limit !== undefined && limit > source.limit;
 
 /** A list sorts by a scalar, which a list of records must also select. */
 const selectedSortField = (
@@ -1059,6 +1083,18 @@ function componentTextProblems(
 ): EmailDocumentProblem[] {
   const componentId = component.id;
   if (!componentId) return [];
+  if (
+    component.bodies &&
+    component._tag === "WrittenBody" &&
+    !Object.hasOwn(component.bodies, scope.locale)
+  )
+    return [
+      EmailDocumentProblem.TextMissing({
+        locale: scope.locale,
+        componentId,
+        textKey: componentId,
+      }),
+    ];
   const links = component.links ?? {};
   return emailComponentTexts(component).flatMap((text) => {
     const { locale } = scope;
@@ -1142,7 +1178,7 @@ const encodedEmailDocument = SchemaParser.decodeUnknownEffect(
   Schema.toEncoded(EmailDocument)
 );
 
-export const EmailDocumentForPublication = EmailDraft.pipe(
+export const EmailDocumentForPublication = SavedEmailDraft.pipe(
   Schema.decodeTo(EmailDocument, {
     // The pruned draft must already have the strict document's shape.
     decode: SchemaGetter.transformEffect((draft: EmailDraft, options) =>
@@ -1154,7 +1190,7 @@ export const EmailDocumentForPublication = EmailDraft.pipe(
   .check(
     Schema.makeFilter((document) => emailDraftProblems(document).length === 0, {
       description:
-        "A Czech (cs-CZ) translation, nonempty subjects and body, unique names and component ids, valid localized text, destinations and typed value references are required; other languages are optional.",
+        "A Czech (cs-CZ) translation unless the email is only a written body, nonempty subjects and body, unique names and component ids, valid localized text, destinations and typed value references are required; other languages are optional.",
     })
   )
   .pipe(
@@ -1164,23 +1200,7 @@ export const EmailDocumentForPublication = EmailDraft.pipe(
         values: document.values.map((definition) => {
           if (definition.source.kind !== "customer") return definition;
           const shape = selectedEmailCustomerShape(definition.source);
-          const selected = emailCustomerFieldAtPath(
-            emailCustomerFieldCatalogue,
-            definition.source.path,
-            { inheritPresence: false }
-          );
-          const sortShape =
-            definition.source.sort && selected?.kind === "list"
-              ? emailCustomerFieldAtPath(
-                  selected.element,
-                  definition.source.sort.path
-                )
-              : undefined;
-          if (!shape) return definition;
-          const shaped = { ...definition, customerShape: shape };
-          return sortShape
-            ? { ...shaped, customerSortShape: sortShape }
-            : shaped;
+          return shape ? { ...definition, customerShape: shape } : definition;
         }),
       })),
       encode: SchemaGetter.transform((document) => document),

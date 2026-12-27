@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import {
   previewAccountLogicalIds,
   previewDatabaseSecretLogicalIds,
+  previewSettingsSecretLogicalIds,
   previewFrontendGrantLogicalId,
   previewQueueLogicalIds,
   previewQueueInvokerGrantLogicalIds,
@@ -32,11 +33,15 @@ const active = async () => {
   };
   const expected = { version: "1", etag: version.etag, createTime: version.createTime };
   own.versions.versions = [version];
+  const settings = { ...version, name: own.settings.live.name + "/versions/1", etag: '"settings-version"' };
+  own.settingsVersions.versions = [settings];
+  foundation.settingsVersion = { ...expected, etag: settings.etag };
   const calls = [];
   const request = (input, init) => {
     const path = new URL(input).pathname;
     calls.push({ method: init.method, path });
     if (path === "/v1/" + version.name) return Response.json(version);
+    if (path === "/v1/" + settings.name) return Response.json(settings);
     return world.request(input, init);
   };
   // Only live resources can be read under Alchemy's lease. State and
@@ -68,6 +73,10 @@ describe("live prerequisites while adding the first services", () => {
     ["replaced account", ({ own }) => { own.accounts.values().next().value.live.uniqueId = "109999999999999999999"; }],
     ["disabled runtime", ({ own }) => { own.accounts.values().next().value.live.disabled = true; }],
     ["changed frontend policy", ({ queues }) => { queues.invokerPolicies.get(desired.resources.service_accounts["frontend-invoker"]).etag = "AQI="; }],
+    ["settings changed", ({ own }) => { own.settings.live.etag = '"another"'; }],
+    ["settings reader changed", ({ own }) => { own.settingsPolicy.bindings[0].members.pop(); }],
+    ["settings policy changed", ({ own }) => { own.settingsPolicy.etag = "AgME"; }],
+    ["settings version changed", ({ own }) => { own.settingsVersions.versions[0].etag = '"changed"'; }],
     ["changed secret", ({ own }) => { own.secret.live.etag = '"another"'; }],
     ["foreign secret", ({ own, other }) => { own.secret.live.name = other.secret.live.name; }],
     ["missing secret accessor", ({ own }) => { own.accessPolicy.bindings[0].members.pop(); }],
@@ -97,6 +106,7 @@ describe("the foundation after the first services settle", () => {
   const updated = [
     ...Object.values(previewAccountLogicalIds),
     ...Object.values(previewDatabaseSecretLogicalIds.accessors),
+    ...Object.values(previewSettingsSecretLogicalIds.accessors),
   ];
   const check = async (changed) => {
     const { queues, reader, foundation, expected } = await active();
@@ -112,7 +122,7 @@ describe("the foundation after the first services settle", () => {
     return verifySettledFoundation(reader, foundation, expected, receipt, deployment);
   };
 
-  test("accepts new generations for every account and both database accessors", async () => {
+  test("accepts new generations for every account and all database and settings accessors", async () => {
     assert.equal(await check(updated), true);
   });
 
@@ -127,6 +137,7 @@ describe("the foundation after the first services settle", () => {
     previewQueueInvokerGrantLogicalIds.tokenCreator,
     ...Object.values(previewQueueInvokerGrantLogicalIds.actAs),
     previewDatabaseSecretLogicalIds.secret,
+    previewSettingsSecretLogicalIds.secret,
   ]) {
     test("rejects an unrelated rewrite even if the receipt agrees on " + id, async () => {
       assert.equal(await check([...updated, id]), false);

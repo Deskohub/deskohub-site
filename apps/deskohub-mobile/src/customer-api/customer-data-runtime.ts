@@ -70,6 +70,11 @@ export const customerDataRuntime = Atom.runtime((get) =>
   builtPerRegistry(get(customerDataLayer))
 );
 
+/** One read of the signed-in account (GET /account), for `accountAtom` or a check beside it. */
+export const readAccount = Effect.flatMap(Effect.service(CustomerApi), (api) =>
+  api.account.getAccount({ headers: {} })
+).pipe(customerRead({ accountRead: true }));
+
 /**
  * The signed-in account (GET /account), which gates every section. Kept
  * alive for the account's registry; mutations that change it refresh it.
@@ -77,11 +82,8 @@ export const customerDataRuntime = Atom.runtime((get) =>
 export const accountAtom = customerDataRuntime
   .atom((get) => {
     const sessionId = get.once(onboardingSessionIdAtom);
-    const read = Effect.flatMap(Effect.service(CustomerApi), (api) =>
-      api.account.getAccount({ headers: {} })
-    ).pipe(customerRead({ accountRead: true }));
     return Effect.flatMap(Effect.service(CustomerAccountScope), (scope) => {
-      const reconcile = read.pipe(
+      const reconcile = readAccount.pipe(
         Effect.tap((account) => {
           if (get.once(onboardingSessionIdAtom) !== sessionId)
             return Effect.void;
@@ -109,7 +111,7 @@ export const accountAtom = customerDataRuntime
                   Effect.flatMap((verified) =>
                     verified
                       ? reconcile
-                      : read.pipe(
+                      : readAccount.pipe(
                           Effect.tap((account) =>
                             account.kind === "completion-required"
                               ? deferCompletionEdits(get, sessionId)

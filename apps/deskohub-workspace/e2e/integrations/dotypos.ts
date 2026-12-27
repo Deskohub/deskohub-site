@@ -3,12 +3,14 @@ import {
   DotyposCustomerIdSchema,
   type DotyposDiscountGroupId,
   DotyposDiscountGroupIdSchema,
+  type DotyposReadFailure,
   type DotyposReservation,
   type DotyposReservationId,
   DotyposReservationIdSchema,
   DotyposRuntimeConfig,
   DotyposService,
   type DotyposTable,
+  type DotyposVersionConflict,
   type DotyposWriteFailure,
 } from "@deskohub/dotypos";
 import type {
@@ -19,7 +21,7 @@ import type {
 import { baseLocale } from "@deskohub/i18n/locale-registry";
 import { parsePhoneNumber } from "@deskohub/phone-number";
 import { getOfficeReservationSeatCapacity } from "@deskohub/workspace-backend/features/office/backend/office-reservation-capacity";
-import { Effect, Layer, Logger, Option, Schema } from "effect";
+import { Effect, Layer, Logger, Option, Schedule, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { splitCustomerName } from "@/features/checkout/backend/reservation/dotypos-customer-policy";
 import {
@@ -355,13 +357,86 @@ const waitForConfirmedDotyposReservation = <
     }
   );
 
+type DotyposCleanupWriteFailure = DotyposWriteFailure | DotyposVersionConflict;
+
+type DotyposCleanupAttemptFailure<E> =
+  | { readonly _tag: "Retry"; readonly error: E }
+  | { readonly _tag: "Stop"; readonly error: E };
+
+/**
+ * Runs a Dotypos cleanup write, retrying while Dotypos can't be reached and
+ * checking provider state on an uncertain outcome before trying again.
+ *
+ * `DotyposUnavailable` means nothing was applied, so repeating is safe.
+ * `DotyposUncertain` means the write may have landed: `isSettled` reads the
+ * current record, finishing without another write if the target state already
+ * holds, trying again within the same attempt limit if it doesn't, and
+ * stopping without repeating the write if the read itself fails. Any other
+ * failure stops at once.
+ */
+export const settleDotyposCleanupWrite = <
+  A,
+  E extends DotyposCleanupWriteFailure,
+  R1,
+  R2,
+>({
+  isSettled,
+  write,
+}: {
+  readonly isSettled: Effect.Effect<boolean, DotyposReadFailure, R2>;
+  readonly write: Effect.Effect<A, E, R1>;
+}): Effect.Effect<void, E, R1 | R2> =>
+  write.pipe(
+    Effect.asVoid,
+    Effect.catch(
+      (error): Effect.Effect<void, DotyposCleanupAttemptFailure<E>, R2> => {
+        if (error._tag === "DotyposUnavailable") {
+          return Effect.fail({ _tag: "Retry", error });
+        }
+        if (error._tag !== "DotyposUncertain") {
+          return Effect.fail({ _tag: "Stop", error });
+        }
+        return isSettled.pipe(
+          Effect.matchEffect({
+            onFailure: () => Effect.fail({ _tag: "Stop", error }),
+            onSuccess: (settled) =>
+              settled ? Effect.void : Effect.fail({ _tag: "Retry", error }),
+          })
+        );
+      }
+    ),
+    Effect.retry({
+      schedule: Schedule.spaced("2 seconds"),
+      times: 3,
+      while: ({ _tag }) => _tag === "Retry",
+    }),
+    Effect.mapError(({ error }) => error)
+  );
+
+const cancelReservationPatiently = (
+  {
+    cancelReservation,
+    getReservationStatus,
+  }: Pick<
+    DotyposService["Service"],
+    "cancelReservation" | "getReservationStatus"
+  >,
+  reservationId: DotyposReservationId
+) =>
+  settleDotyposCleanupWrite({
+    isSettled: getReservationStatus(reservationId).pipe(
+      Effect.map((status) => status === "CANCELLED")
+    ),
+    write: cancelReservation(reservationId),
+  });
+
 export const cancelDotyposReservation = (
   config: DatasourceConfig,
   dotyposReservationId: DotyposReservationId
 ): Effect.Effect<void, WorkspaceE2EError> =>
   Effect.gen(function* () {
     const dotypos = yield* DotyposService;
-    yield* dotypos.cancelReservation(dotyposReservationId);
+    yield* cancelReservationPatiently(dotypos, dotyposReservationId);
     log("Dotypos reservation cancelled after validation");
   }).pipe(
     Effect.provide(getDotyposLayer(config)),
@@ -458,7 +533,8 @@ export const reconcileStaleDotyposReservations = (
       DotyposWriteFailure | WorkspaceE2EError,
       never
     >(interval, apply, {
-      cancelReservation: dotypos.cancelReservation,
+      cancelReservation: (reservationId) =>
+        cancelReservationPatiently(dotypos, reservationId),
       listActiveReservations: dotypos.listActiveReservationsOverlapping,
       loadReservation: (reservationId) =>
         dotypos.getReservation(reservationId).pipe(

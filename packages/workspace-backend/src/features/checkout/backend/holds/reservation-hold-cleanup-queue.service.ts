@@ -10,6 +10,7 @@ import {
 } from "../../../../shared/backend/queue/queue-publisher";
 import { ProviderPaymentDeferral } from "../payment/provider-payment-finalization.service";
 import {
+  HoldCreationUnconfirmed,
   type ReservationHoldCleanupOutcome,
   ReservationHoldCleanupService,
 } from "./reservation-hold-cleanup.service";
@@ -141,6 +142,16 @@ const cleanUpScheduledHold = Effect.fn(
     );
     return yield* new ReservationHoldCleanupDeferredError({
       redeliverAt: outcome.staleAt,
+    });
+  }
+
+  if (outcome instanceof HoldCreationUnconfirmed) {
+    yield* Effect.logInfo(
+      "Reservation hold cleanup queue message deferred until the lost booking is looked up again",
+      { payload, recheckAt: outcome.recheckAt }
+    );
+    return yield* new ReservationHoldCleanupDeferredError({
+      redeliverAt: outcome.recheckAt,
     });
   }
 

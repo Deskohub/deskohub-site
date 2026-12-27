@@ -269,7 +269,9 @@ const sendRestorationInScope = (
     yield* Effect.flatMap(WorkspaceReservationEmailService, (service) =>
       service.sendRestorationEmail({
         reservation,
+        cancelledAt: Temporal.Instant.from("2026-11-16T10:00:00Z"),
         accessReissued: true,
+        entryRetaken: false,
       })
     ).pipe(
       Effect.provide(

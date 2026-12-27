@@ -49,22 +49,31 @@ const submitError = m.checkoutPaySubmitError({}, { locale: "en-US" });
 const statusUrl = "/en-US/reservation/status/reservation-hook";
 const statusOwnerKey = `deskohub:checkout-status-owner:${statusUrl}`;
 
+const shownDocuments = [
+  { key: "terms-and-conditions", hash: "a".repeat(64) },
+  { key: "operating-rules", hash: "b".repeat(64) },
+];
+
 const renderSubmission = ({
   actionState = { isExecuting: false, result: {} },
   earlyPerformanceRequestRequired = true,
   payStateToken = "signed-summary",
+  paymentStatusUrl,
 }: {
   readonly actionState?: ActionState;
   readonly earlyPerformanceRequestRequired?: boolean;
   readonly payStateToken?: string;
+  readonly paymentStatusUrl?: string;
 } = {}) => {
   const execute = mock<WorkspaceActionExecute>();
   workspaceUseAction.mockReturnValue({ ...actionState, execute });
   const hook = renderHook(() =>
     useCheckoutPaySubmission({
+      documents: shownDocuments,
       earlyPerformanceRequestRequired,
       locale: "en-US",
       payStateToken,
+      paymentStatusUrl,
     })
   );
   const options = checkoutPaymentActionCallbacks<PaymentActionData>(execute);
@@ -99,6 +108,36 @@ describe("useCheckoutPaySubmission", () => {
     await unregisterWorkspaceComponentTestEnv();
   });
 
+  test("asks again when the terms changed, then submits the new versions", () => {
+    const { execute, hook, options, submitPayment } = renderSubmission();
+    submitPayment();
+    expect(execute.mock.calls[0]?.[0]).toMatchObject({
+      acceptedDocuments: shownDocuments,
+    });
+
+    const documents = [
+      { key: "terms-and-conditions", hash: "c".repeat(64) },
+      { key: "operating-rules", hash: "b".repeat(64) },
+    ];
+    act(() => {
+      options.onSuccess({ data: { status: "terms_changed", documents } });
+    });
+    expect(hook.result.current.legalConsent).toBe(false);
+    expect(hook.result.current.errorMessage).toBe(
+      m.entryPackCheckoutTermsChanged({}, { locale: "en-US" })
+    );
+    expect(workspaceRouterPush).not.toHaveBeenCalled();
+
+    act(() => {
+      hook.result.current.submit("card");
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    submitPayment();
+    expect(execute.mock.calls[1]?.[0]).toMatchObject({
+      acceptedDocuments: documents,
+    });
+  });
+
   test("sends the tab to the fresh Pay page after a price change", () => {
     const openWindow = spyOn(window, "open");
     const { hook, options, submitPayment } = renderSubmission();
@@ -125,7 +164,10 @@ describe("useCheckoutPaySubmission", () => {
   });
 
   test.each([
-    ["a checkout already in progress", { status: "in_progress", message: "" }],
+    [
+      "a checkout already in progress without a status page",
+      { status: "in_progress", message: "" },
+    ],
     [
       "a redirect without a gateway URL",
       { status: "redirect", redirectUrl: "", message: "" },
@@ -142,6 +184,22 @@ describe("useCheckoutPaySubmission", () => {
 
     expect(hook.result.current.errorMessage).toBe(submitError);
     expect(workspaceRouterPush).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  test("sends this tab to the order's status when its payment is already in progress", () => {
+    const openWindow = spyOn(window, "open");
+    const { hook, options, submitPayment } = renderSubmission({
+      paymentStatusUrl: statusUrl,
+    });
+    submitPayment();
+
+    act(() => {
+      options.onSuccess({ data: { status: "in_progress", message: "" } });
+    });
+
+    expect(workspaceRouterPush).toHaveBeenCalledWith(statusUrl);
+    expect(hook.result.current.errorMessage).toBeNull();
     expect(openWindow).not.toHaveBeenCalled();
   });
 
@@ -252,6 +310,7 @@ describe("useCheckoutPaySubmission", () => {
       locale: "en-US",
       payStateToken: "signed-summary",
       legalConsent: true,
+      acceptedDocuments: shownDocuments,
       earlyPerformanceConsent: true,
     });
   });
@@ -272,6 +331,7 @@ describe("useCheckoutPaySubmission", () => {
       locale: "en-US",
       payStateToken: "signed-summary",
       legalConsent: true,
+      acceptedDocuments: shownDocuments,
     });
   });
 

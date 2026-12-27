@@ -14,7 +14,7 @@ import {
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Data, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer, Predicate } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import type { WorkspaceReservationDetailsMalformedError } from "../../reservation/backend/stored-reservation-details";
@@ -26,6 +26,7 @@ import {
   type IInvoiceRepository,
   InvoiceRepository,
   type InvoiceRepositoryError,
+  isCancellingReservation,
   type ReservationInvoice,
 } from "../invoice.repository";
 import {
@@ -57,6 +58,13 @@ type ReservationInvoiceProcessingError =
 class PostOrderInvoiceUnavailableError extends Data.TaggedError(
   "PostOrderInvoiceUnavailableError"
 )<{ readonly message: string }> {}
+
+/** Whether the reservation can't have the invoice, rather than it failing. */
+export const isPostOrderInvoiceRefusal = <E>(error: E) =>
+  error instanceof PostOrderInvoiceUnavailableError ||
+  (Predicate.isTagged(error, "InvoiceEligibilityError") &&
+    Predicate.hasProperty(error, "reason") &&
+    error.reason === "reservation_cancelled");
 
 type InvoiceIssueRequest = Parameters<IInvoiceRepository["issue"]>[0];
 
@@ -115,7 +123,9 @@ export interface IReservationInvoiceService {
   >;
   /**
    * Issues and delivers the invoice a fulfilled reservation's active payment
-   * attempt froze; a reservation without an active attempt is skipped.
+   * attempt froze; a reservation without an active attempt is skipped, and
+   * so is one that is being cancelled or is cancelled: restoring it issues
+   * the invoice.
    */
   readonly issueAfterFulfillment: (input: {
     readonly reservationId: WorkspaceReservationId;
@@ -156,6 +166,7 @@ export class ReservationInvoiceService extends Context.Service<
       const getPostOrderContext = (input: PostOrderInvoiceAccess) =>
         loadPostOrderInvoiceContext(input, {
           findReservation: reservations.findById,
+          isBookingRunning: reservations.isBookingRunning,
           findSnapshot: accountingSnapshots.find,
           findLiveInvoice: invoices.findLiveByPaymentAttemptId,
           findLatestInvoice: invoices.findLatestByReservationId,
@@ -199,8 +210,7 @@ export class ReservationInvoiceService extends Context.Service<
         readonly reservationId: WorkspaceReservationId;
       }) {
         const reservation = yield* reservations.findById(reservationId);
-        const paymentAttemptId = reservation?.activePaymentAttemptId;
-        if (!paymentAttemptId) {
+        if (!reservation?.activePaymentAttemptId) {
           yield* Effect.logWarning(
             "Reservation invoice processing skipped: payment attempt missing",
             { workspaceReservationId: reservationId }
@@ -208,6 +218,7 @@ export class ReservationInvoiceService extends Context.Service<
           return;
         }
 
+        const paymentAttemptId = reservation.activePaymentAttemptId;
         const source = yield* accountingSnapshots.find(paymentAttemptId);
         if (!source?.billing) return;
         const buyer = getReservationInvoiceBuyer({
@@ -218,11 +229,27 @@ export class ReservationInvoiceService extends Context.Service<
 
         const issued =
           yield* invoices.findLiveByPaymentAttemptId(paymentAttemptId);
-        yield* issueInvoice({
-          request: { paymentAttemptId, buyer },
-          dotyposCustomerId: source.dotyposCustomerId,
-          origin: { kind: "frozen", issued: issued !== null },
-        });
+        const skipCancelled = Effect.logInfo(
+          "Reservation invoice processing skipped: reservation cancelled",
+          { workspaceReservationId: reservationId }
+        ).pipe(Effect.as(null));
+        // Before Dotypos takes the buyer; issuance checks again under its lock.
+        const issuance =
+          !issued && isCancellingReservation(reservation)
+            ? yield* skipCancelled
+            : yield* issueInvoice({
+                request: { paymentAttemptId, buyer },
+                dotyposCustomerId: source.dotyposCustomerId,
+                origin: { kind: "frozen", issued: issued !== null },
+              }).pipe(
+                Effect.catchIf(
+                  (error) =>
+                    error._tag === "InvoiceEligibilityError" &&
+                    error.reason === "reservation_cancelled",
+                  () => skipCancelled
+                )
+              );
+        if (!issuance) return;
         yield* invoiceDeliveries.deliverByPaymentAttemptId({
           paymentAttemptId,
         });

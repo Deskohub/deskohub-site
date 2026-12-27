@@ -33,6 +33,13 @@ import {
   AutomationRunTransitions,
 } from "./automation-run-transitions";
 import {
+  automationRunTriggerColumns,
+  hasReadableTrigger,
+  type ReadableAutomationRunTrigger,
+  triggeringReservationOf,
+  withAutomationRunTrigger,
+} from "./automation-run-trigger";
+import {
   AutomationUnitDefect,
   AutomationUnitFetchFailure,
   type AutomationUnitHandler,
@@ -51,6 +58,9 @@ const conditionExpiry = () => Temporal.Duration.from({ hours: 24 });
 /** A run the unit still owns, as it read it. */
 type ConditionRun = ConditionStepRun & {
   readonly stepEnteredAt: Temporal.Instant;
+};
+type ReadableConditionRun = ConditionRun & {
+  readonly trigger: ReadableAutomationRunTrigger;
 };
 
 type ConditionDecision =
@@ -81,6 +91,8 @@ type ConditionFetched =
         readonly run: ConditionRun;
         readonly decision: ConditionDecision;
       }[];
+      /** Runs whose stored trigger can't be read, so nothing decides them. */
+      readonly undecidable: readonly AutomationRunId[];
     }
   | { readonly _tag: "Unavailable" };
 
@@ -106,9 +118,7 @@ const readOwnedRuns = (
     .select({
       runId: runs.id,
       dotyposCustomerId: runs.dotyposCustomerId,
-      triggerKind: runs.triggerKind,
-      triggerAt: runs.triggerAt,
-      triggerReservationId: runs.triggerReservationId,
+      ...automationRunTriggerColumns,
       stepEnteredAt: runs.stepEnteredAt,
     })
     .from(runs)
@@ -121,7 +131,8 @@ const readOwnedRuns = (
         eq(runs.workUnitId, unit.id)
       )
     )
-    .orderBy(runs.id);
+    .orderBy(runs.id)
+    .pipe(Effect.map((rows) => rows.map(withAutomationRunTrigger)));
 
 const campaignOf = (unit: ConditionUnit) =>
   Effect.fromNullishOr(unit.campaignId).pipe(
@@ -131,14 +142,22 @@ const campaignOf = (unit: ConditionUnit) =>
   );
 
 /** Runs that share a trigger share an evaluation context. */
-const byTrigger = (owned: readonly ConditionRun[]) => {
+const byTrigger = (owned: readonly ReadableConditionRun[]) => {
   const groups = new Map<
     string,
-    { readonly trigger: ConditionRun; readonly runs: ConditionRun[] }
+    {
+      readonly trigger: ReadableAutomationRunTrigger;
+      readonly runs: ReadableConditionRun[];
+    }
   >();
   for (const run of owned) {
-    const key = `${run.triggerKind}\u0000${run.triggerAt.toString()}\u0000${run.triggerReservationId ?? ""}`;
-    const group = groups.get(key) ?? { trigger: run, runs: [] };
+    const { trigger } = run;
+    const reservationId = Option.getOrElse(
+      triggeringReservationOf(trigger),
+      () => ""
+    );
+    const key = `${trigger.kind}\u0000${trigger.at.toString()}\u0000${reservationId}`;
+    const group = groups.get(key) ?? { trigger, runs: [] };
     group.runs.push(run);
     groups.set(key, group);
   }
@@ -197,7 +216,8 @@ export const makeConditionHandler = Effect.gen(function* () {
     readonly condition: AutomationConditionFilter;
     readonly flow: Option.Option<AutomationFlow>;
     readonly next: Option.Option<AutomationStep>;
-    readonly owned: readonly ConditionRun[];
+    readonly owned: readonly ReadableConditionRun[];
+    readonly undecidable: readonly AutomationRunId[];
   }) =>
     Effect.Do.pipe(
       Effect.bind("plannedAt", () => currentInstant),
@@ -211,7 +231,7 @@ export const makeConditionHandler = Effect.gen(function* () {
               trigger: Option.none(),
             }),
             onSome: (run) =>
-              automationRunEvaluationContext(run, {
+              automationRunEvaluationContext(run.trigger, {
                 campaignId: input.campaignId,
                 now: plannedAt,
               }),
@@ -255,6 +275,7 @@ export const makeConditionHandler = Effect.gen(function* () {
           flow: input.flow,
           next: input.next,
           decisions: decisions.flat(),
+          undecidable: input.undecidable,
         })
       ),
       Effect.catchTags({
@@ -322,6 +343,7 @@ export const makeConditionHandler = Effect.gen(function* () {
           ]
     );
     return Effect.Do.pipe(
+      Effect.tap(() => endUnavailable(unit, decided.undecidable, at)),
       Effect.tap(() =>
         Option.match(decided.next, {
           // A condition is never last, so a flow without a next step is a defect.
@@ -421,15 +443,28 @@ export const makeConditionHandler = Effect.gen(function* () {
           const flow = flowOf(unit.subject.versionId);
           return Option.match(conditionStepAt(flow, unit.subject.stepId), {
             onNone: () => Effect.succeed(unavailable),
-            onSome: ({ filter, next }) =>
-              owned.length === 0
+            onSome: ({ filter, next }) => {
+              const readable = owned.filter(hasReadableTrigger);
+              const undecidable = owned.flatMap((run) =>
+                hasReadableTrigger(run) ? [] : [run.runId]
+              );
+              return readable.length === 0
                 ? Effect.succeed<ConditionFetched>({
                     _tag: "Decided",
                     flow,
                     next,
                     decisions: [],
+                    undecidable,
                   })
-                : decide({ campaignId, condition: filter, flow, next, owned }),
+                : decide({
+                    campaignId,
+                    condition: filter,
+                    flow,
+                    next,
+                    owned: readable,
+                    undecidable,
+                  });
+            },
           });
         }),
         Effect.catchIf(isDatabaseQueryError, (cause) =>

@@ -1,11 +1,9 @@
 "use server";
 
-import {
-  AdministrationWorkspaceReservationId,
-  CliServiceUnavailable,
-} from "@deskohub/workspace-admin-api";
+import { AdministrationWorkspaceReservationId } from "@deskohub/workspace-admin-api";
 import { ReservationWithdrawalNotFoundError } from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
 import { Effect, Layer, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { WithdrawalUnavailableError } from "@/features/withdrawal/backend/withdrawal.service";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
@@ -46,6 +44,8 @@ const failureCopy: WorkspaceActionFailureCopy = {
 const getAdministrationReservationAction = defineAdministrationAction(
   {
     operation: "administration.get-reservation",
+    change: (input) =>
+      administrationRpcChange("AdminReservations.findReservationId", input),
     failureCopy,
     schema: reservationLookupStandardSchema,
     logInput: false,
@@ -68,6 +68,8 @@ export const getAdministrationReservation: typeof getAdministrationReservationAc
 const searchAdministrationCustomersAction = defineAdministrationAction(
   {
     operation: "administration.search-customers",
+    change: (input) =>
+      administrationRpcChange("AdminCustomers.searchCustomers", input),
     failureCopy,
     schema: customerSearchQuerySchema,
     logInput: false,
@@ -93,6 +95,8 @@ const reservationPath = ({ reservationId }: { reservationId: string }) => [
 const cancelAdministrationReservationAction = defineAdministrationAction(
   {
     operation: "administration.cancel-reservation",
+    change: (input) =>
+      administrationRpcChange("AdminReservations.cancelReservation", input),
     failureCopy,
     schema: reservationCancellationStandardSchema,
     capabilities: Layer.empty,
@@ -116,6 +120,8 @@ const settleAdministrationReservationWithdrawalAction =
   defineAdministrationAction(
     {
       operation: "administration.settle-reservation-withdrawal",
+      change: (input) =>
+        administrationRpcChange("AdminReservations.settleWithdrawal", input),
       failureCopy,
       schema: reservationWithdrawalSettlementStandardSchema,
       capabilities: Layer.empty,
@@ -123,10 +129,7 @@ const settleAdministrationReservationWithdrawalAction =
         if (cause instanceof ReservationWithdrawalNotFoundError) {
           return m.administrationWithdrawalRetryNotFound({}, { locale });
         }
-        if (
-          cause instanceof WithdrawalUnavailableError ||
-          cause instanceof CliServiceUnavailable
-        ) {
+        if (cause instanceof WithdrawalUnavailableError) {
           return m.administrationWithdrawalRetryUnavailable({}, { locale });
         }
         return undefined;
@@ -152,6 +155,8 @@ export const settleAdministrationReservationWithdrawal: typeof settleAdministrat
 const restoreAdministrationReservationAction = defineAdministrationAction(
   {
     operation: "administration.restore-reservation",
+    change: (input) =>
+      administrationRpcChange("AdminReservations.restoreReservation", input),
     failureCopy,
     schema: reservationRestorationStandardSchema,
     capabilities: Layer.empty,
@@ -194,6 +199,11 @@ const reservationAccessMutationSchema = Schema.toStandardSchemaV1(
 const mutateReservationAccessAction = defineAdministrationAction(
   {
     operation: "administration.mutate-reservation-access",
+    change: ({ reservationId, ...mutation }) =>
+      administrationRpcChange("AdminReservations.mutateAccess", {
+        reservationId,
+        mutation,
+      }),
     failureCopy,
     schema: reservationAccessMutationSchema,
     capabilities: Layer.empty,

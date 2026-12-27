@@ -1,5 +1,6 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
+import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import {
   type ReservationEmailReservation,
   reservationEmailDetails,
@@ -16,6 +17,11 @@ import { createReservationCancellationPreviewProps } from "./_fixtures/preview-p
 export type ReservationCancellationEmailProps = {
   readonly locale: Locale;
   readonly reservation: ReservationEmailReservation;
+  /**
+   * The last day the customer can use the Entry pack entry this cancellation
+   * gave back. Absent when it gave none back that can still be used.
+   */
+  readonly entryLastDay?: Temporal.PlainDate;
 };
 
 /** The subject, which the inbox also previews. */
@@ -28,7 +34,7 @@ export const reservationCancellationEmailSubject = ({
 export function ReservationCancellationEmail(
   props: ReservationCancellationEmailProps
 ) {
-  const { locale, reservation } = props;
+  const { locale, reservation, entryLastDay } = props;
 
   return (
     <WorkspaceEmailLayout
@@ -41,6 +47,14 @@ export function ReservationCancellationEmail(
       <WorkspaceEmailBody>
         {m.reservationCancellationEmailBody({}, { locale })}
       </WorkspaceEmailBody>
+      {entryLastDay && (
+        <WorkspaceEmailBody>
+          {m.reservationCancellationEmailEntryReturned(
+            { date: formatPlainDate({ date: entryLastDay, locale }) },
+            { locale }
+          )}
+        </WorkspaceEmailBody>
+      )}
       <WorkspaceEmailDetails
         details={reservationEmailDetails(reservation, locale)}
       />

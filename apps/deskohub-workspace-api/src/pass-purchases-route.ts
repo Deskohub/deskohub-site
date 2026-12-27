@@ -23,8 +23,8 @@ const reconcileWithWorkerServices = (input: ReconciliationInput) =>
 /**
  * The pass-purchase reconciliation, invoked by the `workspace-pass-purchases`
  * Cloud Scheduler job: it finalizes abandoned and unfulfilled pass payments,
- * resumes recoveries, and settles Unlimited releases, day moves, table moves
- * and pass changes. Its layer, and with it every provider config, is built
+ * resumes recoveries, and settles Unlimited releases, day moves, table moves,
+ * expired Team Table holds and pass changes. Its layer, and with it every provider config, is built
  * per run.
  */
 export const passPurchasesRoute = (

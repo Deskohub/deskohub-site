@@ -1,9 +1,19 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { AccountingSnapshotKeyService } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
+import { loadCampaignSigningKeys } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-signing-keys";
+import { getReservationAccessTokenSecret } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { previewTaskPublication } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
+import { workspaceCallbackOriginConfig } from "@deskohub/workspace-backend/shared/deployment/workspace-url.config";
+import { SealedStateKeys } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
+import {
+  decodePreviewApplicationSettings,
+  generatePreviewApplicationSettings,
+  previewApplicationSettingsVariable,
+} from "@deskohub/workspace-cloud-run/preview-application-settings";
 import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
 import { encodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import {
@@ -13,8 +23,15 @@ import {
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/src/contracts/schedule-contracts";
-import { Config, ConfigProvider, Effect, Layer, Redacted } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import {
+  Config,
+  ConfigProvider,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { PreviewCacheTaskTransport } from "./preview-cache-task";
 import {
   callRpc,
@@ -33,23 +50,50 @@ import {
   own,
   sibling,
   signer,
+  targetFor,
   taskRequest,
   tokenFor,
 } from "./preview-queue-task.test-utils";
 import { previewServiceStartup } from "./preview-service-startup";
 
 const paid = "workspace-paid-fulfillment";
+const fixtureDeviceId = "fixture-ek1";
 const originOf = (expected: PreviewProofTarget) =>
   `https://workspace-synthetic-${expected.prNumber}.vercel.app`;
 const origin = originOf(own);
+const environmentIdOf = (expected: PreviewProofTarget) =>
+  identityOf(expected).desired.resources.environment_id;
+const ownSettings = generatePreviewApplicationSettings(environmentIdOf(own));
+const siblingSettings = generatePreviewApplicationSettings(
+  environmentIdOf(sibling)
+);
+const settingsFor = (expected: PreviewProofTarget = own) => {
+  if (expected.prNumber === own.prNumber) return ownSettings;
+  if (expected.prNumber === sibling.prNumber) return siblingSettings;
+  return generatePreviewApplicationSettings(environmentIdOf(expected));
+};
+const decodedSettingsOf = (
+  text: string,
+  expected: PreviewProofTarget = own
+) => {
+  const decoded = decodePreviewApplicationSettings(
+    text,
+    environmentIdOf(expected)
+  );
+  if (!decoded) throw new Error("synthetic settings must decode");
+  return decoded;
+};
 const otherDatabaseUrl =
   "postgresql://synthetic:synthetic@ep-synthetic-queue-task-2.eu-central-1.aws.neon.tech/neondb?sslmode=require";
 
 /** The record a trusted controller delivers for `expected`. */
-const bindingFor = (expected: PreviewProofTarget = own) => {
+const bindingFor = (
+  expected: PreviewProofTarget = own,
+  deploymentOrigin: string = originOf(expected)
+) => {
   const bytes = encodePreviewEnvironmentBinding({
     expected,
-    deployment: { id: expected.deploymentId, origin: originOf(expected) },
+    deployment: { id: expected.deploymentId, origin: deploymentOrigin },
   });
   if (!bytes) throw new Error("synthetic binding must encode");
   return bytes;
@@ -60,12 +104,17 @@ const bytesOf = (text: string) => new TextEncoder().encode(text);
 /** The container env Cloud Run gives `role`, as the stack pins it. */
 const containerEnv = (
   role: PreviewRole,
-  expected: PreviewProofTarget = own
+  expected: PreviewProofTarget = own,
+  deploymentOrigin: string = originOf(expected),
+  settingsText: string = settingsFor(expected)
 ): Record<string, string | undefined> => ({
   ...envFor(expected, role),
+  ...(role === "scheduler-worker"
+    ? {}
+    : { [previewApplicationSettingsVariable]: settingsText }),
   ...(role === "tasks-worker"
     ? {
-        WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(originOf(expected)),
+        WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(deploymentOrigin),
       }
     : {}),
 });
@@ -659,11 +708,12 @@ describe("previewServiceStartup snapshots once", () => {
 });
 
 // A process can serve multiple synthetic deployments at once. The outer
-// provider deliberately describes a different service and database.
+// provider deliberately describes a different service, database and settings.
 for (const role of ["api", "tasks-worker"] as const) {
-  test(`the ${role} only sees its verified database and role at construction and dispatch`, async () => {
+  test(`the ${role} only sees its verified database, role, origin, fixture device and decoded settings at construction and dispatch`, async () => {
     const suite = world();
     const settings = containerEnv(role);
+    const decoded = decodedSettingsOf(ownSettings, own);
     const checks: boolean[] = [];
     const read = Effect.gen(function* () {
       const connection = yield* Config.Redacted("DATABASE_URL").pipe(
@@ -672,13 +722,52 @@ for (const role of ["api", "tasks-worker"] as const) {
       const service = yield* Config.String("K_SERVICE").pipe(
         Config.orElse(() => Config.succeed(""))
       );
-      const unexpected = yield* Config.String("WORKSPACE_TASKS_AUDIENCE").pipe(
-        Config.orElse(() => Config.succeed(""))
+      const publicOrigin = yield* Config.option(
+        Config.String("WORKSPACE_PUBLIC_ORIGIN")
+      );
+      const deviceId = yield* Config.option(
+        Config.String("IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID")
+      );
+      const rawSettings = yield* Config.option(
+        Config.String(previewApplicationSettingsVariable)
+      );
+      const unexpected = yield* Effect.all([
+        Config.option(Config.String("WORKSPACE_TASKS_AUDIENCE")),
+        Config.option(Config.String("VERCEL_URL")),
+        Config.option(Config.String("RESEND_API_KEY")),
+      ]);
+      const auth = yield* Config.option(Config.Redacted("BETTER_AUTH_SECRETS"));
+      const pay = yield* Config.option(
+        Config.Redacted("CHECKOUT_PAY_STATE_KEYS")
+      );
+      const access = yield* Config.option(
+        Config.Redacted("RESERVATION_ACCESS_TOKEN_SECRET")
+      );
+      const activeKeyId = yield* Config.option(
+        Config.String("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID")
+      );
+      const accountingKey = yield* Config.option(
+        Config.Redacted("ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1")
       );
       checks.push(
         Redacted.value(connection) === databaseUrl &&
           service === settings.K_SERVICE &&
-          unexpected === ""
+          Option.getOrUndefined(publicOrigin) === origin &&
+          Option.getOrUndefined(deviceId) === fixtureDeviceId &&
+          Option.isNone(rawSettings) &&
+          unexpected.every(Option.isNone) &&
+          Option.isSome(auth) &&
+          Redacted.value(auth.value) === decoded.BETTER_AUTH_SECRETS &&
+          Option.isSome(pay) &&
+          Redacted.value(pay.value) === decoded.CHECKOUT_PAY_STATE_KEYS &&
+          Option.isSome(access) &&
+          Redacted.value(access.value) ===
+            decoded.RESERVATION_ACCESS_TOKEN_SECRET &&
+          Option.getOrUndefined(activeKeyId) ===
+            decoded.ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID &&
+          Option.isSome(accountingKey) &&
+          Redacted.value(accountingKey.value) ===
+            decoded.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1
       );
     }).pipe(Effect.orDie);
     const apiRoutes = (path: typeof previewRpcPath) =>
@@ -700,13 +789,22 @@ for (const role of ["api", "tasks-worker"] as const) {
             consumers: { ...suite.consumers, [paid]: consume },
           };
     input.env.WORKSPACE_TASKS_AUDIENCE = "https://ignored.invalid";
+    input.env.WORKSPACE_PUBLIC_ORIGIN = "https://caller.invalid";
+    input.env.IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID = "caller-device";
+    input.env.VERCEL_URL = "caller.vercel.app";
+    input.env.RESEND_API_KEY = "re_ignored_provider_key";
     const routes = previewServiceStartup(input).pipe(
       Layer.provide(
         ConfigProvider.layer(
           ConfigProvider.fromEnvRecord({
             ...containerEnv(role, sibling),
+            ...decodedSettingsOf(siblingSettings, sibling),
             DATABASE_URL: otherDatabaseUrl,
             WORKSPACE_TASKS_AUDIENCE: "https://another.invalid",
+            WORKSPACE_PUBLIC_ORIGIN: "https://outer.invalid",
+            IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "outer-device",
+            VERCEL_URL: "outer.vercel.app",
+            RESEND_API_KEY: "re_outer_provider_key",
           })
         )
       )
@@ -806,4 +904,902 @@ test("service startup never inherits a publisher, even one that could send to th
   disposers.push(scheduler.dispose);
   expect((await get(scheduler.handler, "/healthz")).status).toBe(503);
   expect(requests).toEqual(["token", "task"]);
+});
+
+describe("previewServiceStartup application settings", () => {
+  const automationUnit = "workspace-email-automation-unit";
+  const latePayment = "workspace-late-payment-recovery";
+  const holdCleanup = "workspace-reservation-hold-cleanup";
+  const consoleMethods = ["log", "info", "warn", "error", "debug"] as const;
+
+  const deriveRecipientKey = (secret: string) =>
+    Effect.runPromise(
+      loadCampaignSigningKeys("recipient-payload").pipe(
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromEnvRecord({ BETTER_AUTH_SECRETS: secret })
+        )
+      )
+    );
+
+  const withProcessEnv = async <A>(
+    overrides: Readonly<Record<string, string>>,
+    run: () => Promise<A>
+  ): Promise<A> => {
+    const previous = new Map<string, string | undefined>();
+    for (const [key, value] of Object.entries(overrides)) {
+      previous.set(key, process.env[key]);
+      process.env[key] = value;
+    }
+    try {
+      return await run();
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) Reflect.deleteProperty(process.env, key);
+        else process.env[key] = value;
+      }
+    }
+  };
+
+  const captureConsole = () => {
+    const entries: string[] = [];
+    const spies = consoleMethods.map((method) =>
+      spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        entries.push(args.map((arg) => String(arg)).join(" "));
+      })
+    );
+    return {
+      entries,
+      restore: () => {
+        for (const spy of spies) spy.mockRestore();
+      },
+    };
+  };
+
+  const expectNoSecretLeak = (
+    entries: readonly string[],
+    texts: readonly string[]
+  ) => {
+    const joined = entries.join("\n");
+    for (const text of texts) {
+      expect(joined.includes(text)).toBe(false);
+    }
+  };
+
+  const serveUnderOuter = <E, R>(
+    routes: Layer.Layer<never, E, R | HttpRouter.HttpRouter>,
+    outer: ConfigProvider.ConfigProvider
+  ): Handler => {
+    const outerLayer = ConfigProvider.layer(outer);
+    const wrapped = routes.pipe(
+      Layer.provide(outerLayer),
+      HttpRouter.provideRequest(outerLayer)
+    ) as Layer.Layer<never, never, HttpRouter.HttpRouter>;
+    const { handler, dispose } = HttpRouter.toWebHandler(wrapped, {
+      disableLogger: true,
+    });
+    disposers.push(dispose);
+    return handler;
+  };
+
+  const taskRequestFor = async (
+    topic: string,
+    expected: PreviewProofTarget = own
+  ) =>
+    taskRequest(topic, {
+      expected,
+      headers: {
+        authorization: `Bearer ${await tokenFor({}, { expected })}`,
+      },
+    });
+
+  const tasksInputFor = (
+    expected: PreviewProofTarget,
+    consumers: World["consumers"],
+    extraEnv: Record<string, unknown> = {},
+    deploymentOrigin: string = originOf(expected),
+    settingsText: string = settingsFor(expected)
+  ) => {
+    const w = world();
+    return {
+      binding: bindingFor(expected, deploymentOrigin),
+      role: "tasks-worker" as const,
+      env: {
+        ...containerEnv(
+          "tasks-worker",
+          expected,
+          deploymentOrigin,
+          settingsText
+        ),
+        ...extraEnv,
+      } as Record<string, string | undefined>,
+      databaseUrl: Redacted.make(databaseUrl),
+      transport: w.transport,
+      consumers,
+    };
+  };
+
+  const apiInputFor = (
+    expected: PreviewProofTarget,
+    apiRoutes: (
+      path: typeof previewRpcPath
+    ) => Layer.Layer<never, never, HttpRouter.HttpRouter>,
+    extraEnv: Record<string, unknown> = {},
+    deploymentOrigin: string = originOf(expected),
+    settingsText: string = settingsFor(expected)
+  ) => ({
+    binding: bindingFor(expected, deploymentOrigin),
+    role: "api" as const,
+    env: {
+      ...containerEnv("api", expected, deploymentOrigin, settingsText),
+      ...extraEnv,
+    } as Record<string, string | undefined>,
+    databaseUrl: Redacted.make(databaseUrl),
+    apiRoutes,
+  });
+
+  const verifyProjectedConfig = (
+    expectedOrigin: string,
+    decoded: ReturnType<typeof decodedSettingsOf>,
+    expectedRecipientKey: Buffer
+  ) =>
+    Effect.gen(function* () {
+      const publicOrigin = yield* Config.option(
+        Config.String("WORKSPACE_PUBLIC_ORIGIN")
+      );
+      const callback = yield* workspaceCallbackOriginConfig;
+      const deviceId = yield* Config.option(
+        Config.String("IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID")
+      );
+      const rawSettings = yield* Config.option(
+        Config.String(previewApplicationSettingsVariable)
+      );
+      const leaked = yield* Effect.all([
+        Config.option(Config.String("VERCEL_URL")),
+        Config.option(Config.String("VERCEL_BRANCH_URL")),
+        Config.option(Config.String("VERCEL_PROJECT_PRODUCTION_URL")),
+        Config.option(Config.String("RESEND_API_KEY")),
+        Config.option(Config.String("DOTYPOS_REFRESH_TOKEN")),
+      ]);
+      const recipientKeys = yield* loadCampaignSigningKeys("recipient-payload");
+      const sealedState = yield* SealedStateKeys.pipe(
+        Effect.provide(SealedStateKeys.Default)
+      );
+      const reservationSecret = yield* getReservationAccessTokenSecret({});
+      const accounting = yield* AccountingSnapshotKeyService.pipe(
+        Effect.flatMap((service) => service.getActive),
+        Effect.provide(AccountingSnapshotKeyService.Default)
+      );
+      // Compare secrets via booleans so no secret material ever prints on failure.
+      return (
+        Option.getOrUndefined(publicOrigin) === expectedOrigin &&
+        callback.origin === expectedOrigin &&
+        Option.getOrUndefined(deviceId) === fixtureDeviceId &&
+        Option.isNone(rawSettings) &&
+        leaked.every(Option.isNone) &&
+        recipientKeys.length === 1 &&
+        recipientKeys[0]?.equals(expectedRecipientKey) === true &&
+        Redacted.value(sealedState.configured) ===
+          decoded.CHECKOUT_PAY_STATE_KEYS &&
+        reservationSecret.equals(
+          Buffer.from(decoded.RESERVATION_ACCESS_TOKEN_SECRET)
+        ) &&
+        accounting.id === decoded.ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID &&
+        accounting.secret ===
+          decoded.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1
+      );
+    });
+
+  test("preserves per-PR application settings across a push with a new deployment origin, keeps sibling PRs distinct, and projects origin and fixture device to both api and tasks-worker", async () => {
+    const ownOrigin = originOf(own);
+    const laterOrigin = `https://workspace-synthetic-${later.prNumber}-replacement.vercel.app`;
+    const outerSettings = generatePreviewApplicationSettings(
+      environmentIdOf(targetFor({ prNumber: 1880 }))
+    );
+    const outerDecoded = decodedSettingsOf(
+      outerSettings,
+      targetFor({ prNumber: 1880 })
+    );
+    const outer = ConfigProvider.fromEnvRecord({
+      [previewApplicationSettingsVariable]: outerSettings,
+      ...outerDecoded,
+      WORKSPACE_PUBLIC_ORIGIN: "https://outer.invalid",
+      IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "outer-device",
+      VERCEL_URL: "outer.vercel.app",
+      RESEND_API_KEY: "re_outer",
+    });
+    const processSettings = generatePreviewApplicationSettings(
+      environmentIdOf(targetFor({ prNumber: 1881 }))
+    );
+    const processDecoded = decodedSettingsOf(
+      processSettings,
+      targetFor({ prNumber: 1881 })
+    );
+    const deployments = [
+      {
+        target: own,
+        origin: ownOrigin,
+        other: laterOrigin,
+        settingsText: ownSettings,
+      },
+      {
+        target: sibling,
+        origin: originOf(sibling),
+        other: ownOrigin,
+        settingsText: siblingSettings,
+      },
+      {
+        target: later,
+        origin: laterOrigin,
+        other: ownOrigin,
+        settingsText: ownSettings,
+      },
+    ];
+    expect(ownSettings).not.toBe(siblingSettings);
+    const ownDecoded = decodedSettingsOf(ownSettings, own);
+    const siblingDecoded = decodedSettingsOf(siblingSettings, sibling);
+    expect(ownDecoded.BETTER_AUTH_SECRETS).not.toBe(
+      siblingDecoded.BETTER_AUTH_SECRETS
+    );
+
+    const logs = captureConsole();
+    try {
+      await withProcessEnv(
+        {
+          [previewApplicationSettingsVariable]: processSettings,
+          ...processDecoded,
+          WORKSPACE_PUBLIC_ORIGIN: "https://process.invalid",
+          IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "process-device",
+          VERCEL_URL: "process.vercel.app",
+          RESEND_API_KEY: "re_process",
+        },
+        async () => {
+          const startDeployment = async ({
+            target,
+            origin: deploymentOrigin,
+            other,
+            settingsText,
+          }: (typeof deployments)[number]) => {
+            const decoded = decodedSettingsOf(settingsText, target);
+            const [expectedKey] = await deriveRecipientKey(
+              decoded.BETTER_AUTH_SECRETS
+            );
+            if (!expectedKey) throw new Error("Missing test signing key");
+            const ignoredOverrides = {
+              WORKSPACE_PUBLIC_ORIGIN: other,
+              IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "caller-device",
+              VERCEL_URL: "caller-override.vercel.app",
+              VERCEL_BRANCH_URL: "branch-override.vercel.app",
+              VERCEL_PROJECT_PRODUCTION_URL: "prod.example.com",
+              RESEND_API_KEY: "re_caller",
+              DOTYPOS_REFRESH_TOKEN: "dotypos_caller",
+            };
+            const results: string[] = [];
+            const check = (label: string) =>
+              verifyProjectedConfig(
+                deploymentOrigin,
+                decoded,
+                expectedKey
+              ).pipe(
+                Effect.tap((ok) =>
+                  Effect.sync(() => {
+                    if (ok) results.push(label);
+                  })
+                ),
+                Effect.orDie
+              );
+            const api = apiInputFor(
+              target,
+              (path) =>
+                Layer.merge(
+                  Layer.effectDiscard(check("build")),
+                  HttpRouter.add(
+                    "POST",
+                    path,
+                    check("request").pipe(
+                      Effect.as(HttpServerResponse.empty({ status: 204 }))
+                    )
+                  )
+                ),
+              {
+                ...ignoredOverrides,
+                WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: other,
+              },
+              deploymentOrigin,
+              settingsText
+            );
+            const consume: QueueConsumer<never> = (delivery) =>
+              check(delivery.topic).pipe(
+                Effect.as({ _tag: "Handled" } as const)
+              );
+            const tasks = tasksInputFor(
+              target,
+              {
+                [automationUnit]: consume,
+                [paid]: consume,
+                [latePayment]: consume,
+                [holdCleanup]: consume,
+              },
+              ignoredOverrides,
+              deploymentOrigin,
+              settingsText
+            );
+            return {
+              target,
+              results,
+              api: serveUnderOuter(previewServiceStartup(api), outer),
+              worker: serveUnderOuter(previewServiceStartup(tasks), outer),
+            };
+          };
+
+          const handlers = await Promise.all(deployments.map(startDeployment));
+          for (const { api, worker, target, results } of handlers) {
+            await expectHealthy(api);
+            await expectHealthy(worker);
+            await expectProof(api, target);
+            expect(
+              (await callRpc(api, identityOf(target).generation)).status
+            ).toBe(204);
+            const topics = [automationUnit, paid, latePayment, holdCleanup];
+            for (const topic of topics) {
+              const response = await worker(
+                await taskRequestFor(topic, target)
+              );
+              expect(response.status).toBe(200);
+              expect(await response.json()).toEqual({ status: "handled" });
+            }
+            expect(results).toEqual(["build", "request", ...topics]);
+          }
+        }
+      );
+      expectNoSecretLeak(logs.entries, [
+        ownSettings,
+        siblingSettings,
+        ownDecoded.BETTER_AUTH_SECRETS,
+        ownDecoded.CHECKOUT_PAY_STATE_KEYS,
+        ownDecoded.RESERVATION_ACCESS_TOKEN_SECRET,
+        ownDecoded.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1,
+        siblingDecoded.BETTER_AUTH_SECRETS,
+      ]);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  test("refuses missing, malformed, different-PR, scalar BETTER_AUTH_SECRETS-only and standalone key overrides on api and tasks-worker without building routes, invoking consumers or leaking secrets", async () => {
+    const ownDecoded = decodedSettingsOf(ownSettings, own);
+    const siblingDecoded = decodedSettingsOf(siblingSettings, sibling);
+    const outerProvider = ConfigProvider.fromEnvRecord({
+      [previewApplicationSettingsVariable]: ownSettings,
+      ...ownDecoded,
+      WORKSPACE_PUBLIC_ORIGIN: origin,
+      IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: fixtureDeviceId,
+    });
+
+    const variants: ReadonlyArray<
+      readonly [
+        string,
+        (env: Record<string, unknown>) => Record<string, unknown>,
+      ]
+    > = [
+      [
+        "missing settings",
+        (env) => {
+          const copy = { ...env };
+          Reflect.deleteProperty(copy, previewApplicationSettingsVariable);
+          return copy;
+        },
+      ],
+      [
+        "undefined settings",
+        (env) => ({ ...env, [previewApplicationSettingsVariable]: undefined }),
+      ],
+      [
+        "empty settings",
+        (env) => ({ ...env, [previewApplicationSettingsVariable]: "" }),
+      ],
+      [
+        "malformed json",
+        (env) => ({
+          ...env,
+          [previewApplicationSettingsVariable]: "{not-json",
+        }),
+      ],
+      [
+        "non-canonical whitespace",
+        (env) => ({
+          ...env,
+          [previewApplicationSettingsVariable]: JSON.stringify(
+            JSON.parse(ownSettings),
+            null,
+            1
+          ),
+        }),
+      ],
+      [
+        "trailing newline",
+        (env) => ({
+          ...env,
+          [previewApplicationSettingsVariable]: `${ownSettings}\n`,
+        }),
+      ],
+      [
+        "wrong schema",
+        (env) => ({
+          ...env,
+          [previewApplicationSettingsVariable]: ownSettings.replace(
+            "/v1",
+            "/v2"
+          ),
+        }),
+      ],
+      [
+        "different PR settings",
+        (env) => ({
+          ...env,
+          [previewApplicationSettingsVariable]: siblingSettings,
+        }),
+      ],
+      [
+        "non-string settings",
+        (env) => ({ ...env, [previewApplicationSettingsVariable]: 123 }),
+      ],
+      [
+        "redacted settings object",
+        (env) => ({
+          ...env,
+          [previewApplicationSettingsVariable]: Redacted.make(ownSettings),
+        }),
+      ],
+      [
+        "inherited settings",
+        (env) => {
+          const copy = { ...env };
+          Reflect.deleteProperty(copy, previewApplicationSettingsVariable);
+          return Object.setPrototypeOf(copy, {
+            [previewApplicationSettingsVariable]: ownSettings,
+          });
+        },
+      ],
+      [
+        "non-enumerable settings",
+        (env) => {
+          const copy = { ...env };
+          Reflect.deleteProperty(copy, previewApplicationSettingsVariable);
+          Object.defineProperty(copy, previewApplicationSettingsVariable, {
+            enumerable: false,
+            value: ownSettings,
+          });
+          return copy;
+        },
+      ],
+      [
+        "scalar BETTER_AUTH_SECRETS only",
+        (env) => {
+          const copy = { ...env };
+          Reflect.deleteProperty(copy, previewApplicationSettingsVariable);
+          copy.BETTER_AUTH_SECRETS = ownDecoded.BETTER_AUTH_SECRETS;
+          return copy;
+        },
+      ],
+      [
+        "standalone BETTER_AUTH_SECRETS override",
+        (env) => ({
+          ...env,
+          BETTER_AUTH_SECRETS: siblingDecoded.BETTER_AUTH_SECRETS,
+        }),
+      ],
+      [
+        "standalone undefined BETTER_AUTH_SECRETS override",
+        (env) => ({ ...env, BETTER_AUTH_SECRETS: undefined }),
+      ],
+      [
+        "standalone CHECKOUT_PAY_STATE_KEYS override",
+        (env) => ({
+          ...env,
+          CHECKOUT_PAY_STATE_KEYS: siblingDecoded.CHECKOUT_PAY_STATE_KEYS,
+        }),
+      ],
+      [
+        "standalone RESERVATION_ACCESS_TOKEN_SECRET override",
+        (env) => ({
+          ...env,
+          RESERVATION_ACCESS_TOKEN_SECRET:
+            siblingDecoded.RESERVATION_ACCESS_TOKEN_SECRET,
+        }),
+      ],
+      [
+        "standalone ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID override",
+        (env) => ({
+          ...env,
+          ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "PREVIEW_V1",
+        }),
+      ],
+      [
+        "standalone ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1 override",
+        (env) => ({
+          ...env,
+          ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1:
+            siblingDecoded.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1,
+        }),
+      ],
+      [
+        "standalone ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_* override",
+        (env) => ({
+          ...env,
+          ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_K202608:
+            siblingDecoded.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1,
+        }),
+      ],
+    ];
+
+    const logs = captureConsole();
+    try {
+      await withProcessEnv(
+        {
+          [previewApplicationSettingsVariable]: ownSettings,
+          ...ownDecoded,
+          WORKSPACE_PUBLIC_ORIGIN: origin,
+        },
+        async () => {
+          for (const [, prepareEnv] of variants) {
+            for (const role of ["api", "tasks"] as const) {
+              const w = world();
+              const input: Input = w[role]();
+              input.env = prepareEnv(input.env as Record<string, unknown>);
+              const handler = serveUnderOuter(
+                Reflect.apply(previewServiceStartup, undefined, [
+                  input,
+                ]) as ReturnType<typeof previewServiceStartup<never, never>>,
+                outerProvider
+              );
+              await expectUnavailable(w, handler);
+            }
+          }
+        }
+      );
+      expectNoSecretLeak(logs.entries, [
+        ownSettings,
+        siblingSettings,
+        ownDecoded.BETTER_AUTH_SECRETS,
+        siblingDecoded.BETTER_AUTH_SECRETS,
+        siblingDecoded.CHECKOUT_PAY_STATE_KEYS,
+        siblingDecoded.RESERVATION_ACCESS_TOKEN_SECRET,
+        siblingDecoded.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1,
+      ]);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  test("scheduler-worker remains health-only without settings and fails closed if mounted with settings or standalone secret overrides", async () => {
+    const ownDecoded = decodedSettingsOf(ownSettings, own);
+    const logs = captureConsole();
+    try {
+      const cleanWorld = world();
+      const cleanScheduler = serveUnderOuter(
+        previewServiceStartup(cleanWorld.scheduler()),
+        ConfigProvider.fromEnvRecord({
+          [previewApplicationSettingsVariable]: ownSettings,
+          ...ownDecoded,
+        })
+      );
+      await expectHealthy(cleanScheduler);
+      for (const topic of previewQueueTopics) {
+        const request = await taskRequestFor(topic);
+        expect((await cleanScheduler(request)).status).toBe(404);
+        expect(request.bodyUsed).toBe(false);
+      }
+      for (const { handlerPath } of workspaceScheduleContracts) {
+        expect(
+          (await cleanScheduler(new Request(workerUrl(handlerPath)))).status
+        ).toBe(404);
+      }
+      const { generation } = identityOf(own);
+      expect((await probe(cleanScheduler, generation)).status).toBe(503);
+      expect((await callRpc(cleanScheduler, generation)).status).toBe(503);
+
+      const forbiddenSchedulerEnvs: ReadonlyArray<Record<string, unknown>> = [
+        { [previewApplicationSettingsVariable]: ownSettings },
+        { [previewApplicationSettingsVariable]: "malformed" },
+        { [previewApplicationSettingsVariable]: "" },
+        { [previewApplicationSettingsVariable]: undefined },
+        { BETTER_AUTH_SECRETS: ownDecoded.BETTER_AUTH_SECRETS },
+        { CHECKOUT_PAY_STATE_KEYS: ownDecoded.CHECKOUT_PAY_STATE_KEYS },
+        {
+          RESERVATION_ACCESS_TOKEN_SECRET:
+            ownDecoded.RESERVATION_ACCESS_TOKEN_SECRET,
+        },
+        { ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "PREVIEW_V1" },
+        {
+          ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1:
+            ownDecoded.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1,
+        },
+        {
+          ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_OTHER:
+            ownDecoded.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_V1,
+        },
+      ];
+      for (const extra of forbiddenSchedulerEnvs) {
+        const w = world();
+        const input = w.scheduler();
+        Object.assign(input.env, extra);
+        await expectUnavailable(w, start(input));
+      }
+
+      // Unverified runtimes and extra caller keys fail closed even with valid settings.
+      const unverifiedTasks = world();
+      const badTasks = unverifiedTasks.tasks();
+      Reflect.deleteProperty(
+        badTasks.env,
+        "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256"
+      );
+      await expectUnavailable(unverifiedTasks, start(badTasks));
+
+      const extraKeyWorld = world();
+      const extraKeyTasks: Input = {
+        ...extraKeyWorld.tasks(),
+        applicationSettings: ownSettings,
+      };
+      await expectUnavailable(extraKeyWorld, start(extraKeyTasks));
+
+      expectNoSecretLeak(logs.entries, [
+        ownSettings,
+        ownDecoded.BETTER_AUTH_SECRETS,
+      ]);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  test("snapshots application settings and binding once at startup, ignores getter drift and post-startup mutation, and isolates active requests from outer ConfigProvider", async () => {
+    const initialSettings = generatePreviewApplicationSettings(
+      environmentIdOf(own)
+    );
+    const replacedSettings = generatePreviewApplicationSettings(
+      environmentIdOf(own)
+    );
+    const initialDecoded = decodedSettingsOf(initialSettings, own);
+    const replacedDecoded = decodedSettingsOf(replacedSettings, own);
+    const [initialKey] = await deriveRecipientKey(
+      initialDecoded.BETTER_AUTH_SECRETS
+    );
+    const [replacedKey] = await deriveRecipientKey(
+      replacedDecoded.BETTER_AUTH_SECRETS
+    );
+    if (!initialKey || !replacedKey) throw new Error("expected derived keys");
+
+    const outerProvider = ConfigProvider.fromEnvRecord({
+      [previewApplicationSettingsVariable]: replacedSettings,
+      ...replacedDecoded,
+      WORKSPACE_PUBLIC_ORIGIN: "https://outer.invalid",
+      IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "outer-device",
+    });
+
+    let settingsReads = 0;
+    let bindingReads = 0;
+    const seen: boolean[] = [];
+    const tasks = tasksInputFor(
+      own,
+      {
+        ...world().consumers,
+        [automationUnit]: () =>
+          verifyProjectedConfig(origin, initialDecoded, initialKey).pipe(
+            Effect.map((ok) => {
+              seen.push(ok);
+              return { _tag: "Handled" } as const;
+            }),
+            Effect.orDie
+          ),
+      },
+      {
+        WORKSPACE_PUBLIC_ORIGIN: "https://caller.invalid",
+        IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "caller-device",
+      },
+      origin,
+      initialSettings
+    );
+    const binding = bindingFor(own);
+    Object.defineProperty(tasks, "binding", {
+      enumerable: true,
+      configurable: true,
+      get() {
+        bindingReads += 1;
+        return bindingReads === 1 ? binding : bindingFor(sibling);
+      },
+    });
+    Object.defineProperty(tasks.env, previewApplicationSettingsVariable, {
+      enumerable: true,
+      configurable: true,
+      get() {
+        settingsReads += 1;
+        return settingsReads === 1 ? initialSettings : replacedSettings;
+      },
+    });
+
+    const activeStatus = (
+      routes: Layer.Layer<never, never, HttpRouter.HttpRouter>,
+      request: Request
+    ) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const app = yield* HttpRouter.toHttpEffect(routes);
+          const response = yield* app.pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              HttpServerRequest.fromWeb(request)
+            ),
+            Effect.provideService(ConfigProvider.ConfigProvider, outerProvider)
+          );
+          return response.status;
+        }).pipe(
+          Effect.provideService(ConfigProvider.ConfigProvider, outerProvider),
+          Effect.scoped
+        )
+      );
+
+    await withProcessEnv(
+      {
+        [previewApplicationSettingsVariable]: replacedSettings,
+        ...replacedDecoded,
+        WORKSPACE_PUBLIC_ORIGIN: "https://process.invalid",
+        IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "process-device",
+      },
+      async () => {
+        const taskRoutes = previewServiceStartup(tasks);
+        binding.fill(0);
+        Object.defineProperty(tasks.env, previewApplicationSettingsVariable, {
+          enumerable: true,
+          configurable: true,
+          writable: true,
+          value: replacedSettings,
+        });
+        tasks.env.WORKSPACE_PUBLIC_ORIGIN = "https://mutated.invalid";
+        tasks.env.IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID = "mutated-device";
+        process.env.WORKSPACE_PUBLIC_ORIGIN = "https://process-mutated.invalid";
+
+        expect(
+          await activeStatus(taskRoutes, await taskRequestFor(automationUnit))
+        ).toBe(200);
+        Reflect.deleteProperty(tasks.env, previewApplicationSettingsVariable);
+        expect(
+          await activeStatus(taskRoutes, await taskRequestFor(automationUnit))
+        ).toBe(200);
+
+        const apiInput = apiInputFor(
+          own,
+          (path) =>
+            HttpRouter.add(
+              "POST",
+              path,
+              verifyProjectedConfig(origin, initialDecoded, initialKey).pipe(
+                Effect.map((ok) => {
+                  seen.push(ok);
+                  return HttpServerResponse.empty({ status: 204 });
+                }),
+                Effect.orDie
+              )
+            ),
+          {
+            WORKSPACE_PUBLIC_ORIGIN: "https://caller.invalid",
+            IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: "caller-device",
+          },
+          origin,
+          initialSettings
+        );
+        const apiRoutes = previewServiceStartup(apiInput);
+        apiInput.env[previewApplicationSettingsVariable] = replacedSettings;
+        const apiRequest = new Request(`http://localhost${previewRpcPath}`, {
+          method: "POST",
+          body: "{}",
+          headers: {
+            "x-deskohub-preview-generation": identityOf(own).generation,
+          },
+        });
+        expect(await activeStatus(apiRoutes, apiRequest)).toBe(204);
+      }
+    );
+
+    expect(bindingReads).toBe(1);
+    expect(settingsReads).toBe(1);
+    expect(seen).toEqual([true, true, true]);
+
+    // Adding valid settings after a broken startup never recovers.
+    const brokenWorld = world();
+    const lateInput = brokenWorld.tasks();
+    Reflect.deleteProperty(lateInput.env, previewApplicationSettingsVariable);
+    const lateHandler = start(lateInput);
+    lateInput.env[previewApplicationSettingsVariable] = initialSettings;
+    await expectUnavailable(brokenWorld, lateHandler);
+  });
+
+  test("malformed deployment origins, extra caller keys and unverified inputs fail closed even when settings and origins exist in env or process", async () => {
+    const rawBinding = (deployment: Record<string, unknown>) =>
+      bytesOf(
+        JSON.stringify({
+          schema: "workspace-preview-environment-binding/v1",
+          expected: own,
+          deployment,
+        })
+      );
+    const badBindings: ReadonlyArray<readonly [string, Uint8Array]> = [
+      [
+        "http origin",
+        rawBinding({
+          id: own.deploymentId,
+          origin: `http://workspace-synthetic-${own.prNumber}.vercel.app`,
+        }),
+      ],
+      [
+        "branch alias origin",
+        rawBinding({
+          id: own.deploymentId,
+          origin: "https://workspace-git-feat.vercel.app",
+        }),
+      ],
+      [
+        "non-vercel host",
+        rawBinding({
+          id: own.deploymentId,
+          origin: "https://attacker.example",
+        }),
+      ],
+      [
+        "origin with path",
+        rawBinding({
+          id: own.deploymentId,
+          origin: `${origin}/extra`,
+        }),
+      ],
+      [
+        "origin with port",
+        rawBinding({
+          id: own.deploymentId,
+          origin: `${origin}:443`,
+        }),
+      ],
+      [
+        "mismatched deployment id",
+        rawBinding({
+          id: sibling.deploymentId,
+          origin,
+        }),
+      ],
+    ];
+
+    await withProcessEnv(
+      {
+        [previewApplicationSettingsVariable]: ownSettings,
+        WORKSPACE_PUBLIC_ORIGIN: origin,
+        IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: fixtureDeviceId,
+      },
+      async () => {
+        for (const [, badBytes] of badBindings) {
+          const w = world();
+          const input = w.api();
+          input.binding = badBytes;
+          input.env.WORKSPACE_PUBLIC_ORIGIN = origin;
+          await expectUnavailable(w, start(input));
+        }
+
+        for (const extraKey of [
+          "origin",
+          "publicOrigin",
+          "WORKSPACE_PUBLIC_ORIGIN",
+          "applicationSettings",
+          "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
+        ]) {
+          const w = world();
+          const input: Input = { ...w.api(), [extraKey]: origin };
+          await expectUnavailable(w, start(input));
+        }
+
+        const unverified = world();
+        const badEnvApi = unverified.api();
+        badEnvApi.env.WORKSPACE_PUBLIC_ORIGIN = origin;
+        badEnvApi.env.WORKSPACE_PREVIEW_DEPLOYMENT_ID = sibling.deploymentId;
+        await expectUnavailable(unverified, start(badEnvApi));
+      }
+    );
+  });
 });

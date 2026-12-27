@@ -144,3 +144,32 @@ test("defers the return refresh until a slow refresh finishes", async () => {
   act(() => jest.advanceTimersByTime(0));
   expect(workspaceRouterRefresh).toHaveBeenCalledTimes(2);
 });
+
+test("waits for the site to answer before refreshing, and retries when back online", async () => {
+  const { RouteAutoRefresh } = await import("./route-auto-refresh");
+  const originalFetch = globalThis.fetch;
+  let isOnline = false;
+  globalThis.fetch = Object.assign(
+    async () => {
+      if (!isOnline) throw new TypeError("Failed to fetch");
+      return new Response(null);
+    },
+    { preconnect: originalFetch.preconnect }
+  );
+  try {
+    render(<RouteAutoRefresh enabled={false} refreshOnFocus whenReachable />);
+
+    await act(async () => {
+      globalThis.dispatchEvent(new Event("focus"));
+    });
+    expect(workspaceRouterRefresh).not.toHaveBeenCalled();
+
+    isOnline = true;
+    await act(async () => {
+      globalThis.dispatchEvent(new Event("online"));
+    });
+    expect(workspaceRouterRefresh).toHaveBeenCalledTimes(1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -10,44 +10,51 @@ import {
 import type { ReservationFormPreparation } from "../checkout/reservation-form-preparation";
 import type { DatasourceConfig, WorkspaceE2EConfig } from "../config";
 import type { WorkspaceE2EError } from "../errors";
-import {
-  markPreviewFulfillmentDeliveredForE2E,
-  validateInternalPostgres,
-} from "../integrations/database";
+import { waitForAppDelivery } from "../integrations/app-delivery";
+import { validateInternalPostgres } from "../integrations/database";
 import type { E2EDatabase } from "../integrations/database.service";
 import { validateDotypos } from "../integrations/dotypos";
 import { log } from "../runtime";
-import type { CheckoutData, CheckoutFlowState } from "../types";
+import type { CheckoutData, CheckoutFlowState, CheckoutRow } from "../types";
 import { isExpectedCheckoutStatusUrl } from "../urls";
-import { assertFulfilledStatusPage } from "./checkout";
+import { assertFulfilledStatusPage, type CheckoutStepRunner } from "./checkout";
 
-export const executeZeroTotalCheckout = ({
-  config,
-  data,
-  datasourceConfig,
-  runStep,
-  openSession,
-  state,
-  preparation,
-  discountCode,
-  appliedMessage = "Promotion applied: 100% off 🎉",
-  stepIdPrefix = "",
-}: {
-  readonly appliedMessage?: string;
-  readonly config: WorkspaceE2EConfig;
-  readonly data: CheckoutData;
-  readonly datasourceConfig: DatasourceConfig;
-  readonly runStep: WorkspaceE2EStepRunner;
-  readonly openSession: OpenE2EBrowserSession;
-  readonly state: CheckoutFlowState;
-  readonly preparation: ReservationFormPreparation;
-  readonly discountCode: string;
-  readonly stepIdPrefix?: string;
-}): Effect.Effect<void, WorkspaceE2EError, E2EDatabase> =>
+type ZeroTotalCheckoutSteps = {
+  readonly preparePayPage?: CheckoutStepRunner<CheckoutRow["reservation_id"]>;
+  /** The discount code and the payment, both in the browser. */
+  readonly pay?: CheckoutStepRunner<unknown>;
+};
+
+export const executeZeroTotalCheckout = (
+  {
+    config,
+    data,
+    datasourceConfig,
+    runStep,
+    openSession,
+    state,
+    preparation,
+    discountCode,
+    appliedMessage = "Promotion applied: 100% off 🎉",
+    stepIdPrefix = "",
+  }: {
+    readonly appliedMessage?: string;
+    readonly config: WorkspaceE2EConfig;
+    readonly data: CheckoutData;
+    readonly datasourceConfig: DatasourceConfig;
+    readonly runStep: WorkspaceE2EStepRunner;
+    readonly openSession: OpenE2EBrowserSession;
+    readonly state: CheckoutFlowState;
+    readonly preparation: ReservationFormPreparation;
+    readonly discountCode: string;
+    readonly stepIdPrefix?: string;
+  },
+  steps: ZeroTotalCheckoutSteps = {}
+): Effect.Effect<void, WorkspaceE2EError, E2EDatabase> =>
   Effect.gen(function* () {
     const stepId = (id: string) => `${stepIdPrefix}${id}`;
     state.startedAt = new Date();
-    const orderId = yield* runStep({
+    const orderId = yield* (steps.preparePayPage ?? runStep)({
       execute: Effect.gen(function* () {
         const browser = yield* openSession;
         yield* openPage(browser, config, data.checkoutUrl, {
@@ -67,7 +74,7 @@ export const executeZeroTotalCheckout = ({
       timeoutMs: config.timeouts.checkoutStart,
     });
     state.orderId = orderId;
-    yield* runStep({
+    yield* (steps.pay ?? runStep)({
       execute: Effect.gen(function* () {
         const browser = yield* openSession;
         yield* applyDiscountCode({
@@ -80,7 +87,7 @@ export const executeZeroTotalCheckout = ({
       id: stepId("apply-zero-total-code"),
       timeoutMs: config.timeouts.uiTransition,
     });
-    yield* runStep({
+    yield* (steps.pay ?? runStep)({
       execute: Effect.gen(function* () {
         const browser = yield* openSession;
         const checkoutPage = yield* submitCheckoutPayment(
@@ -100,9 +107,9 @@ export const executeZeroTotalCheckout = ({
       timeoutMs: config.timeouts.providerTransition,
     });
     yield* runStep({
-      execute: markPreviewFulfillmentDeliveredForE2E(datasourceConfig, orderId),
-      id: stepId("complete-zero-total-fulfillment"),
-      timeoutMs: config.timeouts.datasource,
+      execute: waitForAppDelivery(datasourceConfig, orderId),
+      id: stepId("wait-for-zero-total-delivery"),
+      timeoutMs: config.timeouts.appDeliveryStep,
     });
     const checkoutRow = yield* runStep({
       execute: validateInternalPostgres(

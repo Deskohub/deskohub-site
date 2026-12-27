@@ -23,6 +23,7 @@ import {
   type AdministrationReservationAccessMutationType,
   AdministrationReservationAuditQuery,
   type AdministrationReservationAuthorType,
+  type AdministrationReservationDetailType,
   AdministrationReservationFamily,
   AdministrationReservationListStatusFilter,
   type AdministrationReservationProductDetailsBackfillBatchType,
@@ -124,12 +125,15 @@ import {
   formatInvoiceResendOutput,
   formatReservationInvoiceOutput,
   formatRestorationInvoiceOutput,
+  getInvoiceSourceLabel,
   getInvoiceStateLabel,
   planInvoiceCancellation,
   planReservationInvoiceConsequences,
   planRestorationInvoiceConsequence,
 } from "./invoice-output";
+import { passesCommand } from "./passes/passes.command";
 import {
+  formatLinkedRecord,
   formatProviderListSummary,
   formatProviderOperationRow,
   formatProviderOrderRow,
@@ -194,8 +198,24 @@ const overviewCommand = Command.make("overview", {}, () =>
             overview.newCustomers
           ),
           formatOverviewCount(
+            "Reservations needing attention",
+            overview.attention
+          ),
+          formatOverviewCount(
             "Reservations needing a refund",
             overview.refundAttention
+          ),
+          formatOverviewCount(
+            "Pass withdrawals held up",
+            overview.passWithdrawalAttention
+          ),
+          formatOverviewCount(
+            "Pass changes held up",
+            overview.passChangeAttention
+          ),
+          formatOverviewCount(
+            "Ended passes that still have bookings",
+            overview.passBookingAttention
           ),
         ].join("\n")
       );
@@ -238,7 +258,7 @@ const reservationsListCommand = Command.make(
     ).pipe(
       Flag.optional,
       Flag.withDescription(
-        "Reservation status. Use needs_attention for refunds owed or failing withdrawal settlements."
+        "Reservation status. Every reservation is in_progress, complete or cancelled. Use needs_refund for refunds owed, and needs_attention for everything staff have to act on, including those refunds, payments to review, and failed cancellations, confirmations or withdrawals."
       )
     ),
     type: Flag.Literals("type", AdministrationReservationFamily.literals).pipe(
@@ -278,6 +298,35 @@ const reservationsListCommand = Command.make(
     )
 ).pipe(Command.withDescription("List and filter reservations"));
 
+const unsettledPaymentInstructions = {
+  not_captured:
+    "Nexi holds its money without charging it. Cancel the authorization in Nexi.",
+  mismatch:
+    "Nexi reports a different amount or order than Workspace asked for. Compare them, then cancel or refund the payment in Nexi.",
+  partly_refunded: "Nexi refunded only part of it. Refund the rest in Nexi.",
+} satisfies Record<
+  AdministrationReservationDetailType["unsettledPayments"][number]["problem"],
+  string
+>;
+
+/** Each payment staff have to settle in Nexi, and how. */
+const formatUnsettledPayments = ({
+  paymentAttempts,
+  unsettledPayments,
+}: Pick<
+  AdministrationReservationDetailType,
+  "paymentAttempts" | "unsettledPayments"
+>) =>
+  unsettledPayments.map(({ paymentAttemptId, problem }) => {
+    const nexiOrderId = paymentAttempts.find(
+      ({ id }) => id === paymentAttemptId
+    )?.providerOrderId;
+    const payment = nexiOrderId
+      ? `${paymentAttemptId} (Nexi order ${nexiOrderId})`
+      : paymentAttemptId;
+    return `Payment needs review: ${payment}. It ended unpaid and pays for nothing here. ${unsettledPaymentInstructions[problem]} Workspace notices within about an hour.`;
+  });
+
 const reservationsGetCommand = Command.make(
   "get",
   {
@@ -300,9 +349,18 @@ const reservationsGetCommand = Command.make(
             reservation.date ?? reservation.startsAt ?? "Unknown date",
             reservation.typeLabel,
             reservation.customer?.displayName ?? reservation.customerId,
-            reservation.status.label,
+            formatReservationStatus(reservation),
           ].join("\t")
         );
+        for (const line of formatOwedRestoration(
+          reservationId,
+          detail.restorationOwed
+        )) {
+          yield* Console.log(line);
+        }
+        for (const line of formatUnsettledPayments(detail)) {
+          yield* Console.log(line);
+        }
         if (reservation.setupStartsAt) {
           yield* Console.log(formatReservationEarlySetup(reservation));
         }
@@ -351,6 +409,91 @@ const reservationsFindCommand = Command.make(
   Command.withDescription("Find a reservation by reservation or payment ID")
 );
 
+/** What an earlier restore still owes the customer, and how to finish it. */
+const formatOwedRestoration = (
+  reservationId: string,
+  owed: AdministrationReservationDetailType["restorationOwed"]
+) => [
+  ...(owed?.email
+    ? [
+        `Restoration email: owed. Run dhw reservations restore ${reservationId} with --send-restoration-email or --decline-restoration-email.`,
+      ]
+    : []),
+  ...(owed?.invoice
+    ? [
+        `New invoice after the restoration: owed. Run dhw reservations restore ${reservationId} to issue it.`,
+      ]
+    : []),
+];
+
+type OwedRestorationEmailChoice = {
+  readonly decline: boolean;
+  readonly send: boolean;
+};
+
+const planOwedRestorationEmail = ({
+  decline,
+  send,
+}: OwedRestorationEmailChoice) => {
+  if (send) return "The customer is emailed that the reservation is restored.";
+  if (decline) {
+    return "The customer is never emailed that the reservation is restored.";
+  }
+  return "The customer's restoration email stays owed; pass --send-restoration-email to send it or --decline-restoration-email to end it.";
+};
+
+/** What finishing a restore will do, for the confirmation. */
+const planOwedRestoration = (
+  owed: NonNullable<AdministrationReservationDetailType["restorationOwed"]>,
+  email: OwedRestorationEmailChoice
+) => [
+  ...(owed.email ? [planOwedRestorationEmail(email)] : []),
+  ...(owed.invoice
+    ? ["The new invoice is issued and sent to the customer."]
+    : []),
+];
+
+/**
+ * What finishing a booking already cancelled in Dotypos shows and sends. The
+ * request names the booking as it was read, so the server refuses one that
+ * changed in Dotypos since. Empty for a booking Dotypos still holds, and with
+ * servers that can't finish one.
+ */
+const planDotyposCancellationFinish = Effect.fnUntraced(function* (
+  dotyposCancellation: AdministrationReservationDetailType["dotyposCancellation"],
+  cancelledInTime: Option.Option<"yes" | "no">
+) {
+  if (!dotyposCancellation) return { lines: [], input: {} };
+  const { asksCancelledInTime, bookingUpdatedAt } = dotyposCancellation;
+  if (asksCancelledInTime && Option.isNone(cancelledInTime)) {
+    return yield* new InvalidMutationInputError({
+      message:
+        "Dotypos already cancelled this booking, and Workspace first saw that after the booked day. Pass --cancelled-in-time yes if it was cancelled before the day ended, which returns its Entry pack entry, or --cancelled-in-time no.",
+    });
+  }
+  const answer = asksCancelledInTime
+    ? Option.getOrUndefined(cancelledInTime)
+    : undefined;
+  return {
+    lines: [
+      "Dotypos already cancelled this booking; this finishes the cancellation in Workspace.",
+      ...(answer
+        ? [
+            answer === "yes"
+              ? "It was cancelled in time, so its Entry pack entry goes back."
+              : "It was cancelled late, so its Entry pack entry stays used.",
+          ]
+        : []),
+    ],
+    input: {
+      dotyposCancellation: {
+        bookingUpdatedAt,
+        ...(answer && { cancelledInTime: answer === "yes" }),
+      },
+    },
+  };
+});
+
 const reservationsCancelCommand = Command.make(
   "cancel",
   {
@@ -365,9 +508,15 @@ const reservationsCancelCommand = Command.make(
       Flag.withDefault(false),
       Flag.withDescription("Email the customer after cancellation")
     ),
+    cancelledInTime: Flag.Literals("cancelled-in-time", ["yes", "no"]).pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Whether a booking already cancelled in Dotypos was cancelled before the booked day ended; yes returns its Entry pack entry"
+      )
+    ),
     yes: confirmationFlag,
   },
-  ({ force, reservationId, sendCancellationEmail, yes }) =>
+  ({ cancelledInTime, force, reservationId, sendCancellationEmail, yes }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
         const decodedReservationId = yield* Schema.decodeUnknownEffect(
@@ -383,11 +532,16 @@ const reservationsCancelCommand = Command.make(
         const invoiceConsequences = planReservationInvoiceConsequences(
           detail.invoice
         );
+        const finish = yield* planDotyposCancellationFinish(
+          detail.dotyposCancellation,
+          cancelledInTime
+        );
         const confirmed = yield* confirmChangeShowingConsequences(
           "administration.cancelReservation",
           yes,
           json,
           [
+            ...finish.lines,
             force
               ? "Force-cancel this reservation? A pending payment will be cancelled locally; a later provider settlement will require recovery or a refund."
               : "Cancel this reservation? Paid online payments will be marked as needing a refund; no refund is issued automatically.",
@@ -403,6 +557,7 @@ const reservationsCancelCommand = Command.make(
           decodedReservationId,
           {
             confirmedConsequences: invoiceConsequences.confirmedConsequences,
+            ...finish.input,
             force,
             sendCancellationEmail,
           }
@@ -423,7 +578,11 @@ const reservationsCancelCommand = Command.make(
         );
       })
     )
-).pipe(Command.withDescription("Cancel a reservation in Dotypos"));
+).pipe(
+  Command.withDescription(
+    "Cancel a reservation, or finish one cancelled only in Dotypos"
+  )
+);
 
 const restorationOutcomeMessages = {
   restored: "Reservation restored.",
@@ -433,16 +592,17 @@ const restorationOutcomeMessages = {
   string
 >;
 
-const restorationEmailMessages = {
-  not_requested: null,
-  sent: "The customer was emailed.",
-  failed: "The restoration email could not be sent.",
-  not_available:
-    "No restoration email was sent because no cancellation email was recorded.",
-} satisfies Record<
-  AdministrationReservationRestorationResultType["email"],
-  string | null
->;
+const restorationEmailMessages = (reservationId: string) =>
+  ({
+    not_requested: null,
+    sent: "The customer was emailed.",
+    failed: `The restoration email could not be sent and is still owed. Run dhw reservations restore ${reservationId} --send-restoration-email to try again.`,
+    not_available:
+      "No restoration email was sent because no cancellation email was recorded.",
+  }) satisfies Record<
+    AdministrationReservationRestorationResultType["email"],
+    string | null
+  >;
 
 const restorationAccessMessages = (reservationId: string) =>
   ({
@@ -474,9 +634,21 @@ const reservationsRestoreCommand = Command.make(
         "Email the customer that the reservation is valid again, when a cancellation email was sent"
       )
     ),
+    declineOwedRestorationEmail: Flag.Boolean("decline-restoration-email").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "On a reservation already restored, end its owed restoration email without sending it"
+      )
+    ),
     yes: confirmationFlag,
   },
-  ({ acknowledgeRefundedPayment, reservationId, sendRestorationEmail, yes }) =>
+  ({
+    acknowledgeRefundedPayment,
+    declineOwedRestorationEmail,
+    reservationId,
+    sendRestorationEmail,
+    yes,
+  }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
         const decodedReservationId = yield* Schema.decodeUnknownEffect(
@@ -490,10 +662,19 @@ const reservationsRestoreCommand = Command.make(
           "administration.restoreReservation",
           yes,
           json,
-          [
-            "Restore this cancelled reservation? It is confirmed again in Dotypos and a payment marked as needing a refund no longer is; a refunded payment stays refunded. A reservation that has not ended gets a new door PIN.",
-            ...planRestorationInvoiceConsequence(detail.restoration),
-          ].join("\n")
+          (detail.restorationOwed
+            ? [
+                "This reservation is already restored. Finish what its restore still owes the customer?",
+                ...planOwedRestoration(detail.restorationOwed, {
+                  decline: declineOwedRestorationEmail,
+                  send: sendRestorationEmail,
+                }),
+              ]
+            : [
+                "Restore this cancelled reservation? It is confirmed again in Dotypos and a payment marked as needing a refund no longer is; a refunded payment stays refunded. A reservation that has not ended gets a new door PIN.",
+                ...planRestorationInvoiceConsequence(detail.restoration),
+              ]
+          ).join("\n")
         );
         if (!confirmed) {
           yield* reportCancellation(json);
@@ -502,7 +683,11 @@ const reservationsRestoreCommand = Command.make(
         const result = yield* api.restoreReservation(
           accessToken,
           reservationId,
-          { acknowledgeRefundedPayment, sendRestorationEmail }
+          {
+            acknowledgeRefundedPayment,
+            sendRestorationEmail,
+            ...(declineOwedRestorationEmail && { declineOwedRestorationEmail }),
+          }
         );
         if (json) {
           yield* Console.log(JSON.stringify(result));
@@ -511,7 +696,7 @@ const reservationsRestoreCommand = Command.make(
         yield* Console.log(
           [
             restorationOutcomeMessages[result.outcome],
-            restorationEmailMessages[result.email],
+            restorationEmailMessages(reservationId)[result.email],
             restorationAccessMessages(reservationId)[result.access],
             ...formatRestorationInvoiceOutput(result.invoice),
           ]
@@ -520,7 +705,11 @@ const reservationsRestoreCommand = Command.make(
         );
       })
     )
-).pipe(Command.withDescription("Restore a cancelled reservation"));
+).pipe(
+  Command.withDescription(
+    "Restore a cancelled reservation, or finish what its restore still owes the customer"
+  )
+);
 
 const reservationsRetryWithdrawalCommand = Command.make(
   "retry-withdrawal",
@@ -752,6 +941,11 @@ const reservationsAuditCommand = Command.make(
               event.reason,
               `${event.source} ${event.actorAccountId}`,
               event.id,
+              ...(event.cancelledInTime === null
+                ? []
+                : [
+                    `cancelled in time: ${event.cancelledInTime ? "yes" : "no"}`,
+                  ]),
             ].join("\t")
           );
         }
@@ -1034,7 +1228,7 @@ const invoicesGetCommand = Command.make(
             invoice.customerName,
             `${invoice.total} ${invoice.currency}`,
             invoice.paymentStatus,
-            invoice.source,
+            getInvoiceSourceLabel(invoice),
             getInvoiceDeliveryLabel(invoice),
             getInvoiceStateLabel(invoice),
           ].join("\t")
@@ -1454,7 +1648,7 @@ const operationsGetCommand = Command.make(
             detail.operation?.operationType ?? "Unknown type",
             detail.operation?.operationResult ?? "Unknown result",
             detail.operation?.orderId ?? "No order",
-            detail.linkedReservationId ?? "No reservation",
+            formatLinkedRecord(detail.linkedReservationId, detail.linkedPassId),
           ].join("\t")
         );
       })
@@ -1498,7 +1692,9 @@ const customersListCommand = Command.make(
         }
       })
     )
-).pipe(Command.withDescription("List customers with reservations"));
+).pipe(
+  Command.withDescription("List customers with a reservation or a paid pass")
+);
 
 const customersSearchCommand = Command.make(
   "search",
@@ -2676,6 +2872,12 @@ const salesListCommand = Command.make("list", {}, () =>
             sale.end,
             sale.title,
             sale.association.kind,
+            ...(sale.association.kind === "associated" &&
+            sale.association.withheldFromCustomers
+              ? [
+                  "Customers don't get this sale: the event needs a title and must be all-day, as must any series it belongs to",
+                ]
+              : []),
           ].join("\t")
         );
       }
@@ -2875,6 +3077,7 @@ const staffCommands = defineDhwAdministrationAdapter(
   invoicesCommand,
   operationsCommand,
   ordersCommand,
+  passesCommand,
   reservationsCommand,
   salesCommand,
   sessionsCommand,
@@ -3231,8 +3434,15 @@ const formatReservationRow = (
     reservation.date ?? reservation.startsAt ?? "Unknown",
     reservation.typeLabel,
     reservation.customer?.displayName ?? reservation.customerId,
-    reservation.status.label,
+    formatReservationStatus(reservation),
   ].join("\t");
+
+/** The status, and the note on what staff may have to do about it. */
+const formatReservationStatus = ({
+  status,
+  statusNote,
+}: AdministrationReservationSummaryType) =>
+  statusNote ? `${status.label} (${statusNote})` : status.label;
 
 const formatReservationEarlySetup = (
   reservation: AdministrationReservationSummaryType

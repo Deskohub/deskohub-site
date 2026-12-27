@@ -111,8 +111,8 @@ The app's client and data layer are in the `deskohub-mobile` skill
   booking, `CustomerReservationLayers` for reservation services), so a Layer
   that can't be built fails only the requests that use it, as unavailable.
   Provide every set that carries a release gate, directly or nested (pricing's
-  discount gates, a status refresh's seating-map gate), with
-  `providePerRequest`, so its `…ForRun` gate decides for that request alone;
+  discount gates, a status refresh's seating-map gate), inside its own
+  handler, so its `…ForRun` gate decides for that request alone;
   see the Effect skill's "Request state in HTTP APIs". Tests swap the Layers
   service for fakes, and an endpoint that reads a gate has an overlapping
   test with `answerInEachReleaseCohort`.
@@ -121,6 +121,9 @@ The app's client and data layer are in the `deskohub-mobile` skill
   (`accountAccessApiFailure`), anything else to 503
   `CustomerServiceUnavailable`, and only fixed codes reach the log. Never put
   provider messages, identifiers, or customer data in a public error.
+  A 503 to a write doesn't say whether it was applied: a later step, such as
+  reading the profile back, may have failed. A client reads the state again
+  before it says that nothing changed.
 - Mutations run to completion when the client disconnects: the route serves
   every method with `continue-after-disconnect` and passes every method but
   GET and HEAD through `continueMutationsAfterDisconnect`.
@@ -146,6 +149,9 @@ The app's client and data layer are in the `deskohub-mobile` skill
   `CustomerAuthentication`; the handler group provides the authentication
   the session middleware read (account skill,
   `account-domain-and-routes.md#authentication-supply`).
+- `getAvailability` sends a notice's `startsAt` and `endsAt` as instants, though
+  the availability service keeps them as Prague `HH:mm`. App versions 0.1.0 to
+  0.2.9 read only instants and crash on a time of day.
 - Don't validate an upload from the endpoint's multipart part stream: Effect
   lets the body's end overwrite a parser failure from the same chunk, and its
   part limit counts the part's headers. Parse the handler's `request` body as

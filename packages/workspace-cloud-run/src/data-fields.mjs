@@ -22,6 +22,15 @@ export const ownDataFields = (value) => {
 };
 
 /**
+ * Compare the enumerable keys of a data record with a known set of distinct names.
+ * @param {object} value
+ * @param {readonly string[]} keys
+ */
+export const hasExactKeys = (value, keys) =>
+  Object.keys(value).length === keys.length &&
+  keys.every((key) => Object.hasOwn(value, key));
+
+/**
  * A copy of `value`, only when it is a plain dense array of at most `limit`
  * enumerable data elements, each read once. Callers check the copied elements.
  * @param {unknown} value

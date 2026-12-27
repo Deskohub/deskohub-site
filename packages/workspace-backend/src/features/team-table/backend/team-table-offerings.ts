@@ -13,7 +13,11 @@ import { CheckoutPricingService } from "../../checkout/backend/checkout/checkout
 import { loadAdvisoryTeamTableSeatCapacities } from "./team-table-advisory-capacity";
 import { TeamTableReleaseGate } from "./team-table-release-gate";
 
-/** One one-hour advertised price per configured table size. */
+/**
+ * One one-hour advertised price per configured table size. A size whose sale
+ * can't be checked keeps its regular price, as on the website; the discount
+ * service logs the failed source.
+ */
 export const loadTeamTableOfferings = Effect.fn("teamTable.loadOfferings")(
   function* ({
     advertisedOn,
@@ -42,13 +46,12 @@ export const loadTeamTableOfferings = Effect.fn("teamTable.loadOfferings")(
             locale,
           })
           .pipe(
-            Effect.map(({ quote: { payment }, discountsComplete }) => ({
+            Effect.map(({ quote: { payment } }) => ({
               product: getTableReservationProductIdentity(reservation),
               name,
               price: payment.undiscountedPrice,
               advertisedPrice: getPublicOfferingAdvertisedPrice(payment),
               followingHourPrice: getTableFollowingHourAmount(seats),
-              discountsComplete,
             }))
           );
       },

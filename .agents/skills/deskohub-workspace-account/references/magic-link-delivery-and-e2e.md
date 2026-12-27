@@ -7,7 +7,12 @@
   email language from the saved preference, else `metadata.locale`, then
   delivers in Next `after()` so the response doesn't depend on delivery timing
   or account existence.
-- The template (`magic-link-email.tsx`) shows the code under the button as two
+- The backend container (`container-magic-link.ts`) and the website's local
+  transport send the same template, `magic-link-email.tsx` in
+  `packages/workspace-backend/src/features/account/auth/`. Never give a sender
+  its own copy: `container-magic-link.test.ts` checks the branded message the
+  container hands to Resend.
+- The template shows the code under the button as two
   spans that read `482 913`, with intro copy and an expiry note. The text body
   keeps the code alone on one bare six-digit line, the only such line, which
   the E2E extractor relies on.

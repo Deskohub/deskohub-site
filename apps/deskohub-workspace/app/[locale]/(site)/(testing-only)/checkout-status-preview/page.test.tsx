@@ -54,6 +54,20 @@ describe("CheckoutStatusPreviewPage", () => {
     }
   );
 
+  test.each([
+    ["access_update_pending", "awaiting_delivery"],
+    ["access_update_failed", "failed"],
+  ] as const)(
+    "previews %s as a confirmed booking with %s access details",
+    async (state, fulfillmentStatus) => {
+      expect(await previewStatus({ state })).toMatchObject({
+        status: "fulfilled",
+        paymentStatus: "paid",
+        fulfillmentStatus,
+      });
+    }
+  );
+
   test("leaves the support email out when asked to hide it", async () => {
     const status = await previewStatus({
       state: "fulfillment_failed",

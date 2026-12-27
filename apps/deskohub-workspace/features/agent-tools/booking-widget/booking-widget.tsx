@@ -75,7 +75,7 @@ function BookingSession({ start }: { readonly start: BookingStart }) {
       onFindTableTimes={(selection) =>
         setTableSlots({ selection, locale: start.locale })
       }
-      onTableDateOrSizeChange={() => setTableSlots(Atom.Reset)}
+      onTableDateOrPeopleChange={() => setTableSlots(Atom.Reset)}
       onReserve={(selection, earlySetup) =>
         setReservation({ selection, earlySetup, locale: start.locale })
       }

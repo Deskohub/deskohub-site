@@ -73,9 +73,18 @@ test("concurrent same-head PRs create only their own draining foundations and bo
     const writes = mock.writes.filter((call: Call) => call.number === number);
     expect(writes).toHaveLength(previewFoundationLogicalIds.length);
     expect(writes.filter(account)).toHaveLength(5);
-    expect(writes.filter(secret)).toHaveLength(1);
+    expect(
+      writes
+        .filter(secret)
+        .map((call: Call) => call.url.searchParams.get("secretId"))
+        .sort()
+    ).toEqual(
+      ["database", "settings"].map(
+        (purpose) => `${run.desired.environment_id}-${purpose}`
+      )
+    );
     expect(writes.filter(queue)).toHaveLength(previewQueueTopics.length);
-    expect(writes.filter(grant)).toHaveLength(5);
+    expect(writes.filter(grant)).toHaveLength(7);
     for (const call of writes) {
       expect(call.method).toBe("POST");
       expect(call.url.href + call.body).toContain(
@@ -91,7 +100,7 @@ test("concurrent same-head PRs create only their own draining foundations and bo
     const after = calls.slice(release + 1);
     expect(
       after.filter((call: Call) => call.url.pathname.endsWith("/versions"))
-    ).toHaveLength(2);
+    ).toHaveLength(4);
     expect(
       after.filter((call: Call) => call.url.pathname.endsWith("/tasks"))
     ).toHaveLength(previewQueueTopics.length * 2);
@@ -442,7 +451,7 @@ test("refuse foundation creation on missing/duplicate provenance tokens, closure
     const result = await createRequestedFoundation(options);
     expect(result.state).toBe("refused");
     if (kind === "mid-apply-drift") {
-      expect(mock.writes.filter(grant).length).toBeLessThan(5);
+      expect(mock.writes.filter(grant)).toHaveLength(1);
     } else if (kind === "readback-drift") {
       expect(result).toEqual(refused);
     } else {

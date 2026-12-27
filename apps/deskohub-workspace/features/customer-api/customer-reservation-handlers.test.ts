@@ -825,6 +825,31 @@ describe("getReservationStatus", () => {
     );
   });
 
+  test("marks an order released at an unfinished bank step", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: statusServices(() =>
+        Effect.succeed({
+          orderId,
+          returnOutcome: "unknown",
+          kind: "cowork",
+          status: "expired",
+          paymentStatus: "expired",
+          fulfillmentStatus: "not_started",
+          paymentRetryUnavailable: true,
+          paymentUnfinishedAtBankStep: true,
+        })
+      ),
+    });
+    const response = await api.handle(customerApiRequest(getReservationStatus));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "expired",
+      paymentRetryUnavailable: true,
+      paymentUnfinishedAtBankStep: true,
+    });
+  });
+
   test("answers a withdrawn order with when the customer withdrew and the refund", async () => {
     const findWithdrawal = mock(() => Effect.succeed(Option.some(withdrawal)));
     const api = makeCustomerApiTestServer({
@@ -1471,6 +1496,26 @@ describe("getReservationAccess", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
       _tag: "CustomerAccessCodeUnavailable",
+    });
+  });
+
+  test("answers from when the code shows, never the code, before its day", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: answering({
+        state: "upcoming",
+        codeShownFrom: Temporal.Instant.from("2026-06-19T22:00:00Z"),
+        accessStartsAt: Temporal.Instant.from("2026-06-20T08:00:00Z"),
+        accessEndsAt: Temporal.Instant.from("2026-06-20T11:00:00Z"),
+        viewer: "customer",
+      }),
+    });
+
+    const response = await api.handle(customerApiRequest(getReservationAccess));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      _tag: "CustomerAccessCodeUnavailable",
+      shownFrom: "2026-06-19T22:00:00Z",
     });
   });
 

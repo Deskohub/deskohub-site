@@ -19,6 +19,10 @@ import type { WorkspaceDatabaseClient } from "../../../db/database.service";
 import { teamTableHoldClaims, workspaceReservations } from "../../../db/schema";
 import type { LocalTableCapacityClaim } from "../../reservation/backend/open-space-move-capacity";
 
+/**
+ * Team Table holds that aren't attached to their reservation yet. Once one is
+ * attached, its table and times come from Dotypos, where staff can change them.
+ */
 export const loadTeamTableHoldCapacity = Effect.fnUntraced(function* (
   db: WorkspaceDatabaseClient,
   {
@@ -33,10 +37,7 @@ export const loadTeamTableHoldCapacity = Effect.fnUntraced(function* (
   });
   const now = yield* currentInstant;
   const claims = yield* db
-    .select({
-      claim: teamTableHoldClaims,
-      reservationId: workspaceReservations.dotyposReservationId,
-    })
+    .select({ claim: teamTableHoldClaims })
     .from(teamTableHoldClaims)
     .innerJoin(
       workspaceReservations,
@@ -48,6 +49,7 @@ export const loadTeamTableHoldCapacity = Effect.fnUntraced(function* (
         gt(teamTableHoldClaims.endsAt, startsAt),
         gt(teamTableHoldClaims.endsAt, now),
         isNull(teamTableHoldClaims.retiredAt),
+        sql`(${workspaceReservations.dotyposReservationId} = any(${teamTableHoldClaims.providerReservationIds})) is not true`,
         or(
           and(
             inArray(teamTableHoldClaims.purpose, [
@@ -61,21 +63,6 @@ export const loadTeamTableHoldCapacity = Effect.fnUntraced(function* (
           and(
             eq(workspaceReservations.reservationState, "hold_expired"),
             isNull(workspaceReservations.dotyposReservationId)
-          ),
-          and(
-            sql`${workspaceReservations.dotyposReservationId} = any(${teamTableHoldClaims.providerReservationIds})`,
-            or(
-              inArray(workspaceReservations.reservationState, [
-                "confirmed",
-                "confirming",
-                "cancelling",
-                "cancellation_failed",
-              ]),
-              and(
-                eq(workspaceReservations.reservationState, "held"),
-                gt(workspaceReservations.reservationHoldExpiresAt, now)
-              )
-            )
           )
         )
       )
@@ -83,10 +70,6 @@ export const loadTeamTableHoldCapacity = Effect.fnUntraced(function* (
   return claims.map(
     ({ claim }) =>
       ({
-        reservationId:
-          claim.providerReservationIds?.length === 1
-            ? (claim.providerReservationIds[0] ?? null)
-            : null,
         generation: null,
         tableId: claim.tableId,
         startsAt: claim.startsAt.epochMilliseconds,

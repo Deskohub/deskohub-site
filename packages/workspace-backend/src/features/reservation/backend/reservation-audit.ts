@@ -31,7 +31,11 @@ export const appendReservationAuditEvent = Effect.fnUntraced(function* (
   { rootEventId, ...attempt }: ReservationAuditAttempt,
   transition: Pick<
     typeof reservationAuditEvents.$inferInsert,
-    "reservationId" | "beforeState" | "afterState" | "reason"
+    | "reservationId"
+    | "beforeState"
+    | "afterState"
+    | "reason"
+    | "cancelledInTime"
   >
 ) {
   const { db } = yield* WorkspaceTransaction;

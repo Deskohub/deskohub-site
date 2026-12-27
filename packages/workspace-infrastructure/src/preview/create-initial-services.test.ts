@@ -493,7 +493,7 @@ for (const drift of [
   "provider origin",
 ]) {
   test(`refuse service confirmation when the frontend check encounters a problem with ${drift}`, async () => {
-    const mock = initialServiceSandbox();
+    const mock = initialServiceSandbox({ recordCalls: false });
     const suite = setup();
     let changed = false;
     const run = mock.forPr(suite, 1, (call: Call) => {
@@ -555,7 +555,7 @@ for (const drift of [
 }
 
 test("the approved deployment is private to the controller, and the original transport is captured before preparation", async () => {
-  const mock = initialServiceSandbox();
+  const mock = initialServiceSandbox({ recordCalls: false });
   const run = mock.forPr(setup(), 1);
   const input = {
     ...run.options,
@@ -575,7 +575,7 @@ test("the approved deployment is private to the controller, and the original tra
 });
 
 test("a successful proof returned from a same-head sibling can't confirm either rollout", async () => {
-  const mock = initialServiceSandbox();
+  const mock = initialServiceSandbox({ recordCalls: false });
   const suite = setup();
   const runs = [mock.forPr(suite, 1), mock.forPr(suite, 2)];
   const ready = runs.map(() => Promise.withResolvers<Response>());
@@ -619,7 +619,7 @@ async function appliedServices() {
     authorize: foundation.beforeWrite,
   });
   if (!receipt) throw new Error("Missing foundation receipt");
-  const pin = await foundation.prepareDatabase(receipt);
+  const pin = await foundation.prepareFoundationSecrets(receipt);
   const stage = await pin.beginServices();
   const deployed = await createInitialPreviewServices({
     ...transport,

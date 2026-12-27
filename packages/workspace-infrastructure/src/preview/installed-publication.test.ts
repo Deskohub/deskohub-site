@@ -3,7 +3,7 @@ import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/p
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 
 const { isPreviewMetadataRead } = await import(
-  new URL("./installed-preview.test-utils.mjs", import.meta.url).href
+  new URL("./preview-review.test-utils.mjs", import.meta.url).href
 );
 const { confirmedAfterInventory } = await import(
   new URL("./installed-preview.test-utils.mjs", import.meta.url).href

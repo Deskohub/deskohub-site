@@ -90,7 +90,7 @@ export type BookingSelectionInput = {
   /** Team Table only: the exclusive Prague-local end time in HH:mm. */
   readonly endTime?: string;
   readonly duration?: MeetingRoomReservationDurationKey;
-  /** Office seats or Team Table capacity. Offices default to 1. */
+  /** Office seats or the people at a Team Table. Offices default to 1. */
   readonly seats?: number;
   readonly tier?: WorkspaceCoworkCurrentTier;
   /** Open Space and Reserved Desk only: the stay. Defaults to a day stay. */
@@ -119,7 +119,7 @@ export type SelectedReservation =
       readonly reservationDate: string;
       readonly startsAt: ReservationInterval["startsAt"];
       readonly endsAt: ReservationInterval["endsAt"];
-      /** Set only by a booking, never by a quote: setup costs nothing. */
+      /** Set by `withEarlySetup` alone; setup is free, so no price reads it. */
       readonly earlySetup?: true;
     }
   | {
@@ -175,6 +175,27 @@ export const getStoredRebookingSelection = (
 ): RebookingSelection | undefined => {
   const selection = getBookedSelection(stored);
   return selection && getRebookingSelection(selection);
+};
+
+/**
+ * Adds the early setup a customer or their agent asked for to a resolved
+ * selection. Only a meeting room offers it. Setup is free, so the price
+ * request stays as it is.
+ */
+export const withEarlySetup = (
+  selection: QuoteSelection,
+  earlySetup: boolean | undefined
+): Effect.Effect<QuoteSelection, BookingSelectionRejected> => {
+  if (earlySetup !== true) return Effect.succeed(selection);
+  const { reservation, reservationSelection } = selection;
+  return reservation.kind === "meeting-room" &&
+    reservationSelection.kind === "meeting-room"
+    ? Effect.succeed({
+        ...selection,
+        reservationSelection: { ...reservationSelection, earlySetup: true },
+        reservation: { ...reservation, earlySetup: true },
+      })
+    : Effect.fail(BookingSelectionRejected.invalidField("earlySetup"));
 };
 
 type QuoteSelectionRequest = {

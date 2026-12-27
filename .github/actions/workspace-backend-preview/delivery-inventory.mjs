@@ -4,7 +4,7 @@
 import { deliveryStage } from "./delivery-stage.mjs";
 import { isDeepStrictEqual } from "node:util";
 import {
-  previewAccountLogicalIds, previewDatabaseSecretLogicalIds,
+  previewAccountLogicalIds, previewFoundationSecrets,
   previewFrontendGrantLogicalId, previewServiceInvokerLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
@@ -67,6 +67,7 @@ export const deliveryPolicy = ({ foundation, services }, step) => {
     return foundation.accountPolicies[step.target];
   }
   if (step.target === "database") return foundation.access;
+  if (step.target === "settings") return foundation.settingsAccess;
   return services.grants[previewServiceInvokerLogicalIds[step.target]];
 };
 
@@ -74,14 +75,18 @@ function removeEvidence({ foundation, services }, step, policyEtag) {
   const { kind, target, rows } = step;
   if (kind === "grant") {
     if (target === "database") foundation.access = policyEtag;
+    else if (target === "settings") foundation.settingsAccess = policyEtag;
     else if (target === "tasks-invoker") foundation.accountPolicies[target] = policyEtag;
     else services.grants[previewServiceInvokerLogicalIds[target]] = policyEtag;
   } else if (kind === "service") {
     delete services.identities[rows[0].logicalId];
     delete services.grants[previewServiceInvokerLogicalIds[target]];
   } else if (kind === "secret") {
-    delete foundation.database;
-    delete foundation.access;
+    delete foundation[target];
+    if (target === "settings") {
+      delete foundation.settingsAccess;
+      delete foundation.settingsVersion;
+    } else delete foundation.access;
   } else if (kind === "account") {
     delete foundation.accounts[target];
     delete foundation.accountPolicies[target];
@@ -117,6 +122,8 @@ export function expectedDelivery(stage, result, step) {
   for (const [role, account] of Object.entries(foundation.accounts)) {
     account.generation = generations[previewAccountLogicalIds[role]];
   }
-  if (foundation.database) foundation.database.generation = generations[previewDatabaseSecretLogicalIds.secret];
+  for (const [purpose, { secret }] of Object.entries(previewFoundationSecrets)) {
+    if (foundation[purpose]) foundation[purpose].generation = generations[secret];
+  }
   if (isDeepStrictEqual(result.generations, generations)) return next;
 }

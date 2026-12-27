@@ -350,8 +350,8 @@ export const revokePreviewQueueGrants = (
  * Removes every direct grant that delivers work to the PR's preview from one
  * canonical resource in one write, conditioned on `policyEtag`:
  * `tasks-worker` and `scheduler-worker` drop their own invoker's sole
- * `roles/run.invoker` binding on the worker service; `database` drops both
- * runtimes' accessor grants on the database secret; `tasks-invoker` drops
+ * `roles/run.invoker` binding on the worker service. `database` and `settings`
+ * each drop both accessors on that secret. `tasks-invoker` drops
  * both runtimes' `roles/iam.serviceAccountUser` grants and the Cloud Tasks
  * service agent's `roles/iam.serviceAccountTokenCreator` grant on the tasks
  * invoker. The policy must hold exactly those bindings. Returns the

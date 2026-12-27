@@ -30,10 +30,14 @@ import {
   saveCompletionEdits,
 } from "./onboarding-edits";
 
-/** An account that has a verified email but no customer profile yet. */
-export type CompletionRequiredAccount = Extract<
+/**
+ * An account onboarding shows its form for: one with a verified email but no
+ * customer profile yet, or one whose profile turned out not to hold what this
+ * flow sent.
+ */
+export type OnboardingAccount = Extract<
   CustomerAccountState,
-  { kind: "completion-required" }
+  { kind: "completion-required" | "linked" }
 >;
 
 // Account storage serializes writes with one another and with sign-out.
@@ -48,7 +52,7 @@ export const saveCompletionEditsAtom = customerDataRuntime
  * reopening onboarding keeps what was typed. Native restores saved edits
  * when the signed-in account first loads.
  */
-export function useOnboardingDraft(account: CompletionRequiredAccount) {
+export function useOnboardingDraft(account: OnboardingAccount) {
   const invitationCode = invitationCodeOf(account);
   const phoneRegion = accountPhoneRegion(account.locale);
   const deviceCountry = useDeviceCountry();

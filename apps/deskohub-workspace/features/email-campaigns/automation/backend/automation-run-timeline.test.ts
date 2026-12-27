@@ -55,7 +55,8 @@ describe("timeline entry details", () => {
       waiting: { ".dueAt": "String" },
       woke: {},
       deferred: {
-        ".cause": '"trigger-not-reached" | "one-off-campaign-gap"',
+        ".cause":
+          '"trigger-not-reached" | "one-off-campaign-gap" | "shared-email-address"',
         ".recheckAt": "String",
       },
       "send-queued": { ".sendId": "String" },

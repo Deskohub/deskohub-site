@@ -2,30 +2,23 @@ import { Context, Effect } from "effect";
 import type { Atom } from "effect/reactivity";
 import { CustomerAccountScope } from "../customer-api/customer-api.service";
 import {
+  type AccountAnalyticsConsent,
+  nativeAccountAnalyticsConsent,
+  webAccountAnalyticsConsent,
+} from "./account-analytics-consent";
+import {
   type AccountConsentCheck,
   accountConsentCheckEnabled,
   CurrentAccountConsentCheck,
 } from "./account-consent-check";
-import {
-  type AnalyticsConsent,
-  analyticsConsentStatusOf,
-} from "./analytics-consent";
+import type { AnalyticsConsent } from "./analytics-consent";
 import type { AnalyticsGate } from "./analytics-gate";
 import { appAnalyticsGate } from "./app-analytics-gate";
-import { readConsentCookie } from "./consent-cookie";
-import { hasValidNativeAnalyticsGrant } from "./consent-record";
 import { DeviceAnalyticsConsent } from "./use-analytics-consent";
 
-/**
- * The account's local analytics consent state as seen by release-gated reads:
- * `held` while storage loads, a carried answer applies, or the native account
- * consent check is pending/rechecking; otherwise settled as `granted` or
- * `not-granted`.
- */
-export type AccountConsentReleaseState = "held" | "granted" | "not-granted";
-
+/** The account's analytics consent as release-gated reads follow it. */
 export interface AccountConsentReleaseSource {
-  readonly read: (accountId: string) => AccountConsentReleaseState;
+  readonly read: (accountId: string) => AccountAnalyticsConsent;
   readonly subscribe: (listener: () => void) => () => void;
 }
 
@@ -39,17 +32,8 @@ export const nativeAccountConsentReleaseSource = (
   consent: Pick<AnalyticsConsent, "status" | "current" | "subscribe">,
   check: Pick<AccountConsentCheck, "account" | "holds" | "subscribe">
 ): AccountConsentReleaseSource => ({
-  read: (accountId) => {
-    if (accountId === "") return "not-granted";
-    if (consent.status() === "loading" || check.holds(accountId)) {
-      return "held";
-    }
-    return consent.status() === "granted" &&
-      hasValidNativeAnalyticsGrant(consent.current()) &&
-      check.account() === accountId
-      ? "granted"
-      : "not-granted";
-  },
+  read: (accountId) =>
+    nativeAccountAnalyticsConsent({ consent, check }, accountId),
   subscribe: (listener) => {
     const stopConsent = consent.subscribe(() => listener());
     const stopCheck = check.subscribe(listener);
@@ -62,28 +46,14 @@ export const nativeAccountConsentReleaseSource = (
 
 /**
  * Web/PWA source for release-gated reads: follows the page's analytics gate
- * (and, when supplied, the live consent cookie under `consentBannerRevision`).
+ * and reads the live consent cookie with it.
  */
 export const webAccountConsentReleaseSource = (
   gate: Pick<AnalyticsGate, "status" | "subscribe">,
-  readCookie?: () => string | undefined
+  readCookie: () => string | undefined
 ): AccountConsentReleaseSource => ({
-  read: (accountId) => {
-    if (accountId === "") return "not-granted";
-    const status = gate.status();
-    if (status === "loading") return "held";
-    if (status !== "granted") return "not-granted";
-    if (readCookie !== undefined) {
-      const cookie = readCookie();
-      if (
-        cookie === undefined ||
-        analyticsConsentStatusOf(readConsentCookie(cookie)) !== "granted"
-      ) {
-        return "not-granted";
-      }
-    }
-    return "granted";
-  },
+  read: (accountId) =>
+    webAccountAnalyticsConsent({ gate, readCookie }, accountId),
   subscribe: (listener) => gate.subscribe(listener),
 });
 

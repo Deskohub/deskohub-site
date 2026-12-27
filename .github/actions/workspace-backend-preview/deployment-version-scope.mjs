@@ -4,7 +4,7 @@
 import {
   previewDeploymentSecret, previewEnvironmentId, previewSandboxRegion,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { verifiedInitialVersion } from "./database-version.mjs";
+import { verifiedInitialVersion } from "./secret-version.mjs";
 import { requestableRef } from "./inventory-scope.mjs";
 import { repositoryId } from "./target.mjs";
 

@@ -265,6 +265,28 @@ describe("getCheckoutStatusCopy", () => {
     });
   });
 
+  test.each([
+    ["not_started", "pending", MailCheck],
+    ["processing", "pending", MailCheck],
+    ["awaiting_delivery", "pending", MailCheck],
+    ["failed", "warning", AlertTriangle],
+  ] as const)(
+    "tells a confirmed customer their new access details are outstanding while they are %s",
+    (fulfillmentStatus, tone, Icon) => {
+      const fulfilled = reservationStatus("fulfilled", "cowork", recipient);
+      const delivered = getCheckoutStatusCopy(fulfilled, "en-US");
+      const copy = getCheckoutStatusCopy(
+        { ...fulfilled, fulfillmentStatus },
+        "en-US"
+      );
+
+      expect(copy.tone).toBe(tone);
+      expect(copy.Icon).toBe(Icon);
+      expect(copy.title).not.toBe(delivered.title);
+      expect(copy.lead).not.toBe(delivered.lead);
+    }
+  );
+
   test("falls back to the lead without a recipient for an empty address", () => {
     const lead = getCheckoutStatusCopy(
       reservationStatus("fulfillment_failed", "cowork", ""),

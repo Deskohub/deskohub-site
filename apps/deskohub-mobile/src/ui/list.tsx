@@ -2,13 +2,7 @@ import Check from "lucide-react-native/icons/check";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import ExternalLink from "lucide-react-native/icons/external-link";
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { Icon, type IconComponent } from "./icon";
 import { listDividerInset, listRowLayout } from "./list-row-layout";
 import {
@@ -18,6 +12,7 @@ import {
 } from "./list-row-presentation";
 import { Text } from "./text";
 import { color, radius, shadow, space } from "./tokens";
+import { useFontScale } from "./viewport";
 
 /**
  * The heading above a group of rows, outside the card at the screen's left
@@ -187,7 +182,7 @@ export function ListRow({
     end !== "check";
   // At large font sizes a custom trailing node, such as a badge, moves under
   // the label instead of squeezing it to a few letters per line.
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
   const trailingUnder = ownTrailing && fontScale >= 1.3;
   const content = (
     <>

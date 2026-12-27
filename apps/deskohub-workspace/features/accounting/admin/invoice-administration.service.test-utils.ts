@@ -31,6 +31,7 @@ export const liveInvoiceCancellationFakes = Layer.mergeAll(
         },
         customerNotice: "not_owed",
         reservation: "none",
+        passStaysActive: null,
       }),
   }),
   Layer.mock(InvoiceCancellationRepository, {

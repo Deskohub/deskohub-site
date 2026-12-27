@@ -18,7 +18,7 @@ function DialogDisplayTitle({
   return (
     <DialogPrimitive.Title
       className={cn(
-        "text-2xl text-navy-blue",
+        "wrap-anywhere text-2xl text-navy-blue",
         align === "center" && "text-center",
         className
       )}

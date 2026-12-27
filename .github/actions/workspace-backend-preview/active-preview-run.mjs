@@ -44,7 +44,7 @@ const dispatchInputFields = Object.freeze([
   "sha", "url", "ref", "flows", "preview_pr", "preview_deployment", "preview_generation",
   "preview_target", "preview_history", "preview_intent",
 ]);
-const envFields = Object.freeze([
+export const previewRunEnvKeys = Object.freeze([
   "GITHUB_EVENT_NAME", "GITHUB_REPOSITORY", "GITHUB_REPOSITORY_ID", "GITHUB_REPOSITORY_OWNER_ID",
   "GITHUB_REF", "GITHUB_REF_PROTECTED", "GITHUB_WORKFLOW_REF", "GITHUB_SHA", "GITHUB_WORKFLOW_SHA",
   "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "WORKSPACE_PREVIEW_MODE",
@@ -60,7 +60,7 @@ const plain = (value) =>
 function copyEnv(env) {
   if (!plain(env)) return undefined;
   const copy = {};
-  for (const name of envFields) {
+  for (const name of previewRunEnvKeys) {
     const field = Object.getOwnPropertyDescriptor(env, name);
     if (!field || !Object.hasOwn(field, "value") || typeof field.value !== "string") return undefined;
     copy[name] = field.value;

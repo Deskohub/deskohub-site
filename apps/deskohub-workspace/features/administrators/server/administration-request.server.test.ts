@@ -2,7 +2,9 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
+import { reportVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { Context, Data, Effect, Layer, Predicate, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
@@ -87,7 +89,7 @@ const pageOutcome = async <A>(load: () => Promise<A>) => {
 };
 
 beforeEach(() => {
-  access.set("administrator");
+  access.reset();
   notebookBuilds = 0;
   settledRuns = 0;
   revalidatedPaths.length = 0;
@@ -167,6 +169,9 @@ describe("defineAdministrationAction", () => {
       reservationId,
     });
 
+  const administrationRead = () =>
+    administrationRpcChange("AdminAccess.listAdministrators", undefined);
+
   const writeNote = (
     outcome: Effect.Effect<
       void,
@@ -176,6 +181,10 @@ describe("defineAdministrationAction", () => {
     defineAdministrationAction(
       {
         operation: "test.write-note",
+        change: ({ reservationId }) =>
+          administrationRpcChange("AdminReservations.settleWithdrawal", {
+            reservationId,
+          }),
         schema,
         failureCopy,
         fallback: m.administrationReservationCancellationFailed,
@@ -190,6 +199,7 @@ describe("defineAdministrationAction", () => {
         Effect.gen(function* () {
           yield* outcome;
           const notebook = yield* Notebook;
+          yield* reportVerdict("changed");
           return { owner: notebook.owner() };
         }).pipe(Effect.ensuring(Effect.sync(() => (settledRuns += 1))))
     );
@@ -202,6 +212,40 @@ describe("defineAdministrationAction", () => {
     });
     expect(revalidatedPaths).toEqual([`1:${reservationPath("reservation-1")}`]);
     expect(refreshedNotes).toEqual(["1:reservation-1"]);
+  });
+
+  test("records a change with the administrator and the changed record", async () => {
+    await writeNote()({ reservationId: "reservation-1" });
+
+    expect(access.recordedActions()).toEqual([
+      {
+        operation: "administration.retryReservationWithdrawal",
+        changedRecordId: "reservation-1",
+        caller: { actor: access.administrator, channel: { _tag: "AdminUi" } },
+        end: { outcome: "succeeded" },
+      },
+    ]);
+  });
+
+  test("records a refused change as failed with its own error, not its copy", async () => {
+    await writeNote(Effect.fail(new NotebookFull()))({
+      reservationId: "reservation-1",
+    });
+
+    expect(access.recordedActions().map(({ end }) => end)).toEqual([
+      { outcome: "failed", failure: "NotebookFull" },
+    ]);
+  });
+
+  test("doesn't run a change it can't record", async () => {
+    access.refuseRecords(true);
+
+    const result = await writeNote()({ reservationId: "reservation-1" });
+
+    expect(result).toHaveProperty("serverError");
+    expect(result).not.toHaveProperty("data");
+    expect(settledRuns).toBe(0);
+    expect(revalidatedPaths).toEqual([]);
   });
 
   test("keeps the result when a refresh fails", async () => {
@@ -246,6 +290,7 @@ describe("defineAdministrationAction", () => {
     const action = defineAdministrationAction(
       {
         operation: "test.refusal-as-data",
+        change: administrationRead,
         schema,
         failureCopy,
         capabilities: Layer.empty,
@@ -265,6 +310,7 @@ describe("defineAdministrationAction", () => {
     const action = defineAdministrationAction(
       {
         operation: "test.public-failure",
+        change: administrationRead,
         schema,
         failureCopy,
         capabilities: Layer.empty,
@@ -302,6 +348,7 @@ describe("defineAdministrationAction", () => {
     const action = defineAdministrationAction(
       {
         operation: "test.read-caller",
+        change: administrationRead,
         schema,
         failureCopy,
         capabilities: Layer.empty,

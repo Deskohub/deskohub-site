@@ -14,6 +14,11 @@ import {
   type SendPolicyFacts,
   simulateRun,
 } from "./automation-dry-run-simulation";
+import {
+  deliverVerdictOf,
+  oneOffCampaignGapHold,
+} from "./automation-send-policies";
+import { automationTickAtOrAfter } from "./automation-ticks";
 
 const at = (instant: string) => Temporal.Instant.from(instant);
 
@@ -382,6 +387,69 @@ describe("simulateRun at a Send step with delivery policies", () => {
       at: "2026-10-21T10:15:00Z",
       skipReason: "consent-withdrawn",
     });
+  });
+
+  test("a dry run decides a Send as the live engine would, tick by tick", () => {
+    const triggerAt = at("2026-10-21T10:01:00Z");
+    const emails = [
+      at("2026-10-07T10:16:00Z"),
+      at("2026-10-15T08:00:00Z"),
+      at("2026-10-28T12:00:00Z"),
+    ];
+    /** The live verdict on `tick`, following each deferral to its recheck. */
+    const liveEnd = (
+      tick: Temporal.Instant,
+      alreadySentOnce: boolean,
+      received: readonly Temporal.Instant[]
+    ): { readonly outcome: string; readonly at: string } => {
+      const recheckAt = tick.add({ minutes: 15 });
+      const verdict = deliverVerdictOf({
+        trigger: "send",
+        alreadySentOnce,
+        gapHold: oneOffCampaignGapHold({
+          emails: {
+            latestReceivedAt:
+              received.findLast(
+                (sentAt) => Temporal.Instant.compare(sentAt, tick) <= 0
+              ) ?? null,
+            inFlight: false,
+          },
+          gap: gap.oneOffCampaignGap,
+          at: tick,
+          inFlightRecheckAt: recheckAt,
+        }),
+        triggerRecheckAt: recheckAt,
+      });
+      return verdict._tag === "Defer"
+        ? liveEnd(
+            automationTickAtOrAfter(verdict.recheckAt),
+            alreadySentOnce,
+            received
+          )
+        : {
+            outcome: verdict._tag === "Send" ? "would-send" : "skipped",
+            at: tick.toString(),
+          };
+    };
+
+    for (const alreadySentOnce of [false, true]) {
+      for (const received of [
+        [],
+        ...emails.map((email) => [email]),
+        emails.slice(0, 2),
+        emails.slice(1),
+        emails,
+      ]) {
+        const { outcome, at: endedAt } = simulateSend({
+          step: sendWith({ oncePerCustomer: true, ...gap }),
+          triggerAt: triggerAt.toString(),
+          facts: { alreadySentOnce, oneOffCampaignEmails: received },
+        });
+        expect({ outcome, at: endedAt }).toEqual(
+          liveEnd(automationTickAtOrAfter(triggerAt), alreadySentOnce, received)
+        );
+      }
+    }
   });
 
   describe("in a customer's replay", () => {

@@ -2,16 +2,6 @@ import { setup } from "../../../../.github/actions/workspace-backend-preview/pro
 import { initialServiceSandbox } from "./initial-service-deploy.test-utils.mjs";
 import { runtimeRecordSandbox } from "./runtime-record-sandbox.test-utils.mjs";
 
-// The sandbox records all provider calls, including the read-only policy
-// lookups and Vercel credential exchange which use POST. Secret access is
-// never a metadata lookup, even when it uses GET.
-export function isPreviewMetadataRead({ method, host, path }) {
-  if (method === "GET") return !path.endsWith(":access");
-  if (method !== "POST") return false;
-  return (host === "api.vercel.com" && path === "/v2/oauth/access_token") ||
-    (host.endsWith(".googleapis.com") && path.endsWith(":getIamPolicy"));
-}
-
 /**
  * Give one `initialServiceSandbox().forBuild` run the installed record path:
  * the deployment's runtime record shares the sandbox, separate synthetic

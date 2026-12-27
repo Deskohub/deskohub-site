@@ -1,3 +1,4 @@
+import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type {
   AudienceFilterOf,
   AutomationConditionLeaf,
@@ -25,7 +26,10 @@ import { isWithinDatePeriodBounds } from "@deskohub/workspace-domain/features/em
 import type { CampaignPurpose } from "@deskohub/workspace-email-body/features/email-campaigns/body/campaign-content";
 import { Effect, Match, Option } from "effect";
 import type { AudienceEvaluationContext } from "../backend/audience-evaluation-context";
-import { oneOffCampaignGapEndsAt } from "./automation-send-policies";
+import {
+  oneOffCampaignGapHold,
+  sendPolicyVerdictOf,
+} from "./automation-send-policies";
 
 type ConditionStep = Extract<AutomationStep, { readonly _tag: "Condition" }>;
 export type SendStep = Extract<AutomationStep, { readonly _tag: "Send" }>;
@@ -199,11 +203,12 @@ export const simulateRun = <E, R>(input: {
 };
 
 /**
- * A run reaching its Send step on tick `at`, in the engine's order: the
- * once-ever rule skips a customer the campaign already sent its email,
- * or whose send this dry run already simulated; the one-off campaign gap
- * defers the send; then the pre-submit check skips a pass holder or a
- * customer who withdrew consent, on the tick it would send.
+ * A run reaching its Send step on tick `at`. The policies are judged in the
+ * engine's order (`sendPolicyVerdictOf`), a send this dry run already
+ * simulated counting as the campaign's email. A deferred send is judged
+ * again on the first tick at or after its recheck, against the latest
+ * one-off email by then. A send the policies allow then meets the pre-submit
+ * check, which skips a pass holder or a customer who withdrew consent.
  */
 const sendStepEnd = (input: {
   readonly step: SendStep;
@@ -211,66 +216,109 @@ const sendStepEnd = (input: {
   readonly facts: SendPolicyFacts;
   readonly simulatedSends: readonly Temporal.Instant[];
 }): SimulatedRunEnd => {
-  const { step, facts } = input;
-  if (
-    step.oncePerCustomer === true &&
-    (facts.alreadySentOnce || input.simulatedSends.length > 0)
-  ) {
-    return {
-      outcome: "skipped",
-      skipReason: "already-sent-once",
-      stepId: step.id,
-      at: input.at,
-    };
-  }
-  const sendAt =
-    step.oneOffCampaignGap === undefined
-      ? input.at
-      : oneOffCampaignGapSendAt({
-          at: input.at,
-          emails: facts.oneOffCampaignEmails,
-          gap: step.oneOffCampaignGap,
-        });
-  return Option.match(
-    step.skipPassHolders === true ? facts.guardSkip : Option.none(),
-    {
-      onNone: (): SimulatedRunEnd => ({
-        outcome: "would-send",
-        stepId: step.id,
-        at: sendAt,
-      }),
-      onSome: (skipReason): SimulatedRunEnd => ({
-        outcome: "skipped",
-        skipReason,
-        stepId: step.id,
-        at: sendAt,
-      }),
-    }
+  const { step, at, facts } = input;
+  const skipped = (skipReason: SendPolicySkipReason): SimulatedRunEnd => ({
+    outcome: "skipped",
+    skipReason,
+    stepId: step.id,
+    at,
+  });
+  const verdict = sendPolicyVerdictOf({
+    alreadySentOnce:
+      step.oncePerCustomer === true &&
+      (facts.alreadySentOnce || input.simulatedSends.length > 0),
+    gapHold: Option.flatMap(
+      Option.fromUndefinedOr(step.oneOffCampaignGap),
+      (gap) =>
+        oneOffCampaignGapHold({
+          emails: {
+            latestReceivedAt:
+              facts.oneOffCampaignEmails.findLast(
+                (sentAt) => Temporal.Instant.compare(sentAt, at) <= 0
+              ) ?? null,
+            // The facts project an in-flight email as dispatched.
+            inFlight: false,
+          },
+          gap,
+          at,
+          inFlightRecheckAt: at,
+        })
+    ),
+  });
+  return Match.value(verdict).pipe(
+    Match.tagsExhaustive({
+      Skip: ({ reason }) => skipped(reason),
+      Defer: ({ recheckAt }) =>
+        sendStepEnd({ ...input, at: automationTickAtOrAfter(recheckAt) }),
+      Send: () =>
+        Option.match(
+          step.skipPassHolders === true ? facts.guardSkip : Option.none(),
+          {
+            onNone: (): SimulatedRunEnd => ({
+              outcome: "would-send",
+              stepId: step.id,
+              at,
+            }),
+            onSome: skipped,
+          }
+        ),
+    })
   );
 };
 
+/** A dry run's send to an address several of its customers share. */
+export type SharedSend = {
+  readonly dotyposCustomerId: DotyposCustomerId;
+  /** The tick its customer's own facts let it go out on. */
+  readonly sendAt: Temporal.Instant;
+};
+
 /**
- * The tick a send on `at` goes out past the one-off campaign gap: while the
- * latest one-off email by then ends its gap later, the run waits for the
- * first tick at or after that end and checks again. A gap ending on the
- * tick itself clears.
+ * Ends the sends to one address as its fire would: the Send step's policies
+ * see the facts of everyone sharing it, a withdrawn consent closes it, and
+ * of the sends left only the first of `sends` goes out. Judging a send again
+ * from its own tick gives what judging it with all the facts from the start
+ * would, since more one-off emails only hold it longer.
  */
-const oneOffCampaignGapSendAt = (input: {
-  readonly at: Temporal.Instant;
-  readonly emails: readonly Temporal.Instant[];
-  readonly gap: NonNullable<SendStep["oneOffCampaignGap"]>;
-}): Temporal.Instant => {
-  const latest = input.emails.findLast(
-    (sentAt) => Temporal.Instant.compare(sentAt, input.at) <= 0
-  );
-  if (latest === undefined) return input.at;
-  const endsAt = oneOffCampaignGapEndsAt(latest, input.gap);
-  return Temporal.Instant.compare(endsAt, input.at) > 0
-    ? oneOffCampaignGapSendAt({
-        ...input,
-        at: automationTickAtOrAfter(endsAt),
-      })
-    : input.at;
+export const simulateSharedSends = (input: {
+  readonly step: SendStep;
+  /** The address's sends, the preferred customer's first. */
+  readonly sends: readonly SharedSend[];
+  readonly sharers: readonly SendPolicyFacts[];
+  readonly consentWithdrawn: boolean;
+}): ReadonlyMap<DotyposCustomerId, SimulatedRunEnd> => {
+  const facts: SendPolicyFacts = {
+    alreadySentOnce: input.sharers.some((sharer) => sharer.alreadySentOnce),
+    oneOffCampaignEmails: input.sharers
+      .flatMap((sharer) => sharer.oneOffCampaignEmails)
+      .toSorted(Temporal.Instant.compare),
+    // Each send passed its own customer's check already.
+    guardSkip: Option.none(),
+  };
+  const ends = new Map<DotyposCustomerId, SimulatedRunEnd>();
+  let sent = false;
+  for (const { dotyposCustomerId, sendAt } of input.sends) {
+    const skipped = (skipReason: SendPolicySkipReason): SimulatedRunEnd => ({
+      outcome: "skipped",
+      skipReason,
+      stepId: input.step.id,
+      at: sendAt,
+    });
+    const endOf = () => {
+      if (input.consentWithdrawn) return skipped("consent-withdrawn");
+      if (sent) return skipped("already-sent-once");
+      return sendStepEnd({
+        step: input.step,
+        at: sendAt,
+        facts,
+        simulatedSends: [],
+      });
+    };
+    const end = endOf();
+    sent ||= end.outcome === "would-send";
+    ends.set(dotyposCustomerId, end);
+  }
+  return ends;
 };
 
 /** A simulated run's row: the send's tick, or why and where it ended. */

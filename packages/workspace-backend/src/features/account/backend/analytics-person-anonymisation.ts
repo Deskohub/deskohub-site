@@ -13,6 +13,7 @@ import {
   postHogPersonDeletionBudget,
 } from "../../../shared/backend/config/posthog-person-privacy.config";
 import { AnalyticsConsentLedger } from "../../legal/backend/analytics-consent-ledger";
+import { requestAnonymisation } from "./requested-person-anonymisation";
 
 export interface IAnalyticsPersonAnonymisation {
   /**
@@ -41,14 +42,16 @@ export class AnalyticsPersonAnonymisation extends Context.Service<
   IAnalyticsPersonAnonymisation
 >()("@deskohub-workspace/account/AnalyticsPersonAnonymisation") {
   /**
-   * The container's: it sends nothing, because the website anonymises the
-   * person once the deletion RPC answers that it requested anonymisation.
-   * A request-based container can't run work after its response, and it
-   * holds no PostHog person privacy key.
+   * The container's: it reports the person to the request being served, and
+   * the website anonymises it once the reply arrives. A request-based
+   * container can't run work after its response, and it holds no PostHog
+   * person privacy key.
    */
-  static DeferredToWebsite = Layer.succeed(this, {
-    anonymiseDeletedAccount: () => Effect.void,
-    anonymiseWithdrawnAccount: () => Effect.void,
+  static RequestedFromWebsite = Layer.succeed(this, {
+    anonymiseDeletedAccount: (accountId) =>
+      requestAnonymisation({ reason: "deleted-account", accountId }),
+    anonymiseWithdrawnAccount: (accountId) =>
+      requestAnonymisation({ reason: "withdrawn-account", accountId }),
   });
 
   /**

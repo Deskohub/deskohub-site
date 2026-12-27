@@ -9,10 +9,7 @@ import {
 } from "@deskohub/dotypos";
 import { type NexiOrderId, NexiOrderIdSchema } from "@deskohub/nexi";
 import type { AdministrationReservationFamily } from "@deskohub/workspace-admin-api";
-import {
-  getRefundAmountDue,
-  needsNexiRefund,
-} from "@deskohub/workspace-domain/features/administration/payment-presentation";
+import { getRefundAmountDue } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import {
   degradeProviderRead,
   type ProviderReadPolicy,
@@ -22,10 +19,13 @@ import type { AdministrationReservationDateRange } from "@deskohub/workspace-dom
 import {
   type AdministrationReservationProduct,
   getAdministrationReservationProduct,
+  getAdministrationReservationProductTitle,
 } from "@deskohub/workspace-domain/features/administration/reservation-product";
-import type { AdministrationReservationStatusNote } from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
+import type {
+  AdministrationReservationRestorationNote,
+  AdministrationReservationStatusNote,
+} from "@deskohub/workspace-domain/features/administration/reservation-status-labels";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { getWorkspaceProductByTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import type { MarketingConsentStatus } from "@deskohub/workspace-domain/features/legal/marketing-consent-status";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -33,21 +33,25 @@ import type { WorkspaceReservationKind } from "@deskohub/workspace-domain/featur
 import { passControlFlowThrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { temporalInstantToIsoString } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { equalsAny } from "../../db/equals-any";
 import {
   contractWithdrawals,
-  type LatePaymentRecoveryState,
+  fioPaymentSettlements,
   latePaymentRecoveries,
   type PaymentAttemptState,
   type PaymentRefundState,
   paymentAttempts,
   type WorkspaceReservationRow,
-  webhookEvents,
   workspaceReservations,
 } from "../../db/schema";
+import { pendingFioRefundOfFoundTransfer } from "../checkout/backend/repositories/fio-payment-settlement.repository";
+import {
+  type UnsettledPaymentProblem,
+  unsettledPaymentProblem,
+} from "../checkout/backend/repositories/unsettled-provider-money";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
 import {
@@ -74,11 +78,18 @@ import {
   isAdministrationDateInRange,
   isHeldFromPreviousDateWithEarlySetup,
 } from "./reservation-booked-date";
-import { getReservationStatusNote } from "./reservation-notices";
+import {
+  getReservationRestorationNote,
+  getReservationStatusNote,
+} from "./reservation-notices";
 import {
   getAdministrationReservationStatus,
   getAdministrationReservationStatusNoteFields,
 } from "./reservation-status";
+import {
+  type ReservationRecordFacts,
+  reservationRecordFactsSelection,
+} from "./reservation-status-facts";
 
 const paymentAttemptStateLabels = {
   created: "Started",
@@ -124,6 +135,8 @@ export type AdministrationReservationSummary = {
   readonly status: ReturnType<typeof getAdministrationReservationStatus>;
   readonly statusNote: string | null;
   readonly statusNoteCode: AdministrationReservationStatusNote | null;
+  /** What a restore left unfinished, shown in place of the status note. */
+  readonly restorationNoteCode?: AdministrationReservationRestorationNote;
   readonly createdAt: string;
   readonly latestPayment: AdministrationPaymentAttempt | null;
   readonly updatedAt: string;
@@ -205,6 +218,7 @@ export type SafeReservationRow = WithStoredReservationDetails<
   Pick<
     WorkspaceReservationRow,
     | "id"
+    | "passId"
     | "activePaymentAttemptId"
     | "dotyposCustomerId"
     | "dotyposReservationId"
@@ -224,11 +238,13 @@ export type SafeReservationRow = WithStoredReservationDetails<
     | "failureCode"
     | "createdAt"
     | "updatedAt"
-  >
+  > &
+    ReservationRecordFacts
 >;
 
 export const safeReservationSelection = {
   id: workspaceReservations.id,
+  passId: workspaceReservations.passId,
   activePaymentAttemptId: workspaceReservations.activePaymentAttemptId,
   dotyposCustomerId: workspaceReservations.dotyposCustomerId,
   dotyposReservationId: workspaceReservations.dotyposReservationId,
@@ -248,6 +264,7 @@ export const safeReservationSelection = {
   failureCode: workspaceReservations.failureCode,
   createdAt: workspaceReservations.createdAt,
   updatedAt: workspaceReservations.updatedAt,
+  ...reservationRecordFactsSelection,
 } as const;
 
 export const toIsoString = (instant: Temporal.Instant) => instant.toString();
@@ -259,10 +276,14 @@ export type SafePaymentAttemptRow = {
   readonly provider: typeof paymentAttempts.$inferSelect.provider;
   readonly state: PaymentAttemptState;
   readonly failureCode: string | null;
+  readonly unsettledProblem: UnsettledPaymentProblem | null;
   readonly refundState: PaymentRefundState;
   readonly refundTargetValue: number | null;
   readonly refundedAmountValue: number | null;
   readonly refundedAt: Temporal.Instant | null;
+  /** The refund of an unpaid QR payment's transfers, which it doesn't carry. */
+  readonly transferRefundState: PaymentRefundState | null;
+  readonly transferRefundedAt: Temporal.Instant | null;
   readonly amountValue: number;
   readonly amountExponent: number;
   readonly currency: string;
@@ -271,6 +292,19 @@ export type SafePaymentAttemptRow = {
   readonly updatedAt: Temporal.Instant;
 };
 
+/**
+ * A transfer that didn't match its QR payment never paid it, so only the
+ * transfer records what happened to the money. The outer template keeps the
+ * attempt's columns qualified inside the subquery.
+ */
+const ofUnpaidFioAttempt = <T>(value: SQL) =>
+  sql<T | null>`${sql`case
+    when ${paymentAttempts.provider} = 'fio' and ${paymentAttempts.state} <> 'paid'
+    then (
+      select ${value} from ${fioPaymentSettlements}
+      where ${fioPaymentSettlements.paymentAttemptId} = ${paymentAttempts.id}
+    ) end`}`;
+
 export const safePaymentAttemptSelection = {
   id: paymentAttempts.id,
   workspaceReservationId: paymentAttempts.workspaceReservationId,
@@ -278,10 +312,20 @@ export const safePaymentAttemptSelection = {
   provider: paymentAttempts.provider,
   state: paymentAttempts.state,
   failureCode: paymentAttempts.failureCode,
+  unsettledProblem: unsettledPaymentProblem,
   refundState: paymentAttempts.refundState,
   refundTargetValue: paymentAttempts.refundTargetValue,
   refundedAmountValue: paymentAttempts.refundedAmountValue,
   refundedAt: paymentAttempts.refundedAt,
+  transferRefundState: ofUnpaidFioAttempt<PaymentRefundState>(
+    sql`case
+      when bool_or(${pendingFioRefundOfFoundTransfer}) then 'required'
+      when bool_or(${fioPaymentSettlements.disposition} = 'refunded') then 'refunded'
+    end`
+  ),
+  transferRefundedAt: ofUnpaidFioAttempt<Temporal.Instant>(
+    sql`max(${fioPaymentSettlements.refundedAt})`
+  ).mapWith(fioPaymentSettlements.refundedAt),
   amountValue: paymentAttempts.amountValue,
   amountExponent: paymentAttempts.amountExponent,
   currency: paymentAttempts.currency,
@@ -290,12 +334,26 @@ export const safePaymentAttemptSelection = {
   updatedAt: paymentAttempts.updatedAt,
 } as const;
 
+/** What staff see of the payment's refund, wherever it is recorded. */
+const getAttemptRefund = (
+  attempt: SafePaymentAttemptRow
+): Pick<SafePaymentAttemptRow, "refundState" | "refundedAt"> =>
+  attempt.transferRefundState
+    ? {
+        refundState: attempt.transferRefundState,
+        refundedAt:
+          attempt.transferRefundState === "refunded"
+            ? attempt.transferRefundedAt
+            : null,
+      }
+    : attempt;
+
 export const toAdministrationPaymentAttempt = (
   attempt: SafePaymentAttemptRow
 ): AdministrationPaymentAttempt => ({
   id: attempt.id,
   state: attempt.state,
-  refundState: attempt.refundState,
+  refundState: getAttemptRefund(attempt).refundState,
   providerOrderId:
     attempt.provider === "nexi" && attempt.providerOrderId
       ? NexiOrderIdSchema.make(attempt.providerOrderId)
@@ -329,20 +387,26 @@ export const toAdministrationPaymentAttempt = (
           exponent: attempt.amountExponent,
           currency: attempt.currency,
         },
-  refundedAt: attempt.refundedAt ? toIsoString(attempt.refundedAt) : null,
+  refundedAt: getAttemptRefund(attempt).refundedAt?.toString() ?? null,
   createdAt: toIsoString(attempt.createdAt),
   providerOrderCreatedAt: attempt.providerOrderCreatedAt?.toString() ?? null,
   updatedAt: toIsoString(attempt.updatedAt),
 });
 
+/**
+ * A product's catalog name in English, the language the administration API and
+ * `dhw` answer in. The Admin UI names the product itself, in the page's locale.
+ */
+export const getReservationProductLabel = (
+  product: AdministrationReservationProduct
+) => getAdministrationReservationProductTitle(product, "en-US");
+
 export const getReservationTypeLabel = (
   row: Pick<SafeReservationRow, "reservationDetails">
-) => {
-  if (row.reservationDetails.kind === "meeting-room") return "Meeting Room";
-  if (row.reservationDetails.kind === "office") return "Private Office";
-  if (row.reservationDetails.kind === "table") return "Team Table";
-  return getWorkspaceProductByTier(row.reservationDetails.entryTier).label;
-};
+) =>
+  getReservationProductLabel(
+    getAdministrationReservationProduct(row.reservationDetails)
+  );
 
 /** The 365 Workspace calendar dates ending today. */
 export const getReservationActivityRange = () => {
@@ -355,30 +419,8 @@ export type LiveReservationDetails = {
   readonly customer: DotyposCustomer | null;
 };
 
-/**
- * A reservation is refunded once Nexi reports a refund for every payment that
- * required one. Any successful refund counts, including a partial one.
- */
-/**
- * The withdrawal owes a refund its cancellation hasn't put on the payment
- * yet; once cancelled, the payment's own refund state carries it.
- */
-const withdrawalOwesRefund = (withdrawal: ContractWithdrawal) =>
-  withdrawal.refundAmount.value > 0 && withdrawal.contractCancelledAt === null;
-
-export const isReservationRefunded = (
-  attempts: readonly Pick<SafePaymentAttemptRow, "provider" | "refundState">[]
-) =>
-  attempts.some(
-    ({ provider, refundState }) =>
-      provider === "nexi" && refundState === "refunded"
-  ) && !attempts.some(needsNexiRefund);
-
 export const toReservationSummary = ({
   attemptRows,
-  latePayment = false,
-  refunded = false,
-  recoveryState,
   latestPayment = null,
   live,
   now,
@@ -386,10 +428,6 @@ export const toReservationSummary = ({
   withdrawal,
 }: {
   readonly attemptRows: readonly SafePaymentAttemptRow[];
-  readonly latePayment?: boolean;
-  /** Nexi reported a refund for every payment attempt that required one. */
-  readonly refunded?: boolean;
-  readonly recoveryState?: LatePaymentRecoveryState;
   readonly latestPayment?: AdministrationPaymentAttempt | null;
   readonly live: LiveReservationDetails;
   /** When the live details were read, for the customer's lifecycle. */
@@ -407,7 +445,12 @@ export const toReservationSummary = ({
     ),
     Option.flatMap(({ setupStart, start }) => Option.all({ setupStart, start }))
   );
-  const dotyposStatus = live.reservation?.status;
+  const noteEvidence = {
+    booking: live.reservation,
+    refunded: attemptRows.some(
+      (attempt) => getAttemptRefund(attempt).refundState === "refunded"
+    ),
+  };
   return {
     id: row.id,
     ...(withdrawal && {
@@ -443,29 +486,10 @@ export const toReservationSummary = ({
     product: getAdministrationReservationProduct(row.reservationDetails),
     typeLabel: getReservationTypeLabel(row),
     purpose: row.reservationPurpose,
-    status: getAdministrationReservationStatus({
-      dotyposStatus,
-      failureCode: row.failureCode,
-      fulfillmentState: row.fulfillmentState,
-      latePayment,
-      latePaymentRecovery: recoveryState,
-      paymentState: row.paymentState,
-      refunded,
-      reservationState: row.reservationState,
-      withdrawn: Boolean(withdrawal),
-    }),
+    status: getAdministrationReservationStatus(row),
     ...getAdministrationReservationStatusNoteFields(
-      getReservationStatusNote({
-        dotyposStatus,
-        failureCode: row.failureCode,
-        latePayment,
-        needsRefund:
-          attemptRows.some(needsNexiRefund) ||
-          (withdrawal !== undefined && withdrawalOwesRefund(withdrawal)),
-        recoveryState,
-        refunded,
-        reservationState: row.reservationState,
-      })
+      getReservationStatusNote(row, noteEvidence),
+      getReservationRestorationNote(row, noteEvidence)
     ),
     createdAt: toIsoString(row.createdAt),
     latestPayment,
@@ -565,20 +589,6 @@ export const latePaymentRecoverySelection = {
   completedAt: latePaymentRecoveries.completedAt,
 } as const;
 
-export const latePaymentSelection = {
-  eventId: webhookEvents.eventId,
-  receivedAt: webhookEvents.receivedAt,
-  reservationId: workspaceReservations.id,
-} as const;
-
-export const latePaymentCondition = (
-  reservationIds: readonly WorkspaceReservationId[]
-) =>
-  and(
-    equalsAny(workspaceReservations.id, reservationIds),
-    eq(webhookEvents.errorCode, "nexi_webhook_late_payment")
-  );
-
 /**
  * Read helpers that the reservation, booking and customer read models share.
  */
@@ -671,13 +681,7 @@ export const makeAdministrationReadCore = Effect.gen(function* () {
     policy: ProviderReadPolicy<E> = degradeProviderRead
   ) {
     if (rows.length === 0) return [];
-    const {
-      attemptRows,
-      latePaymentRows,
-      liveRows,
-      recoveryRows,
-      withdrawalRows,
-    } = yield* Effect.all(
+    const { attemptRows, liveRows, withdrawalRows } = yield* Effect.all(
       {
         withdrawalRows: db
           .select()
@@ -701,42 +705,13 @@ export const makeAdministrationReadCore = Effect.gen(function* () {
             )
           )
           .orderBy(desc(paymentAttempts.createdAt)),
-        latePaymentRows: db
-          .select(latePaymentSelection)
-          .from(webhookEvents)
-          .innerJoin(
-            paymentAttempts,
-            eq(webhookEvents.paymentAttemptId, paymentAttempts.id)
-          )
-          .innerJoin(
-            workspaceReservations,
-            eq(workspaceReservations.id, paymentAttempts.workspaceReservationId)
-          )
-          .where(latePaymentCondition(rows.map(({ id }) => id))),
-        recoveryRows: db
-          .select(latePaymentRecoverySelection)
-          .from(latePaymentRecoveries)
-          .innerJoin(paymentAttempts, nexiLatePaymentAttempt)
-          .where(
-            equalsAny(
-              latePaymentRecoveries.workspaceReservationId,
-              rows.map(({ id }) => id)
-            )
-          )
-          .orderBy(asc(latePaymentRecoveries.createdAt)),
         liveRows: loadLiveReservations(rows, knownReservations, policy),
       },
       { concurrency: 3 }
     );
-    const latePaymentReservationIds = new Set(
-      latePaymentRows.map(({ reservationId }) => reservationId)
-    );
     const attemptsByReservation = Map.groupBy(
       attemptRows,
       ({ workspaceReservationId }) => workspaceReservationId
-    );
-    const recoveryByReservation = new Map(
-      recoveryRows.map((recovery) => [recovery.reservationId, recovery])
     );
     const withdrawalByReservation = new Map(
       withdrawalRows.map((withdrawal) => [
@@ -759,15 +734,9 @@ export const makeAdministrationReadCore = Effect.gen(function* () {
 
     const now = yield* DateTime.nowAsDate;
     return liveRows.map(({ live, row }) => {
-      const attempts = attemptsByReservation.get(row.id) ?? [];
       return toReservationSummary({
-        attemptRows: attempts,
+        attemptRows: attemptsByReservation.get(row.id) ?? [],
         latestPayment: latestPaymentByReservation.get(row.id) ?? null,
-        latePayment: recoveryByReservation.has(row.id)
-          ? recoveryByReservation.get(row.id)?.state === "refund_required"
-          : latePaymentReservationIds.has(row.id),
-        recoveryState: recoveryByReservation.get(row.id)?.state,
-        refunded: isReservationRefunded(attempts),
         live,
         now,
         row,

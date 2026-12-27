@@ -170,6 +170,57 @@ const unconfirmedOnceSent = <F>({
   );
 
 /**
+ * The handlers (`Effect.catchTags`) of a write's answers that don't say
+ * whether it was applied: `settle` reads the server state to find out. The
+ * Workspace also answers "unavailable" when a step after the write failed.
+ */
+export const whenUnclear = <A, E, R>(
+  settle: (cause: unknown) => Effect.Effect<A, E, R>
+) => ({
+  CustomerServiceUnavailable: settle,
+  CustomerWriteUnconfirmed: settle,
+});
+
+/** A write had no clear answer, and the server doesn't hold the change. */
+export class CustomerChangeNotSaved extends Data.TaggedError(
+  "CustomerChangeNotSaved"
+) {}
+
+/** A write had no clear answer, and the check couldn't tell either. */
+export class CustomerChangeUnknown extends Data.TaggedError(
+  "CustomerChangeUnknown"
+)<{ readonly cause?: unknown }> {}
+
+/**
+ * Settles a write's unclear answer by `saved`, which reads whether the server
+ * holds the change now, or none when what it reads can't tell: the write then
+ * succeeds, fails as not saved, or stays unknown. Read beside the atom on
+ * screen, so a failed check takes nothing away from it.
+ */
+export const settleChange = <E2, R2>(
+  saved: Effect.Effect<Option.Option<boolean>, E2, R2>
+) =>
+  whenUnclear((cause) =>
+    saved.pipe(
+      Effect.orElseSucceed(() => Option.none<boolean>()),
+      Effect.flatMap(
+        (
+          held
+        ): Effect.Effect<
+          void,
+          CustomerChangeNotSaved | CustomerChangeUnknown
+        > => {
+          if (Option.isNone(held))
+            return Effect.fail(new CustomerChangeUnknown({ cause }));
+          return held.value
+            ? Effect.void
+            : Effect.fail(new CustomerChangeNotSaved());
+        }
+      )
+    )
+  );
+
+/**
  * Runs `then` once the server may hold a new state: after success and after
  * an unconfirmed write. A refused write changed nothing and runs nothing.
  */

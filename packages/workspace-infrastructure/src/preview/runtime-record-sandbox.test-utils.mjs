@@ -44,6 +44,9 @@ const sameBytes = (a, b) => a.length === b.length && a.every((value, index) => v
 // deployments: the binding journal, every addVersion's bytes, each
 // record-stack row generation the synthetic bucket has held and every
 // record's viewer and retirement tokens, which no other record accepts.
+const records = new WeakMap();
+export const runtimeRecordSandboxMeta = record => records.get(record);
+
 const shared = new WeakMap();
 const sharedOf = (sandbox) => {
   if (!shared.has(sandbox.storage))
@@ -392,14 +395,16 @@ export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
   const missingHandoff = () => {
     throw new Error("Missing controller handoff");
   };
+  const runtimeRead = (serviceAccount) => (versionName) => {
+    const bytes = stored();
+    const member = `serviceAccount:${serviceAccount}`;
+    if (versionName !== identity.version || !bytes || !grants(secrets.get(identity.name), member)) return;
+    return bytes.slice();
+  };
   // Mirrors `runtimeDelivery`, but every read goes through the live policy.
   const runtime = Object.freeze({
-    api(versionName) {
-      const bytes = stored();
-      const member = "serviceAccount:" + desired.resources.service_accounts.api;
-      if (versionName !== identity.version || !bytes || !grants(secrets.get(identity.name), member)) return;
-      return bytes.slice();
-    },
+    api: runtimeRead(desired.resources.service_accounts.api),
+    worker: runtimeRead(desired.resources.service_accounts.worker),
     frontend() {
       const bytes = stored();
       if (!bytes || !grants(secrets.get(identity.name), identity.principal)) return missingHandoff();
@@ -411,7 +416,7 @@ export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
     },
   });
 
-  return {
+  const record = {
     request,
     credentials,
     viewerToken,
@@ -437,4 +442,6 @@ export const runtimeRecordSandbox = (sandbox, run, deploymentId) => {
     },
     history: (key) => new Map(state.history.get(key)),
   };
+  records.set(record, { sandbox });
+  return record;
 };

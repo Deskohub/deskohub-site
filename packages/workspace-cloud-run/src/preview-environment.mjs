@@ -116,6 +116,21 @@ export const previewDatabaseSecretLogicalIds = Object.freeze({
   }),
 });
 
+/** Top-level Alchemy IDs for the settings secret and its direct grants. */
+export const previewSettingsSecretLogicalIds = Object.freeze({
+  secret: "PreviewEnvironmentSettingsSecret",
+  accessors: Object.freeze({
+    api: "PreviewEnvironmentSettingsSecretAccessorApi",
+    worker: "PreviewEnvironmentSettingsSecretAccessorWorker",
+  }),
+});
+
+/** Top-level Alchemy IDs for every foundation secret and its direct grants. */
+export const previewFoundationSecrets = Object.freeze({
+  database: previewDatabaseSecretLogicalIds,
+  settings: previewSettingsSecretLogicalIds,
+});
+
 /** Logical IDs of the environment's service accounts, by role. */
 export const previewAccountLogicalIds = Object.freeze({
   api: "PreviewEnvironmentAccountApi",
@@ -154,8 +169,10 @@ export const previewQueueInvokerGrantLogicalIds = Object.freeze({
 export const previewFoundationLogicalIds = Object.freeze([
   ...Object.values(previewAccountLogicalIds),
   ...Object.values(previewQueueLogicalIds),
-  previewDatabaseSecretLogicalIds.secret,
-  ...Object.values(previewDatabaseSecretLogicalIds.accessors),
+  ...Object.values(previewFoundationSecrets).flatMap(({ secret, accessors }) => [
+    secret,
+    ...Object.values(accessors),
+  ]),
   previewQueueInvokerGrantLogicalIds.tokenCreator,
   ...Object.values(previewQueueInvokerGrantLogicalIds.actAs),
 ]);
@@ -214,6 +231,12 @@ export const previewServiceAccounts = /** @type {const} */ ({
   "tasks-worker": { runtime: "worker", invoker: "tasks-invoker" },
   "scheduler-worker": { runtime: "worker", invoker: "scheduler-invoker" },
 });
+
+/**
+ * The scheduler shares the worker account but never mounts the application settings.
+ * @type {ReadonlyArray<keyof typeof previewServiceAccounts>}
+ */
+export const previewApplicationSettingsRoles = Object.freeze(["api", "tasks-worker"]);
 
 const accountSuffixes = {
   api: "api",
@@ -316,29 +339,53 @@ export const previewClosedServiceLogicalIds = Object.freeze(previewInitialServic
   (id) => id !== previewFrontendGrantLogicalId && id !== previewServiceInvokerLogicalIds.api,
 ));
 
+/** @param {keyof typeof previewServiceAccounts} role */
+function serviceFoundationParents(role) {
+  const { runtime } = previewServiceAccounts[role];
+  /** @type {string[]} */
+  const parents = [
+    previewAccountLogicalIds[runtime],
+    previewDatabaseSecretLogicalIds.accessors[runtime],
+  ];
+  if (previewApplicationSettingsRoles.includes(role)) parents.push(previewSettingsSecretLogicalIds.accessors[runtime]);
+  return parents;
+}
+
+/**
+ * Each earlier row must have a list, including rows that gain no dependents.
+ * @param {readonly string[]} ids
+ * @param {(add: (parent: string, child: string) => void) => void} connect
+ */
+function previewDependents(ids, connect) {
+  /** @type {Map<string, string[]>} */
+  const edges = new Map(ids.map((id) => [id, []]));
+  connect((parent, child) => {
+    const dependents = edges.get(parent);
+    if (!dependents) throw new Error("Missing preview dependency");
+    dependents.push(child);
+  });
+  return Object.freeze(Object.fromEntries(
+    [...edges].map(([id, dependents]) => [id, Object.freeze(dependents)]),
+  ));
+}
+
 /**
  * The only dependencies Alchemy adds to the foundation during the first
  * service deployment. An empty list means the row must stay at the same
  * generation. Use the same edges to check individual writes and the final
  * receipt once Alchemy releases its lease.
  */
-export const previewInitialServiceDependents = (() => {
-  const edges = new Map(previewFoundationLogicalIds.map((id) => [id, []]));
-  for (const [role, { runtime, invoker }] of Object.entries(previewServiceAccounts)) {
-    const service = previewServiceLogicalIds[role];
-    edges.get(previewAccountLogicalIds[runtime]).push(service);
-    edges.get(previewDatabaseSecretLogicalIds.accessors[runtime]).push(service);
-    edges.get(previewAccountLogicalIds[invoker]).push(previewServiceInvokerLogicalIds[role]);
+export const previewInitialServiceDependents = previewDependents(previewFoundationLogicalIds, (add) => {
+  for (const role of previewRolloutOrder) {
+    for (const parent of serviceFoundationParents(role)) add(parent, previewServiceLogicalIds[role]);
+    add(previewAccountLogicalIds[previewServiceAccounts[role].invoker], previewServiceInvokerLogicalIds[role]);
   }
-  edges.get(previewAccountLogicalIds["frontend-invoker"]).push(previewFrontendGrantLogicalId);
-  return Object.freeze(Object.fromEntries(
-    [...edges].map(([id, dependents]) => [id, Object.freeze(dependents)]),
-  ));
-})();
+  add(previewAccountLogicalIds["frontend-invoker"], previewFrontendGrantLogicalId);
+});
 
 /**
  * The declaration, settled row readers and retirement plans all identify
- * the same five delivery grants. The secret name is the one returned by
+ * the same seven delivery grants. The secret name is the one returned by
  * Secret Manager, spelled with the sandbox project number or ID.
  * @param {ReturnType<typeof previewEnvironmentResources>} resources
  * @param {typeof project | typeof projectNumber} parent
@@ -347,17 +394,19 @@ export const previewDeliveryGrantProps = (resources, parent) => {
   const accounts = resources.service_accounts;
   const invoker = `projects/${project}/serviceAccounts/${accounts["tasks-invoker"]}`;
   const runtimes = /** @type {const} */ (["api", "worker"]);
-  const secretId = previewEnvironmentSecretId(resources.environment_id, "database");
   return [
-    ...runtimes.map((runtime) => ({
-      logicalId: previewDatabaseSecretLogicalIds.accessors[runtime],
-      props: /** @type {const} */ ({
-        kind: "secretmanager.secret",
-        name: `projects/${parent}/secrets/${secretId}`,
-        role: "roles/secretmanager.secretAccessor",
-        member: `serviceAccount:${accounts[runtime]}`,
-      }),
-    })),
+    ...Object.entries(previewFoundationSecrets).flatMap(([purpose, { accessors }]) => {
+      const secretId = previewEnvironmentSecretId(resources.environment_id, purpose);
+      return runtimes.map((runtime) => ({
+        logicalId: accessors[runtime],
+        props: /** @type {const} */ ({
+          kind: "secretmanager.secret",
+          name: `projects/${parent}/secrets/${secretId}`,
+          role: "roles/secretmanager.secretAccessor",
+          member: `serviceAccount:${accounts[runtime]}`,
+        }),
+      }));
+    }),
     {
       logicalId: previewQueueInvokerGrantLogicalIds.tokenCreator,
       props: /** @type {const} */ ({
@@ -421,17 +470,15 @@ export const previewPublishingGrants = Object.freeze(previewQueueTopics.flatMap(
   }))
 ));
 export const previewPublishingLogicalIds = Object.freeze(previewPublishingGrants.map(({ logicalId }) => logicalId));
-export const previewPublishingDependents = (() => {
-  /** @type {Map<string, string[]>} */
-  const edges = new Map([...previewFoundationLogicalIds, ...previewInitialServiceLogicalIds].map((id) => [id, []]));
-  for (const { topic, account, logicalId } of previewPublishingGrants) {
-    edges.get(previewQueueLogicalIds[topic]).push(logicalId);
-    edges.get(previewAccountLogicalIds[account]).push(logicalId);
+export const previewPublishingDependents = previewDependents(
+  [...previewFoundationLogicalIds, ...previewInitialServiceLogicalIds],
+  (add) => {
+    for (const { topic, account, logicalId } of previewPublishingGrants) {
+      add(previewQueueLogicalIds[topic], logicalId);
+      add(previewAccountLogicalIds[account], logicalId);
+    }
   }
-  return Object.freeze(Object.fromEntries(
-    [...edges].map(([id, dependents]) => [id, Object.freeze(dependents)]),
-  ));
-})();
+);
 
 /**
  * @typedef {"grant" | "service" | "secret" | "account"} PreviewDeliveryStepKind
@@ -460,7 +507,6 @@ const deliveryStep = (id, kind, target, rows) => Object.freeze({
 
 const deliveryWorkers = /** @type {const} */ (["tasks-worker", "scheduler-worker"]);
 const tasksInvokerAccount = previewAccountLogicalIds["tasks-invoker"];
-const databaseSecret = previewDatabaseSecretLogicalIds.secret;
 
 /**
  * Retires a closed, drained preview's remaining delivery one step at a time.
@@ -475,17 +521,17 @@ export const previewDeliverySteps = Object.freeze([
     previewServiceInvokerLogicalIds[role],
     [previewServiceLogicalIds[role], previewAccountLogicalIds[previewServiceAccounts[role].invoker]],
   ]])),
-  ...[...deliveryWorkers, /** @type {const} */ ("api")].map((role) => {
-    const { runtime } = previewServiceAccounts[role];
-    return deliveryStep(`${role}-service`, "service", role, [[
-      previewServiceLogicalIds[role],
-      [previewAccountLogicalIds[runtime], previewDatabaseSecretLogicalIds.accessors[runtime]],
-    ]]);
-  }),
-  deliveryStep("database-access", "grant", "database", Object.entries(previewDatabaseSecretLogicalIds.accessors).map(
-    ([runtime, id]) => [id, [databaseSecret, previewAccountLogicalIds[/** @type {"api" | "worker"} */ (runtime)]]],
-  )),
-  deliveryStep("database-secret", "secret", "database", [[databaseSecret, []]]),
+  ...[...deliveryWorkers, /** @type {const} */ ("api")].map((role) =>
+    deliveryStep(`${role}-service`, "service", role, [[
+      previewServiceLogicalIds[role], serviceFoundationParents(role),
+    ]])
+  ),
+  ...Object.entries(previewFoundationSecrets).flatMap(([purpose, { secret, accessors }]) => [
+    deliveryStep(`${purpose}-access`, "grant", purpose, Object.entries(accessors).map(
+      ([runtime, id]) => [id, [secret, previewAccountLogicalIds[/** @type {"api" | "worker"} */ (runtime)]]],
+    )),
+    deliveryStep(`${purpose}-secret`, "secret", purpose, [[secret, []]]),
+  ]),
   deliveryStep("tasks-invocation", "grant", "tasks-invoker", [
     [previewQueueInvokerGrantLogicalIds.tokenCreator, [tasksInvokerAccount]],
     ...Object.entries(previewQueueInvokerGrantLogicalIds.actAs).map(([runtime, id]) => /** @type {const} */ ([
@@ -562,14 +608,25 @@ export const previewEnvironmentId = ({ repositoryId, prNumber }) => {
   return `${previewEnvironmentPrefix}${scope}-${pr}`;
 };
 
+/** @param {string} id @param {string} purpose */
+const formatSecretId = (id, purpose) => `${id}-${purpose}`;
+
+/** Check the database pin's shape before discovering its exact owner. */
+export const previewDatabaseSecretIdPattern = new RegExp(
+  `^${formatSecretId(environmentIdSource, "database")}$`
+);
+
 /**
  * The dedicated Secret Manager secret that holds one value of a PR's
- * environment, such as `database`, `signing` or `dotypos-client-id`.
+ * environment, such as `database`, `settings` or `dotypos-client-id`.
  * @param {string} environmentId
  * @param {string} purpose
  */
 export const previewEnvironmentSecretId = (environmentId, purpose) =>
-  `${requireMatch(environmentIdPattern, environmentId, "environment ID")}-${requireMatch(secretPurposePattern, purpose, "secret purpose")}`;
+  formatSecretId(
+    requireMatch(environmentIdPattern, environmentId, "environment ID"),
+    requireMatch(secretPurposePattern, purpose, "secret purpose")
+  );
 
 // A logical ID keeps this many hex characters of the deployment's hash, so
 // the longest one, `PreviewRecordFrontend<key>`, stays under 63 characters.

@@ -14,6 +14,7 @@ test("follows the session from restoring to signed in to signed out", () => {
       status: "signed-in",
       user: { id: "acct-1", email: resendSimulatorAddress("delivered", "ada") },
       signedInAt,
+      sessionId: "session",
     })
   ).toEqual({ kind: "authenticated", accountId: "acct-1", testAccount: false });
   expect(analyticsIdentityOf({ status: "signed-out" })).toEqual({
@@ -27,6 +28,7 @@ test("marks the site's test recipients as test accounts", () => {
       status: "signed-in",
       user: { id: "acct-2", email: testEmailAddress("qa") },
       signedInAt,
+      sessionId: "session",
     })
   ).toEqual({ kind: "authenticated", accountId: "acct-2", testAccount: true });
 });

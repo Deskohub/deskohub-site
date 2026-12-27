@@ -72,6 +72,18 @@ for (const [result, kind, verdict, description] of [
   }, 90000);
 }
 
+test("the same failed subset under an expanded selection cannot confirm the earlier status", async () => {
+  const f = await publishFixture("failure");
+  const failed = { kind: "failed", flows: "admin" };
+  expect(await publish(f.writer)).toEqual({ state: "published", ...failed });
+  expect(await publish(f.writer)).toEqual({ state: "unchanged", ...failed });
+  f.pr.body = "## E2E flows\n- admin\n- payments\n";
+  expect(await publish(f.writer)).toEqual(refused);
+  expect(f.status.posts).toHaveLength(1);
+  expect(f.status.intents()).toHaveLength(1);
+  expect(f.status.receipts()).toHaveLength(1);
+}, 90000);
+
 test("a sibling approval leaves the confirmed verdict usable without a repeat dispatch", async () => {
   const f = await publishFixture();
   const { after } = await changeOtherApproval(f);

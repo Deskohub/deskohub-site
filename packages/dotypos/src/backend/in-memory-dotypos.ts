@@ -44,6 +44,7 @@ import {
   RestoreCancelledReservationResult,
   reservationListQuery,
   restorableReservationStatus,
+  settleCheckedReservationStatus,
   validateReservationInterval,
   validateReservationPageNumber,
   verifyReservationCustomerReassignment,
@@ -465,6 +466,24 @@ export const makeInMemoryDotypos = (
                   })
                 )
               )
+            )
+          )
+        )
+      ),
+    setReservationStatusIf: (input) =>
+      readReservationRecord(
+        input.reservationId,
+        "setReservationStatusIf",
+        "reservation.version"
+      ).pipe(
+        Effect.flatMap((reservation) =>
+          settleCheckedReservationStatus(reservation, input).pipe(
+            Effect.flatMap(
+              Option.match({
+                onSome: Effect.succeed,
+                onNone: () =>
+                  writeReservation(reservation, { status: input.status }),
+              })
             )
           )
         )

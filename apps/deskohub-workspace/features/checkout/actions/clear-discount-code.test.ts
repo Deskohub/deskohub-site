@@ -103,25 +103,31 @@ describe("clearDiscountCodeForm", () => {
   );
 
   test.each([
-    { status: "unavailable", reason: "provider" },
-    { status: "unavailable", reason: "price_review_pending" },
-    {
-      status: "unavailable",
-      reason: "checkout",
-      checkoutReason: "payment_in_progress",
-    },
-    { status: "unavailable", reason: "checkout", checkoutReason: "expired" },
-    undefined,
+    [{ status: "unavailable", reason: "provider" }, "not-checked"],
+    [{ status: "unavailable", reason: "price_review_pending" }, "not-checked"],
+    [
+      {
+        status: "unavailable",
+        reason: "checkout",
+        checkoutReason: "payment_in_progress",
+      },
+      "payment-in-progress",
+    ],
+    [
+      { status: "unavailable", reason: "checkout", checkoutReason: "expired" },
+      "not-checked",
+    ],
+    [undefined, "not-checked"],
   ] as const)(
-    "routes a removal that failed back to the original token with the generic field error: %o",
-    async (result) => {
+    "routes a removal that failed back to the original token with its field error: %o",
+    async (result, discountCodeError) => {
       const url = await runForm(result, { payStateToken: "original-token" });
 
       expect(url.pathname).toBe("/en-US/checkout/pay");
       expect(url.searchParams.get(payStateTokenQueryParam)).toBe(
         "original-token"
       );
-      expect(url.searchParams.get("discountCodeError")).toBe("unavailable");
+      expect(url.searchParams.get("discountCodeError")).toBe(discountCodeError);
       expect(url.searchParams.get("discountCodeErrorId")).toBeTruthy();
     }
   );

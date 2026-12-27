@@ -1,11 +1,9 @@
 import { CustomerPassId } from "@deskohub/workspace-customer-api";
-import { useAtomRefresh } from "@effect/atom-react";
 import { Schema } from "effect";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useAppLocale } from "../../../../src/i18n/locale-context";
 import { m } from "../../../../src/i18n/messages";
 import { StackHeader } from "../../../../src/navigation/navigation";
-import { heldPassesAtom } from "../../../../src/passes/pass-reads";
 import { PassPurchaseStatusScreen } from "../../../../src/passes/purchase/status/pass-purchase-status-screen";
 import { Button } from "../../../../src/ui/controls";
 import { Notice } from "../../../../src/ui/notice";
@@ -19,11 +17,7 @@ export default function PassPurchaseStatusRoute() {
   const router = useRouter();
   const { orderId, after } = useLocalSearchParams();
   const afterPayment = after === "payment";
-  const refreshHeldPasses = useAtomRefresh(heldPassesAtom(locale));
-  const close = () => {
-    if (isPurchaseId(orderId)) refreshHeldPasses();
-    router.dismissTo(accountPassesHref);
-  };
+  const close = () => router.dismissTo(accountPassesHref);
 
   return (
     <>

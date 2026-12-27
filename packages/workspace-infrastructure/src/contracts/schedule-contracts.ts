@@ -49,7 +49,13 @@ export const workspaceScheduleContracts: ReadonlyArray<ScheduleContract> = [
   {
     jobId: "workspace-paid-fulfillment",
     handlerPath: "/api/cron/workspace/paid-fulfillment",
-    schedule: "57 5 * * *",
+    schedule: "*/5 * * * *",
+    attemptDeadline: Duration.seconds(300),
+  },
+  {
+    jobId: "workspace-late-payments",
+    handlerPath: "/api/cron/workspace/late-payments",
+    schedule: "*/5 * * * *",
     attemptDeadline: Duration.seconds(300),
   },
   {

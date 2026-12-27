@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Effect, Layer } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
@@ -377,6 +378,33 @@ describe.skipIf(!testDatabase)(
         refreshTokens: 1,
         accessTokens: 1,
       });
+    });
+
+    test("records a repeated grant or revocation as having changed nothing", async () => {
+      const actor = await insertAccount();
+      const target = await insertAccount();
+      const grant = () =>
+        runRoster((roster) =>
+          recordedEndOf(
+            "administrators.grantAdministrator",
+            roster.grant({ email: target.email, actor })
+          )
+        );
+      const revoke = () =>
+        runRoster((roster) =>
+          recordedEndOf(
+            "administrators.revokeAdministrator",
+            roster.revoke({ accountId: target.accountId, actor })
+          )
+        );
+
+      expect(await grant()).toEqual({ outcome: "succeeded" });
+      expect(await grant()).toEqual({ outcome: "replayed" });
+      expect(await revoke()).toEqual({ outcome: "succeeded" });
+      expect(await revoke()).toEqual({ outcome: "replayed" });
+      // Access that outlived the grant still ends, which is a change.
+      await insertCliCredentials(target);
+      expect(await revoke()).toEqual({ outcome: "succeeded" });
     });
 
     test("ends the CLI sessions of an account whose grant is already gone", async () => {

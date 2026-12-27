@@ -22,6 +22,7 @@ describe("reservation presentation", () => {
     const status = getAdministrationReservationStatus({
       failureCode: "payment_abandoned_after_provider_cutoff",
       fulfillmentState: "not_started",
+      fulfilledAt: null,
       paymentState: "expired",
       reservationState: "cancelled",
     });
@@ -37,6 +38,7 @@ describe("reservation presentation", () => {
   test("names the lifecycle condition in the route language", () => {
     const lifecycle = getAdministrationReservationLifecycle({
       fulfillmentState: "fulfilled",
+      fulfilledAt: Temporal.Instant.from("2026-11-01T12:00:00Z"),
       paymentState: "paid",
       reservationState: "confirmed",
     });
@@ -62,6 +64,20 @@ describe("reservation presentation", () => {
     expect(
       getAdministrationReservationStatusNoteLabel("needs_refund", "cs-CZ")
     ).toBe("Čeká na vrácení peněz");
+    // Released websites reject a status note code they don't know.
+    expect(
+      getAdministrationReservationStatusNoteFields(
+        "needs_refund",
+        "confirmed_in_dotypos"
+      )
+    ).toEqual({
+      statusNote: getAdministrationReservationStatusNoteLabel(
+        "confirmed_in_dotypos",
+        "en-US"
+      ),
+      statusNoteCode: "needs_refund",
+      restorationNoteCode: "confirmed_in_dotypos",
+    });
     expect(getAdministrationReservationStatusNoteFields(null)).toEqual({
       statusNote: null,
       statusNoteCode: null,

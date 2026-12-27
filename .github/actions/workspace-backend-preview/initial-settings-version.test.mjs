@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 import {
   confirmInitialSettingsVersion,
@@ -8,7 +10,7 @@ import {
   readInitialSettingsVersion,
   readPreviewSettingsAccess,
   settingsSecretScope,
-} from "./database-version.mjs";
+} from "./secret-version.mjs";
 import { writeInitialSettingsVersion } from "./initial-settings-version.mjs";
 import {
   accessToken,
@@ -762,6 +764,44 @@ test("writeInitialSettingsVersion enforces exact own plain data fields and rejec
   }
 
   assert.equal(trapInvoked, false);
+});
+
+test("settings generation waits for an empty container and explicit authorization", async () => {
+  // Count draws without retaining their contents. This file runs in its own Node test process.
+  const original = crypto.randomBytes;
+  let draws = 0;
+  try {
+    crypto.randomBytes = (...args) => {
+      draws++;
+      return original(...args);
+    };
+    syncBuiltinESMExports();
+    const occupied = settingsSandbox({
+      empty: () => Response.json({ versions: [{ name: settingsVersionBody().name }] }),
+    });
+    assert.deepEqual(await write(occupied), { state: "refused", reason: "not-empty" });
+    assert.equal(draws, 0);
+
+    const denied = settingsSandbox({ authorize: () => false });
+    assert.deepEqual(await write(denied), { state: "refused", reason: "unauthorized" });
+    assert.equal(draws, 0);
+
+    const allowed = settingsSandbox({
+      authorize: () => {
+        assert.equal(draws, 0);
+        return true;
+      },
+      write: version => {
+        assert.equal(draws, 4);
+        return Response.json(version);
+      },
+    });
+    assert.deepEqual(await write(allowed), created);
+    assert.equal(draws, 4);
+  } finally {
+    crypto.randomBytes = original;
+    syncBuiltinESMExports();
+  }
 });
 
 test("a non-empty settings secret or unreadable listing is refused before authorization", async () => {

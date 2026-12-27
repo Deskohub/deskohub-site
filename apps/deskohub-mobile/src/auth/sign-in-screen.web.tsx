@@ -33,6 +33,7 @@ import {
   closeTabWhenAppTakesOver,
   currentHandoffTabPage,
 } from "./close-tab-on-handoff";
+import { isEmailAddress } from "./email-address";
 import {
   GoogleSignInButton,
   useGoogleSignInEnabled,
@@ -40,6 +41,7 @@ import {
 import { startWebGoogleSignIn } from "./google/web-google-sign-in";
 import type { NativeHandoffRequest } from "./native-handoff-request";
 import { ReauthenticationShield } from "./reauthentication-shield";
+import { asksForSignOut, RefusedSessionStep } from "./refused-session-step";
 import {
   signInEmailLinkLifetime,
   watchSignInElsewhere,
@@ -49,6 +51,7 @@ import { signInResendAvailableAt } from "./sign-in-resend-gate";
 import type { SignInScreenProps } from "./sign-in-screen.native";
 import { signInStep } from "./sign-in-step";
 import type { SignInStepNotice } from "./sign-in-step-message";
+import type { SignedInAs } from "./signed-in-as";
 import { useAuthSession } from "./use-auth-session";
 import {
   firstFailure,
@@ -102,8 +105,6 @@ const signInStatus = ({
 
 /** The sign-in status takes the five newest attempts at most. */
 const heldSignInAttempts = 5;
-
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const unexpected = () =>
   new WebSignInFailure({ operation: "send-email", reason: "failed" });
@@ -229,8 +230,8 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
   // after the same account check as a code.
   const passkey = useAuthTask(
     standaloneTaskRuntime,
-    (expectation: WebAccountExpectation) =>
-      completeWebPasskeySignIn(expectation).pipe(
+    (expectation: WebAccountExpectation, answered: Option.Option<SignedInAs>) =>
+      completeWebPasskeySignIn(expectation, answered).pipe(
         Effect.andThen(finishSignIn(nativeRequest, "passkey"))
       ),
     unexpected
@@ -383,6 +384,20 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     };
   }, [watchUntil, attempts]);
 
+  const failure = firstFailure(
+    handoff.state,
+    passkey.state,
+    google.state,
+    leaveForGoogle.state,
+    verify.state,
+    send.state
+  );
+  const asksToSignOut = asksForSignOut(
+    session,
+    verify.state.status === "running" || finishingPasskey,
+    failure
+  );
+
   if (
     session.status === "signed-in" &&
     Option.isNone(nativeRequest) &&
@@ -394,14 +409,8 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     return <Redirect href={returnPath} />;
   }
 
-  const failure = firstFailure(
-    handoff.state,
-    passkey.state,
-    google.state,
-    leaveForGoogle.state,
-    verify.state,
-    send.state
-  );
+  if (asksToSignOut) return <RefusedSessionStep />;
+
   const failureReason = failure?.reason ?? googleReturnFailure;
   const alert = invalidEmail
     ? m.signin_error_invalid_email({}, { locale })
@@ -462,7 +471,8 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
         : Option.none(),
     });
 
-  const handlePasskeySignedIn = () => void passkey.start(accountExpectation());
+  const handlePasskeySignedIn = (answered: Option.Option<SignedInAs>) =>
+    void passkey.start(accountExpectation(), answered);
 
   // Enter in a field submits too, so each submission checks that no other
   // sign-in method is running.
@@ -470,7 +480,7 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     if (busy || emailField.kind === "waiting") return;
     const address =
       emailField.kind === "locked" ? emailField.email : email.trim();
-    const valid = emailPattern.test(address);
+    const valid = isEmailAddress(address);
     setInvalidEmail(!valid);
     if (!valid) return;
     void send.start(address, accountExpectation()).then((exit) => {

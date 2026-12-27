@@ -22,7 +22,7 @@ test("the installed sequence retires the frontend record first and the service a
   assert.deepEqual(installedSteps, [
     "record-frontend", "tasks-worker-invoker", "scheduler-worker-invoker", "tasks-worker-service",
     "scheduler-worker-service", "api-service", "record-services", "record-container", "database-access",
-    "database-secret", "tasks-invocation", "api-account", "worker-account", "tasks-invoker-account",
+    "database-secret", "settings-access", "settings-secret", "tasks-invocation", "api-account", "worker-account", "tasks-invoker-account",
     "scheduler-invoker-account", "frontend-invoker-account", "image-repository",
   ]);
   assert.deepEqual(installedSteps.filter((id) => !recordSteps.includes(id)), ordinarySteps);

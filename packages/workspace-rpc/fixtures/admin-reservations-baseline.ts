@@ -625,6 +625,7 @@ const schemasFor = (tag: string) => {
         success: ReservationOverview,
         error: reservationsUnavailable,
       };
+    case "AdminReservations.countReservationsNeedingAttention":
     case "AdminReservations.countReservationsNeedingRefund":
       return {
         request: Schema.Void,

@@ -1,6 +1,6 @@
 // The Alchemy state store of one PR's environment stack, for the first
-// deploy of its foundation: the service accounts, queues, database secret
-// and their direct grants that must exist before any service.
+// deploy of its foundation: the service accounts, queues, database and settings
+// secrets and their direct grants that must exist before any service.
 //
 // The stage lives in the shared preview state bucket at
 // `${previewEnvironmentState.stack}/${environmentId}/` and may hold only the

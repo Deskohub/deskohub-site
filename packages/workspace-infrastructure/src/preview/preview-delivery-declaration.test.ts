@@ -7,6 +7,7 @@ import {
   previewDeliverySteps,
   previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
+  previewSettingsSecretLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
 import { adopt } from "alchemy/AdoptPolicy";
@@ -32,6 +33,8 @@ import { initialServiceBindings } from "./preview-initial-services.test-utils";
 const pr = 1878;
 const accessors = previewDatabaseSecretLogicalIds.accessors;
 const secret = previewDatabaseSecretLogicalIds.secret;
+const settingsAccessors = previewSettingsSecretLogicalIds.accessors;
+const settingsSecret = previewSettingsSecretLogicalIds.secret;
 
 type Spec = Omit<StackSpec, "output">;
 
@@ -133,7 +136,11 @@ describe("previewDeliverySteps", () => {
         rows: [
           {
             logicalId: previewServiceLogicalIds["tasks-worker"],
-            parents: [accounts.worker, accessors.worker],
+            parents: [
+              accounts.worker,
+              accessors.worker,
+              settingsAccessors.worker,
+            ],
           },
         ],
       },
@@ -155,7 +162,7 @@ describe("previewDeliverySteps", () => {
         rows: [
           {
             logicalId: previewServiceLogicalIds.api,
-            parents: [accounts.api, accessors.api],
+            parents: [accounts.api, accessors.api, settingsAccessors.api],
           },
         ],
       },
@@ -173,6 +180,27 @@ describe("previewDeliverySteps", () => {
         kind: "secret",
         target: "database",
         rows: [{ logicalId: secret, parents: [] }],
+      },
+      {
+        id: "settings-access",
+        kind: "grant",
+        target: "settings",
+        rows: [
+          {
+            logicalId: settingsAccessors.api,
+            parents: [settingsSecret, accounts.api],
+          },
+          {
+            logicalId: settingsAccessors.worker,
+            parents: [settingsSecret, accounts.worker],
+          },
+        ],
+      },
+      {
+        id: "settings-secret",
+        kind: "secret",
+        target: "settings",
+        rows: [{ logicalId: settingsSecret, parents: [] }],
       },
       {
         id: "tasks-invocation",
@@ -226,7 +254,7 @@ describe("previewDeliverySteps", () => {
     const { exit, resources, bindings } = await drained();
     expect(exit._tag).toBe("Success");
     const rows = previewDeliverySteps.flatMap((step) => step.rows);
-    expect(rows).toHaveLength(16);
+    expect(rows).toHaveLength(19);
     expect(rows.map(({ logicalId }) => logicalId).toSorted()).toEqual(
       ids(resources)
     );
@@ -330,16 +358,50 @@ describe("declareAfterPreviewDeliveryStep", () => {
     expect(remaining).toEqual([]);
   });
 
-  test("keeps the service secret accessors until the services are gone", async () => {
-    const { resources, bindings } = await afterStep("api-service");
-    expect(ids(resources)).toContain(accessors.api);
+  test("keeps the service secret accessors until the services are gone, then retires database before settings", async () => {
+    const afterTasks = await afterStep("tasks-worker-service");
     expect(
-      planGraph({ resources, bindings }).downstream.get(accessors.api)
+      planGraph(afterTasks).downstream.get(settingsAccessors.worker)
     ).toEqual([]);
+    expect(planGraph(afterTasks).downstream.get(accessors.worker)).toEqual([
+      previewServiceLogicalIds["scheduler-worker"],
+    ]);
     const beforeApi = await afterStep("scheduler-worker-service");
     expect(planGraph(beforeApi).downstream.get(accessors.api)).toEqual([
       previewServiceLogicalIds.api,
     ]);
+    expect(planGraph(beforeApi).downstream.get(settingsAccessors.api)).toEqual([
+      previewServiceLogicalIds.api,
+    ]);
+    const { resources, bindings } = await afterStep("api-service");
+    expect(ids(resources)).toContain(accessors.api);
+    expect(ids(resources)).toContain(settingsAccessors.api);
+    expect(
+      planGraph({ resources, bindings }).downstream.get(accessors.api)
+    ).toEqual([]);
+    expect(
+      planGraph({ resources, bindings }).downstream.get(settingsAccessors.api)
+    ).toEqual([]);
+    const afterDatabaseSecret = await afterStep("database-secret");
+    expect(ids(afterDatabaseSecret.resources)).not.toContain(secret);
+    expect(ids(afterDatabaseSecret.resources)).toContain(settingsAccessors.api);
+    expect(ids(afterDatabaseSecret.resources)).toContain(
+      settingsAccessors.worker
+    );
+    expect(ids(afterDatabaseSecret.resources)).toContain(settingsSecret);
+    const afterSettingsAccess = await afterStep("settings-access");
+    expect(ids(afterSettingsAccess.resources)).not.toContain(
+      settingsAccessors.api
+    );
+    expect(ids(afterSettingsAccess.resources)).not.toContain(
+      settingsAccessors.worker
+    );
+    expect(ids(afterSettingsAccess.resources)).toContain(settingsSecret);
+    expect(
+      planGraph(afterSettingsAccess).downstream.get(settingsSecret)
+    ).toEqual([]);
+    const afterSettingsSecret = await afterStep("settings-secret");
+    expect(ids(afterSettingsSecret.resources)).not.toContain(settingsSecret);
   });
 
   test("never adopts under an ambient adopt policy", async () => {
@@ -544,7 +606,7 @@ describe("declareAfterPreviewDeliveryStep", () => {
     await afterStep("frontend-invoker-account");
     const { exit, resources } = await drained();
     expect(exit._tag).toBe("Success");
-    expect(ids(resources)).toHaveLength(16);
+    expect(ids(resources)).toHaveLength(19);
     expect(declareAfterPreviewDrain.length).toBe(2);
   });
 });

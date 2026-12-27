@@ -11,6 +11,8 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { currentPlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
@@ -24,14 +26,24 @@ import {
 } from "../../db/schema";
 import { AccountingStorage } from "./accounting-storage";
 import { invoiceCancellationNoticesLiveOverDatabase } from "./backend/invoice-cancellation-notice-delivery";
-import { type Invoice, InvoiceRepository } from "./invoice.repository";
+import {
+  type Invoice,
+  type InvoicedPass,
+  InvoiceRepository,
+} from "./invoice.repository";
 import {
   type InvoiceCancellationRecording,
   InvoiceCancellationRepository,
   type InvoiceNoticeClaim,
 } from "./invoice-cancellation.repository";
 import { InvoiceCancellationNotices } from "./invoice-cancellation-notices";
+import { isEntryPackInvoiceDocument } from "./invoice-document-schema";
 import { InvoiceEmailDeliveryRepository } from "./invoice-email-delivery.repository";
+import {
+  type OwedInvoiceEmails,
+  owedEmailsAfterDelivery,
+  owedEmailsAfterFailure,
+} from "./owed-invoice-emails";
 
 /**
  * What cancelling the invoice would do, read before any write. The
@@ -53,13 +65,18 @@ export interface InvoiceCancellationPlan {
   /**
    * The billed reservation's part: `cancels_reservation` while it is live,
    * so the invoice is cancelled with it; `already_cancelled` (or `none` for
-   * a manual invoice) cancels the invoice alone.
+   * a manual or pass invoice) cancels the invoice alone.
    */
   readonly reservation:
     | "none"
     | "cancels_reservation"
     | "already_cancelled"
     | "cancellation_in_progress";
+  /**
+   * The valid pass the invoice bills, started or not. Cancelling the invoice
+   * leaves it active, and the pass is never invoiced again automatically.
+   */
+  readonly passStaysActive: InvoicedPass["product"] | null;
 }
 
 /** A reservation invoice's cancellation, recorded with its reservation. */
@@ -76,6 +93,8 @@ export interface InvoiceCancellationOutcome {
 
 type NoticeDelivery = {
   readonly changed: boolean;
+  /** What was sent, also when `changed` is false because one notice failed. */
+  readonly owed: OwedInvoiceEmails;
   readonly notices: InvoiceNoticeSummary;
 };
 
@@ -88,7 +107,7 @@ export interface IInvoiceCancellationService {
     reservationId: WorkspaceReservationId
   ) => Effect.Effect<InvoiceCancellationPlan | null, InvoiceCancellationError>;
   /**
-   * Cancels an invoice that bills no live reservation: a manual invoice, or
+   * Cancels an invoice that bills no live reservation: a manual or pass invoice, or
    * one whose reservation is already cancelled. A live reservation's invoice
    * is cancelled only with its reservation, so it fails
    * `reservation_confirmation_required`, or
@@ -156,6 +175,24 @@ export class InvoiceCancellationService extends Context.Service<
         return row?.state ?? null;
       });
 
+      const readPassStayingActive = Effect.fn(
+        "InvoiceCancellationService.readPassStayingActive"
+      )(function* (invoice: Invoice) {
+        if (!isEntryPackInvoiceDocument(invoice.document)) return null;
+        const passes = yield* invoiceRepository
+          .findInvoicedPasses([invoice])
+          .pipe(Effect.mapError(persistenceFailed(invoice.id)));
+        const pass = passes.get(invoice.document.orderId);
+        const today = yield* currentPlainDate(
+          workspaceSiteConstants.location.timeZone
+        );
+        // A pass keeps its active status after its last day.
+        return pass?.status === "active" &&
+          Temporal.PlainDate.compare(today, pass.validUntil) < 0
+          ? pass.product
+          : null;
+      });
+
       const planFor = Effect.fn("InvoiceCancellationService.planFor")(
         function* (invoice: Invoice) {
           const statuses = yield* deliveryLedger
@@ -179,6 +216,7 @@ export class InvoiceCancellationService extends Context.Service<
             },
             customerNotice: toCustomerNotice(statuses.get(invoice.id)),
             reservation: toReservationPart(reservationId, reservationState),
+            passStaysActive: yield* readPassStayingActive(invoice),
           } satisfies InvoiceCancellationPlan;
         }
       );
@@ -234,24 +272,42 @@ export class InvoiceCancellationService extends Context.Service<
         record,
       }: Pick<InvoiceCancellationRecording, "claims" | "record">) {
         if (claims.length === 0) {
-          return { changed: false, notices: record.notices };
+          return {
+            changed: false,
+            notices: record.notices,
+            owed: owedEmailsAfterDelivery({
+              changed: false,
+              needsAttention: record.notices.needsAttention,
+            }),
+          };
         }
         return yield* notices
           .deliver({ invoiceId: record.invoiceId, claims })
           .pipe(
+            Effect.map(
+              (delivery): NoticeDelivery => ({
+                ...delivery,
+                owed: owedEmailsAfterDelivery({
+                  changed: delivery.changed,
+                  needsAttention: delivery.notices.needsAttention,
+                }),
+              })
+            ),
             Effect.catch((cause) =>
               Effect.logWarning(
                 "Invoice cancellation notice delivery needs attention",
                 { cause, invoiceId: record.invoiceId }
               ).pipe(
                 Effect.andThen(cancellations.find(record.invoiceId)),
+                Effect.map((latest) => (latest ?? record).notices),
+                Effect.orElseSucceed(() => ({
+                  ...record.notices,
+                  needsAttention: true,
+                })),
                 Effect.map((latest) => ({
                   changed: false,
-                  notices: (latest ?? record).notices,
-                })),
-                Effect.orElseSucceed(() => ({
-                  changed: false,
-                  notices: { ...record.notices, needsAttention: true },
+                  notices: latest,
+                  owed: owedEmailsAfterFailure(cause),
                 }))
               )
             )

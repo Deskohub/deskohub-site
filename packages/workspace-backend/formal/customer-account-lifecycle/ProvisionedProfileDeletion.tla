@@ -1,12 +1,13 @@
 ---- MODULE ProvisionedProfileDeletion ----
 \* Council-selected rules for profiles created or reactivated by Workspace.
-\* One account, one pre-existing exact-email profile (H), and one profile it
-\* may create (P). The marker is opaque and binds the provider record to the
+\* One account, one pre-existing exact-email profile (H), one profile it
+\* may create (P), and one that someone else's booking for the same email may
+\* create once H expired (B). The marker is opaque and binds the provider record to the
 \* durable Workspace intent. Provider write responses may be lost.
 EXTENDS Naturals, FiniteSets
 CONSTANT Fault, InitialH
 
-Customers == {"H", "P"}
+Customers == {"H", "P", "B"}
 Nobody == "none"
 
 VARIABLES user, dotypos, link, linkedEver, intent, target, write,
@@ -107,10 +108,21 @@ ReactivateDidNotLand ==
   /\ UNCHANGED <<user, dotypos, link, linkedEver, intent, target, marker,
                  proof, reservation, deleting>>
 
+\* findOrCreateCustomer: a booking for the email finds only an expired profile
+\* and creates a current one. The customer-email lock keeps it out while a
+\* provider write is in flight.
+BookingCreates ==
+  /\ user = "live" /\ write # "pending"
+  /\ dotypos = [c \in Customers |-> IF c = "H" THEN "expired" ELSE "absent"]
+  /\ dotypos' = [dotypos EXCEPT !["B"] = "active"]
+  /\ UNCHANGED <<user, link, linkedEver, intent, target, write, marker,
+                 proof, reservation, deleting>>
+
 \* A version read can still show the old expiry even after activation.
 \* sawExpired is an observation, while dotypos is the actual provider state.
 ObserveExpired ==
-  /\ intent = "reactivate" /\ write = "uncertain" /\ user = "marked"
+  /\ intent = "reactivate" /\ write = "uncertain"
+  /\ user = "marked" \/ (user = "live" /\ dotypos["B"] = "active")
   /\ write' = "sawExpired"
   /\ UNCHANGED <<user, dotypos, link, linkedEver, intent, target, marker,
                  proof, reservation, deleting>>
@@ -125,8 +137,24 @@ ConfirmExpired ==
   /\ UNCHANGED <<user, dotypos, link, linkedEver, intent, target, marker,
                  proof, reservation, deleting>>
 
+\* held-customer-account-link.ts releaseReservation: the booking's profile
+\* replaces the reserved one, but only once a late activation can't land.
+\* The link to B then needs no intent of its own.
+SupersedeReservation ==
+  /\ user = "live" /\ ~deleting /\ link = Nobody
+  /\ intent = "reactivate" /\ dotypos["B"] = "active"
+  /\ write \in {"absent", "unfenced"}
+     \/ (Fault = "supersedeUnconfirmed" /\ write = "uncertain")
+  /\ intent' = "superseded"
+  /\ write' = IF write = "absent" THEN "absent" ELSE "unfenced"
+  /\ target' = Nobody
+  /\ link' = "B"
+  /\ linkedEver' = linkedEver \cup {"B"}
+  /\ reservation' = [reservation EXCEPT !["H"] = {}, !["B"] = {"workspaceLive"}]
+  /\ UNCHANGED <<user, dotypos, marker, proof, deleting>>
+
 LateCommit ==
-  /\ intent = "reactivate" /\ dotypos["H"] = "expired"
+  /\ intent \in {"reactivate", "superseded"} /\ dotypos["H"] = "expired"
   /\ write \in {"uncertain", "sawExpired", "unfenced"}
   /\ dotypos' = [dotypos EXCEPT !["H"] = "active"]
   /\ marker' = marker \cup {"H"}
@@ -155,7 +183,8 @@ ReconcileAbsent ==
 \* Retry is possible only after a definitive no-write result. In particular,
 \* uncertainty cannot trigger a second create or reactivation.
 RetryAfterReconcile ==
-  /\ write = "absent" /\ intent # "none"
+  /\ write = "absent" /\ intent \in {"create", "reactivate"}
+  /\ intent = "reactivate" => dotypos["B"] # "active"
   /\ user = "live" /\ ~deleting
   /\ write' = "pending"
   /\ target' = IF Fault = "retryDropsKnownTarget" THEN Nobody ELSE target
@@ -254,6 +283,9 @@ ReservationExclusive == \A c \in Customers : Cardinality(reservation[c]) <= 1
 NoUnresolvedDeletion == user # "gone" \/ write \notin {"pending", "uncertain", "sawExpired"}
 NoActivationAfterDeletion ==
   user = "gone" /\ intent = "reactivate" => dotypos["H"] # "active"
+\* Two current profiles for one email make every later booking ambiguous.
+SupersededStaysExpired ==
+  intent = "superseded" => dotypos["H"] # "active"
 DeletedKnownProfileExpired ==
   user = "gone" => \A c \in linkedEver \cup proof : dotypos[c] # "active"
 DeletedAccountUnlinked == user = "gone" => link = Nobody
@@ -278,6 +310,8 @@ Next ==
   \/ ReactivateReturns
   \/ ReactivateResponseLost
   \/ ReactivateDidNotLand
+  \/ BookingCreates
+  \/ SupersedeReservation
   \/ ObserveExpired
   \/ ConfirmExpired
   \/ LateCommit

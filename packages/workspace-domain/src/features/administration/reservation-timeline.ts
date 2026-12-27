@@ -23,7 +23,6 @@ export type AdministrationReservationTimelineEvent = {
     | "hold_expired"
     | "hold_cancelled"
     | "reservation_cancelled"
-    | "late_payment"
     | "late_payment_recovery_started"
     | "late_payment_recovered"
     | "late_payment_recovery_refund_required"
@@ -96,10 +95,6 @@ export const getAdministrationReservationTimelineCopy = (
     reservation_cancelled: {
       title: m.administrationReservationTimelineCancelledTitle,
       description: m.administrationReservationTimelineCancelledDescription,
-    },
-    late_payment: {
-      title: m.administrationReservationLifecycleLatePaymentRefundRequired,
-      description: m.administrationReservationTimelineLatePaymentDescription,
     },
     late_payment_recovery_started: {
       title: m.administrationReservationTimelineRecoveryStartedTitle,

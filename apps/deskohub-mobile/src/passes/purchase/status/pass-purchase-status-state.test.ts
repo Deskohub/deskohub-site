@@ -28,6 +28,7 @@ import {
   fakeWorkspaceOrigin,
 } from "../../../customer-api/testing/fake-workspace";
 import { eventually, quietly } from "../../../testing/eventually";
+import { heldPassesAtom } from "../../pass-reads";
 import {
   makePassPurchaseStatusAtoms,
   type PassPurchaseStatusCheck,
@@ -54,8 +55,16 @@ function setup({
   readonly replyDelay?: Duration.Input;
 }) {
   const calls: Array<{ readonly method: string; readonly url: string }> = [];
+  let listReads = 0;
   const client = HttpClient.make((request, url) =>
     Effect.sync(() => {
+      if (url.pathname === "/api/customer/passes") {
+        listReads += 1;
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({ held: [], boughtForOthers: [] })
+        );
+      }
       const answer = answers[calls.length] ?? answers.at(-1) ?? answers[0];
       calls.push({ method: request.method, url: url.href });
       if (answer === "truncated-json") {
@@ -111,6 +120,8 @@ function setup({
   );
   const unmountRuntime = registry.mount(customerDataRuntime);
   const unmountStatus = registry.mount(atoms.status);
+  // The passes screen under the status screen, with the list read before.
+  const unmountList = registry.mount(heldPassesAtom("cs-CZ"));
   const fromRuntime = <A, E>(
     effect: Effect.Effect<A, E, AccountReadBudget | CustomerAccountScope>
   ) =>
@@ -145,6 +156,11 @@ function setup({
     );
   return {
     calls,
+    listRead: () =>
+      Effect.runPromise(
+        eventually(() => listReads === 1).pipe(Effect.andThen(quietly))
+      ),
+    listReads: () => listReads,
     device,
     focus: (focused: boolean) => registry.set(atoms.focused, focused),
     foreground: (active: boolean) => registry.set(foreground, active),
@@ -162,6 +178,7 @@ function setup({
         Effect.flatMap(Effect.service(CustomerAccountScope), fence.close)
       ),
     dispose: () => {
+      unmountList();
       unmountStatus();
       unmountRuntime();
       registry.dispose();
@@ -191,6 +208,44 @@ test("reads the owned pass by UUID and locale, then polls only until settlement"
     status.dispose();
   }
 });
+
+test("the held passes are read again once, when the payment settles", async () => {
+  const status = setup({ answers: ["pending", "checking", "paid"] });
+  try {
+    await status.listRead();
+    status.focus(true);
+    await status.settled(1, "pending");
+    await status.fromRuntime(TestClock.adjust("3 seconds"));
+    await status.settled(2, "checking");
+    expect(status.listReads()).toBe(1);
+    await status.fromRuntime(TestClock.adjust("3 seconds"));
+    await status.settled(3, "paid");
+    expect(status.listReads()).toBe(2);
+    status.refresh();
+    await status.settled(4, "paid");
+    expect(status.listReads()).toBe(2);
+  } finally {
+    status.dispose();
+  }
+});
+
+test.each([
+  ["a return from payment", true, 2],
+  ["a visit from the order list", false, 1],
+] as const)(
+  "%s that finds the order paid at once",
+  async (_visit, afterPayment, listReads) => {
+    const status = setup({ answers: ["paid"], afterPayment });
+    try {
+      await status.listRead();
+      status.focus(true);
+      await status.settled(1, "paid");
+      expect(status.listReads()).toBe(listReads);
+    } finally {
+      status.dispose();
+    }
+  }
+);
 
 test.each([
   [401, "CustomerSessionRequired"],

@@ -98,14 +98,19 @@ export const observeIdentityResidue = async ({ desired, accessToken, request }) 
   return { accounts: residue(accounts), secrets: residue(secrets) };
 };
 
+// Both containers live in the PR's environment stack across deployments.
+export const foundationSecretIds = ({ environment_id }) => [
+  previewEnvironmentSecretId(environment_id, "database"),
+  previewEnvironmentSecretId(environment_id, "settings"),
+];
+
 // A point read can show each expected resource but cannot exclude a leftover
 // one. Match the entire set of PR-owned names, including unexpected suffixes.
 export const verifyFoundationIdentities = async ({ desired, accessToken, request }, recordDeployment) => {
   const canonical = canonicalDesired(desired);
   if (!canonical) return false;
-  const expected = [previewEnvironmentSecretId(canonical.environment_id, "database")];
-  // The recorded continuation requires precisely its installation. Legacy
-  // checks and pre-installation checks still require the database alone.
+  const expected = foundationSecretIds(canonical);
+  // Only an installed deployment also has a runtime record container.
   if (recordDeployment !== undefined) {
     try {
       expected.push(previewDeploymentSecret(canonical.environment_id, recordDeployment).secretId);

@@ -21,11 +21,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
+import { runOnRealClock } from "../real-clock.test-utils";
 import {
   artifactRegistryOrigin,
   type PreviewRegistryProvider,
   previewRegistryProvider,
 } from "./preview-registry-provider";
+
+runOnRealClock();
 
 const prNumber = 1878;
 const token = "synthetic-access-token";

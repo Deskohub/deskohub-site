@@ -30,7 +30,6 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option, Schema } from "effect";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
-import type { CustomerAccountSession } from "../../account/backend/customer-authentication.service";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import type { CanonicalPromotionCode } from "../../discounts/contracts";
 import { findOrderKind } from "../../order/backend/order-kind";
@@ -42,8 +41,8 @@ import {
   beginEntryPackPurchase,
   displayPassPurchasePrice,
   EntryPackPurchaseError,
-  getEntryPackPaymentDisclosure,
   payForEntryPack,
+  readEntryPackPaymentDisclosure,
   repriceEntryPackPurchase,
   requirePassPurchasesEnabled,
 } from "./entry-pack-purchase";
@@ -54,7 +53,7 @@ import {
 } from "./pass-checkout-handoff";
 import {
   beginUnlimitedPassPurchase,
-  getUnlimitedPassPaymentDisclosure,
+  readUnlimitedPassPaymentDisclosure,
 } from "./unlimited-pass-purchase";
 import { readUnlimitedPassStartDates } from "./unlimited-pass-start-dates";
 
@@ -69,6 +68,8 @@ export type BeginPassPurchaseInput = {
   readonly buyerProfile?: CustomerProfileSave;
   readonly referralCode?: CanonicalPromotionCode;
   readonly supersedeOrderId?: OrderId;
+  /** The buyer's order this one replaces, whose discount code it takes over. */
+  readonly discountCodeOrderId?: OrderId;
 };
 
 const readPaymentDisclosure = Effect.fn("passes.readPaymentDisclosure")(
@@ -79,9 +80,12 @@ const readPaymentDisclosure = Effect.fn("passes.readPaymentDisclosure")(
     purpose: ReservationBillingSelection["purpose"] = "personal"
   ) {
     if (product === "entry-pack") {
-      return getEntryPackPaymentDisclosure(locale, purpose === "personal");
+      return yield* readEntryPackPaymentDisclosure(
+        locale,
+        purpose === "personal"
+      );
     }
-    return getUnlimitedPassPaymentDisclosure(
+    return yield* readUnlimitedPassPaymentDisclosure(
       locale,
       unlimitedPassRequiresEarlyStart(
         validFrom,
@@ -94,21 +98,8 @@ const readPaymentDisclosure = Effect.fn("passes.readPaymentDisclosure")(
 
 const beginUnlimitedOrder = Effect.fn("passes.beginUnlimitedOrder")(function* (
   input: BeginPassPurchaseInput,
-  selection: UnlimitedPassSelection,
-  { accountId }: CustomerAccountSession
+  selection: UnlimitedPassSelection
 ) {
-  const { orderId, supersedeOrderId } = input;
-  if (
-    supersedeOrderId &&
-    supersedeOrderId.toLowerCase() !== orderId.toLowerCase() &&
-    !(yield* findOwnedPassPurchaseOrder(
-      supersedeOrderId,
-      accountId,
-      "unlimited"
-    ))
-  ) {
-    return yield* new EntryPackPurchaseError({ reason: "purchase-conflict" });
-  }
   const holderEmail =
     input.holderEmail === undefined
       ? undefined
@@ -160,7 +151,7 @@ const beginPassOrder = Effect.fn("passes.beginPassOrder")(function* (
     return yield* new EntryPackPurchaseError({ reason: "purchase-conflict" });
   }
   if (product.kind === "unlimited") {
-    return yield* beginUnlimitedOrder(input, product.selection, session);
+    return yield* beginUnlimitedOrder(input, product.selection);
   }
   if (input.supersedeOrderId) {
     return yield* new EntryPackPurchaseError({ reason: "purchase-conflict" });
@@ -308,17 +299,15 @@ export const startPurchase = Effect.fn("passes.startPurchase")(
 export const purchaseStartDates = Effect.fn("passes.purchaseStartDates")(
   function* (input: {
     readonly startsOn?: PlainDate;
+    /** Not read any more: the server finds the buyer's unpaid orders itself. */
     readonly supersedeOrderId?: OrderId;
   }) {
     yield* requirePassPurchasesEnabled();
     const actor = yield* CurrentCustomerAccount;
     const { accountId } = yield* actor.requireActive;
     return yield* readUnlimitedPassStartDates({
-      ...input,
+      ...(input.startsOn && { startsOn: input.startsOn }),
       buyerAccountId: accountId,
-      ...(input.supersedeOrderId && {
-        predecessorOrderIds: [input.supersedeOrderId],
-      }),
     });
   }
 );
@@ -373,19 +362,18 @@ export const payPurchase = Effect.fn("passes.payPurchase")(
       ),
       Effect.catchTag("EntryPackPurchaseError", (error) =>
         error.reason === "terms-changed" && error.locale
-          ? Effect.succeed({
-              status: "terms_changed" as const,
-              disclosure:
-                input.productKind === "entry-pack"
-                  ? getEntryPackPaymentDisclosure(
-                      error.locale,
-                      error.earlyStartRequired ?? false
-                    )
-                  : getUnlimitedPassPaymentDisclosure(
-                      error.locale,
-                      error.earlyStartRequired ?? false
-                    ),
-            })
+          ? Effect.map(
+              (input.productKind === "entry-pack"
+                ? readEntryPackPaymentDisclosure
+                : readUnlimitedPassPaymentDisclosure)(
+                error.locale,
+                error.earlyStartRequired ?? false
+              ),
+              (disclosure) => ({
+                status: "terms_changed" as const,
+                disclosure,
+              })
+            )
           : Effect.fail(error)
       )
     )

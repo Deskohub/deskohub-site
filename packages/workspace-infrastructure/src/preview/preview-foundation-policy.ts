@@ -1,16 +1,17 @@
-// The direct IAM policy writes of one PR's draining database foundation, as
-// the installed Alchemy `IAM.Member` provider sends them for a first deploy.
+// The direct IAM policy writes of one PR's draining foundation, as the
+// installed Alchemy `IAM.Member` provider sends them for a first deploy.
 //
 // The policy only allows the provider's exact getIamPolicy and setIamPolicy
-// requests on this PR's own database secret and tasks invoker, under the
-// shared one-request-at-a-time rules of `previewDirectGrantPolicy`.
+// requests on this PR's own database secret, settings secret and tasks
+// invoker, under the shared one-request-at-a-time rules of
+// `previewDirectGrantPolicy`.
 
 import {
   previewAccountLogicalIds,
   previewCloudTasksAgent,
-  previewDatabaseSecretLogicalIds,
   previewEnvironmentResources,
   previewEnvironmentSecretId,
+  previewFoundationSecrets,
   previewQueueInvokerGrantLogicalIds,
   previewSandboxProject,
   previewSandboxProjectNumber,
@@ -34,6 +35,8 @@ export type PreviewFoundationPolicyStep = PreviewIamPolicyStep;
 export interface PreviewFoundationPolicyConfirmation {
   /** The database secret's policy etag. */
   readonly access: string;
+  /** The settings secret's policy etag. */
+  readonly settingsAccess: string;
   /** The tasks invoker's policy etag. */
   readonly invoker: string;
 }
@@ -48,6 +51,37 @@ export interface PreviewFoundationPolicy {
 const secretAccessor = "roles/secretmanager.secretAccessor";
 const serviceAccountUser = "roles/iam.serviceAccountUser";
 const tokenCreator = "roles/iam.serviceAccountTokenCreator";
+const secretPurposes = ["database", "settings"] as const;
+
+type FoundationSecretPurpose = (typeof secretPurposes)[number];
+
+const secretTarget = (
+  environmentId: string,
+  purpose: FoundationSecretPurpose,
+  apiMember: string,
+  workerMember: string
+): PreviewDirectGrantTarget => {
+  const { secret: parentId, accessors } = previewFoundationSecrets[purpose];
+  // Secret Manager names the secret by project number.
+  const secretUrl = `https://secretmanager.googleapis.com/v1/projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(environmentId, purpose)}`;
+  return {
+    parentId,
+    ...previewIamPolicyUrls(secretUrl),
+    getMethod: "GET",
+    grants: [
+      {
+        logicalId: accessors.api,
+        role: secretAccessor,
+        member: apiMember,
+      },
+      {
+        logicalId: accessors.worker,
+        role: secretAccessor,
+        member: workerMember,
+      },
+    ],
+  };
+};
 
 /** The canonical targets of one PR's draining foundation. */
 const foundationTargets = (
@@ -55,6 +89,15 @@ const foundationTargets = (
 ): ReadonlyArray<PreviewDirectGrantTarget> => {
   if (!Number.isSafeInteger(prNumber) || prNumber <= 0) {
     throw new Error("Invalid preview PR number");
+  }
+  const declaredPurposes = Object.keys(previewFoundationSecrets);
+  if (
+    declaredPurposes.length !== secretPurposes.length ||
+    !secretPurposes.every(
+      (purpose, index) => declaredPurposes[index] === purpose
+    )
+  ) {
+    throw new Error("The preview secret contract does not match");
   }
   const resources = previewEnvironmentResources({
     repositoryId: deskohubRepositoryId,
@@ -73,27 +116,11 @@ const foundationTargets = (
   const apiMember = `serviceAccount:${api}`;
   const workerMember = `serviceAccount:${worker}`;
 
-  // Secret Manager names the secret by project number.
-  const secret = `https://secretmanager.googleapis.com/v1/projects/${previewSandboxProjectNumber}/secrets/${previewEnvironmentSecretId(resources.environment_id, "database")}`;
   const account = `https://iam.googleapis.com/v1/projects/${previewSandboxProject}/serviceAccounts/${invoker}`;
   return [
-    {
-      parentId: previewDatabaseSecretLogicalIds.secret,
-      ...previewIamPolicyUrls(secret),
-      getMethod: "GET",
-      grants: [
-        {
-          logicalId: previewDatabaseSecretLogicalIds.accessors.api,
-          role: secretAccessor,
-          member: apiMember,
-        },
-        {
-          logicalId: previewDatabaseSecretLogicalIds.accessors.worker,
-          role: secretAccessor,
-          member: workerMember,
-        },
-      ],
-    },
+    ...secretPurposes.map((purpose) =>
+      secretTarget(resources.environment_id, purpose, apiMember, workerMember)
+    ),
     {
       parentId: previewAccountLogicalIds["tasks-invoker"],
       ...previewIamPolicyUrls(account),
@@ -130,10 +157,12 @@ export const previewFoundationPolicy = (
   return {
     prepare: policy.prepare,
     confirmed: () => {
-      const [access, invoker] = policy.confirmed() ?? [];
-      return access === undefined || invoker === undefined
+      const [access, settingsAccess, invoker] = policy.confirmed() ?? [];
+      return access === undefined ||
+        settingsAccess === undefined ||
+        invoker === undefined
         ? undefined
-        : { access, invoker };
+        : { access, settingsAccess, invoker };
     },
   };
 };

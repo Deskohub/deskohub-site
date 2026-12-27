@@ -14,16 +14,16 @@ import { WorkspaceDatabase } from "../../../db/database.service";
 import { orders, passPurchases } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { hasUnlimitedPassFirstDayEnded } from "./entry-pack-settlement";
+import { readPassDesksToKeep } from "./pass-desks";
+import { readUnlimitedPassDays } from "./settle-unlimited-pass-days";
 import { withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
 import {
   createUnlimitedPassHolds,
-  readUnlimitedPassDays,
   reconfirmUnlimitedPassHolds,
   releaseUnlimitedPassDays,
   UnlimitedPassHoldsUnavailable,
 } from "./unlimited-pass-holds";
 import {
-  readUnlimitedPassDesk,
   readUnlimitedPassSelection,
   recordReplacementUnlimitedPassHolds,
 } from "./unlimited-pass-orders";
@@ -117,15 +117,14 @@ export const prepareUnlimitedPassRecovery = Effect.fn(
     const selection = readUnlimitedPassSelection(previous);
     if (!selection) return false;
     const now = yield* currentInstant;
-    const preferredDeskId =
-      previous.renewsPassId && selection.tier !== "open-space"
-        ? yield* readUnlimitedPassDesk(previous.renewsPassId)
-        : undefined;
+    const preferredDeskIds = previous.renewsPassId
+      ? yield* readPassDesksToKeep(previous.renewsPassId)
+      : [];
     const replaced = yield* withUnlimitedPassCapacity(
       {
         selection,
         startDate: Temporal.PlainDate.from(previous.validFrom),
-        ...(preferredDeskId && { preferredDeskId }),
+        preferredDeskIds,
       },
       ({ days }) =>
         transaction(

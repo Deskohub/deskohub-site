@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Card } from "./card";
 import { Button } from "./controls";
+import type { EmailLink } from "./email-link";
 import { EmptyState } from "./empty-state";
 import { useLiveRegionAnnouncement } from "./live-announcement";
 import { idleLiveRegionLayout } from "./notice-presentation";
@@ -24,12 +25,15 @@ export function ErrorState({
   retryLabel,
   onRetry,
   retrying = false,
+  email,
 }: {
   readonly title?: string;
   readonly message: string;
   readonly retryLabel: string;
   readonly onRetry: () => void;
   readonly retrying?: boolean;
+  /** The address in `message`, under a `title`, to show as a link. */
+  readonly email?: EmailLink;
 }) {
   const [alert, setAlert] = useState<string>();
   const headline = title ?? message;
@@ -42,6 +46,7 @@ export function ErrorState({
           title={alert ?? ""}
           body={title === undefined ? undefined : message}
           live="assertive"
+          email={email}
         >
           <Button
             variant="secondary"

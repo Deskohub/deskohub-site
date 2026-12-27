@@ -68,7 +68,12 @@ type Funding =
         readonly target?: number;
       };
     }
-  | { readonly _tag: "EntryPack"; readonly amount: number }
+  | {
+      readonly _tag: "EntryPack";
+      readonly amount: number;
+      /** Its claim's status; `consumed` when absent. */
+      readonly claim?: "reserved" | "released";
+    }
   | { readonly _tag: "Unlimited" }
   | { readonly _tag: "Unpaid" };
 
@@ -122,6 +127,14 @@ const visits = [
     date: "2026-10-09",
     interval: "day",
     funding: { _tag: "EntryPack", amount: 15_000 },
+  },
+  {
+    // Its claim was given back, so the add-ons tell nothing of the visit.
+    label: "released-entry-pack-with-paid-add-on",
+    tier: "open-space",
+    date: "2026-10-08",
+    interval: "day",
+    funding: { _tag: "EntryPack", amount: 15_000, claim: "released" },
   },
   {
     label: "unlimited-covered",
@@ -305,8 +318,8 @@ describe.skipIf(!testDatabase)(
       );
       if (funding._tag === "EntryPack") {
         await pool.query(
-          "insert into pass_entry_claims (reservation_id, pass_id, date, status) values ($1, $2, $3, 'consumed')",
-          [reservationId, passId, date]
+          "insert into pass_entry_claims (reservation_id, pass_id, date, status) values ($1, $2, $3, $4)",
+          [reservationId, passId, date, funding.claim ?? "consumed"]
         );
       }
     };

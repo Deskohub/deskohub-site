@@ -251,7 +251,9 @@ describe("Synthetic Preview delivery through the shared Console provider", () =>
   });
 
   test("carries the sign-in code in the E2E text line of a rendered email", async () => {
-    const { renderMagicLinkEmail } = await import("./magic-link-email");
+    const { renderMagicLinkEmail } = await import(
+      "@deskohub/workspace-backend/features/account/auth/magic-link-email"
+    );
     const consoleLines = captureConsole();
     try {
       await runDeliver(

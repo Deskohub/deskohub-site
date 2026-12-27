@@ -77,6 +77,7 @@ import {
   insertPaymentAttempt,
   markPaymentAttemptPaid,
   markPaymentAttemptTerminal,
+  recordPaymentSessionFailure,
   type SharedCardSettlement,
   verifiedSettlementEvidence,
 } from "./payment-attempt-writes";
@@ -86,6 +87,7 @@ import {
   type NonTerminalPaymentAttemptState,
   PaymentLifecycleStateError,
   type PaymentLifecycleTransition,
+  paymentUnfinishedAtBankStepFailureCode,
   publicPaymentWindowExpiredFailureCode,
 } from "./payment-lifecycle-state";
 import { PaymentTerminalTransitions } from "./payment-terminal-transitions";
@@ -230,6 +232,11 @@ export interface IPaymentLifecycleRepository {
     PaymentAttempt,
     EffectDrizzleQueryError | PaymentLifecycleStateError
   >;
+  /** Stores why the provider session of a still `created` attempt failed. */
+  readonly recordSessionFailure: (input: {
+    readonly id: PaymentAttemptId;
+    readonly providerStatus: string;
+  }) => Effect.Effect<void, EffectDrizzleQueryError>;
   readonly markPaid: (input: {
     readonly id: PaymentAttemptId;
     readonly orderId: OrderId;
@@ -241,10 +248,17 @@ export interface IPaymentLifecycleRepository {
     PaymentLifecycleTransition,
     PaymentLifecycleRepositoryError
   >;
-  /** Expire both exposed methods and release the order's accepted claims once. */
+  /**
+   * Expire both exposed methods and release the order's accepted claims once.
+   * A payment that still arrives on either is recovered, or only refunded when
+   * `failureCode` says the bank step stayed unfinished.
+   */
   readonly expirePublicPaymentWindow: (input: {
     readonly orderId: OrderId;
     readonly checkedAt: Temporal.Instant;
+    readonly failureCode?:
+      | typeof publicPaymentWindowExpiredFailureCode
+      | typeof paymentUnfinishedAtBankStepFailureCode;
   }) => Effect.Effect<boolean, PaymentLifecycleRepositoryError>;
   readonly markTerminal: (input: {
     readonly id: PaymentAttemptId;
@@ -287,12 +301,13 @@ const windowIncludesAttempt = (
 
 const releaseWindowClaims = Effect.fnUntraced(function* (
   paymentAttemptId: PaymentAttemptId,
-  releasedAt: Temporal.Instant
+  releasedAt: Temporal.Instant,
+  releaseReason: string = publicPaymentWindowExpiredFailureCode
 ) {
   const claim = {
     paymentAttemptId,
     releasedAt,
-    releaseReason: publicPaymentWindowExpiredFailureCode,
+    releaseReason,
   };
   yield* PromotionClaims.release(claim);
   yield* ReferralInvitationLedger.release(claim);
@@ -370,7 +385,8 @@ const admitLatePublicSettlement = Effect.fnUntraced(function* (
     .update(paymentAttempts)
     .set({
       state: "expired",
-      failureCode: publicPaymentWindowExpiredFailureCode,
+      // Recovery only refunds an attempt cleanup gave up on.
+      failureCode: sql`case when ${paymentAttempts.failureCode} = ${paymentUnfinishedAtBankStepFailureCode} then ${paymentAttempts.failureCode} else ${publicPaymentWindowExpiredFailureCode} end`,
       updatedAt: input.paidAt,
     })
     .where(
@@ -1504,6 +1520,7 @@ export class PaymentLifecycleRepository extends Context.Service<
       )(function* ({
         orderId,
         checkedAt,
+        failureCode = publicPaymentWindowExpiredFailureCode,
       }: Parameters<
         IPaymentLifecycleRepository["expirePublicPaymentWindow"]
       >[0]) {
@@ -1559,7 +1576,7 @@ export class PaymentLifecycleRepository extends Context.Service<
               .update(paymentAttempts)
               .set({
                 state: "expired",
-                failureCode: publicPaymentWindowExpiredFailureCode,
+                failureCode,
                 updatedAt: checkedAt,
               })
               .where(
@@ -1572,14 +1589,15 @@ export class PaymentLifecycleRepository extends Context.Service<
               .update(workspaceReservations)
               .set({
                 paymentState: "expired",
-                failureCode: publicPaymentWindowExpiredFailureCode,
+                failureCode,
                 updatedAt: checkedAt,
               })
               .where(eq(workspaceReservations.id, workspaceReservationId));
             if (reservation.activePaymentAttemptId) {
               yield* releaseWindowClaims(
                 reservation.activePaymentAttemptId,
-                checkedAt
+                checkedAt,
+                failureCode
               );
             }
             return true;
@@ -1608,8 +1626,6 @@ export class PaymentLifecycleRepository extends Context.Service<
                 return yield* terminalTransitions.markTerminal(input);
               }
 
-              // A hosted-session outcome ends that method only. The reservation
-              // and its accepted claims remain available for QR through the cutoff.
               const workspaceReservationId = reservationIdForOrder(
                 input.orderId
               );
@@ -1617,10 +1633,23 @@ export class PaymentLifecycleRepository extends Context.Service<
                 "markTerminal",
                 workspaceReservationId
               );
+              // The same locks as a starting QR payment, so exactly one of the
+              // two sees the other.
               yield* ReferralInvitationLedger.lockFirstBooking({
                 dotyposCustomerId,
                 records: "nothing",
               });
+              const [reservation] = yield* db
+                .select()
+                .from(workspaceReservations)
+                .where(eq(workspaceReservations.id, workspaceReservationId))
+                .limit(1)
+                .for("update");
+              const [{ qrAttemptId } = window] = yield* db
+                .select({ qrAttemptId: reservationPaymentWindows.qrAttemptId })
+                .from(reservationPaymentWindows)
+                .where(eq(reservationPaymentWindows.orderId, input.orderId))
+                .limit(1);
               const [previous] = yield* db
                 .select({
                   state: paymentAttempts.state,
@@ -1630,6 +1659,22 @@ export class PaymentLifecycleRepository extends Context.Service<
                 .where(eq(paymentAttempts.id, input.id))
                 .limit(1)
                 .for("update");
+              if (
+                qrAttemptId === null &&
+                // A customer without a card page, or who left it, can still
+                // choose QR.
+                previous?.state !== "created" &&
+                input.state !== "cancelled" &&
+                reservation?.reservationState === "held" &&
+                reservation.paymentState === "pending" &&
+                reservation.activePaymentAttemptId === input.id
+              ) {
+                return yield* terminalTransitions.markTerminal(input);
+              }
+
+              // The customer can still pay by QR, or may have scanned the code
+              // already, so the reservation and its claims stay until the
+              // window ends. Only the card payment is over.
               const terminalAt = Temporal.Now.instant();
               const attempt = yield* markPaymentAttemptTerminal({
                 ...input,
@@ -1667,6 +1712,10 @@ export class PaymentLifecycleRepository extends Context.Service<
         completeInternalPayment,
         attachProviderSession: (input) =>
           attachPaymentProviderSession(input).pipe(
+            Effect.provideService(WorkspaceDatabase, { db, transaction })
+          ),
+        recordSessionFailure: (input) =>
+          recordPaymentSessionFailure(input).pipe(
             Effect.provideService(WorkspaceDatabase, { db, transaction })
           ),
         markPaid,

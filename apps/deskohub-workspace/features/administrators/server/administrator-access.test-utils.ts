@@ -1,5 +1,9 @@
 import { mock } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  inMemoryAdministrationActionLog,
+  type RecordedAdministrationAction,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Effect, Layer } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
@@ -7,6 +11,7 @@ import {
   customerAccountIdSchema,
   customerAccountUnavailable,
 } from "@/features/account/customer-account";
+import { AdministrationActionLog } from "@/features/admin-cli/administration-action-log.service";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import type { AdministratorAccountActor } from "../account-role";
 import { AccountRoleGrants } from "../backend/account-role-grants.service";
@@ -32,13 +37,20 @@ export interface TestAdministratorAccessControl {
   /** How often the guards read the session since the last `reset()`. */
   readonly reads: () => number;
   readonly set: (access: TestAdministratorAccess) => void;
-  /** Returns to `administrator` with the grant and a zero read count. */
+  /** Every action the request recorded since the last `reset()`, in order. */
+  readonly recordedActions: () => readonly RecordedAdministrationAction[];
+  /** Makes the action log refuse, or again accept, new actions. */
+  readonly refuseRecords: (refuse: boolean) => void;
+  /**
+   * Returns to `administrator` with the grant, a zero read count and an empty
+   * action log.
+   */
   readonly reset: () => void;
 }
 
 /**
- * Substitutes the session and grant reads behind the administration request
- * edge, so a test drives pages and actions through the real guards. Call it
+ * Substitutes the session and grant reads and the action log behind the
+ * administration request edge, so a test drives pages and actions through the real guards. Call it
  * before importing the module under test; it starts as `administrator`.
  * Server Action tests get it through `mockAdministrationActionRequest`.
  */
@@ -52,6 +64,8 @@ export const mockAdministratorAccess = (
   let actor = administrator;
   let access: TestAdministratorAccess = "administrator";
   let reads = 0;
+  const actionLog = inMemoryAdministrationActionLog();
+  AdministrationActionLog.Live = actionLog.layer;
 
   mock.module(
     "@/features/administrators/server/administrator-access-layer.server",
@@ -93,10 +107,13 @@ export const mockAdministratorAccess = (
     set: (next) => {
       access = next;
     },
+    recordedActions: actionLog.actions,
+    refuseRecords: actionLog.refuse,
     reset: () => {
       actor = administrator;
       access = "administrator";
       reads = 0;
+      actionLog.reset();
     },
   };
 };

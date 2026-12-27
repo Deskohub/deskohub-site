@@ -163,7 +163,7 @@ const makeAssignmentLayer = (
   expiredHoldDotyposReservationIds: readonly string[],
   onReservationInterval?: (interval: DotyposReservationInterval) => void
 ) => {
-  return WorkspaceTableAssignmentService.Default.pipe(
+  return WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(DotyposService, {
@@ -176,6 +176,7 @@ const makeAssignmentLayer = (
         }),
         Layer.mock(WorkspaceReservationRepository, {
           selectLocalTableCapacity: () => Effect.succeed([]),
+          selectTeamTableDotyposReservationIds: () => Effect.succeed([]),
           selectPendingPassDayCapacity: () => Effect.succeed([]),
           selectExpiredHoldDotyposReservationIds: () =>
             Effect.succeed(
@@ -685,6 +686,42 @@ describe("WorkspaceTableAssignmentService", () => {
     ).resolves.toBe("basic-1");
   });
 
+  test("seats a day ticket beside overnight guests who take turns at one seat", async () => {
+    const table = makeTable({
+      id: "shared-1",
+      name: "1",
+      tags: ["cowork:open-space"],
+      seats: "2",
+    });
+    const leaving = makeDotyposReservation({
+      tableId: "shared-1",
+      status: "CONFIRMED",
+      startDate: "2099-06-09T10:00:00Z",
+      endDate: "2099-06-10T10:00:00Z",
+    });
+    const arriving = makeDotyposReservation({
+      tableId: "shared-1",
+      status: "NEW",
+      startDate: "2099-06-10T10:00:00Z",
+      endDate: "2099-06-11T10:00:00Z",
+    });
+    const assign = (reservations: readonly DotyposReservation[]) =>
+      assignTableId(
+        makeReservation({ entryTier: "open-space" }),
+        [table],
+        reservations
+      );
+
+    await expect(assign([leaving, arriving])).resolves.toBe("shared-1");
+    await expect(
+      assign([
+        leaving,
+        arriving,
+        makeDotyposReservation({ tableId: "shared-1", status: "NEW" }),
+      ])
+    ).rejects.toBeInstanceOf(TableAssignmentUnavailableError);
+  });
+
   test("ranks Reserved Desk away from an otherwise empty Open Space table", async () => {
     await expect(
       assignTableId(makeReservation({ entryTier: "reserved-desk" }), [
@@ -1129,7 +1166,7 @@ describe("WorkspaceTableAssignmentService.getAssignedTableAvailability", () => {
     ).resolves.toBe("unavailable");
   });
 
-  test("restores a Team Table only on an empty enabled table of the exact size", async () => {
+  test("restores a Team Table only on an empty enabled table with enough seats", async () => {
     const table = makeTable({
       id: "team",
       name: "Team",

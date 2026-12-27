@@ -64,6 +64,7 @@ type Query = Parameters<typeof readUnlimitedPassSelection>[0] & {
   readonly predecessorOrder?: string | string[];
   readonly legacyPredecessorOrder?: string | string[];
   readonly predecessorMode?: string | string[];
+  readonly codeOrder?: string | string[];
   readonly renew?: string | string[];
   readonly autoRenew?: string | string[];
   readonly handoff?: string | string[];
@@ -266,6 +267,9 @@ async function UnlimitedPassPageContent({
     !handoffToken;
   const requestedAutoRenew = offersAutoRenewal && query.autoRenew === "true";
   const orderId = order?.kind === "edit" ? undefined : order?.orderId;
+  const discountCodeOrderId = Schema.is(orderIdSchema)(query.codeOrder)
+    ? orderIdSchema.make(query.codeOrder.toLowerCase())
+    : undefined;
   const isPaymentStep = order?.kind === "resume" && query.step === "pay";
   const continuationMode = order?.kind === "submitted" ? "submitted" : "draft";
   const { options, startDate } = readUnlimitedPassSelection(query);
@@ -286,7 +290,8 @@ async function UnlimitedPassPageContent({
         selection,
         order,
         renewsPassId,
-        autoRenew
+        autoRenew,
+        discountCodeOrderId
       );
     }
     if (renewsPassId && !order && query.tier === undefined)
@@ -297,7 +302,8 @@ async function UnlimitedPassPageContent({
       selection?.startDate,
       order,
       renewsPassId,
-      autoRenew
+      autoRenew,
+      discountCodeOrderId
     );
   };
   const [checkout, continuation] = await Promise.all([
@@ -464,6 +470,7 @@ async function UnlimitedPassPageContent({
               predecessorOrderIds: handoff.predecessorOrderIds ?? [],
             },
           })}
+        initialDiscountCodeOrderId={discountCodeOrderId}
         renewsPassId={renewsPassId}
         initialBounds={{
           today,

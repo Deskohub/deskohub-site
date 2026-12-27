@@ -46,7 +46,7 @@ export const makeContainerAccountDeletion = <E, R>(
           Layer.provide(ContainerCustomerAvatarSettings)
         ),
         ReviewAccounts.Default,
-        AnalyticsPersonAnonymisation.DeferredToWebsite,
+        AnalyticsPersonAnonymisation.RequestedFromWebsite,
         containerAccountSections,
         SavedCardService.Default.pipe(
           Layer.provide(

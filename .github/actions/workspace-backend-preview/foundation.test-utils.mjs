@@ -5,11 +5,10 @@ import { previewAccountStateKey } from "./account-inventory.mjs";
 import { previewAccountLogicalIds } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessToken, now, queueName, sandbox } from "./queue.test-utils.mjs";
 
-const deployDatabaseSecret = (sandbox, desired) => {
+const deploySecret = (sandbox, desired, logicalId, purpose) => {
   const { state, project, region } = desired.resources;
-  const logicalId = "PreviewEnvironmentDatabaseSecret";
   const key = previewStateKey(state.stage, logicalId);
-  const secretId = `${desired.environment_id}-database`;
+  const secretId = `${desired.environment_id}-${purpose}`;
   const name = `projects/${project}/secrets/${secretId}`;
   const replication = { userManaged: { replicas: [{ location: region }] } };
   const live = {
@@ -43,7 +42,8 @@ export const deployFoundationResources = (queues, desired) => {
     queues.putObject(key, row);
     accounts.set(live.name, { key, row, live });
   }
-  const secret = deployDatabaseSecret(queues, desired);
+  const secret = deploySecret(queues, desired, "PreviewEnvironmentDatabaseSecret", "database");
+  const settings = deploySecret(queues, desired, "PreviewEnvironmentSettingsSecret", "settings");
   const foundation = new Map();
   for (const [logicalId, row] of foundationGrantRows(desired)) {
     const key = previewStateKey(desired.environment_id, logicalId);
@@ -57,7 +57,8 @@ export const deployFoundationResources = (queues, desired) => {
       members: ["api", "worker"].map(role => "serviceAccount:" + desired.resources.service_accounts[role]),
     }],
   };
-  return { accounts, secret, foundation, accessPolicy };
+  const settingsPolicy = { ...structuredClone(accessPolicy), etag: "BAUG" };
+  return { accounts, secret, foundation, accessPolicy, settings, settingsPolicy };
 };
 
 /** One shared sandbox. A same-head sibling's resources appear in every project listing. */
@@ -111,8 +112,9 @@ export const foundationSandbox = () => {
   };
   const deploy = (desired) => {
     const deployment = deployFoundationResources(queues, desired);
-    const { secret, accessPolicy } = deployment;
+    const { secret, accessPolicy, settings, settingsPolicy } = deployment;
     const versions = {};
+    const settingsVersions = {};
     for (const [name, account] of deployment.accounts) {
       accounts.set(name, account);
       const email = account.live.email;
@@ -122,12 +124,13 @@ export const foundationSandbox = () => {
       queues.queuePolicies.get(queueName(desired, topic)).bindings = [];
     }
     secrets.set(secret.live.name, { secret, accessPolicy, versions });
+    secrets.set(settings.live.name, { secret: settings, accessPolicy: settingsPolicy, versions: settingsVersions });
     const prefix = desired.resources.state.stack + "/" + desired.environment_id + "/";
     const receipt = Object.fromEntries([...queues.objects.entries()]
       .filter(([key]) => key.startsWith(prefix))
       .map(([, { body, generation }]) => [body.logicalId, generation]));
     const options = { accessToken, desired, now, request, receipt };
-    return { ...deployment, versions, options, receipt };
+    return { ...deployment, versions, settingsVersions, options, receipt };
   };
   return { deploy, request, queues, accounts, secrets, services, revisions, calls, projectPolicy, hooks };
 };

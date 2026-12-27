@@ -49,7 +49,6 @@ function Probe({
   actions = useUpdateActions({
     requirement: requirements.get(),
     prompt,
-    ready: undefined,
     settled,
     release: undefined,
     updater: undefined,

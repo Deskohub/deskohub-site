@@ -77,7 +77,7 @@ const ingest = (input: {
   };
 };
 
-const campaignSpan = "resendWebhook.processCampaignEvent";
+const campaignSpan = "deliveryReport.processCampaignEvent";
 
 describe("campaign delivery reports", () => {
   test.each(["email.delivered", "email.bounced", "email.complained"] as const)(
@@ -212,8 +212,8 @@ describe("campaign delivery reports", () => {
 
     expect(error).toMatchObject({
       _tag: "DeliveryReportError",
-      errorCode: "resend_webhook_campaign_update_failed",
-      message: "Resend webhook could not record the campaign delivery status.",
+      errorCode: "delivery_report_campaign_update_failed",
+      message: "Delivery report could not record the campaign delivery status.",
       eventId,
       cause,
     });

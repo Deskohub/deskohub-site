@@ -1,4 +1,5 @@
 import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
+import { previewApplicationSettingsVariable } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import { previewDeploymentRecordName } from "@deskohub/workspace-cloud-run/preview-deployment-record";
 import {
   previewRuntimeBindingVariable,
@@ -80,6 +81,7 @@ export const revisionEnvironment = (
         .filter(
           (item) =>
             item.name !== "DATABASE_URL" &&
+            item.name !== previewApplicationSettingsVariable &&
             item.name !== previewRuntimeBindingVariable
         )
         .map(({ name, value }) => [name, value])

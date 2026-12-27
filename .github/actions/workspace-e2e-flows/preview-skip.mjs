@@ -1,3 +1,4 @@
+// @ts-check
 // PR sync and a separately verified manual preview share the same rules
 // for preserving unresolved tests when the PR requests no flows.
 export const INVALID_FLOWS_DESCRIPTION =
@@ -36,6 +37,7 @@ const ON_DEMAND_REPLACEABLE_FAILURES = new Set([
 /**
  * True when head history holds a run result, an active run, or a failure an
  * on-demand `none` skip must not replace.
+ * @param {import("./flows.mjs").CommitStatusFlowSummary} summary
  */
 export const hasOnDemandSkipBlocker = (summary) =>
   summary.activeRuns.length > 0 ||

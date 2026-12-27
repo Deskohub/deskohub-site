@@ -24,11 +24,10 @@ import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run
 import { approvalKeys, exactApprovalRow } from "./approval-record.mjs";
 import { copyDataFields, isObject, isString } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { currentBuildApproval } from "./provider-inventory.mjs";
+import { currentBuildApproval, previewProviderCredentialKeys } from "./provider-inventory.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
 
 const inputKeys = ["desired", "approval", "credentials", "neonProjectId", "request"];
-const credentialKeys = ["GH_TOKEN", "VERCEL_CLIENT_ID", "VERCEL_CLIENT_SECRET", "VERCEL_INSTALLATION_ID", "NEON_API_KEY"];
 const bindingKeys = ["vercel_deployment_id", "neon_project_id", "neon_branch_id", "database_endpoint", "deployment_origin"];
 
 /** The canonical desired environment the approval row names, or `undefined`. */
@@ -79,7 +78,7 @@ const snapshot = (value) => {
     approval,
     neonProjectId: input.neonProjectId,
     credentials: isObject(input.credentials)
-      ? Object.fromEntries(credentialKeys.map((key) => [key, input.credentials[key]]))
+      ? Object.fromEntries(previewProviderCredentialKeys.map((key) => [key, input.credentials[key]]))
       : undefined,
   });
   return { ...copy, request };

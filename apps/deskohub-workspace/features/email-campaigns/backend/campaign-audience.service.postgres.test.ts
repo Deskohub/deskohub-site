@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
+import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Cause, Effect, Exit, Layer, Schema } from "effect";
 import {
   holdPostgresTransaction,
@@ -186,6 +187,26 @@ describe.skipIf(!testDatabase)(
       ).toBe(true);
       const draft = await createCampaign(audience.id);
       expect(draft.audienceId).toBe(audience.id);
+    });
+
+    test("records archiving or unarchiving an audience again as having changed nothing", async () => {
+      const audience = await createAudience("Recorded twice");
+      const recorded = async (operation: "archive" | "unarchive") => {
+        const exit = await run(
+          Effect.flatMap(CampaignAudienceService, (audiences) =>
+            recordedEndOf(
+              `campaigns.${operation}CampaignAudience`,
+              audiences[operation](audience.id)
+            )
+          )
+        );
+        return Exit.isSuccess(exit) ? exit.value : failure(exit);
+      };
+
+      expect(await recorded("archive")).toEqual({ outcome: "succeeded" });
+      expect(await recorded("archive")).toEqual({ outcome: "replayed" });
+      expect(await recorded("unarchive")).toEqual({ outcome: "succeeded" });
+      expect(await recorded("unarchive")).toEqual({ outcome: "replayed" });
     });
 
     test("reports a missing audience to unarchive", async () => {

@@ -8,7 +8,9 @@ import {
   NexiOrderIdSchema,
   NexiService,
 } from "@deskohub/nexi";
+import { getAdministrationOrderPaymentStatusLabel } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import {
@@ -19,6 +21,7 @@ import {
   inArray,
   isNotNull,
   lt,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -28,6 +31,7 @@ import { WorkspaceDatabase } from "../../db/database.service";
 import {
   type PaymentAttemptState,
   type PaymentRefundState,
+  passPurchases,
   paymentAttempts,
 } from "../../db/schema";
 
@@ -43,12 +47,11 @@ const paymentAttemptStateLabels = {
   expired: "Unsuccessful",
 } satisfies Record<PaymentAttemptState, string>;
 
-type AdministrationOrderLink = {
+/** The local payment attempt that opened a Nexi order. */
+type AdministrationOrderPayment = {
   readonly paymentAttemptId: PaymentAttemptId;
-  readonly reservationId: WorkspaceReservationId;
   readonly state: PaymentAttemptState;
   readonly refundState: PaymentRefundState;
-  readonly stateLabel: string;
   readonly failureCode: string | null;
   readonly amount: Money;
   /** What the payment owes back once a refund is required; null without one. */
@@ -62,7 +65,26 @@ type AdministrationOrderLink = {
   readonly updatedAt: string;
 };
 
-export type AdministrationOrder = {
+type AdministrationOrderLink = AdministrationOrderPayment & {
+  readonly reservationId: WorkspaceReservationId;
+  readonly stateLabel: string;
+};
+
+type AdministrationPassOrderLink = AdministrationOrderPayment & {
+  /** The pass the order bought; a pass has the ID of its purchase order. */
+  readonly passId: OrderId;
+  /** The status the administration website shows, in English. */
+  readonly statusLabel: string;
+};
+
+/** What an order paid for: a reservation, a pass, or nothing Workspace knows. */
+type AdministrationOrderLinks = {
+  readonly link: AdministrationOrderLink | null;
+  /** Kept apart from `link`, whose reservation released `dhw` versions require. */
+  readonly passLink: AdministrationPassOrderLink | null;
+};
+
+export type AdministrationOrder = AdministrationOrderLinks & {
   readonly orderId: NexiOrderId;
   readonly provider: NexiOrder | null;
   readonly providerAvailable: boolean;
@@ -71,11 +93,11 @@ export type AdministrationOrder = {
     | "not_found"
     | "not_returned"
     | "unavailable";
-  readonly link: AdministrationOrderLink | null;
 };
 
 export type AdministrationOperation = NexiOperation & {
   readonly linkedReservationId: WorkspaceReservationId | null;
+  readonly linkedPassId: OrderId | null;
 };
 
 type AdministrationOrderListInput = {
@@ -104,7 +126,8 @@ type AdministrationOperationList = {
 type LocalOrderRow = {
   readonly paymentAttemptId: PaymentAttemptId;
   readonly providerOrderId: NexiOrderId;
-  readonly reservationId: WorkspaceReservationId;
+  readonly reservationId: WorkspaceReservationId | null;
+  readonly passId: OrderId | null;
   readonly state: PaymentAttemptState;
   readonly refundState: PaymentRefundState;
   readonly refundTargetValue: number | null;
@@ -130,19 +153,16 @@ type ProviderOperationLookup =
   | { readonly kind: "not_found" }
   | { readonly kind: "unavailable" };
 
-const toOrderLink = (row: LocalOrderRow): AdministrationOrderLink => {
+const noOrderLinks: AdministrationOrderLinks = { link: null, passLink: null };
+
+const toOrderPayment = (row: LocalOrderRow): AdministrationOrderPayment => {
   const providerOrderCreatedAt =
     row.providerOrderCreatedAt ??
     (row.providerSessionAttached ? row.attemptCreatedAt : null);
   return {
     paymentAttemptId: row.paymentAttemptId,
-    reservationId: row.reservationId,
     state: row.state,
     refundState: row.refundState,
-    stateLabel:
-      row.failureCode === "payment_abandoned_after_provider_cutoff"
-        ? "Abandoned"
-        : paymentAttemptStateLabels[row.state],
     failureCode: row.failureCode,
     amount: {
       value: row.amountValue,
@@ -174,10 +194,39 @@ const toOrderLink = (row: LocalOrderRow): AdministrationOrderLink => {
   };
 };
 
+const toOrderLinks = (row: LocalOrderRow): AdministrationOrderLinks => {
+  const payment = toOrderPayment(row);
+  if (row.reservationId) {
+    return {
+      link: {
+        ...payment,
+        reservationId: row.reservationId,
+        stateLabel:
+          row.failureCode === "payment_abandoned_after_provider_cutoff"
+            ? "Abandoned"
+            : paymentAttemptStateLabels[row.state],
+      },
+      passLink: null,
+    };
+  }
+  if (row.passId) {
+    return {
+      link: null,
+      passLink: {
+        ...payment,
+        passId: row.passId,
+        statusLabel: getAdministrationOrderPaymentStatusLabel(payment, "en-US"),
+      },
+    };
+  }
+  return noOrderLinks;
+};
+
 const localOrderSelection = {
   paymentAttemptId: paymentAttempts.id,
   providerOrderId: paymentAttempts.providerOrderId,
   reservationId: paymentAttempts.workspaceReservationId,
+  passId: passPurchases.id,
   state: paymentAttempts.state,
   refundState: paymentAttempts.refundState,
   refundTargetValue: paymentAttempts.refundTargetValue,
@@ -197,35 +246,44 @@ const normalizeMaximumRecords = (value?: number) =>
   Math.min(maximumRecords, Math.max(1, value ?? defaultMaxRecords));
 
 const toLocalOrderRows = (
-  rows: readonly (Omit<LocalOrderRow, "providerOrderId" | "reservationId"> & {
+  rows: readonly (Omit<LocalOrderRow, "providerOrderId"> & {
     readonly providerOrderId: string | null;
-    readonly reservationId: WorkspaceReservationId | null;
   })[]
 ): readonly LocalOrderRow[] =>
   rows.flatMap((row) =>
-    row.providerOrderId && row.reservationId
+    row.providerOrderId
       ? [
           {
             ...row,
             providerOrderId: NexiOrderIdSchema.make(row.providerOrderId),
-            reservationId: row.reservationId,
           },
         ]
       : []
   );
 
 /** When the order last moved: its latest Nexi operation, else when its Nexi order or local attempt began. */
-const getOrderActivityTime = (order: AdministrationOrder) =>
-  order.provider?.lastOperationTime ??
-  order.link?.providerOrderCreatedAt ??
-  order.link?.attemptCreatedAt ??
-  "";
+const getOrderActivityTime = (order: AdministrationOrder) => {
+  const payment = order.link ?? order.passLink;
+  return (
+    order.provider?.lastOperationTime ??
+    payment?.providerOrderCreatedAt ??
+    payment?.attemptCreatedAt ??
+    ""
+  );
+};
 
-/** The reservation whose local attempt opened the operation's Nexi order, if any. */
-const getLinkedReservationId = (
-  links: ReadonlyMap<NexiOrderId, AdministrationOrderLink>,
+/** The reservation or pass whose local attempt opened the operation's Nexi order, if any. */
+const getLinkedRecordIds = (
+  links: ReadonlyMap<NexiOrderId, AdministrationOrderLinks>,
   orderId: NexiOrderId | undefined
-) => (orderId ? (links.get(orderId)?.reservationId ?? null) : null);
+) => {
+  const { link, passLink } =
+    (orderId ? links.get(orderId) : undefined) ?? noOrderLinks;
+  return {
+    linkedReservationId: link?.reservationId ?? null,
+    linkedPassId: passLink?.passId ?? null,
+  };
+};
 
 export interface IPaymentAdministrationService {
   readonly listOrders: (
@@ -244,6 +302,7 @@ export interface IPaymentAdministrationService {
       readonly providerAvailable: boolean;
       readonly providerStatus: "available" | "not_found" | "unavailable";
       readonly linkedReservationId: WorkspaceReservationId | null;
+      readonly linkedPassId: OrderId | null;
     },
     EffectDrizzleQueryError
   >;
@@ -264,12 +323,24 @@ export class PaymentAdministrationService extends Context.Service<
       Effect.gen(function* () {
         const { db } = yield* WorkspaceDatabase;
 
+        const selectLocalOrders = () =>
+          db
+            .select(localOrderSelection)
+            .from(paymentAttempts)
+            .leftJoin(
+              passPurchases,
+              eq(passPurchases.id, paymentAttempts.orderId)
+            );
+
         const loadLocalOrderRows = (input: AdministrationOrderListInput) => {
           const orderCreatedAt = sql<Temporal.Instant>`coalesce(${paymentAttempts.providerOrderCreatedAt}, ${paymentAttempts.createdAt})`;
-          const conditions: SQL[] = [
+          const conditions: (SQL | undefined)[] = [
             eq(paymentAttempts.provider, "nexi"),
             isNotNull(paymentAttempts.providerOrderId),
-            isNotNull(paymentAttempts.workspaceReservationId),
+            or(
+              isNotNull(paymentAttempts.workspaceReservationId),
+              isNotNull(passPurchases.id)
+            ),
           ];
           if (input.fromTime) {
             conditions.push(
@@ -281,9 +352,7 @@ export class PaymentAdministrationService extends Context.Service<
               lt(orderCreatedAt, Temporal.Instant.from(input.toTime))
             );
           }
-          return db
-            .select(localOrderSelection)
-            .from(paymentAttempts)
+          return selectLocalOrders()
             .where(and(...conditions))
             .orderBy(desc(orderCreatedAt))
             .limit(normalizeMaximumRecords(input.maxRecords));
@@ -293,21 +362,18 @@ export class PaymentAdministrationService extends Context.Service<
           "PaymentAdministrationService.loadLinksByOrderIds"
         )(function* (orderIds: readonly NexiOrderId[]) {
           if (orderIds.length === 0) {
-            return new Map<NexiOrderId, AdministrationOrderLink>();
+            return new Map<NexiOrderId, AdministrationOrderLinks>();
           }
           const rows = toLocalOrderRows(
-            yield* db
-              .select(localOrderSelection)
-              .from(paymentAttempts)
-              .where(
-                and(
-                  eq(paymentAttempts.provider, "nexi"),
-                  inArray(paymentAttempts.providerOrderId, [...orderIds])
-                )
+            yield* selectLocalOrders().where(
+              and(
+                eq(paymentAttempts.provider, "nexi"),
+                inArray(paymentAttempts.providerOrderId, [...orderIds])
               )
+            )
           );
           return new Map(
-            rows.map((row) => [row.providerOrderId, toOrderLink(row)] as const)
+            rows.map((row) => [row.providerOrderId, toOrderLinks(row)] as const)
           );
         });
 
@@ -398,7 +464,7 @@ export class PaymentAdministrationService extends Context.Service<
               )
             );
             for (const row of localOrders) {
-              links.set(row.providerOrderId, toOrderLink(row));
+              links.set(row.providerOrderId, toOrderLinks(row));
             }
             const orders = new Map<NexiOrderId, AdministrationOrder>();
             for (const provider of providerItems) {
@@ -407,7 +473,7 @@ export class PaymentAdministrationService extends Context.Service<
                 provider,
                 providerAvailable: true,
                 providerStatus: "available",
-                link: links.get(provider.orderId) ?? null,
+                ...(links.get(provider.orderId) ?? noOrderLinks),
               });
             }
             for (const row of localOrders) {
@@ -420,7 +486,7 @@ export class PaymentAdministrationService extends Context.Service<
                     providerResult.kind === "available"
                       ? "not_returned"
                       : "unavailable",
-                  link: toOrderLink(row),
+                  ...toOrderLinks(row),
                 });
               }
             }
@@ -443,9 +509,7 @@ export class PaymentAdministrationService extends Context.Service<
           function* (orderId: NexiOrderId) {
             const [localRows, providerResult] = yield* Effect.all(
               [
-                db
-                  .select(localOrderSelection)
-                  .from(paymentAttempts)
+                selectLocalOrders()
                   .where(
                     and(
                       eq(paymentAttempts.provider, "nexi"),
@@ -466,7 +530,7 @@ export class PaymentAdministrationService extends Context.Service<
                   : null,
               providerAvailable: providerResult.kind === "available",
               providerStatus: providerResult.kind,
-              link: local ? toOrderLink(local) : null,
+              ...(local ? toOrderLinks(local) : noOrderLinks),
             };
           }
         );
@@ -513,10 +577,7 @@ export class PaymentAdministrationService extends Context.Service<
           return {
             items: providerResult.items.map((operation) => ({
               ...operation,
-              linkedReservationId: getLinkedReservationId(
-                links,
-                operation.orderId
-              ),
+              ...getLinkedRecordIds(links, operation.orderId),
             })),
             providerAvailable: true,
             truncated: providerResult.items.length >= maxRecords,
@@ -582,7 +643,7 @@ export class PaymentAdministrationService extends Context.Service<
             operation,
             providerAvailable: result.kind === "available",
             providerStatus: result.kind,
-            linkedReservationId: getLinkedReservationId(links, linkedOrderId),
+            ...getLinkedRecordIds(links, linkedOrderId),
           };
         });
 
@@ -590,9 +651,7 @@ export class PaymentAdministrationService extends Context.Service<
           "PaymentAdministrationService.loadReservationOrders"
         )(function* (reservationId: WorkspaceReservationId) {
           const localRows = toLocalOrderRows(
-            yield* db
-              .select(localOrderSelection)
-              .from(paymentAttempts)
+            yield* selectLocalOrders()
               .where(
                 and(
                   eq(paymentAttempts.provider, "nexi"),
@@ -614,7 +673,7 @@ export class PaymentAdministrationService extends Context.Service<
                         : null,
                     providerAvailable: providerResult.kind === "available",
                     providerStatus: providerResult.kind,
-                    link: toOrderLink(row),
+                    ...toOrderLinks(row),
                   })
                 )
               )

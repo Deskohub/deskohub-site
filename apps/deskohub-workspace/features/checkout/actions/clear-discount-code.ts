@@ -23,7 +23,10 @@ import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
-import { getDiscountCodeRejectedPayPath } from "./discount-code-pay-path";
+import {
+  getDiscountCodeActionRejection,
+  getDiscountCodeRejectedPayPath,
+} from "./discount-code-pay-path";
 
 /** What removing the entered code on the site can answer. */
 export type ClearDiscountCodeActionResult =
@@ -97,7 +100,7 @@ const clearDiscountCode: typeof clearDiscountCodeAction = async (
 /**
  * Removes the entered code and opens the Pay state it signed, which asks the
  * customer to review the new price. A removal that fails keeps the current
- * Pay state with the code box's generic error.
+ * Pay state and says why in the code box.
  */
 export async function clearDiscountCodeForm(
   locale: Locale,
@@ -114,7 +117,7 @@ export async function clearDiscountCodeForm(
     getDiscountCodeRejectedPayPath(
       locale,
       payStateToken,
-      data?.status === "automated_request" ? "automated-request" : "unavailable"
+      getDiscountCodeActionRejection(data)
     ),
     RedirectType.replace
   );

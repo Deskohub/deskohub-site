@@ -2,10 +2,14 @@
 
 import { useMemo } from "react";
 import type { Locale } from "@/features/i18n";
+import { passHref } from "@/features/passes/admin/pass-presentation";
 import { StatusBadge } from "@/shared/components/ui/status-badge";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { AdministrationLink as Link } from "./admin-link";
-import { administrationHref } from "./administration-href";
+import {
+  type AdministrationHref,
+  administrationHref,
+} from "./administration-href";
 import {
   AdministrationDataTable,
   type AdministrationDataTableColumn,
@@ -20,11 +24,14 @@ import {
   formatOrderMoney,
   formatProviderDateTime,
   formatProviderMoney,
-  getPaymentAttemptStatusLabel,
+  getOrderPayment,
   PaymentAttemptStatusBadge,
   ProviderStatusBadge,
 } from "./payment-components";
-import { getProviderValueLabel } from "./payment-presentation";
+import {
+  getAdministrationOrderPaymentStatusLabel,
+  getProviderValueLabel,
+} from "./payment-presentation";
 
 const getReconciliationLabel = (order: AdministrationOrder, locale: Locale) =>
   ({
@@ -39,10 +46,11 @@ const getReconciliationLabel = (order: AdministrationOrder, locale: Locale) =>
  * or the local attempt was created. Nothing when none of them is set.
  */
 const getOrderActivityTime = (order: AdministrationOrder) => {
+  const payment = getOrderPayment(order);
   const times = [
     order.provider?.lastOperationTime,
-    order.link?.providerOrderCreatedAt,
-    order.link?.attemptCreatedAt,
+    payment?.providerOrderCreatedAt,
+    payment?.attemptCreatedAt,
   ];
   if (!times.some(Boolean)) return undefined;
   return times.find((time) => time !== undefined && time !== null) ?? "";
@@ -52,7 +60,7 @@ const getOrderActivityTime = (order: AdministrationOrder) => {
 const getOrderAmountSortValue = (order: AdministrationOrder) =>
   order.provider?.amount
     ? Number(order.provider.amount)
-    : order.link?.amount.value;
+    : getOrderPayment(order)?.amount.value;
 
 /** A stable row id, even for an operation Nexi reported without an id. */
 export const getOperationRowId = (
@@ -61,6 +69,42 @@ export const getOperationRowId = (
 ) =>
   operation.operationId ??
   `${operation.orderId ?? "unknown"}-${operation.operationTime ?? "unknown"}-${index}`;
+
+/** Links the reservation or pass the payment was for. */
+function LinkedRecord({
+  locale,
+  notLinkedLabel,
+  passId,
+  reservationId,
+  reservationLabel,
+}: {
+  readonly locale: Locale;
+  readonly notLinkedLabel: string;
+  readonly passId: AdministrationOperation["linkedPassId"] | undefined;
+  readonly reservationId: string | null | undefined;
+  readonly reservationLabel: string;
+}) {
+  const link = (href: AdministrationHref, label: string) => (
+    <Link className="font-medium hover:underline" href={href}>
+      {label}
+    </Link>
+  );
+  if (reservationId) {
+    return link(
+      administrationHref("/[locale]/admin/reservations/[reservationId]", {
+        reservationId,
+      }),
+      reservationLabel
+    );
+  }
+  if (passId) {
+    return link(
+      passHref(passId),
+      m.administrationPaymentViewPass({}, { locale })
+    );
+  }
+  return <span className="text-sm text-navy-blue/65">{notLinkedLabel}</span>;
+}
 
 function OrderReference({
   locale,
@@ -162,42 +206,43 @@ export function OrderTable({
           ),
       },
       {
-        accessorFn: (order) => order.link?.reservationId,
+        accessorFn: (order) =>
+          order.link?.reservationId ?? order.passLink?.passId,
         id: "reservation",
         header: m.administrationOrderColumnReservation({}, { locale }),
-        cell: ({ row }) =>
-          row.original.link ? (
-            <Link
-              className="font-medium hover:underline"
-              href={administrationHref(
-                "/[locale]/admin/reservations/[reservationId]",
-                { reservationId: row.original.link.reservationId }
-              )}
-            >
-              {m.administrationOrderViewReservation({}, { locale })}
-            </Link>
-          ) : (
-            <span className="text-sm text-navy-blue/65">
-              {m.administrationOrderReservationNotLinked({}, { locale })}
-            </span>
-          ),
+        cell: ({ row }) => (
+          <LinkedRecord
+            locale={locale}
+            notLinkedLabel={m.administrationOrderReservationNotLinked(
+              {},
+              { locale }
+            )}
+            passId={row.original.passLink?.passId}
+            reservationId={row.original.link?.reservationId}
+            reservationLabel={m.administrationOrderViewReservation(
+              {},
+              { locale }
+            )}
+          />
+        ),
       },
       {
-        accessorFn: (order) =>
-          order.provider && order.link
-            ? getPaymentAttemptStatusLabel(order.link, locale)
-            : getReconciliationLabel(order, locale),
+        accessorFn: (order) => {
+          const payment = getOrderPayment(order);
+          return order.provider && payment
+            ? getAdministrationOrderPaymentStatusLabel(payment, locale)
+            : getReconciliationLabel(order, locale);
+        },
         id: "reconciliation",
         header: m.administrationOrderColumnReconciliation({}, { locale }),
-        cell: ({ getValue, row }) =>
-          row.original.provider && row.original.link ? (
-            <PaymentAttemptStatusBadge
-              link={row.original.link}
-              locale={locale}
-            />
+        cell: ({ getValue, row }) => {
+          const payment = getOrderPayment(row.original);
+          return row.original.provider && payment ? (
+            <PaymentAttemptStatusBadge locale={locale} payment={payment} />
           ) : (
             <StatusBadge tone="neutral">{getValue<string>()}</StatusBadge>
-          ),
+          );
+        },
       },
     ],
     [locale]
@@ -303,24 +348,25 @@ export function OperationTable({
         meta: { cellClassName: "font-medium" },
       },
       {
-        accessorKey: "linkedReservationId",
+        accessorFn: (operation) =>
+          operation.linkedReservationId ?? operation.linkedPassId,
+        id: "linkedReservationId",
         header: m.administrationOperationColumnReservation({}, { locale }),
-        cell: ({ row }) =>
-          row.original.linkedReservationId ? (
-            <Link
-              className="font-medium hover:underline"
-              href={administrationHref(
-                "/[locale]/admin/reservations/[reservationId]",
-                { reservationId: row.original.linkedReservationId }
-              )}
-            >
-              {m.administrationOperationViewReservation({}, { locale })}
-            </Link>
-          ) : (
-            <span className="text-sm text-navy-blue/65">
-              {m.administrationOperationReservationNotLinked({}, { locale })}
-            </span>
-          ),
+        cell: ({ row }) => (
+          <LinkedRecord
+            locale={locale}
+            notLinkedLabel={m.administrationOperationReservationNotLinked(
+              {},
+              { locale }
+            )}
+            passId={row.original.linkedPassId}
+            reservationId={row.original.linkedReservationId}
+            reservationLabel={m.administrationOperationViewReservation(
+              {},
+              { locale }
+            )}
+          />
+        ),
       },
     ],
     [locale]

@@ -20,8 +20,8 @@ import { CampaignEmailConfig } from "../../backend/campaign-email.config";
 import {
   CampaignEligibilityStage,
   campaignEligibility,
-  consentingCampaignCustomers,
 } from "../../backend/campaign-reachability";
+import { consentingSendRecipients } from "../../backend/campaign-send-consent";
 import { renderFrozenEmailForBatch } from "./automated-campaign-send";
 
 /**
@@ -62,8 +62,9 @@ export const makePassHolderGuard = Effect.gen(function* () {
       const profiles = yield* profilesFor(input.batch);
       // `skipPassHolders` rechecks active marketing consent whatever the
       // campaign's purpose: an operational Send using it is still gated.
-      const consenting = yield* consentingCampaignCustomers({
+      const consenting = yield* consentingSendRecipients({
         db,
+        sendId: input.batch.sendId,
         purpose: "marketing",
         customerIds: [id],
       });

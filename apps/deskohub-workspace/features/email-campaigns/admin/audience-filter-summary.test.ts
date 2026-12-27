@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import type { AudienceCountOperatorType } from "@deskohub/workspace-admin-api";
+import { getWorkspaceOfficeProductTitle } from "@/features/checkout/product-catalog.i18n";
 import type { Locale } from "@/features/i18n";
 import type { AudienceCondition, AudienceFilter } from "../audience-filter";
 import type { DatePeriod } from "../date-period";
@@ -346,7 +347,7 @@ describe("describeAudienceFilter", () => {
         "cs-CZ"
       )
     ).toBe(
-      "Zákazníci, kteří nemají žádnou potvrzenou rezervaci (kancelář, alespoň 4 místa)"
+      `Zákazníci, kteří nemají žádnou potvrzenou rezervaci (${getWorkspaceOfficeProductTitle("cs-CZ").toLocaleLowerCase("cs-CZ")}, alespoň 4 místa)`
     );
   });
 
@@ -540,7 +541,7 @@ describe("reservation product phrasing", () => {
         })
       )
     ).toBe(
-      "Customers who have no booked reservations for office with at least 4 seats and fewer than 3 days"
+      `Customers who have no booked reservations for ${getWorkspaceOfficeProductTitle("en-US").toLowerCase()} with at least 4 seats and fewer than 3 days`
     );
     expect(
       describe_({

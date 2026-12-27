@@ -850,7 +850,7 @@ describe.skipIf(!database)(
       expect([...sample.values.keys()]).toEqual([contact, offer]);
       expect(sample.values.get(contact)).toEqual({
         _tag: "Resolved",
-        value: syntheticEmailCustomer.profile?.customer.email,
+        value: syntheticEmailCustomer("cs-CZ").profile?.customer.email,
       });
       expect(sample.values.get(offer).value.code).toBe(emailDiscountSampleCode);
       expect(sourceCalls).toBe(0);

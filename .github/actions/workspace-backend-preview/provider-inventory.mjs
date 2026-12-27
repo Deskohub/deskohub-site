@@ -37,13 +37,13 @@ import {
 } from "./target.mjs";
 
 /** Credentials the verifiers need. Nothing else of the caller's env is read. */
-const credentialKeys = [
+export const previewProviderCredentialKeys = Object.freeze([
   "GH_TOKEN",
   "VERCEL_CLIENT_ID",
   "VERCEL_CLIENT_SECRET",
   "VERCEL_INSTALLATION_ID",
   "NEON_API_KEY",
-];
+]);
 
 const repositoryIdPattern = /^[1-9][0-9]{0,19}$/;
 
@@ -245,7 +245,7 @@ export const previewProviderInventory = ({
   // Snapshot both, so later changes by the caller cannot alter the evidence.
   const snapshot = approvalSnapshot(approvals);
   const picked = Object.fromEntries(
-    credentialKeys.map((key) => [key, credentials?.[key]])
+    previewProviderCredentialKeys.map((key) => [key, credentials?.[key]])
   );
 
   return {

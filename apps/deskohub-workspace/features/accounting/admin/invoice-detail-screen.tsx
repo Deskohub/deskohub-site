@@ -31,7 +31,10 @@ import {
   InvoiceDetailActions,
   InvoiceStatusBadges,
 } from "./invoice-detail";
-import { getInvoiceSourceLabel } from "./invoice-display";
+import {
+  getInvoiceChannelLabel,
+  getInvoiceSourceLabel,
+} from "./invoice-display";
 import {
   type InvoiceAdministrationChainLink,
   loadInvoiceAdministrationChainLinks,
@@ -150,7 +153,7 @@ async function InvoiceDetailContent({
                   {m.accountingInvoiceDetailSource({}, { locale })}
                 </dt>
                 <dd className="font-semibold">
-                  {getInvoiceSourceLabel(invoice.source, locale)}
+                  {getInvoiceSourceLabel(invoice, locale)}
                 </dd>
               </div>
               <div>
@@ -239,7 +242,7 @@ function InvoiceCancellationSection({
     },
     {
       label: m.accountingInvoiceCancellationChannel({}, { locale }),
-      value: getInvoiceSourceLabel(cancellation.source, locale),
+      value: getInvoiceChannelLabel(cancellation.source, locale),
     },
     {
       label: m.accountingInvoiceCancellationCause({}, { locale }),

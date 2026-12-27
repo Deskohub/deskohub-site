@@ -3,6 +3,12 @@ import {
   previewQueueTopics,
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import { previewAction } from "./preview-environment.test-utils";
+
+const { inspectQueueRemoval } = await previewAction("queue-removal-controller");
+const { closureReaderInput, observeClosureTransport } = await import(
+  new URL("./preview-review.test-utils.mjs", import.meta.url).href
+);
 
 const { afterUpdatedDrain } = await import(
   new URL("./updated-queue-removal.test-utils.mjs", import.meta.url).href
@@ -13,6 +19,28 @@ const { interruptQueue } = await import(
 const { removeNextPreviewQueue, finishInterruptedPreviewQueue } = await import(
   new URL("./remove-drained-queue.mjs", import.meta.url).href
 );
+
+type UpdatedReview = {
+  request: typeof fetch;
+  journalAccessToken: string;
+  changeAccessToken: string;
+  progressAccessToken: string;
+  verifyPublishersStopped: () => Promise<boolean>;
+};
+
+const reviewQueues = async (options: UpdatedReview) => {
+  const audit = observeClosureTransport(options.request);
+  const review = closureReaderInput(options, {
+    request: audit.request,
+    journalAccessToken: options.journalAccessToken,
+    changeAccessToken: options.changeAccessToken,
+    progressAccessToken: options.progressAccessToken,
+    verifyPublishersStopped: options.verifyPublishersStopped,
+  });
+  const result = await inspectQueueRemoval(review);
+  expect(audit.writes).toBeEmpty();
+  return result;
+};
 
 test("only the approved updated deployment can retire its queues and the last surviving worker keeps its pin", async () => {
   const current = await afterUpdatedDrain();
@@ -56,6 +84,12 @@ test("only the approved updated deployment can retire its queues and the last su
       await refused({}, 1);
       first.noncurrent.length = 0;
     }
+    expect(await reviewQueues(options)).toEqual({
+      state: "remove-next-queue",
+      topic,
+      merged: true,
+      database: "absent",
+    });
     expect(await removeNextPreviewQueue(options)).toEqual({
       state: "queue-removed",
       topic,
@@ -64,6 +98,11 @@ test("only the approved updated deployment can retire its queues and the last su
     expect(other()).toEqual(sibling);
     expect(removed).toEqual(previewQueueTopics.slice(0, index + 1));
   }
+  expect(await reviewQueues(options)).toEqual({
+    state: "review-delivery",
+    merged: true,
+    database: "absent",
+  });
   expect(await removeNextPreviewQueue(options)).toEqual({
     state: "queues-removed",
   });
@@ -77,9 +116,19 @@ test("after a lost deletion response an updated preview may release the exact st
   const sent = removed.slice();
   const published = progress("publishing");
   published.noncurrent.push("81211");
+  expect(await reviewQueues(again)).toEqual({
+    state: "unknown",
+    reason: "queue-removal-unverified",
+  });
   expect((await finishInterruptedPreviewQueue(again)).state).toBe("unknown");
   expect(removed).toEqual(sent);
   published.noncurrent.length = 0;
+  expect(await reviewQueues(again)).toEqual({
+    state: "finish-queue-marker",
+    topic,
+    merged: false,
+    database: "present",
+  });
   expect(await finishInterruptedPreviewQueue(again)).toEqual({
     state: "queue-marker-removed",
     topic,

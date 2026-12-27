@@ -36,10 +36,14 @@ export const isAccountStorageKey = (key: string, accountId: string) =>
   isExitClearedKey(key) && key.endsWith(`.${encodeURIComponent(accountId)}`);
 
 /** One sign-in of an account, told apart by when it started. */
-export interface AccountSession {
+interface AccountSignIn {
   readonly accountId: string;
   readonly sessionStartedAt: number;
-  readonly sessionId?: string | undefined;
+}
+
+/** A sign-in with the Better Auth session it runs under. */
+export interface AccountSession extends AccountSignIn {
+  readonly sessionId: string;
 }
 
 const sameDraftOwner = (
@@ -76,18 +80,18 @@ interface IAccountExitFence {
     effect: Effect.Effect<A, E, R>
   ) => Effect.Effect<A, E, R>;
   /** Records that the session's storage opened (the account's latest). */
-  readonly open: (session: AccountSession) => Effect.Effect<void>;
+  readonly open: (session: AccountSignIn) => Effect.Effect<void>;
   /**
    * Whether the session may still use its storage: no exit closed it and no
    * later session of the account opened.
    */
-  readonly isCurrent: (session: AccountSession) => Effect.Effect<boolean>;
+  readonly isCurrent: (session: AccountSignIn) => Effect.Effect<boolean>;
   /**
    * Closes the account's storage for an exit of `session`; answers whether
    * the exit may remove the account's data, which it may not once a later
    * session of the account has opened.
    */
-  readonly close: (session: AccountSession) => Effect.Effect<boolean>;
+  readonly close: (session: AccountSignIn) => Effect.Effect<boolean>;
   readonly pauseOnboarding: (sessionId: string) => Effect.Effect<void>;
   readonly resumeOnboarding: (sessionId: string) => Effect.Effect<void>;
   readonly onboardingPaused: (sessionId: string) => Effect.Effect<boolean>;

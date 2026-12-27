@@ -451,16 +451,16 @@ const expectClosed = (
 
 describe("the stage the store accepts", () => {
   test("is exactly the drained foundation, the services and both worker invoker grants", () => {
-    expect(ids).toHaveLength(21);
-    expect(new Set(ids).size).toBe(21);
-    expect(ids).toEqual(
-      expect.arrayContaining([
+    expect(ids).toHaveLength(24);
+    expect(new Set(ids)).toEqual(
+      new Set([
+        ...foundationIds,
         ...Object.values(previewServiceLogicalIds),
         previewServiceInvokerLogicalIds["tasks-worker"],
         previewServiceInvokerLogicalIds["scheduler-worker"],
       ])
     );
-    expect(ids).not.toContain(previewServiceInvokerLogicalIds.api);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 

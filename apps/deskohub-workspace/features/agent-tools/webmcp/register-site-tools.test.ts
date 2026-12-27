@@ -5,14 +5,17 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   test,
 } from "bun:test";
+import { renderHook, waitFor } from "@testing-library/react";
 import { m } from "@/features/i18n";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { registerSiteTools } from "./register-site-tools";
+import { useQuoteTool } from "./site-tool-catalog";
 import {
   agentToolEventStream,
   installFakeModelContext,
@@ -32,6 +35,26 @@ const register = (signal = new AbortController().signal) =>
     modelContext: modelContext.context,
     signal,
   });
+
+/** A reply whose connection drops after its headers. */
+const lostBodyResponse = () =>
+  new Response(
+    new ReadableStream({
+      start: (controller) => controller.error(new TypeError("network error")),
+    })
+  );
+
+/** The quote tool's name as page tools such as `prepare_reservation` see it. */
+const getPublishedQuoteToolName = () => {
+  const { result, unmount } = renderHook(useQuoteTool);
+  const name = result.current?.name;
+  unmount();
+  return name;
+};
+
+const flushMicrotasks = async () => {
+  for (let turn = 0; turn < 50; turn += 1) await Promise.resolve();
+};
 
 describe("registerSiteTools", () => {
   beforeAll(() => {
@@ -155,6 +178,316 @@ describe("registerSiteTools", () => {
     expect(endpoint.requests.at(-1)?.path).toBe("/api/mcp/web");
     await quote.execute({});
     expect(endpoint.requests.at(-1)?.path).toBe("/api/mcp");
+  });
+
+  describe("signed-in tools", () => {
+    const signedInTool = {
+      name: "list_passes",
+      description: "Lists the customer's passes.",
+      inputSchema: { type: "object", properties: {} },
+      annotations: { readOnlyHint: true },
+      _meta: { "cz.deskohub.workspace/access": "public" },
+    } as const;
+    const startPurchase = {
+      ...signedInTool,
+      name: "start_pass_purchase",
+      annotations: { readOnlyHint: false },
+    } as const;
+    // The remote catalog lists the same tool for OAuth clients only.
+    const publicListing = {
+      tools: [
+        publishedFundedQuoteTool,
+        {
+          ...signedInTool,
+          _meta: { "cz.deskohub.workspace/access": "signed-in" },
+        },
+      ],
+    };
+    const isSessionPath = (path: string) => path === "/api/mcp/web";
+    const useEndpoint = (
+      ...handlers: Parameters<typeof mockAgentToolEndpoint>
+    ) => {
+      endpoint.restore();
+      endpoint = mockAgentToolEndpoint(...handlers);
+    };
+    const callsTo = (name: string) =>
+      endpoint.requests.filter(({ params }) => params.name === name);
+
+    test("registers every tool the session endpoint lists, without knowing its name, and calls it there", async () => {
+      const added = { ...signedInTool, name: "a_tool_added_later" };
+      useEndpoint(undefined, ({ path }) =>
+        agentToolEventStream(
+          isSessionPath(path)
+            ? { tools: [publishedFundedQuoteTool, signedInTool, added] }
+            : publicListing
+        )
+      );
+
+      await register();
+      await modelContext.getTool("a_tool_added_later").execute({});
+
+      expect([...modelContext.registered.keys()]).toEqual([
+        "get_quote",
+        "list_passes",
+        "a_tool_added_later",
+      ]);
+      expect(callsTo("a_tool_added_later").map(({ path }) => path)).toEqual([
+        "/api/mcp/web",
+      ]);
+    });
+
+    test("registers the public tools while the session endpoint hangs", async () => {
+      useEndpoint(undefined, ({ path }) =>
+        isSessionPath(path)
+          ? new Promise<Response>(() => undefined)
+          : agentToolEventStream(publicListing)
+      );
+      const registration = new AbortController();
+
+      const registering = register(registration.signal);
+      await waitFor(() =>
+        expect([...modelContext.registered.keys()]).toEqual(["get_quote"])
+      );
+      expect(getPublishedQuoteToolName()).toBe("get_quote");
+
+      registration.abort();
+      await registering;
+    });
+
+    test.each([401, 404])(
+      "keeps the public tools and asks once when the session endpoint answers %p",
+      async (status) => {
+        useEndpoint(undefined, ({ path }) =>
+          isSessionPath(path)
+            ? new Response(null, { status })
+            : agentToolEventStream(publicListing)
+        );
+
+        await register();
+
+        expect([...modelContext.registered.keys()]).toEqual(["get_quote"]);
+        expect(
+          endpoint.requests.filter(({ path }) => isSessionPath(path))
+        ).toHaveLength(1);
+      }
+    );
+
+    test("lists again after a gateway failure on either endpoint", async () => {
+      const failed = new Set<string>();
+      useEndpoint(undefined, ({ path }) => {
+        if (!failed.has(path)) {
+          failed.add(path);
+          return new Response(null, { status: 503 });
+        }
+        return agentToolEventStream(
+          isSessionPath(path) ? { tools: [signedInTool] } : publicListing
+        );
+      });
+
+      await register();
+
+      expect([...modelContext.registered.keys()]).toEqual([
+        "get_quote",
+        "list_passes",
+      ]);
+    });
+
+    const refused = m.siteToolRequestFailed({}, { locale: "cs-CZ" });
+    const unknown = m.siteToolOutcomeUnknown({}, { locale: "cs-CZ" });
+    const dropped = () => Promise.reject(new TypeError("Failed to fetch"));
+    const unavailable = () => new Response(null, { status: 503 });
+
+    test.each([
+      [
+        "is refused with 401",
+        refused,
+        () => new Response(null, { status: 401 }),
+      ],
+      [
+        "is refused with 429",
+        refused,
+        () => new Response(null, { status: 429 }),
+      ],
+      ["loses its connection", unknown, dropped],
+      ["loses its reply's body", unknown, lostBodyResponse],
+      ["is answered with 503", unknown, unavailable],
+      [
+        "is answered with 504",
+        unknown,
+        () => new Response(null, { status: 504 }),
+      ],
+      [
+        "gets an unreadable reply",
+        unknown,
+        () => new Response("<html></html>"),
+      ],
+    ] as const)(
+      "sends a purchase that %s once and rejects",
+      async (_failure, message, answer) => {
+        useEndpoint(answer, ({ path }) =>
+          agentToolEventStream(
+            isSessionPath(path) ? { tools: [startPurchase] } : publicListing
+          )
+        );
+        await register();
+
+        await expect(
+          modelContext.getTool("start_pass_purchase").execute({})
+        ).rejects.toThrow(message);
+
+        expect(callsTo("start_pass_purchase")).toHaveLength(1);
+      }
+    );
+
+    test.each([
+      ["loses its connection", dropped],
+      ["is answered with 503", unavailable],
+    ] as const)(
+      "asks to try again when a tool that only reads %s",
+      async (_failure, answer) => {
+        useEndpoint(answer, ({ path }) =>
+          agentToolEventStream(
+            isSessionPath(path) ? { tools: [signedInTool] } : publicListing
+          )
+        );
+        await register();
+
+        await expect(
+          modelContext.getTool("list_passes").execute({})
+        ).rejects.toThrow(refused);
+      }
+    );
+
+    test.each([
+      ["no annotations", undefined],
+      ["no read-only hint", {}],
+    ] as const)(
+      "treats a tool listed with %s as changing something",
+      async (_marking, annotations) => {
+        const unmarked = { ...signedInTool, name: "unmarked", annotations };
+        useEndpoint(dropped, ({ path }) =>
+          agentToolEventStream(
+            isSessionPath(path) ? { tools: [unmarked] } : publicListing
+          )
+        );
+        await register();
+
+        const tool = modelContext.getTool("unmarked");
+        expect(tool.annotations).toEqual({
+          readOnlyHint: false,
+          consequentialHint: true,
+        });
+        await expect(tool.execute({})).rejects.toThrow(unknown);
+      }
+    );
+
+    describe("over time", () => {
+      const listOnly = ({ path }: { readonly path: string }) =>
+        agentToolEventStream(
+          isSessionPath(path) ? { tools: [startPurchase] } : publicListing
+        );
+      const callPurchase = () =>
+        modelContext.getTool("start_pass_purchase").execute({});
+      const pass = async (seconds: number) => {
+        for (let second = 0; second < seconds; second += 1) {
+          await flushMicrotasks();
+          jest.advanceTimersByTime(1000);
+        }
+        await flushMicrotasks();
+      };
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      test("returns the link of a purchase that takes almost as long as the server allows", async () => {
+        const answer = Promise.withResolvers<Response>();
+        useEndpoint(() => answer.promise, listOnly);
+        await register();
+        jest.useFakeTimers();
+
+        const result = callPurchase().then(
+          (value) => value,
+          () => "rejected"
+        );
+        await pass(299);
+        answer.resolve(
+          agentToolEventStream({
+            structuredContent: { pay_url: "https://deskohub.test/pay" },
+          })
+        );
+        await flushMicrotasks();
+        jest.useRealTimers();
+
+        expect(await result).toEqual({ pay_url: "https://deskohub.test/pay" });
+      });
+
+      test("reports an unknown outcome for a purchase never answered, having sent it once", async () => {
+        useEndpoint(() => new Promise<Response>(() => undefined), listOnly);
+        await register();
+        jest.useFakeTimers();
+
+        const outcome = callPurchase().then(
+          () => "answered",
+          (error: Error) => error.message
+        );
+        await pass(330);
+        jest.useRealTimers();
+
+        expect(
+          await Promise.race([
+            outcome,
+            new Promise((resolve) => setTimeout(resolve, 100, "still waiting")),
+          ])
+        ).toBe(m.siteToolOutcomeUnknown({}, { locale: "cs-CZ" }));
+        expect(callsTo("start_pass_purchase")).toHaveLength(1);
+        expect(callsTo("start_pass_purchase")[0]?.signal?.aborted).toBe(true);
+      });
+
+      test("asks to try again when a tool that only reads is never answered", async () => {
+        useEndpoint(
+          () => new Promise<Response>(() => undefined),
+          ({ path }) =>
+            agentToolEventStream(
+              isSessionPath(path) ? { tools: [signedInTool] } : publicListing
+            )
+        );
+        await register();
+        jest.useFakeTimers();
+
+        const outcome = modelContext
+          .getTool("list_passes")
+          .execute({})
+          .then(
+            () => "answered",
+            (error: Error) => error.message
+          );
+        await pass(330);
+        jest.useRealTimers();
+
+        expect(await outcome).toBe(refused);
+      });
+
+      test.each([
+        ["always fails", 3, () => new Response(null, { status: 503 })],
+        ["is unreadable", 1, () => new Response("<html></html>")],
+        ["never answers", 3, () => new Promise<Response>(() => undefined)],
+      ] as const)(
+        "stops asking for a listing that %s after %p request(s)",
+        async (_, requests, answer) => {
+          useEndpoint(undefined, answer);
+          jest.useFakeTimers();
+
+          const registering = register();
+          await pass(200);
+          jest.useRealTimers();
+          await registering;
+
+          expect(endpoint.requests).toHaveLength(requests);
+          expect(modelContext.registered.size).toBe(0);
+        }
+      );
+    });
   });
 
   test("unregisters every tool when the registration aborts", async () => {

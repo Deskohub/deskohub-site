@@ -2,6 +2,7 @@ import type { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { PassChange } from "@deskohub/workspace-domain/features/passes/admin/pass-change";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { sql } from "drizzle-orm";
 import {
@@ -18,11 +19,38 @@ import { sensitiveText } from "../sensitive-text";
 import { customerAccounts } from "./customer-accounts";
 import { passPurchases } from "./pass-purchases";
 
+/** Why a day left the pass although no change to the pass released it. */
+export type LostPassDayReason = "givenAway" | "cancelled" | "passed";
+
+/**
+ * A pack booking cancelled in Dotypos that nothing shows was cancelled before
+ * its day ended or after. Staff decide whether its entry goes back.
+ */
+export type UndecidedPackBooking = {
+  readonly reservationId: WorkspaceReservationId;
+  readonly day: PlainDate;
+};
+
 export type PassTransferProgress = {
   readonly rollingBack: boolean;
   readonly attempted: readonly PlainDate[];
   readonly transferred: readonly PlainDate[];
+  /** Days still unresolved, whose booking staff may have to check. */
   readonly conflicts: readonly PlainDate[];
+  /** The days an extension books. A rollback cancels these and no others. */
+  readonly booked?: readonly PlainDate[];
+  /** The bookings a pack's cancellation waits for staff to decide. */
+  readonly undecided?: readonly UndecidedPackBooking[];
+} & {
+  /** Days that left the pass, by reason: another customer has the booking, staff cancelled it, or it has passed. */
+  readonly [Reason in LostPassDayReason]?: readonly PlainDate[];
+};
+
+export const emptyPassTransferProgress: PassTransferProgress = {
+  rollingBack: false,
+  attempted: [],
+  transferred: [],
+  conflicts: [],
 };
 
 /** The operator's accepted change and its durable progress across provider calls. */

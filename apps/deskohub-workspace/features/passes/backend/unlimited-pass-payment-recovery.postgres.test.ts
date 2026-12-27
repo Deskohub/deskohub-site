@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import assert from "node:assert/strict";
 import {
   DotyposCustomerIdSchema,
   DotyposRejected,
@@ -8,6 +9,7 @@ import {
   DotyposService,
   DotyposTableIdSchema,
   DotyposTableSchema,
+  DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import {
@@ -27,6 +29,8 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { CustomerDotyposAdapter } from "@deskohub/workspace-backend/features/account/backend/customer-dotypos-adapter.service";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
+import { makePaymentSubmitDocumentEvidence } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import {
@@ -62,6 +66,7 @@ import {
   passPurchases,
   paymentAttempts,
   unlimitedAutoRenewalAuthorizations,
+  workspaceReservations,
 } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -96,16 +101,14 @@ import { LatePaymentVerificationService } from "@/features/checkout/backend/paym
 import { OrderPaymentHandlers } from "@/features/checkout/backend/payment/order-payment-handlers.service";
 import { PaymentProviders } from "@/features/checkout/backend/payment/payment-provider";
 import { PaymentProvidersFromNexi } from "@/features/checkout/backend/payment/payment-providers";
+import { PaymentRefundService } from "@/features/checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { LegalEvidenceEventRepository } from "@/features/checkout/backend/repositories/legal-evidence-event.repository";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { m } from "@/features/i18n";
-import {
-  getPaymentSubmitLegalDocuments,
-  getPaymentSubmitLegalEvidence,
-} from "@/features/legal/payment-submit-evidence";
+import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 import { orderIdSchema } from "@/features/order";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { sealedStateKeyIdSchema } from "@/shared/backend/sealed-state-keys.service";
@@ -132,13 +135,13 @@ import {
   settlePassPurchase,
 } from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
-import { PassPaymentTermsLive } from "./pass-payment-terms.server";
 import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
 import {
   confirmUnlimitedPassDays,
   createUnlimitedPassHolds,
   readUnlimitedPassDays,
   reconfirmUnlimitedPassHolds,
+  releaseUnlimitedPassDays,
 } from "./unlimited-pass-holds";
 import { recordUnlimitedPassOrder } from "./unlimited-pass-orders";
 
@@ -161,6 +164,9 @@ mock.module("./cowork-unlimited-auto-renewal-release-gate", () => ({
       Effect.sync(() => renewalPreviewEnabled())
     ),
 }));
+const { loadUnlimitedCheckoutContinuation } = await import(
+  "./unlimited-pass-purchase"
+);
 const customerId = DotyposCustomerIdSchema.make("123");
 const tableId = DotyposTableIdSchema.make("42");
 const table = Schema.decodeUnknownSync(DotyposTableSchema)({
@@ -287,6 +293,9 @@ const servicesFor = (dotypos: typeof DotyposService.Service) => {
     Layer.mock(InvoiceEmailDeliveryService, {}),
     Layer.mock(InvoiceEmailDeliveryRepository, {}),
     Layer.mock(PaymentProviders, { activeProviders: ["nexi"] }),
+    Layer.mock(PaymentRefundService, {
+      reconcileAttempt: () => Effect.succeed("no_refund"),
+    }),
     Layer.mock(ProviderPaymentFinalizationService, {})
   );
 };
@@ -564,7 +573,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         const fingerprint = getPassPurchasePriceFingerprint(quote);
         const renewal = yield* readUnlimitedAutoRenewalDisclosure(
           purchase
-        ).pipe(Effect.provide(PassPaymentTermsLive));
+        ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
         expect(renewal).toMatchObject({
           nextRenewalOn: purchase.validUntil,
           amount: price,
@@ -687,6 +696,12 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             )
           )
         );
+        const shown = yield* loadUnlimitedCheckoutContinuation(
+          purchase.id,
+          "payment"
+        ).pipe(Effect.provide(checkoutServices));
+        if (shown?.kind !== "pay") throw new Error("Expected the Pay page");
+        expect(shown.payment.disclosure).toMatchObject({ renewal });
         const pay = (
           renewalAuthorization: typeof authorization | undefined,
           displayedPriceFingerprint = fingerprint,
@@ -697,9 +712,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             productKind: "unlimited",
             accepted: true,
             billing,
-            acceptedDocuments: getPaymentSubmitLegalDocuments(purchase.locale, {
-              unlimitedAutoRenewalEnabled: renewalPreviewEnabled(),
-            }),
+            acceptedDocuments: shown.payment.disclosure.documents,
             displayedPriceFingerprint,
             ...(renewalAuthorization && { renewalAuthorization }),
           }).pipe(
@@ -954,7 +967,7 @@ it.each([
             Effect.gen(function* () {
               const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
                 purchase
-              ).pipe(Effect.provide(PassPaymentTermsLive));
+              ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
               if (!disclosure) throw new Error("Missing renewal disclosure");
               const attemptId = yield* recordAttempt(purchase.id, "paid", now);
               const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
@@ -1139,7 +1152,7 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
           Effect.gen(function* () {
             const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
               purchase
-            ).pipe(Effect.provide(PassPaymentTermsLive));
+            ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
             if (!disclosure) throw new Error("Missing renewal disclosure");
             yield* createUnlimitedPassHolds(purchase);
             const attemptId = yield* recordAttempt(purchase.id, "paid", now);
@@ -1275,109 +1288,146 @@ it("suppresses a subscriber's earlier auto-renewal when they receive a gifted Un
   }
 });
 
-it("recovers a verified capture after an interrupted read of replacement holds", async () => {
-  const now = Temporal.Now.instant().round({ smallestUnit: "millisecond" });
-  const purchase = await Effect.runPromise(
-    recordPurchase(now).pipe(
-      Effect.provide(requireTestDatabase(database).layer)
-    )
-  );
-  const services = servicesFor(
-    withInterruptedHoldRead({
-      ...provider.service,
-      getTables: () =>
-        Effect.gen(function* () {
-          const { attempts, order } = yield* readState(purchase.id).pipe(
-            Effect.provide(requireTestDatabase(database).layer)
-          );
-          expect(attempts[0]).toMatchObject({
-            state: "paid",
-            refundState: "not_required",
-            lastProviderOperationId: "verified-operation",
+it.each([
+  { refundedAmountValue: null, daysAhead: 10, recovery: "grants the pass" },
+  {
+    refundedAmountValue: 100_000,
+    daysAhead: 705,
+    recovery: "requires the rest back",
+  },
+])(
+  "after an interrupted read of replacement holds, a verified capture with $refundedAmountValue refunded $recovery",
+  async ({ refundedAmountValue, daysAhead }) => {
+    const now = Temporal.Now.instant().round({ smallestUnit: "millisecond" });
+    const purchase = await Effect.runPromise(
+      recordPurchase(now, daysAhead).pipe(
+        Effect.provide(requireTestDatabase(database).layer)
+      )
+    );
+    const services = servicesFor(
+      withInterruptedHoldRead({
+        ...provider.service,
+        getTables: () =>
+          Effect.gen(function* () {
+            const { attempts, order } = yield* readState(purchase.id).pipe(
+              Effect.provide(requireTestDatabase(database).layer)
+            );
+            expect(attempts[0]).toMatchObject({
+              state: "paid",
+              refundState: "not_required",
+              lastProviderOperationId: "verified-operation",
+            });
+            expect(order?.paidAt?.toString()).toBe(now.toString());
+            return yield* provider.service.getTables();
+          }),
+      })
+    );
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* WorkspaceDatabase;
+        const attemptId = yield* recordAttempt(purchase.id, "expired", now);
+        yield* db
+          .update(orders)
+          .set({ paymentState: "expired", activePaymentAttemptId: attemptId })
+          .where(eq(orders.id, purchase.id));
+        yield* settlePassPurchase(purchase.id);
+        const handler = yield* makeEntryPackOrderPaymentHandler;
+        const interrupted = yield* Effect.result(
+          handler.startRecovery({
+            orderId: purchase.id,
+            paymentAttemptId: attemptId,
+            providerOperationId: "verified-operation",
+            providerStatus: "EXECUTED",
+            verifiedPaidAt: now,
+          })
+        );
+        expect(interrupted).toMatchObject({
+          failure: {
+            _tag: "DotyposRejected",
+            operation: "getReservationsByIds",
+          },
+        });
+        const recorded = yield* readState(purchase.id);
+        expect(recorded.order?.paymentState).toBe("expired");
+        expect(recorded.purchase?.status).toBe("pending_payment");
+        const replacementDays = yield* readUnlimitedPassDays(purchase.id);
+        expect(
+          replacementDays.every(
+            ({ reservationState }) => reservationState === "held"
+          )
+        ).toBe(true);
+        expect(yield* reconcileUnlimitedPassReleases({ now, limit: 2 })).toBe(
+          0
+        );
+
+        const refundAt = now.add({ minutes: 1 });
+        if (refundedAmountValue !== null) {
+          yield* db
+            .update(paymentAttempts)
+            .set({
+              refundState: "refunded",
+              refundedAmountValue,
+              refundedAt: refundAt,
+              updatedAt: refundAt,
+            })
+            .where(eq(paymentAttempts.id, attemptId));
+        }
+
+        const registry = OrderPaymentHandlers.make(
+          { "pass-purchase": handler },
+          () => Effect.succeed("pass-purchase")
+        );
+        expect(
+          yield* reconcilePassPurchases({
+            now: now.add({ minutes: 6 }),
+            limit: 1,
+          }).pipe(Effect.provideService(OrderPaymentHandlers, registry))
+        ).toMatchObject({ recoveriesRetried: 1 });
+        const recovered = yield* readState(purchase.id);
+        if (refundedAmountValue !== null) {
+          expect(recovered.order?.paymentState).toBe("expired");
+          expect(recovered.purchase?.status).toBe("void");
+          expect(recovered.attempts[0]).toMatchObject({
+            refundState: "required",
+            refundedAmountValue,
+            refundTargetValue: recovered.attempts[0]?.amountValue,
           });
-          expect(order?.paidAt?.toString()).toBe(now.toString());
-          return yield* provider.service.getTables();
-        }),
-    })
-  );
-
-  await Effect.runPromise(
-    Effect.gen(function* () {
-      const { db } = yield* WorkspaceDatabase;
-      const attemptId = yield* recordAttempt(purchase.id, "expired", now);
-      yield* db
-        .update(orders)
-        .set({ paymentState: "expired", activePaymentAttemptId: attemptId })
-        .where(eq(orders.id, purchase.id));
-      yield* settlePassPurchase(purchase.id);
-      const handler = yield* makeEntryPackOrderPaymentHandler;
-      const interrupted = yield* Effect.result(
-        handler.startRecovery({
-          orderId: purchase.id,
-          paymentAttemptId: attemptId,
-          providerOperationId: "verified-operation",
-          providerStatus: "EXECUTED",
-          verifiedPaidAt: now,
-        })
-      );
-      expect(interrupted).toMatchObject({
-        failure: { _tag: "DotyposRejected", operation: "getReservationsByIds" },
-      });
-      const recorded = yield* readState(purchase.id);
-      expect(recorded.order?.paymentState).toBe("expired");
-      expect(recorded.purchase?.status).toBe("pending_payment");
-      const replacementDays = yield* readUnlimitedPassDays(purchase.id);
-      expect(
-        replacementDays.every(
-          ({ reservationState }) => reservationState === "held"
-        )
-      ).toBe(true);
-      expect(yield* reconcileUnlimitedPassReleases({ now, limit: 2 })).toBe(0);
-
-      // A back-office unsolicited partial refund preserves the accepted
-      // purchase and must not replace the verified capture timestamp.
-      const refundAt = now.add({ minutes: 1 });
-      yield* db
-        .update(paymentAttempts)
-        .set({
-          refundState: "refunded",
-          refundedAmountValue: 100_000,
-          refundedAt: refundAt,
-          updatedAt: refundAt,
-        })
-        .where(eq(paymentAttempts.id, attemptId));
-
-      const registry = OrderPaymentHandlers.make(
-        { "pass-purchase": handler },
-        () => Effect.succeed("pass-purchase")
-      );
-      expect(
-        yield* reconcilePassPurchases({
-          now: now.add({ minutes: 6 }),
-          limit: 1,
-        }).pipe(Effect.provideService(OrderPaymentHandlers, registry))
-      ).toMatchObject({ recoveriesRetried: 1 });
-      const recovered = yield* readState(purchase.id);
-      expect(recovered.order?.paymentState).toBe("paid");
-      expect(recovered.order?.paidAt?.toString()).toBe(now.toString());
-      expect(recovered.purchase?.status).toBe("active");
-      expect(recovered.attempts[0]).toMatchObject({
-        refundState: "refunded",
-        refundedAmountValue: 100_000,
-        refundTargetValue: null,
-      });
-      const confirmed = yield* readUnlimitedPassDays(purchase.id);
-      expect(confirmed.map(({ reservationState }) => reservationState)).toEqual(
-        Array(unlimitedPassDays).fill("confirmed")
-      );
-      expect(
-        confirmed.map(({ dotyposReservationId }) => dotyposReservationId)
-      ).toEqual(
-        replacementDays.map(({ dotyposReservationId }) => dotyposReservationId)
-      );
-    }).pipe(Effect.provide(services))
-  );
-});
+          yield* reconcileUnlimitedPassReleases({
+            now: now.add({ minutes: 12 }),
+            limit: 2,
+          });
+          const released = yield* readUnlimitedPassDays(purchase.id);
+          expect(
+            released.every(
+              ({ reservationState }) => reservationState === "cancelled"
+            )
+          ).toBe(true);
+          return;
+        }
+        expect(recovered.order?.paymentState).toBe("paid");
+        // The late recovery keeps the verified capture time.
+        expect(recovered.order?.paidAt?.toString()).toBe(now.toString());
+        expect(recovered.purchase?.status).toBe("active");
+        expect(recovered.attempts[0]).toMatchObject({
+          refundState: "not_required",
+          refundTargetValue: null,
+        });
+        const confirmed = yield* readUnlimitedPassDays(purchase.id);
+        expect(
+          confirmed.map(({ reservationState }) => reservationState)
+        ).toEqual(Array(unlimitedPassDays).fill("confirmed"));
+        expect(
+          confirmed.map(({ dotyposReservationId }) => dotyposReservationId)
+        ).toEqual(
+          replacementDays.map(
+            ({ dotyposReservationId }) => dotyposReservationId
+          )
+        );
+      }).pipe(Effect.provide(services))
+    );
+  }
+);
 
 it("requires a full refund for a verified superseded attempt without touching the winning attempt", async () => {
   const now = Temporal.Now.instant();
@@ -1414,6 +1464,138 @@ it("requires a full refund for a verified superseded attempt without touching th
         "expired"
       );
       expect(provider.reservations.size).toBe(initialRecords);
+    }).pipe(Effect.provide(servicesFor(provider.service)))
+  );
+});
+
+it("keeps the renewal terms accepted at payment when that payment is recovered late", async () => {
+  const now = Temporal.Now.instant().round({ smallestUnit: "millisecond" });
+  renewalPreviewEnabled.mockReturnValue(true);
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { db, transaction } = yield* WorkspaceDatabase;
+        const purchase = yield* recordPurchase(now, 745, "reserved-desk", true);
+        const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
+          purchase
+        ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
+        assert(disclosure);
+        const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
+          purchase.quote
+        );
+        const attemptId = yield* recordAttempt(purchase.id, "expired", now);
+        // The terms were published again after the customer had paid.
+        const acceptedTermsHash = "a".repeat(64);
+        yield* transaction(
+          recordUnlimitedAutoRenewalAuthorization(
+            attemptId,
+            purchase.holderVersion,
+            { ...disclosure, termsHash: acceptedTermsHash },
+            getPassPurchasePriceFingerprint(quote),
+            now
+          )
+        );
+        const readAuthorization = Effect.map(
+          db
+            .select()
+            .from(unlimitedAutoRenewalAuthorizations)
+            .where(
+              eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attemptId)
+            ),
+          ([authorization]) => authorization
+        );
+        const accepted = yield* readAuthorization;
+        yield* db
+          .update(orders)
+          .set({ paymentState: "expired", activePaymentAttemptId: attemptId })
+          .where(eq(orders.id, purchase.id));
+        yield* settlePassPurchase(purchase.id);
+
+        const handler = yield* makeEntryPackOrderPaymentHandler;
+        // The pass is granted, then its receipt fails: no invoice data here.
+        yield* Effect.result(
+          handler.startRecovery({
+            orderId: purchase.id,
+            paymentAttemptId: attemptId,
+            verifiedPaidAt: now,
+          })
+        );
+
+        const recovered = yield* readState(purchase.id);
+        expect(recovered.purchase?.status).toBe("active");
+        expect(accepted?.termsHash).toBe(acceptedTermsHash);
+        expect(yield* readAuthorization).toEqual(accepted);
+        expect(
+          (yield* listUnlimitedAutoRenewals(purchase.holderAccountId)).get(
+            purchase.id
+          )?.status
+        ).toBe("pending");
+      }).pipe(Effect.provide(servicesFor(provider.service)))
+    );
+  } finally {
+    renewalPreviewEnabled.mockReturnValue(false);
+  }
+});
+
+it("refunds an earlier payment page of a pass staff cancelled without booking its days again", async () => {
+  const now = Temporal.Now.instant().round({ smallestUnit: "millisecond" });
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const { db } = yield* WorkspaceDatabase;
+      const purchase = yield* recordPurchase(now, 785);
+      const earlierId = yield* recordAttempt(purchase.id, "expired", now);
+      yield* createUnlimitedPassHolds(purchase);
+      const paidId = yield* recordAttempt(purchase.id, "paid", now);
+      yield* db
+        .update(orders)
+        .set({
+          paymentState: "paid",
+          activePaymentAttemptId: paidId,
+          paidAt: now,
+        })
+        .where(eq(orders.id, purchase.id));
+      yield* settlePassPurchase(purchase.id);
+      yield* confirmUnlimitedPassDays(purchase);
+      yield* settlePassPurchase(purchase.id, paidId);
+      const [cancelled] = yield* db
+        .update(passPurchases)
+        .set({ status: "cancelled", accessEndsOn: purchase.validFrom })
+        .where(eq(passPurchases.id, purchase.id))
+        .returning();
+      assert(cancelled);
+      const isReleased = Effect.map(
+        readUnlimitedPassDays(purchase.id),
+        (days) =>
+          days.every(({ reservationState }) => reservationState === "cancelled")
+      );
+      // The first days are still booked when the payment is reported.
+      const recordsBefore = provider.reservations.size;
+      const handler = yield* makeEntryPackOrderPaymentHandler;
+      const report = handler.startRecovery({
+        orderId: purchase.id,
+        paymentAttemptId: earlierId,
+        verifiedPaidAt: now,
+      });
+      yield* report;
+      expect(yield* releaseUnlimitedPassDays(cancelled)).toEqual([]);
+      yield* report;
+      yield* handler.resumeRecovery({
+        orderId: purchase.id,
+        paymentAttemptId: earlierId,
+      });
+
+      const { attempts, purchase: ended } = yield* readState(purchase.id);
+      expect(ended?.status).toBe("cancelled");
+      expect(attempts.find(({ id }) => id === earlierId)).toMatchObject({
+        state: "paid",
+        refundState: "required",
+        refundTargetValue: price.value,
+      });
+      expect(attempts.find(({ id }) => id === paidId)?.refundState).toBe(
+        "not_required"
+      );
+      expect(yield* isReleased).toBe(true);
+      expect(provider.reservations.size).toBe(recordsBefore);
     }).pipe(Effect.provide(servicesFor(provider.service)))
   );
 });
@@ -1683,9 +1865,10 @@ it("requires a full refund if the holder is tombstoned during provider confirmat
   let confirmations = 0;
   const services = servicesFor({
     ...provider.service,
-    confirmReservation: (id) =>
-      provider.service.confirmReservation(id).pipe(
+    setReservationStatusIf: (input) =>
+      provider.service.setReservationStatusIf(input).pipe(
         Effect.tap(() => {
+          if (input.status !== "CONFIRMED") return Effect.void;
           confirmations++;
           return confirmations === 1 ? tombstoneHolder : Effect.void;
         })
@@ -1742,12 +1925,14 @@ for (const timing of ["before", "during"] as const) {
     let confirmations = 0;
     const services = servicesFor({
       ...provider.service,
-      confirmReservation: () =>
+      setReservationStatusIf: (input) =>
         Effect.gen(function* () {
+          if (input.status === "CANCELLED")
+            return yield* provider.service.setReservationStatusIf(input);
           confirmations += 1;
           yield* TestClock.setTime(endsAt.epochMilliseconds);
           return yield* new DotyposRejected({
-            operation: "confirmReservation",
+            operation: "setReservationStatusIf",
             reason: "invalid-response",
           });
         }),
@@ -1837,15 +2022,8 @@ it("rechecks a refund recorded after provider confirmation before first activati
   );
 });
 
-const assertReceiptReplay = async (
-  adjustment: "validity" | "validity and holder"
-) => {
-  const reassigned = adjustment === "validity and holder";
-  const fixture = reassigned ? "reassigned" : "shortened";
-  const now = Temporal.Now.instant();
-  const buyerEmail = testEmailAddress(`cancelled-unlimited-buyer-${fixture}`);
-  const holderEmail = testEmailAddress(`cancelled-unlimited-holder-${fixture}`);
-  const invoiceId = invoiceIdSchema.make(crypto.randomUUID());
+/** A sender that, like Resend, refuses changed content under a known key. */
+const makeIdempotentSend = () => {
   const acceptance = {
     id: EmailDeliveryIdSchema.make(crypto.randomUUID()),
     status: "sent" as const,
@@ -1853,7 +2031,7 @@ const assertReceiptReplay = async (
     timestamp: new Date(),
   };
   const accepted = new Map<string, string>();
-  const confirmation = mock<typeof EmailServiceTag.Service.send>((message) => {
+  const send = mock<typeof EmailServiceTag.Service.send>((message) => {
     const key = message.idempotencyKey;
     if (!key) return Effect.fail(new EmailServiceError("Missing fixture key."));
     const payload = JSON.stringify(message);
@@ -1865,6 +2043,50 @@ const assertReceiptReplay = async (
     if (previous === undefined) accepted.set(key, payload);
     return Effect.succeed(acceptance);
   });
+  return { accepted, send };
+};
+
+/** The receipt is sent, but Workspace can't record it. */
+const rejectReceiptAcknowledgment = <A, E, R>(
+  fulfillment: Effect.Effect<A, E, R>
+) =>
+  Effect.promise(() =>
+    requireTestDatabase(database).pool.query(`
+      create function reject_receipt_acknowledgment() returns trigger
+      language plpgsql as $$
+      begin
+        if new.fulfillment_state = 'awaiting_delivery' then
+          raise exception 'fixture receipt acknowledgment failure';
+        end if;
+        return new;
+      end;
+      $$;
+      create trigger reject_receipt_acknowledgment before update on orders
+      for each row execute function reject_receipt_acknowledgment();
+    `)
+  ).pipe(
+    Effect.andThen(fulfillment),
+    Effect.ensuring(
+      Effect.promise(() =>
+        requireTestDatabase(database).pool.query(
+          `drop trigger reject_receipt_acknowledgment on orders;
+           drop function reject_receipt_acknowledgment();`
+        )
+      )
+    ),
+    Effect.result
+  );
+
+const assertReceiptReplay = async (
+  adjustment: "validity" | "validity and holder"
+) => {
+  const reassigned = adjustment === "validity and holder";
+  const fixture = reassigned ? "reassigned" : "shortened";
+  const now = Temporal.Now.instant();
+  const buyerEmail = testEmailAddress(`cancelled-unlimited-buyer-${fixture}`);
+  const holderEmail = testEmailAddress(`cancelled-unlimited-holder-${fixture}`);
+  const invoiceId = invoiceIdSchema.make(crypto.randomUUID());
+  const { accepted, send: confirmation } = makeIdempotentSend();
   const deliverInvoice = mock(() =>
     Effect.succeed({ status: "delivered" as const, changed: true })
   );
@@ -1991,32 +2213,8 @@ const assertReceiptReplay = async (
         )
       );
 
-      yield* Effect.promise(() =>
-        requireTestDatabase(database).pool.query(`
-        create function reject_receipt_acknowledgment() returns trigger
-        language plpgsql as $$
-        begin
-          if new.fulfillment_state = 'awaiting_delivery' then
-            raise exception 'fixture receipt acknowledgment failure';
-          end if;
-          return new;
-        end;
-        $$;
-        create trigger reject_receipt_acknowledgment before update on orders
-        for each row execute function reject_receipt_acknowledgment();
-      `)
-      );
-      const interrupted = yield* Effect.result(
-        handler.fulfill(purchase.id).pipe(
-          Effect.ensuring(
-            Effect.promise(() =>
-              requireTestDatabase(database).pool.query(
-                `drop trigger reject_receipt_acknowledgment on orders;
-                   drop function reject_receipt_acknowledgment();`
-              )
-            )
-          )
-        )
+      const interrupted = yield* rejectReceiptAcknowledgment(
+        handler.fulfill(purchase.id)
       );
       expect(interrupted._tag).toBe("Failure");
       expect(confirmation).toHaveBeenCalledTimes(1);
@@ -2190,6 +2388,161 @@ it.each(["validity", "validity and holder"] as const)(
   assertReceiptReplay
 );
 
+it.each([
+  ["staff move its first day", "moved", 700],
+  ["it is cancelled", "cancelled", 740],
+  ["Dotypos can't be read", "unreadable", 780],
+] as const)(
+  "replays the accepted receipt of a pass bought for oneself after %s",
+  async (_label, change, startOffset) => {
+    const now = Temporal.Now.instant();
+    const buyerEmail = testEmailAddress(`own-unlimited-buyer-${change}`);
+    const { accepted, send } = makeIdempotentSend();
+    const otherTable = {
+      ...table,
+      id: DotyposTableIdSchema.make("43"),
+      name: "Synthetic other desk",
+    };
+    let unreadable = false;
+    const readable = <A, E, R>(
+      operation: "getTables" | "getReservationsByIds",
+      read: Effect.Effect<A, E, R>
+    ) =>
+      Effect.suspend(
+        (): Effect.Effect<A, E | DotyposUnavailable, R> =>
+          unreadable
+            ? Effect.fail(
+                new DotyposUnavailable({ operation, reason: "transport" })
+              )
+            : read
+      );
+    const dotypos: typeof provider.service = {
+      ...provider.service,
+      getTables: () =>
+        readable("getTables", Effect.succeed([table, otherTable])),
+      getReservationsByIds: (...input) =>
+        readable(
+          "getReservationsByIds",
+          provider.service.getReservationsByIds(...input)
+        ),
+    };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* WorkspaceDatabase;
+        const purchase = yield* recordPurchase(now, startOffset);
+        yield* db.insert(authUser).values({
+          id: purchase.buyerAccountId,
+          email: buyerEmail,
+          name: "Synthetic Buyer",
+          emailVerified: true,
+        });
+        const attemptId = yield* recordAttempt(purchase.id, "paid", now);
+        yield* createUnlimitedPassHolds(purchase);
+        yield* db
+          .update(orders)
+          .set({
+            paymentState: "paid",
+            activePaymentAttemptId: attemptId,
+            paidAt: now,
+          })
+          .where(eq(orders.id, purchase.id));
+        yield* settlePassPurchase(purchase.id);
+        yield* confirmUnlimitedPassDays(purchase);
+        const active = yield* settlePassPurchase(purchase.id, attemptId);
+        expect(active).toMatchObject({
+          status: "active",
+          holderAccountId: purchase.buyerAccountId,
+          giftIssuedAt: null,
+        });
+        const quote = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
+          purchase.quote
+        );
+        const handler = yield* makeEntryPackOrderPaymentHandler.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(AccountingDocumentSnapshots, {
+                findPassPurchase: () =>
+                  Effect.succeed({
+                    orderId: purchase.id,
+                    dotyposCustomerId: customerId,
+                    locale: purchase.locale,
+                    serviceDate: purchase.validFrom,
+                    supplier: workspaceAccountingSupplier,
+                    buyer: { kind: "person", legalName: "Synthetic Buyer" },
+                    billing: defaultReservationBillingSelection,
+                    delivery: { email: buyerEmail },
+                    product: { kind: "unlimited", tier: "reserved-desk" },
+                    quote,
+                  }),
+              }),
+              Layer.mock(EmailConfigTag, {
+                defaultFrom: { email: testEmailAddress("pass-sender") },
+              }),
+              Layer.mock(EmailServiceTag, { send }),
+              Layer.mock(InvoiceRepository, {
+                issueEntryPack: () => Effect.succeed(null),
+              })
+            )
+          )
+        );
+
+        const interrupted = yield* rejectReceiptAcknowledgment(
+          handler.fulfill(purchase.id)
+        );
+        expect(interrupted._tag).toBe("Failure");
+        expect(send).toHaveBeenCalledTimes(1);
+
+        if (change === "moved") {
+          const [firstDay] = yield* readUnlimitedPassDays(purchase.id);
+          assert(firstDay?.dotyposReservationId);
+          const booking = provider.reservations.get(
+            firstDay.dotyposReservationId
+          );
+          assert(booking);
+          provider.reservations.set(firstDay.dotyposReservationId, {
+            ...booking,
+            _tableId: otherTable.id,
+          });
+        }
+        if (change === "cancelled") {
+          yield* beginUnlimitedPassChange({
+            passId: purchase.id,
+            requestId: crypto.randomUUID(),
+            reason: "Synthetic cancellation",
+            change: {
+              _tag: "cancel",
+              expectedValidUntil: purchase.validUntil,
+              refundValue: 0,
+              sendCancellationEmail: false,
+            },
+          }).pipe(
+            Effect.provideService(CurrentAdministrator, {
+              accountId: purchase.buyerAccountId,
+              email: buyerEmail,
+            }),
+            Effect.flatMap(completePassChange)
+          );
+        }
+        unreadable = change === "unreadable";
+
+        yield* handler.fulfill(purchase.id);
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(accepted.size).toBe(1);
+        expect((yield* readState(purchase.id)).order?.fulfillmentState).toBe(
+          "fulfilled"
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            servicesFor(dotypos),
+            Layer.mock(PassReservationCanceller, {})
+          )
+        )
+      )
+    );
+  }
+);
+
 it("rolls back failed expiry settlement and repairs an already split expiry on the next run", async () => {
   const now = Temporal.Now.instant();
   const old = now.subtract({ hours: 1 });
@@ -2297,6 +2650,23 @@ it("reconciles only the service dates after access ends on a withdrawn pass", as
       expect((yield* readState(purchase.id)).purchase?.status).toBe(
         "withdrawn"
       );
+
+      // An interrupted release had claimed a day staff have since moved back
+      // to a date the member keeps.
+      const [kept] = days;
+      assert(kept?.dotyposReservationId);
+      yield* db
+        .update(workspaceReservations)
+        .set({ reservationState: "cancelling" })
+        .where(eq(workspaceReservations.id, kept.id));
+      expect(yield* reconcileUnlimitedPassReleases({ now, limit: 2 })).toBe(1);
+      expect(yield* reconcileUnlimitedPassReleases({ now, limit: 2 })).toBe(0);
+      expect((yield* readUnlimitedPassDays(purchase.id))[0]).toMatchObject({
+        reservationState: "confirmed",
+      });
+      expect(provider.reservations.get(kept.dotyposReservationId)?.status).toBe(
+        "CONFIRMED"
+      );
     }).pipe(Effect.provide(servicesFor(provider.service)))
   );
 });
@@ -2350,14 +2720,14 @@ for (const earlyStartConsent of [true, false] as const) {
         const evidence = yield* LegalEvidenceEventRepository;
         yield* evidence.recordMany(
           Object.values(
-            getPaymentSubmitLegalEvidence({
-              acceptedAt: now.toString(),
-              locale,
-              earlyPerformanceConsent: earlyStartConsent,
-              ...(earlyStartConsent && {
-                unlimitedPassEarlyStartRequested: true,
-              }),
-            })
+            makePaymentSubmitDocumentEvidence(
+              getPublishedPaymentDocuments(locale, false),
+              {
+                acceptedAt: now.toString(),
+                locale,
+                earlyPerformanceConsent: earlyStartConsent,
+              }
+            )
           ).map((record) => ({ orderId: purchase.id, evidence: record }))
         );
 
@@ -2622,7 +2992,7 @@ for (const [result, year, customer] of [
             yield* settlePassPurchase(source.id, attempt);
             const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
               source
-            ).pipe(Effect.provide(PassPaymentTermsLive));
+            ).pipe(Effect.provide(PublishedPaymentDocumentsLive));
             if (!disclosure) throw new Error("Missing disclosure");
             yield* transaction(
               recordUnlimitedAutoRenewalAuthorization(
@@ -2712,7 +3082,7 @@ for (const [result, year, customer] of [
                   Layer.mergeAll(
                     gateway,
                     accounting,
-                    PassPaymentTermsLive,
+                    PublishedPaymentDocumentsLive,
                     Layer.mock(CustomerDotyposAdapter, {
                       readCustomerProfile: () =>
                         Effect.succeed({

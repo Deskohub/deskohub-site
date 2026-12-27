@@ -79,8 +79,8 @@ const fetchReadyUpdate = (
  * `"updating"` only once an update or rollback needs to be fetched and
  * reloaded, and falls back to `"done"` on offline, error, or timeout. If a
  * slow download finishes after the launch wait expires, or reloading fails,
- * reports the ready update through `onLateReadyUpdate` so the in-app banner
- * can offer a restart.
+ * reports the ready update through `onLateReadyUpdate`, for required recovery
+ * and a prompt only after a later return to the app.
  */
 export const runLaunchUpdate = ({
   updates,

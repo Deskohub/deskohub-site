@@ -2,7 +2,6 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { apiOrigin, authClient } from "../auth/auth-client";
 import { appAccountConsentCheck } from "../consent/account-consent-check";
-import { appAnalyticsGate } from "../consent/app-analytics-gate.native";
 import { appAnalyticsConsent } from "../consent/use-analytics-consent";
 import { androidVersion } from "../updates/android-version";
 import { versionedApi } from "../updates/app-version";
@@ -24,7 +23,6 @@ export const customerApiTransportLayer = Layer.merge(
     ),
     readAnalyticsConsent: readNativeAnalyticsConsent({
       consent: appAnalyticsConsent,
-      gate: appAnalyticsGate,
       accountCheck: () => appAccountConsentCheck,
       readSession: () => authClient.$store.atoms.session?.get(),
     }),

@@ -88,19 +88,18 @@ describe("syntheticStorage retention mode", () => {
         body: call.init.body,
       });
       if (call.url.searchParams.get("name") === "intercepted.json") {
-        return new Response("custom", { status: 202 });
+        return new Response(null, { status: 204 });
       }
       return undefined;
     });
 
     const controller = new AbortController();
-    const intercepted = await storage.request(uploadUrl("intercepted.json"), {
+    await storage.request(uploadUrl("intercepted.json"), {
       method: "POST",
       body: "skip",
       signal: controller.signal,
     });
-    expect(intercepted.status).toBe(202);
-    expect(await intercepted.text()).toBe("custom");
+    expect(storage.objects.has("intercepted.json")).toBe(false);
 
     const created = await storage.request(
       uploadUrl("stack/stage/row.json", "0"),
@@ -179,7 +178,7 @@ describe("foundationProvider and initialServiceSandbox retention mode", () => {
     expect((await createRequestedFoundation(lowRun.options)).state).toBe(
       "foundation-created"
     );
-    expect(low.calls).toBeUndefined();
+    expect(() => low.calls ?? []).toThrow("Request history was not recorded");
     expect(() => low.storage.calls).toThrow("Request history was not recorded");
     expect(low.writes.length).toBe(full.writes.length);
     expect(low.callCount()).toBe(full.callCount());
@@ -229,7 +228,10 @@ describe("drainStorageFixture and journey opt-ins", () => {
       );
       expect(response.status).toBe(200);
       if (recordCalls) expect(current.calls).toHaveLength(1);
-      else expect(current.calls).toBeUndefined();
+      else
+        expect(() => current.calls ?? []).toThrow(
+          "Request history was not recorded"
+        );
     }
   );
 
@@ -239,7 +241,7 @@ describe("drainStorageFixture and journey opt-ins", () => {
     expect((await createRequestedFoundation(run.options)).state).toBe(
       "foundation-created"
     );
-    expect(mock.calls).toBeUndefined();
+    expect(() => mock.calls ?? []).toThrow("Request history was not recorded");
     expect(() => mock.storage.calls).toThrow(
       "Request history was not recorded"
     );

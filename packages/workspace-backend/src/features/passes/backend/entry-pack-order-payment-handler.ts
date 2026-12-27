@@ -40,6 +40,7 @@ import {
   insertPaymentAttempt,
   markPaymentAttemptPaid,
   markPaymentAttemptTerminal,
+  recordPaymentSessionFailure,
 } from "../../checkout/backend/repositories/payment-attempt-writes";
 import type { PaymentLifecycleRepositoryError } from "../../checkout/backend/repositories/payment-lifecycle.repository";
 import {
@@ -565,9 +566,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
           .set({ paidAt: newCapture.paidAt })
           .where(eq(orders.id, orderId));
       }
-      const refundAllowsRecovery =
-        attempt.refundState === "not_required" ||
-        isUnsolicitedPartialPassRefund(attempt);
+      const refundAllowsRecovery = attempt.refundState === "not_required";
       if (
         canRecover &&
         capturedAt &&
@@ -615,7 +614,9 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         !canRecover ||
         !capturedAt ||
         prep === "unavailable" ||
-        (prep === "ready" && refundAllowsRecovery)
+        (prep === "ready" && refundAllowsRecovery) ||
+        // Part of the money already went back, so staff return the rest.
+        isUnsolicitedPartialPassRefund(attempt)
       ) {
         yield* requireFullPassRefund(attempt, yield* currentInstant);
       }
@@ -691,6 +692,8 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       transaction(admit(input).pipe(Effect.provide(services))),
     attachProviderSession: (input) =>
       attachPaymentProviderSession(input).pipe(Effect.provide(services)),
+    recordSessionFailure: (input) =>
+      recordPaymentSessionFailure(input).pipe(Effect.provide(services)),
     markPaid: (input) =>
       transaction(
         Effect.gen(function* () {
@@ -774,9 +777,10 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
     fulfill,
     scheduleFulfillment: ({ orderId }) =>
       fulfill(orderId).pipe(
-        Effect.catch(() =>
+        Effect.catch((cause) =>
           Effect.logWarning("Entry pack fulfillment could not complete", {
             orderId,
+            cause,
           })
         )
       ),

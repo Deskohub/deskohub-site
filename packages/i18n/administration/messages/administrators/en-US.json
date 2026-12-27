@@ -18,6 +18,7 @@
   "administratorsGrantGranted": "{email} now has the administrator role.",
   "administratorsGrantAlreadyAdministrator": "{email} already has the administrator role. Nothing changed.",
   "administratorsGrantAccountNotFound": "No Deskohub account signs in with this email. Ask the person to sign in to Deskohub once with this email, then try again.",
+  "administratorsGrantReviewAccount": "This email belongs to an app-directory review account. A review account can't hold the administrator role. Enter a different email.",
   "administratorsGrantFailed": "The administrator role could not be granted. Try again.",
   "administratorsEmailRequired": "Enter an email address.",
   "administratorsEmailInvalid": "Enter a valid email address.",

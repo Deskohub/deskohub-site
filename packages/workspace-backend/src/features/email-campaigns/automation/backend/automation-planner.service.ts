@@ -26,6 +26,7 @@ import {
   type AutomationConditionPlan,
   AutomationConditionPlanning,
 } from "./automation-condition-planning.service";
+import { pruneFireAddresses } from "./automation-fire-addresses";
 import {
   type AutomationIntakePlan,
   AutomationIntakePlanning,
@@ -72,6 +73,7 @@ type AutomationPlanSummary = {
     readonly units: number;
     readonly previews: number;
     readonly events: number;
+    readonly fireAddresses: number;
   };
   readonly promoted: number;
   readonly inFlightByKind: Readonly<Record<string, number>>;
@@ -288,12 +290,17 @@ export class AutomationPlanner extends Context.Service<
                 )
               )
               .returning({ id: customerEvents.id }),
+            fireAddresses: pruneFireAddresses(db, {
+              at,
+              fireLimit: housekeepingBatchSize,
+            }),
           })
         ).pipe(
           Effect.map((pruned) => ({
             units: pruned.units.length,
             previews: pruned.previews.length,
             events: pruned.events.length,
+            fireAddresses: pruned.fireAddresses.length,
           })),
           Effect.withSpan("automationPlanner.housekeeping")
         );

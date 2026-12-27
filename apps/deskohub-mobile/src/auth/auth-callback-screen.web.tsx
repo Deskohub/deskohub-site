@@ -10,6 +10,7 @@ import { LoadingIndicator } from "../ui/loading-indicator";
 import { type AuthCallback, withSignInMethod } from "./auth-callback";
 import { capturedAuthCallback } from "./auth-location.web";
 import type { NativeHandoffRequest } from "./native-handoff-request";
+import { asksForSignOut, RefusedSessionStep } from "./refused-session-step";
 import { webSignInFailureMessage } from "./sign-in-failure-message";
 import { useAuthSession } from "./use-auth-session";
 import {
@@ -146,6 +147,13 @@ export function AuthCallbackScreen() {
   }, [appUrl]);
 
   const failure = firstFailure(handoff.state, verify.state);
+  const asksToSignOut = asksForSignOut(
+    session,
+    verify.state.status !== "failed",
+    failure
+  );
+  if (asksToSignOut) return <RefusedSessionStep />;
+
   const verifying =
     verify.state.status === "idle" ||
     verify.state.status === "running" ||

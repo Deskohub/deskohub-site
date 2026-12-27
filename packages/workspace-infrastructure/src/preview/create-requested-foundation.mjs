@@ -52,27 +52,27 @@ async function confirmFoundation({ stillRequested }, { checkpoint }, { receipt, 
   return { state: "foundation-created", ...target };
 }
 
-async function initializeDatabase({ stillRequested }, { prepared, checkpoint }, { receipt }) {
+async function initializeFoundationSecrets({ stillRequested }, { prepared, checkpoint }, { receipt }) {
   if (!stillRequested()) return refuse("request-stale-after-create");
-  const pin = await checkpoint.prepareDatabase(receipt);
+  const pin = await checkpoint.prepareFoundationSecrets(receipt);
   if (!stillRequested()) return refuse("request-stale-after-create");
   if (pin.state !== "pinned") return pin;
   const services = await registerInitialPreviewServices(prepared, pin.database);
-  return services ? pin : refuse("database-unconfirmed");
+  return services ? pin : refuse("foundation-unconfirmed");
 }
 
-async function confirmDatabase(current, stage, applied) {
-  const pin = await initializeDatabase(current, stage, applied);
+async function confirmFoundationSecrets(current, stage, applied) {
+  const pin = await initializeFoundationSecrets(current, stage, applied);
   if (pin.state !== "pinned") return pin;
   const confirmed = await pin.recheck();
   if (!current.stillRequested()) return refuse("request-stale-after-create");
-  if (!confirmed) return refuse("database-unconfirmed");
+  if (!confirmed) return refuse("foundation-unconfirmed");
   return { state: "database-initialized", ...applied.target };
 }
 
 async function applyServices(current, stage, applied, frontend) {
   const { scope, stillRequested } = current;
-  const pin = await initializeDatabase(current, stage, applied);
+  const pin = await initializeFoundationSecrets(current, stage, applied);
   if (pin.state !== "pinned") return pin;
   const initial = frontend.installed && await provisionInitialRecord({
     current, prepared: stage.prepared, pin, access:frontend.access,
@@ -159,7 +159,7 @@ export const createRequestedFoundation = (input) =>
   create(input, confirmFoundation).catch(() => refuse("foundation-unconfirmed"));
 
 export const createRequestedFoundationAndDatabase = (input) =>
-  create(input, confirmDatabase).catch(() => refuse("database-unconfirmed"));
+  create(input, confirmFoundationSecrets).catch(() => refuse("foundation-unconfirmed"));
 
 // Protected continuation only. No CLI, workflow, activation or automatic
 // recovery. The queues stay in draining mode even on success.

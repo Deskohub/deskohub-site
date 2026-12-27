@@ -22,6 +22,7 @@ import {
   findTableInviteeRemovalControlProblem,
   hasReservationAccessCode,
   hasTeamTableStatusAttendees,
+  hasUpcomingReservationAccess,
   selectWorkspaceE2ETableSeats,
 } from "./table";
 
@@ -321,6 +322,17 @@ test.skipIf(!chromiumAvailable)(
       })
     ).toBe(true);
     expect(await requirePage().evaluate(hasReservationAccessCode)).toBe(true);
+    expect(await requirePage().evaluate(hasUpcomingReservationAccess)).toBe(
+      false
+    );
+
+    await requirePage().setContent(
+      '<section data-reservation-access=""><p data-reservation-access-upcoming="">Later</p></section>'
+    );
+    expect(await requirePage().evaluate(hasReservationAccessCode)).toBe(false);
+    expect(await requirePage().evaluate(hasUpcomingReservationAccess)).toBe(
+      true
+    );
 
     await requirePage().setContent(
       `<div data-office-status-people><ul><li><span>${firstInvitee}</span><button type="button">Remove</button></li></ul></div>`

@@ -13,7 +13,9 @@ import {
   formatReservationDisplayDateTimeRange,
 } from "@/features/reservation/reservation-date";
 import { reservationStatusPath } from "@/features/reservation/routes";
+import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
 import { Button } from "@/shared/components/ui/button";
+import { KeptUpcomingAccess } from "./kept-upcoming-access";
 import { ReservationAccessAddress } from "./reservation-access-address";
 
 type ReservationAccessPageProps = {
@@ -31,7 +33,10 @@ const formatAccessDay = (day: string, locale: Locale) =>
   });
 
 function formatAccessWindow(
-  access: Extract<ReservationAccessViewModel, { state: "available" }>,
+  access: Extract<
+    ReservationAccessViewModel,
+    { state: "available" | "upcoming" }
+  >,
   locale: Locale
 ) {
   if (access.teamTable) {
@@ -79,15 +84,21 @@ export function ReservationAccessPage({
   const isGuest =
     access.state !== "invalid_link" && access.viewer === "invitee";
   const bookerName =
-    access.state === "available" ? access.bookedBy?.name : undefined;
+    access.state === "available" || access.state === "upcoming"
+      ? access.bookedBy?.name
+      : undefined;
   const teamTable =
     access.state === "invalid_link" ? undefined : access.teamTable;
   const product = teamTable
     ? getWorkspaceTableProductTitle(locale)
     : getWorkspaceOfficeProductTitle(locale);
+  const reopensLink = access.state === "invalid_link" && access.reopenLink;
   const title = {
     available: m.reservationAccessTitle({}, { locale }),
-    invalid_link: m.reservationAccessInvalidLinkTitle({}, { locale }),
+    upcoming: m.reservationAccessUpcomingTitle({}, { locale }),
+    invalid_link: reopensLink
+      ? m.reservationAccessReopenLinkTitle({}, { locale })
+      : m.reservationAccessInvalidLinkTitle({}, { locale }),
     unavailable: m.reservationAccessUnavailableTitle({}, { locale }),
   }[access.state];
   const reservationStatusHref = `/${locale}${reservationStatusPath}/${encodeURIComponent(orderId)}`;
@@ -132,9 +143,27 @@ export function ReservationAccessPage({
                 <span className="font-semibold">{teamTable.name}</span>
               </p>
             )}
+            {access.state === "upcoming" && (
+              <p
+                className="mt-5 text-lg leading-8 text-navy-blue/70"
+                data-reservation-access-upcoming=""
+              >
+                {m.reservationAccessUpcomingLead(
+                  {
+                    shownFrom: formatReservationDisplayDateTime(
+                      access.codeShownFrom,
+                      locale
+                    ),
+                  },
+                  { locale }
+                )}
+              </p>
+            )}
             {access.state === "invalid_link" && (
               <p className="mt-5 text-lg leading-8 text-navy-blue/70">
-                {m.reservationAccessInvalidLinkLead({}, { locale })}
+                {reopensLink
+                  ? m.reservationAccessReopenLinkLead({}, { locale })
+                  : m.reservationAccessInvalidLinkLead({}, { locale })}
               </p>
             )}
             {access.state === "unavailable" && (
@@ -172,6 +201,22 @@ export function ReservationAccessPage({
           </div>
         )}
 
+        {access.state === "upcoming" && (
+          <>
+            {/* A page left open shows the PIN by itself once the day starts. */}
+            <RouteAutoRefresh
+              enabled={false}
+              intervalMs={30_000}
+              refreshAt={access.codeShownFrom.toString()}
+              refreshOnFocus
+              whenReachable
+            />
+            <p className="mt-10 text-center font-mono text-sm text-navy-blue/60">
+              {formatAccessWindow(access, locale)}
+            </p>
+          </>
+        )}
+
         {isGuest ? (
           <ReservationAccessAddress locale={locale} />
         ) : (
@@ -187,16 +232,28 @@ export function ReservationAccessPage({
     </section>
   );
 
-  return presentation === "modal" ? (
-    content
-  ) : (
-    <CheckoutFlowLayout
-      activeStepKey="complete"
-      locale={locale}
-      // An invited person never went through checkout, so the page shows no steps.
-      steps={isGuest ? false : undefined}
+  const page =
+    presentation === "modal" ? (
+      content
+    ) : (
+      <CheckoutFlowLayout
+        activeStepKey="complete"
+        locale={locale}
+        // An invited person never went through checkout, so the page shows no steps.
+        steps={isGuest ? false : undefined}
+      >
+        {content}
+      </CheckoutFlowLayout>
+    );
+
+  return (
+    <KeptUpcomingAccess
+      isUpcoming={access.state === "upcoming"}
+      isReadFailure={
+        access.state === "unavailable" && access.reason === "lookup-failed"
+      }
     >
-      {content}
-    </CheckoutFlowLayout>
+      {page}
+    </KeptUpcomingAccess>
   );
 }

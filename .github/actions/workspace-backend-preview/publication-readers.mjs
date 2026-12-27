@@ -1,12 +1,13 @@
-import { accessTokenPattern } from "./inventory-evidence.mjs";
+import { accessTokenPattern, ownEnumerableValue } from "./inventory-evidence.mjs";
 
 // Retain the presence of the reader, even when it is malformed. A broken
 // installation can never turn into a standalone publication.
-export function bindingReaders(input) {
-  if (!("bindingJournalToken" in input)) return {};
-  const field = Object.getOwnPropertyDescriptor(input, "bindingJournalToken");
-  return { bindingJournalToken: field?.enumerable ? field.value : undefined };
-}
+export const optionalPublicationReader = (input, name) =>
+  name in input ? { [name]: ownEnumerableValue(input, name) } : {};
+
+export const bindingReaders = (input) =>
+  optionalPublicationReader(input, "bindingJournalToken");
+
 export const publicationTokens = (context) => [
   context.approvalAccessToken,
   context.sandboxAccessToken,

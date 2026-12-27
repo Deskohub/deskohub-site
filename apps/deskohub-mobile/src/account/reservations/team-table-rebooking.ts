@@ -3,7 +3,10 @@ import {
   CustomerTeamTableSelection,
 } from "@deskohub/workspace-customer-api";
 import { Schema } from "effect";
-import { teamTableBookAgainHref } from "../../booking/booking-preselection";
+import {
+  teamTableBookAgainHref,
+  teamTableSeatsHref,
+} from "../../booking/booking-preselection";
 import { bookFamilyHref } from "../../booking/booking-routes";
 import {
   addDays,
@@ -61,11 +64,20 @@ export const teamTableSelectionOfReservation = ({
     : undefined;
 };
 
-export const teamTableRebookingHref = (
-  reservation: Parameters<typeof teamTableSelectionOfReservation>[0]
-) => {
+/**
+ * Book again on the booked slot, or on only its seats when the slot can't be
+ * booked as it was, as the website does.
+ */
+export const teamTableRebookingHref = ({
+  seats,
+  ...reservation
+}: Parameters<typeof teamTableSelectionOfReservation>[0] & {
+  readonly seats?: number | null | undefined;
+}) => {
   const selection = teamTableSelectionOfReservation(reservation);
-  return selection === undefined
+  if (selection !== undefined) return teamTableBookAgainHref(selection);
+  const bookedSeats = reservation.product?.seats ?? seats;
+  return bookedSeats === undefined || bookedSeats === null
     ? bookFamilyHref("table")
-    : teamTableBookAgainHref(selection);
+    : teamTableSeatsHref(bookedSeats);
 };

@@ -11,6 +11,7 @@ import {
   type DotyposTable,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import { getBookingsWithCapacityClaims } from "@deskohub/workspace-backend/features/passes/backend/pass-day-capacity-bookings";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import {
@@ -23,10 +24,11 @@ import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-util
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { workspaceProductMonitorOptionTableTags } from "@/features/checkout/product-catalog";
 import { orderIdSchema } from "@/features/order";
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
+import { unreleasedTeamTables } from "@/features/team-table/backend/team-table-services.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { getBookingsWithPassDayIntents } from "./pass-day-capacity-bookings";
 import {
   getBookableUnlimitedStartMatrix,
   getBookableUnlimitedStarts,
@@ -38,6 +40,22 @@ import {
   listUnlimitedPassDayHolds,
   matchesUnlimitedPassDayHold,
 } from "./unlimited-pass-dotypos-holds";
+
+/** The seats provider records and pass days take, without other local claims. */
+const getBookingsWithPassDayIntents = (
+  records: Parameters<typeof getBookingsWithCapacityClaims>[0],
+  passDayIntents: readonly PendingPassDayCapacity[],
+  supersededOrderIds?: Parameters<typeof getBookingsWithCapacityClaims>[2]
+) =>
+  getBookingsWithCapacityClaims(
+    records,
+    {
+      passDayIntents,
+      localTableClaims: [],
+      teamTableReservationIds: new Set(),
+    },
+    supersededOrderIds
+  );
 
 const startDate = Temporal.PlainDate.from("2099-03-29");
 const nextDate = startDate.add({ days: 1 });
@@ -101,6 +119,7 @@ const capacityLayer = (input: {
     Layer.mock(WorkspaceReservationRepository, {
       selectExpiredHoldDotyposReservationIds: () => Effect.succeed([]),
       selectLocalTableCapacity: () => Effect.succeed([]),
+      selectTeamTableDotyposReservationIds: () => Effect.succeed([]),
       selectPendingPassDayCapacity: () => Effect.succeed(input.intents ?? []),
     }),
     Layer.succeed(GoogleCalendarWorkspaceLimitationsService, {
@@ -142,7 +161,7 @@ test("loads one calendar inventory and ignores only the named draft's durable cl
   const after = await Effect.runPromise(
     getBookableUnlimitedStartMatrix({
       ...range,
-      supersedeOrderId: passId,
+      supersededOrderIds: new Set([passId]),
     }).pipe(Effect.provide(services))
   );
   expect(reads).toBe(2);
@@ -254,7 +273,7 @@ test.each([
     {
       startDate,
       selection: { tier: "reserved-desk" },
-      preferredDeskId: otherDesk.id,
+      preferredDeskIds: [otherDesk.id],
     },
     Effect.succeed
   ).pipe(Effect.provide(services), Effect.runPromise);
@@ -367,7 +386,11 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
     note: record.note?.replace(generation, crypto.randomUUID()),
   };
   expect(
-    getBookingsWithPassDayIntents([previous, record], [intent], passId)
+    getBookingsWithPassDayIntents(
+      [previous, record],
+      [intent],
+      new Set([passId])
+    )
   ).toHaveLength(2);
   const copied = { ...record, id: previous.id };
   const repeated = getBookingsWithPassDayIntents([record, record], [intent]);
@@ -379,20 +402,20 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
     )
   ).toEqual([otherOpenTable.id, openTable.id]);
   expect(
-    getBookingsWithPassDayIntents([record, copied], [intent], passId)
+    getBookingsWithPassDayIntents([record, copied], [intent], new Set([passId]))
   ).toHaveLength(3);
   expect(
     getBookingsWithPassDayIntents(
       [record, copied],
       [{ ...intent, providerReservationId: record.id }],
-      passId
+      new Set([passId])
     )
   ).toHaveLength(1);
   expect(
     getBookingsWithPassDayIntents(
       [copied],
       [{ ...intent, holdAmbiguous: true }],
-      passId
+      new Set([passId])
     )
   ).toHaveLength(2);
   expect(
@@ -423,7 +446,9 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
       })
     ).pipe(
       Effect.provide(
-        WorkspaceTableAssignmentService.Default.pipe(Layer.provide(services))
+        WorkspaceTableAssignmentService.WithoutPassDayMoves.pipe(
+          Layer.provide(services)
+        )
       ),
       Effect.runPromise
     );
@@ -473,6 +498,12 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
   ).pipe(
     Effect.provide(
       WorkspaceAvailabilityService.Default.pipe(
+        Layer.provide(
+          Layer.merge(
+            unreleasedTeamTables,
+            CoworkPassesReleaseGate.fromDecision(false)
+          )
+        ),
         Layer.provide(Layer.mergeAll(services, advisory))
       )
     ),

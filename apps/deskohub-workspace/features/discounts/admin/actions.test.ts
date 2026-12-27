@@ -163,6 +163,24 @@ describe("mutateDiscountAdmin", () => {
     ]);
   });
 
+  test("records who deleted which discount, and that a change failed", async () => {
+    const id = "019c91dd-c560-7e55-b9d8-c95065efd51d";
+    const before = access.recordedActions().length;
+    administration = { deleteDiscount: () => recordMutation(Effect.void) };
+    await mutateDiscountAdmin({ kind: "delete-discount", id });
+    administration = { deleteDiscount: () => Effect.die("unexpected") };
+    await mutateDiscountAdmin({ kind: "delete-discount", id });
+
+    const recorded = {
+      changedRecordId: id,
+      caller: { actor: access.administrator, channel: { _tag: "AdminUi" } },
+    };
+    expect(access.recordedActions().slice(before)).toMatchObject([
+      { ...recorded, end: { outcome: "succeeded" } },
+      { ...recorded, end: { outcome: "defect" } },
+    ]);
+  });
+
   test("words a failed mutation for the operator and revalidates nothing", async () => {
     const missing = new DiscountAdminNotFoundError({
       resource: {

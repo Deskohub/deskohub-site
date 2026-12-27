@@ -56,6 +56,7 @@ const orderWithBackOfficeRefund: AdministrationOrder = {
   providerAvailable: true,
   providerStatus: "available",
   link: null,
+  passLink: null,
 };
 
 const orderUnavailable: AdministrationOrder = {
@@ -64,6 +65,7 @@ const orderUnavailable: AdministrationOrder = {
   providerAvailable: false,
   providerStatus: "unavailable",
   link: null,
+  passLink: null,
 };
 
 const titles = (items: readonly { readonly title: string }[]) =>

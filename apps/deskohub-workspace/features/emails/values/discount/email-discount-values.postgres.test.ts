@@ -379,12 +379,6 @@ describe.skipIf(!database)(
       expect(await codesFor(unsent.dotyposCustomerId)).toEqual([
         expect.objectContaining({ code: unsentCode, enabled: false }),
       ]);
-      const [mirror] = (
-        await pool.query("select enabled from discount_codes where code = $1", [
-          unsentCode,
-        ])
-      ).rows;
-      expect(mirror.enabled).toBe(false);
       expect(await issuanceRow(unsent.preparationId)).toMatchObject([
         { state: "disabled", code: unsentCode },
       ]);
@@ -645,9 +639,10 @@ describe.skipIf(!database)(
             .returning({ id: discountApplications.id })
         );
         const [{ id: codeId }] = (
-          await pool.query("select id from discount_codes where code = $1", [
-            code,
-          ])
+          await pool.query(
+            "select d.id from discount_codes d join promotion_codes p on p.id = d.promotion_code_id where p.code = $1",
+            [code]
+          )
         ).rows;
         const now = Temporal.Now.instant();
         await Effect.runPromise(

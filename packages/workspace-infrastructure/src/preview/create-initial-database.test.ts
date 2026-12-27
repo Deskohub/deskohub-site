@@ -30,6 +30,7 @@ const scenario = (onEvent?: (event: string) => Response | undefined) => {
     suite,
     options,
     events: database.events,
+    settingsEvents: database.settingsEvents,
     deploy: () => createRequestedFoundationAndDatabase(options),
   };
 };
@@ -50,6 +51,24 @@ test("the ordinary foundation operation never asks for a connection, even with e
   expect((await deploy()).state).toBe("refused");
   expect(events).not.toContain("connection");
   expect(events).not.toContain("write");
+});
+
+test("a lost settings write reply identifies the uncertain step and never retries it", async () => {
+  const run = scenario((event) => {
+    if (event === "settings-write") throw new Error("reply lost");
+    return undefined;
+  });
+  expect(await run.deploy()).toEqual({
+    state: "refused",
+    reason: "settings-unconfirmed",
+  });
+  expect((await run.deploy()).state).toBe("refused");
+  expect(run.events.filter((event: string) => event === "write")).toHaveLength(
+    1
+  );
+  expect(
+    run.settingsEvents.filter((event: string) => event === "write")
+  ).toHaveLength(1);
 });
 
 test("withdrawn demand takes precedence over a failed final database recheck", async () => {
@@ -91,6 +110,10 @@ test("a protected first deployment uses the connection only after all creates an
     (event: string) => event === "connection" || event === "write"
   );
   expect(calls).toEqual(["connection", "write"]);
+  expect(
+    run.settingsEvents.filter((event: string) => event === "write")
+  ).toHaveLength(1);
+  expect(run.settingsEvents.slice(-2)).toEqual(["listed", "metadata"]);
   expect(run.events.slice(-4)).toEqual([
     "listed",
     "metadata",
@@ -103,6 +126,9 @@ test("a protected first deployment uses the connection only after all creates an
     ).toBe(false);
   }
   expect((await run.deploy()).state).toBe("refused");
+  expect(
+    run.settingsEvents.filter((event: string) => event === "write")
+  ).toHaveLength(1);
   expect(run.mock.writes).toHaveLength(previewFoundationLogicalIds.length);
   expect(run.events.filter((event: string) => calls.includes(event))).toEqual(
     calls
@@ -154,15 +180,15 @@ for (const fault of [
   );
 }
 
-for (const fault of [
-  "lost-reply",
-  "permission",
-  "approval",
-  "demand",
-  "stage-drift",
-  "extra-version",
-  "unreadable",
-]) {
+for (const [fault, reason] of [
+  ["lost-reply", "database-unconfirmed"],
+  ["permission", "database-unconfirmed"],
+  ["approval", "foundation-unconfirmed"],
+  ["demand", "request-stale-after-create"],
+  ["stage-drift", "foundation-unconfirmed"],
+  ["extra-version", "database-unconfirmed"],
+  ["unreadable", "database-unconfirmed"],
+] as const) {
   test(
     "a possible write is never repeated or repaired — " + fault,
     async () => {
@@ -186,14 +212,9 @@ for (const fault of [
           return Response.json({}, { status: 503 });
         return undefined;
       });
-      expect(await run.deploy()).toEqual({
-        state: "refused",
-        reason:
-          fault === "demand"
-            ? "request-stale-after-create"
-            : "database-unconfirmed",
-      });
+      expect(await run.deploy()).toEqual({ state: "refused", reason });
       expect(["refused", "skipped"]).toContain((await run.deploy()).state);
+      expect(run.settingsEvents).not.toContain("write");
       expect(
         run.events.filter(
           (event: string) =>

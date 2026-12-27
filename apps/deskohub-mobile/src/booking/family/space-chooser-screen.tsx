@@ -27,7 +27,7 @@ import {
   SpaceCardsSkeleton,
   spaceDates,
 } from "./space-cards";
-import { spaceCardHref, spaceCards } from "./space-chooser";
+import { type SpaceCard, spaceCardHref, spaceCards } from "./space-chooser";
 
 /**
  * The Book tab's root: under its masthead, a card for each space the
@@ -44,9 +44,32 @@ export function SpaceChooserScreen() {
   const teamTable = useAtomValue(teamTableOfferingsAtom(locale));
   const now = useAtomValue(bookingClockAtom);
   const today = pragueToday(now);
+  const team = AsyncResult.isSuccess(teamTable) ? teamTable.value : undefined;
   const chosenDate = Option.getOrUndefined(
     bookingDatePreselectionOf(useLocalSearchParams())
   );
+  const spacesOnDate = (cards: ReadonlyArray<SpaceCard>) => {
+    const date =
+      chosenDate && includesDay(spaceDates(today, cards, team), chosenDate)
+        ? chosenDate
+        : today;
+    return {
+      date,
+      spaces: (
+        <SpaceCards
+          cards={cards}
+          locale={locale}
+          today={today}
+          date={date}
+          onDateChange={(date) => router.setParams({ date })}
+          readCoworkAvailability
+          onOpen={(card, date) => router.push(spaceCardHref(card, date))}
+          teamTable={team}
+          onOpenTeamTable={(date) => router.push(teamTableBookingHref(date))}
+        />
+      ),
+    };
+  };
   return (
     <ScrollScreen
       overlap={false}
@@ -77,34 +100,17 @@ export function SpaceChooserScreen() {
             />
           }
           failedTitle={m.booking_spaces_load_failed({}, { locale })}
+          withoutCatalog={
+            team?.offerings.length ? spacesOnDate([]).spaces : null
+          }
         >
           {(catalog) => {
-            const cards = spaceCards(catalog.offerings);
-            const team = AsyncResult.isSuccess(teamTable)
-              ? teamTable.value
-              : undefined;
-            const date =
-              chosenDate &&
-              includesDay(spaceDates(today, cards, team), chosenDate)
-                ? chosenDate
-                : today;
+            const { date, spaces } = spacesOnDate(
+              spaceCards(catalog.offerings)
+            );
             return (
               <>
-                <SpaceCards
-                  cards={cards}
-                  locale={locale}
-                  today={today}
-                  date={date}
-                  onDateChange={(date) => router.setParams({ date })}
-                  readCoworkAvailability
-                  onOpen={(card, date) =>
-                    router.push(spaceCardHref(card, date))
-                  }
-                  teamTable={team}
-                  onOpenTeamTable={(date) =>
-                    router.push(teamTableBookingHref(date))
-                  }
-                />
+                {spaces}
                 {AsyncResult.isSuccess(passes) && (
                   <PassOfferCards
                     catalog={passes.value}
@@ -128,7 +134,20 @@ export function SpaceChooserScreen() {
 export function TodaySpaces({ today }: { readonly today: PragueDate }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const team = useAtomValue(teamTableOfferingsAtom(locale));
+  const teamTable = useAtomValue(teamTableOfferingsAtom(locale));
+  const team = AsyncResult.isSuccess(teamTable) ? teamTable.value : undefined;
+  const spaces = (cards: ReadonlyArray<SpaceCard>) => (
+    <SpaceCards
+      cards={cards}
+      locale={locale}
+      today={today}
+      date={today}
+      readCoworkAvailability
+      onOpen={(card, day) => router.push(spaceCardHref(card, day))}
+      teamTable={team}
+      onOpenTeamTable={(day) => router.push(teamTableBookingHref(day))}
+    />
+  );
   return (
     <BookingOfferingsView
       loading={
@@ -139,19 +158,9 @@ export function TodaySpaces({ today }: { readonly today: PragueDate }) {
         />
       }
       failedTitle={m.booking_spaces_load_failed({}, { locale })}
+      withoutCatalog={team?.offerings.length ? spaces([]) : null}
     >
-      {(catalog) => (
-        <SpaceCards
-          cards={spaceCards(catalog.offerings)}
-          locale={locale}
-          today={today}
-          date={today}
-          readCoworkAvailability
-          onOpen={(card, day) => router.push(spaceCardHref(card, day))}
-          teamTable={AsyncResult.isSuccess(team) ? team.value : undefined}
-          onOpenTeamTable={(day) => router.push(teamTableBookingHref(day))}
-        />
-      )}
+      {(catalog) => spaces(spaceCards(catalog.offerings))}
     </BookingOfferingsView>
   );
 }

@@ -2,6 +2,8 @@
 // one in-memory bucket with generations, conditional uploads and deletes,
 // and a log of every request. No network, no credentials.
 
+import { recordedRequests } from "./request-history.test-utils.mjs";
+
 export const syntheticToken = "synthetic-registry-state-token";
 
 export interface SyntheticObject {
@@ -141,8 +143,7 @@ export const syntheticStorage = (
   return {
     objects,
     get calls() {
-      if (!calls) throw new Error("Request history was not recorded");
-      return calls;
+      return recordedRequests(calls);
     },
     request,
     put,

@@ -345,15 +345,19 @@ describe.skipIf(!chromiumAvailable)("booking view", () => {
     const selection = {
       family: "table",
       date: bookingToday,
-      seats: 4,
+      seats: 3,
     } as const;
     const exact = { ...selection, start_time: "23:45", end_time: "00:15" };
-    const reservationUrl = `https://workspace.deskohub.test/reservation/table?date=${bookingToday}&seats=4&startTime=23%3A45&endTime=00%3A15`;
+    const reservationUrl = `https://workspace.deskohub.test/reservation/table?date=${bookingToday}&seats=3&startTime=23%3A45&endTime=00%3A15`;
     const { page, view, calls, linkOpened } = await openBookingView({
       locale,
       mode,
       initialResult: {
-        ...showBookingResult({ locale, mode, selection }),
+        ...showBookingResult({
+          locale,
+          mode,
+          selection: { family: "table", date: bookingToday },
+        }),
         offerings: [bookingTeamTableOffering],
       },
       answers: {
@@ -365,7 +369,7 @@ describe.skipIf(!chromiumAvailable)("booking view", () => {
             ...(start_time === undefined && {
               table: {
                 date: bookingToday,
-                seats: 4,
+                seats: 3,
                 slotMinutes: 15,
                 usableFrom: "00:00",
                 usableUntil: null,
@@ -380,14 +384,30 @@ describe.skipIf(!chromiumAvailable)("booking view", () => {
           toolResult({
             ...quoteResult(locale),
             family: "table",
+            total: { amount: 300, currency: "CZK" },
+            regular_price: { amount: 300, currency: "CZK" },
+            discount: { amount: 0, currency: "CZK" },
             reservation_url: reservationUrl,
           }),
       },
     });
     try {
+      const people = view.getByRole("spinbutton", {
+        name: m.bookingWidgetTeamTablePeopleLabel({}, { locale }),
+      });
+      const findTimes = view.getByRole("button", {
+        name: m.bookingWidgetFindTimes({}, { locale }),
+      });
+      await people.fill("5");
+      await findTimes.click();
       await view
-        .getByRole("button", { name: m.bookingWidgetFindTimes({}, { locale }) })
-        .click();
+        .getByText(
+          m.bookingWidgetTeamTablePeopleRange({ min: 2, max: 4 }, { locale })
+        )
+        .waitFor();
+      await capture(page, "team-table-too-many-people");
+      await people.fill("3");
+      await findTimes.click();
       await view
         .getByRole("combobox", {
           name: m.bookingWidgetStartTimeLabel({}, { locale }),
@@ -401,6 +421,7 @@ describe.skipIf(!chromiumAvailable)("booking view", () => {
           label: m.bookingWidgetNextDayTime({ time: "00:15" }, { locale }),
         });
       await checkAvailability(view, locale);
+      await capture(page, "team-table-quoted");
       await view
         .getByRole("link", {
           name: m.bookingWidgetOpenReservationPage({}, { locale }),

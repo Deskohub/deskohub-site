@@ -6,7 +6,7 @@ import {
   ReservationInviteeRpcs,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
-import { Cookies } from "effect/http";
+import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { rpcCustomerAuthentication } from "../account/backend/rpc-customer-authentication";
@@ -15,26 +15,24 @@ import {
   CustomerReservationLayers,
   type CustomerReservationServiceLayers,
 } from "../customer-api/customer-reservation-layers";
-import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
+import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import { addAuthorizedReservationInvitees } from "./backend/add-reservation-invitees";
 import { resendAuthorizedReservationInvitation } from "./backend/resend-reservation-invitation";
+import { InvitationResendRefused } from "./backend/reservation-invitations.service";
 
 /** The order, the caller's locale and the order's access cookie it sent. */
 const callerOrder = Effect.fnUntraced(function* (rawOrderId: string) {
-  const { locale, cookie } = yield* Caller;
+  const { locale } = yield* Caller;
   const orderId = workspaceReservationIdSchema.make(rawOrderId);
-  const accessCookie = Cookies.parseHeader(cookie ?? "")[
-    getReservationAccessCookieName(orderId)
-  ];
+  const accessCookie = yield* callerAccessCookie(orderId);
   return { orderId, locale, accessCookie };
 });
 
-/** Any failure but a refusal the client acts on reads as unavailable. */
-const unavailable = (code: string) => (cause: { readonly _tag: string }) =>
-  Effect.logWarning("Reservation invitation call failed", {
-    code,
-    errorTag: cause._tag,
-  }).pipe(Effect.andThen(Effect.fail(new ReservationInvitationUnavailable())));
+/** A refused resend other than a cooldown reads as unavailable, too. */
+const orUnavailable = answerFailure(
+  () => new ReservationInvitationUnavailable(),
+  (error) => error instanceof InvitationResendRefused
+);
 
 /**
  * The website's invitee handlers over the given reservation Layers. Each call
@@ -84,10 +82,7 @@ export const reservationInviteeRpcHandlersOver = (
               )
             );
           },
-          (effect) =>
-            collectCacheInvalidation(effect).pipe(
-              Effect.catch(unavailable("reservation.invitation.add-failed"))
-            )
+          (effect) => collectCacheInvalidation(effect).pipe(orUnavailable)
         ),
         "ReservationInvitees.resend": Effect.fnUntraced(
           function* ({ orderId: rawOrderId, inviteeId }) {
@@ -110,14 +105,17 @@ export const reservationInviteeRpcHandlersOver = (
                       status: "cooldown" as const,
                       retryAt: refused.refusal.retryAt.toString(),
                     })
-                  : Effect.fail(refused)
+                  : // The answer doesn't say why the resend was refused.
+                    Effect.andThen(
+                      Effect.logWarning("Invitation resend refused", {
+                        cause: refused,
+                      }),
+                      Effect.fail(refused)
+                    )
               )
             );
           },
-          (effect) =>
-            collectCacheInvalidation(effect).pipe(
-              Effect.catch(unavailable("reservation.invitation.resend-failed"))
-            )
+          (effect) => collectCacheInvalidation(effect).pipe(orUnavailable)
         ),
       });
     })

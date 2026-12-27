@@ -14,10 +14,12 @@ import type {
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Logger } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
+import { holdReleaseDotypos } from "./hold-release-dotypos.test-utils";
 import type { IReservationHoldCleanupService } from "./reservation-hold-cleanup.service";
 import {
   type ReservationHoldCleanupSchedulePayload,
@@ -164,6 +166,7 @@ const deliverToCleanup = async (
   ).pipe(
     Effect.provide(
       ReservationHoldCleanupService.Default.pipe(
+        Layer.provide(noSharedPaymentWindow),
         Layer.provide(UnpaidHoldRelease.Default),
         Layer.provide(lock.layer),
         Layer.provideMerge(
@@ -176,10 +179,13 @@ const deliverToCleanup = async (
             Layer.mock(ProviderPaymentFinalizationService, {}),
             Layer.mock(PaymentLifecycleRepository, {}),
             Layer.mock(CheckoutAnalytics, silentCheckoutAnalytics),
-            Layer.mock(DotyposService, {
-              getReservationStatus: mock(() => Effect.succeed("NEW" as const)),
-              cancelReservation: mock(() => Effect.void),
-            })
+            Layer.mock(
+              DotyposService,
+              holdReleaseDotypos({
+                getReservationStatus: () => Effect.succeed("NEW"),
+                cancelReservation: () => Effect.void,
+              })
+            )
           )
         )
       )
@@ -779,6 +785,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       ).pipe(
         Effect.provide(
           ReservationHoldCleanupService.Default.pipe(
+            Layer.provide(noSharedPaymentWindow),
             Layer.provide(UnpaidHoldRelease.Default),
             Layer.provide(makeRecordingAdvisoryLock().layer),
             Layer.provideMerge(
@@ -795,10 +802,13 @@ describe("ReservationHoldCleanupScheduleService", () => {
                 Layer.mock(ProviderPaymentFinalizationService, {}),
                 Layer.mock(PaymentLifecycleRepository, {}),
                 Layer.mock(CheckoutAnalytics, silentCheckoutAnalytics),
-                Layer.mock(DotyposService, {
-                  getReservationStatus: mock(getReservationStatus),
-                  cancelReservation,
-                })
+                Layer.mock(
+                  DotyposService,
+                  holdReleaseDotypos({
+                    getReservationStatus,
+                    cancelReservation,
+                  })
+                )
               )
             )
           )

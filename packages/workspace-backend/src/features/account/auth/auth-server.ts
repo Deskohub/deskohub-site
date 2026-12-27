@@ -519,6 +519,18 @@ function recordEntryPackGiftSignIn(
   );
 }
 
+/**
+ * Better Auth sets `emailVerified` on an existing login only at its owner's
+ * first verified sign-in, by email link or code. The login counts as created
+ * then, not when a gift purchase provisioned it.
+ */
+const dateFirstVerifiedSignIn = (update: {
+  readonly emailVerified?: boolean | undefined;
+}) =>
+  update.emailVerified === true
+    ? Promise.resolve({ data: { createdAt: new Date() } })
+    : Promise.resolve();
+
 /** Decodes the auth request context, the hooks' I/O boundary. */
 const decodeAuthContext = Schema.decodeUnknownOption(authContextSchema);
 
@@ -1370,6 +1382,18 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
         )
       ),
       after: createAuthMiddleware(async (ctx) => {
+        const { returned } = ctx.context;
+        if (
+          ctx.path === "/oauth2/token" &&
+          isAPIError(returned) &&
+          returned.statusCode === 503
+        ) {
+          await runEffect("account.agent-token.issue", { boundary: "route" })(
+            Effect.logWarning("An agent was asked to retry its token request", {
+              code: "account.agent-token.unavailable",
+            })
+          );
+        }
         await recordEntryPackGiftSignIn(ctx, config);
         return (
           completeAuthRequest(ctx) ??
@@ -1430,6 +1454,13 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
       ...makeCustomerAgentAuthorizationPlugins({
         resource: config.customerMcpResource,
         clientMetadataTransport: config.clientMetadataTransport,
+        onClientResolutionFailed: (failure) =>
+          runEffect("account.agent-client.resolve", { boundary: "route" })(
+            Effect.logWarning(
+              "An agent's client metadata couldn't be refreshed",
+              failure
+            )
+          ),
       }),
       googleSignIn({ enabled: config.googleSignIn !== undefined }),
       nativeSignIn({
@@ -1526,6 +1557,24 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
                 return { data: { ...user, id: accountId, locale } };
               }).pipe(Effect.provide(config.services))
             ),
+        },
+        update: {
+          before: dateFirstVerifiedSignIn,
+          // A failure is logged and never fails the sign-in; the account
+          // then keeps the date it was provisioned.
+          after: async (user) => {
+            const accountId = decodeAccountId(user.id);
+            if (!accountId) return;
+            await runEffectOrElse("account.customer-account.date", {
+              boundary: "route",
+              failureCode: "account.customer-account.date-failed",
+              orElse: () => undefined,
+            })(
+              Effect.flatMap(LoginLifecycleRecords, (records) =>
+                records.dateAccountFromLogin(accountId)
+              ).pipe(Effect.provide(config.services))
+            );
+          },
         },
       },
     },

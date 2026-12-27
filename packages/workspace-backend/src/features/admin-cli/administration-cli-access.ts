@@ -36,7 +36,8 @@ export const revokeCliSessions = Effect.fn("revokeCliSessions")(
 /**
  * Ends every CLI credential the account approved: withdraws the grant tokens
  * of its approved, unexchanged requests and revokes its sessions. Run it
- * with the grant removal, so a later re-grant can't revive either.
+ * with the grant removal, so a later re-grant can't revive either. Answers
+ * whether it ended any.
  */
 export const revokeAdministrationCliAccess = Effect.fn(
   "revokeAdministrationCliAccess"
@@ -44,7 +45,7 @@ export const revokeAdministrationCliAccess = Effect.fn(
   const { db } = yield* WorkspaceDatabase;
   // Tokens first: an exchange consuming one either commits before the
   // session sweep below reads its session, or finds the token gone.
-  yield* db
+  const withdrawn = yield* db
     .update(cliAuthenticationRequests)
     .set({ grantToken: null })
     .where(
@@ -53,6 +54,8 @@ export const revokeAdministrationCliAccess = Effect.fn(
         isNull(cliAuthenticationRequests.consumedAt),
         isNotNull(cliAuthenticationRequests.grantToken)
       )
-    );
-  yield* revokeCliSessions({ owner: accountId });
+    )
+    .returning({ id: cliAuthenticationRequests.id });
+  const revoked = yield* revokeCliSessions({ owner: accountId });
+  return { ended: withdrawn.length + revoked.length > 0 };
 });

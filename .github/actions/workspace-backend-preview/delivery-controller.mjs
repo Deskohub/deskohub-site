@@ -130,7 +130,12 @@ async function recordIntent(before, step, permission, owned) {
 }
 
 async function leafIdentity({ scope, stage, target }, step) {
-  if (step.kind === "secret") return { identity: stage.foundation.database.etag, version: target.created };
+  if (step.kind === "secret") {
+    const secret = stage.foundation[step.target];
+    const version = step.target === "database" ? target.created : stage.foundation.settingsVersion;
+    if (secret && version) return { identity: secret.etag, secret, version };
+    return;
+  }
   if (step.kind === "account") return { identity: stage.foundation.accounts[step.target].uniqueId };
   if (step.kind === "service") {
     const reader = { ...scope.reader, role: step.target };
@@ -168,7 +173,7 @@ async function applyStep(before, step, permission, apply) {
     ? await apply({ ...common, record: stage.record })
     : await apply({
         ...common, ...evidence, bindings: target.bindings, generations: stage.generations,
-        policyEtag: deliveryPolicy(stage, step), database: stage.foundation.database,
+        policyEtag: deliveryPolicy(stage, step),
         ...(scope.publication ? {history:scope.publication.history} : {}),
       });
   const project = record ? expectedRecordDelivery : expectedDelivery;
@@ -178,7 +183,7 @@ async function applyStep(before, step, permission, apply) {
 
 async function confirmStep(before, step, permission, { after, intent }) {
   const { context, scope, snapshot, source, target } = before;
-  const projected = step.kind === "secret" ? { ...target, created: undefined } : target;
+  const projected = step.id === "database-secret" ? { ...target, created: undefined } : target;
   const digest = drainIdentity(projected, after).evidence_digest;
   const confirmed = async () => {
     const current = await sampleClosedDrain(context);

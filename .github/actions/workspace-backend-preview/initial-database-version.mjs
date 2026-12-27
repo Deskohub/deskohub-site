@@ -18,7 +18,7 @@
 // Reasons: `invalid-input`, `not-empty`, `unauthorized`, `write-unconfirmed`.
 // Only `write-unconfirmed` may follow a request that changed the secret.
 import { isWriterConnection, maxPreviewConnectionBytes } from "./database-connection.mjs";
-import { confirmInitialDatabaseVersion, databaseSecretScope, isEmptyPreviewDatabase } from "./database-version.mjs";
+import { confirmInitialDatabaseVersion, databaseSecretScope, isEmptyPreviewDatabase } from "./secret-version.mjs";
 import { encodeAddVersionBody, runInitialSecretVersionWrite } from "./initial-secret-version.mjs";
 import { accessTokenPattern, databaseEndpointPattern, isObject, isString } from "./inventory-evidence.mjs";
 

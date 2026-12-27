@@ -1,6 +1,6 @@
 import Check from "lucide-react-native/icons/check";
 import Mail from "lucide-react-native/icons/mail";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { Badge } from "../../ui/badge";
@@ -10,6 +10,7 @@ import { ListGroup } from "../../ui/list";
 import { listRowLayout } from "../../ui/list-row-layout";
 import { Text } from "../../ui/text";
 import { color, radius, space } from "../../ui/tokens";
+import { useFontScale } from "../../ui/viewport";
 
 /**
  * The account's login email, read-only: the address whole, a Verified badge
@@ -26,7 +27,7 @@ export function LoginEmailCard({
   const locale = useAppLocale();
   // At large font sizes the badge takes its own line, still top right, so
   // the address keeps the card's width (as `ListRow` moves its badge).
-  const badgeAbove = useWindowDimensions().fontScale >= 1.3;
+  const badgeAbove = useFontScale() >= 1.3;
   const badge = (
     <Badge
       tone="positive"

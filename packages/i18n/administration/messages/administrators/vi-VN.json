@@ -18,6 +18,7 @@
   "administratorsGrantGranted": "Tài khoản {email} hiện đã có vai trò quản trị viên.",
   "administratorsGrantAlreadyAdministrator": "Tài khoản {email} đã có vai trò quản trị viên. Không có gì thay đổi.",
   "administratorsGrantAccountNotFound": "Không có tài khoản Deskohub nào đăng nhập bằng email này. Vui lòng đề nghị người đó đăng nhập Deskohub một lần bằng email này, rồi thử lại.",
+  "administratorsGrantReviewAccount": "Email này thuộc tài khoản đánh giá dành cho danh mục ứng dụng. Tài khoản đánh giá không thể có vai trò quản trị viên. Vui lòng nhập email khác.",
   "administratorsGrantFailed": "Không thể cấp vai trò quản trị viên. Vui lòng thử lại.",
   "administratorsEmailRequired": "Vui lòng nhập địa chỉ email.",
   "administratorsEmailInvalid": "Vui lòng nhập địa chỉ email hợp lệ.",

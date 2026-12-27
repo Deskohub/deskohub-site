@@ -57,7 +57,7 @@ export const reservationSelectionFields = {
   seats: Schema.optionalKey(
     Schema.Int.annotate({
       description:
-        "Number of seats. Required for Team Table and must match an offered table size. Defaults to 1 for an office.",
+        "Number of people who need a seat. Required for a Team Table: the number of people coming, at least 2, not the size of a table. The booking is priced per person and gets the smallest available table that fits. Defaults to 1 for an office.",
     }).check(Schema.isGreaterThanOrEqualTo(1))
   ),
 };

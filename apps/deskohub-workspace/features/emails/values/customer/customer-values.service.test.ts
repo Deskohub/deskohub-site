@@ -4,6 +4,8 @@ import { testEmailAddress } from "@deskohub/test-email";
 import {
   type EmailCustomerField,
   type EmailCustomerSelection,
+  EmailDocument,
+  EmailDocumentForPublication,
   type EmailValueDefinition,
   EmailValueName,
   emailCustomerFieldAtPath,
@@ -14,10 +16,17 @@ import {
   CustomerValueSource,
   CustomerValueUnavailable,
 } from "@deskohub/workspace-backend/features/emails/customer-value-source";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Result, Schema } from "effect";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
+import { renderEmailContent } from "@/features/emails/body/email-content";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
 import { CustomerValues, makeCustomerValues } from "./customer-values.service";
+
+const byDate = (direction: "asc" | "desc") => ({
+  path: ["createdAt"],
+  direction,
+});
 
 const customerId = Schema.decodeUnknownSync(dotyposCustomerIdSchema)(
   "synthetic-customer"
@@ -39,7 +48,7 @@ const definition = (
     name: Schema.decodeUnknownSync(EmailValueName)("synthetic_value"),
     source,
     customerShape: selectedEmailCustomerFields(source),
-    customerSortShape: sort,
+    ...(sort && { customerSortShape: sort }),
   };
 };
 const profile = {
@@ -177,6 +186,78 @@ describe("CustomerValues", () => {
       success: [{ code: "SYNTHETIC_NEW" }, { code: "SYNTHETIC_TIE" }],
     });
   });
+  test.each([
+    { value: { limit: 2 }, block: {} },
+    { value: { limit: 2 }, block: { limit: 1 } },
+    { value: { limit: 1 }, block: { limit: 3 } },
+    { value: { sort: byDate("desc") }, block: {} },
+    { value: { sort: byDate("asc"), limit: 2 }, block: {} },
+    { value: { sort: byDate("desc"), limit: 2 }, block: { limit: 1 } },
+    {
+      value: { sort: byDate("desc"), limit: 2 },
+      block: { sort: byDate("desc") },
+      fields: [["code"], ["createdAt"]],
+    },
+  ])(
+    "a list reads the same once its value's settings move to the block (%j)",
+    async ({ value, block, fields = [["code"]] }) => {
+      const source = {
+        kind: "customer",
+        path: ["profile", "codes"],
+        fields,
+        ...value,
+      } as const;
+      const draft = {
+        purpose: "marketing",
+        templateKey: "workspace",
+        structure: [
+          {
+            _tag: "List",
+            id: "list",
+            value: "synthetic_value",
+            fields: [{ field: ["code"], labelKey: "code" }],
+            ...block,
+          },
+        ],
+        translations: {
+          "cs-CZ": {
+            subject: [{ _tag: "Text", text: "Codes" }],
+            preheader: [],
+            texts: { code: [{ _tag: "Text", text: "Code" }] },
+          },
+        },
+        values: [{ name: "synthetic_value", source }],
+      };
+      const bodyOf = async (document: EmailDocument) => {
+        const [stored] = document.values;
+        if (stored?.source.kind !== "customer")
+          throw new Error("The document lost its customer value.");
+        const resolved = Result.getOrThrow(
+          await run({ definition: { ...stored, source: stored.source } })
+        );
+        const { body } = Result.getOrThrow(
+          renderEmailContent({
+            document,
+            locale: "cs-CZ",
+            values: { synthetic_value: { _tag: "Resolved", value: resolved } },
+          })
+        );
+        return renderToStaticMarkup(body);
+      };
+      // As published before: the value still sorts and limits.
+      const before = Schema.decodeUnknownSync(EmailDocument)({
+        ...draft,
+        values: [definition(source)],
+      });
+      const after = Schema.decodeUnknownSync(EmailDocumentForPublication)(
+        draft
+      );
+      expect(after.values[0]?.source).not.toContainAnyKeys(["sort", "limit"]);
+      const html = await bodyOf(before);
+      expect(html).toContain("SYNTHETIC_");
+      expect(await bodyOf(after)).toBe(html);
+    }
+  );
   test("sorts numeric data numerically and accepts empty lists", async () => {
     const selected = definition({
       kind: "customer",

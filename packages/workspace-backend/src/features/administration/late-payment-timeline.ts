@@ -3,13 +3,6 @@ import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features
 import type { LatePaymentRecoveryState } from "../../db/schema";
 import type { AdministrationTimelineItem } from "./administration-reservation-reads";
 
-/** A Nexi webhook that reported payment after Workspace released the reservation. */
-export type LatePaymentEventRow = {
-  readonly eventId: string;
-  readonly receivedAt: Temporal.Instant;
-  readonly reservationId: WorkspaceReservationId;
-};
-
 /** Workspace's attempt to fulfill a reservation that Nexi reported paid late. */
 export type LatePaymentRecoveryRow = {
   readonly paymentAttemptId: PaymentAttemptId;
@@ -19,20 +12,6 @@ export type LatePaymentRecoveryRow = {
   readonly verifiedPaidAt: Temporal.Instant;
   readonly completedAt: Temporal.Instant | null;
 };
-
-/** One timeline item for each late payment Nexi reported. */
-export const buildLatePaymentTimeline = (
-  events: readonly LatePaymentEventRow[]
-): readonly AdministrationTimelineItem[] =>
-  events.map((event) => ({
-    id: `late-payment-${event.eventId}`,
-    event: { source: "reservation", kind: "late_payment" },
-    title: "Late payment — refund required",
-    description:
-      "Nexi reported payment after Workspace released the reservation. The reservation was not fulfilled and the payment requires an operator refund.",
-    occurredAt: event.receivedAt.toString(),
-    tone: "warning",
-  }));
 
 /**
  * The timeline of each late-payment recovery: when it started and, once it

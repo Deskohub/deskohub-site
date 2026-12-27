@@ -5,6 +5,7 @@ import ExternalLink from "lucide-react-native/icons/external-link";
 import Mail from "lucide-react-native/icons/mail";
 import type { ReactElement } from "react";
 import { StyleSheet } from "react-native";
+import { TestWindowDimensions } from "../testing/window-dimensions";
 import { Badge } from "./badge";
 import { CheckboxRow } from "./checkbox";
 import { Icon } from "./icon";
@@ -218,6 +219,28 @@ describe("ListRow", () => {
     expect(
       (tree as ReactElement<HostProps>).props["aria-label"]
     ).toBeUndefined();
+  });
+
+  test.each([
+    [1, false],
+    [1.29999995, true],
+    [1.3, true],
+  ])("at text size %f a badge sits under the label: %p", (fontScale, under) => {
+    const tree = elementTree(
+      ListRow,
+      { label: "l", trailing: <Badge label="b" tone="positive" /> },
+      (node) => (
+        <TestWindowDimensions
+          value={{ width: 360, height: 780, scale: 3, fontScale }}
+        >
+          {node}
+        </TestWindowDimensions>
+      )
+    );
+    const holder = findAll(tree, "View")
+      .filter((view) => findAll(view, Badge).length > 0)
+      .at(-1);
+    expect(style(holder?.props).flexBasis === "100%").toBe(under);
   });
 
   test("an icon sits on a tile toned by the row", () => {
