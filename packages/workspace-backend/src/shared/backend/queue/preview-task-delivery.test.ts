@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
 import { previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Effect } from "effect";
-import { runtimeFor } from "./preview-task.test-utils";
+import { runtimeFor } from "../../preview-runtime.test-utils";
 import { previewTaskDelivery } from "./preview-task-delivery";
 import type {
   QueueDelivery,

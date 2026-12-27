@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Context, Effect, Layer, Scope, Semaphore } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import { inheritedLayerOr } from "../shared/backend/inherited-layer";
 import type { DatabasePool } from "./database-client";
 import { boundStatement, statementTimeoutOf } from "./statement-timeout";
 
@@ -285,13 +286,16 @@ export class WorkspaceDatabaseAdvisoryLock extends Context.Service<
       })
     );
 
-  /** Over the Workspace host's process-shared pool (`WorkspaceDatabase.Default`). */
-  static Default = Layer.unwrap(
-    Effect.promise(async () => {
-      const { workspaceDatabaseAdvisoryLockLayer } = await import(
-        "./database-provider"
-      );
-      return workspaceDatabaseAdvisoryLockLayer;
-    })
+  /** Keep the host's lock, with the same pool fallback as `WorkspaceDatabase.Default`. */
+  static Default = inheritedLayerOr(
+    this,
+    Layer.unwrap(
+      Effect.promise(async () => {
+        const { workspaceDatabaseAdvisoryLockLayer } = await import(
+          "./database-provider"
+        );
+        return workspaceDatabaseAdvisoryLockLayer;
+      })
+    )
   );
 }

@@ -5,6 +5,7 @@ import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { RestoredInvoicePlans } from "@deskohub/workspace-backend/features/accounting/backend/restored-invoice-plan";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -260,7 +261,9 @@ describe.skipIf(!database)(
           "@/features/reservation/backend/reservation-booking.test-utils"
         );
       const operation = prepareWorkspacePayState(input).pipe(
-        Effect.provide(services),
+        Effect.provide(
+          Layer.merge(services, makeRecordingAdvisoryLock().layer)
+        ),
         // A consenting visitor, so every outcome the booking captures reaches
         // PostHog.
         Effect.provideService(

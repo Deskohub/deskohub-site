@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Logger, Option, References } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { AgentTrafficEvents } from "../../shared/backend/agent-traffic/agent-traffic-events";
@@ -7,7 +7,7 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
 import { withWorkspaceRequestContext } from "../../shared/backend/workspace-request-context";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { inheritedConfiguration } from "../../shared/env/inherited-configuration";
+import { containerWebHandlerHost } from "../../shared/container-web-handler";
 import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -112,7 +112,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
   AgentToolsGateway,
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
-    const configuration = yield* inheritedConfiguration;
+    const assistantHost = yield* containerWebHandlerHost;
     const authority = yield* Effect.serviceOption(CustomerAgentTokenAuthority);
     if (auth === null || Option.isNone(authority)) return null;
     const processContext = yield* Effect.context<
@@ -169,17 +169,6 @@ export const AgentToolsGatewayContainer = Layer.effect(
       ),
       Layer.provide(assistantProcessServices)
     );
-    // The nested handlers have their own runtimes. Share the container's
-    // censored logger while keeping the handlers alive across tool calls.
-    const loggers = yield* Logger.CurrentLoggers;
-    const minimumLogLevel = yield* References.MinimumLogLevel;
-    const assistantHost = {
-      configuration,
-      layer: Layer.merge(
-        Layer.succeed(Logger.CurrentLoggers, loggers),
-        Layer.succeed(References.MinimumLogLevel, minimumLogLevel)
-      ),
-    };
     const administration = Layer.mergeAll(
       AdministrationAgentAccess.Default,
       // Previews read through the container's shared database pool.
@@ -268,7 +257,7 @@ export const AgentToolsGatewayContainer = Layer.effect(
             })
           ),
           withWorkspaceRequestContext(request.headers),
-          Effect.provide(configuration),
+          Effect.provide(assistantHost.configuration),
           Effect.catchCause((cause) =>
             Effect.logError("Agent tool MCP request failed", { cause }).pipe(
               Effect.as(new Response(null, { status: 500 }))
