@@ -1,6 +1,9 @@
-import { ConfigProvider, Context, Option } from "effect";
+import { Context, Option } from "effect";
 import { PreviewTaskPublication } from "./backend/queue/preview-task-publication";
-import type { Configuration } from "./env/inherited-configuration";
+import {
+  type Configuration,
+  explicitConfiguration,
+} from "./env/inherited-configuration";
 import { PreviewExternalProviders } from "./preview-external-providers";
 
 /**
@@ -16,11 +19,5 @@ export const previewHostConfiguration = (
   )
     return undefined;
 
-  // ConfigProvider is a Reference. Resolving its default here would copy
-  // process.env into a preview that supplied no settings of its own.
-  const provider = Context.getOrUndefined(
-    services,
-    ConfigProvider.ConfigProvider
-  );
-  return ConfigProvider.layer(provider ?? ConfigProvider.fromUnknown({}));
+  return explicitConfiguration(services);
 };
