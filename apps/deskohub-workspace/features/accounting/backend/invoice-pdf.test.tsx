@@ -4,6 +4,8 @@ import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { m } from "@/features/i18n";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
+import { formatInvoiceNumber, type InvoiceDocument } from "../invoice";
 import {
   makeCoworkInvoiceDocument,
   makeTestManualInvoiceDocument,
@@ -13,6 +15,78 @@ import { findInvoicePaymentAccount } from "../manual-invoice";
 import { renderInvoicePdf } from "./invoice-pdf";
 
 describe("invoice PDF", () => {
+  // Sequence 1 uses the digit 7 in the payment date before sequence 7
+  // needs it in the invoice number. Keep both renders in the same process.
+  const paidInvoice = (sequence: number, price = "1234.50") => ({
+    ...makeTestManualInvoiceDocument("en-US", price, {
+      status: "paid",
+      date: plainDateStringSchema.make("2026-12-27"),
+    }),
+    invoiceNumber: formatInvoiceNumber({ year: 2026, sequence }),
+  });
+
+  const checkInvoice = async (
+    document: InvoiceDocument,
+    cases: readonly InvoiceDocument[]
+  ) => {
+    const buffer = await Effect.runPromise(renderInvoicePdf(document));
+    const { pageCount, text } = await extractPdfText(buffer);
+    expectSinglePagePdf(buffer, pageCount);
+    expect(text).toContain(document.invoiceNumber);
+    expect(text).toContain(
+      getInvoicePresentation(document).total.replaceAll(/\s+/g, " ")
+    );
+    expect(text).toContain(document.buyer.legalName.normalize("NFKC"));
+    // A reader may expand ligatures even if the embedded mapping is wrong.
+    const raw = await extractPdfText(buffer, { disableNormalization: true });
+    expect(raw.text).toContain(document.buyer.legalName);
+    for (const other of cases) {
+      if (other !== document) expect(text).not.toContain(other.invoiceNumber);
+    }
+  };
+
+  test("keeps numbers and buyer names searchable after a different invoice", async () => {
+    const business = makeCoworkInvoiceDocument("cs-CZ", {
+      businessBuyer: true,
+    });
+    const english = makeTestManualInvoiceDocument("en-US", "6543.25");
+    const cases = [
+      paidInvoice(1),
+      paidInvoice(7),
+      {
+        ...business,
+        invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 97 }),
+      },
+      {
+        ...english,
+        buyer: { ...english.buyer, legalName: "Zdenek Cerny Office" },
+      },
+      {
+        ...english,
+        invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 879 }),
+        buyer: { ...english.buyer, legalName: "Case \uFB01le" },
+      },
+    ];
+
+    for (const document of cases) await checkInvoice(document, cases);
+  });
+
+  test("keeps concurrent invoices distinct when they share the same font", async () => {
+    const cases = [
+      paidInvoice(1),
+      paidInvoice(7, "7890.25"),
+      {
+        ...makeTestManualInvoiceDocument("cs-CZ", "9876.50"),
+        invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 97 }),
+      },
+      {
+        ...makeCoworkInvoiceDocument("cs-CZ", { businessBuyer: true }),
+        invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 879 }),
+      },
+    ];
+    await Promise.all(cases.map((document) => checkInvoice(document, cases)));
+  });
+
   test("renders a Czech business invoice with glyphs from the local font", async () => {
     const document = makeCoworkInvoiceDocument("cs-CZ", {
       businessBuyer: true,
@@ -83,7 +157,7 @@ describe("invoice PDF", () => {
   test("renders a paid manual invoice without payment instructions", async () => {
     const document = makeTestManualInvoiceDocument("cs-CZ", "450", {
       status: "paid",
-      date: "2026-08-20",
+      date: plainDateStringSchema.make("2026-08-20"),
     });
     const { text } = await extractPdfText(
       await Effect.runPromise(renderInvoicePdf(document))
