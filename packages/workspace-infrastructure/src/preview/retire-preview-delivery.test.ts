@@ -54,6 +54,32 @@ test("only the next verified retirement may run and each completion binds the ne
   expect(installedSettingsValue(database, accounts.api) === undefined).toBe(
     true
   );
+  // A grant alone cannot keep an invalid version readable or authorize a
+  // retirement. Restore the original version before advancing the journal.
+  const uploadsBefore = journals.uploads().length;
+  for (const [secret, read] of [
+    [database, installedDatabaseValue],
+    [settings, installedSettingsValue],
+  ] as const) {
+    const versions = secret.versions.versions;
+    const version = versions[0];
+    for (const drift of [
+      { clientSpecifiedPayloadChecksum: false },
+      { replicationStatus: { automatic: {} } },
+    ]) {
+      versions[0] = { ...version, ...drift };
+      try {
+        expect(read(secret, accounts.worker) === undefined).toBe(true);
+        expect(read(secret, accounts.api) === undefined).toBe(true);
+        expect(await retireNextPreviewDelivery(options)).toEqual(unverified);
+        expect(journals.uploads()).toHaveLength(uploadsBefore);
+        expect(writes).toHaveLength(0);
+        expect(approvals).toHaveLength(0);
+      } finally {
+        versions[0] = version;
+      }
+    }
+  }
   const grant = structuredClone(settings.accessPolicy);
   const requireStableSettings = async () => {
     const uploads = journals.uploads().length;

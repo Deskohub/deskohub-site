@@ -4,6 +4,7 @@ import { decodePreviewApplicationSettings } from "../../../packages/workspace-cl
 import { crc32c } from "../../../packages/workspace-cloud-run/src/crc32c.mjs";
 import { previewSandboxProjectNumber } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { neonProject } from "./provider-inventory.test-utils.mjs";
+import { databaseSecretScope, settingsSecretScope, verifiedInitialVersion } from "./secret-version.mjs";
 
 export const initialVersionTime = "2026-12-15T10:38:00Z";
 
@@ -22,9 +23,9 @@ function readInstalledValue(values, container, account) {
   const versions = container.versions?.versions;
   if (!Array.isArray(versions) || versions.length !== 1) return;
   const [version] = versions;
-  if (version?.state !== "ENABLED" ||
-      version.name !== installation.name || version.etag !== installation.etag ||
-      version.createTime !== installation.createTime) return;
+  const verified = verifiedInitialVersion(version, installation.scope);
+  if (!verified || version.name !== installation.name ||
+      verified.etag !== installation.etag || verified.createTime !== installation.createTime) return;
   return new TextDecoder().decode(installation.bytes);
 }
 
@@ -48,15 +49,15 @@ function decodeAddVersionPayload(body) {
   }
 }
 
-function installValue(values, parent, bytes, version, desired) {
-  if (!parent) {
+function installValue(values, parent, bytes, version, scope) {
+  if (!parent || !scope) {
     bytes.fill(0);
     return;
   }
-  const { api, worker } = desired.resources.service_accounts;
+  const { api, worker } = scope.canonical.resources.service_accounts;
   parent.versions.versions = [version];
   values.set(parent, {
-    bytes, name: version.name, createTime: version.createTime, etag: version.etag, accounts: [api, worker],
+    bytes, scope, name: version.name, createTime: version.createTime, etag: version.etag, accounts: [api, worker],
   });
 }
 
@@ -113,7 +114,7 @@ export function initialDatabaseFixture(desired, request, onEvent = () => {}, sec
         return Response.json({}, {status:400});
       }
       installed = true;
-      installValue(settingsValues, parent, decoded.bytes, settings, desired);
+      installValue(settingsValues, parent, decoded.bytes, settings, settingsSecretScope(desired));
       return observeSettings("write") ?? Response.json(settings);
     }
     if (init.method !== "GET") return Response.json({}, {status:405});
@@ -145,7 +146,7 @@ export function initialDatabaseFixture(desired, request, onEvent = () => {}, sec
         return Response.json({}, { status: 400 });
       }
       created = true;
-      installValue(databaseValues, parent, decoded.bytes, entry, desired);
+      installValue(databaseValues, parent, decoded.bytes, entry, databaseSecretScope(desired));
       return event("write") ?? Response.json(entry);
     }
     if (init.method !== "GET") return Response.json({}, { status: 405 });
