@@ -72,3 +72,17 @@ export const configured = (settings: Settings) =>
       )
     )
   );
+
+export const observingConfig = (settings: Readonly<Settings>) => {
+  const observedConfigKeys = new Set<string>();
+  const provider = ConfigProvider.fromEnvRecord(settings).pipe(
+    ConfigProvider.mapInput((path) => {
+      observedConfigKeys.add(path.join("."));
+      return path;
+    })
+  );
+  return {
+    observedConfigKeys,
+    layer: ConfigProvider.layer(provider),
+  };
+};
