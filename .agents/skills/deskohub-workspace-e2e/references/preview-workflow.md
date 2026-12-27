@@ -263,6 +263,12 @@ Check the web, native and PWA destinations for a payment return through the conf
 
 Verify that the installed API uses the same simulated provider for recovery and refunds. Compare local order records on the web and CLI without Nexi credentials. The payment ledger must distinguish an unavailable provider from missing local records and exclude mock payments from the Nexi order list. Ordinary previews and sandboxes retain their test payment and connection fallback rules. Production uses Nexi alone.
 
+#### Read a reservation from a connected agent
+
+Run `agent-tools-container.postgres.test.ts` with an independent database for each gateway. Exercise `list_my_reservations` and `get_reservation_status` on each host with a customer grant. Verify ownership, a customer with no bookings, a review account and a caller from the other host. Check that the signed-in customer comes from the current grant even if another customer has a browser session.
+
+A read-only grant cannot start a booking. A history read can check a stored link without claiming a profile. Checking an order as its recipient uses the usual ownership rules, including a verified exact-email link. Revoke consent between calls and during a call. Neither path may disclose a booking after revocation.
+
 #### Check the shared sandbox setup
 
 The owner sets up the shared bucket and federation once with `scripts/preview-sandbox.mjs`. A PR stack needs its state store before it runs, and closing that PR must leave the store and federation intact for siblings. Alchemy beta.87's bucket resource cannot request enforced public access prevention and its pool resource cannot explicitly set the immutable federation mode. The per-PR Alchemy stacks own the repository and application resources.

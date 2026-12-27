@@ -1,23 +1,10 @@
+import { previewReservationHost } from "@deskohub/workspace-backend/features/customer-api/preview-reservation-host.test-utils";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import {
-  DotyposBranchIdSchema,
-  DotyposCloudIdSchema,
-  type DotyposCustomer,
-  type DotyposCustomerId,
-  DotyposCustomerIdSchema,
-  DotyposReservationIdSchema,
-  DotyposService,
-  DotyposTableIdSchema,
-} from "@deskohub/dotypos";
-import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { GoogleCalendarServiceMock } from "@deskohub/google-calendar/backend/service.mock";
-import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
-import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
 import { CurrentCustomerAccount } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
 import {
   type CustomerAccountSession,
@@ -32,32 +19,13 @@ import {
   recordOfficeInvitees,
   sealOfficePeople,
 } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
-import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { reviewSampleOrderId } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sample-order-id";
-import {
-  CalendarResourceConfig,
-  salesCalendarIdSchema,
-  workspaceLimitationsCalendarIdSchema,
-} from "@deskohub/workspace-backend/shared/calendar-resource-config";
-import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
-import {
-  bindingFor,
-  configured,
-  runtimeFor,
-  runtimeSettingsFor,
-} from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
-import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
-import {
-  customerAccounts,
-  paymentAttempts,
-  workspaceReservations,
-} from "@/db/schema";
+import { customerAccounts } from "@/db/schema";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
@@ -65,9 +33,10 @@ import {
   requireTestDatabase,
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-
-const keyMaterial = (seed: string) =>
-  `v1:${createHash("sha256").update(seed).digest("base64url")}`;
+import {
+  type PreviewReservationSpec,
+  seedPreviewReservation,
+} from "./preview-reservation-host.test-utils";
 
 const sessionOf = (
   account: {
@@ -82,231 +51,26 @@ const sessionOf = (
   ...testSessionProfile,
 });
 
-interface StatusHostSpec {
-  readonly label: string;
-  readonly prNumber: number;
-  readonly priceMinor: number;
-  readonly reservedFrom: string;
-  readonly reservedUntil: string;
-  readonly authorLinked?: boolean;
-  readonly customerEmail?: string;
-}
-
 const makeStatusHost = async (
   database: WorkspacePostgresSuiteDatabase,
-  spec: StatusHostSpec
+  spec: PreviewReservationSpec
 ) => {
-  const { db } = database;
-  const suffix = crypto.randomUUID();
-  const customerId = DotyposCustomerIdSchema.make(
-    `cust-${spec.label}-${suffix}`
-  );
-  const dotyposReservationId = DotyposReservationIdSchema.make(
-    `res-${spec.label}-${suffix}`
-  );
-  const tableId = DotyposTableIdSchema.make(`table-${spec.label}-${suffix}`);
-  const branchId = DotyposBranchIdSchema.make(`branch-${spec.label}`);
-  const cloudId = DotyposCloudIdSchema.make(`cloud-${spec.label}`);
-  const reservedFrom = Temporal.Instant.from(spec.reservedFrom);
-  const reservedUntil = Temporal.Instant.from(spec.reservedUntil);
-  const createdAt = Temporal.Instant.from("2099-05-31T10:00:00Z");
-
-  const author = await Effect.runPromise(
-    workspaceFixtures(db).account(`status-${spec.label}-author`, {
-      linkedCustomer: spec.authorLinked === false ? undefined : customerId,
-    })
-  );
-
-  const attemptId = paymentAttemptIdSchema.make(crypto.randomUUID());
-  const reservation = await Effect.runPromise(
-    workspaceFixtures(db).reservation({
-      stage: {
-        reservation: "confirmed",
-        payment: "paid",
-        fulfillment: "fulfilled",
-      },
-      author: author.accountId,
-      customer: customerId,
-      at: createdAt,
-      overrides: {
-        dotyposReservationId,
-      },
-    })
-  );
-  await Effect.runPromise(
-    db.insert(paymentAttempts).values({
-      id: attemptId,
-      orderId: orderIdSchema.make(reservation.id),
-      workspaceReservationId: reservation.id,
-      provider: "nexi",
-      providerOrderId: NexiOrderIdSchema.make(`prov-${spec.label}-${suffix}`),
-      state: "paid",
-      amountValue: spec.priceMinor,
-      amountExponent: 2,
-      currency: "CZK",
-      lastProviderStatus: "AUTHORIZED",
-      providerOrderCreatedAt: createdAt,
-      createdAt,
-      updatedAt: createdAt,
-    })
-  );
-  await Effect.runPromise(
-    db
-      .update(workspaceReservations)
-      .set({ activePaymentAttemptId: attemptId })
-      .where(eq(workspaceReservations.id, reservation.id))
-  );
-
-  const customerMap = new Map<DotyposCustomerId, DotyposCustomer>([
-    [
-      customerId,
-      {
-        id: customerId,
-        _cloudId: cloudId,
-        firstName: "Synthetic",
-        lastName: spec.label,
-        email: spec.customerEmail ?? author.email,
-        phone: "+420123456789",
-        points: null,
-        flags: "0",
-        display: true,
-        deleted: false,
-      },
-    ],
-  ]);
-
-  const inMemoryDotypos = makeInMemoryDotypos({
-    tables: [
-      {
-        id: tableId,
-        _cloudId: cloudId,
-        name: `Open Space ${spec.label}`,
-        seats: "4",
-        display: true,
-        enabled: true,
-      },
-    ],
-    customers: [...customerMap.values()],
-    reservations: [
-      {
-        id: dotyposReservationId,
-        _branchId: branchId,
-        _cloudId: cloudId,
-        _customerId: customerId,
-        _tableId: tableId,
-        startDate: reservedFrom.toString(),
-        endDate: reservedUntil.toString(),
-        status: "CONFIRMED",
-        seats: "1",
-        note: `orderId:${reservation.id}`,
-      },
-    ],
-  });
-
-  const builds = { dotypos: 0, calendarResources: 0, calendar: 0 };
-  const findCustomerCalls: string[] = [];
-  const dotyposLayer = Layer.effect(
-    DotyposService,
-    Effect.sync(() => {
-      builds.dotypos += 1;
-      return {
-        ...inMemoryDotypos.service,
-        findCustomer: (input) =>
-          Effect.sync(() => {
-            const email = input.email?.trim().toLowerCase() ?? "";
-            findCustomerCalls.push(email);
-            const matched = [...customerMap.values()].filter(
-              (customer) =>
-                (customer.email?.trim().toLowerCase() ?? "") === email
-            );
-            const [first] = matched;
-            return first && matched.length === 1
-              ? { _tag: "Matched" as const, customer: first, matches: [first] }
-              : { _tag: "NotFound" as const, matches: [] as const };
-          }),
-      };
-    })
-  );
-  const calendarResourcesLayer = Layer.effect(
-    CalendarResourceConfig,
-    Effect.sync(() => {
-      builds.calendarResources += 1;
-      return {
-        workspaceLimitationsCalendarId:
-          workspaceLimitationsCalendarIdSchema.make(`${spec.label}-limits`),
-        salesCalendarId: salesCalendarIdSchema.make(`${spec.label}-sales`),
-      };
-    })
-  );
-  const calendarLayer = Layer.unwrap(
-    Effect.sync(() => {
-      builds.calendar += 1;
-      return GoogleCalendarServiceMock({
-        listEvents: () => Effect.succeed([]),
-      });
-    })
-  );
-
-  const realLock = WorkspaceDatabaseAdvisoryLock.makeLayer(
-    database.databasePool
-  );
-  const lockCalls: Array<readonly [string, string]> = [];
-  const advisoryLockLayer = Layer.effect(
-    WorkspaceDatabaseAdvisoryLock,
-    Effect.map(WorkspaceDatabaseAdvisoryLock, (lock) =>
-      WorkspaceDatabaseAdvisoryLock.of({
-        withTransactionPermit: (effect) => lock.withTransactionPermit(effect),
-        withLock: (key, effect) =>
-          Effect.sync(() => {
-            lockCalls.push(key);
-          }).pipe(Effect.andThen(lock.withLock(key, effect))),
-        withLocks: (keys, effect) =>
-          Effect.sync(() => {
-            lockCalls.push(...keys);
-          }).pipe(Effect.andThen(lock.withLocks(keys, effect))),
-      })
-    )
-  ).pipe(Layer.provide(realLock));
-
-  const reviewAccountsLayer = ReviewAccounts.Default.pipe(
-    Layer.provide(database.layer)
-  );
-  const processLayer = Layer.mergeAll(
-    database.layer,
-    advisoryLockLayer,
-    reviewAccountsLayer
+  const host = previewReservationHost(
+    database,
+    spec,
+    await seedPreviewReservation(database.db, spec)
   );
 
   // Build CustomerReservationContainerLayers with ONLY process services (no startup config/providers/auth).
   const reservations = await Effect.runPromise(
     Effect.service(CustomerReservationLayers).pipe(
       Effect.provide(
-        CustomerReservationContainerLayers.pipe(Layer.provide(processLayer))
+        CustomerReservationContainerLayers.pipe(
+          Layer.provide(host.processLayer)
+        )
       )
     )
   );
-
-  const runtime = runtimeFor(spec.prNumber, "api");
-  const binding = bindingFor(runtime);
-  const configLayer = configured({
-    ...runtimeSettingsFor(runtime),
-    CHECKOUT_PAY_STATE_KEYS: keyMaterial(`status-pay-${spec.prNumber}`),
-    ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "SYNTHETIC_V1",
-    ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_SYNTHETIC_V1: keyMaterial(
-      `status-accounting-${spec.prNumber}`
-    ),
-    WORKSPACE_DEPLOYMENT_STAGE: "preview",
-    WORKSPACE_PUBLIC_ORIGIN: `https://deskohub-synthetic-${spec.prNumber}.vercel.app`,
-  });
-  const providersLayer = previewExternalProviders({
-    binding,
-    role: "api",
-    checkoutPayment: "mock",
-    dotypos: dotyposLayer,
-    calendarResources: calendarResourcesLayer,
-    calendar: calendarLayer,
-  });
-  const requestScope = Layer.mergeAll(providersLayer, configLayer);
 
   const authFor = (session: CustomerAccountSession | null) =>
     Layer.succeed(CustomerAuthentication, {
@@ -322,7 +86,7 @@ const makeStatusHost = async (
         targetOrderId,
         reservations,
         reservations.authorization.pipe(Layer.provide(authFor(session)))
-      ).pipe(Effect.provide(requestScope))
+      ).pipe(Effect.provide(host.requestScope))
     );
 
   const peekAccount = (session: CustomerAccountSession | null) =>
@@ -330,7 +94,7 @@ const makeStatusHost = async (
       Effect.flatMap(CurrentCustomerAccount, (account) => account.peek).pipe(
         Effect.provide(
           reservations.currentAccount.pipe(
-            Layer.provide(Layer.merge(authFor(session), requestScope))
+            Layer.provide(Layer.merge(authFor(session), host.requestScope))
           )
         )
       )
@@ -348,22 +112,22 @@ const makeStatusHost = async (
       ).pipe(
         Effect.provide(
           reservations.authorization.pipe(
-            Layer.provide(Layer.merge(authFor(session), requestScope))
+            Layer.provide(Layer.merge(authFor(session), host.requestScope))
           )
         )
       )
     );
 
   return {
-    orderId: reservation.id,
-    author,
-    customerId,
-    reservedFrom,
-    reservedUntil,
-    configLayer,
-    lockCalls,
-    builds,
-    findCustomerCalls,
+    orderId: host.orderId,
+    author: host.author,
+    customerId: host.customerId,
+    reservedFrom: host.reservedFrom,
+    reservedUntil: host.reservedUntil,
+    configLayer: host.configLayer,
+    lockCalls: host.lockCalls,
+    builds: host.builds,
+    findCustomerCalls: host.findCustomerCalls,
     readStatus,
     peekAccount,
     authorizeViewer,
