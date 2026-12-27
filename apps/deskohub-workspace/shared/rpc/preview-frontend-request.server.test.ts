@@ -436,6 +436,70 @@ test("rejects wrong origins, header spoofing, and unverified sessions before ent
   expect(world.envelopes).toEqual([]);
 });
 
+test("does not start an API probe if its request ends during authorization", async () => {
+  const world = bootWorld(own, recordsFor(bindingFor(own)));
+  const authorizing = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let ready = false;
+  const { session } = await openBootSession(world, {
+    ...world.dependencies,
+    getSubjectToken: async () => {
+      if (ready) {
+        authorizing.resolve();
+        await resume.promise;
+      }
+      return world.dependencies.getSubjectToken();
+    },
+  });
+  ready = true;
+  const request = world.probe();
+  const { pending } = await withPreviewFrontendSession(
+    session,
+    request,
+    async () => {
+      const pending = session.probe(request);
+      await authorizing.promise;
+      return { pending };
+    }
+  );
+  resume.resolve();
+  expect((await pending).status).toBe(503);
+  expect(world.envelopes).toEqual([]);
+});
+
+test("a verified RPC client cannot start another write after its request ends", async () => {
+  const world = bootWorld(own, recordsFor(bindingFor(own)));
+  const { session } = await openBootSession(world);
+  const sent = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const { pending } = await withPreviewFrontendSession(
+    session,
+    world.probe(),
+    async () => {
+      const pending = Effect.runPromise(
+        withWorkspaceRpcClient(previewCaller, undefined, (client) =>
+          Effect.gen(function* () {
+            yield* client.unsubscribeOneClick({
+              token: CampaignUnsubscribeToken.make("first"),
+            });
+            sent.resolve();
+            yield* Effect.promise(() => resume.promise);
+            return yield* client.unsubscribeOneClick({
+              token: CampaignUnsubscribeToken.make("detached"),
+            });
+          })
+        ).pipe(Effect.flip)
+      );
+      await sent.promise;
+      return { pending };
+    }
+  );
+  resume.resolve();
+  expect(await pending).toBeInstanceOf(PreviewBackendUnavailable);
+  expect(world.api.unsubscribed).toEqual(["first"]);
+  expect(world.envelopes.map(({ method }) => method)).toEqual(["GET", "POST"]);
+});
+
 test("prevents fallback to ordinary transport on inactive, mid-closed, completed, or failed scopes", async () => {
   const records = recordsFor(bindingFor(own));
   const world = bootWorld(own, records);

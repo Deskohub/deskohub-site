@@ -28,6 +28,7 @@ import {
   paymentProviderSettings,
 } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { routeBetterAuth } from "./better-auth-gateway.server";
 import { routeCustomerApi } from "./customer-api-gateway.server";
 import {
   generationOf,
@@ -176,6 +177,16 @@ test("keeps customer requests, readiness probes and signed worker callbacks on t
       "withClient",
     ]);
     const local = mock(async () => new Response("local"));
+    const authRequest = new Request(new URL("/api/auth/get-session", origin));
+    await withPreviewFrontendSession(session, authRequest, async () => {
+      const before = world.envelopes.length;
+      const sibling = new Request(
+        new URL("/api/auth/get-session", otherOrigin)
+      );
+      expect((await routeBetterAuth(sibling, local)).status).toBe(403);
+      expect(world.envelopes).toHaveLength(before);
+      expect(local).not.toHaveBeenCalled();
+    });
     const request = customerApiRequest(origin);
     const foreignOriginRequest = customerApiRequest(origin, otherOrigin);
     await withPreviewFrontendSession(session, request, async () => {
@@ -518,6 +529,93 @@ test("a host without probe access never inherits another deployment’s access a
   expect(response.status).toBe(404);
   expect(world.stages).toHaveLength(stages);
 });
+
+test.each(["request", "session"] as const)(
+  "refuses a signed invalidation if its %s ends while reading the body",
+  async (ending) => {
+    const world = bootWorld(own, recordsFor(bindingFor(own)));
+    const { session, close } = await openBootSession(world);
+    const signed = await world.callback(own);
+    const bytes = new Uint8Array(await signed.arrayBuffer());
+    const reading = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const request = new Request(signed.url, {
+      method: "POST",
+      headers: signed.headers,
+      body: new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            reading.resolve();
+            await resume.promise;
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 }
+      ),
+    });
+    const { pending } = await withPreviewFrontendSession(
+      session,
+      request,
+      async () => {
+        const pending = cacheInvalidationRoute(request);
+        await reading.promise;
+        if (ending === "session") {
+          await close();
+          resume.resolve();
+          await pending;
+        }
+        return { pending };
+      }
+    );
+    resume.resolve();
+    const response = await pending;
+    expect(world.expiry.calls).toEqual([]);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  }
+);
+
+test.each(["tag", "path"] as const)(
+  "stops before the next %s if the first cache expiry outlives the request",
+  async (next) => {
+    const world = bootWorld(own, recordsFor(bindingFor(own)));
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const { session } = await openBootSession(world, {
+      ...world.dependencies,
+      expireTag: async (tag) => {
+        await world.dependencies.expireTag(tag);
+        started.resolve();
+        await resume.promise;
+      },
+    });
+    const signed = await world.callback(own);
+    const first = "workspace-availability-tables";
+    const request = new Request(signed.url, {
+      method: "POST",
+      headers: signed.headers,
+      body: JSON.stringify(
+        next === "tag"
+          ? { tags: [first, "workspace-reservation-records"] }
+          : { tags: [first], paths: ["/en-US/faq"] }
+      ),
+    });
+    const { pending } = await withPreviewFrontendSession(
+      session,
+      request,
+      async () => {
+        const pending = cacheInvalidationRoute(request);
+        await started.promise;
+        return { pending };
+      }
+    );
+    resume.resolve();
+    const response = await pending;
+    expect(world.expiry.calls).toEqual([`tag:${first}`]);
+    expect(response.status).toBe(503);
+  }
+);
 
 test("fails closed on closed scopes and preserves unscoped defaults on both real internal routes", async () => {
   const records = recordsFor(bindingFor(own));

@@ -279,6 +279,53 @@ const forbidLocalDatabase = () => {
 };
 
 describe("scoped preview frontend redirects", () => {
+  test("does not unsubscribe when the request ends during the API probe", async () => {
+    const world = bootWorld(own, recordsFor(bindingFor(own)));
+    const { session } = await openBootSession(world);
+    const answer = world.provider.answer;
+    const probed = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    world.provider.answer = async (request) => {
+      const response = await answer(request);
+      if (request.method === "GET") {
+        probed.resolve();
+        await resume.promise;
+      }
+      return response;
+    };
+
+    const url = new URL("/api/email-campaigns/unsubscribe", originOf(own));
+    url.searchParams.set("token", signedTokenFor("detached"));
+    const oneClick = () =>
+      new Request(url, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: "List-Unsubscribe=One-Click",
+      });
+    const request = oneClick();
+    const { pending } = await withPreviewFrontendSession(
+      session,
+      request,
+      async () => {
+        const pending = unsubscribePost(request);
+        await probed.promise;
+        return { pending };
+      }
+    );
+    resume.resolve();
+    const response = await pending;
+    expect(world.api.unsubscribed).toEqual([]);
+    expect(world.envelopes.map(({ method }) => method)).toEqual(["GET"]);
+    expect(response.status).toBe(503);
+
+    const fresh = oneClick();
+    const accepted = await withPreviewFrontendSession(session, fresh, () =>
+      unsubscribePost(fresh)
+    );
+    expect(accepted.status).toBe(200);
+    expect(world.api.unsubscribed).toHaveLength(1);
+  });
+
   test("redirects payment return web fallback and unsubscribe GET to the active scoped origin without ambient settings or bypass parameters", async () => {
     const unexpectedLocal = forbidLocalDatabase();
     const records = recordsFor(bindingFor(own));

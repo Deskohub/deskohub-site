@@ -106,11 +106,13 @@ const bindReceiver = (
 };
 
 const expire = <A>(
+  isActive: () => boolean,
   expireOne: (value: A) => void | PromiseLike<void>,
   value: A
 ) =>
   Effect.tryPromise({
     try: async () => {
+      if (!isActive()) throw refuse(503);
       await expireOne(value);
     },
     catch: () => refuse(503),
@@ -118,7 +120,8 @@ const expire = <A>(
 
 const receive = Effect.fn("cache.receivePreviewInvalidation")(function* (
   binding: ReceiverBinding,
-  request: Request
+  request: Request,
+  isActive: () => boolean
 ) {
   if (!(request instanceof Request) || request.url !== binding.url) {
     return yield* refuse(503);
@@ -151,10 +154,10 @@ const receive = Effect.fn("cache.receivePreviewInvalidation")(function* (
   if (Option.isNone(payload)) return yield* refuse(400);
 
   for (const tag of payload.value.tags ?? []) {
-    yield* expire(binding.expireTag, tag);
+    yield* expire(isActive, binding.expireTag, tag);
   }
   for (const path of payload.value.paths ?? []) {
-    yield* expire(binding.expirePath, path);
+    yield* expire(isActive, binding.expirePath, path);
   }
 });
 
@@ -172,11 +175,11 @@ const receive = Effect.fn("cache.receivePreviewInvalidation")(function* (
 export const previewCacheReceiver = (
   input: PreviewCacheCallbackInput,
   dependencies: PreviewCacheReceiverDependencies
-): ((request: Request) => Effect.Effect<Response>) => {
+) => {
   const binding = bindReceiver(input, dependencies);
-  return (request) => {
+  return (request: Request, isActive: () => boolean = () => true) => {
     if (!binding) return Effect.succeed(emptyResponse(503));
-    return receive(binding, request).pipe(
+    return receive(binding, request, isActive).pipe(
       Effect.map(() => emptyResponse(204)),
       Effect.catchTag("PreviewCacheRefusal", ({ status }) =>
         Effect.succeed(emptyResponse(status))

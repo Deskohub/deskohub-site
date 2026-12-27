@@ -8,24 +8,49 @@ import type { WorkspacePreviewBinding } from "./workspace-backend-preview.server
 
 type ProbeAccess = (request: Request) => boolean;
 
-/** Read under the frontend host's configuration. Keep the value out of the installation record. */
-export const readPreviewProbeAccess: Effect.Effect<ProbeAccess> = Config.option(
+const readBypass = Config.option(
   Config.Redacted("VERCEL_AUTOMATION_BYPASS_SECRET")
-).pipe(
-  Effect.map(
-    (configured): ProbeAccess =>
-      (request) => {
-        const presented = request.headers.get("x-vercel-protection-bypass");
-        return (
-          presented !== null &&
-          presented.length > 0 &&
-          Option.isSome(configured) &&
-          isMatchingSecret(presented, Redacted.value(configured.value))
-        );
-      }
-  ),
-  Effect.orElseSucceed(() => () => false)
-);
+).pipe(Effect.orElseSucceed(() => Option.none()));
+
+const probeAccess =
+  (configured: Effect.Success<typeof readBypass>): ProbeAccess =>
+  (request) => {
+    const presented = request.headers.get("x-vercel-protection-bypass");
+    return (
+      presented !== null &&
+      presented.length > 0 &&
+      Option.isSome(configured) &&
+      isMatchingSecret(presented, Redacted.value(configured.value))
+    );
+  };
+
+export const readPreviewProbeAccess = Effect.map(readBypass, probeAccess);
+
+// An installation only supports an explicit mock provider on a protected
+// preview. Never resolve a fallback provider from a later request.
+const configuredForMockCheckout = Effect.gen(function* () {
+  const host = yield* Config.String("VERCEL_ENV");
+  const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+    Config.withDefault("")
+  );
+  if (host !== "preview" || (stage && stage !== "preview")) return false;
+  if ((yield* Config.String("WORKSPACE_PAYMENT_PROVIDER")) !== "mock")
+    return false;
+  const { vercelHostStage } = yield* Effect.promise(() => import("@/env"));
+  return vercelHostStage !== "production";
+}).pipe(Effect.catchCause(() => Effect.succeed(false)));
+
+/** Both decisions belong to the same deployment. Retain no raw settings. */
+export const readPreviewFrontendSettings = Effect.gen(function* () {
+  const bypass = yield* readBypass;
+  return {
+    probeAuthorized: probeAccess(bypass),
+    mockCheckout:
+      Option.isSome(bypass) &&
+      Redacted.value(bypass.value).trim().length > 0 &&
+      (yield* configuredForMockCheckout),
+  };
+});
 
 interface Installation {
   readonly probeAuthorized: ProbeAccess;
@@ -52,6 +77,15 @@ export const registerPreviewFrontendSession = (
 };
 
 export const currentPreviewFrontendRequest = () => requests.getStore();
+
+// Capture the lifetime before waiting for a probe, credentials or a body.
+// Outside an HTTP request the session itself owns the operation.
+export const previewOperationActive = (session: PreviewFrontendSession) => {
+  const record = installations.get(session);
+  const request = requests.getStore();
+  if (!record || (request && request.record !== record)) return () => false;
+  return (request ?? record).isActive;
+};
 
 /** Only a registered, open session on its own deployment can enter. */
 export const runWithPreviewFrontendRequest = <A>(

@@ -11,7 +11,6 @@ import {
 import {
   PreviewProbeFailure,
   type PreviewProbeRequest,
-  type PreviewProbeTransport,
   sendPreviewProbe,
 } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
 import { previewCacheHeaders } from "@deskohub/workspace-cloud-run/preview-probe-response";
@@ -32,7 +31,6 @@ import {
   type Scope,
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import { installedMockCheckout } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { PreviewCacheReceiverDependencies } from "./preview-cache-receiver";
 import {
   frontendIdentityDependencies,
@@ -41,7 +39,8 @@ import {
   previewFrontendIdentity,
 } from "./preview-frontend-identity";
 import {
-  readPreviewProbeAccess,
+  previewOperationActive,
+  readPreviewFrontendSettings,
   registerPreviewFrontendSession,
 } from "./preview-frontend-request-scope.server";
 import {
@@ -64,7 +63,8 @@ type WorkspaceClient = Effect.Success<
   ReturnType<typeof makeWorkspaceRpcClient>
 >;
 export interface PreviewFrontendSession
-  extends Pick<PreviewFrontendStartup, "probe" | "receive"> {
+  extends Pick<PreviewFrontendStartup, "probe"> {
+  readonly receive: (request: Request) => Effect.Effect<Response>;
   readonly withClient: <A, E>(
     caller: AnonymousCaller,
     use: (client: WorkspaceClient) => Effect.Effect<A, E>,
@@ -161,35 +161,45 @@ type Deployment = NonNullable<ReturnType<typeof deploymentSnapshot>>;
 
 // The only caller is the probe prepared from the same immutable snapshot.
 // Keep the ID token out of the public proof, including on rejected requests.
-const probeTransport = (
+const sendProbe = Effect.fnUntraced(function* (
   { sendApi, target }: Deployment,
-  identity: PreviewFrontendIdentity
-): PreviewProbeTransport =>
-  Effect.fnUntraced(function* ({
-    audience,
-    invoker,
-    init,
-    url,
-  }: PreviewProbeRequest) {
-    if (
-      target.audience !== audience ||
-      target.invoker !== invoker ||
-      target.url !== url ||
-      init.method !== "GET"
-    )
-      return closed();
-    const token = yield* identity.authorization.pipe(
-      Effect.mapError(() => new PreviewProbeFailure({ reason: "transport" }))
-    );
-    const headers = new Headers(init.headers);
-    headers.set("authorization", `Bearer ${Redacted.value(token)}`);
-    const answer = yield* sendPreviewProbe(
-      () => sendApi(url, { ...init, headers }),
-      init.signal
-    );
-    if (answer.status === 401) yield* identity.invalidateAuthorization(token);
-    return answer;
-  });
+  identity: PreviewFrontendIdentity,
+  isActive: () => boolean,
+  { audience, invoker, init, url }: PreviewProbeRequest
+) {
+  if (
+    !isActive() ||
+    target.audience !== audience ||
+    target.invoker !== invoker ||
+    target.url !== url ||
+    init.method !== "GET"
+  )
+    return closed();
+  const token = yield* identity.authorization.pipe(
+    Effect.mapError(() => new PreviewProbeFailure({ reason: "transport" }))
+  );
+  const headers = new Headers(init.headers);
+  headers.set("authorization", `Bearer ${Redacted.value(token)}`);
+  const send = activeTransport(sendApi, isActive);
+  const answer = yield* sendPreviewProbe(
+    () => send(url, { ...init, headers }),
+    init.signal
+  );
+  if (answer.status === 401) yield* identity.invalidateAuthorization(token);
+  return answer;
+});
+
+// Check every send, including a retry after refreshing credentials. A
+// successful probe doesn't extend the lifetime of the request that made it.
+const activeTransport = (
+  sendApi: SessionDependencies["sendApi"],
+  isActive: () => boolean
+): SessionDependencies["sendApi"] =>
+  Object.assign(
+    (input: RequestInfo | URL, init?: RequestInit) =>
+      isActive() ? sendApi(input, init) : Promise.resolve(closed()),
+    { preconnect: () => {} }
+  );
 
 // Supply the protected transport at the point of HTTP execution. Caller
 // effects cannot replace it or inject headers via an ambient RequestInit.
@@ -214,17 +224,19 @@ const privateHttp = (sendApi: SessionDependencies["sendApi"]) =>
 const authenticatedClient = (
   startup: PreviewFrontendStartup,
   identity: PreviewFrontendIdentity,
-  sendApi: SessionDependencies["sendApi"]
+  sendApi: SessionDependencies["sendApi"],
+  isActive: () => boolean
 ): PreviewFrontendSession["withClient"] =>
   Effect.fnUntraced(function* <A, E>(
     caller: AnonymousCaller,
     use: (client: WorkspaceClient) => Effect.Effect<A, E>
   ) {
     const target = yield* startup.rpcTarget.pipe(Effect.mapError(unavailable));
+    if (!isActive()) return yield* unavailable();
     const protocol = layerWorkspaceRpcProtocol({
       ...target,
       ...identity,
-    }).pipe(Layer.provide(privateHttp(sendApi)));
+    }).pipe(Layer.provide(privateHttp(activeTransport(sendApi, isActive))));
     return yield* makeWorkspaceRpcClient().pipe(
       Effect.flatMap(use),
       Effect.scoped,
@@ -265,7 +277,13 @@ export const previewFrontendSession = (
     ).pipe(Effect.mapError(unavailable));
     const startup = previewFrontendStartup(deployment.input, {
       ...deployment.receiver,
-      send: probeTransport(deployment, identity),
+      send: (request) =>
+        sendProbe(
+          deployment,
+          identity,
+          previewOperationActive(session),
+          request
+        ),
     });
     if (!startup) return yield* unavailable();
     let active = true;
@@ -274,25 +292,39 @@ export const previewFrontendSession = (
         active = false;
       })
     );
-    const call = authenticatedClient(startup, identity, deployment.sendApi);
     const session: PreviewFrontendSession = {
-      probe: (request) =>
-        active ? startup.probe(request) : Promise.resolve(closed()),
-      receive: (request) =>
-        Effect.suspend(() =>
-          active ? startup.receive(request) : Effect.succeed(closed())
-        ),
-      withClient: (caller, use, deadline = "25 seconds") =>
-        Effect.suspend(() =>
-          active
+      probe: async (request) => {
+        const isActive = previewOperationActive(session);
+        if (!isActive()) return closed();
+        const response = await startup.probe(request);
+        return isActive() ? response : closed();
+      },
+      receive: (request) => {
+        const isActive = previewOperationActive(session);
+        return Effect.suspend(() =>
+          isActive()
+            ? startup.receive(request, isActive)
+            : Effect.succeed(closed())
+        );
+      },
+      withClient: (caller, use, deadline = "25 seconds") => {
+        const isActive = previewOperationActive(session);
+        const call = authenticatedClient(
+          startup,
+          identity,
+          deployment.sendApi,
+          isActive
+        );
+        return Effect.suspend(() =>
+          isActive()
             ? withPreviewBackendDeadline(call(caller, use), deadline)
             : Effect.fail(unavailable())
-        ),
+        );
+      },
     };
     Object.freeze(session);
     registerPreviewFrontendSession(session, {
-      probeAuthorized: yield* readPreviewProbeAccess,
-      mockCheckout: yield* installedMockCheckout,
+      ...(yield* readPreviewFrontendSettings),
       isActive: () => active,
       publicOrigin: deployment.request.publicOrigin,
       binding: deployment.request.binding,
