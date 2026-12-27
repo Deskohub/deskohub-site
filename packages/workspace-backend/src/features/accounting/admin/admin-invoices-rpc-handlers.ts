@@ -19,14 +19,12 @@ import { answerUnavailable } from "../../../shared/answer-unavailable";
 import { ConfiguredCloudTasksPublisher } from "../../../shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidationQueuingFailures } from "../../../shared/frontend-invalidation-queue";
-import { WorkerPaymentProviders } from "../../../workers/payment-provider";
 import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import { currentAdministrationProvenance } from "../../administration/administration-provenance";
 import { AdministrationReservationReads } from "../../administration/administration-reservation-reads.service";
+import { HostedPaymentRefunds } from "../../administration/payment-administration-provider";
 import { ReservationAdministrationService } from "../../administration/reservation-administration.service";
 import { ReservationAdministrationError } from "../../administration/reservation-administration-error";
-import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
-import { PaymentRefundRepository } from "../../checkout/backend/repositories/payment-refund.repository";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { InvoiceAdministrationService } from "./invoice-administration.service";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
@@ -349,13 +347,7 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
  */
 export const HostedInvoiceSources = Layer.mergeAll(
   InvoiceAdministrationService.overHost(
-    ReservationAdministrationService.overHost(
-      PaymentRefundService.Default.pipe(
-        Layer.provide(
-          Layer.merge(PaymentRefundRepository.Default, WorkerPaymentProviders)
-        )
-      )
-    )
+    ReservationAdministrationService.overHost(HostedPaymentRefunds)
   ),
   InvoicePreviews.LiveOverDatabase,
   AdministrationReservationReads.StandaloneOverDatabase,

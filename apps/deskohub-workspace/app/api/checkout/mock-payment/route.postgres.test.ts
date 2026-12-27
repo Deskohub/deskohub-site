@@ -13,6 +13,8 @@ import {
 import { createHash } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
+import { HostedPaymentRefunds } from "@deskohub/workspace-backend/features/administration/payment-administration-provider";
+import { PaymentRefundService } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-refund.service";
 import {
   forbidCheckoutNetwork,
   refusedCheckoutProviders,
@@ -483,6 +485,85 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
       );
       expect(storedEvent).toEqual({ state: "processed" });
     }
+  });
+
+  test("administration records a refund from the installed preview's own mock session without consulting Nexi", async () => {
+    const runtime = runtimeFor(1878, "api");
+    const settings = withNexiCredentials(runtimeSettingsFor(runtime));
+    const providers = previewExternalProviders({
+      role: "api",
+      binding: bindingFor(runtime),
+      checkoutPayment: "mock",
+    });
+    const order = await seedWebhookOrder();
+    const paymentId = order.session.providerOrderId;
+    const paid = await runWebhookRpc(
+      {
+        eventId: `paid-${crypto.randomUUID()}`,
+        paymentId,
+        token: order.session.securityToken,
+      },
+      settings,
+      providers
+    );
+    expect(Exit.isSuccess(paid.exit)).toBe(true);
+    await run(
+      database.db
+        .update(paymentAttempts)
+        .set({ refundState: "required", refundTargetValue: input.amount.value })
+        .where(eq(paymentAttempts.id, order.attemptId))
+    );
+
+    const reconcile = () =>
+      Effect.runPromise(
+        Effect.flatMap(PaymentRefundService, (refunds) =>
+          refunds.reconcileReservationRefunds(order.reservationId)
+        ).pipe(
+          Effect.provide(
+            HostedPaymentRefunds.pipe(
+              Layer.provide(
+                Layer.mergeAll(database.layer, configured(settings), providers)
+              )
+            )
+          )
+        )
+      );
+    expect(await reconcile()).toMatchObject([
+      { state: "paid", refundState: "required", refundedAmountValue: null },
+    ]);
+    await run(
+      database.db
+        .update(mockPaymentSessions)
+        .set({
+          refundedAt: sql`now()`,
+          refundedAmountMinor: input.amount.value,
+        })
+        .where(eq(mockPaymentSessions.paymentId, paymentId))
+    );
+    const refunded = await reconcile();
+    expect(refunded).toMatchObject([
+      {
+        state: "paid",
+        refundState: "refunded",
+        refundedAmountValue: input.amount.value,
+      },
+    ]);
+    expect(await reconcile()).toEqual(refunded);
+    const [stored] = await run(
+      database.db
+        .select({
+          refundState: paymentAttempts.refundState,
+          amount: paymentAttempts.refundedAmountValue,
+          refundedAt: paymentAttempts.refundedAt,
+        })
+        .from(paymentAttempts)
+        .where(eq(paymentAttempts.id, order.attemptId))
+    );
+    expect(stored).toMatchObject({
+      refundState: "refunded",
+      amount: input.amount.value,
+    });
+    expect(stored?.refundedAt).toBeInstanceOf(Temporal.Instant);
   });
 
   test("only authorizes a synthetic E2E checkout inside protected preview", async () => {

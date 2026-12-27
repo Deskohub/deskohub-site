@@ -18,7 +18,6 @@ import {
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerIgloohome } from "../../shared/container-igloohome";
-import { WorkerPaymentProviders } from "../../workers/payment-provider";
 import { StandaloneAccessCodeAdministration } from "../access-codes/backend/standalone-access-code-administration.service";
 import { StandaloneAccessCodeAttemptLogRepository } from "../access-codes/backend/standalone-access-code-attempt-log.repository";
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
@@ -41,7 +40,10 @@ import { InvoiceEmailDeliveryRepository } from "../accounting/invoice-email-deli
 import { AdministrationService } from "../administration/administration.service";
 import { AdministrationCustomerDirectory } from "../administration/customer-directory.service";
 import { PaymentAdministrationService } from "../administration/payment-administration.service";
-import { withPreviewLocalPaymentAdministration } from "../administration/payment-administration-provider";
+import {
+  HostedPaymentRefunds,
+  withPreviewLocalPaymentAdministration,
+} from "../administration/payment-administration-provider";
 import {
   PostHogHistoryRuntimeConfig,
   PostHogReservationHistory,
@@ -58,8 +60,6 @@ import { WorkspaceCheckoutNetworkDetailsService } from "../checkout/backend/fulf
 import { PaidFulfillmentQueueService } from "../checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { ReservationFulfillment } from "../checkout/backend/fulfillment/reservation-fulfillment.service";
 import { WorkspaceReservationEmailService } from "../checkout/backend/fulfillment/workspace-reservation-email.service";
-import { PaymentRefundService } from "../checkout/backend/payment/payment-refund.service";
-import { PaymentRefundRepository } from "../checkout/backend/repositories/payment-refund.repository";
 import { WorkspaceTableAssignmentService } from "../checkout/backend/reservation/workspace-table-assignment.service";
 import { DiscountAdministration } from "../discounts/admin/discount-administration.service";
 import { DiscountCacheInvalidationSettlement } from "../discounts/admin/discount-cache-invalidation-settlement";
@@ -214,13 +214,6 @@ const paymentAdministration = withPreviewLocalPaymentAdministration(
   PaymentAdministrationService.Default.pipe(Layer.provide(WorkspaceNexiLayer))
 );
 
-/** Refunds use the deployment stage's providers: Nexi in production, and
- * the mock provider too in preview and sandbox stages. */
-const paymentRefunds = PaymentRefundService.Default.pipe(
-  Layer.provide(PaymentRefundRepository.Default),
-  Layer.provide(WorkerPaymentProviders)
-);
-
 const postHogHistoryConfig = Layer.effect(
   PostHogHistoryRuntimeConfig,
   Effect.gen(function* () {
@@ -276,7 +269,7 @@ const reservationAdministration = (
         Layer.provide(ConfiguredCloudTasksPublisher)
       ),
       reservationInvoices,
-      paymentRefunds,
+      HostedPaymentRefunds,
       AccountingDocumentSnapshots.Default.pipe(
         Layer.provide(AccountingSnapshotKeyService.Default)
       ),
