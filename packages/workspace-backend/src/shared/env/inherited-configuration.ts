@@ -1,4 +1,4 @@
-import { Config, ConfigProvider, Effect, type Layer } from "effect";
+import { Config, ConfigProvider, Context, Effect, type Layer } from "effect";
 
 /** Where effects read their settings from. */
 export type Configuration = Layer.Layer<never>;
@@ -13,6 +13,20 @@ export const inheritedConfiguration: Effect.Effect<Configuration> = Effect.map(
   ConfigProvider.ConfigProvider,
   ConfigProvider.layer
 );
+
+/**
+ * Hand off only the settings supplied by the host. A normal reference
+ * lookup would load the process environment when the host supplied none.
+ */
+export const explicitConfiguration = (
+  services: Context.Context<never>
+): Configuration => {
+  const provider = Context.getOrUndefined(
+    services,
+    ConfigProvider.ConfigProvider
+  );
+  return ConfigProvider.layer(provider ?? ConfigProvider.fromUnknown({}));
+};
 
 /** Report unavailable host settings without exposing the provider to callers. */
 export const configurationSourceError = (message: string) =>
