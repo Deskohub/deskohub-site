@@ -1,9 +1,23 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  test,
+} from "bun:test";
+import { act, cleanup, render } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
-import "@/shared/testing/workspace-component-module-mocks";
 import { formatMoney } from "@/shared/money/money";
+import { workspaceRouterRefresh } from "@/shared/testing/workspace-component-module-mocks";
+import {
+  registerWorkspaceComponentTestEnv,
+  unregisterWorkspaceComponentTestEnv,
+} from "@/shared/testing/workspace-component-test-env";
 import { formatPlainDate } from "@/shared/utils/date-time-format";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { EntryPackStatus } from "../backend/entry-pack-status";
@@ -144,5 +158,42 @@ describe("EntryPackStatusPage paid Unlimited passes", () => {
     expect(html).toContain(`href="${expectedAccessHref}"`);
     expect(html).toContain(expectedViewDetails);
     expect(html).not.toContain(expectedOpenAccess);
+  });
+});
+
+describe("EntryPackStatusPage after a failed payment", () => {
+  beforeAll(() => registerWorkspaceComponentTestEnv());
+  beforeEach(() => {
+    jest.useFakeTimers();
+    workspaceRouterRefresh.mockClear();
+  });
+  afterEach(() => {
+    cleanup();
+    jest.useRealTimers();
+  });
+  afterAll(() => unregisterWorkspaceComponentTestEnv());
+
+  test.each([
+    ["keeps refreshing while the payment page is open", true, 1],
+    ["stops once the payment page closed", false, 0],
+  ] as const)("%s", (_, paymentPageOpen, refreshes) => {
+    render(
+      <EntryPackStatusPage
+        allowPurchaseContinuation
+        locale={locale}
+        presentation="modal"
+        status={{
+          status: "failed",
+          orderId,
+          tier: "open-space",
+          entryCount: 5,
+          ...(paymentPageOpen && { paymentPageOpen }),
+        }}
+        today={today}
+      />
+    );
+
+    act(() => jest.advanceTimersByTime(2000));
+    expect(workspaceRouterRefresh).toHaveBeenCalledTimes(refreshes);
   });
 });

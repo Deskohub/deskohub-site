@@ -58,11 +58,13 @@ export type CheckoutSubmission =
   | PreparedCheckout
   | { readonly status: "error"; readonly message: string };
 
-type UseReservationCheckoutOptions = {
+export type UseReservationCheckoutOptions = {
   readonly initialCheckoutSessionId?: CheckoutSessionId;
   readonly locale: Locale;
   /** Replaces the error message when the server refuses the offer itself. */
-  readonly onOfferRefused?: () => void;
+  readonly onOfferRefused?: (outcome: {
+    readonly earlierBookingReleased: boolean;
+  }) => void;
 };
 
 export function useReservationCheckout({
@@ -110,7 +112,9 @@ export function useReservationCheckout({
           "reason" in data &&
           data.reason === "entry_pack_unavailable"
         ) {
-          onOfferRefused();
+          onOfferRefused({
+            earlierBookingReleased: data.earlierBookingReleased === true,
+          });
           return;
         }
         setSubmissionError(data.message);

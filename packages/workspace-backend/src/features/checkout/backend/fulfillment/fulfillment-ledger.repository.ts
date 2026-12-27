@@ -99,7 +99,8 @@ export interface FulfillmentAchievements {
   readonly internalInvoiceEmails: number;
 }
 
-export const fulfillmentEmailFailureCode = "fulfillment_email_failed";
+/** Stored beside `fulfillmentEmailFailed`, for people reading the record. */
+const fulfillmentEmailFailureCode = "fulfillment_email_failed";
 
 const decodeWorkspaceReservationIds = Schema.decodeUnknownEffect(
   Schema.Array(workspaceReservationIdSchema)
@@ -179,7 +180,6 @@ export interface IFulfillmentLedger {
   >;
   readonly markCustomerEmailDeliveryFailed: (input: {
     readonly customerEmailDeliveryId: EmailDeliveryId;
-    readonly failureCode: string;
     readonly failedAt: Temporal.Instant;
   }) => Effect.Effect<
     WorkspaceReservation | null,
@@ -202,6 +202,8 @@ export interface IFulfillmentLedger {
   readonly markFulfillmentFailed: (input: {
     readonly id: WorkspaceReservationId;
     readonly failureCode: string;
+    /** Only the customer's email failed, so a later delivery completes it. */
+    readonly emailFailed: boolean;
     readonly failedAt: Temporal.Instant;
   }) => Effect.Effect<
     void,
@@ -545,10 +547,7 @@ export class FulfillmentLedger extends Context.Service<
             eq(workspaceReservations.fulfillmentState, "awaiting_delivery"),
             and(
               eq(workspaceReservations.fulfillmentState, "failed"),
-              eq(
-                workspaceReservations.fulfillmentFailureCode,
-                fulfillmentEmailFailureCode
-              ),
+              eq(workspaceReservations.fulfillmentEmailFailed, true),
               sql`${workspaceReservations.fulfillmentFailedAt} is not null`,
               lt(workspaceReservations.fulfillmentFailedAt, input.fulfilledAt)
             )
@@ -559,6 +558,7 @@ export class FulfillmentLedger extends Context.Service<
               ...completedDelivery(input.fulfilledAt),
               // A recovery keeps the failure's time, so a status replay
               // knows the reservation failed before it recovered.
+              fulfillmentEmailFailed: false,
               fulfillmentFailureCode: null,
               updatedAt: recordedSendAt(),
             })
@@ -586,10 +586,7 @@ export class FulfillmentLedger extends Context.Service<
             ),
             and(
               eq(workspaceReservations.fulfillmentState, "failed"),
-              eq(
-                workspaceReservations.fulfillmentFailureCode,
-                input.failureCode
-              ),
+              eq(workspaceReservations.fulfillmentEmailFailed, true),
               sql`${workspaceReservations.fulfillmentFailedAt} is not null`,
               lt(workspaceReservations.fulfillmentFailedAt, input.failedAt)
             )
@@ -602,7 +599,8 @@ export class FulfillmentLedger extends Context.Service<
               // that once overwrote the finish date, leave a refresh instant.
               fulfilledAt: sql`case when ${workspaceReservations.accessDeliveryRefreshAt} is not null then ${workspaceReservations.fulfilledAt} end`,
               fulfillmentFailedAt: input.failedAt,
-              fulfillmentFailureCode: input.failureCode,
+              fulfillmentEmailFailed: true,
+              fulfillmentFailureCode: fulfillmentEmailFailureCode,
               updatedAt: recordedSendAt(),
             })
             .where(
@@ -658,6 +656,7 @@ export class FulfillmentLedger extends Context.Service<
             .set({
               fulfillmentState: "failed",
               fulfillmentFailedAt: input.failedAt,
+              fulfillmentEmailFailed: input.emailFailed,
               fulfillmentFailureCode: input.failureCode,
               updatedAt: recordedSendAt(),
             })

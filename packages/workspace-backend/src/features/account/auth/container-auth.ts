@@ -13,9 +13,8 @@ import {
   Schema,
 } from "effect";
 import { makeAuthDatabase } from "../../../db/auth-database-client";
+import { acquireContainerAuthDatabasePool } from "../../../db/container-database";
 import { WorkspaceDatabase } from "../../../db/database.service";
-import { makeDatabasePool } from "../../../db/database-client";
-import { databasePoolTimeouts } from "../../../db/database-pool-timeouts";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { drizzleAuthTables } from "../../../db/schema/auth";
 import { currentRequestHeaders } from "../../../shared/backend/workspace-request-context";
@@ -201,17 +200,7 @@ export const ContainerAuthLive = Layer.effectContext(
 
     const database = yield* WorkspaceDatabase;
     const lock = yield* WorkspaceDatabaseAdvisoryLock;
-    const pool = yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        makeDatabasePool({
-          connectionString: Redacted.value(config.databaseUrl),
-          ...databasePoolTimeouts,
-          application_name: "deskohub-workspace-api-auth",
-          max: 2,
-        })
-      ),
-      (pool) => Effect.promise(() => pool.end())
-    );
+    const pool = yield* acquireContainerAuthDatabasePool(config.databaseUrl);
 
     const analyticsConsentLedger = AnalyticsConsentLedger.Default.pipe(
       Layer.provide(Layer.succeed(WorkspaceDatabase, database))

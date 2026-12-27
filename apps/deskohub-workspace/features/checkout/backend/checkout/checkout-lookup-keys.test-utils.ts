@@ -1,9 +1,9 @@
 import { createHmac } from "node:crypto";
-import { getCoworkCheckoutAttemptDetails } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { getMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { getOfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { getCoworkCheckoutAttemptDetails } from "@deskohub/workspace-domain/features/reservation/cowork-checkout-attempt-details";
+import { getMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-pricing";
+import { getOfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation-pricing";
 import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
-import { getTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import { getTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
 import { Match } from "effect";
 import {
   type CheckoutAttemptId,

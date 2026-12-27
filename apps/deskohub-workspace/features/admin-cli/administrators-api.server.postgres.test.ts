@@ -25,7 +25,6 @@ import {
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { AdministratorRoster } from "@/features/administrators/backend/administrator-roster.service";
-import { LegacyAdministratorBackfill } from "@/features/administrators/backend/legacy-administrator-backfill.service";
 import {
   type FixtureAccountOptions,
   workspaceFixtures,
@@ -343,10 +342,7 @@ describe.skipIf(!postgresDatabase)(
         Effect.provide(
           Layer.mergeAll(
             AdministratorRoster.Default,
-            CliAuthentication.Default,
-            Layer.succeed(LegacyAdministratorBackfill, {
-              run: () => Effect.die("The legacy backfill isn't under test."),
-            })
+            CliAuthentication.Default
           ).pipe(
             Layer.provideMerge(AccountRoleGrants.Default),
             Layer.provide(Layer.merge(postgres.layer, NodeCrypto.layer))

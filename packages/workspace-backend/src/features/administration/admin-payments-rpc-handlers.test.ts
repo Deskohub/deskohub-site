@@ -320,17 +320,14 @@ const runPayments = (scenario: Scenario, caller: Caller = "administrator") => {
   ).then((result) => ({ result, calls, lines: log.lines }));
 };
 
-const localNexiOrderRow = [
-  "synthetic-payment-attempt",
-  nexiOrderId,
-  reservationId,
-  null,
+const localPaidAttemptFields = [
   "paid",
   "not_required",
-  null,
-  null,
-  null,
-  null,
+  null, // refundTargetValue
+  null, // refundedAmountValue
+  null, // refundedAt
+  null, // failureCode
+  null, // unpaidOutcome
   125_000,
   2,
   "CZK",
@@ -340,24 +337,20 @@ const localNexiOrderRow = [
   "2026-11-01T09:05:00Z",
 ] as const;
 
+const localNexiOrderRow = [
+  "synthetic-payment-attempt",
+  nexiOrderId,
+  reservationId,
+  null,
+  ...localPaidAttemptFields,
+] as const;
+
 const localNexiPassOrderRow = [
   "synthetic-pass-payment-attempt",
   nexiPassOrderId,
   null,
   passId,
-  "paid",
-  "not_required",
-  null,
-  null,
-  null,
-  null,
-  125_000,
-  2,
-  "CZK",
-  "2026-11-01T09:00:00Z",
-  null,
-  true,
-  "2026-11-01T09:05:00Z",
+  ...localPaidAttemptFields,
 ] as const;
 
 const expectedLocalOnlyOrder: AdministrationOrder = {
@@ -368,6 +361,7 @@ const expectedLocalOnlyOrder: AdministrationOrder = {
   link: administrationOrder.link
     ? {
         ...administrationOrder.link,
+        abandoned: false,
         providerOrderCreatedAt: "2026-11-01T09:00:00Z",
       }
     : null,
@@ -387,6 +381,7 @@ const expectedLocalOnlyPassOrder: AdministrationOrder = {
     passId,
     state: "paid",
     refundState: "not_required",
+    abandoned: false,
     statusLabel: "Paid",
     failureCode: null,
     amount: money,

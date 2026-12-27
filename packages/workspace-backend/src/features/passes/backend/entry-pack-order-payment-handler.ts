@@ -34,6 +34,7 @@ import type {
   AdmittingOrderPaymentHandler,
   PaymentAdmission,
 } from "../../checkout/backend/payment/order-payment-handler";
+import { explainedEndingColumns } from "../../checkout/backend/payment/unpaid-outcome";
 import { toPaymentAttempt } from "../../checkout/backend/repositories/payment-attempt.repository";
 import {
   attachPaymentProviderSession,
@@ -459,7 +460,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       .set({
         state: "paid",
         refundState: refundRequired ? "required" : "not_required",
-        failureCode: null,
+        ...explainedEndingColumns(null),
         lastWebhookEventId: input.webhookEventId,
         lastProviderOperationId: input.providerOperationId,
         lastProviderStatus: input.providerStatus,

@@ -27,7 +27,6 @@
 
 import { toNestErrors, validateFieldsNatively } from "@hookform/resolvers";
 import {
-  Context,
   Effect,
   Predicate,
   type Schema,
@@ -136,9 +135,8 @@ const toFieldErrors = (
   return errors;
 };
 
-const makeResolver = <Input extends FieldValues, TContext, Output, Services>(
-  schema: Schema.Codec<Output, Input, Services, unknown>,
-  services: Context.Context<Services>,
+const makeResolver = <Input extends FieldValues, TContext, Output>(
+  schema: Schema.Codec<Output, Input, never, unknown>,
   parseOptions: SchemaAST.ParseOptions | undefined,
   resolverOptions: ResolverSettings
 ): Resolver<Input, TContext, Output | Input> => {
@@ -149,7 +147,7 @@ const makeResolver = <Input extends FieldValues, TContext, Output, Services>(
   const resolve = (
     values: Input,
     options: ResolverOptions<Input>
-  ): Effect.Effect<ResolverResult<Input, Output | Input>, never, Services> =>
+  ): Effect.Effect<ResolverResult<Input, Output | Input>, never> =>
     decode(values).pipe(
       Effect.matchEffect({
         onFailure: (issue) =>
@@ -179,10 +177,9 @@ const makeResolver = <Input extends FieldValues, TContext, Output, Services>(
     );
 
   return resolverOptions.mode === "sync"
-    ? (values, _context, options) =>
-        Effect.runSyncWith(services)(resolve(values, options))
+    ? (values, _context, options) => Effect.runSync(resolve(values, options))
     : (values, _context, options) =>
-        Effect.runPromiseWith(services)(resolve(values, options));
+        Effect.runPromise(resolve(values, options));
 };
 
 export function effectSchemaResolver<
@@ -208,9 +205,7 @@ export function effectSchemaResolver<
 /**
  * Creates a React Hook Form resolver that decodes form values with an Effect
  * schema. Form values use the schema's encoded type and submitted values use
- * its decoded type unless `raw` is set. Use
- * `effectSchemaResolverWithServices` for a schema whose decoding requires
- * Effect services.
+ * its decoded type unless `raw` is set.
  *
  * @example
  * const schema = Schema.Struct({ name: Schema.NonEmptyString });
@@ -226,48 +221,5 @@ export function effectSchemaResolver<
   parseOptions?: SchemaAST.ParseOptions,
   resolverOptions: ResolverSettings = {}
 ): Resolver<Input, TContext, Output | Input> {
-  return makeResolver(schema, Context.empty(), parseOptions, resolverOptions);
-}
-
-export function effectSchemaResolverWithServices<
-  Input extends FieldValues,
-  TContext,
-  Output,
-  Services,
->(
-  schema: Schema.Codec<Output, Input, Services, unknown>,
-  services: Context.Context<Services>,
-  parseOptions?: SchemaAST.ParseOptions,
-  resolverOptions?: DecodedResolverOptions
-): Resolver<Input, TContext, Output>;
-
-export function effectSchemaResolverWithServices<
-  Input extends FieldValues,
-  TContext,
-  Output,
-  Services,
->(
-  schema: Schema.Codec<Output, Input, Services, unknown>,
-  services: Context.Context<Services>,
-  parseOptions: SchemaAST.ParseOptions | undefined,
-  resolverOptions: RawResolverOptions
-): Resolver<Input, TContext, Input>;
-
-/**
- * Creates a React Hook Form resolver like `effectSchemaResolver` for a schema
- * whose decoding requires Effect services. React Hook Form's resolver context
- * is not an Effect environment, so the services are supplied explicitly.
- */
-export function effectSchemaResolverWithServices<
-  Input extends FieldValues,
-  TContext,
-  Output,
-  Services,
->(
-  schema: Schema.Codec<Output, Input, Services, unknown>,
-  services: Context.Context<Services>,
-  parseOptions?: SchemaAST.ParseOptions,
-  resolverOptions: ResolverSettings = {}
-): Resolver<Input, TContext, Output | Input> {
-  return makeResolver(schema, services, parseOptions, resolverOptions);
+  return makeResolver(schema, parseOptions, resolverOptions);
 }

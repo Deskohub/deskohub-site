@@ -261,11 +261,6 @@ describe("administration entry points without the administrator grant", () => {
       () =>
         administration.loadAdministrationBookingBreadcrumbLabel("booking-id"),
       () => administration.loadAdministrationCustomersPage(searchParams).result,
-      () =>
-        administration.loadAdministrationCustomerReservations(
-          "customer-id",
-          searchParams
-        ),
       () => administration.loadAdministrationCustomerActivity("customer-id"),
       () =>
         administration.loadAdministrationCustomerReservationActivity(
@@ -279,10 +274,8 @@ describe("administration entry points without the administrator grant", () => {
       () =>
         administration.loadAdministrationOperationsPage(searchParams).result,
       () => administration.loadAdministrationOperation("operation-id"),
-      () => discounts.loadDiscountAdminPageData(searchParams),
       () => discounts.loadDiscountAdminCodesPageData(searchParams),
       () => discounts.loadDiscountAdminSalesPageData(searchParams),
-      () => discounts.loadDiscountAdminShellPageData(searchParams),
       () =>
         discounts.loadDiscountAdminCodePageData(
           "00000000-0000-0000-0000-000000000001",

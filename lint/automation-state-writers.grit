@@ -23,8 +23,9 @@ language js(typescript, jsx)
 // ended runs and campaigns in every status as fixtures, and constraint tests
 // write invalid states on purpose.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|apps/deskohub-workspace-api/src|packages/workspace-backend/src)/.*\.(?:ts|tsx)$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
+  $body <: r"(?is).*(?:emailCampaign(?:s|AutomationRuns)|email_campaign(?:s|_automation_runs)|appendAutomationRunEndings).*",
   $body <: contains bubble or {
     or {
       `$receiver.update(emailCampaignAutomationRuns).set($values)`,
@@ -43,6 +44,7 @@ file($name, $body) where {
       JsTemplateExpression()
     } as $span where {
       not $filename <: r".*/automation-run-transitions\.ts$",
+      $span <: r"(?s).*[cC][aA][mM][pP][aA][iI][gG][nN].*",
       or {
         $span <: r"(?is).*\bupdate\s+(?:\"?email_campaign_automation_runs\"?|\$\{emailCampaignAutomationRuns\})\s+set\s(?:[^w;]|w(?:[^h]|h(?:[^e]|e(?:[^r]|r(?:[^e]|e\w)))))*(?:\"?\bstatus\"?|\$\{emailCampaignAutomationRuns\.status\})\s*=\s*'ended'.*",
         $span <: r"(?is).*\binsert\s+into\s+(?:\"?email_campaign_automation_runs\"?|\$\{emailCampaignAutomationRuns\})[\s(].*'ended'.*"
@@ -62,6 +64,7 @@ file($name, $body) where {
       JsTemplateExpression()
     } as $span where {
       not $filename <: r".*/automation-lifecycle\.service\.ts$",
+      $span <: r"(?s).*[cC][aA][mM][pP][aA][iI][gG][nN].*",
       or {
         $span <: r"(?is).*\bupdate\s+(?:\"?email_campaigns\"?|\$\{emailCampaigns\})\s+set\s(?:[^w;]|w(?:[^h]|h(?:[^e]|e(?:[^r]|r(?:[^e]|e\w)))))*(?:\"?\bstatus\"?|\$\{emailCampaigns\.status\})\s*=\s*'(?:active|paused|archived)'.*",
         $span <: r"(?is).*\binsert\s+into\s+(?:\"?email_campaigns\"?|\$\{emailCampaigns\})[\s(].*'(?:active|paused|archived)'.*"

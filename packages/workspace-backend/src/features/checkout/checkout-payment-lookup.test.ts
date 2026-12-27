@@ -1,9 +1,6 @@
 import { expect, test } from "bun:test";
 import { NexiCorrelationIdSchema } from "@deskohub/nexi";
-import {
-  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { Effect, Layer, Result } from "effect";
 import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import {
@@ -91,7 +88,7 @@ test("only ordinary test stages allow an explicit retry after an unsent Nexi req
   const fallbackAttempt = {
     provider: "nexi" as const,
     providerOrderId: "nexi-fallback-order",
-    failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+    unpaidOutcome: "fallback_eligible" as const,
     lastProviderStatus: NEXI_HPP_REQUEST_NOT_SENT_STATUS,
     securityToken: null,
     providerRedirectUrl: null,

@@ -272,10 +272,7 @@ export type DiscountAdminSalesPage = Pick<
   "calendar" | "discounts"
 >;
 
-export type DiscountTargetScope =
-  | "all"
-  | "reservations"
-  | "reservations-before-team-table";
+export type DiscountTargetScope = "all" | "reservations";
 
 export interface IDiscountAdministration {
   readonly loadDashboard: () => Effect.Effect<
@@ -562,14 +559,10 @@ export class DiscountAdministration extends Context.Service<
                 and(
                   eq(discountProductTargets.discountId, input.id),
                   // The v1 API replaces only targets in its reservation view.
-                  targetScope !== "all"
+                  targetScope === "reservations"
                     ? inArray(
                         sql`${discountProductTargets.productTarget}->>'kind'`,
-                        targetScope === "reservations"
-                          ? workspaceReservationProductFamilies
-                          : workspaceReservationProductFamilies.filter(
-                              (kind) => kind !== "table"
-                            )
+                        workspaceReservationProductFamilies
                       )
                     : undefined
                 )

@@ -78,18 +78,6 @@ export const isWorkspaceCoworkTableCandidate = (
   return hasExactMonitorConfigurationTags(tableTags, query.monitorOption);
 };
 
-/**
- * Historical-only predicate: legacy tiers keep their `tier:${tier}` tags on
- * decode, reconcile, fulfillment, and cancellation paths. It must never serve
- * a new saleable request.
- */
-export const isWorkspaceCoworkHistoricalTableCandidate = (
-  tableTags: ReadonlySet<string>,
-  tier: WorkspaceCoworkProductTier
-) =>
-  workspaceCoworkHistoricalTiers.some((historical) => historical === tier) &&
-  tableTags.has(`tier:${tier}`);
-
 /** Whether a table carries the label of a saleable cowork offer. */
 export const isWorkspaceCoworkTable = (tableTags: ReadonlySet<string>) =>
   tableTags.has(workspaceCoworkOpenSpaceTableTag) ||
@@ -210,21 +198,6 @@ export const hasCandidateCapacity = (
       occupancyByTableId,
       seats,
       requireEmpty
-    )
-  );
-
-export const hasAvailableWorkspaceTableCandidate = (
-  tables: readonly DotyposTable[],
-  requiredTags: readonly string[],
-  occupancyByTableId: ReadonlyMap<DotyposTableId, number>,
-  seats = workspaceBookingSeatCount,
-  requireEmpty = false
-) =>
-  decodeWorkspaceTableCandidates(
-    getWorkspaceTableCandidates(tables, requiredTags)
-  ).pipe(
-    Effect.map((candidates) =>
-      hasCandidateCapacity(candidates, occupancyByTableId, seats, requireEmpty)
     )
   );
 

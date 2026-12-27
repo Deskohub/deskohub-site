@@ -146,15 +146,6 @@ describe("administration operations", () => {
       if (kind !== "destructive") {
         return [`${operation.reference}: preview on a ${kind} operation`];
       }
-      if (preview._tag === "DryRun") {
-        const endpoint = endpoints.find(
-          ({ reference }) =>
-            reference === `${operation.group}.${operation.endpoint}`
-        );
-        return endpoint && payloadProperty(endpoint.endpoint, "dryRun")
-          ? []
-          : [`${operation.reference}: dry-run preview without dryRun`];
-      }
       return preview.operations.flatMap((reference) => {
         const target = operationByReference.get(reference);
         return target?.access._tag === "Operation" &&

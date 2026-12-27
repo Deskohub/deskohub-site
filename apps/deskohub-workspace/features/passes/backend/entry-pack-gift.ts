@@ -1,7 +1,7 @@
 import "server-only";
 
+export { claimEntryPackGifts } from "@deskohub/workspace-backend/features/passes/backend/claim-entry-pack-gifts";
 export {
-  claimEntryPackGifts,
   type EntryPackGiftState,
   queueEntryPackGiftResend,
   readEntryPackGiftState,

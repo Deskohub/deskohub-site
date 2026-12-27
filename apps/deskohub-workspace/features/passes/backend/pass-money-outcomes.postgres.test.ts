@@ -274,7 +274,6 @@ describe.skipIf(!testDatabase)(
         db.insert(webhookEvents).values({
           provider: "nexi",
           eventId,
-          legacyEventId: eventId,
           providerOrderId: `order-${attemptId}`,
           receivedAt,
           state: "failed",

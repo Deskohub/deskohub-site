@@ -23,6 +23,8 @@ import {
 import { isOrderBoundPayState } from "@/features/checkout/backend/checkout/pay-state-contract";
 import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
+  getOrderPaymentMethods,
+  isEntryPackFunded,
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
@@ -296,40 +298,30 @@ async function CheckoutPayContent({
   }
 
   const { state, reservation } = payableCheckout.checkout;
-  const { total } = PayState.summary(state);
-  const usesEntryPack =
-    "entryPack" in state.quote && state.quote.entryPack !== undefined;
-  const offersQrPayment =
-    getPayPageVariant(state) === "pay" &&
-    !usesEntryPack &&
-    !reservation.agentClientId &&
-    total.currency === "CZK" &&
-    total.value > 0 &&
-    (await getPublicReservationPaymentAccount().pipe(
-      Effect.flatMap((account) =>
-        account
-          ? readPublicPayStatePayment({ payStateToken, locale }, account).pipe(
-              Effect.provide(publicPayStateAuthorServices),
-              Effect.map((payment) => payment?.kind === "account"),
-              Effect.option,
-              Effect.map(Option.getOrElse(() => false))
-            )
-          : Effect.succeed(false)
-      ),
-      Effect.provide(publicReservationPaymentAccountServices),
-      runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
-        failureCode: "reservation_payment_methods_unavailable",
-        orElse: () => false,
-      })
-    ));
+  const usesEntryPack = isEntryPackFunded(state);
+  const offersQrPayment = await getPublicReservationPaymentAccount().pipe(
+    Effect.flatMap((account) =>
+      account
+        ? readPublicPayStatePayment({ payStateToken, locale }, account).pipe(
+            Effect.provide(publicPayStateAuthorServices),
+            Effect.map((payment) => payment?.kind === "account"),
+            Effect.option,
+            Effect.map(Option.getOrElse(() => false))
+          )
+        : Effect.succeed(false)
+    ),
+    Effect.provide(publicReservationPaymentAccountServices),
+    runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
+      failureCode: "reservation_payment_methods_unavailable",
+      orElse: () => false,
+    })
+  );
 
   const savedCards =
     reservation.authorAccountId &&
-    !reservation.agentClientId &&
     !state.changedKeys &&
-    total.value > 0 &&
-    (!reservation.activePaymentAttemptId ||
-      payableCheckout.checkout.retriedAttempt) &&
+    getOrderPaymentMethods({ reservation, state, total: state.acceptedTotal })
+      .savedCard &&
     (await checkoutPaymentProviderMode.pipe(
       runWorkspaceEffect("checkout.pay.provider")
     )) !== "mock" &&

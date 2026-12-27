@@ -28,17 +28,16 @@ import {
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { CheckoutStatusService } from "./backend/checkout/checkout-status.service";
 import { PaymentProviders } from "./backend/payment/payment-provider";
-import {
-  ContainerCheckoutStatus,
-  type ContainerCheckoutStatusRequirements,
-} from "./checkout-status-container";
+import { ContainerCheckoutStatus } from "./checkout-status-container";
 
 type Allowed =
   | WorkspaceDatabase
   | WorkspaceDatabaseAdvisoryLock
   | ReviewAccounts;
 
-const onlyAllowed: [ContainerCheckoutStatusRequirements] extends [Allowed]
+const onlyAllowed: [Layer.Services<typeof ContainerCheckoutStatus>] extends [
+  Allowed,
+]
   ? true
   : false = true;
 

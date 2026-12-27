@@ -2,7 +2,7 @@ import type { CustomerAccountId } from "@deskohub/workspace-domain/features/acco
 import type { HeldEntryPack } from "@deskohub/workspace-domain/features/passes/held-entry-pack";
 import { getPassStatusOn } from "@deskohub/workspace-domain/features/passes/pass";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, asc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import {
@@ -11,7 +11,7 @@ import {
   passPurchases,
   workspaceReservations,
 } from "../../../db/schema";
-import { supersedableReservationPaymentStates } from "../../reservation/backend/reservation-supersession";
+import { isSupersedableRow } from "../../reservation/backend/reservation-supersession";
 import { hasClaimablePassOrder } from "./entry-pack-payment-eligibility";
 import { canHolderViewPassOrderStatus } from "./pass-order-status-access";
 
@@ -46,11 +46,7 @@ export const listHeldEntryPacks = Effect.fn("listHeldEntryPacks")(function* (
   const liveEditableClaim = and(
     eq(passEntryClaims.status, "reserved"),
     eq(workspaceReservations.authorAccountId, accountId),
-    eq(workspaceReservations.reservationState, "held"),
-    inArray(
-      workspaceReservations.paymentState,
-      supersedableReservationPaymentStates
-    ),
+    isSupersedableRow,
     isNotNull(workspaceReservations.dotyposReservationId),
     sql`${workspaceReservations.reservationHoldExpiresAt} > now()`
   );

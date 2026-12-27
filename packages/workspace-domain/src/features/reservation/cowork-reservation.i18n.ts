@@ -40,7 +40,6 @@ const _decodeInstant = Schema.decodeSync(instantStringSchema);
 
 export {
   getCoworkReservationInterval,
-  getCoworkReservationIntervalInput,
   isCoworkOpenSpaceDayCutoffReached,
 } from "./cowork-reservation-time";
 
@@ -106,38 +105,8 @@ import {
   normalizedReservedDeskCoworkReservationOrderSchema,
 } from "./normalized-reservation-order";
 
-export {
-  normalizedBasicCoworkReservationOrderSchema,
-  normalizedCoworkReservationOrderSchema,
-  normalizedOpenSpaceCoworkReservationOrderSchema,
-  normalizedReservedDeskCoworkReservationOrderSchema,
-} from "./normalized-reservation-order";
-
-const normalizedCoworkReservationFormSchema = Schema.Union([
-  Schema.Struct({
-    ...normalizedOpenSpaceCoworkReservationOrderSchema.fields,
-    marketingConsent: Schema.Boolean,
-  }),
-  Schema.Struct({
-    ...normalizedReservedDeskCoworkReservationOrderSchema.fields,
-    marketingConsent: Schema.Boolean,
-  }),
-  Schema.Struct({
-    ...normalizedBasicCoworkReservationOrderSchema.fields,
-    marketingConsent: Schema.Boolean,
-  }),
-  Schema.Struct({
-    ...normalizedPlusCoworkReservationOrderSchema.fields,
-    marketingConsent: Schema.Boolean,
-  }),
-  Schema.Struct({
-    ...normalizedProfiCoworkReservationOrderSchema.fields,
-    marketingConsent: Schema.Boolean,
-  }),
-]);
-
-// Public issuance only ever produces the current offers; the full form union
-// above stays decodable for historical truth.
+// Public issuance only ever produces the current offers; the full order
+// union stays decodable for historical truth.
 const normalizedCurrentCoworkReservationFormSchema = Schema.Union([
   Schema.Struct({
     ...normalizedOpenSpaceCoworkReservationOrderSchema.fields,
@@ -151,17 +120,12 @@ const normalizedCurrentCoworkReservationFormSchema = Schema.Union([
 
 export type NormalizedCoworkReservationOrder =
   typeof normalizedCoworkReservationOrderSchema.Type;
-export type NormalizedCoworkReservationForm =
-  typeof normalizedCoworkReservationFormSchema.Type;
 export type NormalizedCurrentCoworkReservationForm =
   typeof normalizedCurrentCoworkReservationFormSchema.Type;
 
-export { getCoworkCheckoutAttemptDetails } from "./cowork-checkout-attempt-details";
 export {
   coworkAdvertisedPriceReservationSchema,
-  coworkReservationDetailsSchema,
   getCoworkAdvertisedPriceReservation,
-  getCoworkReservationDetails,
 } from "./cowork-reservation-pricing";
 
 const getCoworkReservationIssues = (
@@ -308,24 +272,6 @@ const normalizeCoworkReservationForm = (
     ? Effect.succeed(form)
     : Effect.fail(currentOfferIssue(data, options));
 };
-
-export const getCoworkReservationOrder = (
-  form: NormalizedCoworkReservationForm | NormalizedCurrentCoworkReservationForm
-): NormalizedCoworkReservationOrder =>
-  Match.value(form).pipe(
-    Match.discriminatorsExhaustive("entryTier")({
-      "open-space": ({ marketingConsent: _, ...reservation }) =>
-        normalizedOpenSpaceCoworkReservationOrderSchema.make(reservation),
-      "reserved-desk": ({ marketingConsent: _, ...reservation }) =>
-        normalizedReservedDeskCoworkReservationOrderSchema.make(reservation),
-      basic: ({ marketingConsent: _, ...reservation }) =>
-        normalizedBasicCoworkReservationOrderSchema.make(reservation),
-      plus: ({ marketingConsent: _, ...reservation }) =>
-        normalizedPlusCoworkReservationOrderSchema.make(reservation),
-      profi: ({ marketingConsent: _, ...reservation }) =>
-        normalizedProfiCoworkReservationOrderSchema.make(reservation),
-    })
-  );
 
 export const getCoworkCurrentReservationOrder = (
   form: NormalizedCurrentCoworkReservationForm

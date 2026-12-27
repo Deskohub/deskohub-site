@@ -8,7 +8,7 @@ import { recordedEndOf } from "@deskohub/workspace-backend/shared/testing/admini
 import { Context, Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { withPostgresAdvisoryLock } from "@/db/postgres-advisory-lock";
+import { withPostgresAdvisoryLocks } from "@/db/postgres-advisory-lock";
 import {
   campaignContentFixture,
   discountEmailDocumentFixture,
@@ -464,12 +464,12 @@ describe.skipIf(!testDatabase)(
               const held = yield* Deferred.make<void>();
               const release = yield* Deferred.make<void>();
               const holder = yield* Effect.forkChild(
-                withPostgresAdvisoryLock(
+                withPostgresAdvisoryLocks(
                   Context.get(
                     testDatabase.databasePool.postgres,
                     SqlClient.SqlClient
                   ),
-                  lockKey,
+                  [lockKey],
                   Deferred.succeed(held, undefined).pipe(
                     Effect.andThen(Deferred.await(release))
                   )

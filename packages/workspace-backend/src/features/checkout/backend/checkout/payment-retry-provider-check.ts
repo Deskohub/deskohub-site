@@ -1,8 +1,4 @@
-import {
-  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { Context, Effect, Layer } from "effect";
 import type { WorkspaceReservation } from "../../../reservation/backend/workspace-reservation.repository";
 import {
@@ -42,7 +38,7 @@ interface IPaymentRetryProviderCheck {
       PaymentAttempt,
       | "provider"
       | "providerOrderId"
-      | "failureCode"
+      | "unpaidOutcome"
       | "lastProviderStatus"
       | "securityToken"
       | "providerRedirectUrl"
@@ -101,13 +97,19 @@ export class PaymentRetryProviderCheck extends Context.Service<
             }
             const markedForFallback =
               attempt.provider === "nexi" &&
-              attempt.failureCode === NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE;
+              attempt.unpaidOutcome === "fallback_eligible";
             const requestNotSent =
               attempt.provider === "nexi" &&
               (markedForFallback ||
-                attempt.failureCode ===
-                  NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE) &&
+                attempt.unpaidOutcome === "request_not_sent") &&
               attempt.lastProviderStatus === NEXI_HPP_REQUEST_NOT_SENT_STATUS &&
+              attempt.securityToken === null &&
+              attempt.providerRedirectUrl === null;
+            // Nobody got a page of it, so it is unpaid once the provider
+            // holds no order for it.
+            const withoutPage =
+              attempt.provider === "nexi" &&
+              !markedForFallback &&
               attempt.securityToken === null &&
               attempt.providerRedirectUrl === null;
             if (connectionFallback && markedForFallback && requestNotSent) {
@@ -125,7 +127,7 @@ export class PaymentRetryProviderCheck extends Context.Service<
               ...(markedForFallback && { expectedAmount: attempt.amount }),
             }).pipe(
               Effect.catch((cause) =>
-                requestNotSent && cause.notFound
+                (requestNotSent || withoutPage) && cause.notFound
                   ? Effect.undefined
                   : Effect.fail(
                       new PaymentRetryUnavailableError({

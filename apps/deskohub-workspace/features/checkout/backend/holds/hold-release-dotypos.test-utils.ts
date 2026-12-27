@@ -31,6 +31,8 @@ export const holdReleaseDotypos = <
   ): DotyposReservation => ({
     ...dotyposHoldFixture(id),
     note: "Synthetic hold",
+    created: "2026-01-01T00:00:00.000000Z",
+    versionDate: "2026-01-01T00:00:00.000010Z",
     status,
   });
   return {

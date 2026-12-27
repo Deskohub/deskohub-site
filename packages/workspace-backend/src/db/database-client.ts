@@ -151,6 +151,3 @@ export interface DatabasePool {
   readonly maxConnections: number;
   readonly close: () => Promise<void>;
 }
-
-export const makeDatabaseClient = (pool: DatabasePool) =>
-  Effect.provideContext(databaseClient, pool.postgres);

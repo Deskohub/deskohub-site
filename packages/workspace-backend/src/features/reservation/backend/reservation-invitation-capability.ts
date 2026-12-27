@@ -211,31 +211,6 @@ export const issueReservationInvitationCookie = Effect.fn(
   } as const;
 });
 
-export const writeReservationInvitationCookie = Effect.fn(
-  "reservationInvitation.writeCookie"
-)(function* (
-  store: {
-    readonly set: (
-      name: string,
-      value: string,
-      options: {
-        readonly expires: Date;
-        readonly httpOnly: true;
-        readonly maxAge: number;
-        readonly path: "/";
-        readonly sameSite: "lax";
-        readonly secure: true;
-      }
-    ) => void;
-  },
-  invitation: ReservationInvitation,
-  options: ReservationAccessTokenOptions = {}
-) {
-  const { name, value, ...attributes } =
-    yield* issueReservationInvitationCookie(invitation, options);
-  store.set(name, value, attributes);
-});
-
 /** Opens an invitation cookie for the reservation it was set for. */
 export const openReservationInvitationCookie = Effect.fn(
   "reservationInvitation.openCookie"

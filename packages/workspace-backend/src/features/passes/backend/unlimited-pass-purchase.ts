@@ -16,7 +16,6 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
-import { rejectedPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   getEntryPackLastUsableDate,
   getUnlimitedPassPrice,
@@ -139,7 +138,7 @@ const rejectedHoldDates = (
   days: Effect.Success<ReturnType<typeof readUnlimitedPassDays>>
 ) =>
   days.flatMap((day) =>
-    day.failureCode === rejectedPassDayHoldCode ? [day.serviceDate] : []
+    day.holdOutcome === "rejected" ? [day.serviceDate] : []
   );
 
 // Only void drafts store this checkout outcome alongside the original quote.

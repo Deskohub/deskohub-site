@@ -3,9 +3,8 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Result, Schema, Struct } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
-  customerApiClientHeader,
   makeCustomerAuthApiClient,
-  makeWorkspaceCustomerApiClient,
+  makeWorkspaceCustomerApiClientWithTeamTable,
 } from "./client";
 import {
   CustomerAccountLinkRequired,
@@ -36,6 +35,7 @@ import {
   CustomerRateLimited,
   CustomerServiceUnavailable,
   CustomerSessionRequired,
+  customerApiClientHeader,
 } from "./customer-session";
 
 const baseUrl = "https://workspace.deskohub.test";
@@ -100,13 +100,14 @@ const deletionPending: CustomerAccountState = {
 /** A saved locale a later release may serve, which this contract doesn't. */
 const laterLocale = "fr-FR";
 
-describe("makeWorkspaceCustomerApiClient", () => {
+describe("makeWorkspaceCustomerApiClientWithTeamTable", () => {
   test("sends the client header to the customer API path and decodes the account", async () => {
     const { client, requests } = recordingClient(() => json(deletionPending));
 
     const result = await run(
-      Effect.flatMap(makeWorkspaceCustomerApiClient({ baseUrl }), (api) =>
-        api.account.getAccount({ headers: {} })
+      Effect.flatMap(
+        makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
+        (api) => api.account.getAccount({ headers: {} })
       ),
       client
     );
@@ -126,8 +127,9 @@ describe("makeWorkspaceCustomerApiClient", () => {
     const { client } = recordingClient(() => json(account));
 
     const result = await run(
-      Effect.flatMap(makeWorkspaceCustomerApiClient({ baseUrl }), (api) =>
-        api.account.getAccount({ headers: {} })
+      Effect.flatMap(
+        makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
+        (api) => api.account.getAccount({ headers: {} })
       ),
       client
     );
@@ -155,8 +157,9 @@ describe("makeWorkspaceCustomerApiClient", () => {
     );
 
     const result = await run(
-      Effect.flatMap(makeWorkspaceCustomerApiClient({ baseUrl }), (api) =>
-        api.reservations.listReservations({ query: {} })
+      Effect.flatMap(
+        makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
+        (api) => api.reservations.listReservations({ query: {} })
       ),
       client
     );
@@ -192,7 +195,7 @@ describe("makeWorkspaceCustomerApiClient", () => {
 
     await run(
       Effect.flatMap(
-        makeWorkspaceCustomerApiClient({
+        makeWorkspaceCustomerApiClientWithTeamTable({
           baseUrl,
           transformClient: HttpClient.mapRequest(
             HttpClientRequest.setHeader(customerApiClientHeader.name, "other")
@@ -219,7 +222,7 @@ describe("makeWorkspaceCustomerApiClient", () => {
       json({ _tag: "CustomerSessionRequired" }, 401)
     );
     const update = Effect.flatMap(
-      makeWorkspaceCustomerApiClient({ baseUrl }),
+      makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
       (api) => api.account.updateProfile({ payload: { firstName: "Ada" } })
     );
 
@@ -245,8 +248,9 @@ describe("makeWorkspaceCustomerApiClient", () => {
     } as const;
 
     const result = await run(
-      Effect.flatMap(makeWorkspaceCustomerApiClient({ baseUrl }), (api) =>
-        api.account.syncAnalyticsConsent({ payload })
+      Effect.flatMap(
+        makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
+        (api) => api.account.syncAnalyticsConsent({ payload })
       ),
       client
     );
@@ -267,13 +271,15 @@ describe("makeWorkspaceCustomerApiClient", () => {
     );
 
     const result = await run(
-      Effect.flatMap(makeWorkspaceCustomerApiClient({ baseUrl }), (api) =>
-        api.account.syncAnalyticsConsent({
-          payload: {
-            choice: { analytics: true, decidedAt: "2026-11-02" },
-            locale: "cs-CZ",
-          },
-        })
+      Effect.flatMap(
+        makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
+        (api) =>
+          api.account.syncAnalyticsConsent({
+            payload: {
+              choice: { analytics: true, decidedAt: "2026-11-02" },
+              locale: "cs-CZ",
+            },
+          })
       ),
       client
     );
@@ -287,10 +293,12 @@ describe("makeWorkspaceCustomerApiClient", () => {
     const { client, requests } = recordingClient(() => json(saved));
 
     const result = await run(
-      Effect.flatMap(makeWorkspaceCustomerApiClient({ baseUrl }), (api) =>
-        api.account.saveAnalyticsPreference({
-          payload: { granted: false, locale: "en-US" },
-        })
+      Effect.flatMap(
+        makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
+        (api) =>
+          api.account.saveAnalyticsPreference({
+            payload: { granted: false, locale: "en-US" },
+          })
       ),
       client
     );
@@ -321,7 +329,7 @@ describe("makeWorkspaceCustomerApiClient", () => {
         : json({ _tag: "CustomerInvoiceNotIssued" }, 409)
     );
     const download = Effect.flatMap(
-      makeWorkspaceCustomerApiClient({ baseUrl }),
+      makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
       (api) => api.reservations.getReservationInvoice({ params: { orderId } })
     );
 
@@ -373,14 +381,15 @@ describe("makeWorkspaceCustomerApiClient", () => {
     ];
     const { client, requests } = sequencedClient(responses);
     const download = Effect.flatMap(
-      makeWorkspaceCustomerApiClient({ baseUrl }),
+      makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
       (api) => api.invoices.getInvoicePdf({ params: { invoiceId } })
     );
 
     expect(
       await run(
-        Effect.flatMap(makeWorkspaceCustomerApiClient({ baseUrl }), (api) =>
-          api.invoices.listInvoices({ query: {} })
+        Effect.flatMap(
+          makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
+          (api) => api.invoices.listInvoices({ query: {} })
         ),
         client
       )
@@ -415,7 +424,7 @@ describe("makeWorkspaceCustomerApiClient", () => {
     ];
     const { client, requests } = sequencedClient(responses);
     const lookup = Effect.flatMap(
-      makeWorkspaceCustomerApiClient({ baseUrl }),
+      makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
       (api) =>
         api.companies.lookupCompany({ params: { companyId: "12345679" } })
     );
@@ -459,7 +468,7 @@ describe("makeWorkspaceCustomerApiClient", () => {
         : json({ _tag: "CustomerDataExportUnavailable" }, 404)
     );
     const download = Effect.flatMap(
-      makeWorkspaceCustomerApiClient({ baseUrl }),
+      makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
       (api) => api.account.getDataExport()
     );
 
@@ -486,8 +495,9 @@ describe("makeWorkspaceCustomerApiClient", () => {
     );
 
     const result = await run(
-      Effect.flatMap(makeWorkspaceCustomerApiClient({ baseUrl }), (api) =>
-        api.account.uploadAvatar({ payload })
+      Effect.flatMap(
+        makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }),
+        (api) => api.account.uploadAvatar({ payload })
       ),
       client
     );

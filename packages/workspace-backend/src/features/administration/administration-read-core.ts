@@ -8,7 +8,6 @@ import {
   type DotyposTableId,
 } from "@deskohub/dotypos";
 import { type NexiOrderId, NexiOrderIdSchema } from "@deskohub/nexi";
-import type { AdministrationReservationFamily } from "@deskohub/workspace-admin-api";
 import { getRefundAmountDue } from "@deskohub/workspace-domain/features/administration/payment-presentation";
 import {
   degradeProviderRead,
@@ -42,6 +41,7 @@ import {
   fioPaymentSettlements,
   latePaymentRecoveries,
   type PaymentAttemptState,
+  type PaymentAttemptUnpaidOutcome,
   type PaymentRefundState,
   paymentAttempts,
   type WorkspaceReservationRow,
@@ -54,10 +54,7 @@ import {
 } from "../checkout/backend/repositories/unsettled-provider-money";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
-import {
-  StoredReservationDetails,
-  type WithStoredReservationDetails,
-} from "../reservation/backend/stored-reservation-details";
+import type { WithStoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import {
   type ContractWithdrawal,
   toContractWithdrawal,
@@ -101,10 +98,6 @@ const paymentAttemptStateLabels = {
 } as const;
 
 export type AdministrationSortDirection = "asc" | "desc";
-
-export type ReservationFamilyExclusion = {
-  readonly excludedType?: AdministrationReservationFamily;
-};
 
 export type AdministrationReservationSummary = {
   readonly id: WorkspaceReservationId;
@@ -172,6 +165,8 @@ export type AdministrationPaymentAttempt = {
   readonly provider: typeof paymentAttempts.$inferSelect.provider;
   readonly providerLabel: string;
   readonly stateLabel: string;
+  /** The hold cleanup gave up on the payment after the local payment window. */
+  readonly abandoned?: boolean;
   readonly failureCode: string | null;
   readonly amount: Money;
   /**
@@ -236,6 +231,7 @@ export type SafeReservationRow = WithStoredReservationDetails<
     | "fulfilledAt"
     | "fulfillmentFailedAt"
     | "failureCode"
+    | "holdOutcome"
     | "createdAt"
     | "updatedAt"
   > &
@@ -262,6 +258,7 @@ export const safeReservationSelection = {
   fulfilledAt: workspaceReservations.fulfilledAt,
   fulfillmentFailedAt: workspaceReservations.fulfillmentFailedAt,
   failureCode: workspaceReservations.failureCode,
+  holdOutcome: workspaceReservations.holdOutcome,
   createdAt: workspaceReservations.createdAt,
   updatedAt: workspaceReservations.updatedAt,
   ...reservationRecordFactsSelection,
@@ -276,6 +273,7 @@ export type SafePaymentAttemptRow = {
   readonly provider: typeof paymentAttempts.$inferSelect.provider;
   readonly state: PaymentAttemptState;
   readonly failureCode: string | null;
+  readonly unpaidOutcome: PaymentAttemptUnpaidOutcome | null;
   readonly unsettledProblem: UnsettledPaymentProblem | null;
   readonly refundState: PaymentRefundState;
   readonly refundTargetValue: number | null;
@@ -312,6 +310,7 @@ export const safePaymentAttemptSelection = {
   provider: paymentAttempts.provider,
   state: paymentAttempts.state,
   failureCode: paymentAttempts.failureCode,
+  unpaidOutcome: paymentAttempts.unpaidOutcome,
   unsettledProblem: unsettledPaymentProblem,
   refundState: paymentAttempts.refundState,
   refundTargetValue: paymentAttempts.refundTargetValue,
@@ -362,9 +361,10 @@ export const toAdministrationPaymentAttempt = (
   providerLabel:
     attempt.provider === "internal" ? "Included" : "Online payment",
   stateLabel:
-    attempt.failureCode === "payment_abandoned_after_provider_cutoff"
+    attempt.unpaidOutcome === "abandoned"
       ? "Abandoned"
       : paymentAttemptStateLabels[attempt.state],
+  abandoned: attempt.unpaidOutcome === "abandoned",
   failureCode: attempt.failureCode,
   amount: {
     value: attempt.amountValue,
@@ -565,13 +565,6 @@ export const toBookingSummary = ({
     updatedAt: booking.versionDate ?? null,
   };
 };
-
-export const excludeReservationFamily = (
-  family: AdministrationReservationFamily | undefined
-) =>
-  family === undefined
-    ? undefined
-    : sql`${StoredReservationDetails.kind} is distinct from ${family}`;
 
 // These timeline and operator notices refer to Nexi refunds. Fio
 // reconciliation is projected from the movement evidence instead.

@@ -7,6 +7,13 @@ import {
   databasePostgresLayer,
 } from "../../db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { previewExternalProviders } from "../../shared/preview-external-providers";
+import {
+  bindingFor,
+  observingConfig,
+  runtimeFor,
+  runtimeSettingsFor,
+} from "../../shared/preview-runtime.test-utils";
 import { ContainerAuthGateway } from "../account/auth/container-auth";
 import { CustomerAgentTokenAuthority } from "../account/backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
@@ -209,4 +216,48 @@ test("a tool call reads its settings from the configuration the gateway was buil
   expect(status).toBe(200);
   expect(reads).not.toEqual([]);
   expect(validatedToken()).toBe("synthetic-token");
+});
+
+test("MCP lists passes from each installed preview's own overrides without looking up remote flag definitions", async () => {
+  const preview = async (prNumber: number, passes: boolean) => {
+    const runtime = runtimeFor(prNumber);
+    const config = observingConfig({
+      ...settings,
+      ...runtimeSettingsFor(runtime),
+      POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({ cowork_passes: passes }),
+    });
+    const handler = await Effect.runPromise(
+      syntheticGateway().gateway.pipe(
+        Effect.provide(
+          Layer.merge(
+            previewExternalProviders({
+              role: "api",
+              binding: bindingFor(runtime),
+            }),
+            config.layer
+          )
+        )
+      )
+    );
+    if (!handler) throw new Error("expected an MCP handler");
+    return async () => {
+      const response = await handler(authenticated(mcpPost(1, "tools/list")));
+      expect(response.status).toBe(200);
+      const listing = await response.text();
+      expect(listing).toContain('"name":"list_my_reservations"');
+      expect(listing.includes('"name":"list_passes"')).toBe(passes);
+      expect(
+        config.observedConfigKeys.has("POSTHOG_FEATURE_FLAG_OVERRIDES")
+      ).toBe(true);
+      expect(config.observedConfigKeys.has("POSTHOG_API_KEY")).toBe(false);
+      expect(config.observedConfigKeys.has("POSTHOG_PROJECT_ID")).toBe(false);
+    };
+  };
+  const [enabled, disabled] = await Promise.all([
+    preview(1878, true),
+    preview(18780, false),
+  ]);
+  await Promise.all([enabled(), disabled()]);
+  await disabled();
+  await enabled();
 });

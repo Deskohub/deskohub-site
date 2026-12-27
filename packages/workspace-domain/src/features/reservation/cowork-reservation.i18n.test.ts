@@ -7,17 +7,12 @@ import {
   coworkReservationSchema,
   getCoworkAdvertisedPriceReservation,
   getCoworkReservationDefaultValues,
-  getCoworkReservationDetails,
   getCoworkReservationInterval,
-  getCoworkReservationIntervalInput,
-  getCoworkReservationOrder,
   isCoworkOpenSpaceDayCutoffReached,
-  normalizedCoworkReservationOrderSchema,
 } from "./cowork-reservation.i18n";
-import {
-  coworkReservationIntervalSchema,
-  reservationIntervalSchema,
-} from "./reservation-interval";
+import { getCoworkReservationIntervalInput } from "./cowork-reservation-time";
+import { normalizedCoworkReservationOrderSchema } from "./normalized-reservation-order";
+import { reservationIntervalSchema } from "./reservation-interval";
 
 const safeParseCoworkReservation = Schema.decodeUnknownResult(
   coworkReservationSchema("CZ")
@@ -27,17 +22,6 @@ const safeParseCoworkReservationOrder = Schema.decodeUnknownResult(
 );
 
 describe("cowork reservation schema", () => {
-  test("accepts the Open Space interval through cowork interval validation", () => {
-    const interval = Schema.decodeSync(coworkReservationIntervalSchema)(
-      getCoworkReservationIntervalInput("open-space", "2099-06-10")
-    );
-
-    expect(interval).toEqual({
-      startsAt: instantStringSchema.make("2099-06-09T22:00:00Z"),
-      endsAt: instantStringSchema.make("2099-06-10T22:00:00Z"),
-    });
-  });
-
   test("represents cowork reservations by date without an interval", () => {
     const result = safeParseCoworkReservation({
       entryTier: "reserved-desk",
@@ -60,17 +44,6 @@ describe("cowork reservation schema", () => {
       });
       expect(result.success).not.toHaveProperty("startsAt");
       expect(result.success).not.toHaveProperty("endsAt");
-      expect(getCoworkReservationOrder(result.success)).not.toHaveProperty(
-        "marketingConsent"
-      );
-      expect(
-        getCoworkReservationDetails(getCoworkReservationOrder(result.success))
-      ).toEqual({
-        kind: "cowork",
-        entryTier: "reserved-desk",
-        date: "2099-06-10",
-        coffee: true,
-      });
     }
   });
 

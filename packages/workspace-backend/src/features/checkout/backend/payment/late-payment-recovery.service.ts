@@ -40,13 +40,12 @@ import {
   type ClaimedLatePaymentRecovery,
   isReusableHold,
   LatePaymentRecoveryRepository,
-  latePaymentAfterAdministrationCancellationFailureCode,
+  latePaymentAfterRequestedCancellationFailureCode,
   latePaymentAfterUnfinishedBankStepFailureCode,
   latePaymentMoneyReturnedFailureCode,
   type ReturnedLatePaymentMoney,
 } from "../repositories/late-payment-recovery.repository";
-import { isOperatorCancelled } from "../repositories/payment-lifecycle.repository";
-import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
+import { isCancelledOnRequest } from "../repositories/payment-lifecycle.repository";
 import {
   formatWorkspaceReservationNote,
   withWorkspaceReservationCapacity,
@@ -125,8 +124,7 @@ const unrecreatableReservationFailureCode = (input: {
 
 /**
  * Why a claimed late payment can only be refunded before any hold work: its
- * attempt was superseded, or an operator cancelled the reservation, with or
- * without force.
+ * attempt was superseded, or staff or the customer cancelled the reservation.
  */
 const unrecoverablePaymentFailureCode = (input: {
   readonly claimed: LatePaymentRecovery;
@@ -137,8 +135,8 @@ const unrecoverablePaymentFailureCode = (input: {
   ) {
     return "late_payment_superseded_attempt";
   }
-  if (isOperatorCancelled(input.reservation)) {
-    return latePaymentAfterAdministrationCancellationFailureCode;
+  if (isCancelledOnRequest(input.reservation)) {
+    return latePaymentAfterRequestedCancellationFailureCode;
   }
   return null;
 };
@@ -476,9 +474,7 @@ export class LatePaymentRecoveryService extends Context.Service<
             Effect.catchTag(
               "LatePaymentRecoveryStateError",
               Effect.fn(function* (cause) {
-                const superseded = yield* recoveries.hasNewerActiveReservation(
-                  reservation.id
-                );
+                const superseded = yield* recoveries.isReplaced(reservation.id);
                 if (!superseded) return yield* cause;
                 yield* compensateReplacement("late_payment_newer_reservation");
               })
@@ -492,7 +488,7 @@ export class LatePaymentRecoveryService extends Context.Service<
                 compensateReplacement("late_payment_entry_pack_unavailable"),
               LatePaymentRecoveryCancelledError: () =>
                 compensateReplacement(
-                  latePaymentAfterAdministrationCancellationFailureCode
+                  latePaymentAfterRequestedCancellationFailureCode
                 ),
             }),
             Effect.catch(
@@ -748,9 +744,7 @@ export class LatePaymentRecoveryService extends Context.Service<
           );
         }
         return {
-          newerReservation: yield* recoveries.hasNewerActiveReservation(
-            reservation.id
-          ),
+          newerReservation: yield* recoveries.isReplaced(reservation.id),
         };
       });
 
@@ -777,7 +771,7 @@ export class LatePaymentRecoveryService extends Context.Service<
         // selects, so the hold goes first.
         if (
           money === "kept" &&
-          claimed.attemptFailureCode === paymentUnfinishedAtBankStepFailureCode
+          claimed.attemptUnpaidOutcome === "bank_step_unfinished"
         ) {
           if ((yield* release()) === "review_required") {
             return "review_required" as const;
@@ -788,9 +782,7 @@ export class LatePaymentRecoveryService extends Context.Service<
           );
         }
 
-        let newerReservation = yield* recoveries.hasNewerActiveReservation(
-          reservation.id
-        );
+        let newerReservation = yield* recoveries.isReplaced(reservation.id);
 
         // Only a hold that never passed its deadline was never offered to
         // other customers as free inventory, so only it skips the normal

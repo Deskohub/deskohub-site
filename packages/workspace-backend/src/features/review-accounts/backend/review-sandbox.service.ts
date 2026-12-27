@@ -1,14 +1,3 @@
-import {
-  getHoldTotal,
-  type ReviewSandboxError,
-  type ReviewSandboxHoldRequest,
-  type ReviewSandboxHoldResult,
-  ReviewSandboxHolds,
-} from "./review-sandbox-holds";
-import { makeReviewSandboxOwnership } from "./review-sandbox-ownership";
-
-export type { ReviewSandboxHoldRequest } from "./review-sandbox-holds";
-
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getMeetingRoomBookedStart } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -30,6 +19,14 @@ import {
   type WorkspaceReservationDetailsMalformedError,
 } from "../../reservation/backend/stored-reservation-details";
 import { isReviewSampleOrderId } from "./review-sample-order-id";
+import {
+  getHoldTotal,
+  type ReviewSandboxError,
+  type ReviewSandboxHoldRequest,
+  type ReviewSandboxHoldResult,
+  ReviewSandboxHolds,
+} from "./review-sandbox-holds";
+import { makeReviewSandboxOwnership } from "./review-sandbox-ownership";
 import {
   toReviewSandboxHistory,
   toReviewSandboxStatus,

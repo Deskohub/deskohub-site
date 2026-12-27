@@ -37,7 +37,7 @@ const databaseProvider = () => ({
   workspaceDatabasePool: { options: { max: 4 } },
 });
 mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
-  authDatabasePool: {},
+  openAuthDatabasePool: () => ({}),
 }));
 mock.module(
   "@deskohub/workspace-backend/db/database-provider",

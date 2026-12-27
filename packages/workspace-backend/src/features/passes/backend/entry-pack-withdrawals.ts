@@ -10,9 +10,7 @@ import {
   paymentAttempts,
   workspaceReservations,
 } from "../../../db/schema";
-import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
 import { ReservationCancellation } from "../../reservation/backend/reservation-cancellation.service";
-import { WorkspaceReservationService } from "../../reservation/backend/workspace-reservation.service";
 import {
   ContractCancellationError,
   type WithdrawableContractFamily,
@@ -38,9 +36,7 @@ export class EntryPackWithdrawals extends Context.Service<
     Effect.gen(function* () {
       const contracts = yield* EntryPackWithdrawalContracts;
       const { db, transaction } = yield* WorkspaceDatabase;
-      const _snapshots = yield* AccountingDocumentSnapshots;
       const reservations = yield* ReservationCancellation;
-      const _reservationDetails = yield* WorkspaceReservationService;
       return {
         kind,
         find: contracts.find,

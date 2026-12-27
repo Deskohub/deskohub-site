@@ -28,7 +28,11 @@ import type {
   PaymentOrder,
 } from "./order-payment-handler";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
-import { PaymentProviders, type PaymentVerification } from "./payment-provider";
+import {
+  findProviderOrder,
+  PaymentProviders,
+  type PaymentVerification,
+} from "./payment-provider";
 import { paymentVerificationLogFields } from "./payment-verification-log-fields";
 import {
   isVerifiableProviderPaymentAttempt,
@@ -167,24 +171,17 @@ function makeProviderPaymentFinalizationServiceLayer(
         }
 
         const provider = providers.forAttempt(input.attempt.provider);
-        const providerOrder = yield* provider
-          .lookup({
-            providerOrderId: input.attempt.providerOrderId,
-            correlationId: input.order.correlationId,
-          })
-          .pipe(
-            Effect.catchIf(
-              (error) => error.notFound === true,
-              () => Effect.succeed(null)
-            ),
-            Effect.tapError((cause) =>
-              Effect.logError(
-                "Unattached provider session order lookup failed",
-                { cause }
-              )
-            ),
-            Effect.result
-          );
+        const providerOrder = yield* findProviderOrder(provider, {
+          providerOrderId: input.attempt.providerOrderId,
+          correlationId: input.order.correlationId,
+        }).pipe(
+          Effect.tapError((cause) =>
+            Effect.logError("Unattached provider session order lookup failed", {
+              cause,
+            })
+          ),
+          Effect.result
+        );
         if (Result.isFailure(providerOrder)) {
           return "provider_verification_failed";
         }

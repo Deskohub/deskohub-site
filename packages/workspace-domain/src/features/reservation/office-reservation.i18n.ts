@@ -8,27 +8,20 @@ import {
 export {
   getOfficeAdvertisedPriceReservation,
   getOfficeReservationDayCount,
-  getOfficeReservationDetails,
   getOfficeReservationSelection,
-  isOfficeReservationWithinMaximumDuration,
   type OfficeReservationDetails,
   officeAdvertisedPriceReservationSchema,
   officeReservationMaximumDurationHours,
 } from "./office-reservation-pricing";
 
-import type { StoredOfficeReservationDetails } from "./office-reservation";
 import {
-  getWorkspaceOfficeProductIdentity,
   makeOfficeReservationDetailsSchema,
   makeOfficeReservationRangeCheck,
   makeOfficeSeatsSchema,
   officeReservationDayCountSchema,
 } from "./office-reservation";
 
-export {
-  officeReservationDayCountSchema,
-  workspaceOfficeProductIdentitySchema,
-} from "./office-reservation";
+export { officeReservationDayCountSchema } from "./office-reservation";
 
 import * as m from "@deskohub/i18n/paraglide/messages";
 import { Schema, SchemaGetter } from "effect";
@@ -208,8 +201,6 @@ export type OfficeReservationFormInput = ReturnType<
 
 import { normalizedOfficeReservationOrderSchema } from "./normalized-reservation-order";
 
-export { normalizedOfficeReservationOrderSchema } from "./normalized-reservation-order";
-
 const normalizedOfficeReservationFormSchema = Schema.Struct({
   ...normalizedReservationCustomerSchema.fields,
   billing: normalizedReservationBillingSelectionSchema,
@@ -230,21 +221,7 @@ export const officeReservationDetailsSchema =
     endBeforeStart: m.reservationValidationOfficeEndBeforeStart(),
   });
 
-export {
-  type StoredOfficeReservationDetails,
-  storedOfficeReservationDetailsSchema,
-} from "./office-reservation";
-
-export const getStoredOfficeReservationDetails = (
-  reservation: Pick<
-    OfficeReservationOrderInput,
-    "kind" | "startsOn" | "endsOn" | "seats"
-  >
-): StoredOfficeReservationDetails =>
-  getWorkspaceOfficeProductIdentity({
-    seats: reservation.seats,
-    dayCount: getOfficeReservationDayCount(reservation),
-  });
+export type { StoredOfficeReservationDetails } from "./office-reservation";
 
 export const getOfficeSeatOptions = (seatCapacity: number) =>
   Array.from({ length: seatCapacity }, (_, index) =>
@@ -302,8 +279,6 @@ export const getOfficeReservationMaximumDayCount = (input: {
 
   return maximumDayCount;
 };
-
-export { getOfficeReservationIntervalInput } from "./office-reservation";
 
 const normalizeOfficeReservationOrder = (
   reservation: OfficeReservationOrderInput

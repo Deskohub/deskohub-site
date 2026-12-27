@@ -4,11 +4,9 @@ import { currencyCZK } from "./currencies";
 import {
   formatMoney,
   type Money,
-  MoneyPrecisionError,
   MoneyUnitMismatch,
   moneyCodec,
   moneyEquals,
-  moneyFromBigDecimal,
   moneyMajorAmount,
   moneyShareRoundedUp,
   moneyToBigDecimal,
@@ -107,50 +105,6 @@ describe("exact decimal conversion", () => {
       BigDecimal.equals(
         moneyToBigDecimal(czk(-5)),
         BigDecimal.fromStringUnsafe("-0.05")
-      )
-    ).toBe(true);
-  });
-
-  test("reads a decimal into a unit without rounding", () => {
-    const unit = { currency: "CZK", exponent: 2 };
-    expect(
-      moneyFromBigDecimal(BigDecimal.fromStringUnsafe("125.5"), unit)
-    ).toEqual(Result.succeed(czk(12_550)));
-    expect(
-      moneyFromBigDecimal(BigDecimal.fromStringUnsafe("125.5000"), unit)
-    ).toEqual(Result.succeed(czk(12_550)));
-    expect(
-      moneyFromBigDecimal(BigDecimal.fromStringUnsafe("-0.05"), unit)
-    ).toEqual(Result.succeed(czk(-5)));
-    expect(
-      moneyFromBigDecimal(BigDecimal.fromStringUnsafe("125"), {
-        currency: "CZK",
-        exponent: 0,
-      })
-    ).toEqual(Result.succeed({ value: 125, exponent: 0, currency: "CZK" }));
-  });
-
-  test("round-trips every amount through its decimal", () => {
-    for (const money of [czk(0), czk(1), czk(-12_550), eur(99_999_999)]) {
-      expect(moneyFromBigDecimal(moneyToBigDecimal(money), money)).toEqual(
-        Result.succeed(money)
-      );
-    }
-  });
-
-  test("rejects more fraction digits than the exponent or an unsafe value", () => {
-    const unit = { currency: "CZK", exponent: 2 };
-    expect(
-      moneyFromBigDecimal(BigDecimal.fromStringUnsafe("125.505"), unit)
-    ).toEqual(
-      Result.fail(new MoneyPrecisionError({ amount: "125.505", unit }))
-    );
-    expect(
-      Result.isFailure(
-        moneyFromBigDecimal(
-          BigDecimal.fromStringUnsafe("100000000000000000000"),
-          unit
-        )
       )
     ).toBe(true);
   });

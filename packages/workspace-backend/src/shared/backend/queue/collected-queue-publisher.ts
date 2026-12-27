@@ -1,4 +1,4 @@
-import { type Duration, Effect, Layer, Schedule } from "effect";
+import { Duration, Effect, Layer, Schedule } from "effect";
 import {
   QueueMessageSendError,
   type QueuePublication,
@@ -18,6 +18,12 @@ export const collectQueuePublications = (publications: QueuePublication[]) =>
         return "published" as const;
       }),
   });
+
+/**
+ * How long a request tries to queue one message. One Cloud Tasks request may
+ * take this long, so its retries never keep a customer waiting further.
+ */
+export const requestPublishBudget = Duration.seconds(10);
 
 /**
  * Publishes one message, trying again a few times before it fails. `within`
@@ -68,18 +74,22 @@ export const retryingQueuePublisher = (
 
 /**
  * Publishes collected queue messages under their original idempotency keys.
- * A message that still fails after retries fails the caller, so none is
- * dropped silently.
+ * A message that still fails after retries, or within
+ * {@link requestPublishBudget}, fails the caller, so none is dropped silently.
  */
 export const publishQueuePublications = Effect.fnUntraced(function* (
   publications: readonly QueuePublication[]
 ) {
   if (!publications.length) return;
   const publisher = yield* QueuePublisher;
-  yield* Effect.forEach(publications, publishWithRetries(publisher), {
-    concurrency: "unbounded",
-    discard: true,
-  });
+  yield* Effect.forEach(
+    publications,
+    publishWithRetries(publisher, requestPublishBudget),
+    {
+      concurrency: "unbounded",
+      discard: true,
+    }
+  );
 });
 
 /**
@@ -94,13 +104,17 @@ const sweptTopics: ReadonlySet<string> = new Set<WorkspaceQueueTopic>([
 /**
  * Publishes what a finished payment step collected. The step's result is
  * already saved, so a message a scheduled job makes up for is only logged
- * when it can't be queued; any other one still fails the caller.
+ * when it can't be queued; any other one still fails the caller. A customer
+ * waits on the answer, so {@link requestPublishBudget} bounds each message.
  */
 export const publishPaymentPublications = Effect.fnUntraced(function* (
   publications: readonly QueuePublication[]
 ) {
   if (!publications.length) return;
-  const publish = publishWithRetries(yield* QueuePublisher);
+  const publish = publishWithRetries(
+    yield* QueuePublisher,
+    requestPublishBudget
+  );
   yield* Effect.forEach(
     publications,
     (publication) =>

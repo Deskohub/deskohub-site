@@ -524,3 +524,54 @@ test.each([true, false])(
     );
   }
 );
+
+test("keeps Pay ready to press again when the payment page can't be opened", async () => {
+  payCheckout.mockClear();
+  payCheckout.mockImplementationOnce(async () => ({
+    data: {
+      status: "purchase_error",
+      reason: "unavailable",
+      paymentPageUnavailable: true,
+    },
+  }));
+  const view = render(
+    <EntryPackPay
+      discountCodeEntryEnabled={false}
+      locale={locale}
+      orderId={orderIdSchema.make(crypto.randomUUID())}
+      state={{
+        status: "ready",
+        product,
+        price: {
+          fingerprint: "0".repeat(64),
+          subtotal: currencyCZK(115_000),
+          total: currencyCZK(115_000),
+          discounts: [],
+        },
+        validFrom: "2026-11-19",
+        lastUsableDate: "2027-01-18",
+        disclosure: {
+          documents: listPaymentSubmitDocuments(
+            getPublishedPaymentDocuments(locale, false)
+          ),
+          earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
+        },
+        billing: { purpose: "personal", invoice: "none" },
+      }}
+      headingRef={null}
+      onExpire={() => {}}
+      onRequestPayment={() => {}}
+    />
+  );
+  fireEvent.click(view.getByRole("checkbox"));
+  fireEvent.click(view.getByRole("button", { name: /order and pay/i }));
+
+  await waitFor(() =>
+    expect(view.getByRole("alert").textContent).toBe(
+      m.checkoutStatusOpenPaymentPageError({}, { locale })
+    )
+  );
+  fireEvent.click(view.getByRole("button", { name: /order and pay/i }));
+  await waitFor(() => expect(payCheckout).toHaveBeenCalledTimes(2));
+  expect(payCheckout.mock.calls[1]).toEqual(payCheckout.mock.calls[0]);
+});

@@ -1,4 +1,4 @@
-import { Clock, Effect, Exit, Match, Option } from "effect";
+import { Clock, Effect, Match, Option } from "effect";
 import {
   type SignInMethod,
   trackSignInCompleted,
@@ -513,16 +513,3 @@ export const reauthenticate = (
     ),
     Effect.withSpan("NativeSignIn.reauthenticate")
   );
-
-/** The exit's expected failure, with a defect read as unavailable. */
-export const signInFailureOf = (
-  exit: Exit.Exit<unknown, NativeSignInFailure>
-): Option.Option<NativeSignInFailure> =>
-  Exit.isSuccess(exit)
-    ? Option.none()
-    : Option.some(
-        Option.getOrElse(
-          Exit.findErrorOption(exit),
-          () => new SignInUnavailable({})
-        )
-      );

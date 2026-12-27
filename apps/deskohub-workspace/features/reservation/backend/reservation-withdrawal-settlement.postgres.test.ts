@@ -216,7 +216,6 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
           Effect.flatMap(FulfillmentLedger, (ledger) =>
             ledger.markCustomerEmailDeliveryFailed({
               customerEmailDeliveryId: deliveryId,
-              failureCode: "fulfillment_email_failed",
               failedAt: at,
             })
           ).pipe(Effect.provide(storage)),

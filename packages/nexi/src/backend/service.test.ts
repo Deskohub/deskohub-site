@@ -17,12 +17,12 @@ import { TestClock } from "effect/testing";
 import { NexiRuntimeConfig } from "../config";
 import type { OrderResponse } from "../generated/effect.gen";
 import {
+  NexiContractFrequencyDaysSchema,
   NexiContractIdSchema,
   NexiCorrelationIdSchema,
   NexiCustomerReferenceSchema,
   NexiOperationIdSchema,
   NexiOrderIdSchema,
-  nexiContractFrequencyDays,
   type PaymentOutcomeStatus,
   type PaymentVerificationResult,
 } from "../types";
@@ -459,7 +459,7 @@ const createScheduledEnrollmentPage = (
         contractId: nexiContractId(
           purpose === "initial" ? "new-contract" : "replace-1"
         ),
-        contractFrequencyDays: nexiContractFrequencyDays(30),
+        contractFrequencyDays: NexiContractFrequencyDaysSchema.make(30),
         contractExpiryDate: "2030-01-01T00:00:00.000+01:00",
       },
       ...overrides,
@@ -611,7 +611,7 @@ describe("NexiService hosted card contracts", () => {
           purpose: "initial",
           customerReference: nexiCustomerReference("customer-reference"),
           contractId: nexiContractId("scheduled-contract"),
-          contractFrequencyDays: nexiContractFrequencyDays(30),
+          contractFrequencyDays: NexiContractFrequencyDaysSchema.make(30),
         },
       }).pipe(Effect.flip),
       fetchMock

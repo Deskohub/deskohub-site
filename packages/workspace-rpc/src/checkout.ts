@@ -231,6 +231,8 @@ const SubmitReservationResult = Schema.Union([
       "legal_consent_required",
       "early_performance_consent_required",
     ]),
+    /** The payment page couldn't be opened; paying again asks for it anew. */
+    paymentPageUnavailable: Schema.optionalKey(Schema.Literal(true)),
   }),
 ]);
 

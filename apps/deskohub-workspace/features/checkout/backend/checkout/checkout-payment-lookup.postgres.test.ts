@@ -32,10 +32,7 @@ import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import {
-  NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
-  NEXI_HPP_REQUEST_NOT_SENT_STATUS,
-} from "@deskohub/workspace-domain/features/checkout/payment-fallback";
+import { NEXI_HPP_REQUEST_NOT_SENT_STATUS } from "@deskohub/workspace-domain/features/checkout/payment-fallback";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import {
   type WorkspaceReservationId,
@@ -46,6 +43,7 @@ import { Effect, Layer, Result } from "effect";
 import type { WorkspaceDatabase } from "@/db/database.service";
 import {
   mockPaymentSessions,
+  type PaymentAttemptUnpaidOutcome,
   paymentAttempts,
   workspaceReservations,
 } from "@/db/schema";
@@ -378,7 +376,7 @@ describe.skipIf(!primaryDatabase || !secondaryDatabase)(
         attempt: {
           readonly provider: PaymentProvider;
           readonly providerOrderId: string;
-          readonly failureCode?: string | null;
+          readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome | null;
           readonly lastProviderStatus?: string | null;
           readonly securityToken?: string | null;
           readonly providerRedirectUrl?: string | null;
@@ -393,7 +391,7 @@ describe.skipIf(!primaryDatabase || !secondaryDatabase)(
             attempt: {
               provider: attempt.provider,
               providerOrderId: attempt.providerOrderId,
-              failureCode: attempt.failureCode ?? null,
+              unpaidOutcome: attempt.unpaidOutcome ?? null,
               lastProviderStatus: attempt.lastProviderStatus ?? null,
               securityToken: attempt.securityToken ?? null,
               providerRedirectUrl: attempt.providerRedirectUrl ?? null,
@@ -441,7 +439,7 @@ describe.skipIf(!primaryDatabase || !secondaryDatabase)(
       const fallbackNexiAttempt = {
         provider: "nexi" as const,
         providerOrderId: `nexi-fallback-${crypto.randomUUID()}`,
-        failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+        unpaidOutcome: "fallback_eligible" as const,
         lastProviderStatus: NEXI_HPP_REQUEST_NOT_SENT_STATUS,
         securityToken: null,
         providerRedirectUrl: null,

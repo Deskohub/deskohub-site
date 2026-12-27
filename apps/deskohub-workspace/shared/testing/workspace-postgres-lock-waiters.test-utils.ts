@@ -85,7 +85,7 @@ export const overlapNewLogins = async <A>(
 /**
  * Resolves once a backend waits on the advisory lock taken by
  * `pg_advisory_xact_lock(hashtext(key[0]), hashtext(key[1]))`, the scheme
- * behind `withPostgresAdvisoryLock`. The two-int4 form stores each `hashtext`
+ * behind `withPostgresAdvisoryLocks`. The two-int4 form stores each `hashtext`
  * as an unsigned 32-bit id with `objsubid` 2.
  */
 export const waitForAdvisoryLockWaiter = (

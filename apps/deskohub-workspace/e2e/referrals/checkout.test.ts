@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { basename, dirname, resolve } from "node:path";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { getReservationCustomerQueryMode } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
 import { Effect, Schema } from "effect";
 import { PayState } from "@/features/checkout/backend/checkout/pay-state";

@@ -17,13 +17,11 @@ import {
   type AdministrationPaymentAttempt,
   type AdministrationReadCore,
   type AdministrationReservationSummary,
-  excludeReservationFamily,
   findBookingTable,
   getReservationProductLabel,
   type LiveReservationDetails,
   latePaymentRecoverySelection,
   nexiLatePaymentAttempt,
-  type ReservationFamilyExclusion,
   type SafePaymentAttemptRow,
   type SafeReservationRow,
   safePaymentAttemptSelection,
@@ -170,11 +168,10 @@ export type AdministrationReservationListInput = {
   readonly type?: AdministrationReservationFamily;
 };
 
-export type ReservationListInput = AdministrationReservationListInput &
-  ReservationFamilyExclusion & {
-    readonly includePassDays?: boolean;
-    readonly pageSize?: number;
-  };
+export type ReservationListInput = AdministrationReservationListInput & {
+  readonly includePassDays?: boolean;
+  readonly pageSize?: number;
+};
 
 /** The list filters and order of a reservation export, which has no pages. */
 export type AdministrationReservationExportInput = Omit<
@@ -501,7 +498,8 @@ const buildTimeline = (row: SafeReservationRow) => {
     "hold_expired",
     "Reservation hold expired",
     "The held reservation reached its expiry time.",
-    row.reservationHoldExpiredAt,
+    // One that ended before Dotypos held it had no hold to expire.
+    row.reservationCreatedAt && row.reservationHoldExpiredAt,
     "warning"
   );
   add(
@@ -825,14 +823,13 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
   const loadReservationListScope = Effect.fn(
     "AdministrationService.loadReservationListScope"
   )(function* <E = never>(
-    input: AdministrationReservationExportInput & ReservationFamilyExclusion,
+    input: AdministrationReservationExportInput,
     policy: ProviderReadPolicy<E> = degradeProviderRead
   ) {
     const dateRange = getAdministrationReservationDateRange(input);
     const dateReservations = yield* loadReservationRangeMap(dateRange, policy);
     const conditions: (SQL | undefined)[] = [
       input.includePassDays ? undefined : isNull(workspaceReservations.passId),
-      excludeReservationFamily(input.excludedType),
     ];
     if (input.customerId) {
       conditions.push(
@@ -993,8 +990,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
    */
   const loadSameDateRows = Effect.fnUntraced(function* (
     row: SafeReservationRow,
-    liveReservation: DotyposReservation | null,
-    excludedType: AdministrationReservationFamily | undefined
+    liveReservation: DotyposReservation | null
   ) {
     if (!liveReservation) return [];
     const date = getReservationDate(liveReservation, row.reservationDetails);
@@ -1012,10 +1008,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
       .select(safeReservationSelection)
       .from(workspaceReservations)
       .where(
-        and(
-          inArray(workspaceReservations.dotyposReservationId, reservationIds),
-          excludeReservationFamily(excludedType)
-        )
+        inArray(workspaceReservations.dotyposReservationId, reservationIds)
       )
       .orderBy(desc(workspaceReservations.updatedAt))
       .limit(4)
@@ -1087,10 +1080,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
   });
 
   const loadReservation = Effect.fn("AdministrationService.loadReservation")(
-    function* (
-      id: WorkspaceReservationId,
-      relatedReservations?: ReservationFamilyExclusion
-    ) {
+    function* (id: WorkspaceReservationId) {
       const [reservationRow] = yield* db
         .select({
           ...safeReservationSelection,
@@ -1199,8 +1189,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
                   workspaceReservations.dotyposCustomerId,
                   row.dotyposCustomerId
                 ),
-                sql`${workspaceReservations.id} <> ${row.id}`,
-                excludeReservationFamily(relatedReservations?.excludedType)
+                sql`${workspaceReservations.id} <> ${row.id}`
               )
             )
             .orderBy(desc(workspaceReservations.updatedAt))
@@ -1210,11 +1199,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         { concurrency: 9 }
       );
 
-      const sameDateRows = yield* loadSameDateRows(
-        row,
-        live.reservation,
-        relatedReservations?.excludedType
-      );
+      const sameDateRows = yield* loadSameDateRows(row, live.reservation);
 
       const { otherCustomerReservations, sameDateReservations } =
         yield* Effect.all(

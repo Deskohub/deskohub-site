@@ -13,6 +13,7 @@ import {
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
@@ -219,6 +220,7 @@ describe("ReservationHoldCleanupService", () => {
     const reservations = {
       selectExpiredHolds,
       selectOverdueHoldCreations: mock(() => Effect.succeed([])),
+      selectFailedHoldReleases: mock(() => Effect.succeed([])),
       findById: mock(() => Effect.succeed(activeReservation)),
       recordHoldCleanupSkipped,
       claimCancellation,
@@ -268,7 +270,6 @@ describe("ReservationHoldCleanupService", () => {
     expect(recordHoldCleanupSkipped).toHaveBeenCalledWith({
       id: orderId,
       holdExpiredAt: now,
-      failureCode: "payment_outcome_unconfirmed_before_cleanup",
     });
     expect(finalization.finalizePendingProviderPayment).toHaveBeenCalledTimes(
       2
@@ -377,7 +378,7 @@ describe("ReservationHoldCleanupService", () => {
       id: attemptId,
       orderId,
       state: "expired",
-      failureCode: "payment_abandoned_after_provider_cutoff",
+      ...unpaidOutcomeColumns("abandoned"),
     });
 
     expect(claimCancellation).toHaveBeenCalledWith({
@@ -567,6 +568,7 @@ describe("ReservationHoldCleanupService", () => {
               Layer.mock(WorkspaceReservationRepository, {
                 selectExpiredHolds: mock(() => Effect.succeed(orders)),
                 selectOverdueHoldCreations: mock(() => Effect.succeed([])),
+                selectFailedHoldReleases: mock(() => Effect.succeed([])),
                 findById: mock((id) =>
                   Effect.succeed(
                     orders.find((order) => order.id === id) ?? null
@@ -609,6 +611,7 @@ describe("ReservationHoldCleanupService", () => {
             "0198c1a2-9857-77d2-8d7f-92c5539c944f"
           ),
           claimedAt: claimStamp,
+          holdOutcome: null,
           failureCode: "dotypos_cancel_failed",
         },
         {
@@ -616,6 +619,7 @@ describe("ReservationHoldCleanupService", () => {
             "0198c1a2-ff26-7e37-87c0-67407bb1b189"
           ),
           claimedAt: claimStamp,
+          holdOutcome: null,
           failureCode: "dotypos_cancel_failed",
         },
       ]
