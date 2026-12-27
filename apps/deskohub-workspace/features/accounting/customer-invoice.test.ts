@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { correctiveDocumentIdSchema } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { serializeCsv } from "@/shared/utils/csv";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
@@ -40,6 +41,16 @@ const summarize = (
   invoice: {
     readonly workspaceReservationId?: string | null;
     readonly cancellation?: InvoiceCancellationFact | null;
+    readonly partialCredits?: readonly {
+      readonly id: ReturnType<typeof correctiveDocumentIdSchema.make>;
+      readonly documentNumber: ReturnType<
+        typeof correctiveDocumentNumberSchema.make
+      >;
+      readonly issuedAt: Temporal.Instant;
+      readonly creditedAmount: string;
+      readonly currency: "CZK";
+      readonly cause: "partial_credit" | "customer_withdrawal";
+    }[];
   } = {}
 ) =>
   getCustomerInvoiceSummary(
@@ -49,6 +60,7 @@ const summarize = (
       issuedAt,
       document,
       cancellation: invoice.cancellation ?? null,
+      partialCredits: invoice.partialCredits,
     },
     today
   );
@@ -194,9 +206,25 @@ describe("customer invoice status label", () => {
 });
 
 describe("customer invoice CSV", () => {
+  const partialCreditDocumentNumber =
+    correctiveDocumentNumberSchema.make("WS-OD-2026-000002");
   const summaries: readonly CustomerInvoiceSummary[] = [
     summarize(dueManual, date("2026-09-02")),
     summarize(makeCoworkInvoiceDocument("en-US")),
+    summarize(dueManual, date("2026-08-25"), {
+      partialCredits: [
+        {
+          id: correctiveDocumentIdSchema.make(
+            "018f47d2-8f7c-7c5e-9f9a-6ef21f90cb91"
+          ),
+          documentNumber: partialCreditDocumentNumber,
+          issuedAt: Temporal.Instant.from("2026-08-24T10:00:00Z"),
+          creditedAmount: "150.50",
+          currency: "CZK",
+          cause: "partial_credit",
+        },
+      ],
+    }),
     summarize(makeCoworkInvoiceDocument("en-US"), undefined, { cancellation }),
   ];
   const records = (locale: "en-US" | "cs-CZ") =>
@@ -205,28 +233,55 @@ describe("customer invoice CSV", () => {
       .filter((record) => record.length > 0)
       .map((record) => record.split(","));
 
-  test("writes a header and one record per invoice", () => {
+  test("writes a header and one record per invoice, keeping existing columns first and leaving credit columns empty on ordinary invoices", () => {
     const [header, ...rows] = records("en-US");
 
     assert(header !== undefined);
+    expect(header).toEqual(
+      getCustomerInvoiceCsvColumns("en-US").map((column) => column.header)
+    );
     expect(header).toHaveLength(9);
     expect(header.every((cell) => cell.length > 0)).toBe(true);
     expect(rows).toEqual(
-      summaries.map((summary) => [
-        summary.invoiceNumber,
-        summary.issuedOn,
-        summary.dueDate ?? "",
-        summary.total.amount,
-        summary.creditedTotal.amount,
-        summary.remainingTotal.amount,
-        summary.total.currency,
-        getCustomerInvoiceStatusLabel(
-          getCustomerInvoiceStatus(summary),
-          "en-US"
-        ),
-        summary.cancellation?.correctiveDocumentNumber ?? "",
-      ])
+      summaries.map((summary) => {
+        const hasCredit =
+          summary.cancellation !== null || summary.partialCredits.length > 0;
+        const correctiveNumbers = [
+          ...summary.partialCredits.map((credit) => credit.documentNumber),
+          ...(summary.cancellation
+            ? [summary.cancellation.correctiveDocumentNumber]
+            : []),
+        ];
+        return [
+          summary.invoiceNumber,
+          summary.issuedOn,
+          summary.dueDate ?? "",
+          summary.total.amount,
+          summary.total.currency,
+          getCustomerInvoiceStatusLabel(
+            getCustomerInvoiceStatus(summary),
+            "en-US"
+          ),
+          correctiveNumbers.join("; "),
+          hasCredit ? summary.creditedTotal.amount : "",
+          hasCredit ? summary.remainingTotal.amount : "",
+        ];
+      })
     );
+    // Ordinary invoices leave Credited and Remaining empty.
+    expect(rows[0]?.slice(7)).toEqual(["", ""]);
+    expect(rows[1]?.slice(7)).toEqual(["", ""]);
+    // Partially credited and cancelled invoices populate Credited and Remaining.
+    expect(rows[2]?.slice(6)).toEqual([
+      partialCreditDocumentNumber,
+      "150.50",
+      "300.00",
+    ]);
+    expect(rows[3]?.slice(6)).toEqual([
+      correctiveDocumentNumber,
+      summaries[3]?.total.amount,
+      "0.00",
+    ]);
   });
 
   test("localizes the header and statuses but not the data", () => {
@@ -235,17 +290,26 @@ describe("customer invoice CSV", () => {
 
     expect(czech[0]).not.toEqual(english[0]);
     const czechOverdue = czech[1];
-    const czechCancelled = czech[3];
-    assert(czechOverdue !== undefined && czechCancelled !== undefined);
-    expect(czechOverdue.at(-2)).toBe(
+    const czechPartiallyCredited = czech[3];
+    const czechCancelled = czech[4];
+    assert(
+      czechOverdue !== undefined &&
+        czechPartiallyCredited !== undefined &&
+        czechCancelled !== undefined
+    );
+    expect(czechOverdue[5]).toBe(
       getCustomerInvoiceStatusLabel("overdue", "cs-CZ")
     );
-    expect(czechCancelled.slice(-2)).toEqual([
+    expect(czechPartiallyCredited.slice(5, 7)).toEqual([
+      getCustomerInvoiceStatusLabel("partially_credited", "cs-CZ"),
+      partialCreditDocumentNumber,
+    ]);
+    expect(czechCancelled.slice(5, 7)).toEqual([
       getCustomerInvoiceStatusLabel("cancelled", "cs-CZ"),
       correctiveDocumentNumber,
     ]);
     const withoutStatus = (rows: string[][]) =>
-      rows.slice(1).map((row) => row.toSpliced(-2, 1));
+      rows.slice(1).map((row) => row.toSpliced(5, 1));
     expect(withoutStatus(czech)).toEqual(withoutStatus(english));
   });
 });

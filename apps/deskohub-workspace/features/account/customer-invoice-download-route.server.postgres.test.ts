@@ -13,7 +13,10 @@ import { InvoiceRepository } from "@/features/accounting/backend/invoice.reposit
 import { InvoiceArchiveRepository } from "@/features/accounting/backend/invoice-archive.repository";
 import { InvoiceCancellationRepository } from "@/features/accounting/backend/invoice-cancellation.repository";
 import { makeInvoiceCancellationTestKit } from "@/features/accounting/backend/invoice-cancellation.test-utils";
-import { getCustomerInvoiceStatusLabel } from "@/features/accounting/customer-invoice";
+import {
+  getCustomerInvoiceCsvColumns,
+  getCustomerInvoiceStatusLabel,
+} from "@/features/accounting/customer-invoice";
 import {
   type InvoiceId,
   manualInvoiceInputSchema,
@@ -355,7 +358,9 @@ describe.skipIf(!postgres)(
       );
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
       const [header, ...rows] = parseCsv(await response.text());
-      expect(header).toHaveLength(9);
+      expect(header).toEqual(
+        getCustomerInvoiceCsvColumns(locale).map((column) => column.header)
+      );
       const byNumber = ([left]: string[], [right]: string[]) => {
         assert(left && right, "Expected an invoice number in each CSV row");
         return left.localeCompare(right);
@@ -367,10 +372,10 @@ describe.skipIf(!postgres)(
             issuedOn(paid),
             "",
             exactAmount("1234.50"),
-            "0.00",
-            "1234.50",
             "CZK",
             getCustomerInvoiceStatusLabel("paid", locale),
+            "",
+            "",
             "",
           ],
           [
@@ -378,10 +383,10 @@ describe.skipIf(!postgres)(
             issuedOn(due),
             "2099-12-31",
             exactAmount("99.90"),
-            "0.00",
-            "99.90",
             "CZK",
             getCustomerInvoiceStatusLabel("issued", locale),
+            "",
+            "",
             "",
           ],
         ].toSorted(byNumber)
@@ -430,11 +435,11 @@ describe.skipIf(!postgres)(
         issuedOn(paid),
         "",
         expect.any(String),
-        expect.any(String),
-        "0.00",
         "CZK",
         getCustomerInvoiceStatusLabel("cancelled", locale),
         correctiveDocumentNumber,
+        expect.any(String),
+        "0.00",
       ]);
     });
 

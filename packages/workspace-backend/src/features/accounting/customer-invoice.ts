@@ -257,6 +257,12 @@ export const getCustomerInvoiceStatusLabel = (
     cancelled: m.accountBillingInvoiceStatusCancelled,
   })[status]({}, { locale });
 
+const hasCreditAdjustment = (
+  invoice: Pick<CustomerInvoiceSummary, "cancellation"> & {
+    readonly partialCredits?: CustomerInvoiceSummary["partialCredits"];
+  }
+) => invoice.cancellation !== null || (invoice.partialCredits?.length ?? 0) > 0;
+
 /**
  * The customer's invoice export, one row per invoice. Dates stay ISO calendar
  * dates and totals exact decimals, so spreadsheets read them in any locale.
@@ -281,16 +287,6 @@ export const getCustomerInvoiceCsvColumns = (
     value: (invoice) => invoice.total.amount,
   },
   {
-    header: m.accountBillingInvoiceColumnCreditedAmount({}, { locale }),
-    value: (invoice) => invoice.creditedTotal?.amount ?? "0.00",
-  },
-  {
-    header: m.accountBillingInvoiceColumnRemainingAmount({}, { locale }),
-    value: (invoice) =>
-      invoice.remainingTotal?.amount ??
-      (invoice.cancellation ? "0.00" : invoice.total.amount),
-  },
-  {
     header: m.accountBillingInvoiceColumnCurrency({}, { locale }),
     value: (invoice) => invoice.total.currency,
   },
@@ -312,5 +308,21 @@ export const getCustomerInvoiceCsvColumns = (
       ];
       return numbers.length > 0 ? numbers.join("; ") : null;
     },
+  },
+  {
+    header: m.accountBillingInvoiceColumnCreditedAmount({}, { locale }),
+    value: (invoice) =>
+      hasCreditAdjustment(invoice)
+        ? (invoice.creditedTotal?.amount ??
+          (invoice.cancellation ? invoice.total.amount : "0.00"))
+        : null,
+  },
+  {
+    header: m.accountBillingInvoiceColumnRemainingAmount({}, { locale }),
+    value: (invoice) =>
+      hasCreditAdjustment(invoice)
+        ? (invoice.remainingTotal?.amount ??
+          (invoice.cancellation ? "0.00" : invoice.total.amount))
+        : null,
   },
 ];

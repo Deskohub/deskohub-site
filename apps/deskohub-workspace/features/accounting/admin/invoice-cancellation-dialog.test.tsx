@@ -454,4 +454,39 @@ describe("InvoiceCancellation", () => {
     );
     expect(workspaceRouterRefresh).toHaveBeenCalled();
   });
+
+  test("defaults to full cancellation when partial credit notes are allowed without a suggested refund and submits cancelAdministrationInvoice", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(view, {
+      ...livePreview({ sent: false, reservation: false }),
+      total: "990.00",
+      currency: "CZK",
+      creditedAmount: "0.00",
+      remainingAmount: "990.00",
+      partialCreditAllowed: true,
+      suggestedCreditAmount: null,
+    });
+
+    const form = dialog.getByRole("form", {
+      name: m.accountingInvoiceCancelFormLabel({}, { locale }),
+    });
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (!(submitButton instanceof HTMLButtonElement)) {
+      throw new Error("Expected submit button");
+    }
+    expect(submitButton.textContent).toBe(submitLabel);
+    expect(
+      dialog
+        .getByRole("button", {
+          name: m.accountingInvoiceCreditModeFull({}, { locale }),
+          pressed: true,
+        })
+        .getAttribute("type")
+    ).toBe("button");
+
+    await submit(dialog);
+
+    expect(executeCancel).toHaveBeenCalledTimes(1);
+    expect(executeCredit).not.toHaveBeenCalled();
+  });
 });
