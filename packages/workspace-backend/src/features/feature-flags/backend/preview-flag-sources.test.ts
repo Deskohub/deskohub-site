@@ -40,41 +40,45 @@ import {
   WorkspaceFeatureFlagSourcesLoader,
 } from "./workspace-feature-flag.service";
 
-const ambientKeys = [
-  "WORKSPACE_DEPLOYMENT_STAGE",
-  "VERCEL_ENV",
-  "POSTHOG_FEATURE_FLAG_OVERRIDES",
-  "POSTHOG_API_KEY",
-  "POSTHOG_API_HOST",
-  "POSTHOG_PROJECT_ID",
-  "NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN",
-] as const;
-
-const withAmbientProcessEnv = async <A>(
-  overrides: Readonly<Partial<Record<(typeof ambientKeys)[number], string>>>,
-  run: () => Promise<A>
-): Promise<A> => {
-  const previous = new Map<string, string | undefined>();
-  for (const key of ambientKeys) {
-    previous.set(key, process.env[key]);
-    const next = overrides[key];
-    if (next === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = next;
-    }
+// Effect snapshots the environment on first use and the ordinary flag cache
+// outlives a request. Give each ambient-settings test its own process so
+// neither the preceding nor the following tests can share that snapshot.
+const testWithProcessFlags = (name: string, run: () => Promise<void>) => {
+  if (process.env.PREVIEW_FLAG_TEST === name) {
+    test(name, run);
+    return;
   }
-  try {
-    return await run();
-  } finally {
-    for (const [key, value] of previous) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
+  test(name, async () => {
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "test",
+        "--test-name-pattern",
+        name,
+        import.meta.path,
+      ],
+      {
+        env: {
+          PREVIEW_FLAG_TEST: name,
+          WORKSPACE_DEPLOYMENT_STAGE: "preview",
+          POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+            discount_codes: true,
+            office_page: true,
+            cowork_passes: true,
+          }),
+        },
+        stdout: "pipe",
+        stderr: "pipe",
       }
-    }
-  }
+    );
+    const [exitCode, output, errors] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    expect(exitCode, output + errors).toBe(0);
+  });
 };
 
 const forgedUndefinedProviders = (): Layer.Layer<PreviewExternalProviders> =>
@@ -176,74 +180,63 @@ afterEach(() => {
 });
 
 describe("installed preview standalone feature flag sources", () => {
-  // Runs first so the ordinary singleton classification cache is warm for the
-  // rest of this suite too.
-  test("ignores warmed ordinary cache and ambient process env while preserving ordinary sharing", async () => {
-    const runtimeA = runtimeFor(1878, "api");
-    const runtimeB = runtimeFor(18780, "tasks-worker");
+  testWithProcessFlags(
+    "ignores warmed ordinary cache and ambient process env while preserving ordinary sharing",
+    async () => {
+      const runtimeA = runtimeFor(1878, "api");
+      const runtimeB = runtimeFor(18780, "tasks-worker");
 
-    await withAmbientProcessEnv(
-      {
-        WORKSPACE_DEPLOYMENT_STAGE: "preview",
-        POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-          discount_codes: true,
-          office_page: true,
-          cowork_passes: true,
-        }),
-      },
-      async () => {
-        // Warm up the ordinary process singleton first.
-        const ordinaryWarm = await readHostDecisions(Layer.empty);
-        expect(ordinaryWarm.sources).toBe(standaloneFeatureFlagSources);
-        expect(ordinaryWarm.discountCodes).toBe(true);
-        expect(ordinaryWarm.officePage).toBe(true);
-        expect(ordinaryWarm.coworkPasses).toBe(true);
+      // Warm up the ordinary process singleton first.
+      const ordinaryWarm = await readHostDecisions(Layer.empty);
+      expect(ordinaryWarm.sources).toBe(standaloneFeatureFlagSources);
+      expect(ordinaryWarm.discountCodes).toBe(true);
+      expect(ordinaryWarm.officePage).toBe(true);
+      expect(ordinaryWarm.coworkPasses).toBe(true);
 
-        // Installed preview host with no overrides sees everything closed.
-        const emptyPreview = await readHostDecisions(
-          Layer.mergeAll(
-            previewExternalProviders({
-              binding: bindingFor(runtimeA),
-              role: "api",
+      // Installed preview host with no overrides sees everything closed.
+      const emptyPreview = await readHostDecisions(
+        Layer.mergeAll(
+          previewExternalProviders({
+            binding: bindingFor(runtimeA),
+            role: "api",
+          }),
+          configured(runtimeSettingsFor(runtimeA))
+        )
+      );
+      expect(emptyPreview.sources).not.toBe(standaloneFeatureFlagSources);
+      expect(emptyPreview.discountCodes).toBe(false);
+      expect(emptyPreview.officePage).toBe(false);
+      expect(emptyPreview.coworkPasses).toBe(false);
+      expect(emptyPreview.liveCoworkPasses).toEqual(Option.none());
+
+      // Installed worker host with its own conflicting overrides ignores ambient values.
+      const workerPreview = await readHostDecisions(
+        Layer.mergeAll(
+          previewExternalProviders({
+            binding: bindingFor(runtimeB),
+            role: "tasks-worker",
+          }),
+          configured({
+            ...runtimeSettingsFor(runtimeB),
+            POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+              discount_codes: false,
+              seating_map: true,
             }),
-            configured(runtimeSettingsFor(runtimeA))
-          )
-        );
-        expect(emptyPreview.sources).not.toBe(standaloneFeatureFlagSources);
-        expect(emptyPreview.discountCodes).toBe(false);
-        expect(emptyPreview.officePage).toBe(false);
-        expect(emptyPreview.coworkPasses).toBe(false);
-        expect(emptyPreview.liveCoworkPasses).toEqual(Option.none());
+          })
+        )
+      );
+      expect(workerPreview.sources).not.toBe(standaloneFeatureFlagSources);
+      expect(workerPreview.discountCodes).toBe(false);
+      expect(workerPreview.officePage).toBe(false);
+      expect(workerPreview.seatingMap).toBe(true);
 
-        // Installed worker host with its own conflicting overrides ignores ambient values.
-        const workerPreview = await readHostDecisions(
-          Layer.mergeAll(
-            previewExternalProviders({
-              binding: bindingFor(runtimeB),
-              role: "tasks-worker",
-            }),
-            configured({
-              ...runtimeSettingsFor(runtimeB),
-              POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-                discount_codes: false,
-                seating_map: true,
-              }),
-            })
-          )
-        );
-        expect(workerPreview.sources).not.toBe(standaloneFeatureFlagSources);
-        expect(workerPreview.discountCodes).toBe(false);
-        expect(workerPreview.officePage).toBe(false);
-        expect(workerPreview.seatingMap).toBe(true);
-
-        // Ordinary host still shares the warmed singleton afterwards.
-        const ordinaryAfter = await readHostDecisions(Layer.empty);
-        expect(ordinaryAfter.sources).toBe(standaloneFeatureFlagSources);
-        expect(ordinaryAfter.discountCodes).toBe(true);
-        expect(ordinaryAfter.officePage).toBe(true);
-      }
-    );
-  });
+      // Ordinary host still shares the warmed singleton afterwards.
+      const ordinaryAfter = await readHostDecisions(Layer.empty);
+      expect(ordinaryAfter.sources).toBe(standaloneFeatureFlagSources);
+      expect(ordinaryAfter.discountCodes).toBe(true);
+      expect(ordinaryAfter.officePage).toBe(true);
+    }
+  );
 
   test("isolates conflicting overrides across concurrent api and worker hosts and nested web handlers", async () => {
     const apiA = runtimeFor(1878, "api");
@@ -471,56 +464,49 @@ describe("installed preview standalone feature flag sources", () => {
     );
   });
 
-  test("every installed preview marker shape stays host-scoped without falling back to ambient env", async () => {
-    const runtime = runtimeFor(1878, "api");
-    const sibling = runtimeFor(18780, "api");
-    const markers: readonly Layer.Layer<never>[] = [
-      previewExternalProviders({
-        binding: bindingFor(runtime),
-        role: "api",
-      }),
-      previewExternalProviders({
-        binding: bindingFor(sibling),
-        role: "api",
-      }),
-      previewExternalProviders(undefined),
-      forgedUndefinedProviders(),
-      previewTaskPublication(undefined),
-      forgedUndefinedPublication(),
-    ];
-
-    await withAmbientProcessEnv(
-      {
-        WORKSPACE_DEPLOYMENT_STAGE: "preview",
-        POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-          discount_codes: true,
+  testWithProcessFlags(
+    "every installed preview marker shape stays host-scoped without falling back to ambient env",
+    async () => {
+      const runtime = runtimeFor(1878, "api");
+      const sibling = runtimeFor(18780, "api");
+      const markers: readonly Layer.Layer<never>[] = [
+        previewExternalProviders({
+          binding: bindingFor(runtime),
+          role: "api",
         }),
-      },
-      async () => {
-        for (const marker of markers) {
-          const unconfigured = await readHostDecisions(marker);
-          expect(unconfigured.discountCodes).toBe(false);
-          expect(await runWebHost(marker)).toMatchObject({
-            discountCodes: false,
-          });
-          const result = await readHostDecisions(
-            Layer.mergeAll(
-              marker,
-              configured({
-                ...runtimeSettingsFor(runtime),
-                POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-                  seating_map: true,
-                }),
-              })
-            )
-          );
-          expect(result.sources).not.toBe(standaloneFeatureFlagSources);
-          expect(result.discountCodes).toBe(false);
-          expect(result.seatingMap).toBe(true);
-        }
+        previewExternalProviders({
+          binding: bindingFor(sibling),
+          role: "api",
+        }),
+        previewExternalProviders(undefined),
+        forgedUndefinedProviders(),
+        previewTaskPublication(undefined),
+        forgedUndefinedPublication(),
+      ];
+
+      for (const marker of markers) {
+        const unconfigured = await readHostDecisions(marker);
+        expect(unconfigured.discountCodes).toBe(false);
+        expect(await runWebHost(marker)).toMatchObject({
+          discountCodes: false,
+        });
+        const result = await readHostDecisions(
+          Layer.mergeAll(
+            marker,
+            configured({
+              ...runtimeSettingsFor(runtime),
+              POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+                seating_map: true,
+              }),
+            })
+          )
+        );
+        expect(result.sources).not.toBe(standaloneFeatureFlagSources);
+        expect(result.discountCodes).toBe(false);
+        expect(result.seatingMap).toBe(true);
       }
-    );
-  });
+    }
+  );
 
   test("preserves per-host memoization, caller release rules, and reminder gates within an installed preview", async () => {
     const runtime = runtimeFor(1878, "api");
