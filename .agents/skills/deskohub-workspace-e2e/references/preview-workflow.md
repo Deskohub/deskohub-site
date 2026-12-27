@@ -273,6 +273,16 @@ Run `agent-tools-container.postgres.test.ts` with an independent database for ea
 
 A read-only grant cannot start a booking. A history read can check a stored link without claiming a profile. Checking an order as its recipient uses the usual ownership rules, including a verified exact-email link. Revoke consent between calls and during a call. Neither path may disclose a booking after revocation.
 
+#### Exercise the installed worker offline
+
+Use `firstPreviewPair({ installed: true })` for two PRs at the same commit in one synthetic sandbox. Run `preview-installed-worker.test.ts` and `preview-service-server.test.ts` in the API package.
+
+- At cold start, read the record with the runtime account on each revision and compare it with the controller’s independent observation. The API and tasks worker also need the approved database and settings versions. Verify that withdrawing either reader prevents startup.
+- Give `previewServiceServer` only the providers for its role. It checks the installed record, then listens on an ephemeral IPv4 loopback port until its Effect scope closes. The scheduler serves health checks only. Keep the deployed image entry point unchanged.
+- Follow a synthetic paid order from the API to the fulfillment consumer and deliver its invalidation to that PR’s frontend. Keep another callback queued while closing admission. Let tag expiry succeed and path expiry fail. Drain review must wait for the worker to retry on its pinned version and for the task to leave the queue. Check that the other preview sees neither the order nor the invalidation.
+- Supply the host’s database, advisory lock, Dotypos, analytics and payment finalizer to `ReservationHoldCleanupOverServices`. The preview consumer supplies cache invalidation for its deployment. In `reservation-hold-cleanup-worker.postgres.test.ts`, reuse the same order ID on both hosts. Cancel the expired unpaid hold only on its owning host and keep the paid booking intact.
+- Withdraw database and settings access separately. Verify each version through its own runtime account after every step. Deleting a secret must leave no readable value in the fixture, including through a retained reference.
+
 #### Check the shared sandbox setup
 
 The owner sets up the shared bucket and federation once with `scripts/preview-sandbox.mjs`. A PR stack needs its state store before it runs, and closing that PR must leave the store and federation intact for siblings. Alchemy beta.87's bucket resource cannot request enforced public access prevention and its pool resource cannot explicitly set the immutable federation mode. The per-PR Alchemy stacks own the repository and application resources.

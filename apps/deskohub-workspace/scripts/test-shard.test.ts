@@ -565,6 +565,9 @@ describe("shard inputs outside the package", () => {
     ]);
     expect(outsideInputs).toContain("apps/deskohub-workspace-api/package.json");
     expect(outsideInputs).toContain(
+      "apps/deskohub-workspace-api/src/task-consumers.ts"
+    );
+    expect(outsideInputs).toContain(
       "apps/deskohub-workspace-api/src/application-rpc.ts"
     );
     expect(outsideInputs).toContain(
@@ -574,10 +577,19 @@ describe("shard inputs outside the package", () => {
       "apps/deskohub-workspace-api/tsconfig.json"
     );
     expect(outsideInputs).toContain(
+      "apps/deskohub-workspace-api/src/preview-service-server.ts"
+    );
+    expect(outsideInputs).toContain(
+      "apps/deskohub-workspace-api/src/http-server.ts"
+    );
+    expect(outsideInputs).toContain(
       "apps/deskohub-workspace-api/src/preview-task-worker.test-utils.mjs"
     );
     expect(outsideInputs).toContain(
       "packages/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs"
+    );
+    expect(outsideInputs).toContain(
+      "packages/workspace-infrastructure/src/preview/runtime-record-sandbox.test-utils.mjs"
     );
     expect(outsideInputs).toContain(
       "packages/workspace-infrastructure/package.json"

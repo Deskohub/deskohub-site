@@ -1,7 +1,6 @@
 import { AutomationPlanner } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-planner.service";
 import type { AutomationUnitProcessor } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-unit-processor.service";
 import { automationUnitTopic } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-unit-queue.service";
-import { processAutomationUnitMessage } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-unit-queue-consumer";
 import type { CampaignDeliveryService } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-delivery.service";
 import { campaignSendTopic } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-send-queue.service";
 import { processCampaignSendMessage } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-send-queue-consumer";
@@ -11,6 +10,7 @@ import {
   CampaignDeliveryWorkerLive,
 } from "@deskohub/workspace-backend/workers/email-campaign-workers";
 import { Effect, type Layer } from "effect";
+import { emailAutomationUnitConsumer } from "./task-consumers";
 import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
 
 /**
@@ -46,9 +46,7 @@ export const emailAutomationUnitRoute = (
   tasksQueueRoute({
     path: "/api/queues/workspace/email-automation-unit",
     topic: automationUnitTopic.topic,
-    consume: automationUnitTopic.consume((message) =>
-      processAutomationUnitMessage(message).pipe(Effect.provide(processor))
-    ),
+    consume: emailAutomationUnitConsumer(processor),
     preview,
   });
 
