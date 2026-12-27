@@ -732,6 +732,7 @@
     "features/checkout/backend/fulfillment/reservation-fulfillment-completion.postgres.test.ts": 836,
     "features/checkout/backend/fulfillment/reservation-fulfillment-delivery.test.ts": 674,
     "features/checkout/backend/fulfillment/reservation-fulfillment-late-run.postgres.test.ts": 1806,
+    "features/checkout/backend/fulfillment/reservation-fulfillment-live.postgres.test.ts": 2229,
     "features/checkout/backend/fulfillment/reservation-fulfillment-run-trace.test.ts": 730,
     "features/checkout/backend/fulfillment/reservation-fulfillment-run.production.test.ts": 751,
     "features/checkout/backend/fulfillment/reservation-fulfillment-run.test.ts": 728,
