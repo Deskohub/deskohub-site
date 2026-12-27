@@ -1,11 +1,14 @@
-import { Cache, Effect, Exit, Layer } from "effect";
+import { Cache, Effect, Exit, Layer, Option } from "effect";
 import {
+  postHogFeatureFlagConfig,
   postHogManagementConnection,
   postHogRuntimeConfig,
 } from "../../../shared/backend/config/posthog.config";
 import type { Configuration } from "../../../shared/env/inherited-configuration";
+import { previewHostConfiguration } from "../../../shared/preview-host-configuration";
 import {
   classifyWorkspaceFeatureFlags,
+  makeWorkspaceFeatureFlagClassifier,
   makeWorkspaceFeatureFlagEvaluationMode,
   readLiveWorkspaceFeatureFlagConstantValue,
   type WorkspaceFeatureFlagClassification,
@@ -16,7 +19,10 @@ import {
   makeWorkspaceNodeFeatureFlags,
   type WorkspaceNodeFeatureFlags,
 } from "./node-feature-flags";
-import { remoteEvaluationPolicy } from "./remote-evaluation-policy";
+import {
+  type RemoteEvaluationPolicy,
+  remoteEvaluationPolicy,
+} from "./remote-evaluation-policy";
 import {
   isFlagEnabled,
   makeRequestFlagEvaluation,
@@ -29,26 +35,10 @@ import {
   WorkspaceFeatureFlagSourcesLoader,
 } from "./workspace-feature-flag.service";
 
-/** How long the process reuses one classification before reading PostHog again. */
+/** How long a set of flag sources reuses a complete classification. */
 export const standaloneClassificationLifetime = "60 seconds";
 
-/**
- * The flag settings of the process's configuration, read on each
- * classification so a runtime without PostHog configuration starts without it.
- */
-const standaloneFeatureFlagSettings: Effect.Effect<WorkspaceFeatureFlagSettings> =
-  Effect.all({
-    config: postHogRuntimeConfig,
-    management: postHogManagementConnection,
-  }).pipe(
-    Effect.map(({ config, management }) => ({
-      environment: config.environment,
-      overrides: config.featureFlagOverrides ?? {},
-      management,
-    }))
-  );
-
-/** The process shares one classification; the classifier keeps the last complete one. */
+/** The standalone cache runs the lookup below and keeps the result for its lifetime. */
 const processClassificationCache: WorkspaceFeatureFlagClassificationCache = {
   unconfigured: async (classification) => classification,
   configured: (classify) => Effect.runPromise(classify),
@@ -56,17 +46,32 @@ const processClassificationCache: WorkspaceFeatureFlagClassificationCache = {
 
 /**
  * Flag sources for a runtime without Next.js, such as the API or a Cloud Run
- * worker: the classification shared in the process for
- * {@link standaloneClassificationLifetime}, evaluations shared across the
- * request, PostHog settings read from configuration when first needed. A
- * given configuration replaces the process environment.
+ * worker. Each instance remembers its own last complete classification.
+ * A request shares its evaluations. Only ordinary hosts can use remote
+ * definitions or evaluate a flag through the PostHog client.
  */
 export const makeStandaloneFeatureFlagSources = (
-  configuration?: Configuration
+  configuration?: Configuration,
+  host: "ordinary" | "installed-preview" = "ordinary"
 ): WorkspaceFeatureFlagSources => {
   const configured = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     configuration ? Effect.provide(effect, configuration) : effect;
-  const settings = configured(standaloneFeatureFlagSettings);
+  // Keep the installed host off both PostHog APIs, including when a
+  // production stage or management settings were supplied by mistake.
+  const installed = host === "installed-preview";
+  const settings: Effect.Effect<WorkspaceFeatureFlagSettings> = configured(
+    Effect.gen(function* () {
+      const flags = yield* postHogFeatureFlagConfig;
+      return {
+        environment: flags.environment,
+        overrides: flags.featureFlagOverrides ?? {},
+        management: installed
+          ? Option.none()
+          : yield* postHogManagementConnection,
+      };
+    })
+  );
+  const classify = makeWorkspaceFeatureFlagClassifier();
 
   let classifications:
     | Cache.Cache<"classification", WorkspaceFeatureFlagClassification>
@@ -81,7 +86,8 @@ export const makeStandaloneFeatureFlagSources = (
               Effect.promise(() =>
                 classifyWorkspaceFeatureFlags(
                   processClassificationCache,
-                  current
+                  current,
+                  classify
                 )
               )
             ),
@@ -99,7 +105,7 @@ export const makeStandaloneFeatureFlagSources = (
 
   let nodeFeatureFlags: WorkspaceNodeFeatureFlags | undefined;
 
-  /** The process's remote evaluation, built from configuration on first use. */
+  /** The ordinary host's remote client is built on first use. */
   const readNodeFeatureFlags = Effect.suspend(() =>
     nodeFeatureFlags
       ? Effect.succeed(nodeFeatureFlags)
@@ -114,7 +120,9 @@ export const makeStandaloneFeatureFlagSources = (
     audience: Effect.suspend(() => getCurrentFeatureFlagAudience(undefined)),
     classification: () => Effect.runPromise(readClassification),
     featureFlags: readNodeFeatureFlags,
-    remoteEvaluationPolicy: configured(remoteEvaluationPolicy),
+    remoteEvaluationPolicy: installed
+      ? Effect.succeed<RemoteEvaluationPolicy>("disabled")
+      : configured(remoteEvaluationPolicy),
   });
 
   return {
@@ -141,8 +149,19 @@ export const makeStandaloneFeatureFlagSources = (
 /** The process's flag sources, read from its environment. */
 export const standaloneFeatureFlagSources = makeStandaloneFeatureFlagSources();
 
-/** Provides {@link standaloneFeatureFlagSources} to the flag service. */
-export const StandaloneFeatureFlagSourcesLayer = Layer.succeed(
+/**
+ * Provides {@link standaloneFeatureFlagSources} to the flag service for
+ * ordinary runtimes. When a per-PR preview host is installed, scopes a fresh,
+ * non-remote sources instance to the host's inherited configuration so hosts
+ * never consult ambient settings or share mutable caches or clients.
+ */
+export const StandaloneFeatureFlagSourcesLayer = Layer.effect(
   WorkspaceFeatureFlagSourcesLoader,
-  () => Promise.resolve(standaloneFeatureFlagSources)
+  Effect.map(Effect.context<never>(), (services) => {
+    const configuration = previewHostConfiguration(services);
+    const sources = configuration
+      ? makeStandaloneFeatureFlagSources(configuration, "installed-preview")
+      : standaloneFeatureFlagSources;
+    return () => Promise.resolve(sources);
+  })
 );
