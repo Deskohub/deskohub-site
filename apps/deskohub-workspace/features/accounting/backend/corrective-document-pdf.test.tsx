@@ -20,7 +20,11 @@ import {
   getCorrectiveDocumentPresentation,
   getCorrectiveDocumentSettlementSentence,
 } from "../corrective-document-presentation";
-import type { InvoiceDocument } from "../invoice";
+import {
+  formatInvoiceNumber,
+  type InvoiceDocument,
+  isLineItemInvoiceDocument,
+} from "../invoice";
 import {
   makeCoworkInvoiceDocument,
   makeTestManualInvoiceDocument,
@@ -30,7 +34,8 @@ import { renderCorrectiveDocumentPdfFile } from "./corrective-document-pdf";
 
 const correct = (
   document: InvoiceDocument,
-  cause: CorrectiveDocument["cause"] = "invoice_cancellation"
+  cause: CorrectiveDocument["cause"] = "invoice_cancellation",
+  sequence = 7
 ) =>
   makeCorrectiveDocument({
     invoice: {
@@ -45,7 +50,7 @@ const correct = (
         email: testEmailAddress("corrective-document-pdf-admin"),
       },
     },
-    documentNumber: formatCorrectiveDocumentNumber({ year: 2026, sequence: 7 }),
+    documentNumber: formatCorrectiveDocumentNumber({ year: 2026, sequence }),
     issuedAt: Temporal.Instant.from("2026-11-15T10:00:00Z"),
   });
 
@@ -205,5 +210,48 @@ describe("corrective document PDF", () => {
     await expect(extractPdfText(first.bytes)).resolves.toEqual(
       await extractPdfText(second.bytes)
     );
+  });
+
+  test("preserves both numbers on different credit notes rendered in sequence and together", async () => {
+    const cases = [
+      { sequence: 1, invoice: paidManual("en-US") },
+      {
+        sequence: 7,
+        invoice: makeTestManualInvoiceDocument("en-US", "7890.25"),
+      },
+      {
+        sequence: 97,
+        invoice: makeCoworkInvoiceDocument("cs-CZ", { businessBuyer: true }),
+      },
+    ].map(({ sequence, invoice }) =>
+      correct(
+        {
+          ...invoice,
+          invoiceNumber: formatInvoiceNumber({ year: 2026, sequence }),
+        },
+        isLineItemInvoiceDocument(invoice)
+          ? "invoice_cancellation"
+          : "reservation_cancellation",
+        sequence
+      )
+    );
+
+    const check = async (document: CorrectiveDocument) => {
+      const file = await render(document);
+      const { pageCount, text } = await extractPdfText(file.bytes);
+      expect(pageCount).toBe(1);
+      expect(text).toContain(document.documentNumber);
+      expect(text).toContain(document.correctedInvoice.invoiceNumber);
+      expect(text).toContain(getCorrectiveDocumentPresentation(document).total);
+      expect(text).toContain(document.buyer.legalName);
+      for (const other of cases) {
+        if (other !== document) {
+          expect(text).not.toContain(other.documentNumber);
+          expect(text).not.toContain(other.correctedInvoice.invoiceNumber);
+        }
+      }
+    };
+    for (const document of cases) await check(document);
+    await Promise.all(cases.map(check));
   });
 });
