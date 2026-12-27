@@ -1,9 +1,10 @@
+import { encodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import {
   type PreviewRole,
   previewDatabaseEndpoint,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
-import { Redacted } from "effect";
+import { ConfigProvider, Redacted } from "effect";
 
 export const runtimeFor = (prNumber: number, role: PreviewRole = "api") => {
   const url = `postgresql://synthetic:synthetic@ep-synthetic-proof-${prNumber}.eu-central-1.aws.neon.tech/neondb?sslmode=require`;
@@ -42,3 +43,32 @@ export const runtimeFor = (prNumber: number, role: PreviewRole = "api") => {
     workerOrigin,
   };
 };
+
+export type Runtime = ReturnType<typeof runtimeFor>;
+export type Settings = Record<string, string | undefined>;
+
+export const bindingFor = ({ input }: Runtime) => {
+  const bytes = encodePreviewEnvironmentBinding({
+    expected: { ...input.expected },
+    deployment: {
+      id: input.expected.deploymentId,
+      origin: `https://deskohub-synthetic-${input.expected.prNumber}.vercel.app`,
+    },
+  });
+  if (!bytes) throw new Error("the synthetic binding must encode");
+  return bytes;
+};
+
+export const runtimeSettingsFor = ({ input }: Runtime): Settings => ({
+  ...input.env,
+  DATABASE_URL: Redacted.value(input.databaseUrl),
+});
+
+export const configured = (settings: Settings) =>
+  ConfigProvider.layer(
+    ConfigProvider.fromUnknown(
+      Object.fromEntries(
+        Object.entries(settings).filter(([, value]) => value !== undefined)
+      )
+    )
+  );
