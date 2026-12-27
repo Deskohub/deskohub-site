@@ -13,6 +13,8 @@ import {
 } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import type { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import { QueuedCacheInvalidation } from "@deskohub/workspace-backend/shared/frontend-invalidation-queue";
+import { PreviewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import { PreviewReservationHoldCleanup } from "@deskohub/workspace-backend/workers/reservation-hold-cleanup";
 import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
 import { Effect, Layer, Option, Predicate } from "effect";
 import type { PreviewQueueTaskTopic } from "./preview-queue-task";
@@ -61,6 +63,26 @@ const PreviewOnlyQueuePublisher = Layer.succeed(QueuePublisher, {
  */
 const PreviewWorkerCacheInvalidation: Layer.Layer<CacheInvalidation> =
   QueuedCacheInvalidation.pipe(Layer.provide(PreviewOnlyQueuePublisher));
+
+/**
+ * A queue delivery carries its own verified installation. Read it when the
+ * consumer builds, leaving an absent host as a retryable setup failure.
+ */
+export const PreviewWorkerHoldCleanup = Layer.fresh(
+  PreviewReservationHoldCleanup.pipe(
+    Layer.provide(
+      Layer.merge(
+        PreviewOnlyQueuePublisher,
+        Layer.effect(
+          PreviewExternalProviders,
+          Effect.serviceOption(PreviewExternalProviders).pipe(
+            Effect.flatMap(Effect.fromOption)
+          )
+        )
+      )
+    )
+  )
+);
 
 // Copy exactly the four application dependencies before building the map.
 // The cache publisher always comes from the current preview request.

@@ -643,6 +643,16 @@ describe("previewServiceServer fails closed on invalid input and mismatches", ()
       ["api", { ...w.api(), deployment: { id: own.deploymentId } }],
       ["scheduler-worker", { external: {} }],
       ["tasks-worker", { ...w.tasks(), external: { checkoutPayment: "mock" } }],
+      ["api", { ...w.api(), external: { paymentFinalization: "mock" } }],
+      [
+        "tasks-worker",
+        { ...w.tasks(), external: { paymentFinalization: "nexi" } },
+      ],
+      [
+        "tasks-worker",
+        { ...w.tasks(), external: { paymentFinalization: undefined } },
+      ],
+      ["scheduler-worker", { external: { paymentFinalization: "mock" } }],
       ["api", { ...w.api(), external: { checkoutPayment: "nexi" } }],
       ["api", { ...w.api(), external: { checkoutPayment: undefined } }],
       ["api", { ...w.api(), external: null }],

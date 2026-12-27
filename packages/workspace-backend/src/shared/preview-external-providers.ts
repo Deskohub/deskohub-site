@@ -23,9 +23,12 @@ export type PreviewExternalProviderName = keyof typeof providerKeys;
 
 export type PreviewCheckoutPaymentProvider = "mock";
 
+export type PreviewPaymentFinalizationProvider = "mock";
+
 type PreviewExternalCapabilityName =
   | PreviewExternalProviderName
-  | "checkoutPayment";
+  | "checkoutPayment"
+  | "paymentFinalization";
 
 export type PreviewExternalLayers = {
   readonly [Provider in PreviewExternalProviderName]?: Layer.Layer<
@@ -34,6 +37,7 @@ export type PreviewExternalLayers = {
   >;
 } & {
   readonly checkoutPayment?: PreviewCheckoutPaymentProvider;
+  readonly paymentFinalization?: PreviewPaymentFinalizationProvider;
 };
 
 /** A trusted host derives the identity from its installed record. */
@@ -43,7 +47,7 @@ export interface PreviewExternalProvidersInput extends PreviewExternalLayers {
 }
 
 const isExternalLayerEntry = ([key, value]: readonly [string, unknown]) =>
-  key === "checkoutPayment"
+  key === "checkoutPayment" || key === "paymentFinalization"
     ? value === "mock"
     : Object.hasOwn(providerKeys, key) && Layer.isLayer(value);
 
@@ -57,7 +61,8 @@ export const previewExternalLayers = (
   if (
     !layers ||
     !Object.entries(layers).every(isExternalLayerEntry) ||
-    (role !== "api" && Object.hasOwn(layers, "checkoutPayment"))
+    (role !== "api" && Object.hasOwn(layers, "checkoutPayment")) ||
+    (role !== "tasks-worker" && Object.hasOwn(layers, "paymentFinalization"))
   )
     return;
   return Object.freeze(layers);
@@ -80,6 +85,7 @@ interface ExternalProviderSettings {
   readonly expected: PreviewProofTarget;
   readonly role: PreviewApplicationRole;
   readonly checkoutPayment: PreviewCheckoutPaymentProvider | undefined;
+  readonly paymentFinalization: PreviewPaymentFinalizationProvider | undefined;
   readonly providers: {
     readonly [Provider in PreviewExternalProviderName]:
       | Layer.Layer<ExternalProviderServiceMap[Provider], Config.ConfigError>
@@ -166,6 +172,29 @@ class PreviewExternalProviderTarget {
       settings.checkoutPayment
     );
   }
+
+  /**
+   * Resolve the preview payment finalization capability under the active
+   * runtime's `ConfigProvider`. Only the installed `tasks-worker` role with an
+   * explicit `paymentFinalization: "mock"` opt-in and matching runtime
+   * verification succeeds; omitted, API, or unverified contexts fail closed.
+   */
+  static resolvePaymentFinalization(
+    target: PreviewExternalProviderTarget
+  ): Effect.Effect<PreviewPaymentFinalizationProvider, Config.ConfigError> {
+    const settings = PreviewExternalProviderTarget.#readSettings(target);
+    if (
+      settings?.role !== "tasks-worker" ||
+      settings.paymentFinalization !== "mock"
+    ) {
+      return Effect.fail(disabledProviderError("paymentFinalization"));
+    }
+    return PreviewExternalProviderTarget.#verifyRuntime(
+      settings,
+      "paymentFinalization",
+      settings.paymentFinalization
+    );
+  }
 }
 
 /**
@@ -230,6 +259,25 @@ export const previewCheckoutPaymentProvider: Effect.Effect<
 );
 
 /**
+ * Resolves the worker payment finalization provider for an installed preview
+ * runtime. Requires `PreviewExternalProviders` and permits `"mock"` solely for
+ * a verified `tasks-worker` runtime whose host explicitly supplied
+ * `paymentFinalization: "mock"`, failing closed without ambient fallback
+ * otherwise.
+ */
+export const previewPaymentFinalizationProvider: Effect.Effect<
+  PreviewPaymentFinalizationProvider,
+  Config.ConfigError,
+  PreviewExternalProviders
+> = Effect.serviceOption(PreviewExternalProviders).pipe(
+  Effect.flatMap((preview) =>
+    Option.isSome(preview)
+      ? PreviewExternalProviderTarget.resolvePaymentFinalization(preview.value)
+      : Effect.fail(disabledProviderError("paymentFinalization"))
+  )
+);
+
+/**
  * Provides a PR runtime's external providers. Offline: decodes and freezes the
  * input once, here. Any omitted or malformed input still provides the service,
  * which then refuses every provider without ambient fallback.
@@ -278,11 +326,18 @@ const snapshot = (
   if (!record || !isPreviewApplicationRole(role)) return;
   const layers = previewExternalLayers(provided, role);
   if (!layers) return;
-  const { dotypos, calendarResources, calendar, checkoutPayment } = layers;
+  const {
+    dotypos,
+    calendarResources,
+    calendar,
+    checkoutPayment,
+    paymentFinalization,
+  } = layers;
   return Object.freeze({
     expected: record.expected,
     role,
     checkoutPayment,
+    paymentFinalization,
     providers: Object.freeze({
       dotypos:
         dotypos &&
