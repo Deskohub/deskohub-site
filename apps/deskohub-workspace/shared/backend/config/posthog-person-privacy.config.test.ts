@@ -2,10 +2,10 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
+import { getPostHogPersonDeletionWorstCase } from "@deskohub/analytics-posthog/persons";
 import { Duration, Option, Redacted } from "effect";
 import {
   getPostHogPersonDeletionAttemptTimeout,
-  getPostHogPersonDeletionWorstCaseDuration,
   getPostHogPersonPrivacyConfig,
   postHogPersonDeletionBudget,
 } from "./posthog-person-privacy.config";
@@ -65,7 +65,9 @@ describe("PostHog person privacy config", () => {
     for (const stage of ["production", "preview", "development"] as const) {
       expect(
         Duration.isLessThanOrEqualTo(
-          getPostHogPersonDeletionWorstCaseDuration(stage),
+          getPostHogPersonDeletionWorstCase(
+            getPostHogPersonDeletionAttemptTimeout(stage)
+          ),
           postHogPersonDeletionBudget
         )
       ).toBe(true);

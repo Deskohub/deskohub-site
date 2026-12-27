@@ -1,17 +1,15 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
-import {
-  getWorkspaceCallbackOrigin,
-  resolveWorkspaceDeploymentHosts,
-} from "./workspace-url.config";
+import { resolveWorkspaceCallbackOrigin } from "@deskohub/workspace-domain/shared/deployment/workspace-url";
+import { Result } from "effect";
+import { resolveWorkspaceDeploymentHosts } from "./workspace-url.config";
 
 const getOrigin = (environment: {
   readonly deploymentEnvironment: "development" | "preview" | "production";
   readonly deploymentUrl: string;
   readonly productionUrl?: string;
-}) => Effect.runSync(getWorkspaceCallbackOrigin(environment)).origin;
+}) => Result.getOrThrow(resolveWorkspaceCallbackOrigin(environment)).origin;
 
 test("selects the callback origin from the runtime environment", () => {
   expect(
@@ -67,8 +65,8 @@ test("serves every callback from the public origin a container host names", () =
   });
   for (const deploymentEnvironment of ["preview", "production"] as const) {
     expect(
-      Effect.runSync(
-        getWorkspaceCallbackOrigin({ deploymentEnvironment, ...hosts })
+      Result.getOrThrow(
+        resolveWorkspaceCallbackOrigin({ deploymentEnvironment, ...hosts })
       ).origin
     ).toBe(publicOrigin);
   }

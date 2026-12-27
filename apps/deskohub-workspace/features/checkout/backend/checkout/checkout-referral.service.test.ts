@@ -5,9 +5,11 @@ import "@/shared/polyfills/temporal";
 
 import { describe, expect, mock, test } from "bun:test";
 import { capturedCloudLog } from "@deskohub/workspace-backend/shared/testing/cloud-log-fixtures";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  normalizedCoworkReservationOrderSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import type { DatabaseQueryError } from "@/db/sql-constraint";

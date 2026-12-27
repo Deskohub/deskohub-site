@@ -4,6 +4,8 @@ import {
   NexiOperationIdSchema,
   NexiWebhookEventIdSchema,
 } from "@deskohub/nexi";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import {
   and,
   asc,
@@ -798,7 +800,7 @@ export const validateInternalPostgres = (
     return row;
   });
 
-export const checkoutRowSelection = {
+const checkoutRowSelection = {
   reservation_id: workspaceReservations.id,
   checkout_session_key: workspaceReservations.checkoutSessionKey,
   checkout_attempt_key: workspaceReservations.checkoutAttemptKey,
@@ -835,6 +837,7 @@ export const checkoutRowSelection = {
   last_provider_operation_id: paymentAttempts.lastProviderOperationId,
   last_provider_status: paymentAttempts.lastProviderStatus,
   payment_failure_code: paymentAttempts.failureCode,
+  payment_unpaid_outcome: paymentAttempts.unpaidOutcome,
   webhook_id: webhookEvents.id,
   webhook_provider: webhookEvents.provider,
   webhook_event_id: webhookEvents.eventId,
@@ -877,11 +880,11 @@ export const readLatestPaymentStart = Effect.fnUntraced(function* (
     "read payment start",
     db
       .select({
-        payment_attempt_id: paymentAttempts.id,
-        payment_attempt_created_at: paymentAttempts.createdAt,
         provider: paymentAttempts.provider,
         security_token: paymentAttempts.securityToken,
         payment_attempt_state: paymentAttempts.state,
+        last_provider_status: paymentAttempts.lastProviderStatus,
+        payment_unpaid_outcome: paymentAttempts.unpaidOutcome,
       })
       .from(paymentAttempts)
       .where(eq(paymentAttempts.orderId, orderIdSchema.make(orderId)))
@@ -1186,9 +1189,6 @@ export const markPaymentTerminalForE2E = (
     );
   });
 
-const latePaymentAbandonmentFailureCode =
-  "payment_abandoned_after_provider_cutoff";
-
 export const releaseReservationForLatePaymentRecoveryE2E = (
   orderId: WorkspaceReservationId,
   paymentAttemptId: PaymentAttemptId,
@@ -1206,7 +1206,7 @@ export const releaseReservationForLatePaymentRecoveryE2E = (
             .update(paymentAttempts)
             .set({
               state: "expired",
-              failureCode: latePaymentAbandonmentFailureCode,
+              ...unpaidOutcomeColumns("abandoned"),
               updatedAt: now,
             })
             .where(
@@ -1225,7 +1225,7 @@ export const releaseReservationForLatePaymentRecoveryE2E = (
               paymentState: "expired",
               reservationHoldExpiredAt: now,
               reservationCancelledAt: now,
-              failureCode: latePaymentAbandonmentFailureCode,
+              ...holdOutcomeColumns("payment_abandoned"),
               updatedAt: now,
             })
             .where(

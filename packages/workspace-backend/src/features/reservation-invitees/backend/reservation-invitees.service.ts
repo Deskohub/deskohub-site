@@ -255,9 +255,6 @@ export interface IReservationInvitees {
     readonly invitationRecipient?: ReservationInviteeId;
     readonly sentAt: Temporal.Instant;
   }) => Effect.Effect<boolean, ReservationInviteeStorageError>;
-  readonly deleteForReservation: (
-    reservationId: WorkspaceReservationId
-  ) => Effect.Effect<void, ReservationInviteeStorageError>;
   /**
    * Rows due for the retention purge at `now`, at most `limit`: past the
    * later of `retain_until` and 30 Prague days after a rescheduled access
@@ -587,22 +584,6 @@ export class ReservationInvitees extends Context.Service<
               storageError("write", "A guest notice could not be recorded.")
             )
           ),
-        deleteForReservation: (reservationId) =>
-          db
-            .delete(reservationInvitees)
-            .where(
-              eq(reservationInvitees.workspaceReservationId, reservationId)
-            )
-            .pipe(
-              Effect.asVoid,
-              Effect.mapError(
-                storageError(
-                  "write",
-                  "Invitee rows could not be deleted.",
-                  reservationId
-                )
-              )
-            ),
         listDue: Effect.fn("reservationInvitees.listDue")(
           function* ({ now, limit }) {
             const paid = or(

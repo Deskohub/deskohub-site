@@ -13,6 +13,8 @@ import {
   type NexiOrderAnswer,
   nexiAnswering,
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-order-answers.test-utils";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -162,9 +164,37 @@ describe.skipIf(!testDatabase)(
       )
     ).pipe(Layer.provideMerge(testDatabase.layer));
 
-    const servicesFor = (answer: NexiOrderAnswer) => {
+    // Other suites share the table the nightly sweep reads.
+    const sweepingOnly = (reservationId: Booking["reservationId"]) =>
+      Layer.effect(
+        WorkspaceReservationRepository,
+        Effect.map(WorkspaceReservationRepository, (repository) => {
+          const own =
+            (select: typeof repository.selectExpiredHolds) =>
+            ({ now }: Parameters<typeof select>[0]) =>
+              select({ now, limit: 10_000 }).pipe(
+                Effect.map((rows) =>
+                  rows.filter(({ id }) => id === reservationId)
+                )
+              );
+          return {
+            ...repository,
+            selectExpiredHolds: own(repository.selectExpiredHolds),
+            selectOverdueHoldCreations: own(
+              repository.selectOverdueHoldCreations
+            ),
+            selectFailedHoldReleases: own(repository.selectFailedHoldReleases),
+          };
+        })
+      ).pipe(Layer.provide(repositories));
+
+    const servicesFor = (
+      answer: NexiOrderAnswer,
+      reservationId?: Booking["reservationId"]
+    ) => {
       const collaborators = Layer.mergeAll(
         repositories,
+        reservationId ? sweepingOnly(reservationId) : Layer.empty,
         recordCheckoutAnalytics().layer,
         WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
         Layer.mock(DotyposService, {
@@ -221,6 +251,20 @@ describe.skipIf(!testDatabase)(
             })
           ),
           Effect.provide(servicesFor(answer))
+        )
+      );
+
+    /** The nightly sweep, that many hours after the hold's deadline. */
+    const sweep = (booking: Booking, hoursLater: number) =>
+      run(
+        ReservationHoldCleanupService.pipe(
+          Effect.flatMap((cleanup) =>
+            cleanup.sweepExpiredHolds({
+              now: booking.holdExpiresAt.add({ hours: hoursLater }),
+              limit: 25,
+            })
+          ),
+          Effect.provide(servicesFor(bankStepOpen, booking.reservationId))
         )
       );
 
@@ -319,7 +363,7 @@ describe.skipIf(!testDatabase)(
           reservation: {
             reservationState: "held",
             paymentState: "pending",
-            failureCode: "payment_outcome_unconfirmed_before_cleanup",
+            ...holdOutcomeColumns("payment_unconfirmed"),
           },
           attempt: { state: "pending" },
         });
@@ -343,7 +387,7 @@ describe.skipIf(!testDatabase)(
           },
           attempt: {
             state: "expired",
-            failureCode: "payment_unfinished_at_bank_step",
+            ...unpaidOutcomeColumns("bank_step_unfinished"),
           },
         });
       });
@@ -398,10 +442,10 @@ describe.skipIf(!testDatabase)(
           expect(cancelReservation).not.toHaveBeenCalled();
           const { reservation, attempt } = await read(booking);
           expect(attempt.state).toBe("pending");
-          // This code shows staff that the payment needs review.
+          // This outcome shows staff that the payment needs review.
           expect(reservation).toMatchObject({
             reservationState: "held",
-            failureCode: "payment_outcome_unconfirmed_before_cleanup",
+            ...holdOutcomeColumns("payment_unconfirmed"),
           });
         }
       );
@@ -418,6 +462,35 @@ describe.skipIf(!testDatabase)(
           attempt: { state: "paid", refundState: "required" },
           recovery: { failureCode: "late_payment_after_unfinished_bank_step" },
           customerStatus: "late_payment_refund",
+        });
+      });
+
+      test("the nightly sweep releases it a day after Dotypos had refused", async () => {
+        const booking = await insertBooking(payment);
+        cancelReservation.mockImplementationOnce(() =>
+          Effect.fail(
+            new DotyposUnavailable({
+              operation: "cancelReservation",
+              reason: "timeout",
+            })
+          )
+        );
+        await expect(cleanUp(booking, 24)).rejects.toThrow();
+        cancelReservation.mockClear();
+
+        expect(await sweep(booking, 25)).toEqual({
+          cancelled: 1,
+          skipped: 0,
+          failed: 0,
+        });
+
+        expect(cancelReservation).toHaveBeenCalledTimes(1);
+        expect(await read(booking)).toMatchObject({
+          reservation: {
+            reservationState: "cancelled",
+            paymentState: "expired",
+          },
+          attempt: { state: "expired" },
         });
       });
 

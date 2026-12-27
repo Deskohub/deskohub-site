@@ -1,13 +1,19 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
-import { Context, type Duration, Effect, Layer } from "effect";
+import { Context, Duration, Effect, Layer, Option } from "effect";
 import {
+  isProviderPaymentAttempt,
   type PaymentAttempt,
   PaymentAttemptRepository,
+  type ProviderPaymentAttempt,
 } from "../repositories/payment-attempt.repository";
 import type { OrderPaymentHandler } from "./order-payment-handler";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
-import { PaymentProviders, type PaymentVerification } from "./payment-provider";
+import {
+  findProviderOrder,
+  PaymentProviders,
+  type PaymentVerification,
+} from "./payment-provider";
 import {
   isVerifiableProviderPaymentAttempt,
   type VerifiableProviderPaymentAttempt,
@@ -15,6 +21,11 @@ import {
 
 type LatePaymentVerificationResult =
   | "confirmed_unpaid"
+  /**
+   * The provider reports a payment that failed and holds no money. Its page
+   * may still take another one.
+   */
+  | "declined"
   | "not_applicable"
   | "not_verifiable"
   | "not_settled"
@@ -31,6 +42,18 @@ const isVerifiableTerminalAttempt = (
 ): attempt is VerifiableProviderPaymentAttempt =>
   isVerifiableProviderPaymentAttempt(attempt) &&
   isTerminalPaymentState(attempt.state);
+
+/**
+ * A terminal attempt whose payment page was never created or handed out, so
+ * nobody could pay it.
+ */
+const isTerminalAttemptWithoutPage = (
+  attempt: PaymentAttempt | null
+): attempt is ProviderPaymentAttempt =>
+  attempt !== null &&
+  isProviderPaymentAttempt(attempt) &&
+  isTerminalPaymentState(attempt.state) &&
+  attempt.securityToken === null;
 
 export interface ILatePaymentVerificationService {
   /**
@@ -85,6 +108,34 @@ export class LatePaymentVerificationService extends Context.Service<
           );
       });
 
+      /**
+       * An attempt without a page is unpaid for good once the provider holds
+       * no order for it.
+       */
+      const confirmNoProviderOrder = Effect.fnUntraced(function* (
+        attempt: ProviderPaymentAttempt,
+        correlationId: string,
+        verificationDeadline: Duration.Input | undefined
+      ) {
+        const order = yield* findProviderOrder(
+          providers.forAttempt(attempt.provider),
+          { providerOrderId: attempt.providerOrderId, correlationId }
+        ).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("Late-payment verification order lookup failed", {
+              cause,
+            })
+          ),
+          Effect.timeoutOption(verificationDeadline ?? Duration.infinity),
+          Effect.orElseSucceed(() => Option.none())
+        );
+        if (Option.isNone(order))
+          return "provider_verification_failed" as const;
+        return order.value === null
+          ? ("confirmed_unpaid" as const)
+          : ("not_verifiable" as const);
+      });
+
       const startRecoveryFromVerification = Effect.fnUntraced(function* (
         paymentAttemptId: PaymentAttemptId,
         orderId: OrderId,
@@ -102,6 +153,9 @@ export class LatePaymentVerificationService extends Context.Service<
         if (verification.status !== "success") {
           if (verification.closedWithoutPayment) {
             return "confirmed_unpaid" as const;
+          }
+          if (verification.status === "failure" && !verification.mayHoldMoney) {
+            return "declined" as const;
           }
           return "not_settled" as const;
         }
@@ -151,6 +205,16 @@ export class LatePaymentVerificationService extends Context.Service<
           }
 
           const attempt = yield* paymentAttempts.findById(paymentAttemptId);
+          if (
+            isTerminalAttemptWithoutPage(attempt) &&
+            attempt.orderId === order.id
+          ) {
+            return yield* confirmNoProviderOrder(
+              attempt,
+              order.correlationId,
+              input.verificationDeadline
+            );
+          }
           if (
             !isVerifiableTerminalAttempt(attempt) ||
             attempt.orderId !== order.id

@@ -1,12 +1,10 @@
 import "@/shared/testing/workspace-test-env";
 
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
+import { standaloneDeliveryReportHandlers } from "@deskohub/workspace-backend/workers/email-delivery-report-handlers";
 import { Effect, Layer } from "effect";
-import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment";
-import { CampaignDeliveryStatusService } from "@/features/email-campaigns/backend/campaign-delivery-status.service";
 import { campaignTestEmailCategory } from "@/features/email-campaigns/campaign-email-kind";
-import { deliveryReportHandlers } from "./delivery-report-handlers";
 import {
   dispatchDeliveryReport,
   ingestDeliveryReport,
@@ -25,21 +23,6 @@ await restoreRealResendModule();
 const webhookSecret = syntheticWebhookSecret();
 const deploymentEnvironment = "preview";
 
-/** The handlers' services, which must never be reached here. */
-const unreachedServices = () => {
-  const record = mock(() => Effect.die("campaign status recorded"));
-  const recordDelivery = mock(() =>
-    Effect.die("reservation delivery recorded")
-  );
-  return {
-    calls: () => [...record.mock.calls, ...recordDelivery.mock.calls],
-    layer: Layer.mergeAll(
-      Layer.mock(CampaignDeliveryStatusService, { record }),
-      Layer.mock(ReservationFulfillment, { recordDelivery })
-    ),
-  };
-};
-
 const ignoredAsUnhandled = {
   status: "ignored",
   reason: "unhandled_email_kind",
@@ -49,7 +32,6 @@ const ignoredAsUnhandled = {
 // sent it, so its reports end as ignored and a tracked one settles.
 describe("Workspace delivery-report handlers on a campaign test email", () => {
   test("ignore its Resend webhook report as an unhandled kind", async () => {
-    const services = unreachedServices();
     const { request } = signedResendWebhookRequest({
       secret: webhookSecret,
       payload: resendEmailEvent({
@@ -60,28 +42,23 @@ describe("Workspace delivery-report handlers on a campaign test email", () => {
     });
 
     const outcome = await Effect.runPromise(
-      ingestDeliveryReport(request, deliveryReportHandlers).pipe(
+      ingestDeliveryReport(request, standaloneDeliveryReportHandlers).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            services.layer,
-            Layer.succeed(ResendWebhookConfig, {
-              apiKey: "re_test",
-              deploymentEnvironment,
-              webhookSecret,
-            })
-          )
+          Layer.succeed(ResendWebhookConfig, {
+            apiKey: "re_test",
+            deploymentEnvironment,
+            webhookSecret,
+          })
         )
       )
     );
 
     expect(outcome).toEqual(ignoredAsUnhandled);
-    expect(services.calls()).toEqual([]);
   });
 
   test.each(["delivered", "failed", "bounced", "complained"] as const)(
     "ignore PostHog's polled %s status as an unhandled kind",
     async (status) => {
-      const services = unreachedServices();
       const report = postHogDeliveryReport({
         messageId: EmailDeliveryIdSchema.make(crypto.randomUUID()),
         status,
@@ -92,13 +69,10 @@ describe("Workspace delivery-report handlers on a campaign test email", () => {
       });
 
       const outcome = await Effect.runPromise(
-        dispatchDeliveryReport(report, deliveryReportHandlers).pipe(
-          Effect.provide(services.layer)
-        )
+        dispatchDeliveryReport(report, standaloneDeliveryReportHandlers)
       );
 
       expect(outcome).toEqual(ignoredAsUnhandled);
-      expect(services.calls()).toEqual([]);
     }
   );
 });

@@ -1,3 +1,5 @@
+import type { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api/customers";
+import type { AdministrationInvoiceCreateInput } from "@deskohub/workspace-admin-api/invoices";
 import {
   Cause,
   Context,
@@ -40,7 +42,6 @@ import type {
   AdminCustomerListRequest,
   AdminCustomerRequest,
   AdminCustomerReservationsRequest,
-  AdminCustomerSearchQuery,
 } from "./admin-customers";
 import type {
   AdminDiscountCodeRequest,
@@ -56,7 +57,6 @@ import type {
 } from "./admin-emails";
 import type {
   AdminInvoiceCancellationRequest,
-  AdminInvoiceCreateInput,
   AdminInvoiceListRequest,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
@@ -587,7 +587,7 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminCustomerListRequest.Type
       ) => withBackendFailures(client("AdminCustomers.listCustomers", payload)),
       searchAdministrationCustomers: (
-        payload: typeof AdminCustomerSearchQuery.Type
+        payload: typeof AdministrationCustomerSearchQuery.Type
       ) =>
         withBackendFailures(client("AdminCustomers.searchCustomers", payload)),
       getAdministrationCustomer: (payload: typeof AdminCustomerRequest.Type) =>
@@ -788,13 +788,13 @@ export const makeWorkspaceRpcClient = () =>
           client("AdminInvoices.getInvoicePreviewPdf", payload)
         ),
       previewAdministrationInvoice: (
-        payload: typeof AdminInvoiceCreateInput.Type
+        payload: typeof AdministrationInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.previewInvoice", payload)),
       createAdministrationInvoice: (
-        payload: typeof AdminInvoiceCreateInput.Type
+        payload: typeof AdministrationInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.createInvoice", payload)),
       searchAdministrationInvoiceCustomers: (
-        payload: typeof AdminCustomerSearchQuery.Type
+        payload: typeof AdministrationCustomerSearchQuery.Type
       ) =>
         withBackendFailures(
           client("AdminInvoices.searchInvoiceCustomers", payload)

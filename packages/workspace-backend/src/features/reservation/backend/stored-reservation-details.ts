@@ -134,7 +134,7 @@ const integerAt = (field: SQL) =>
 
 /**
  * Where each catalog property lives in a document. A document that lacks the
- * field (a reservation the backfill couldn't resolve) or holds it in another
+ * field (an older reservation that never recorded it) or holds it in another
  * JSON type yields null, never a cast error.
  */
 const propertyValues: {

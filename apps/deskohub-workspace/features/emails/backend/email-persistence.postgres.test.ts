@@ -6,6 +6,10 @@ import {
   emailCustomerFieldCatalogue,
 } from "@deskohub/workspace-admin-api";
 import { readReusableEmail } from "@deskohub/workspace-backend/features/emails/backend/email-library";
+import {
+  freezeOneOffVersion,
+  recordDeliveryOutcome,
+} from "@deskohub/workspace-backend/features/emails/backend/email-recipient-persistence.test-utils";
 import { Effect, Layer } from "effect";
 import { emails } from "@/db/schema";
 import {
@@ -97,7 +101,7 @@ describe.skipIf(!database)(
       return run(
         Effect.gen(function* () {
           const persistence = yield* EmailRecipientPersistence;
-          yield* persistence.freezeOneOffVersion(sendId, version.id);
+          yield* freezeOneOffVersion(sendId, version.id);
           return yield* persistence.select({
             sendId,
             dotyposCustomerId: customer,
@@ -670,19 +674,9 @@ describe.skipIf(!database)(
           service.finish(preparation.id, { state: "ready" })
         )
       );
+      await run(recordDeliveryOutcome(preparation.id, "pending", "delivering"));
       await run(
-        Effect.flatMap(EmailRecipientPersistence, (service) =>
-          service.recordDeliveryOutcome(preparation.id, "pending", "delivering")
-        )
-      );
-      await run(
-        Effect.flatMap(EmailRecipientPersistence, (service) =>
-          service.recordDeliveryOutcome(
-            preparation.id,
-            "delivering",
-            "uncertain"
-          )
-        )
+        recordDeliveryOutcome(preparation.id, "delivering", "uncertain")
       );
       await expect(
         pool.query(
@@ -691,12 +685,10 @@ describe.skipIf(!database)(
         )
       ).rejects.toThrow();
       await run(
-        Effect.flatMap(EmailRecipientPersistence, (service) =>
-          service.recordDeliveryOutcome(
-            preparation.id,
-            "uncertain",
-            "definitively-unsent"
-          )
+        recordDeliveryOutcome(
+          preparation.id,
+          "uncertain",
+          "definitively-unsent"
         )
       );
       await expect(
@@ -715,12 +707,10 @@ describe.skipIf(!database)(
       );
       await expect(
         run(
-          Effect.flatMap(EmailRecipientPersistence, (service) =>
-            service.recordDeliveryOutcome(
-              preparation.id,
-              "definitively-unsent",
-              "delivering"
-            )
+          recordDeliveryOutcome(
+            preparation.id,
+            "definitively-unsent",
+            "delivering"
           )
         )
       ).rejects.toThrow();

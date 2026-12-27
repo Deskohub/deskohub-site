@@ -181,11 +181,7 @@ const withdrawals = WithdrawalService.Default.pipe(
               ),
               Layer.provide(ContainerDotypos)
             ),
-            EntryPackWithdrawals.Default.pipe(
-              Layer.provide(cancellation),
-              Layer.provide(reservationService),
-              Layer.provide(AccountingStorage.Live)
-            ),
+            EntryPackWithdrawals.Default.pipe(Layer.provide(cancellation)),
             UnlimitedPassWithdrawals.Default.pipe(
               Layer.provide(AccountingStorage.Live),
               Layer.provide(ContainerDotypos)

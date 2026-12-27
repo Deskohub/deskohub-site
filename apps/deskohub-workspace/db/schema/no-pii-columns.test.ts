@@ -63,6 +63,10 @@ const allowedColumns = new Map([
     "public.workspace_reservations.cancellation_email_sent_at",
     "when the cancellation email was sent, not an address",
   ],
+  [
+    "public.workspace_reservations.fulfillment_email_failed",
+    "whether the confirmation email failed, not an address",
+  ],
   // The withdrawal settlement clears the confirmed name once both emails are accepted.
   [
     "public.contract_withdrawals.statement_name",

@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import {
+  makeReferralInvitationCandidate,
+  makeReferralReferrerCandidate,
+} from "@deskohub/workspace-backend/features/referrals/referral-candidates.test-utils";
 import { Effect } from "effect";
 import type { WorkspaceProductIdentity } from "@/features/checkout/product-identity";
 import { calculateDiscounts } from "@/features/discounts/calculator";
@@ -14,8 +18,6 @@ import { currencyCZK } from "@/shared/money/currencies";
 import {
   getReferralBenefitIds,
   listReferralBenefitIds,
-  makeReferralInvitationCandidate,
-  makeReferralReferrerCandidate,
   matchesReferrerFormula,
   priceReferralBenefits,
   recognizeCommittedReferralBenefit,

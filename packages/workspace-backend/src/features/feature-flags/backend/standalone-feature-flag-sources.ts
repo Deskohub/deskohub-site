@@ -4,6 +4,7 @@ import {
   postHogManagementConnection,
   postHogRuntimeConfig,
 } from "../../../shared/backend/config/posthog.config";
+import { runStandaloneWorkspaceEffect } from "../../../shared/backend/standalone-workspace-effect";
 import type { Configuration } from "../../../shared/env/inherited-configuration";
 import { previewHostConfiguration } from "../../../shared/preview-host-configuration";
 import {
@@ -38,10 +39,15 @@ import {
 /** How long a set of flag sources reuses a complete classification. */
 export const standaloneClassificationLifetime = "60 seconds";
 
+/** Logs through the process's observability, so its records stay readable. */
+const runClassification = runStandaloneWorkspaceEffect(
+  "feature-flags.classification"
+);
+
 /** The standalone cache runs the lookup below and keeps the result for its lifetime. */
 const processClassificationCache: WorkspaceFeatureFlagClassificationCache = {
   unconfigured: async (classification) => classification,
-  configured: (classify) => Effect.runPromise(classify),
+  configured: (classify) => runClassification(classify),
 };
 
 /**
@@ -100,7 +106,7 @@ export const makeStandaloneFeatureFlagSources = (
   ).pipe(Effect.flatMap((cache) => Cache.get(cache, "classification")));
 
   const evaluationMode = makeWorkspaceFeatureFlagEvaluationMode(() =>
-    Effect.runPromise(readClassification)
+    runClassification(readClassification)
   );
 
   let nodeFeatureFlags: WorkspaceNodeFeatureFlags | undefined;
@@ -118,7 +124,7 @@ export const makeStandaloneFeatureFlagSources = (
 
   const requestEvaluation = makeRequestFlagEvaluation({
     audience: Effect.suspend(() => getCurrentFeatureFlagAudience(undefined)),
-    classification: () => Effect.runPromise(readClassification),
+    classification: () => runClassification(readClassification),
     featureFlags: readNodeFeatureFlags,
     remoteEvaluationPolicy: installed
       ? Effect.succeed<RemoteEvaluationPolicy>("disabled")

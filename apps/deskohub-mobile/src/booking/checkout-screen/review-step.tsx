@@ -234,7 +234,7 @@ export function ReviewStep({
                   />
                 </View>
               </Card>
-              {view.price.breakdown.total.value > 0 && (
+              {view.offersSavedCards && (
                 <SavedCardPaymentChoice
                   savedCardId={review.savedCardId}
                   busy={view.busy}

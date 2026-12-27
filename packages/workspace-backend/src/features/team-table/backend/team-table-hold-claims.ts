@@ -24,6 +24,7 @@ import {
   decodeBookedReservation,
   isActiveReservation,
 } from "../../reservation/backend/booked-reservation";
+import { holdOutcomeColumns } from "../../reservation/backend/hold-outcome";
 
 export type TeamTableHoldClaim = typeof teamTableHoldClaims.$inferSelect;
 type HoldClaim = TeamTableHoldClaim;
@@ -92,8 +93,6 @@ const matchesTeamTableBooking = (
     )
   );
 };
-
-export const expiredTeamTableCreationCode = "team_table_creation_expired";
 
 const getTeamTableHoldClaim = (
   reservationId: WorkspaceReservationId,
@@ -271,7 +270,7 @@ const makeTeamTableHoldClaims = Effect.gen(function* () {
           reservationCancelledAt: now,
           cancellationCause: "hold_expired" as const,
         }),
-        failureCode: expiredTeamTableCreationCode,
+        ...holdOutcomeColumns("creation_expired"),
         updatedAt: now,
       })
       .where(

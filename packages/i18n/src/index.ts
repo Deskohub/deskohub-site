@@ -3,7 +3,6 @@
 // to import from any runtime.
 export {
   isLocale,
-  type LocaleConfig,
   normalizeLocaleTag,
   parseAcceptLanguage,
   resolveLocaleFromPolicy,

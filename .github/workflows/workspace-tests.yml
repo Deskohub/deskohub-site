@@ -213,6 +213,13 @@ jobs:
           DOCKER_CONFIG: ${{ runner.temp }}/workspace-api-smoke-docker
         run: bash apps/deskohub-workspace-api/test-image.sh
 
+      # Follows the smoke test, whose image build this one mostly reuses.
+      - name: Test checkouts through the Workspace API production image
+        timeout-minutes: 6
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/workspace-api-smoke-docker
+        run: bash apps/deskohub-workspace-api/production-checkout/test.sh
+
   # A shard task's cache key covers its own inputs, its dependencies' and the
   # $TURBO_ROOT$ files it declares. futureFlags.affectedUsingTaskInputs in
   # turbo.json makes --affected match changed files against exactly those

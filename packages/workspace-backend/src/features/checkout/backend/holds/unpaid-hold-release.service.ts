@@ -1,4 +1,5 @@
 import {
+  type DotyposReservation,
   type DotyposReservationId,
   type DotyposReservationStatus,
   DotyposService,
@@ -11,7 +12,6 @@ import type { SqlError } from "effect/sql/SqlError";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import {
   type ExpectedReservationHold,
-  entryPackAttachCancellationFailureCode,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
   type WorkspaceReservationStateError,
@@ -29,16 +29,19 @@ import { DotyposHoldRelease } from "./dotypos-hold-release.service";
  * - `payment_retry`: a customer retries the order's failed, cancelled or
  *   expired payment, and its hold expired; the retry books the reservation
  *   again for the same order once this hold is released.
+ * - `failed_release`: an earlier release of the expired hold failed, and staff
+ *   have had time to take the booking over since.
  */
 type UnpaidHoldReleaseReason =
   | "hold_expired"
   | "late_payment"
   | "agent_rotated"
-  | "payment_retry";
+  | "payment_retry"
+  | "failed_release";
 
 export type UnpaidHoldReleaseRequest =
   | {
-      readonly reason: "hold_expired";
+      readonly reason: "hold_expired" | "failed_release";
       readonly reservationId: WorkspaceReservationId;
       /**
        * The hold cleanup found expired. A reservation that has carried
@@ -140,6 +143,8 @@ type ReleaseFailureCode =
  * - `read_before_claim`: the late-payment claim read it before claiming and
  *   refused anything but `NEW` and `CANCELLED` without touching the
  *   reservation; cancel only `NEW`.
+ * - `require_untouched`: as `require_new`, and refuse a booking staff changed.
+ *   A refusal leaves the reservation for staff and is final.
  *
  * `markerRefused`, what a cancelled marker the reservation's state refuses
  * means:
@@ -149,7 +154,10 @@ type ReleaseFailureCode =
  * - `fails`: the refusal fails the release.
  */
 interface ReleasePolicy {
-  readonly liveStatus: "require_new" | "read_before_claim";
+  readonly liveStatus:
+    | "require_new"
+    | "read_before_claim"
+    | "require_untouched";
   readonly failureCode: ReleaseFailureCode;
   readonly markerRefused: "state_changed" | "confirm_cancelled" | "fails";
 }
@@ -175,7 +183,32 @@ const releasePolicies = {
     failureCode: "dotypos_cancel_failed",
     markerRefused: "state_changed",
   },
+  failed_release: {
+    liveStatus: "require_untouched",
+    failureCode: "dotypos_cancel_failed",
+    markerRefused: "state_changed",
+  },
 } as const satisfies Record<UnpaidHoldReleaseReason, ReleasePolicy>;
+
+/** Covers a late write by Workspace and a Dotypos clock that runs ahead. */
+const staffChangeMargin = { minutes: 5 };
+
+/**
+ * Whether staff changed the hold in Dotypos. Workspace rewrites the note
+ * itself when the customer presses pay, even if no payment is created then, so
+ * only a change made well after the deadline is surely theirs. A booking
+ * without a change stamp isn't proven unchanged.
+ */
+const isChangedByStaff = (
+  { reservationHoldExpiresAt }: WorkspaceReservation,
+  { versionDate }: DotyposReservation
+) =>
+  !versionDate ||
+  !reservationHoldExpiresAt ||
+  !(
+    Date.parse(versionDate) <=
+    reservationHoldExpiresAt.add(staffChangeMargin).epochMilliseconds
+  );
 
 /**
  * Local states whose Dotypos hold may still exist, as late-payment recovery
@@ -272,7 +305,7 @@ export class UnpaidHoldRelease extends Context.Service<
       // claim on it; leaves a fresh claim to its run, and is unreleasable
       // after logging why it may not be released.
       const claimExpectedHold = Effect.fnUntraced(function* (request: {
-        readonly reason: "hold_expired" | "payment_retry";
+        readonly reason: "hold_expired" | "failed_release" | "payment_retry";
         readonly reservationId: WorkspaceReservationId;
         readonly expectedHold: ExpectedReservationHold;
       }): Effect.fn.Return<ClaimResult, UnpaidHoldReleaseError> {
@@ -280,7 +313,10 @@ export class UnpaidHoldRelease extends Context.Service<
         const claimedFromNew = yield* reservations.claimCancellation({
           id: reservationId,
           expectedHold,
-          cause: request.reason,
+          cause:
+            request.reason === "failed_release"
+              ? "hold_expired"
+              : request.reason,
         });
         yield* Effect.logDebug(
           "Reservation hold cancellation claim completed",
@@ -424,6 +460,7 @@ export class UnpaidHoldRelease extends Context.Service<
       const claimHold = (request: UnpaidHoldReleaseRequest) => {
         switch (request.reason) {
           case "hold_expired":
+          case "failed_release":
           case "payment_retry":
             return claimExpectedHold(request);
           case "late_payment":
@@ -446,11 +483,16 @@ export class UnpaidHoldRelease extends Context.Service<
             claimedAt: claimed.claimedAt,
             dotyposReservationId: claimed.dotyposReservationId,
             liveStatus:
-              policy.liveStatus === "require_new" ? "require_new" : "unchecked",
+              policy.liveStatus === "read_before_claim"
+                ? "unchecked"
+                : "require_new",
+            ...(policy.liveStatus === "require_untouched" && {
+              isStaffs: (booking) =>
+                isChangedByStaff(claimed.reservation, booking),
+            }),
             failureCode: policy.failureCode,
-            ...(claimed.reservation.failureCode ===
-              entryPackAttachCancellationFailureCode && {
-              retryFailureCode: entryPackAttachCancellationFailureCode,
+            ...(claimed.reservation.holdOutcome === "cancellation_owed" && {
+              owesCancellation: true,
             }),
           })
           .pipe(
@@ -513,7 +555,8 @@ export class UnpaidHoldRelease extends Context.Service<
             claimed,
             // Only cleanup records when it found the hold expired; the other
             // reasons leave the column untouched.
-            request.reason === "hold_expired"
+            request.reason === "hold_expired" ||
+              request.reason === "failed_release"
               ? { holdExpiredAt: request.holdExpiredAt }
               : {}
           );

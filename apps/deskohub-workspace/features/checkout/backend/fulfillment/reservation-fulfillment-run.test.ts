@@ -726,7 +726,7 @@ describe("ReservationFulfillment.run", () => {
     expect(markFulfillmentFailed).toHaveBeenCalledWith(
       expect.objectContaining({
         id: "reservation-id",
-        failureCode: "fulfillment_email_failed",
+        emailFailed: true,
       })
     );
     expect(sendInputs).toHaveLength(2);

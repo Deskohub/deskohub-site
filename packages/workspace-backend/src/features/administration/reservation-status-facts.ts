@@ -1,6 +1,7 @@
 import type {
   FulfillmentState,
   PaymentState,
+  ReservationHoldOutcome,
   ReservationState,
 } from "@deskohub/workspace-backend/db/schema";
 import { temporalInstantToDate } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -62,7 +63,7 @@ export type ReservationRecordFacts = {
 
 /** The stored state a reservation's status is read from. */
 export type ReservationStatusInput = Partial<ReservationRecordFacts> & {
-  readonly failureCode?: string | null;
+  readonly holdOutcome?: ReservationHoldOutcome | null;
   readonly fulfillmentState: FulfillmentState;
   readonly fulfilledAt: Temporal.Instant | null;
   readonly paymentState: PaymentState;
@@ -122,9 +123,9 @@ export const fulfillmentIs = (
   condition: () => inArray(workspaceReservations.fulfillmentState, states),
 });
 
-const failedWith = (code: string): ReservationFact => ({
-  holds: ({ failureCode }) => failureCode === code,
-  condition: () => eq(workspaceReservations.failureCode, code),
+const holdEndedAs = (outcome: ReservationHoldOutcome): ReservationFact => ({
+  holds: ({ holdOutcome }) => holdOutcome === outcome,
+  condition: () => eq(workspaceReservations.holdOutcome, outcome),
 });
 
 /**
@@ -170,9 +171,7 @@ export const finished = since(
 );
 
 /** The customer gave up on paying after the provider's cutoff. */
-export const paymentAbandoned = failedWith(
-  "payment_abandoned_after_provider_cutoff"
-);
+export const paymentAbandoned = holdEndedAs("payment_abandoned");
 
 /**
  * Cleanup kept an unpaid hold, because the provider reported payment activity
@@ -182,7 +181,7 @@ export const paymentAbandoned = failedWith(
 export const heldPaymentNeedsReview = allOf(
   reservationIs("held"),
   paymentIs("pending"),
-  failedWith("payment_outcome_unconfirmed_before_cleanup")
+  holdEndedAs("payment_unconfirmed")
 );
 
 const queryBuilder = new QueryBuilder();

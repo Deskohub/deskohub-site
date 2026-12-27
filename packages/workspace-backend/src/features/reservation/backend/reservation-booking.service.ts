@@ -21,6 +21,10 @@ import {
 } from "@deskohub/workspace-domain/features/checkout/price-verdict";
 import { getReservationQuoteDiscount } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
 import { getCheckoutDetails } from "@deskohub/workspace-domain/features/checkout/schemas/checkout-details";
+import {
+  carryEarlierBookingRelease,
+  earlierBookingReleaseOf,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { ReservationPrePaymentOutcome } from "@deskohub/workspace-domain/features/reservation/reservation-analytics";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
@@ -1028,6 +1032,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
               Effect.succeed({
                 status: "error" as const,
                 message: reservationErrorMessage(input.locale),
+                ...earlierBookingReleaseOf(hold),
               }),
             created: (created) =>
               toReadyResult({
@@ -1041,7 +1046,10 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
                 referralCustomer: referralCustomerFor(dotyposCustomerId),
                 stableLink: Option.isSome(bookingAgent),
               }),
-          })
+          }),
+          Effect.mapError((failure) =>
+            carryEarlierBookingRelease(hold)(failure)
+          )
         );
       });
       return reservation.kind === "table"

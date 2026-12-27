@@ -18,7 +18,7 @@ Read the references that match the change. For a broad service or feature refact
 Always apply these rules:
 
 - Use Effect operators for control flow. Retry with `Effect.retry` and a `Schedule`, bound waits with `Effect.timeout` or `Effect.timeoutOrElse`, and carry expected failures as typed errors. Don't write Promise retry loops, `try`/`catch` recovery, or `unknown` error plumbing next to Effect code.
-- Run Effects only through a Workspace runner. The `no-direct-effect-runs` and `no-direct-next-effect-imports` Grit rules reject `Effect.run*` and direct `@deskohub/next-effect` imports in Workspace source.
+- Run Effects only through a Workspace runner. The `no-direct-effect-runs` and `no-direct-next-effect-imports` Grit rules reject `Effect.run*` and direct `@deskohub/next-effect` imports in Workspace, backend package and API host source, including `pipe(Effect.runPromise)`.
 - Typechecks run the `@effect/tsgo` diagnostics; the root `prepare` script patches TypeScript for them. The `multipleEffectProvide` diagnostic only flags chained `Effect.provide`. Compose independent Layer dependencies with one `Layer.provide(Layer.mergeAll(...))`.
 
 When developer feedback changes a durable Effect convention, update the matching reference.

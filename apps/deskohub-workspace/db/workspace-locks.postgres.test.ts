@@ -5,21 +5,23 @@ import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import { budgetKeyDigest } from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget-key";
 import { sql } from "drizzle-orm";
-import { Cause, Duration, Effect, Exit } from "effect";
+import { Cause, Duration, Effect, Exit, Option } from "effect";
 import { Statement } from "effect/sql";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { orderIdSchema } from "@/features/order";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   WorkspaceDatabase,
   type WorkspaceTransaction,
 } from "./database.service";
-import { makeDatabaseClient } from "./database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "./postgres-advisory-lock";
-import { isLockWaitTimeout } from "./sql-constraint";
+import { findSqlState } from "./sql-constraint";
 import { WorkspaceLockSections, WorkspaceLocks } from "./workspace-locks";
 
 const suiteDatabase =
@@ -218,11 +220,6 @@ describe.skipIf(!suiteDatabase)(
           "standaloneAccessCodeDevice",
           WorkspaceLocks.standaloneAccessCodeDevice(`device-${id}`),
           pairProbe("standalone-access-code", `device-${id}`),
-        ],
-        [
-          "legacyAdministrator",
-          WorkspaceLocks.legacyAdministrator(`admin-${id}`),
-          pairProbe("legacy-administrator", `admin-${id}`),
         ],
         [
           "automationUnitSlots",
@@ -485,11 +482,11 @@ describe.skipIf(!suiteDatabase)(
                   boundedWait: Duration.millis(200),
                 })
               );
-              return [isLockWaitTimeout(error), yield* lockTimeout];
+              return [findSqlState(error), yield* lockTimeout];
             })
           ).pipe(Effect.timeout("20 seconds"))
         );
-        expect(exit).toStrictEqual(Exit.succeed([true, "7s"]));
+        expect(exit).toStrictEqual(Exit.succeed([Option.some("55P03"), "7s"]));
         expect(recorded.flatMap(({ values }) => values)).toContain("200ms");
       } finally {
         await holder.query("rollback");
@@ -565,12 +562,12 @@ describe.skipIf(!suiteDatabase)(
                 const error = yield* Effect.flip(
                   WorkspaceLocks.referralGraph({ boundedWait: 0.4 })
                 );
-                return [isLockWaitTimeout(error), yield* lockTimeout];
+                return [findSqlState(error), yield* lockTimeout];
               })
             )
           ).pipe(Effect.timeout("20 seconds"))
         );
-        expect(exit).toStrictEqual(Exit.succeed([true, "0"]));
+        expect(exit).toStrictEqual(Exit.succeed([Option.some("55P03"), "0"]));
         // 0.4 ms rounds up to whole milliseconds; 0 would disable the timeout.
         expect(recorded.flatMap(({ values }) => values)).toContain("1ms");
       } finally {

@@ -55,13 +55,20 @@ export type CheckoutFailure =
   | PaymentBrowserUnavailable
   | CustomerRequestFailure;
 
-/** Why the booking starts over from the family screen, which quotes again. */
+/**
+ * Why the booking starts over from the family screen, which quotes again. A
+ * `_released` reason lost the customer's earlier booking as well.
+ */
 export type CheckoutRestartReason =
   | "hold_expired"
   | "availability_changed"
+  | "earlier_booking_released"
   | "entry_pack_unavailable"
+  | "entry_pack_unavailable_released"
   | "checkout_conflict"
+  | "checkout_conflict_released"
   | "quote_expired"
+  | "quote_expired_released"
   | "offer_replaced"
   | "reservation_ended"
   | "selection_invalid"
@@ -80,6 +87,7 @@ export type CheckoutBlockedReason =
  */
 export type CheckoutRetryKind =
   | "service_unavailable"
+  | "service_unavailable_released"
   | "connection"
   | "rate_limited"
   | "session_required"
@@ -139,9 +147,27 @@ export const bookingProblem = (failure: CheckoutFailure): BookingProblem =>
     CustomerTeamTableUnavailable: () => restart("offering_unavailable"),
     CustomerCheckoutDetailsInvalid: ({ field }) =>
       BookingProblem.DetailsInvalid({ field: Option.fromUndefinedOr(field) }),
-    CustomerSelectionUnavailable: ({ reason, entryPackUnavailable }) =>
-      restart(entryPackUnavailable ? "entry_pack_unavailable" : reason),
-    CustomerQuoteExpired: () => restart("quote_expired"),
+    CustomerSelectionUnavailable: ({
+      reason,
+      entryPackUnavailable,
+      earlierBookingReleased,
+    }) => {
+      if (!earlierBookingReleased)
+        return restart(
+          entryPackUnavailable ? "entry_pack_unavailable" : reason
+        );
+      if (entryPackUnavailable)
+        return restart("entry_pack_unavailable_released");
+      return restart(
+        reason === "checkout_conflict"
+          ? "checkout_conflict_released"
+          : "earlier_booking_released"
+      );
+    },
+    CustomerQuoteExpired: ({ earlierBookingReleased }) =>
+      restart(
+        earlierBookingReleased ? "quote_expired_released" : "quote_expired"
+      ),
     CustomerAccountLinkRequired: ({ reason }) =>
       BookingProblem.Blocked({ reason }),
     CustomerCheckoutNotFound: () => restart("checkout_not_found"),
@@ -154,7 +180,12 @@ export const bookingProblem = (failure: CheckoutFailure): BookingProblem =>
     CustomerLegalDocumentsChanged: () => BookingProblem.LegalDocumentsChanged(),
     CustomerConsentRequired: ({ consent }) =>
       BookingProblem.ConsentRequired({ consent }),
-    CustomerServiceUnavailable: () => retryable("service_unavailable"),
+    CustomerServiceUnavailable: ({ earlierBookingReleased }) =>
+      retryable(
+        earlierBookingReleased
+          ? "service_unavailable_released"
+          : "service_unavailable"
+      ),
     PaymentBrowserUnavailable: () => retryable("payment_browser"),
     RequestUnconfirmed: () => BookingProblem.Unconfirmed(),
     RequestUnavailable: () => retryable("connection"),

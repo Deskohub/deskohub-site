@@ -21,6 +21,7 @@ import {
 import { emptyPassTransferProgress } from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
+import { explainedFailureColumns } from "../../reservation/backend/hold-outcome";
 import { getPassDesksToKeep } from "../backend/pass-desks";
 import {
   endLostPassDays,
@@ -165,7 +166,7 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
           reservationConfirmedAt: null,
           paidAt: null,
           fulfilledAt: null,
-          failureCode: null,
+          ...explainedFailureColumns(null),
           updatedAt: now,
         })
         .where(

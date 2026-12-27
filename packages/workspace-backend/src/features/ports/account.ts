@@ -73,5 +73,3 @@ export type AccountJourneys = {
     | "Account.deleteAccount"
     | "account.requestDeletion";
 };
-
-export type AccountJourney = keyof AccountJourneys;

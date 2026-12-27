@@ -41,15 +41,6 @@ export const toOccupancyWindow = ({
   endsAt: Number((endsAt.epochNanoseconds + 999_999n) / 1_000_000n),
 });
 
-export const getWorkspaceTableOccupancyById = (
-  reservations: readonly ReservationRecord[],
-  input: ReservationInterval | Temporal.PlainDate
-) =>
-  getTableBookingOccupancyById(
-    toTableBookings(reservations),
-    getOccupancyWindow(input)
-  );
-
 /**
  * Keeps only reservations that hold a table: `NEW` or `CONFIRMED`, assigned to
  * a table, and with readable bounds. The bounds aren't checked for order.

@@ -21,7 +21,6 @@ export {
 export type {
   CreateHostedPaymentPageInput,
   CreateMerchantInitiatedPaymentInput,
-  CreateMerchantInitiatedPaymentResult,
   DeactivateNexiContractInput,
   GetNexiOperationInput,
   GetNexiOrderInput,
@@ -51,7 +50,6 @@ export type {
   NexiWebhookEventIdentity,
   NexiWebhookEventIdentitySource,
   NexiWebhookNotification,
-  NexiWebhookOperation,
   NexiWebhookSecurityTokenCheck,
   NexiWebhookSecurityTokenStatus,
   PaymentOutcomeStatus,
@@ -77,7 +75,6 @@ export {
   NexiWebhookEventIdSchema,
   NexiWebhookNotificationSchema,
   NexiWebhookOperationSchema,
-  nexiContractFrequencyDays,
   nexiContractTypes,
   nexiMinorUnitExponent,
   nexiPaymentCircuits,

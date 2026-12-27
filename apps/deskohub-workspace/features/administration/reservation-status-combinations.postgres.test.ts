@@ -11,6 +11,7 @@ import {
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import type { AdministrationReservationListStatusFilter } from "@deskohub/workspace-admin-api";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -25,6 +26,7 @@ import {
   type PaymentState,
   paymentAttempts,
   paymentStates,
+  type ReservationHoldOutcome,
   type ReservationState,
   reservationStates,
   workspaceReservations,
@@ -58,6 +60,7 @@ type Transfer = "winner" | "refund_required" | "review_required" | "refunded";
 type PaymentRecords = {
   readonly name: string;
   readonly failureCode?: string;
+  readonly holdOutcome?: ReservationHoldOutcome;
   readonly provider?: "nexi" | "fio";
   readonly refundState?: PaymentRefundState;
   readonly recoveryState?: LatePaymentRecoveryState;
@@ -97,7 +100,7 @@ const paymentRecords: readonly PaymentRecords[] = [
   ),
   {
     name: "review",
-    failureCode: "payment_outcome_unconfirmed_before_cleanup",
+    ...holdOutcomeColumns("payment_unconfirmed"),
   },
   {
     name: "unfinished-bank-step",
@@ -105,7 +108,7 @@ const paymentRecords: readonly PaymentRecords[] = [
   },
   {
     name: "abandoned",
-    failureCode: "payment_abandoned_after_provider_cutoff",
+    ...holdOutcomeColumns("payment_abandoned"),
   },
   { name: "qr-refund", provider: "fio", refundState: "required" },
   { name: "qr-surplus", provider: "fio", transfer: "refund_required" },
@@ -446,6 +449,7 @@ describe.skipIf(!testDatabase)(
               rows.map(({ booking, id }) => ({
                 ...bookingRow(booking, id, customerOf(records)),
                 failureCode: records.failureCode,
+                holdOutcome: records.holdOutcome,
               }))
             );
 

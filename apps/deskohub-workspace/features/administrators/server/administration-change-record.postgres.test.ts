@@ -17,7 +17,7 @@ afterAll(() => testDatabase?.close());
 if (testDatabase) {
   mock.module("server-only", () => ({}));
   mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
-    authDatabasePool: {},
+    openAuthDatabasePool: () => ({}),
   }));
   mock.module("@deskohub/workspace-backend/db/database-provider", () => ({
     workspaceDatabaseLayer: testDatabase.layer,

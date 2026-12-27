@@ -10,7 +10,7 @@ import type { ReservationBillingSelection } from "@deskohub/workspace-domain/fea
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import type { PassStatus } from "@deskohub/workspace-domain/features/passes/pass";
 import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { currencyCZK } from "@deskohub/workspace-domain/shared/money/currencies";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";

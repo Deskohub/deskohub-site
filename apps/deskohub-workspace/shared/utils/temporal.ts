@@ -7,7 +7,6 @@ export {
   getPlainDatesBetween,
   type Instant,
   instantStringSchema,
-  isFuturePlainDateTime,
   isMidnight,
   isPlainDateString,
   isWholeHour,

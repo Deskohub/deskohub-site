@@ -128,7 +128,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
   });
 
   const prepareSession = Effect.fn("mockPayment.prepareSession")(function* (
-    input: PaymentSessionInput
+    input: PaymentSessionInput & { readonly providerOrderId?: string }
   ) {
     const { email } = input.customer;
     if (
@@ -142,7 +142,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
       });
     }
 
-    const providerOrderId = `mock-${randomUUID()}`;
+    const providerOrderId = input.providerOrderId ?? `mock-${randomUUID()}`;
     const securityToken = randomBytes(32).toString("hex");
     const hostedPage = yield* Effect.try({
       try: () => new URL(mockHostedPaymentPath, input.resultUrl),

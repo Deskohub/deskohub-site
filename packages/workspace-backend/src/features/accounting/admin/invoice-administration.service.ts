@@ -388,7 +388,7 @@ type ManualInvoiceCreationClaim = Effect.Success<
 
 const makeInvoiceAdministrationService = Effect.gen(function* () {
   const database = yield* WorkspaceDatabase;
-  const { transaction } = database;
+  const { transaction } = yield* WorkspaceDatabase;
   const invoices = yield* InvoiceRepository;
   const deliveries = yield* InvoiceEmailDeliveryService;
   const deliveryLedger = yield* InvoiceEmailDeliveryRepository;
