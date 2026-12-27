@@ -19,7 +19,11 @@ export const nexiSandboxFailureAnnotation = "nexi-sandbox-failure";
  * the run go on to its other cases.
  */
 export const findNexiSandboxFailure = (error: unknown): string | undefined => {
-  if (!(error instanceof WorkspaceE2EError)) return undefined;
+  if (
+    !(error instanceof WorkspaceE2EError) ||
+    error.cleanupFailure !== undefined
+  )
+    return undefined;
   const rejection = classifyNexiSandboxRejection(error);
   if (rejection) return rejection.diagnosticCode;
   const { diagnosticCode } = error;
@@ -35,10 +39,23 @@ export const findNexiSandboxFailure = (error: unknown): string | undefined => {
 };
 
 /**
+ * The original Nexi sandbox diagnostic code when a case body stopped on the
+ * Nexi sandbox and its cleanup also failed. The test still fails so the
+ * cleanup failure is never swallowed, while the report keeps the original
+ * Nexi reason alongside it.
+ */
+const findOriginalNexiSandboxFailure = (error: unknown): string | undefined =>
+  error instanceof WorkspaceE2EError && error.cleanupFailure !== undefined
+    ? findNexiSandboxFailure(error.cause)
+    : undefined;
+
+/**
  * Runs a test body so that a Nexi sandbox failure doesn't use up Playwright's
  * one allowed failure, which would stop every other case. The test ends as
  * skipped with an annotation instead. The launcher and the progress action
- * both treat that as not passed, so the run still fails.
+ * both treat that as not passed, so the run still fails. When cleanup also
+ * failed, the annotation preserves the original Nexi reason while the error is
+ * rethrown so the cleanup failure is always reported.
  */
 export const continueAfterNexiSandboxFailure = async (
   info: Pick<TestInfo, "annotations" | "skip">,
@@ -48,11 +65,21 @@ export const continueAfterNexiSandboxFailure = async (
     await body();
   } catch (error) {
     const code = findNexiSandboxFailure(error);
-    if (!code) throw error;
-    info.annotations.push({
-      description: code,
-      type: nexiSandboxFailureAnnotation,
-    });
-    info.skip(true, "The Nexi sandbox stopped this case; it has not passed");
+    if (code) {
+      info.annotations.push({
+        description: code,
+        type: nexiSandboxFailureAnnotation,
+      });
+      info.skip(true, "The Nexi sandbox stopped this case; it has not passed");
+      return;
+    }
+    const originalCode = findOriginalNexiSandboxFailure(error);
+    if (originalCode) {
+      info.annotations.push({
+        description: originalCode,
+        type: nexiSandboxFailureAnnotation,
+      });
+    }
+    throw error;
   }
 };

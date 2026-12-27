@@ -81,7 +81,8 @@ const toReportedTest = (
   );
   const outcome = readOutcome(test, nexiFailure !== undefined);
   return {
-    ...(outcome === "nexi-sandbox" && nexiFailure?.description
+    ...(nexiFailure?.description &&
+    (outcome === "nexi-sandbox" || outcome === "failed")
       ? { code: nexiFailure.description }
       : {}),
     ...(independentProjects.has(project) ? {} : { group }),
