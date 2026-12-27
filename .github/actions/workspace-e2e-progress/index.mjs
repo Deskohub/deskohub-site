@@ -240,8 +240,16 @@ const addAttempt = (earlier, report) => {
         suiteReasons.push(
           `${id} ${outcome === "failed" ? "failed" : "did not run"}`
         );
-        if (outcome === "failed")
+        if (outcome === "failed") {
+          if (code)
+            incidents.push({
+              attempt,
+              code,
+              kind: "nexi-sandbox",
+              subject: id,
+            });
           incidents.push({ attempt, kind: "failed", subject: id });
+        }
       }
     }
 

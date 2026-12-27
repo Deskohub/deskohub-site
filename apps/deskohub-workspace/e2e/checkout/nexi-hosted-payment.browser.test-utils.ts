@@ -60,6 +60,14 @@ export type HostedScenario = {
     readonly status?: number;
     readonly timing?: "before-payment" | "during-payment";
   };
+  /** Simulates a Nexi card-form setup call (such as BROWSER_DATA) failing before fields enable. */
+  readonly formSetupFault?: {
+    readonly disableFields?: boolean;
+    readonly path?: string;
+    readonly status: number;
+    readonly then200?: boolean;
+    readonly timing?: "before-payment" | "during-payment";
+  };
   /** Renders the Continue button disabled, as Nexi does while the form is incomplete. */
   readonly continueDisabled?: boolean;
 };
@@ -145,6 +153,16 @@ export const hostedPaymentServer = Bun.serve({
           headers: { "content-type": "text/html; charset=utf-8" },
         }
       );
+    }
+    if (url.pathname === "/fe/build/text/BROWSER_DATA") {
+      const attempt = Number(url.searchParams.get("attempt") ?? "1");
+      const fault = state.options.formSetupFault;
+      const status =
+        fault?.then200 && attempt >= 2 ? 200 : (fault?.status ?? 200);
+      return new Response("{}", {
+        status,
+        headers: { "content-type": "application/json" },
+      });
     }
     if (url.pathname === "/fe/build/text") {
       return new Response("{}", {
@@ -238,7 +256,10 @@ export const hostedPaymentServer = Bun.serve({
               }
             }`
           : "";
-      return html(`<input aria-label="${label}"><script>
+      const fieldDisabled = state.options.formSetupFault?.disableFields
+        ? " disabled"
+        : "";
+      return html(`<input aria-label="${label}"${fieldDisabled}><script>
         ${fetchSettings}
         ${siblingPing}
         const input = document.querySelector('input');
@@ -306,7 +327,18 @@ export const hostedPaymentServer = Bun.serve({
         ["notify-500", `/monetaweb/3ds2/notify${query}`],
         ["notify-400", `/monetaweb/3ds2/notify${query}`],
       ]).get(state.options.stuckAfterChallenge) ?? `/hpp/nexi/stuck${query}`;
+    const formSetupScript =
+      view === "card" &&
+      state.options.formSetupFault &&
+      state.options.formSetupFault.timing !== "before-payment"
+        ? `fetch(${JSON.stringify(`${state.options.formSetupFault.path ?? "/fe/build/text/BROWSER_DATA"}${query}&attempt=1`)}, {method:'POST'})${
+            state.options.formSetupFault.then200
+              ? `.then(() => fetch(${JSON.stringify(`${state.options.formSetupFault.path ?? "/fe/build/text/BROWSER_DATA"}${query}&attempt=2`)}, {method:'POST'}))`
+              : ""
+          };`
+        : "";
     return html(`${content}<script>
+      ${formSetupScript}
       const floodRequests = async () => {
         for (let batch = 0; batch < 13; batch += 1) {
           await Promise.all(
@@ -435,6 +467,20 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
             { fieldId, query }
           );
         }
+        if (options.formSetupFault?.timing === "before-payment") {
+          const setupPath =
+            options.formSetupFault.path ?? "/fe/build/text/BROWSER_DATA";
+          await page.goto(`${hostedOrigin}/hpp/nexi/previous${query}`);
+          await page.evaluate(
+            async ({ query, setupPath }) => {
+              const response = await fetch(`${setupPath}${query}&attempt=1`, {
+                method: "POST",
+              });
+              await response.text();
+            },
+            { query, setupPath }
+          );
+        }
         if (options.popup) {
           await checkoutPage.goto(checkoutPageUrl);
           const opened = context.waitForEvent("page", { timeout: 10_000 });
@@ -479,10 +525,12 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
           }
         }
         if (
-          options.cardFieldFault?.status !== undefined &&
-          options.cardFieldFault.timing !== "before-payment"
+          (options.cardFieldFault?.status !== undefined &&
+            options.cardFieldFault.timing !== "before-payment") ||
+          (options.formSetupFault !== undefined &&
+            options.formSetupFault.timing !== "before-payment")
         ) {
-          // Ensure the iframe's field_settings response has settled before the driver polls.
+          // Ensure the card-form setup response has settled before the driver polls.
           await page.waitForLoadState("networkidle", { timeout: 10_000 });
         }
         if (options.rejectionBaseline) {

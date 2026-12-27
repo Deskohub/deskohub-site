@@ -1,5 +1,4 @@
 import { Effect, Layer } from "effect";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import {
@@ -24,10 +23,7 @@ export const prepareOverProvidedServices = (submission: PayStateSubmission) =>
     Effect.provide(
       ReservationBooking.Default.pipe(
         Layer.provide(
-          ReservationHolds.Default.pipe(
-            Layer.provideMerge(teamTableDisabled),
-            Layer.provideMerge(makeRecordingAdvisoryLock().layer)
-          )
+          ReservationHolds.Default.pipe(Layer.provideMerge(teamTableDisabled))
         )
       )
     )
@@ -41,10 +37,6 @@ export const prepareOverProvidedServices = (submission: PayStateSubmission) =>
 export const prepareOverProvidedHolds = (submission: PayStateSubmission) =>
   prepareWorkspacePayState(submission).pipe(
     Effect.provide(
-      ReservationBooking.Default.pipe(
-        Layer.provide(
-          Layer.mergeAll(teamTableDisabled, makeRecordingAdvisoryLock().layer)
-        )
-      )
+      ReservationBooking.Default.pipe(Layer.provide(teamTableDisabled))
     )
   );

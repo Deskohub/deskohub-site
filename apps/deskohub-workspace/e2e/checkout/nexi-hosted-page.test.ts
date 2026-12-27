@@ -66,7 +66,11 @@ const observe = (
   overrides: Partial<NexiHostedPageObservation> = {}
 ): NexiHostedPageObservation => ({
   cardDataRejections: 0,
-  cardFormFaults: { browserCheckFailed: false, failedFields: [] },
+  cardFormFaults: {
+    browserCheckFailed: false,
+    failedFields: [],
+    formSetupFailed: false,
+  },
   challengeScriptMissing: false,
   isReturnUrl: false,
   responses: [],
@@ -357,7 +361,8 @@ test("blames Nexi for a stuck card form only for what its own server failed at",
   );
   const code = (
     cardFormFaults: Partial<NexiHostedPageObservation["cardFormFaults"]>,
-    snapshot = cardFormSnapshot()
+    snapshot = cardFormSnapshot(),
+    url = "https://xpaysandbox.nexigroup.com/hpp/nexi/session/card"
   ) =>
     toNexiHostedPageStateCode(
       classifyNexiHostedPage(
@@ -365,9 +370,11 @@ test("blames Nexi for a stuck card form only for what its own server failed at",
           cardFormFaults: {
             browserCheckFailed: false,
             failedFields: [],
+            formSetupFailed: false,
             ...cardFormFaults,
           },
           snapshot,
+          url,
         })
       )
     );
@@ -381,6 +388,83 @@ test("blames Nexi for a stuck card form only for what its own server failed at",
   );
   expect(code({ failedFields: ["EXPIRATION_DATE"] })).toBe("card_entry_ready");
   expect(code({ browserCheckFailed: true })).toBe("provider_server_error");
+
+  // A form-level setup 5xx (such as POST /fe/build/text/BROWSER_DATA or
+  // GET /fe/v2/build/state) explains an unready card form on Nexi's own page,
+  // stays non-terminal, leaves a ready form untouched, and never excuses our
+  // own page.
+  const allDisabled = cardFormSnapshot({
+    continueDisabled: true,
+    fieldsDisabled: true,
+  }).replace(
+    'textbox "Card number" [ref=f1e6]:',
+    'textbox "Card number" [disabled] [ref=f1e6]:'
+  );
+  const stuckAfterSetup5xx = classifyNexiHostedPage(
+    observe({
+      cardFormFaults: {
+        browserCheckFailed: false,
+        failedFields: [],
+        formSetupFailed: true,
+      },
+      snapshot: allDisabled,
+    })
+  );
+  expect(stuckAfterSetup5xx).toEqual({
+    kind: "card-entry",
+    providerServerError: true,
+    ready: false,
+  });
+  expect(toNexiHostedPageStateCode(stuckAfterSetup5xx)).toBe(
+    "provider_server_error"
+  );
+  expect(isTerminalNexiHostedPageState(stuckAfterSetup5xx)).toBe(false);
+  expect(
+    code(
+      { formSetupFailed: true },
+      cardFormSnapshot({ continueDisabled: true, fieldsDisabled: true })
+    )
+  ).toBe("provider_server_error");
+  expect(code({ formSetupFailed: false }, allDisabled)).toBe(
+    "card_entry_incomplete"
+  );
+  expect(code({ formSetupFailed: true })).toBe("card_entry_ready");
+  expect(
+    code(
+      { formSetupFailed: true },
+      allDisabled,
+      "https://workspace.example.test/en-US/checkout/pay"
+    )
+  ).toBe("card_entry_incomplete");
+  expect(
+    toNexiHostedPageStateCode(
+      classifyNexiHostedPage(
+        observe({
+          cardFormFaults: {
+            browserCheckFailed: false,
+            failedFields: [],
+            formSetupFailed: true,
+          },
+          snapshot: allDisabled,
+          url: undefined,
+        })
+      )
+    )
+  ).toBe("card_entry_incomplete");
+  expect(
+    code(
+      { browserCheckFailed: true },
+      cardFormSnapshot(),
+      "https://workspace.example.test/en-US/checkout/pay"
+    )
+  ).toBe("card_entry_ready");
+  expect(
+    code(
+      { failedFields: ["EXPIRATION_DATE"] },
+      withoutExpiry,
+      "https://workspace.example.test/en-US/checkout/pay"
+    )
+  ).toBe("card_entry_incomplete");
 
   // Cardholder name and email iframes are also part of Nexi's card form: when
   // Nexi returns 5xx for their field_settings, the iframe stays empty and
@@ -413,7 +497,11 @@ test("blames Nexi for a stuck card form only for what its own server failed at",
     toNexiHostedPageStateCode(
       classifyNexiHostedPage(
         observe({
-          cardFormFaults: { browserCheckFailed: false, failedFields: [] },
+          cardFormFaults: {
+            browserCheckFailed: false,
+            failedFields: [],
+            formSetupFailed: false,
+          },
           serverErrors: 1,
           snapshot: withoutEmail,
         })
