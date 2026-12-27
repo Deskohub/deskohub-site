@@ -3,6 +3,7 @@ import "@/shared/polyfills/temporal";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { Effect, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
 import type { E2EBrowserSession } from "../browser-session";
@@ -10,12 +11,26 @@ import {
   failedStepAnnotation,
   runBrowserStep,
 } from "../case-runner.browser.test-utils";
+import { makeCoworkCheckoutData } from "../checkout/data";
+import {
+  failureLine,
+  previewLogs,
+  retryLogFetch,
+} from "../checkout/nexi-payment-retry-refusal.test-utils";
 import { findNexiSandboxFailure } from "../checkout/nexi-sandbox-failure";
 import type { HostedPaymentPage } from "../checkout/payment";
 import { retryPaymentInPlace } from "../checkout/payment-retry";
+import { preparedReservationForm } from "../checkout/reservation-form-preparation";
+import type { WorkspaceE2EError } from "../errors";
 import { workspaceE2ETimeouts } from "../timeouts";
 import { leaveRejectedHostedPayment } from "./checkout";
+import { hostedCheckoutRow } from "./checkout.test-utils";
 import {
+  makeTestE2EConfig,
+  unboundCaseServices,
+} from "./e2e-fixtures.test-utils";
+import {
+  assertPaymentTerminalPath,
   assertReturnedTerminalStatusPage,
   assertTerminalStatusPage,
   getPaymentTerminalScenarios,
@@ -28,7 +43,7 @@ const documents = new Map<string, string>();
 const requests: string[] = [];
 // What the status page's retry request is answered with.
 let retryAnswer = "";
-const retryVercelId = "fra1::iad1::synthetic-request";
+const retryVercelId = "fra1::iad1::request-synthetic";
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -89,7 +104,7 @@ const failed = (result: Result, kind: "error" | "timeout") => {
 };
 
 for (const scenario of getPaymentTerminalScenarios()) {
-  const body = `<main>${scenario.state === "failed" ? "Payment was not completed." : "Payment was cancelled."} <button id="checkout-status-try-payment-again">Try payment again</button></main>`;
+  const body = `<link rel="icon" href="data:,"><main>${scenario.state === "failed" ? "Payment was not completed." : "Payment was cancelled."} <button id="checkout-status-try-payment-again">Try payment again</button></main>`;
   browserTest(
     `opens and validates the ${scenario.state} status page`,
     async () => {
@@ -197,6 +212,23 @@ for (const problem of ["none", "another-order", "no-terms"] as const) {
   );
 }
 
+const refusalCode = (error: WorkspaceE2EError) =>
+  Effect.succeed(findNexiSandboxFailure(error) ?? "ours");
+
+const failedAction = `0:{"a":"$@1"}\n1:{"serverError":"Synthetic failure"}\n`;
+
+const showRetry = (answer: string) => {
+  retryAnswer = answer;
+  documents.set(
+    statusPath,
+    `<main>Payment was cancelled. <button id="checkout-status-try-payment-again">Try payment again</button></main><script>
+    const button = document.querySelector('button');
+    button.__reactProps$test = { onClick() {} };
+    button.addEventListener('click', () => fetch(location.href, { method: 'POST' }));
+  </script>`
+  );
+};
+
 // Nexi's sandbox can reject a payment on its page and still report it as under
 // way; the app then answers that it may still settle and opens no Pay page.
 for (const { afterSandboxRejection, answer, blamesNexi, name } of [
@@ -220,15 +252,7 @@ for (const { afterSandboxRejection, answer, blamesNexi, name } of [
   },
 ]) {
   browserTest(name, async () => {
-    retryAnswer = `0:{"a":"$@1"}\n1:{"data":{"state":"${answer}"}}\n`;
-    documents.set(
-      statusPath,
-      `<button id="checkout-status-try-payment-again">Try payment again</button><script>
-        const button = document.querySelector('button');
-        button.__reactProps$test = { onClick() {} };
-        button.addEventListener('click', () => fetch(location.href, { method: 'POST' }));
-      </script>`
-    );
+    showRetry(`0:{"a":"$@1"}\n1:{"data":{"state":"${answer}"}}\n`);
     const result = await runBrowserStep({
       browser: requireBrowser(),
       prepare: open(statusPath),
@@ -239,11 +263,7 @@ for (const { afterSandboxRejection, answer, blamesNexi, name } of [
           orderId,
           session,
           timeouts,
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.succeed(findNexiSandboxFailure(error) ?? "ours")
-          )
-        ),
+        }).pipe(Effect.catch(refusalCode)),
     });
     expect(result.value).toBe(
       blamesNexi ? "nexi_rejected_payment_unsettled" : "ours"
@@ -255,15 +275,7 @@ for (const outage of [true, false]) {
   browserTest(
     `explains a failed retry by its own log at once: Nexi ${outage ? "couldn't" : "could"} answer`,
     async () => {
-      retryAnswer = `0:{"a":"$@1"}\n1:{"serverError":"Synthetic failure"}\n`;
-      documents.set(
-        statusPath,
-        `<button id="checkout-status-try-payment-again">Try payment again</button><script>
-        const button = document.querySelector('button');
-        button.__reactProps$test = { onClick() {} };
-        button.addEventListener('click', () => fetch(location.href, { method: 'POST' }));
-      </script>`
-      );
+      showRetry(failedAction);
       const asked: (string | undefined)[] = [];
       const startedAt = performance.now();
       const result = await runBrowserStep({
@@ -281,14 +293,145 @@ for (const outage of [true, false]) {
             orderId,
             session,
             timeouts: { uiTransition: 20_000 },
-          }).pipe(Effect.flip),
+          }).pipe(Effect.catch(refusalCode)),
       });
       passed(result);
       expect(asked).toEqual([retryVercelId]);
-      expect(findNexiSandboxFailure(result.value)).toBe(
-        outage ? "nexi_order_lookup_unavailable" : undefined
+      expect(result.value).toBe(
+        outage ? "nexi_order_lookup_unavailable" : "ours"
       );
       expect(performance.now() - startedAt).toBeLessThan(10_000);
+    }
+  );
+}
+
+browserTest(
+  "ignores an earlier POST and another order while observing this retry",
+  async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const asked: (string | undefined)[] = [];
+    retryAnswer = failedAction;
+    documents.set(
+      statusPath,
+      `<button id="checkout-status-try-payment-again">Try payment again</button><script>
+    const button = document.querySelector('button');
+    button.__reactProps$test = { onClick() {} };
+    const earlier = fetch('?earlier', { method: 'POST' }).then(r => r.text());
+    button.addEventListener('click', async () => {
+      await fetch('another-order', { method: 'POST' });
+      await earlier;
+      await fetch(location.href, { method: 'POST' });
+    });
+  </script>`
+    );
+    const result = await runBrowserStep({
+      browser: requireBrowser(),
+      prepare: (session) =>
+        session.use("start an earlier action", async (page) => {
+          await page.route(/(\?earlier|another-order)$/, async (route) => {
+            if (route.request().url().endsWith("?earlier")) {
+              started.resolve();
+              await release.promise;
+            } else {
+              release.resolve();
+            }
+            await route.fulfill({
+              body: failedAction,
+              headers: { "x-vercel-id": "fra1::unrelated" },
+            });
+          });
+          await page.goto(new URL(statusPath, server.url).href);
+          await started.promise;
+        }),
+      drive: ({ session }) =>
+        retryPaymentInPlace({
+          findOutage: (_access, { vercelId }) =>
+            Effect.sync(() => {
+              asked.push(vercelId);
+              return false;
+            }),
+          label: "cancelled payment",
+          orderId,
+          session,
+          timeouts,
+        }).pipe(Effect.catch(refusalCode)),
+    });
+    passed(result);
+    expect(result.value).toBe("ours");
+    expect(asked).toEqual([retryVercelId]);
+  }
+);
+
+// Drive the cancelled-order case from its stored attempt through the actual
+// status page step, retry action and preview log lookup.
+for (const { provider, answer, outage } of [
+  { provider: "nexi", answer: { statusCode: 503 }, outage: true },
+  {
+    provider: "nexi",
+    answer: { statusCode: 503, errorCode: "PS0001" },
+    outage: false,
+  },
+  { provider: "mock", answer: { statusCode: 503 }, outage: false },
+] as const) {
+  browserTest(
+    `a failed ${provider} retry on a cancelled order is ${outage ? "a confirmed outage" : "an ordinary failure"}`,
+    async () => {
+      showRetry(failedAction);
+      const data = makeCoworkCheckoutData(config.baseUrl, "2099-09-01");
+      const checkoutRow = hostedCheckoutRow(
+        "cancelled-attempt",
+        "cancelled-order",
+        provider,
+        {
+          reservation_id: orderId,
+          payment_attempt_state: "cancelled",
+        }
+      );
+      const result = await runBrowserStep({
+        browser: requireBrowser(),
+        prepare: () => Effect.void,
+        // A navigation timeout cannot stand in for observing the refusal.
+        stepTimeoutMs: 8_000,
+        drive: ({ openSession }) =>
+          assertPaymentTerminalPath(
+            {
+              config: {
+                ...makeTestE2EConfig(config.baseUrl),
+                previewLogs,
+                timeouts: { ...timeouts, uiTransition: 20_000 },
+                paymentProvider: provider,
+              },
+              data,
+              openSession,
+              runStep: (step) => step.execute,
+              scenario: getPaymentTerminalScenarios(provider)[1],
+              state: { data, checkoutRow },
+              preparation: preparedReservationForm,
+            },
+            {
+              preparePayPage: () => Effect.succeed(orderId),
+              startHostedPayment: () => Effect.succeed(provider),
+              check: (step) =>
+                step.id === "prepare-cancelled-payment-state"
+                  ? Effect.void
+                  : step.execute,
+            }
+          ).pipe(
+            Effect.provide(unboundCaseServices),
+            Effect.provideService(
+              FetchHttpClient.Fetch,
+              retryLogFetch(failureLine(answer))
+            )
+          ),
+      });
+      expect(result.succeeded).toBe(false);
+      expect(result.annotations).toEqual(
+        failedStepAnnotation("error").map((annotation) => ({
+          ...annotation,
+          ...(outage && { diagnosticCode: "nexi_order_lookup_unavailable" }),
+        }))
+      );
     }
   );
 }

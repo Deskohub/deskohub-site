@@ -658,12 +658,16 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
                 const popupPromise = paymentTab.waitForEvent("popup", {
                   timeout: 10_000,
                 });
-                await paymentTab.evaluate((query) => {
-                  window.open(`/hpp/nexi/popup-503${query}`, "_blank");
-                }, query);
+                const url = `${hostedOrigin}/hpp/nexi/popup-503${query}`;
+                await paymentTab.evaluate((target) => {
+                  window.open(target, "_blank");
+                }, url);
                 const popup = await popupPromise;
-                await popup.waitForLoadState("domcontentloaded", {
+                // Chrome can report the initial blank document as loaded.
+                // Closing it then aborts the very 503 the test must observe.
+                await popup.waitForURL(url, {
                   timeout: 10_000,
+                  waitUntil: "domcontentloaded",
                 });
                 await popup.close();
                 await paymentTab.bringToFront();

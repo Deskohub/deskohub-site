@@ -223,6 +223,10 @@ export const assertPaymentTerminalPath = (
             retryPaymentInPlace({
               label: `${scenario.state} payment`,
               orderId,
+              previewLogs:
+                state.checkoutRow?.provider === "nexi"
+                  ? config.previewLogs
+                  : undefined,
               session: browser,
               timeouts: config.timeouts,
             })
