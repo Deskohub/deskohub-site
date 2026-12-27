@@ -4,28 +4,77 @@ import { decodePreviewApplicationSettings } from "../../../packages/workspace-cl
 import { crc32c } from "../../../packages/workspace-cloud-run/src/crc32c.mjs";
 import { previewSandboxProjectNumber } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { neonProject } from "./provider-inventory.test-utils.mjs";
+import { databaseSecretScope, settingsSecretScope, verifiedInitialVersion } from "./secret-version.mjs";
 
 export const initialVersionTime = "2026-12-15T10:38:00Z";
 
 // A value exists only while the matching container remains in the synthetic
 // provider. Controllers see only version metadata. No value enters call logs.
+const databaseValues = new WeakMap();
 const settingsValues = new WeakMap();
 
-export function installedSettingsValue(container, account) {
-  const installation = settingsValues.get(container);
-  if (!installation || !installation.accounts.includes(account) ||
-      !container.accessPolicy.bindings?.some(binding =>
-        binding.role === "roles/secretmanager.secretAccessor" && !binding.condition &&
-        binding.members.includes("serviceAccount:" + account))) return;
-  const [version] = container.versions.versions ?? [];
-  if (container.versions.versions?.length !== 1 || version?.state !== "ENABLED" ||
-      version.name !== installation.name || version.etag !== installation.etag) return;
+function readInstalledValue(values, container, account) {
+  const installation = values.get(container);
+  if (!installation || typeof account !== "string" || !installation.accounts.includes(account)) return;
+  const bindings = container.accessPolicy?.bindings;
+  if (!Array.isArray(bindings) || !bindings.some(binding =>
+    binding?.role === "roles/secretmanager.secretAccessor" && !binding.condition &&
+    Array.isArray(binding.members) && binding.members.includes("serviceAccount:" + account))) return;
+  const versions = container.versions?.versions;
+  if (!Array.isArray(versions) || versions.length !== 1) return;
+  const [version] = versions;
+  const verified = verifiedInitialVersion(version, installation.scope);
+  if (!verified || version.name !== installation.name ||
+      verified.etag !== installation.etag || verified.createTime !== installation.createTime) return;
   return new TextDecoder().decode(installation.bytes);
 }
 
+function forgetInstalledValue(values, container) {
+  values.get(container)?.bytes.fill(0);
+  values.delete(container);
+}
+
+function decodeAddVersionPayload(body) {
+  try {
+    const { payload } = JSON.parse(new TextDecoder().decode(body));
+    if (typeof payload?.data !== "string" || typeof payload?.dataCrc32c !== "string") return;
+    const bytes = Buffer.from(payload.data, "base64");
+    if (bytes.toString("base64") !== payload.data || String(crc32c(bytes)) !== payload.dataCrc32c) {
+      bytes.fill(0);
+      return;
+    }
+    return { bytes, data: payload.data };
+  } catch {
+    return;
+  }
+}
+
+function installValue(values, parent, bytes, version, scope) {
+  if (!parent || !scope) {
+    bytes.fill(0);
+    return;
+  }
+  const { api, worker } = scope.canonical.resources.service_accounts;
+  parent.versions.versions = [version];
+  values.set(parent, {
+    bytes, scope, name: version.name, createTime: version.createTime, etag: version.etag, accounts: [api, worker],
+  });
+}
+
+export function installedDatabaseValue(container, account) {
+  return readInstalledValue(databaseValues, container, account);
+}
+
+export function forgetDatabaseValue(container) {
+  forgetInstalledValue(databaseValues, container);
+}
+
+export function installedSettingsValue(container, account) {
+  return readInstalledValue(settingsValues, container, account);
+}
+
 export function forgetSettingsValue(container) {
-  settingsValues.get(container)?.bytes.fill(0);
-  settingsValues.delete(container);
+  forgetInstalledValue(settingsValues, container);
 }
 
 export function initialDatabaseFixture(desired, request, onEvent = () => {}, secrets) {
@@ -33,7 +82,8 @@ export function initialDatabaseFixture(desired, request, onEvent = () => {}, sec
   const branch = "br-pr-" + pr;
   const writer = "ep-pr-" + pr;
   const secret = desired.environment_id + "-database";
-  const name = "projects/" + previewSandboxProjectNumber + "/secrets/" + secret + "/versions/1";
+  const databaseName = "projects/" + previewSandboxProjectNumber + "/secrets/" + secret;
+  const name = databaseName + "/versions/1";
   const path = "/v1/projects/" + project + "/secrets/" + secret;
   const pooled = writer + "-pooler.eu-central-1.aws.neon.tech";
   const connection = "postgresql://neondb_owner:fixture-" + pr + "@" + pooled + "/neondb?sslmode=require";
@@ -58,19 +108,13 @@ export function initialDatabaseFixture(desired, request, onEvent = () => {}, sec
     const versions = parent ? parent.versions.versions : installed ? [settings] : undefined;
     if (url.pathname === settingsPath + ":addVersion") {
       if (init.method !== "POST" || installed || versions?.length) return Response.json({}, {status:409});
-      const { payload } = JSON.parse(new TextDecoder().decode(init.body));
-      const bytes = Buffer.from(payload.data, "base64");
-      if (bytes.toString("base64") !== payload.data || String(crc32c(bytes)) !== payload.dataCrc32c ||
-          !decodePreviewApplicationSettings(bytes.toString("utf8"), desired.environment_id)) {
-        bytes.fill(0);
+      const decoded = decodeAddVersionPayload(init.body);
+      if (!decoded || !decodePreviewApplicationSettings(decoded.bytes.toString("utf8"), desired.environment_id)) {
+        decoded?.bytes.fill(0);
         return Response.json({}, {status:400});
       }
       installed = true;
-      if (parent) {
-        const { api, worker } = desired.resources.service_accounts;
-        parent.versions.versions = [settings];
-        settingsValues.set(parent, {bytes, name:settings.name, etag:settings.etag, accounts:[api, worker]});
-      } else bytes.fill(0);
+      installValue(settingsValues, parent, decoded.bytes, settings, settingsSecretScope(desired));
       return observeSettings("write") ?? Response.json(settings);
     }
     if (init.method !== "GET") return Response.json({}, {status:405});
@@ -87,6 +131,37 @@ export function initialDatabaseFixture(desired, request, onEvent = () => {}, sec
     events.push(kind);
     return onEvent(kind, entry);
   };
+  const databaseRequest = (url, init) => {
+    const parent = secrets?.get(databaseName);
+    if (secrets && !parent) return Response.json({}, { status: 404 });
+    const versions = parent ? parent.versions.versions : created ? [entry] : undefined;
+    if (url.pathname === path + ":addVersion") {
+      if (init.method !== "POST" || created || versions?.length) {
+        event("unexpected");
+        return Response.json({}, { status: 409 });
+      }
+      const decoded = decodeAddVersionPayload(init.body);
+      if (!decoded || decoded.data !== Buffer.from(connection).toString("base64")) {
+        decoded?.bytes.fill(0);
+        return Response.json({}, { status: 400 });
+      }
+      created = true;
+      installValue(databaseValues, parent, decoded.bytes, entry, databaseSecretScope(desired));
+      return event("write") ?? Response.json(entry);
+    }
+    if (init.method !== "GET") return Response.json({}, { status: 405 });
+    if (url.pathname === path + "/versions") {
+      const hasVersions = Boolean(versions?.length);
+      return event(hasVersions ? "listed" : "empty") ?? Response.json(
+        hasVersions
+          ? { versions: url.searchParams.has("fields") ? versions.map(({ name: versionName }) => ({ name: versionName })) : versions }
+          : {}
+      );
+    }
+    return versions?.length
+      ? event("metadata") ?? Response.json(versions[0])
+      : Response.json({}, { status: 404 });
+  };
   const intercept = async (input, init) => {
     const url = new URL(input);
     if (url.pathname.endsWith("/connection_uri")) {
@@ -102,23 +177,12 @@ export function initialDatabaseFixture(desired, request, onEvent = () => {}, sec
       if ([":addVersion", "/versions", "/versions/1"].some(suffix => url.pathname === settingsPath + suffix)) {
         return settingsRequest(url, init);
       }
+      if ([":addVersion", "/versions", "/versions/1"].some(suffix => url.pathname === path + suffix)) {
+        return databaseRequest(url, init);
+      }
       if (url.pathname.endsWith(":addVersion")) {
-        if (url.pathname !== path + ":addVersion" || init.method !== "POST" || created) {
-          event("unexpected");
-          return Response.json({}, { status: 409 });
-        }
-        const { payload } = JSON.parse(new TextDecoder().decode(init.body));
-        if (payload.data !== Buffer.from(connection).toString("base64") || !payload.dataCrc32c) {
-          return Response.json({}, { status: 400 });
-        }
-        created = true;
-        return event("write") ?? Response.json(entry);
-      }
-      if (url.pathname === path + "/versions") {
-        return event(created ? "listed" : "empty") ?? Response.json(created ? { versions: url.searchParams.has("fields") ? [{ name }] : [entry] } : {});
-      }
-      if (url.pathname === path + "/versions/1" && created) {
-        return event("metadata") ?? Response.json(entry);
+        event("unexpected");
+        return Response.json({}, { status: 409 });
       }
     }
     return request(input, init);
