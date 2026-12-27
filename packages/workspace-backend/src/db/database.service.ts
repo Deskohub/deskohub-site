@@ -1,5 +1,6 @@
 import { Context, Effect, Latch, Layer, Option, Stream } from "effect";
 import type { SqlClient, SqlConnection } from "effect/sql";
+import { inheritedLayerOr } from "../shared/backend/inherited-layer";
 import type { DatabaseClient, RootDatabaseClient } from "./database-client";
 import type { DatabaseQueryError } from "./sql-constraint";
 import { boundStatement, statementTimeoutOf } from "./statement-timeout";
@@ -233,13 +234,16 @@ export class WorkspaceDatabase extends Context.Service<
   };
 
   /**
-   * The Workspace host's process-shared pool on `DATABASE_URL`, loaded on
-   * first use so importing the tag opens nothing.
+   * Keep the host's database through nested Live layers. Only a host without
+   * one loads the process-shared pool on `DATABASE_URL`.
    */
-  static Default = Layer.unwrap(
-    Effect.promise(async () => {
-      const { workspaceDatabaseLayer } = await import("./database-provider");
-      return workspaceDatabaseLayer;
-    })
+  static Default = inheritedLayerOr(
+    this,
+    Layer.unwrap(
+      Effect.promise(async () => {
+        const { workspaceDatabaseLayer } = await import("./database-provider");
+        return workspaceDatabaseLayer;
+      })
+    )
   );
 }

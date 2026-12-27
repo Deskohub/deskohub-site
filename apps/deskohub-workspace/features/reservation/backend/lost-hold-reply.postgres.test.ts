@@ -4,6 +4,7 @@ import "@/shared/testing/workspace-test-env";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   type CreateDotyposReservationInput,
+  type DotyposConditionalWriteFailure,
   DotyposRejected,
   type DotyposReservation,
   DotyposReservationIdSchema,
@@ -11,6 +12,7 @@ import {
   DotyposTableIdSchema,
   DotyposUnavailable,
   DotyposUncertain,
+  DotyposVersionConflict,
   type IDotyposService,
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
@@ -1463,9 +1465,16 @@ describe.skipIf(!postgresDatabase)(
 
       /** Holds whose queued cleanup failed; `refuseWith` sets later answers. */
       const failCleanups = async (count = 1) => {
-        let failure: DotyposRejected | DotyposUnavailable | null = refusal;
+        let failure: DotyposConditionalWriteFailure | null = refusal;
+        let readFailure: DotyposRejected | null = null;
         const cancels: string[] = [];
         const world = makeWorld([], (service) => ({
+          getReservationWithoutCustomer: (id) =>
+            Effect.suspend(() =>
+              readFailure
+                ? Effect.fail(readFailure)
+                : service.getReservationWithoutCustomer(id)
+            ),
           setReservationStatusIfMatches: (input) =>
             Effect.suspend(() => {
               cancels.push(input.reservationId);
@@ -1486,8 +1495,12 @@ describe.skipIf(!postgresDatabase)(
         const refuseWith = (next: typeof failure) => {
           failure = next;
         };
+        const failReadWith = (next: typeof readFailure) => {
+          readFailure = next;
+        };
         return {
           refuseWith,
+          failReadWith,
           cancels,
           world,
           holds,
@@ -1517,8 +1530,174 @@ describe.skipIf(!postgresDatabase)(
         expect(await statusGroupOf(hold)).not.toBe("attention");
       });
 
-      test("it stays with staff while Dotypos refuses, and every night tries again", async () => {
-        const { refuseWith, cancels, hold, world } = await failCleanups();
+      test.each([
+        [
+          "invalid-request",
+          new DotyposRejected({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "invalid-request",
+          }),
+        ],
+        [
+          "not-found",
+          new DotyposRejected({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "not-found",
+          }),
+        ],
+      ] as const)(
+        "a definite rejection (%s) leaves the hold for staff and the second night no longer selects it",
+        async (_, definiteRejection) => {
+          const { refuseWith, cancels, hold, world } = await failCleanups();
+          refuseWith(definiteRejection);
+
+          expect(await world.sweep(after(hold, { hours: 25 }))).toEqual({
+            cancelled: 0,
+            skipped: 0,
+            failed: 1,
+          });
+          expect(await stored(hold)).toMatchObject({
+            reservationState: "cancellation_failed",
+            holdOutcome: "left_for_staff",
+          });
+          expect(await statusGroupOf(hold)).toBe("attention");
+          expect(cancels).toHaveLength(1);
+
+          // The second night no longer selects the booking, even once Dotypos
+          // would accept the cancel.
+          expect(await world.sweep(after(hold, { hours: 49 }))).toEqual({
+            cancelled: 0,
+            skipped: 0,
+            failed: 0,
+          });
+          refuseWith(null);
+          expect(await world.sweep(after(hold, { hours: 73 }))).toEqual({
+            cancelled: 0,
+            skipped: 0,
+            failed: 0,
+          });
+          expect(cancels).toHaveLength(1);
+          expect(world.active()).toHaveLength(1);
+          expect(await statusGroupOf(hold)).toBe("attention");
+        }
+      );
+
+      test.each([
+        [
+          "timeout",
+          new DotyposUnavailable({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "timeout",
+          }),
+          { cancelled: 0, skipped: 0, failed: 1 },
+        ],
+        [
+          "connection loss",
+          new DotyposUnavailable({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "transport",
+          }),
+          { cancelled: 0, skipped: 0, failed: 1 },
+        ],
+        [
+          "5xx server error",
+          new DotyposUnavailable({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "server",
+          }),
+          { cancelled: 0, skipped: 0, failed: 1 },
+        ],
+        [
+          "429 rate limit",
+          new DotyposUnavailable({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "rate-limited",
+          }),
+          { cancelled: 0, skipped: 0, failed: 1 },
+        ],
+        [
+          "unclear write outcome",
+          new DotyposUncertain({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "server",
+          }),
+          { cancelled: 0, skipped: 0, failed: 1 },
+        ],
+        [
+          "replay conflict",
+          new DotyposUncertain({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "conflict-after-replay",
+          }),
+          { cancelled: 0, skipped: 0, failed: 1 },
+        ],
+        [
+          "auth failure (401/403)",
+          new DotyposRejected({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "unauthorized",
+          }),
+          { cancelled: 0, skipped: 0, failed: 1 },
+        ],
+        [
+          "412 version conflict",
+          new DotyposVersionConflict({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+          }),
+          { cancelled: 0, skipped: 1, failed: 0 },
+        ],
+      ] as const)(
+        "stays retryable across nights after %s, then cancels once Dotypos answers",
+        async (_, retryableFailure, firstNightSummary) => {
+          const { refuseWith, cancels, hold, world } = await failCleanups();
+          refuseWith(retryableFailure);
+
+          for (const hours of [25, 49]) {
+            expect(await world.sweep(after(hold, { hours }))).toEqual(
+              firstNightSummary
+            );
+            expect(await stored(hold)).toMatchObject({
+              reservationState: "cancellation_failed",
+              holdOutcome: null,
+            });
+            expect(await statusGroupOf(hold)).toBe("attention");
+          }
+          const attemptsBeforeRecovery = cancels.length;
+          expect(attemptsBeforeRecovery).toBeGreaterThanOrEqual(2);
+
+          refuseWith(null);
+          expect(await world.sweep(after(hold, { hours: 73 }))).toEqual({
+            cancelled: 1,
+            skipped: 0,
+            failed: 0,
+          });
+          expect(world.active()).toEqual([]);
+          expect((await stored(hold)).reservationState).toBe("cancelled");
+          await world.sweep(after(hold, { hours: 97 }));
+          expect(cancels).toHaveLength(attemptsBeforeRecovery + 1);
+        }
+      );
+
+      test("stays retryable across nights after an unreadable read response, then cancels once Dotypos answers", async () => {
+        const { refuseWith, failReadWith, hold, world } = await failCleanups();
+        refuseWith(null);
+        failReadWith(
+          new DotyposRejected({
+            operation: "getReservationWithoutCustomer",
+            request: "reservation.get",
+            reason: "invalid-response",
+          })
+        );
 
         for (const hours of [25, 49]) {
           expect(await world.sweep(after(hold, { hours }))).toEqual({
@@ -1526,15 +1705,21 @@ describe.skipIf(!postgresDatabase)(
             skipped: 0,
             failed: 1,
           });
+          expect(await stored(hold)).toMatchObject({
+            reservationState: "cancellation_failed",
+            holdOutcome: null,
+          });
           expect(await statusGroupOf(hold)).toBe("attention");
         }
-        expect(cancels).toHaveLength(2);
 
-        refuseWith(null);
-        await world.sweep(after(hold, { hours: 73 }));
+        failReadWith(null);
+        expect(await world.sweep(after(hold, { hours: 73 }))).toEqual({
+          cancelled: 1,
+          skipped: 0,
+          failed: 0,
+        });
         expect(world.active()).toEqual([]);
-        await world.sweep(after(hold, { hours: 97 }));
-        expect(cancels).toHaveLength(3);
+        expect((await stored(hold)).reservationState).toBe("cancelled");
       });
 
       test("a run cut off in the middle is finished the next night", async () => {
@@ -1682,8 +1867,15 @@ describe.skipIf(!postgresDatabase)(
         expect((await stored(hold)).reservationState).toBe("cancelled");
       });
 
-      test("bookings Dotypos always refuses don't keep the others waiting", async () => {
+      test("bookings whose retry keeps failing don't keep the others waiting", async () => {
         const { refuseWith, hold, holds, world } = await failCleanups(3);
+        refuseWith(
+          new DotyposUncertain({
+            operation: "setReservationStatusIfMatches",
+            request: "reservation.patch",
+            reason: "timeout",
+          })
+        );
         const now = after(hold, { hours: 25 });
         const triedFirst = await world.sweep(now, 2);
         expect(triedFirst.failed).toBe(2);

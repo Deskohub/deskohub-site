@@ -6,7 +6,7 @@ import {
   type DotyposWriteFailure,
 } from "@deskohub/dotypos";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Effect, Layer, Predicate } from "effect";
+import { Context, Effect, Layer, Match, Predicate } from "effect";
 import {
   explainedFailureColumns,
   holdOutcomeColumns,
@@ -40,6 +40,31 @@ type DotyposHoldReleaseOutcome =
   | "already_cancelled"
   | DotyposHoldRefusal;
 
+/**
+ * Whether Dotypos definitively refused this booking's cancellation, so
+ * repeating the same release later would get the same answer. Temporary
+ * failures, unclear answers, and auth errors that affect every booking stay
+ * retryable.
+ */
+const isDefiniteRejection: (failure: DotyposWriteFailure) => boolean =
+  Match.type<DotyposWriteFailure>().pipe(
+    Match.tagsExhaustive({
+      DotyposUnavailable: () => false,
+      DotyposUncertain: () => false,
+      DotyposRejected: ({ reason }) => {
+        switch (reason) {
+          case "invalid-request":
+          case "not-found":
+            return true;
+          case "unauthorized":
+          case "invalid-response":
+          case "ambiguous-match":
+            return false;
+        }
+      },
+    })
+  );
+
 interface IDotyposHoldRelease {
   /**
    * Releases the Dotypos hold of a reservation the caller has claimed for
@@ -62,7 +87,8 @@ interface IDotyposHoldRelease {
     readonly owesCancellation?: boolean;
     /**
      * Whether a `NEW` booking read under `require_new` is staff's to settle.
-     * With it, a refusal is final: the reservation is left for staff.
+     * With it, a staff refusal or a definite Dotypos rejection is final: the
+     * reservation is left for staff.
      */
     readonly isStaffs?: (booking: DotyposReservation) => boolean;
   }) => Effect.Effect<DotyposHoldReleaseOutcome, DotyposWriteFailure>;
@@ -119,7 +145,8 @@ export class DotyposHoldRelease extends Context.Service<
         if (!customerId || !tableId || !expectedNoteLine) {
           return Effect.succeed({
             refused: record.status,
-          } satisfies DotyposHoldRefusal);
+            leaveForStaff: true,
+          });
         }
         return dotypos
           .setReservationStatusIfMatches({
@@ -145,7 +172,7 @@ export class DotyposHoldRelease extends Context.Service<
         const record = yield* dotypos.getReservationWithoutCustomer(id);
         if (record.status === "CANCELLED") return "already_cancelled" as const;
         if (record.status !== "NEW" || isStaffs?.(record)) {
-          return { refused: record.status } satisfies DotyposHoldRefusal;
+          return { refused: record.status, leaveForStaff: true };
         }
         return yield* cancelAsRead(record);
       });
@@ -165,15 +192,16 @@ export class DotyposHoldRelease extends Context.Service<
           return yield* release.pipe(
             Effect.catchTag("DotyposVersionConflict", () => release),
             Effect.catchTag("DotyposVersionConflict", () =>
-              dotypos
-                .getReservationStatus(input.dotyposReservationId)
-                .pipe(
-                  Effect.map((status) =>
-                    status === "CANCELLED"
-                      ? ("already_cancelled" as const)
-                      : ({ refused: status } satisfies DotyposHoldRefusal)
-                  )
+              dotypos.getReservationStatus(input.dotyposReservationId).pipe(
+                Effect.map((status) =>
+                  status === "CANCELLED"
+                    ? ("already_cancelled" as const)
+                    : {
+                        refused: status,
+                        leaveForStaff: status !== "NEW",
+                      }
                 )
+              )
             )
           );
         }
@@ -184,29 +212,36 @@ export class DotyposHoldRelease extends Context.Service<
       return DotyposHoldRelease.of({
         release: Effect.fn("dotyposHoldRelease.release")(function* (input) {
           const failure = explainedFailureColumns(input.failureCode);
+          const leftForStaff = {
+            ...failure,
+            holdOutcome: "left_for_staff" as const,
+          };
           const outcome = yield* releaseUnderRule(input).pipe(
             Effect.tapError((cause) => {
               const transient =
                 cause._tag === "DotyposUnavailable" ||
                 cause._tag === "DotyposUncertain";
+              let errorFailure: Parameters<
+                typeof markReleaseFailed
+              >[0]["failure"] = failure;
+              if (transient && input.owesCancellation) {
+                errorFailure = holdOutcomeColumns("cancellation_owed");
+              } else if (input.isStaffs && isDefiniteRejection(cause)) {
+                errorFailure = leftForStaff;
+              }
               return markReleaseFailed({
                 ...input,
-                failure:
-                  transient && input.owesCancellation
-                    ? holdOutcomeColumns("cancellation_owed")
-                    : failure,
+                failure: errorFailure,
               });
             })
           );
-          if (!Predicate.isString(outcome)) {
-            yield* markReleaseFailed({
-              ...input,
-              failure: input.isStaffs
-                ? { ...failure, holdOutcome: "left_for_staff" }
-                : failure,
-            });
-          }
-          return outcome;
+          if (Predicate.isString(outcome)) return outcome;
+          yield* markReleaseFailed({
+            ...input,
+            failure:
+              input.isStaffs && outcome.leaveForStaff ? leftForStaff : failure,
+          });
+          return { refused: outcome.refused } satisfies DotyposHoldRefusal;
         }),
       });
     })

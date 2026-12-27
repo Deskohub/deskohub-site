@@ -1,6 +1,6 @@
 import { Cause, Effect, Exit } from "effect";
 import { WorkspaceE2EProviderVerificationPermitService } from "./coordination/provider-verification-permit.service";
-import type { WorkspaceE2EError } from "./errors";
+import { type WorkspaceE2EError, workspaceE2EError } from "./errors";
 import { withinWorkspaceE2EDeadline } from "./polling";
 import {
   CurrentReservationCase,
@@ -71,6 +71,34 @@ const endedBecauseOf = (cause: Cause.Cause<unknown>, nested: TerminalStep) =>
   Cause.hasInterruptsOnly(nested.cause)
     ? toE2EResult(Exit.failCause(cause)).outcome !== "failed"
     : Cause.squash(cause) === Cause.squash(nested.cause);
+
+/**
+ * Combines the case body's exit with its cleanup's exit. A cleanup failure on
+ * a passing or interrupted case fails the case outright; when both the body
+ * and cleanup fail, both are preserved with the body's diagnostic code so
+ * cleanup never hides the original failure and never passes silently.
+ */
+const combineCaseExits = (
+  caseId: string,
+  bodyExit: Exit.Exit<void, WorkspaceE2EError>,
+  cleanupExit: Exit.Exit<void, WorkspaceE2EError>
+): Effect.Effect<void, WorkspaceE2EError> => {
+  if (Exit.isSuccess(cleanupExit)) return bodyExit;
+  if (Exit.isSuccess(bodyExit) || Cause.hasInterruptsOnly(bodyExit.cause)) {
+    return cleanupExit;
+  }
+  const diagnosticCode =
+    findWorkspaceE2EDiagnosticCode(bodyExit.cause) ??
+    findWorkspaceE2EDiagnosticCode(cleanupExit.cause);
+  return Effect.fail(
+    workspaceE2EError(`${caseId} failed and its cleanup failed`, {
+      cause: Cause.squash(bodyExit.cause),
+      cleanupFailure: Cause.squash(cleanupExit.cause),
+      ...(diagnosticCode ? { diagnosticCode } : {}),
+      operation: `${caseId} e2e case`,
+    })
+  );
+};
 
 /**
  * Runs one Playwright test's E2E case. The body runs inside the case watchdog
@@ -192,20 +220,24 @@ export const runE2ECase = <R, RC = never, RF = never>(input: {
           )
         )
       : watched;
-    // A failing cleanup replaces the case's own outcome. Effect's finalizers
-    // keep the body's failure first and add theirs, so cleanup runs on the
-    // body's exit here instead.
+    // A failing cleanup still fails a passing or interrupted case, and when
+    // the body already failed it is kept alongside the body's failure rather
+    // than replacing the recorded reason.
     const finalized = cleanup
       ? Effect.uninterruptibleMask((restore) =>
           Effect.exit(restore(observed)).pipe(
-            Effect.flatMap((exit) =>
-              telemetry
-                .tracePhase({
+            Effect.flatMap((bodyExit) =>
+              Effect.exit(
+                telemetry.tracePhase({
                   caseId,
                   effect: cleanup,
                   phaseId: "case-finalization",
                 })
-                .pipe(Effect.andThen(exit))
+              ).pipe(
+                Effect.flatMap((cleanupExit) =>
+                  combineCaseExits(caseId, bodyExit, cleanupExit)
+                )
+              )
             )
           )
         )

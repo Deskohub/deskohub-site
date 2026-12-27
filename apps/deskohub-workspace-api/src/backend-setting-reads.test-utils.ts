@@ -103,7 +103,7 @@ const configReaders: ReadonlyMap<string, number> = new Map([
  * entry covers one read; a second read of the same spelling is reported.
  */
 const listedReads: Readonly<Record<string, ReadonlyArray<string>>> = {
-  "packages/workspace-backend/src/shared/backend/queue/preview-task-publication.ts:name":
+  "packages/workspace-backend/src/shared/preview-application-runtime.ts:name":
     previewRuntimeVariables,
   "packages/workspace-backend/src/shared/backend/queue/configured-cloud-tasks-publisher.ts:variable":
     [previewCacheInvalidationQueue, ...Object.values(previewTopicQueues)].map(
