@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from "@react-pdf/renderer";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { ReactElement } from "react";
 import type { InvoicePresentationParty } from "../invoice-presentation";
 
@@ -20,14 +20,58 @@ const accountingDocumentFontPath = join(
   "regular.ttf"
 );
 
+// Both regular and bold text use the same single TTF face. Registering one
+// source avoids loading duplicate fontkit instances that pdfkit later merges
+// onto one EmbeddedFont during subsetting.
 Font.register({
   family: accountingDocumentFontFamily,
-  fonts: [
-    { src: accountingDocumentFontPath, fontWeight: 400 },
-    { src: accountingDocumentFontPath, fontWeight: 700 },
-  ],
+  src: accountingDocumentFontPath,
 });
 Font.registerHyphenationCallback((word) => [word]);
+
+type LoadedAccountingFont = NonNullable<
+  ReturnType<typeof Font.getFont>["data"]
+>;
+
+const hasGlyphCache = Schema.is(
+  Schema.Struct({
+    _glyphs: Schema.Record(
+      Schema.String,
+      Schema.Struct({ codePoints: Schema.Array(Schema.Finite) })
+    ),
+  })
+);
+
+const preparedFonts = new WeakSet<LoadedAccountingFont>();
+
+// fontkit 2.0.4 caches glyphs by id, including the first lookup's Unicode
+// sequence. Embedding a composite can cache its base letter with no sequence.
+// A ligature can also represent either one character or several. Drop just the
+// stale entry before layout so fontkit builds the right mapping for this PDF.
+// Keep glyphs already handed to concurrent renders intact.
+const prepareAccountingFont = async () => {
+  const source = Font.getFont({ fontFamily: accountingDocumentFontFamily });
+  await source.load();
+  const font = source.data;
+  if (!font || preparedFonts.has(font) || !hasGlyphCache(font)) {
+    return;
+  }
+  const glyphs = font._glyphs;
+  const getGlyph = font.getGlyph.bind(font);
+  font.getGlyph = (id: number, characters: number[] = []) => {
+    const cached = glyphs[id]?.codePoints;
+    if (
+      cached &&
+      characters.length > 0 &&
+      (cached.length !== characters.length ||
+        characters.some((point, index) => point !== cached[index]))
+    ) {
+      Reflect.deleteProperty(glyphs, id);
+    }
+    return getGlyph(id, characters);
+  };
+  preparedFonts.add(font);
+};
 
 /**
  * Renders an accounting document's PDF without tracing, so no document
@@ -38,7 +82,10 @@ export const renderAccountingDocumentPdf = <E,>(
   onFailure: () => E
 ): Effect.Effect<Buffer, E> =>
   Effect.tryPromise({
-    try: () => renderToBuffer(document),
+    try: async () => {
+      await prepareAccountingFont();
+      return renderToBuffer(document);
+    },
     catch: onFailure,
   }).pipe(Effect.withTracerEnabled(false));
 
