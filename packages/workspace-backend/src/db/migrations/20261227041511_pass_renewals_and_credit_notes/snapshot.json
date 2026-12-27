@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "85e148fd-0dab-42e5-8315-88c7d26f7823",
+  "id": "5fd5d669-45bd-4fbb-ac08-f7f5f78bf908",
   "prevIds": [
     "09f56e66-dc27-4980-8855-def1b7b05549"
   ],
@@ -373,6 +373,18 @@
     {
       "isRlsEnabled": false,
       "name": "invoice_number_counters",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "invoice_partial_credit_notice_deliveries",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "invoice_partial_credits",
       "entityType": "tables",
       "schema": "public"
     },
@@ -3102,6 +3114,32 @@
       "generated": null,
       "identity": null,
       "name": "issued_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "corrective_documents"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "event_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "corrective_documents"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "prior_corrective_document_numbers",
       "entityType": "columns",
       "schema": "public",
       "table": "corrective_documents"
@@ -8091,6 +8129,19 @@
     {
       "type": "text",
       "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "withdrawal_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_cancellations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
       "default": "uuid_generate_v7()",
@@ -8243,6 +8294,344 @@
       "entityType": "columns",
       "schema": "public",
       "table": "invoice_number_counters"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuid_generate_v7()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "audience",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "attempt_count",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provider_delivery_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failure_code",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "accepted_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "partial_credit_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuid_generate_v7()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "invoice_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "document_number",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "numbering_year",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "numbering_sequence",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "credited_amount",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "currency",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cause",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "source",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "actor_account_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "actor_account_email",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "withdrawal_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "request_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "key_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "encrypted_document",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "issued_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
     },
     {
       "type": "text",
@@ -18094,6 +18483,34 @@
           "opclass": null
         },
         {
+          "value": "withdrawal_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"withdrawal_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_cancellations_invoice_withdrawal_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_cancellations"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "invoice_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
           "value": "audience",
           "isExpression": false,
           "asc": true,
@@ -18138,6 +18555,195 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "invoice_email_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "partial_credit_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "audience",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credit_notice_deliveries_credit_audience_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "state",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "updated_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credit_notice_deliveries_state_updated_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "document_number",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_number_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "numbering_year",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "numbering_sequence",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_year_sequence_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "invoice_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "issued_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_invoice_issued_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "invoice_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "withdrawal_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"withdrawal_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_invoice_withdrawal_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "invoice_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "request_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"request_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_invoice_request_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
     },
     {
       "nameExplicit": true,
@@ -22394,6 +23000,23 @@
     {
       "nameExplicit": false,
       "columns": [
+        "withdrawal_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "contract_withdrawals",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_cancellations_0g1vSVcYp3Ho_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_cancellations"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
         "invoice_id"
       ],
       "schemaTo": "public",
@@ -22407,6 +23030,74 @@
       "entityType": "fks",
       "schema": "public",
       "table": "invoice_email_deliveries"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "partial_credit_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "invoice_partial_credits",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_partial_credit_notice_deliveries_zl4Zegw0006Y_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "invoice_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "invoices",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_partial_credits_invoice_id_invoices_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "actor_account_id"
+      ],
+      "schemaTo": "auth",
+      "tableTo": "user",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "invoice_partial_credits_actor_account_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "withdrawal_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "contract_withdrawals",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_partial_credits_COUnF5TdRQLi_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
     },
     {
       "nameExplicit": false,
@@ -24330,6 +25021,26 @@
         "id"
       ],
       "nameExplicit": false,
+      "name": "invoice_partial_credit_notice_deliveries_pkey",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "invoice_partial_credits_pkey",
+      "schema": "public",
+      "table": "invoice_partial_credits",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
       "name": "invoice_previews_pkey",
       "schema": "public",
       "table": "invoice_previews",
@@ -26236,6 +26947,111 @@
       "entityType": "checks",
       "schema": "public",
       "table": "invoice_number_counters"
+    },
+    {
+      "value": "\"audience\" in ('customer', 'internal')",
+      "name": "invoice_partial_credit_notice_deliveries_audience_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"state\" in ('processing', 'accepted', 'failed')",
+      "name": "invoice_partial_credit_notice_deliveries_state_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"attempt_count\" > 0",
+      "name": "invoice_partial_credit_notice_deliveries_attempt_count_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"state\" <> 'accepted' or (\"provider_delivery_id\" is not null and \"accepted_at\" is not null and \"failure_code\" is null)",
+      "name": "invoice_partial_credit_notice_deliveries_accepted_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"state\" <> 'failed' or \"failure_code\" is not null",
+      "name": "invoice_partial_credit_notice_deliveries_failed_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"numbering_sequence\" > 0",
+      "name": "invoice_partial_credits_numbering_sequence_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"key_id\" ~ '^[A-Z][A-Z0-9_]{2,31}$'",
+      "name": "invoice_partial_credits_key_id_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"numbering_year\" = extract(year from \"issued_at\" at time zone 'Europe/Prague')::integer",
+      "name": "invoice_partial_credits_issued_at_year_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"credited_amount\" ~ '^[0-9]+(\\.[0-9]{1,2})?$' and (\"credited_amount\")::numeric > 0",
+      "name": "invoice_partial_credits_amount_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"currency\" ~ '^[A-Z]{3}$'",
+      "name": "invoice_partial_credits_currency_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"cause\" in ('customer_withdrawal', 'partial_credit')",
+      "name": "invoice_partial_credits_cause_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"source\" in ('admin-ui', 'dhw-cli', 'assistant', 'customer-withdrawal')",
+      "name": "invoice_partial_credits_source_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "(\"source\" = 'customer-withdrawal' and \"actor_account_email\" is null) or (\"source\" <> 'customer-withdrawal' and \"actor_account_email\" is not null and btrim(\"actor_account_email\") <> '')",
+      "name": "invoice_partial_credits_email_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "(\"source\" = 'customer-withdrawal' and \"cause\" = 'customer_withdrawal' and \"withdrawal_id\" is not null and \"request_id\" is null) or (\"source\" <> 'customer-withdrawal' and \"cause\" = 'partial_credit' and \"withdrawal_id\" is null)",
+      "name": "invoice_partial_credits_withdrawal_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"request_id\" is null or btrim(\"request_id\") <> ''",
+      "name": "invoice_partial_credits_request_id_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
     },
     {
       "value": "\"expires_at\" > \"created_at\"",
