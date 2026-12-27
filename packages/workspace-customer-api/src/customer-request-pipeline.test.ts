@@ -10,7 +10,7 @@ import {
   HttpServerRequest,
 } from "effect/http";
 import { HttpApi, HttpApiBuilder, HttpApiGroup } from "effect/http-api";
-import { makeWorkspaceCustomerApiClient } from "./client";
+import { makeWorkspaceCustomerApiClientWithTeamTable } from "./client";
 import { CustomerAccountApi } from "./customer-account-api";
 import type {
   CustomerProfileCompletionInput,
@@ -120,7 +120,7 @@ const updateProfile = (
 let sentRequests = 0;
 
 /** The customer API's typed client, answered by the served endpoints. */
-const typedClient = makeWorkspaceCustomerApiClient({
+const typedClient = makeWorkspaceCustomerApiClientWithTeamTable({
   baseUrl: "https://workspace.deskohub.test",
 }).pipe(
   Effect.provideService(

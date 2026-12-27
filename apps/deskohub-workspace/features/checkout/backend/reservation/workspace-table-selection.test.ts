@@ -7,7 +7,6 @@ import {
 import { Effect } from "effect";
 import {
   isDisplayableWorkspaceTable,
-  isWorkspaceCoworkHistoricalTableCandidate,
   isWorkspaceCoworkTableCandidate,
   selectOpenSpaceTableFromCandidates,
   selectWorkspaceTableFromCandidates as selectWorkspaceTableFromCandidatesEffect,
@@ -450,15 +449,5 @@ describe("shared cowork offer table candidate predicate", () => {
         monitorOption: "2x27-4k",
       })
     ).toBe(false);
-  });
-
-  test("historical tiers keep their tier-tag predicate and never match offer labels", () => {
-    expect(
-      isWorkspaceCoworkHistoricalTableCandidate(tags(openSpaceTable), "basic")
-    ).toBe(false);
-    const legacy = new Set(["tier:basic"]);
-    expect(isWorkspaceCoworkHistoricalTableCandidate(legacy, "basic")).toBe(
-      true
-    );
   });
 });

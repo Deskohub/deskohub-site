@@ -2,7 +2,7 @@ engine biome(1.0)
 language js(typescript, jsx)
 
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/(?:features/checkout/backend/analytics|shared/backend/analytics)/.*\.(?:ts|tsx)$",
+  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/(?:features/checkout/backend/analytics|shared/backend/analytics)/.*\.(?:ts|tsx)$",
   $body <: r"(?s).*\bvoid\b.*",
   $body <: contains bubble {
     `$condition ? $effect : Effect.void` as $conditional where {

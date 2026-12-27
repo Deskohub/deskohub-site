@@ -19,6 +19,7 @@ import type {
 import { normalizeSubmittedPromotionCode } from "@deskohub/workspace-domain/features/discounts/promotion-code";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Match, Option } from "effect";
+import { logUnavailableFailure } from "../../../../shared/answer-unavailable";
 import { ReferralService } from "../../../referrals/referral.service";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import { CheckoutPricingService } from "./checkout-pricing.service";
@@ -38,8 +39,10 @@ import {
   type SignedPayStatePricing,
   toFreshPayState,
 } from "./pay-state";
-import { type OpenCheckout, PayableCheckout } from "./payable-checkout.service";
-import { hasPaymentInProgress } from "./payment-in-progress";
+import {
+  priceBetweenPayableGuards,
+  requirePayableBeforePayment,
+} from "./payment-in-progress";
 
 /**
  * Why a code change, entering or removing one, left the Pay state as it was,
@@ -147,42 +150,6 @@ const priceReviewPending = unavailableBecause({
   status: "unavailable",
   reason: "price_review_pending",
 });
-
-/**
- * The opened checkout while its order is payable and no payment is pending
- * or paid; none once a payment is in progress. An order that can't be paid
- * fails.
- */
-const requirePayableBeforePayment = Effect.fnUntraced(function* (
-  state: SignedPayState
-) {
-  const payableCheckout = yield* PayableCheckout;
-  const checkout = yield* payableCheckout.reconfirm(state);
-  return hasPaymentInProgress(checkout.reservation)
-    ? Option.none<OpenCheckout>()
-    : Option.some(checkout);
-});
-
-/**
- * Prices a Pay state's order for a code change between two live guards that
- * its order is payable and no payment attempt has started, so a payment that
- * starts meanwhile discards the price. None when a payment is in progress;
- * the checkout is the first guard's.
- */
-const priceBetweenPayableGuards = <A, E, R>(
-  state: SignedPayState,
-  price: (checkout: OpenCheckout) => Effect.Effect<A, E, R>
-) =>
-  Effect.gen(function* () {
-    const checkout = yield* requirePayableBeforePayment(state);
-    if (Option.isNone(checkout)) return Option.none();
-
-    const priced = yield* price(checkout.value);
-    const current = yield* requirePayableBeforePayment(state);
-    if (Option.isNone(current)) return Option.none();
-
-    return Option.some({ checkout: checkout.value, priced });
-  });
 
 /** A code change on an order that can't be paid says why. */
 const checkoutUnavailable = (error: CheckoutUnavailableError) =>
@@ -345,7 +312,11 @@ const applyPromotionCode = Effect.fnUntraced(
     return priced;
   },
   (effect, entry) => {
-    const unchecked = () => keepUncheckedCode(entry);
+    const unchecked = <E>(failure: E) =>
+      Effect.andThen(
+        logUnavailableFailure("unavailable", failure),
+        keepUncheckedCode(entry)
+      );
     return effect.pipe(
       Effect.catchTags({
         DotyposUnavailable: unchecked,
@@ -394,7 +365,12 @@ export const applyDiscountCodeToPayState = Effect.fn(
     const referrals = yield* ReferralService;
     const codeKind = yield* referrals
       .lookupCodeKind({ code: submittedCode })
-      .pipe(Effect.orElseSucceed(() => undefined));
+      .pipe(
+        Effect.tapError((failure) =>
+          logUnavailableFailure("unavailable", failure)
+        ),
+        Effect.orElseSucceed(() => undefined)
+      );
     const entry = { input, state, submittedCode };
     if (codeKind === undefined) return yield* keepUncheckedCode(entry);
     return yield* codeKind.kind === "referral"

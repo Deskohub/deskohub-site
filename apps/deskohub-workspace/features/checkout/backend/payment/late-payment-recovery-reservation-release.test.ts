@@ -9,10 +9,10 @@ import {
   DotyposService,
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import type {
   LatePaymentRecovery,
   LatePaymentRecoveryState,
@@ -35,6 +35,7 @@ import {
   workspaceReservationFixture,
 } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { UnpaidHoldRelease } from "../holds/unpaid-hold-release.service";
@@ -221,6 +222,7 @@ const makeRecoveryHarness = (options: {
     dotyposCustomerId: customerId,
   });
   const layer = LatePaymentRecoveryService.Default.pipe(
+    Layer.provide(unusedTeamTableHolds),
     Layer.provide(UnpaidHoldRelease.Default),
     Layer.provide(makeRecordingAdvisoryLock().layer),
     Layer.provide(
@@ -231,7 +233,7 @@ const makeRecoveryHarness = (options: {
             Effect.sync(() => ({ ...recovery, state: recoveryState }))
           ),
           claim: spies.claim,
-          hasNewerActiveReservation: mock(() =>
+          isReplaced: mock(() =>
             Effect.sync(
               () => (options.newerReservation ?? false) || settlementAttempted
             )
@@ -647,7 +649,7 @@ describe("LatePaymentRecoveryService settlement decisions", () => {
       reservation: {
         ...currentHeldReservation,
         reservationState: "cancelled",
-        failureCode: "admin_forced_payment_cancellation",
+        cancellationCause: "operator",
       },
       originalStatus: "CANCELLED",
     });
@@ -661,7 +663,7 @@ describe("LatePaymentRecoveryService settlement decisions", () => {
     expect(harness.events).toEqual(["settle:refund_required"]);
     expect(harness.spies.requireRefund).toHaveBeenCalledWith(
       expect.objectContaining({
-        failureCode: "late_payment_after_administration_cancellation",
+        failureCode: "late_payment_after_requested_cancellation",
       })
     );
   });

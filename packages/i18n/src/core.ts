@@ -13,12 +13,6 @@ function normalizeLocaleSubtag(subtag: string): string {
   return trimmedSubtag;
 }
 
-export type LocaleConfig<Locale extends string> = {
-  locales: LocaleList<Locale>;
-  baseLocale: Locale;
-  preferredLanguageToLocale?: Partial<Record<string, Locale>>;
-};
-
 export function normalizeLocaleTag(locale: string): string {
   const [languagePart, ...rest] = locale.trim().split("-");
   if (!languagePart) return locale;

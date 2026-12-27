@@ -20,6 +20,7 @@ import {
 } from "@deskohub/dotypos";
 import { EmailServiceError } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import {
   type WorkspaceReservation,
   WorkspaceReservationRepository,
@@ -27,7 +28,6 @@ import {
 } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Data, Effect, Layer, Logger, References } from "effect";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
@@ -162,7 +162,6 @@ const accessGrant = (
   state: "issued",
   providerCredentialId: null,
   accessName: "Deskohub grant-restore",
-  scheduledAccessStartsAt: Temporal.Instant.from(upcoming.startDate),
   accessStartsAt: Temporal.Instant.from(upcoming.startDate),
   accessEndsAt: Temporal.Instant.from(upcoming.endDate),
   provisioningStartedAt: null,

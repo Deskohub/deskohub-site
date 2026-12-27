@@ -1,7 +1,6 @@
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
 import { Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "../../../db/database.service";
 import { ReportedWorkspaceEmail } from "../../../shared/backend/config/reported-email.config";
 import { internalWorkspaceEmailRecipientFor } from "../../../shared/backend/email/workspace-email-recipients";
 import { AccountingDocumentSnapshots } from "../accounting-document-snapshots";
@@ -267,10 +266,4 @@ export const invoiceCancellationNoticesLiveOverDatabase =
         ReportedWorkspaceEmail.LiveOverDatabase
       )
     )
-  );
-
-/** The notices over the Workspace database. */
-export const invoiceCancellationNoticesLive =
-  invoiceCancellationNoticesLiveOverDatabase.pipe(
-    Layer.provide(WorkspaceDatabase.Default)
   );

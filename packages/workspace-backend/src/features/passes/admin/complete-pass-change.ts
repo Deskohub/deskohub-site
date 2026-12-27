@@ -52,11 +52,11 @@ import { WorkspaceReservationRepository } from "../../reservation/backend/worksp
 import { queueInitialEntryPackGift } from "../backend/entry-pack-gift";
 import { pendingPassChange } from "../backend/pass-administration-pending";
 import { passDayMoveJournal } from "../backend/pass-day-move-journal";
+import { readPassDayBookings } from "../backend/read-pass-day-bookings";
 import {
   type BookedByChange,
   isEndedPassDay,
   passDayBookedOn,
-  readPassDayBookings,
   readUnlimitedPassDays,
   type SettledPassDays,
   type SettleOptions,

@@ -8,10 +8,7 @@ export {
   type CanonicalPromotionCode,
   canonicalPromotionCodeSchema,
   type DiscountId,
-  discountBasisPointsSchema,
   discountCodec,
-  discountIdSchema,
-  discountQuoteCodec,
 } from "@deskohub/workspace-domain/features/discounts/contracts";
 
 import type { DotyposCustomerId } from "@deskohub/dotypos";

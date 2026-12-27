@@ -44,7 +44,10 @@ export type CustomerAvatar = {
 /** Retryable media-provider failure; the operation may safely be retried. */
 export class CustomerAvatarProviderError extends Data.TaggedError(
   "CustomerAvatarProviderError"
-)<Record<string, never>> {}
+)<{ readonly cause?: unknown }> {
+  static fromCause = (cause: unknown) =>
+    new CustomerAvatarProviderError({ cause });
+}
 
 /**
  * Fail-closed namespace failure: the avatar feature is unavailable because
@@ -143,10 +146,12 @@ export const destroyAssetById = (
   cloudinary: CloudinaryService["Service"],
   publicId: CloudinaryPublicId
 ): Effect.Effect<void, CustomerAvatarProviderError> =>
-  cloudinary.destroyAsset(publicId).pipe(
-    Effect.asVoid,
-    Effect.mapError(() => new CustomerAvatarProviderError({}))
-  );
+  cloudinary
+    .destroyAsset(publicId)
+    .pipe(
+      Effect.asVoid,
+      Effect.mapError(CustomerAvatarProviderError.fromCause)
+    );
 
 /**
  * Bounded listing of one account's retained staging assets. The listing goes
@@ -161,7 +166,7 @@ const listStagedAssets = (
 ): Effect.Effect<readonly CloudinaryAsset[], CustomerAvatarProviderError> =>
   cloudinary
     .listFolderAssets(folder, { maxResults: stagingRecoveryBatchSize })
-    .pipe(Effect.mapError(() => new CustomerAvatarProviderError({})));
+    .pipe(Effect.mapError(CustomerAvatarProviderError.fromCause));
 
 /**
  * Recovers a staging asset retained by a previously failed promotion — but
@@ -181,7 +186,7 @@ export const recoverRetainedStaging = (
     Effect.catch((error) =>
       error._tag === "CloudinarySearchError" && error.httpCode === 404
         ? Effect.succeed(null)
-        : Effect.fail(new CustomerAvatarProviderError({}))
+        : Effect.fail(CustomerAvatarProviderError.fromCause(error))
     ),
     Effect.flatMap((liveAsset) =>
       liveAsset
@@ -222,7 +227,7 @@ export const destroyStaging = (
         `${accountStagingFolder(namespace, accountId)}/`
       )
     )
-    .pipe(Effect.mapError(() => new CustomerAvatarProviderError({})));
+    .pipe(Effect.mapError(CustomerAvatarProviderError.fromCause));
 
 /**
  * Stage upload under a unique temporary public ID. Replacement works
@@ -254,15 +259,16 @@ export const stageUpload = (
           folder,
         })
         .pipe(
-          Effect.catch(() =>
+          Effect.catch((error) =>
             cloudinary
               .destroyAsset(stagedId)
               .pipe(
                 Effect.ignore,
-                Effect.andThen(Effect.fail(new CustomerAvatarProviderError({})))
+                Effect.andThen(
+                  Effect.fail(CustomerAvatarProviderError.fromCause(error))
+                )
               )
-          ),
-          Effect.mapError(() => new CustomerAvatarProviderError({}))
+          )
         );
     })
   );
@@ -326,10 +332,10 @@ export const promoteStaged = (
       error.httpCode >= 400 &&
       error.httpCode < 500 &&
       error.httpCode !== 499);
-  const failAfterKnownFailure = () =>
+  const failAfterKnownFailure = <E>(error: E) =>
     Effect.andThen(
       destroyStagedBestEffort(cloudinary, stagedId),
-      Effect.fail(new CustomerAvatarProviderError({}))
+      Effect.fail(CustomerAvatarProviderError.fromCause(error))
     );
 
   /**
@@ -338,16 +344,15 @@ export const promoteStaged = (
    * the staged upload's; anything else (the previous avatar, an unknown
    * asset, no identity to compare, or a failed lookup) stays uncertain.
    */
-  const reconcileSourceMissing = (): Effect.Effect<
-    CloudinaryAsset,
-    CustomerAvatarProviderError
-  > =>
+  const reconcileSourceMissing = <E>(
+    error: E
+  ): Effect.Effect<CloudinaryAsset, CustomerAvatarProviderError> =>
     lookupAssetOrNone(cloudinary, liveId).pipe(
       Effect.flatMap((liveAsset) =>
         liveAsset?.asset_id !== undefined &&
         liveAsset.asset_id === stagedAssetId
           ? Effect.as(destroyStagedBestEffort(cloudinary, stagedId), liveAsset)
-          : Effect.fail(new CustomerAvatarProviderError({}))
+          : Effect.fail(CustomerAvatarProviderError.fromCause(error))
       )
     );
 
@@ -355,11 +360,13 @@ export const promoteStaged = (
     readonly reason?: string;
     readonly httpCode?: number;
   }): Effect.Effect<CloudinaryAsset, CustomerAvatarProviderError> => {
-    if (error.reason === "source-missing") return reconcileSourceMissing();
+    if (error.reason === "source-missing") {
+      return reconcileSourceMissing(error);
+    }
     if (isKnownRenameFailure(error)) {
       // A definitive provider rejection did not promote this staged asset.
       // Clean it up while leaving the prior live asset untouched.
-      return failAfterKnownFailure();
+      return failAfterKnownFailure(error);
     }
 
     // The outcome is uncertain: retry promotion once, then reconcile against
@@ -367,7 +374,7 @@ export const promoteStaged = (
     return attemptRename().pipe(
       Effect.catch((retryError) => {
         if (retryError.reason === "source-missing") {
-          return reconcileSourceMissing();
+          return reconcileSourceMissing(retryError);
         }
 
         return lookupAssetOrNone(cloudinary, liveId).pipe(
@@ -384,21 +391,20 @@ export const promoteStaged = (
             if (liveAsset?.asset_id !== undefined) {
               // The old live identity is still present, so neither rename
               // promoted this staged asset.
-              return failAfterKnownFailure();
+              return failAfterKnownFailure(retryError);
             }
             // With no identity-confirmed live asset, the outcome remains
             // unknown. Keep staging as the recoverable copy and fail.
-            return Effect.fail(new CustomerAvatarProviderError({}));
+            return Effect.fail(
+              CustomerAvatarProviderError.fromCause(retryError)
+            );
           })
         );
       })
     );
   };
 
-  return attemptRename().pipe(
-    Effect.catch(reconcile),
-    Effect.mapError(() => new CustomerAvatarProviderError({}))
-  );
+  return attemptRename().pipe(Effect.catch(reconcile));
 };
 
 export const toAvatar = (asset: CloudinaryAsset): CustomerAvatar => ({
@@ -474,7 +480,7 @@ export const commitStagedCustomerAvatar = Effect.fn(
       Effect.mapError((error) =>
         error.httpCode === 404
           ? new CustomerAvatarRejectedError({ reason: "file-missing" })
-          : new CustomerAvatarProviderError({})
+          : CustomerAvatarProviderError.fromCause(error)
       )
     );
   const rejection = directUploadRejection(staged);

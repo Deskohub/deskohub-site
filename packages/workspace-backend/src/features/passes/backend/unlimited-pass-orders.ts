@@ -51,6 +51,7 @@ import {
   workspaceReservations,
 } from "../../../db/schema";
 import { hasVerifiedActiveLogin } from "../../account/backend/customer-account-by-email";
+import { explainedFailureColumns } from "../../reservation/backend/hold-outcome";
 import { encode as encodeStoredReservationDetails } from "../../reservation/backend/stored-reservation-details";
 import {
   hasPendingPassChange,
@@ -197,7 +198,7 @@ export const recordReplacementUnlimitedPassHolds = Effect.fn(
         passDayTableId: day.tableId,
         passDayHoldRequestedAt: null,
         passDayHoldGeneration: crypto.randomUUID(),
-        failureCode: null,
+        ...explainedFailureColumns(null),
         reservationHoldExpiresAt: holdsExpireAt,
         reservationHoldExpiredAt: null,
         reservationCancelledAt: null,

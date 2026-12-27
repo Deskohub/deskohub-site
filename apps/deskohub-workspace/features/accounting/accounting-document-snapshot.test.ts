@@ -10,9 +10,11 @@ import {
   companyRegistrationIdSchema,
   vatRegistrationIdSchema,
 } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  normalizedCoworkReservationOrderSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { Effect, Schema } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
@@ -31,11 +33,15 @@ import {
 import {
   accountingDocumentIdentitySchema,
   accountingDocumentSnapshotSchema,
-  decodeStoredAccountingDocumentSnapshot,
   encodeStoredAccountingDocumentSnapshot,
   getAccountingDocumentSnapshotFirstServiceDate,
   makeAccountingDocumentSnapshot,
 } from "./accounting-document-snapshot";
+
+const decodeStoredAccountingDocumentSnapshot = Schema.decodeUnknownEffect(
+  accountingDocumentSnapshotSchema,
+  { onExcessProperty: "error" }
+);
 
 const adaEmail = testEmailAddress("ada");
 

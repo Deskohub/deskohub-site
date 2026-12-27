@@ -10,6 +10,7 @@ import {
   DotyposVersionConflict,
 } from "@deskohub/dotypos";
 import { SavedCardError } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service";
+import { censorLoggerOptions } from "@deskohub/workspace-telemetry/censorship";
 import { Effect, Layer, Logger, Option, Predicate, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import { customerAccountIdSchema } from "../customer-account";
@@ -491,7 +492,9 @@ describe("Customer account deletion", () => {
       dotypos: Partial<DotyposService["Service"]>
     ) => {
       const logCodes: unknown[] = [];
-      const capturingLogger = Logger.make(({ message }) => {
+      // What the log sinks get: the censored record.
+      const capturingLogger = Logger.make((options) => {
+        const { message } = censorLoggerOptions(options);
         const [, annotations] = Array.isArray(message) ? message : [];
         logCodes.push(
           Predicate.isObject(annotations) && "code" in annotations
@@ -612,14 +615,21 @@ describe("Customer account deletion", () => {
     const retryableWarning = Schema.Struct({
       code: Schema.Literal("account.deletion.retryable"),
     });
-    // Decoding fails on any annotation value that isn't a string.
+    // Decoding fails on any other annotation value that isn't a string.
     const fixedFields = Schema.Record(Schema.String, Schema.String);
+
+    const loggedFields = Schema.StructWithRest(
+      Schema.Struct({ cause: Schema.Unknown }),
+      [Schema.Record(Schema.String, Schema.Unknown)]
+    );
 
     const retryableWarningsOf = async (
       program: Effect.Effect<void, { readonly _tag: string }>
     ) => {
       const logged: unknown[] = [];
-      const capturingLogger = Logger.make(({ message }) => {
+      // What the log sinks get: the censored record.
+      const capturingLogger = Logger.make((options) => {
+        const { message } = censorLoggerOptions(options);
         const [, annotations] = Array.isArray(message) ? message : [];
         logged.push(annotations);
       });
@@ -638,17 +648,19 @@ describe("Customer account deletion", () => {
       rawTexts: readonly string[]
     ) => {
       expect(warnings).toHaveLength(1);
-      const fields = Schema.decodeUnknownSync(fixedFields)(warnings[0]);
+      const { cause, ...rest } = Schema.decodeUnknownSync(loggedFields)(
+        warnings[0]
+      );
+      const fields = Schema.decodeUnknownSync(fixedFields)(rest);
       expect(Object.keys(fields).sort()).toEqual([...keys].sort());
-      for (const value of Object.values(fields)) {
-        for (const rawText of rawTexts) {
-          expect(rawText.length).toBeGreaterThan(0);
-          expect(value).not.toContain(rawText);
-        }
+      expect(cause).toMatchObject({ errorType: expect.any(String) });
+      for (const rawText of rawTexts) {
+        expect(rawText.length).toBeGreaterThan(0);
+        expect(JSON.stringify(warnings[0])).not.toContain(rawText);
       }
     };
 
-    test("logs only fixed fields when a Dotypos failure keeps deletion retryable", async () => {
+    test("logs fixed fields and the failure when a Dotypos failure keeps deletion retryable", async () => {
       const providerOutage = new DotyposUnavailable({
         operation: "expireCustomer",
         request: "customer.patch",
@@ -686,7 +698,7 @@ describe("Customer account deletion", () => {
     });
 
     test.each(["isReviewAccount", "markDeletionRequested"] as const)(
-      "logs only fixed fields when %s fails and deletion stays retryable",
+      "logs fixed fields and the failure when %s fails and deletion stays retryable",
       async (operation) => {
         const databaseOutage = new SqlError.SqlError({
           reason: new SqlError.UnknownError({

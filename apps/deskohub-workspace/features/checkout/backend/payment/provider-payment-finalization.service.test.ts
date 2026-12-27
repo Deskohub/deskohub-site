@@ -1,14 +1,22 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
+import { DotyposReservationIdSchema } from "@deskohub/dotypos";
 import type { NexiService as NexiServiceTag } from "@deskohub/nexi";
+import { LatePaymentRecoveryQueueService } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-recovery-queue.service";
+import {
+  QueueMessageSendError,
+  QueuePublisher,
+} from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer } from "effect";
+import type { LatePaymentRecovery } from "@/db/schema";
 import { PaidFulfillmentQueueError } from "../fulfillment/paid-fulfillment-queue.service";
 import {
   type IReservationFulfillment,
   ReservationFulfillment,
 } from "../fulfillment/reservation-fulfillment.service";
+import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import {
   type IPaymentLifecycleRepository,
   PaymentLifecycleRepository,
@@ -562,6 +570,112 @@ describe("ProviderPaymentFinalizationService", () => {
 
     expect(result).toMatchObject({ failure: persistenceFailure });
   });
+
+  test.each(["starts", "resumes"] as const)(
+    "keeps why the queue failed when a verified late payment %s its recovery",
+    async (step) => {
+      const { ProviderPaymentFinalizationService } = await import(
+        "./provider-payment-finalization.service"
+      );
+      const { PaymentAttemptRepository } = await import(
+        "../repositories/payment-attempt.repository"
+      );
+      const { recordCheckoutAnalytics } = await import(
+        "@/features/checkout/backend/analytics/checkout-analytics.service.mock"
+      );
+      const { NexiService } = await import("@deskohub/nexi");
+      const { WorkspaceReservationRepository } = await import(
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
+      );
+      const queueFailure = new QueueMessageSendError({
+        topic: "workspace-late-payment-recovery",
+      });
+      const verifiedAt = Temporal.Now.instant();
+      const savedRecovery: LatePaymentRecovery = {
+        paymentAttemptId,
+        workspaceReservationId: reservationId,
+        webhookEventId: null,
+        providerOperationId: null,
+        providerStatus: null,
+        state: "pending",
+        originalDotyposReservationId:
+          DotyposReservationIdSchema.make("fixture-booking"),
+        recoveredDotyposReservationId: null,
+        failureCode: null,
+        verifiedPaidAt: verifiedAt,
+        claimedAt: null,
+        completedAt: null,
+        createdAt: verifiedAt,
+        updatedAt: verifiedAt,
+      };
+
+      const failure = await Effect.gen(function* () {
+        const service = yield* ProviderPaymentFinalizationService;
+        return yield* service.finalizePendingProviderPayment({
+          orderId,
+          paymentAttemptId,
+          ...(step === "resumes" && {
+            sharedWindowCutoff: Temporal.Now.instant(),
+          }),
+        });
+      }).pipe(
+        Effect.provide(
+          ProviderPaymentFinalizationService.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(WorkspaceReservationRepository, {
+                  findById: () =>
+                    Effect.succeed({
+                      ...pendingReservation,
+                      paymentState: step === "resumes" ? "expired" : "pending",
+                    }),
+                }),
+                paymentLifecycleLayer({
+                  markPaid: () =>
+                    Effect.succeed({
+                      attempt: pendingAttempt,
+                      changed: false,
+                      timestamp: Temporal.Now.instant(),
+                      settlement: "recovery_pending",
+                    }),
+                }),
+                Layer.mock(LatePaymentRecoveryRepository, {
+                  start: () => Effect.succeed(savedRecovery),
+                  findByPaymentAttemptId: () => Effect.succeed(savedRecovery),
+                }),
+                LatePaymentRecoveryQueueService.Default.pipe(
+                  Layer.provide(
+                    Layer.succeed(QueuePublisher, {
+                      publish: () => Effect.fail(queueFailure),
+                    })
+                  )
+                ),
+                Layer.mock(PaymentAttemptRepository, {
+                  findById: () => Effect.succeed(pendingAttempt),
+                }),
+                recordCheckoutAnalytics().layer,
+                PaymentProvidersFromNexi.pipe(
+                  Layer.provide(
+                    Layer.mock(NexiService, {
+                      verifyPaymentOutcome: () =>
+                        Effect.succeed(nexiVerificationFixture("success")),
+                    })
+                  )
+                )
+              ).pipe(withReservationPaymentHandlers)
+            )
+          )
+        ),
+        Effect.flip,
+        Effect.runPromise
+      );
+
+      expect(failure).toMatchObject({
+        _tag: "PaymentLifecycleStateError",
+        cause: { cause: queueFailure },
+      });
+    }
+  );
 
   test("returns provider_verification_failed when Nexi verification errors", async () => {
     const { ProviderPaymentFinalizationService } = await import(

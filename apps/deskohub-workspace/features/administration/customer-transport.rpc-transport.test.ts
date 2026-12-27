@@ -50,7 +50,6 @@ type CustomersClient = Pick<
   | "getAdministrationCustomer"
   | "getAdministrationCustomerActivity"
   | "getAdministrationCustomerReservationActivity"
-  | "listAdministrationCustomerReservations"
 >;
 
 const remoteCalls: unknown[] = [];
@@ -76,9 +75,6 @@ const remote = mock(
       getAdministrationCustomerReservationActivity: answer(
         "getAdministrationCustomerReservationActivity"
       ),
-      listAdministrationCustomerReservations: answer(
-        "listAdministrationCustomerReservations"
-      ),
     })
 );
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
@@ -89,7 +85,6 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
 const {
   loadAdministrationCustomer,
   loadAdministrationCustomerReservationActivity,
-  loadAdministrationCustomerReservations,
   loadAdministrationCustomersPage,
 } = await import("./page-data.server");
 const { searchAdministrationCustomers } = await import("./actions");
@@ -182,16 +177,7 @@ describe("customer administration over the Workspace backend", () => {
     ).toEqual({ kind: "unavailable" });
   });
 
-  test("reads a customer's reservations and activity remotely", async () => {
-    const reservations = { items: [], page: 1, pageCount: 1, total: 0 };
-    remoteResult = Effect.succeed(reservations);
-    expect(
-      await loadAdministrationCustomerReservations(
-        customerId,
-        Promise.resolve({ reservationsPage: "3" })
-      )
-    ).toEqual(reservations);
-
+  test("reads a customer's reservation activity remotely", async () => {
     const activity = { from: "2025-11-02", to: "2026-11-01", dates: null };
     remoteResult = Effect.succeed(activity);
     expect(
@@ -199,10 +185,6 @@ describe("customer administration over the Workspace backend", () => {
     ).toEqual(activity);
 
     expect(remoteCalls).toEqual([
-      {
-        name: "listAdministrationCustomerReservations",
-        payload: { customerId, page: 3 },
-      },
       {
         name: "getAdministrationCustomerReservationActivity",
         payload: { customerId },

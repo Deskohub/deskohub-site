@@ -13,6 +13,7 @@ import {
   MinimumDhwVersion,
   OutdatedDhwRefusal,
   reservationsMinimumDhwVersion,
+  teamTableMinimumDhwVersion,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -60,7 +61,12 @@ const endpointMinimums: Partial<Record<string, DhwVersion>> = {
   "automations.getAutomationRun": passReminderMinimum,
   "administration.listInvoices": invoicesMinimumDhwVersion,
   "administration.getInvoice": invoicesMinimumDhwVersion,
-  "administration.getReservation": reservationsMinimumDhwVersion,
+  "administration.listReservations": teamTableMinimumDhwVersion,
+  "administration.getReservation": teamTableMinimumDhwVersion,
+  "administration.getCustomer": teamTableMinimumDhwVersion,
+  "administration.listCustomerReservations": teamTableMinimumDhwVersion,
+  "administration.getDiscountDashboard": teamTableMinimumDhwVersion,
+  "administration.mutateDiscounts": teamTableMinimumDhwVersion,
   "administration.cancelReservation": reservationsMinimumDhwVersion,
 };
 
@@ -260,7 +266,7 @@ describe("dhw client version", () => {
     });
   });
 
-  test("reports the campaign, automation, invoice and reservation minimums and none elsewhere", async () => {
+  test("reports each operation's minimum and none elsewhere", async () => {
     const expectedMinimums: Record<string, DhwVersion> = {};
     HttpApi.reflect(WorkspaceAdminApi, {
       onGroup: () => undefined,

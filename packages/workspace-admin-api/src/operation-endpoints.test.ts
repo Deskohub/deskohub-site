@@ -39,7 +39,9 @@ import {
   query,
 } from "./administration-operation-port";
 import { NoInput } from "./campaign-operations";
+import { CliSessionId } from "./cli-sessions";
 import { DhwVersion, MinimumDhwVersion } from "./dhw-version";
+import { AdministrationAccountId } from "./identifiers";
 import {
   bareRequest,
   bodyRequest,
@@ -53,20 +55,17 @@ import {
   paramsFieldRequest,
   paramsQueryRequest,
   paramsRequest,
-  queryRequest,
   type SelfNamedOperations,
   type ServedOperationOptions,
   servesOperation,
 } from "./operation-endpoints";
 import {
-  AdministrationAccountId,
   AdministrationActionRecord,
   AdministrationAuthentication,
   administrationOperationGroupCheckingDhwFirst,
   CliClientCompatibility,
   CliInputInvalid,
   CliMutationRequestId,
-  CliSessionId,
   CurrentAdministrationCaller,
 } from "./workspace-admin-api";
 
@@ -130,6 +129,28 @@ const noteOperations = defineOperations({
   }),
 });
 type NoteOperations = typeof noteOperations;
+
+/** A read without path parameters, its input the query. */
+const queryRequest = <
+  const Name extends string,
+  Input extends Schema.Top,
+  Output extends Schema.Top,
+  const Path extends HttpRouter.PathInput,
+  const Errors extends ReadonlyArray<Schema.Top>,
+>(
+  operation: {
+    readonly name: Name;
+    readonly input: Input;
+    readonly output: Output;
+  },
+  path: Path,
+  errors: Errors
+) =>
+  [
+    operation.name,
+    path,
+    { query: operation.input, success: operation.output, error: errors },
+  ] as const;
 
 const noteErrors = [CliInputInvalid.schema] as const;
 

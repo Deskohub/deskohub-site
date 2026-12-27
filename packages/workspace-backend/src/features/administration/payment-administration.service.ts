@@ -30,6 +30,7 @@ import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import {
   type PaymentAttemptState,
+  type PaymentAttemptUnpaidOutcome,
   type PaymentRefundState,
   passPurchases,
   paymentAttempts,
@@ -52,6 +53,8 @@ type AdministrationOrderPayment = {
   readonly paymentAttemptId: PaymentAttemptId;
   readonly state: PaymentAttemptState;
   readonly refundState: PaymentRefundState;
+  /** The hold cleanup gave up on the payment after the local payment window. */
+  readonly abandoned?: boolean;
   readonly failureCode: string | null;
   readonly amount: Money;
   /** What the payment owes back once a refund is required; null without one. */
@@ -134,6 +137,7 @@ type LocalOrderRow = {
   readonly refundedAmountValue: number | null;
   readonly refundedAt: Temporal.Instant | null;
   readonly failureCode: string | null;
+  readonly unpaidOutcome: PaymentAttemptUnpaidOutcome | null;
   readonly amountValue: number;
   readonly amountExponent: number;
   readonly currency: string;
@@ -163,6 +167,7 @@ const toOrderPayment = (row: LocalOrderRow): AdministrationOrderPayment => {
     paymentAttemptId: row.paymentAttemptId,
     state: row.state,
     refundState: row.refundState,
+    abandoned: row.unpaidOutcome === "abandoned",
     failureCode: row.failureCode,
     amount: {
       value: row.amountValue,
@@ -202,7 +207,7 @@ const toOrderLinks = (row: LocalOrderRow): AdministrationOrderLinks => {
         ...payment,
         reservationId: row.reservationId,
         stateLabel:
-          row.failureCode === "payment_abandoned_after_provider_cutoff"
+          row.unpaidOutcome === "abandoned"
             ? "Abandoned"
             : paymentAttemptStateLabels[row.state],
       },
@@ -233,6 +238,7 @@ const localOrderSelection = {
   refundedAmountValue: paymentAttempts.refundedAmountValue,
   refundedAt: paymentAttempts.refundedAt,
   failureCode: paymentAttempts.failureCode,
+  unpaidOutcome: paymentAttempts.unpaidOutcome,
   amountValue: paymentAttempts.amountValue,
   amountExponent: paymentAttempts.amountExponent,
   currency: paymentAttempts.currency,

@@ -71,7 +71,7 @@ class UnlimitedPassCapacityUnavailable extends Data.TaggedError(
   readonly reason: "day-unavailable" | "no-common-desk";
 }> {}
 
-class InvalidUnlimitedStartRange extends Data.TaggedError(
+export class InvalidUnlimitedStartRange extends Data.TaggedError(
   "InvalidUnlimitedStartRange"
 )<{
   readonly message: string;
@@ -268,27 +268,6 @@ const filterBookableStarts = (
       ? window.every(({ freeTables }) => freeTables.length > 0)
       : getCommonDesks(window).length > 0;
   });
-
-/** Loads a calendar-sized range of possible starts with one inventory read. */
-export const getBookableUnlimitedStarts = Effect.fn(
-  "getBookableUnlimitedStarts"
-)(function* (
-  input: UnlimitedStartRange & {
-    readonly selection: UnlimitedPassCapacitySelection;
-  }
-) {
-  const { dayCount, dates } = yield* getStartRangeDates(input);
-  if (!dayCount || !Arr.isReadonlyArrayNonEmpty(dates)) return [];
-  const now = Temporal.Now.instant();
-  const inventory = yield* loadUnlimitedInventory(dates, now, input);
-  const { days } = yield* evaluateUnlimitedCapacity(
-    input.selection,
-    dates,
-    now,
-    inventory
-  );
-  return filterBookableStarts(input.selection, dates, dayCount, days);
-});
 
 /** All offers on a visible calendar share the same provider inventory read. */
 export const getBookableUnlimitedStartMatrix = Effect.fn(

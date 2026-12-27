@@ -15,6 +15,7 @@ import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate"
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
+import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 import { preparePayStateInputSchema } from "./prepare-pay-state.schema";
 
 const orderId = "72823c14-d2de-4a19-94ec-8b70ad590242";
@@ -27,6 +28,12 @@ let cleanup = false;
 let forgetReferral = false;
 let analytics = false;
 let replyDelay = 0;
+let rejection:
+  | {
+      readonly reason?: "not_booked" | "entry_pack_unavailable";
+      readonly earlierBookingReleased?: true;
+    }
+  | undefined;
 const publish = mock(() => Effect.succeed("published" as const));
 
 mock.module("server-only", () => ({}));
@@ -78,26 +85,28 @@ const preparePayState = (payload: typeof PreparePayStateRequest.Type) =>
         workspaceCacheTags.reservations,
         workspaceCacheTags.reservationRecords,
       ],
-      result: {
-        status: "ready",
-        orderId,
-        redirectUrl: "/en-US/checkout/pay",
-        payStateToken: "synthetic.iv.payload.tag",
-        expiresAt,
-        ...(forgetReferral && { forgetReferral: true }),
-        ...(cleanup && {
-          cleanup: [{ orderId, reservationHoldExpiresAt: expiresAt }],
-        }),
-        ...(analytics && {
-          analytics: [
-            {
-              _tag: "ReservationStarted",
-              reservationId: orderId,
-              timestamp: "2099-07-01T09:30:00Z",
-            },
-          ],
-        }),
-      },
+      result: rejection
+        ? { status: "rejected", reason: "unavailable", ...rejection }
+        : {
+            status: "ready",
+            orderId,
+            redirectUrl: "/en-US/checkout/pay",
+            payStateToken: "synthetic.iv.payload.tag",
+            expiresAt,
+            ...(forgetReferral && { forgetReferral: true }),
+            ...(cleanup && {
+              cleanup: [{ orderId, reservationHoldExpiresAt: expiresAt }],
+            }),
+            ...(analytics && {
+              analytics: [
+                {
+                  _tag: "ReservationStarted",
+                  reservationId: orderId,
+                  timestamp: "2099-07-01T09:30:00Z",
+                },
+              ],
+            }),
+          },
     };
   }).pipe(Effect.delay(replyDelay));
 
@@ -168,6 +177,7 @@ beforeEach(() => {
   forgetReferral = false;
   analytics = false;
   replyDelay = 0;
+  rejection = undefined;
   publish.mockClear();
 });
 
@@ -263,4 +273,33 @@ test("keeps a late successful RPC reply when the analytics lookup stalls", async
   } finally {
     CheckoutAnalytics.Live = live;
   }
+});
+
+test("tells an edit that lost the earlier booking apart from any other refusal", async () => {
+  const released = { earlierBookingReleased: true } as const;
+  const messageOf = async (answer: NonNullable<typeof rejection>) => {
+    rejection = answer;
+    const failure = await Effect.runPromise(Effect.flip(book()));
+    if (!(failure instanceof PublicSafeActionError)) throw failure;
+    return failure.message;
+  };
+
+  const messages = [
+    await messageOf({}),
+    await messageOf(released),
+    await messageOf({ reason: "not_booked", ...released }),
+  ];
+  expect(new Set(messages).size).toBe(3);
+});
+
+test("keeps the release of a booking its pass couldn't cover", async () => {
+  rejection = {
+    reason: "entry_pack_unavailable",
+    earlierBookingReleased: true,
+  };
+
+  expect(await Effect.runPromise(Effect.flip(book()))).toMatchObject({
+    _tag: "EntryPackUnavailableError",
+    earlierBookingReleased: true,
+  });
 });

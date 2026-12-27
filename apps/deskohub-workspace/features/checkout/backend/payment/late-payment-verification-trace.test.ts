@@ -39,7 +39,8 @@ interface Collaborators {
     "findByPaymentAttemptId" | "start"
   >;
   readonly recoveryQueue: Layer.Layer<LatePaymentRecoveryQueueService>;
-  readonly nexi: Pick<NexiService["Service"], "verifyPaymentOutcome">;
+  readonly nexi: Pick<NexiService["Service"], "verifyPaymentOutcome"> &
+    Partial<Pick<NexiService["Service"], "getOrder">>;
 }
 
 const succeed =
@@ -67,7 +68,10 @@ const settledCollaborators = (
   recoveryQueue: Layer.mock(LatePaymentRecoveryQueueService, {
     enqueue: () => Effect.void,
   }),
-  nexi: { verifyPaymentOutcome: succeed(verification("success")) },
+  nexi: {
+    getOrder: ({ orderId }) => Effect.succeed({ orderId, operations: [] }),
+    verifyPaymentOutcome: succeed(verification("success")),
+  },
   ...overrides,
   recoveries: {
     findByPaymentAttemptId: succeed(null),
@@ -364,7 +368,7 @@ describe("LatePaymentVerificationService.startRecoveryIfSettled trace", () => {
     `);
   });
 
-  test("reports not verifiable for an attempt without a security token", async () => {
+  test("reports not verifiable for an attempt without a page while Nexi holds its order", async () => {
     const { outcome, trace } = await startRecoveryIfSettled(
       settledCollaborators({
         paymentAttempts: {
@@ -380,6 +384,8 @@ describe("LatePaymentVerificationService.startRecoveryIfSettled trace", () => {
         "call reservations.findById(018f0b50-0000-7000-8000-000000000001)",
         "call recoveries.findByPaymentAttemptId(attempt-id)",
         "call paymentAttempts.findById(attempt-id)",
+        "span NexiPaymentProvider.lookup",
+        "call nexi.getOrder(orderId=provider-order-id, correlationId=correlation-id)",
       ]
     `);
   });

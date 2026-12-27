@@ -20,6 +20,7 @@ import {
   EmailServiceTag,
 } from "@deskohub/email";
 import {
+  ExternalAPIError,
   NetworkError,
   NexiContractIdSchema,
   NexiOrderIdSchema,
@@ -40,7 +41,7 @@ import {
 import { readUnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal";
 import {
   cancelSessionUnlimitedAutoRenewal,
-  cancelUnlimitedAutoRenewal,
+  stopUnlimitedAutoRenewal,
 } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
 import { runUnlimitedAutoRenewalReminders } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-reminders";
 import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
@@ -53,7 +54,7 @@ import {
   type ReservationBillingSelection,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -557,6 +558,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
   const databaseForRenewal = requireTestDatabase(database);
   let providerSessions = 0;
   let requestedContract: string | undefined;
+  let loseNextCreation = false;
   renewalPreviewEnabled.mockReturnValue(true);
   try {
     await Effect.runPromise(
@@ -604,17 +606,18 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
               typeof AccountingDocumentSnapshots.Service.recordPassPurchase
             >[0]["snapshot"]
           | null = null;
+        const snapshots = Layer.mock(AccountingDocumentSnapshots, {
+          findPassPurchase: () => Effect.sync(() => snapshot),
+          recordPassPurchase: (input) =>
+            Effect.sync(() => {
+              snapshot = input.snapshot;
+            }),
+        });
         const delivered: EmailMessage[] = [];
         const handler = yield* makeEntryPackOrderPaymentHandler.pipe(
           Effect.provide(
             Layer.mergeAll(
-              Layer.mock(AccountingDocumentSnapshots, {
-                findPassPurchase: () => Effect.succeed(snapshot),
-                recordPassPurchase: (input) =>
-                  Effect.sync(() => {
-                    snapshot = input.snapshot;
-                  }),
-              }),
+              snapshots,
               Layer.mock(EmailConfigTag, {
                 defaultFrom: { email: testEmailAddress("pass-sender") },
               }),
@@ -634,6 +637,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           )
         );
         const checkoutServices = Layer.mergeAll(
+          snapshots,
           Layer.mock(CurrentCustomerAccount, {
             requireActive: Effect.succeed(session),
           }),
@@ -677,7 +681,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
                   orderId,
                   scheduledContractEnrollment,
                 }) =>
-                  Effect.sync(() => {
+                  Effect.gen(function* () {
                     expect(scheduledContractEnrollment).toMatchObject({
                       purpose: "initial",
                       customerReference:
@@ -686,12 +690,26 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
                     });
                     requestedContract = scheduledContractEnrollment?.contractId;
                     providerSessions += 1;
+                    if (loseNextCreation) {
+                      loseNextCreation = false;
+                      return yield* new NetworkError({
+                        message: "synthetic lost creation",
+                      });
+                    }
                     return {
                       orderId,
                       hostedPage: "https://nexi.test/payment",
                       securityToken: "synthetic-session",
                     };
                   }),
+                getOrder: () =>
+                  Effect.fail(
+                    new ExternalAPIError({
+                      service: "Nexi",
+                      operation: "Get order",
+                      statusCode: 404,
+                    })
+                  ),
               })
             )
           )
@@ -761,24 +779,41 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             expiredAt
           )
         );
-        expect(
-          yield* pay(authorization, fingerprint, {
-            purpose: "business",
-            invoice: "required",
-            buyer: {
-              kind: "business",
-              legalName: "Synthetic Unlimited Company",
-              companyId: "12345679",
-              address: {
-                line1: "Fixture Street 1",
-                city: "Praha",
-                postalCode: "18000",
-                country: "CZ",
-              },
+        const payAsCompany = pay(authorization, fingerprint, {
+          purpose: "business",
+          invoice: "required",
+          buyer: {
+            kind: "business",
+            legalName: "Synthetic Unlimited Company",
+            companyId: "12345679",
+            address: {
+              line1: "Fixture Street 1",
+              city: "Praha",
+              postalCode: "18000",
+              country: "CZ",
             },
-          })
-        ).toMatchObject({ status: "hosted" });
-        expect(providerSessions).toBe(1);
+          },
+        });
+        loseNextCreation = true;
+        expect(yield* Effect.result(payAsCompany)).toMatchObject({
+          failure: { _tag: "PaymentProviderError" },
+        });
+        const authorizedContract = requestedContract;
+        // The database stamps rows with the real time, not the test's.
+        yield* db
+          .update(paymentAttempts)
+          .set({ createdAt: now })
+          .where(
+            and(
+              eq(paymentAttempts.orderId, purchase.id),
+              eq(paymentAttempts.state, "created")
+            )
+          );
+        // Paying again creates the missing page of the same attempt, with the
+        // renewal contract its authorization names.
+        expect(yield* payAsCompany).toMatchObject({ status: "hosted" });
+        expect(requestedContract).toBe(authorizedContract);
+        expect(providerSessions).toBe(2);
         const { order, attempts } = yield* readState(purchase.id);
         const attempt = attempts.find(
           ({ id }) => id === order?.activePaymentAttemptId
@@ -821,10 +856,10 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         });
         expect((yield* listUnlimitedAutoRenewals(otherBuyer)).size).toBe(0);
         expect(
-          yield* cancelUnlimitedAutoRenewal(otherBuyer, purchase.id).pipe(
+          yield* stopUnlimitedAutoRenewal(otherBuyer, purchase.id).pipe(
             Effect.provide(accountSectionsFor(otherBuyer))
           )
-        ).toBe("unavailable");
+        ).toEqual({ status: "unavailable" });
 
         yield* handler.fulfill(purchase.id);
         expect(delivered).toHaveLength(1);
@@ -894,15 +929,15 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         });
         yield* TestClock.setTime(now.epochMilliseconds);
         const inFlight = yield* replace("afterstop", latest.providerContractId);
-        const stop = cancelUnlimitedAutoRenewal(accountId, purchase.id).pipe(
+        const stop = stopUnlimitedAutoRenewal(accountId, purchase.id).pipe(
           Effect.provide(accountSectionsFor(accountId))
         );
-        expect(yield* stop).toBe("cancelled");
+        expect(yield* stop).toMatchObject({ status: "cancelled" });
         expect(yield* cards.activateReplacement(inFlight)).toBeUndefined();
         const [cancelled] = yield* evidence;
         expect(cancelled?.providerContractId).toBe(latest.providerContractId);
         expect(cancelled?.cancelledAt).not.toBeNull();
-        expect(yield* stop).toBe("cancelled");
+        expect(yield* stop).toEqual({ status: "already-cancelled" });
         expect((yield* evidence)[0]?.cancelledAt).toEqual(
           cancelled?.cancelledAt
         );
@@ -1092,11 +1127,11 @@ it.each([
           ).toBeUndefined();
           // A stale dialog for the old pass must not confirm that the successor stopped.
           expect(
-            yield* cancelUnlimitedAutoRenewal(
+            yield* stopUnlimitedAutoRenewal(
               source.buyerAccountId,
               source.id
             ).pipe(Effect.provide(accountSectionsFor(source.buyerAccountId)))
-          ).toBe("unavailable");
+          ).toEqual({ status: "unavailable" });
           const plans = yield* currentPlans;
           expect(plans.get(source.id)?.status).toBe(
             refunded ? undefined : "cancelled"
@@ -2726,9 +2761,6 @@ for (const earlyStartConsent of [true, false] as const) {
                 acceptedAt: now.toString(),
                 locale,
                 earlyPerformanceConsent: earlyStartConsent,
-                ...(earlyStartConsent && {
-                  unlimitedPassEarlyStartRequested: true,
-                }),
               }
             )
           ).map((record) => ({ orderId: purchase.id, evidence: record }))

@@ -32,7 +32,6 @@ import {
   AccessDeliveryRefresh,
   type FulfillmentAchievements,
   FulfillmentLedger,
-  fulfillmentEmailFailureCode,
 } from "./fulfillment-ledger.repository";
 import {
   createCustomerEmailLocaleResolver,
@@ -320,6 +319,7 @@ export class ReservationFulfillment extends Context.Service<
             .markFulfillmentFailed({
               id: input.orderId,
               failureCode: input.failureCode,
+              emailFailed: input.failureCode === "fulfillment_email_failed",
               failedAt: Temporal.Now.instant(),
             })
             .pipe(
@@ -967,7 +967,7 @@ export class ReservationFulfillment extends Context.Service<
         // reaches completion, which retries its invoice alone.
         if (
           reservation.fulfillmentState === "failed" &&
-          reservation.fulfillmentFailureCode !== fulfillmentEmailFailureCode
+          !reservation.fulfillmentEmailFailed
         ) {
           yield* Effect.logInfo(
             "Resend delivery success ignored: reservation already failed",
@@ -1039,7 +1039,6 @@ export class ReservationFulfillment extends Context.Service<
         const failedReservation = yield* ledger
           .markCustomerEmailDeliveryFailed({
             customerEmailDeliveryId: report.deliveryId,
-            failureCode: fulfillmentEmailFailureCode,
             failedAt: report.occurredAt,
           })
           .pipe(

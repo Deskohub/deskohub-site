@@ -144,6 +144,10 @@ test("reads what Nexi's server failed at for the card form from its last answers
     `${status} GET ${sandbox}/fe/build/field_settings/${id}`;
   const check = (status: number) =>
     `${status} GET ${sandbox}/fe/build/check_gdi_result`;
+  const browserData = (status: number) =>
+    `${status} POST ${sandbox}/fe/build/text/BROWSER_DATA`;
+  const state = (status: number) =>
+    `${status} GET ${sandbox}/fe/v2/build/state`;
 
   expect(
     findNexiCardFormFaults(
@@ -157,10 +161,15 @@ test("reads what Nexi's server failed at for the card form from its last answers
         check(503),
       ].join("\n")
     )
-  ).toEqual({ browserCheckFailed: true, failedFields: ["EXPIRATION_DATE"] });
+  ).toEqual({
+    browserCheckFailed: true,
+    failedFields: ["EXPIRATION_DATE"],
+    formSetupFailed: false,
+  });
   expect(findNexiCardFormFaults([check(500), check(200)].join("\n"))).toEqual({
     browserCheckFailed: false,
     failedFields: [],
+    formSetupFailed: false,
   });
   expect(
     findNexiCardFormFaults(
@@ -174,12 +183,15 @@ test("reads what Nexi's server failed at for the card form from its last answers
   ).toEqual({
     browserCheckFailed: false,
     failedFields: ["CARDHOLDER_EMAIL"],
+    formSetupFailed: false,
   });
   expect(
     findNexiCardFormFaults(
       [
         `200 GET ${sandbox}/hpp/nexi/first-session?operationId=1`,
         `503 GET ${sandbox}/fe/build/field_settings/CARDHOLDER_EMAIL?lang=0`,
+        browserData(503),
+        state(503),
         check(503),
         `200 GET ${sandbox}/hpp/nexi/second-session?operationId=2`,
         `200 GET ${sandbox}/fe/build/field_settings/CARD_NUMBER?lang=0`,
@@ -188,5 +200,77 @@ test("reads what Nexi's server failed at for the card form from its last answers
   ).toEqual({
     browserCheckFailed: false,
     failedFields: [],
+    formSetupFailed: false,
+  });
+
+  // A 5xx on any form-level /fe/build/ call needed before the card form is
+  // ready (BROWSER_DATA, state, or another setup path) flags formSetupFailed;
+  // a later 2xx on that path clears it, while a 2xx on another path does not.
+  expect(
+    findNexiCardFormFaults(
+      [
+        `200 GET ${sandbox}/hpp/nexi/session-1`,
+        state(200),
+        field(200, "CARD_NUMBER"),
+        browserData(503),
+        state(200),
+      ].join("\n")
+    )
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+    formSetupFailed: true,
+  });
+  expect(
+    findNexiCardFormFaults([browserData(503), browserData(200)].join("\n"))
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+    formSetupFailed: false,
+  });
+  expect(
+    findNexiCardFormFaults([browserData(503), browserData(204)].join("\n"))
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+    formSetupFailed: false,
+  });
+  expect(findNexiCardFormFaults(state(503))).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+    formSetupFailed: true,
+  });
+  expect(findNexiCardFormFaults([state(503), state(200)].join("\n"))).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+    formSetupFailed: false,
+  });
+  expect(
+    findNexiCardFormFaults(`503 GET ${sandbox}/fe/build/session_config`)
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+    formSetupFailed: true,
+  });
+
+  // 4xx, non-Nexi hosts, field_settings, and post-ready build calls never flag
+  // formSetupFailed.
+  expect(
+    findNexiCardFormFaults(
+      [
+        browserData(400),
+        state(404),
+        "503 POST https://workspace.example.test/fe/build/text/BROWSER_DATA",
+        "503 POST https://nexigroup.com.example.test/fe/build/text/BROWSER_DATA",
+        `503 GET ${sandbox}/fe/build/field_settings/UNKNOWN_FIELD`,
+        `503 POST ${sandbox}/fe/build/text/`,
+        `503 POST ${sandbox}/fe/build/finalize_payment`,
+        `503 GET ${sandbox}/fe/build/validateAndPay`,
+      ].join("\n")
+    )
+  ).toEqual({
+    browserCheckFailed: false,
+    failedFields: [],
+    formSetupFailed: false,
   });
 });

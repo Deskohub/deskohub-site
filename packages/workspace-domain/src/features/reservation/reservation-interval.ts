@@ -65,13 +65,6 @@ export const reservationIntervalSchema = reservationIntervalInputSchema.pipe(
 export const wholeHourReservationInstantSchema =
   makeWholeHourInstantStringSchema(workspaceSiteConstants.location.timeZone);
 
-export const coworkReservationIntervalSchema = reservationIntervalSchema.check(
-  Schema.makeFilter(isCoworkReservationInterval, {
-    message:
-      "Cowork reservations must use a full-day, Open Space, or overnight interval.",
-  })
-);
-
 export const getReservationIntervalNormalization = (
   interval: ReservationIntervalInput
 ) =>

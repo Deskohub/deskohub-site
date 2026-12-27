@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { registerVercelRuntimeHost } from "@/shared/deployment/vercel-runtime-host";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { makeDatabaseClient } from "./database-client";
 import { attachDatabaseReleaseReporter } from "./database-release-reporter";
 
 const postgresDatabase = await connectWorkspacePostgresTestDatabase();

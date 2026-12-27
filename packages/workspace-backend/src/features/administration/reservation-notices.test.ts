@@ -10,14 +10,12 @@ import {
 
 type NoticeRow = Parameters<typeof getReservationStatusNote>[0];
 
-const unconfirmedPayment = "payment_outcome_unconfirmed_before_cleanup";
-
 const dotyposCustomerId = DotyposCustomerIdSchema.make("customer-1");
 
 const booked = {
   dotyposCustomerId,
   passId: null,
-  failureCode: null,
+  holdOutcome: null,
   fulfilledAt: Temporal.Instant.from("2026-11-01T12:00:00Z"),
   fulfillmentState: "fulfilled",
   paymentState: "paid",
@@ -35,7 +33,7 @@ const released = {
 /** Cleanup kept it, because it couldn't confirm the payment's outcome. */
 const underReview = {
   ...released,
-  failureCode: unconfirmedPayment,
+  holdOutcome: "payment_unconfirmed",
   paymentState: "pending",
   reservationState: "held",
 } as const satisfies NoticeRow;
@@ -99,14 +97,12 @@ describe("getReservationOperatorNotice", () => {
       status: "warning",
     });
     expect(
-      operatorNotice({ ...booked, failureCode: unconfirmedPayment })
+      operatorNotice({ ...booked, holdOutcome: "payment_unconfirmed" })
     ).toBeNull();
   });
 
   test("shows no notice for another failure", () => {
-    expect(
-      operatorNotice({ ...underReview, failureCode: "dotypos_booking_failed" })
-    ).toBeNull();
+    expect(operatorNotice({ ...underReview, holdOutcome: null })).toBeNull();
   });
 });
 

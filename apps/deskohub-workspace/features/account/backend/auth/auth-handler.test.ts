@@ -20,7 +20,7 @@ import { SqlClient } from "effect/sql";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
   WorkspaceDatabaseAdvisoryLock,
-  withPostgresAdvisoryLock,
+  withPostgresAdvisoryLocks,
 } from "@/db/postgres-advisory-lock";
 import { NoReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.test-utils";
 import { ReviewAccounts } from "@/features/review-accounts";
@@ -1408,12 +1408,12 @@ describe.skipIf(!testDatabase)(
           const lockReleased = yield* Deferred.make<void>();
 
           const holdFiber = yield* Effect.forkChild(
-            withPostgresAdvisoryLock(
+            withPostgresAdvisoryLocks(
               Context.get(
                 database().databasePool.postgres,
                 SqlClient.SqlClient
               ),
-              lockKey,
+              [lockKey],
               Deferred.succeed(lockHeld, undefined).pipe(
                 Effect.andThen(Deferred.await(lockReleased)),
                 Effect.orDie

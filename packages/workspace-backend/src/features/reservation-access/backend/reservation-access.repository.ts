@@ -6,11 +6,15 @@ import type {
 import { AlgoPinSchema } from "@deskohub/igloohome";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
+  getReservationAccessName,
   makeReservationAccessName,
   type ReservationAccessGrant,
   type ReservationAccessGrantId,
   type ReservationAccessGrantState,
+  type ReservationAccessPinRetirementReason,
+  type ReservationAccessUncertaintyCode,
   reservationAccessGrantIdSchema,
+  reservationAccessUncertaintyRetirements,
 } from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
 import { NodeCrypto } from "@effect/platform-node";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
@@ -23,6 +27,7 @@ import {
 import { equalsAny } from "../../../db/equals-any";
 import {
   reservationAccessGrants,
+  reservationAccessPins,
   workspaceReservations,
 } from "../../../db/schema";
 import {
@@ -31,6 +36,7 @@ import {
   requireWithinReadLimit,
 } from "../../../shared/backend/read-limit";
 import { isWorkspaceReservationWithdrawnWithDatabase } from "../../reservation/backend/workspace-reservation-lookup";
+import { retireCurrentAccessPin } from "./reservation-access-pins";
 
 const reservationAccessGrantSelection = {
   id: reservationAccessGrants.id,
@@ -41,7 +47,6 @@ const reservationAccessGrantSelection = {
   state: reservationAccessGrants.state,
   providerCredentialId: reservationAccessGrants.providerCredentialId,
   accessName: reservationAccessGrants.accessName,
-  scheduledAccessStartsAt: reservationAccessGrants.scheduledAccessStartsAt,
   accessStartsAt: reservationAccessGrants.accessStartsAt,
   accessEndsAt: reservationAccessGrants.accessEndsAt,
   provisioningStartedAt: reservationAccessGrants.provisioningStartedAt,
@@ -75,17 +80,12 @@ export class ReservationAccessStorageError extends Data.TaggedError(
 }> {}
 
 interface ReservationAccessBounds {
-  readonly scheduledAccessStartsAt: Temporal.Instant;
   readonly accessStartsAt: Temporal.Instant;
   readonly accessEndsAt: Temporal.Instant;
 }
 
 const hasBounds = (bounds: ReservationAccessBounds) =>
   and(
-    eq(
-      reservationAccessGrants.scheduledAccessStartsAt,
-      bounds.scheduledAccessStartsAt
-    ),
     eq(reservationAccessGrants.accessStartsAt, bounds.accessStartsAt),
     eq(reservationAccessGrants.accessEndsAt, bounds.accessEndsAt)
   );
@@ -110,7 +110,6 @@ const newPendingGrant = (
   workspaceReservationId: target.reservationId,
   deviceId: target.deviceId,
   state: "pending" as const,
-  scheduledAccessStartsAt: target.scheduledAccessStartsAt,
   accessStartsAt: target.accessStartsAt,
   accessEndsAt: target.accessEndsAt,
 });
@@ -123,10 +122,25 @@ const newPendingGrant = (
 export interface ReservationAccessGrantStatus {
   readonly workspaceReservationId: WorkspaceReservationId;
   readonly state: ReservationAccessGrantState;
+  /** The same instant as `accessStartsAt`, which the data export names twice. */
   readonly scheduledAccessStartsAt: Temporal.Instant;
   readonly accessStartsAt: Temporal.Instant;
   readonly accessEndsAt: Temporal.Instant;
   readonly issuedAt: Temporal.Instant | null;
+}
+
+/**
+ * One PIN a reservation was given: the hours the lock accepts it, and when and
+ * why Workspace stopped giving it to the reservation. The PIN, its provider
+ * credential id, the device id and the access name are not part of it.
+ */
+export interface ReservationAccessIssuedPin {
+  readonly workspaceReservationId: WorkspaceReservationId;
+  readonly validFrom: Temporal.Instant;
+  readonly validUntil: Temporal.Instant;
+  readonly issuedAt: Temporal.Instant;
+  readonly retiredAt: Temporal.Instant | null;
+  readonly retirementReason: ReservationAccessPinRetirementReason | null;
 }
 
 export interface IReservationAccessRepository {
@@ -163,6 +177,17 @@ export interface IReservationAccessRepository {
     ReservationAccessStorageError | ReadLimitExceededError
   >;
   /**
+   * Every PIN the listed reservations were given, earlier ones included,
+   * oldest first. Scoped and bounded like `listForReservations`.
+   */
+  readonly listIssuedPinsForReservations: (input: {
+    readonly workspaceReservationIds: readonly WorkspaceReservationId[];
+    readonly limit: number;
+  }) => Effect.Effect<
+    readonly ReservationAccessIssuedPin[],
+    ReservationAccessStorageError | ReadLimitExceededError
+  >;
+  /**
    * Starts provisioning a `pending` or `failed` grant still at the bounds the
    * request read, while its reservation is confirmed. `taken` when the grant
    * moved on; `not_issuable` when the reservation is no longer confirmed,
@@ -171,17 +196,24 @@ export interface IReservationAccessRepository {
   readonly claim: (input: {
     readonly id: ReservationAccessGrantId;
     readonly reservationId: WorkspaceReservationId;
-    readonly scheduledAccessStartsAt: Temporal.Instant;
     readonly accessStartsAt: Temporal.Instant;
     readonly accessEndsAt: Temporal.Instant;
     readonly accessName: string;
     readonly startedAt: Temporal.Instant;
   }) => Effect.Effect<ReservationAccessClaim, ReservationAccessStorageError>;
+  /**
+   * Stores the PIN a claimed request got and records its hours at the lock.
+   * Fails when the grant is no longer provisioning; the PIN exists all the
+   * same, so its record is kept as already out of use.
+   */
   readonly markIssued: (input: {
     readonly id: ReservationAccessGrantId;
     readonly reservationId: WorkspaceReservationId;
     readonly accessCode: AlgoPin;
     readonly pinId: IgloohomePinId;
+    /** The whole hours the lock accepts the PIN. */
+    readonly validFrom: Temporal.Instant;
+    readonly validUntil: Temporal.Instant;
     readonly issuedAt: Temporal.Instant;
   }) => Effect.Effect<void, ReservationAccessStorageError>;
   readonly markFailed: (input: {
@@ -193,7 +225,7 @@ export interface IReservationAccessRepository {
   readonly markUncertain: (input: {
     readonly id: ReservationAccessGrantId;
     readonly reservationId: WorkspaceReservationId;
-    readonly failureCode: string;
+    readonly failureCode: ReservationAccessUncertaintyCode;
     readonly failedAt: Temporal.Instant;
     readonly expectedIssued?: ReservationAccessBounds &
       Pick<ReservationAccessGrant, "providerCredentialId" | "issuedAt">;
@@ -216,7 +248,6 @@ export interface IReservationAccessRepository {
   readonly loadIssuedCode: (input: {
     readonly id: ReservationAccessGrantId;
     readonly reservationId: WorkspaceReservationId;
-    readonly scheduledAccessStartsAt: Temporal.Instant;
     readonly accessStartsAt: Temporal.Instant;
     readonly accessEndsAt: Temporal.Instant;
   }) => Effect.Effect<AlgoPin, ReservationAccessStorageError>;
@@ -308,8 +339,7 @@ export class ReservationAccessRepository extends Context.Service<
             workspaceReservationId:
               reservationAccessGrants.workspaceReservationId,
             state: reservationAccessGrants.state,
-            scheduledAccessStartsAt:
-              reservationAccessGrants.scheduledAccessStartsAt,
+            scheduledAccessStartsAt: reservationAccessGrants.accessStartsAt,
             accessStartsAt: reservationAccessGrants.accessStartsAt,
             accessEndsAt: reservationAccessGrants.accessEndsAt,
             issuedAt: reservationAccessGrants.issuedAt,
@@ -332,6 +362,51 @@ export class ReservationAccessRepository extends Context.Service<
                 new ReservationAccessStorageError({
                   operation: "load",
                   message: "Reservation access grants could not be loaded.",
+                })
+            )
+          );
+        return yield* requireWithinReadLimit(rows, input.limit);
+      });
+
+      const listIssuedPinsForReservations = Effect.fn(
+        "ReservationAccessRepository.listIssuedPinsForReservations"
+      )(function* (input: {
+        readonly workspaceReservationIds: readonly WorkspaceReservationId[];
+        readonly limit: number;
+      }) {
+        if (input.workspaceReservationIds.length === 0) return [];
+        const rows: readonly ReservationAccessIssuedPin[] = yield* db
+          .select({
+            workspaceReservationId:
+              reservationAccessGrants.workspaceReservationId,
+            validFrom: reservationAccessPins.validFrom,
+            validUntil: reservationAccessPins.validUntil,
+            issuedAt: reservationAccessPins.issuedAt,
+            retiredAt: reservationAccessPins.retiredAt,
+            retirementReason: reservationAccessPins.retirementReason,
+          })
+          .from(reservationAccessPins)
+          .innerJoin(
+            reservationAccessGrants,
+            eq(reservationAccessGrants.id, reservationAccessPins.grantId)
+          )
+          .where(
+            equalsAny(
+              reservationAccessGrants.workspaceReservationId,
+              input.workspaceReservationIds
+            )
+          )
+          .orderBy(
+            asc(reservationAccessPins.issuedAt),
+            asc(reservationAccessPins.id)
+          )
+          .limit(readLimitSentinel(input.limit))
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "load",
+                  message: "Issued reservation PINs could not be loaded.",
                 })
             )
           );
@@ -472,6 +547,7 @@ export class ReservationAccessRepository extends Context.Service<
       return ReservationAccessRepository.of({
         findByReservationId,
         listForReservations,
+        listIssuedPinsForReservations,
         lockForReservation,
         createPending,
         reopenForRestoration,
@@ -497,6 +573,13 @@ export class ReservationAccessRepository extends Context.Service<
                       )
                       .for("update")
                   : [];
+                if (issued) {
+                  yield* retireCurrentAccessPin({
+                    grantId: issued.id,
+                    reason: "booking_moved",
+                    retiredAt: Temporal.Now.instant(),
+                  });
+                }
                 const [changed] = yield* db
                   .insert(reservationAccessGrants)
                   .values(newPendingGrant(id, input))
@@ -507,7 +590,6 @@ export class ReservationAccessRepository extends Context.Service<
                       state: "pending",
                       providerCredentialId: null,
                       accessCode: null,
-                      scheduledAccessStartsAt: input.scheduledAccessStartsAt,
                       accessStartsAt: input.accessStartsAt,
                       accessEndsAt: input.accessEndsAt,
                       provisioningStartedAt: null,
@@ -560,9 +642,6 @@ export class ReservationAccessRepository extends Context.Service<
             const retryableGrantHasDifferentTarget =
               (grant.state === "pending" || grant.state === "failed") &&
               (grant.deviceId !== input.deviceId ||
-                !grant.scheduledAccessStartsAt.equals(
-                  input.scheduledAccessStartsAt
-                ) ||
                 !grant.accessStartsAt.equals(input.accessStartsAt) ||
                 !grant.accessEndsAt.equals(input.accessEndsAt));
             if (retryableGrantHasDifferentTarget) {
@@ -597,10 +676,6 @@ export class ReservationAccessRepository extends Context.Service<
                       "pending",
                       "failed",
                     ]),
-                    eq(
-                      reservationAccessGrants.scheduledAccessStartsAt,
-                      input.scheduledAccessStartsAt
-                    ),
                     eq(
                       reservationAccessGrants.accessStartsAt,
                       input.accessStartsAt
@@ -667,36 +742,70 @@ export class ReservationAccessRepository extends Context.Service<
         ),
         markIssued: Effect.fn("ReservationAccessRepository.markIssued")(
           function* (input) {
-            const updated = yield* db
-              .update(reservationAccessGrants)
-              .set({
-                state: "issued",
-                providerCredentialId: input.pinId,
-                accessCode: input.accessCode,
-                issuedAt: input.issuedAt,
-                failedAt: null,
-                failureCode: null,
-                updatedAt: input.issuedAt,
+            const stored = yield* transaction(
+              Effect.gen(function* () {
+                const { db } = yield* WorkspaceTransaction;
+                const [grant] = yield* db
+                  .select({
+                    state: reservationAccessGrants.state,
+                    deviceId: reservationAccessGrants.deviceId,
+                    accessName: reservationAccessGrants.accessName,
+                    reservationId:
+                      reservationAccessGrants.workspaceReservationId,
+                  })
+                  .from(reservationAccessGrants)
+                  .where(eq(reservationAccessGrants.id, input.id))
+                  .for("update");
+                if (!grant) return false;
+
+                // The record goes in before the grant changes, as
+                // `retireCurrentAccessPin` explains.
+                const inUse = grant.state === "provisioning";
+                yield* db.insert(reservationAccessPins).values({
+                  grantId: input.id,
+                  deviceId: grant.deviceId,
+                  providerCredentialId: input.pinId,
+                  accessName: getReservationAccessName(grant),
+                  validFrom: input.validFrom,
+                  validUntil: input.validUntil,
+                  issuedAt: input.issuedAt,
+                  ...(!inUse && {
+                    retiredAt: input.issuedAt,
+                    // Only a claimed cancellation expires a grant.
+                    retirementReason:
+                      grant.state === "expired"
+                        ? "booking_cancelled"
+                        : "issue_unclear",
+                  }),
+                });
+                if (!inUse) return false;
+
+                yield* db
+                  .update(reservationAccessGrants)
+                  .set({
+                    state: "issued",
+                    providerCredentialId: input.pinId,
+                    accessCode: input.accessCode,
+                    issuedAt: input.issuedAt,
+                    failedAt: null,
+                    failureCode: null,
+                    updatedAt: input.issuedAt,
+                  })
+                  .where(eq(reservationAccessGrants.id, input.id));
+                return true;
               })
-              .where(
-                and(
-                  eq(reservationAccessGrants.id, input.id),
-                  eq(reservationAccessGrants.state, "provisioning")
-                )
+            ).pipe(
+              Effect.withTracerEnabled(false),
+              Effect.mapError(
+                () =>
+                  new ReservationAccessStorageError({
+                    operation: "mark_issued",
+                    reservationId: input.reservationId,
+                    message: "Issued reservation access could not be stored.",
+                  })
               )
-              .returning({ id: reservationAccessGrants.id })
-              .pipe(
-                Effect.withTracerEnabled(false),
-                Effect.mapError(
-                  () =>
-                    new ReservationAccessStorageError({
-                      operation: "mark_issued",
-                      reservationId: input.reservationId,
-                      message: "Issued reservation access could not be stored.",
-                    })
-                )
-              );
-            if (updated.length === 0) {
+            );
+            if (!stored) {
               return yield* new ReservationAccessStorageError({
                 operation: "mark_issued",
                 reservationId: input.reservationId,
@@ -736,53 +845,70 @@ export class ReservationAccessRepository extends Context.Service<
         ),
         markUncertain: Effect.fn("ReservationAccessRepository.markUncertain")(
           function* (input) {
-            yield* db
-              .update(reservationAccessGrants)
-              .set({
-                state: "uncertain",
-                accessCode: null,
-                failedAt: input.failedAt,
-                failureCode: input.failureCode,
-                updatedAt: input.failedAt,
-              })
-              .where(
-                and(
-                  eq(reservationAccessGrants.id, input.id),
-                  input.expectedIssued
-                    ? and(
-                        eq(reservationAccessGrants.state, "issued"),
-                        hasBounds(input.expectedIssued),
-                        sql`${reservationAccessGrants.providerCredentialId} is not distinct from ${input.expectedIssued.providerCredentialId}`,
-                        input.expectedIssued.issuedAt === null
-                          ? isNull(reservationAccessGrants.issuedAt)
-                          : eq(
-                              reservationAccessGrants.issuedAt,
-                              input.expectedIssued.issuedAt
-                            )
-                      )
-                    : or(
-                        eq(reservationAccessGrants.state, "issued"),
-                        and(
-                          eq(reservationAccessGrants.state, "provisioning"),
-                          lte(
-                            reservationAccessGrants.provisioningStartedAt,
-                            input.failedAt
+            yield* transaction(
+              Effect.gen(function* () {
+                const { db } = yield* WorkspaceTransaction;
+                const [grant] = yield* db
+                  .select({ id: reservationAccessGrants.id })
+                  .from(reservationAccessGrants)
+                  .where(
+                    and(
+                      eq(reservationAccessGrants.id, input.id),
+                      input.expectedIssued
+                        ? and(
+                            eq(reservationAccessGrants.state, "issued"),
+                            hasBounds(input.expectedIssued),
+                            sql`${reservationAccessGrants.providerCredentialId} is not distinct from ${input.expectedIssued.providerCredentialId}`,
+                            input.expectedIssued.issuedAt === null
+                              ? isNull(reservationAccessGrants.issuedAt)
+                              : eq(
+                                  reservationAccessGrants.issuedAt,
+                                  input.expectedIssued.issuedAt
+                                )
                           )
-                        )
-                      )
-                )
+                        : or(
+                            eq(reservationAccessGrants.state, "issued"),
+                            and(
+                              eq(reservationAccessGrants.state, "provisioning"),
+                              lte(
+                                reservationAccessGrants.provisioningStartedAt,
+                                input.failedAt
+                              )
+                            )
+                          )
+                    )
+                  )
+                  .for("update");
+                if (!grant) return;
+
+                yield* retireCurrentAccessPin({
+                  grantId: grant.id,
+                  reason:
+                    reservationAccessUncertaintyRetirements[input.failureCode],
+                  retiredAt: input.failedAt,
+                });
+                yield* db
+                  .update(reservationAccessGrants)
+                  .set({
+                    state: "uncertain",
+                    accessCode: null,
+                    failedAt: input.failedAt,
+                    failureCode: input.failureCode,
+                    updatedAt: input.failedAt,
+                  })
+                  .where(eq(reservationAccessGrants.id, grant.id));
+              })
+            ).pipe(
+              Effect.mapError(
+                () =>
+                  new ReservationAccessStorageError({
+                    operation: "mark_uncertain",
+                    reservationId: input.reservationId,
+                    message:
+                      "Uncertain reservation access could not be recorded.",
+                  })
               )
-              .pipe(
-                Effect.mapError(
-                  () =>
-                    new ReservationAccessStorageError({
-                      operation: "mark_uncertain",
-                      reservationId: input.reservationId,
-                      message:
-                        "Uncertain reservation access could not be recorded.",
-                    })
-                )
-              );
+            );
           }
         ),
         rescheduleIssued: Effect.fn(
@@ -794,7 +920,6 @@ export class ReservationAccessRepository extends Context.Service<
               const [grant] = yield* db
                 .update(reservationAccessGrants)
                 .set({
-                  scheduledAccessStartsAt: input.to.scheduledAccessStartsAt,
                   accessStartsAt: input.to.accessStartsAt,
                   accessEndsAt: input.to.accessEndsAt,
                   updatedAt: input.rescheduledAt,
@@ -825,9 +950,6 @@ export class ReservationAccessRepository extends Context.Service<
           const current = yield* findByReservationId(input.reservationId);
           return current?.id === input.id &&
             current.state === "issued" &&
-            current.scheduledAccessStartsAt.equals(
-              input.to.scheduledAccessStartsAt
-            ) &&
             current.accessStartsAt.equals(input.to.accessStartsAt) &&
             current.accessEndsAt.equals(input.to.accessEndsAt)
             ? current
@@ -908,10 +1030,6 @@ export class ReservationAccessRepository extends Context.Service<
                 and(
                   eq(reservationAccessGrants.id, input.id),
                   eq(reservationAccessGrants.state, "issued"),
-                  eq(
-                    reservationAccessGrants.scheduledAccessStartsAt,
-                    input.scheduledAccessStartsAt
-                  ),
                   eq(
                     reservationAccessGrants.accessStartsAt,
                     input.accessStartsAt

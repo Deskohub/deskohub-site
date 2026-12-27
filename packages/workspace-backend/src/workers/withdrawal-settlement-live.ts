@@ -54,9 +54,7 @@ const contractFamilies = WithdrawableContractFamilies.Default.pipe(
           )
         )
       ),
-      EntryPackWithdrawals.Default.pipe(
-        Layer.provide(Layer.merge(cancellation, AccountingStorage.Live))
-      ),
+      EntryPackWithdrawals.Default.pipe(Layer.provide(cancellation)),
       UnlimitedPassWithdrawals.Default.pipe(
         Layer.provide(AccountingStorage.Live)
       )

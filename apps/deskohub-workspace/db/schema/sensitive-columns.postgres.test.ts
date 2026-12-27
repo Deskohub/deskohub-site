@@ -521,7 +521,6 @@ const rowFixtures = new Map([
           state: "issued",
           providerCredentialId: syntheticId("credential"),
           issuedAt: now(),
-          scheduledAccessStartsAt: now(),
           accessStartsAt: now(),
           accessEndsAt: inAnHour(),
         };

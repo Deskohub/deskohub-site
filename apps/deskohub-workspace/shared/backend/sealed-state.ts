@@ -1,6 +1,6 @@
 export {
   makeLegacySealedState,
   makeSealedState,
-  SealedStateTooLargeError,
   sealedStateClaimsSchema,
 } from "@deskohub/workspace-backend/shared/sealed-state";
+export { SealedStateTooLargeError } from "@deskohub/workspace-backend/shared/sealed-state-error";

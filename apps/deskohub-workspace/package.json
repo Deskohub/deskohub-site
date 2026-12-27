@@ -36,6 +36,7 @@
     "lint:biome": "find . -mindepth 1 -maxdepth 1 ! -name e2e-artifacts ! -name node_modules ! -name .next ! -name .turbo ! -name .vercel -exec biome check --no-errors-on-unmatched --config-path \"$(git rev-parse --show-toplevel)/biome.json\" {} +",
     "lint:eslint": "eslint --ext .ts,.tsx app db emails features scripts shared proxy.ts",
     "lint:knip": "knip --directory ../.. --workspace apps/deskohub-workspace",
+    "lint:knip-packages": "knip --directory ../.. --config knip.production.jsonc --production --include files,exports,types",
     "test": "bun test --preload ./shared/testing/workspace-test-env.ts --parallel=1 --timeout 30000 --path-ignore-patterns='**/*.{build,repository-wide}.test.ts'",
     "test:shard-1": "bun --no-env-file scripts/test-shard.ts 1",
     "test:shard-2": "bun --no-env-file scripts/test-shard.ts 2",

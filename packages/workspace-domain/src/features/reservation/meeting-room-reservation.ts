@@ -20,8 +20,7 @@ export type WorkspaceMeetingRoomProductTarget =
 
 export const storedMeetingRoomReservationDetailsSchema = Schema.Struct({
   kind: workspaceMeetingRoomProductIdentitySchema.fields.kind,
-  // Rows written before snapshots recorded the offer, and rows the backfill
-  // couldn't resolve, have no duration.
+  // Rows written before snapshots recorded the offer can have no duration.
   duration: Schema.optionalKey(
     workspaceMeetingRoomProductIdentitySchema.fields.duration
   ),

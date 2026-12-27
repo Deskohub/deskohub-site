@@ -31,20 +31,11 @@ export class PaymentLifecycleStateError extends Data.TaggedError(
   readonly operation: string;
   readonly paymentReference: PaymentLifecycleReference;
   readonly message: string;
+  readonly cause?: unknown;
 }> {}
 
 export const publicPaymentWindowExpiredFailureCode =
   "public_payment_window_expired";
-export const paymentAbandonedAfterProviderCutoffFailureCode =
-  "payment_abandoned_after_provider_cutoff";
-/**
- * Cleanup ended an attempt the bank neither confirmed nor refused and released
- * its hold. A payment that still arrives on it is only ever refunded, so the
- * attempt keeps this code, not the reservation, whose own code changes when
- * the release fails.
- */
-export const paymentUnfinishedAtBankStepFailureCode =
-  "payment_unfinished_at_bank_step";
 
 export interface PaymentLifecycleTransition {
   readonly attempt: PaymentAttempt;
@@ -66,12 +57,14 @@ export type NonTerminalPaymentAttemptState = Extract<
 export const lifecycleStateError = (
   operation: string,
   paymentReference: PaymentLifecycleReference,
-  message: string
+  message: string,
+  cause?: unknown
 ) =>
   new PaymentLifecycleStateError({
     operation: `PaymentLifecycleRepository.${operation}`,
     paymentReference,
     message,
+    cause,
   });
 
 /** Reads the reservation's customer, whose first-booking lock comes next. */

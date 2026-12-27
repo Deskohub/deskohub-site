@@ -143,16 +143,13 @@ describe("forwardedExchangeRequestHeaders", () => {
     expect(forwarded.map(([name]) => name)).toEqual(["cookie", "content-type"]);
   });
 
-  test("forwards admin CLI version headers", () => {
+  test("forwards the admin CLI version and drops other CLI headers", () => {
     expect(
       forwardedExchangeRequestHeaders("admin-api", [
         ["x-dhw-version", "1.2.3"],
         ["x-dhw-team-table", "1"],
       ])
-    ).toEqual([
-      ["x-dhw-version", "1.2.3"],
-      ["x-dhw-team-table", "1"],
-    ]);
+    ).toEqual([["x-dhw-version", "1.2.3"]]);
   });
 });
 

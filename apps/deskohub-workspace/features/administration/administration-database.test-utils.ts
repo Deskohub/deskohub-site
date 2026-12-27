@@ -36,6 +36,7 @@ export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
     row.fulfilledAt?.toString() ?? null,
     row.fulfillmentFailedAt?.toString() ?? null,
     row.failureCode,
+    row.holdOutcome,
     row.createdAt.toString(),
     row.updatedAt.toString(),
     ...Object.values(noRecordFacts),

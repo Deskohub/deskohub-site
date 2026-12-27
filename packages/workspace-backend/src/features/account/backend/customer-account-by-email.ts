@@ -56,6 +56,37 @@ export const findActiveCustomerAccountByEmail = Effect.fn(
   );
 });
 
+/**
+ * The holder a pass is about to name. `newLoginEmail` marks one whose address
+ * has no login yet: `admitPassHolder` creates it, under this account id.
+ */
+export type PassHolder = {
+  readonly accountId: CustomerAccountId;
+  readonly newLoginEmail?: string;
+};
+
+/**
+ * Chooses the holder for a pass given to `email`, without creating anything:
+ * a pass can still be refused. Undefined when the address's login is being
+ * deleted.
+ */
+export const choosePassHolder = Effect.fn("CustomerAccount.choosePassHolder")(
+  function* (email: string) {
+    const { db } = yield* WorkspaceDatabase;
+    const newLoginEmail = email.trim().toLowerCase();
+    const [login] = yield* db
+      .select({ id: authUser.id })
+      .from(authUser)
+      .where(eq(authUser.email, newLoginEmail));
+    if (!login) {
+      const accountId = customerAccountIdSchema.make(crypto.randomUUID());
+      return { accountId, newLoginEmail } satisfies PassHolder;
+    }
+    const accountId = yield* findPassHolderAccount(email);
+    return accountId ? ({ accountId } satisfies PassHolder) : undefined;
+  }
+);
+
 /** A pass can name a holder before the holder verifies their login. */
 export const findPassHolderAccount = Effect.fn(
   "CustomerAccount.findPassHolder"
@@ -106,28 +137,37 @@ class LoginEmailAlreadyExists extends Data.TaggedError(
 
 /**
  * Reuse the holder's login, or provision an unverified one with no session or
- * Dotypos link. The caller's purchase transaction owns both new records.
+ * Dotypos link. The caller's transaction owns both new records, so it must be
+ * the one that records the pass: a refusal then leaves no login behind. A
+ * second pass for the same new address waits here for the first to commit or
+ * roll back.
  */
 export const ensurePassHolderAccount = Effect.fn(
   "CustomerAccount.ensurePassHolder"
-)(function* (email: string) {
+)(function* (
+  email: string,
+  newAccountId = customerAccountIdSchema.make(crypto.randomUUID())
+) {
   yield* WorkspaceTransaction;
   const { transaction } = yield* WorkspaceDatabase;
   const existing = yield* findPassHolderAccount(email);
   if (existing && (yield* holdPassHolderAccount(existing))) return existing;
 
-  const accountId = customerAccountIdSchema.make(crypto.randomUUID());
   return yield* transaction(
     Effect.gen(function* () {
       const { db } = yield* WorkspaceTransaction;
-      yield* ensureCustomerAccount(accountId);
+      yield* ensureCustomerAccount(newAccountId);
       const [created] = yield* db
         .insert(authUser)
-        .values({ id: accountId, email: email.trim().toLowerCase(), name: "" })
+        .values({
+          id: newAccountId,
+          email: email.trim().toLowerCase(),
+          name: "",
+        })
         .onConflictDoNothing({ target: authUser.email })
         .returning({ id: authUser.id });
       if (!created) return yield* new LoginEmailAlreadyExists();
-      return accountId;
+      return newAccountId;
     })
   ).pipe(
     Effect.catchTag("LoginEmailAlreadyExists", () =>
@@ -135,3 +175,16 @@ export const ensurePassHolderAccount = Effect.fn(
     )
   );
 });
+
+/**
+ * Admits the chosen holder in the transaction that records their pass.
+ * Returns the account the pass names, which is another one when the address
+ * got its login meanwhile. Undefined when the holder's login is gone.
+ */
+export const admitPassHolder = Effect.fn("CustomerAccount.admitPassHolder")(
+  function* ({ accountId, newLoginEmail }: PassHolder) {
+    if (newLoginEmail !== undefined)
+      return yield* ensurePassHolderAccount(newLoginEmail, accountId);
+    return (yield* holdPassHolderAccount(accountId)) ? accountId : undefined;
+  }
+);

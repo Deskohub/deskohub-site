@@ -71,7 +71,6 @@ import {
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
 import type { PaymentLifecycleRepositoryError } from "../repositories/payment-lifecycle.repository";
-import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   type CheckoutReservationStatusKind,
@@ -336,7 +335,9 @@ const isReservationCancelled = (
   if (cancelled && reservation.cancellationCause === "operator")
     return Effect.succeed(true);
   if (isEndedUnpaidPaymentState(reservation.paymentState))
-    return Effect.succeed(false);
+    return Effect.succeed(
+      reservation.cancellationCause === "checkout_superseded"
+    );
   if (cancelled || reservation.reservationState === "hold_expired")
     return Effect.succeed(true);
   return Effect.map(
@@ -351,7 +352,8 @@ const getRetryDotyposReservationId = (reservation: WorkspaceReservation) =>
     Option.filter(
       () =>
         isEndedUnpaidPaymentState(reservation.paymentState) &&
-        reservation.cancellationCause !== "operator"
+        reservation.cancellationCause !== "operator" &&
+        reservation.cancellationCause !== "checkout_superseded"
     )
   );
 
@@ -697,9 +699,10 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       );
 
       if (!attempt) {
-        yield* Effect.logWarning(
-          "Checkout status summary missing payment attempt"
-        );
+        // A payment that ended unpaid has no attempt to show.
+        yield* Effect.logWithLevel(
+          isEndedUnpaidPaymentState(reservation.paymentState) ? "Debug" : "Warn"
+        )("Checkout status summary missing payment attempt");
         return emptyReconstruction;
       }
       yield* Effect.annotateLogsScoped({
@@ -973,7 +976,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     const newest = yield* paymentAttempts.findNewestForReservation(
       reservation.id
     );
-    if (newest?.failureCode === paymentUnfinishedAtBankStepFailureCode) {
+    if (newest?.unpaidOutcome === "bank_step_unfinished") {
       return {
         paymentRetryUnavailable: true as const,
         paymentUnfinishedAtBankStep: true as const,

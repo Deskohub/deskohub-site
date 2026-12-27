@@ -9,7 +9,12 @@ import {
   Exit,
   Schema,
 } from "effect";
-import { answerUnavailable } from "./answer-unavailable";
+import {
+  answerFailure,
+  answerUnavailable,
+  logUnavailableFailure,
+} from "./answer-unavailable";
+import { SealedStateTokenError } from "./sealed-state-error";
 import {
   capturedCloudLog,
   crash,
@@ -233,4 +238,105 @@ test("lets interruption and success through unlogged", async () => {
   const succeeded = await run(Effect.succeed("open").pipe(orUnavailable));
   expect(succeeded.exit).toEqual(Exit.succeed("open"));
   expect(succeeded.lines).toEqual([]);
+});
+
+const orWorded = answerFailure(
+  ({ reason }: BookingChangeError) =>
+    reason === "changed"
+      ? new BookingRefused({ reason })
+      : new BookingsUnavailable(),
+  ({ reason }) => reason === "changed"
+);
+
+test("answerFailure logs a failure and answers it", async () => {
+  const { exit, lines } = await run(
+    Effect.fail(
+      new BookingChangeError({
+        reason: "dotypos_failed",
+        cause: databaseFailure(),
+      })
+    ).pipe(orWorded)
+  );
+
+  expect(answerOf(exit)).toEqual(unavailable);
+  expect(lines).toHaveLength(1);
+  expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+    severity: "ERROR",
+    details: [{ answer: "BookingsUnavailable" }],
+  });
+  expect(lines[0]).toContain('"code":"23505"');
+  expectNothingPersonal(lines);
+});
+
+test("answerFailure answers a refusal and logs only the failure it hides", async () => {
+  const plain = await run(
+    Effect.fail(new BookingChangeError({ reason: "changed" })).pipe(orWorded)
+  );
+  expect(answerOf(plain.exit)).toMatchObject([
+    { error: { _tag: "BookingRefused" } },
+  ]);
+  expect(plain.lines).toEqual([]);
+
+  const hiding = await run(
+    Effect.fail(
+      new BookingChangeError({ reason: "changed", cause: databaseFailure() })
+    ).pipe(orWorded)
+  );
+  expect(answerOf(hiding.exit)).toMatchObject([
+    { error: { _tag: "BookingRefused" } },
+  ]);
+  expect(hiding.lines.map((line) => JSON.parse(line).severity)).toEqual([
+    "WARNING",
+  ]);
+});
+
+test("answerFailure leaves crashes, interruption and success as they are", async () => {
+  const defect = crash();
+  const crashed = await run(Effect.die(defect).pipe(orWorded));
+  expect(answerOf(crashed.exit)).toMatchObject([{ _tag: "Die", defect }]);
+
+  const interrupted = await run(Effect.interrupt.pipe(orWorded));
+  expect(
+    Exit.isFailure(interrupted.exit) &&
+      Cause.hasInterruptsOnly(interrupted.exit.cause)
+  ).toBe(true);
+
+  const succeeded = await run(Effect.succeed("open").pipe(orWorded));
+  expect(succeeded.exit).toEqual(Exit.succeed("open"));
+  expect([crashed, interrupted, succeeded].map(({ lines }) => lines)).toEqual([
+    [],
+    [],
+    [],
+  ]);
+});
+
+test("a refused token hides no failure", async () => {
+  const { lines } = await run(
+    Effect.fail(
+      new SealedStateTokenError({
+        code: "expired",
+        message: personal.token,
+        cause: new Error(personal.token),
+      })
+    ).pipe(
+      answerFailure(
+        () => new BookingRefused({ reason: "expired" }),
+        () => true
+      )
+    )
+  );
+  expect(lines).toEqual([]);
+});
+
+test("logs a failure that is answered with an ordinary value", async () => {
+  const { lines } = await run(
+    logUnavailableFailure("retryable", databaseFailure())
+  );
+  expect(lines).toHaveLength(1);
+  expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+    severity: "ERROR",
+    details: [{ answer: "retryable" }],
+  });
+  expect(lines[0]).toContain('"code":"23505"');
+  expectNothingPersonal(lines);
 });

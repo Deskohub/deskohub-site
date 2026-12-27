@@ -3,7 +3,6 @@ export {
   makeManualInvoiceDocument,
 } from "@deskohub/workspace-backend/features/accounting/invoice-document";
 export {
-  decodeInvoiceDocument,
   type EntryPackInvoiceDocument,
   type InvoiceDocument,
   invoiceDocumentSchema,

@@ -18,12 +18,14 @@ import type { Pool } from "pg";
 import { WorkspaceDatabase } from "@/db/database.service";
 import {
   type DatabasePool,
-  makeDatabaseClient,
   makeDatabasePool,
   type RootDatabaseClient,
 } from "@/db/database-client";
 import { databasePoolTimeouts } from "@/db/database-pool-timeouts";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import {
   createScratchPostgresDatabase,
   endPoolConnections,

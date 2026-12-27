@@ -13,7 +13,9 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { cardPaymentProviders } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -27,7 +29,7 @@ import {
   Schema,
 } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { type DatabasePool, makeDatabaseClient } from "@/db/database-client";
+import type { DatabasePool } from "@/db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   accountingDocumentSnapshots,
@@ -69,7 +71,6 @@ import {
   paymentAttemptIdSchema,
   storedWebhookEventIdSchema,
 } from "@/features/checkout/checkout-identifiers";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import { calculateDiscounts } from "@/features/discounts/calculator";
 import {
@@ -103,7 +104,10 @@ import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate"
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   holdPostgresTransaction,
@@ -675,66 +679,7 @@ describe.skipIf(!testDatabase)(
   "PaymentLifecycleRepository admission after a late payment on disposable Postgres",
   () => {
     if (!testDatabase) return;
-    test("a QR settlement can win after card started the public payment window", async () => {
-      const repository = await makeRepository();
-      const customer = paymentLifecycleCustomerId();
-      const reservation = await createHeldReservation(customer);
-      const { admission, locale, snapshot } = makeOrdinaryAdmission(
-        reservation,
-        customer
-      );
-      const orderId = standaloneReservationOrderId(reservation.id);
-      const accountKey = "synthetic-fio-account";
-      const card = await Effect.runPromise(
-        repository.createPendingProviderAttempt({
-          ...admission,
-          locale,
-          orderId,
-          accountingSnapshot: snapshot,
-          provider: "nexi",
-          providerOrderId: `order-${uniqueId()}`,
-          publicPayment: { accountKey },
-        })
-      );
-      const qr = await Effect.runPromise(
-        repository
-          .createPendingQrAttempt({
-            orderId,
-            amount: admission.amount,
-            locale,
-            publicPayment: { accountKey, useAcceptedCommitment: true },
-          })
-          .pipe(Effect.provideService(FioPollWake, { wake: () => Effect.void }))
-      );
-      const paidAt = Temporal.Now.instant();
-      const settled = await Effect.runPromise(
-        repository.recordVerifiedQrPayment({
-          orderId,
-          id: qr.id,
-          providerOperationId: "synthetic-fio-movement",
-          paidAt,
-        })
-      );
-      expect(settled).toMatchObject({
-        status: "winner",
-        transition: { attempt: { id: qr.id }, changed: true },
-      });
-
-      const duplicate = await Effect.runPromise(
-        repository.markPaid({
-          orderId,
-          id: card.id,
-          providerOperationId: "synthetic-nexi-operation",
-          paidAt,
-        })
-      );
-      expect(duplicate).toMatchObject({
-        changed: false,
-        attempt: { id: card.id, state: "paid", refundState: "required" },
-      });
-    });
-
-    test.each(["card", "qr"] as const)(
+    test.each(["card", "qr", "unattached card"] as const)(
       "a verified card decline preserves the accepted summary until the same order settles by QR (%s first)",
       async (firstMethod) => {
         const { ReservationCheckoutStatus } = await import(
@@ -815,6 +760,19 @@ describe.skipIf(!testDatabase)(
               })
             : admit(repository, reservation, input, { accountKey })
         );
+        if (firstMethod !== "unattached card") {
+          await Effect.runPromise(
+            repository.attachProviderSession({
+              id: card.id,
+              securityToken: "synthetic-security-token",
+              providerRedirectUrl: "https://nexi.example.test/pay",
+            })
+          );
+        }
+        // A live card page can fail without ending the order only after
+        // the customer has also opened QR.
+        const transferAtDecline =
+          firstMethod === "card" ? await startTransfer() : firstTransfer;
         const services = Layer.mergeAll(
           WorkspaceReservationRepository.Default,
           LatePaymentRecoveryRepository.Default,
@@ -882,7 +840,7 @@ describe.skipIf(!testDatabase)(
         expect(first).not.toHaveProperty("retrySelectionSource");
         expect(await readWindow()).toEqual(before);
 
-        const qr = firstTransfer ?? (await startTransfer());
+        const qr = transferAtDecline ?? (await startTransfer());
         const switched = await readWindow();
         expect(switched?.expiresAt.equals(before.expiresAt)).toBe(true);
         expect(await readStatus()).toMatchObject(declined);
@@ -904,68 +862,137 @@ describe.skipIf(!testDatabase)(
       }
     );
 
-    test("a concurrent verified card settlement and QR credit produce one winner", async () => {
-      const repository = await makeRepository();
-      const customer = paymentLifecycleCustomerId();
-      const reservation = await createHeldReservation(customer);
-      const { admission, locale, snapshot } = makeOrdinaryAdmission(
-        reservation,
-        customer
-      );
-      const orderId = standaloneReservationOrderId(reservation.id);
-      const accountKey = "synthetic-fio-account";
-      const qr = await Effect.runPromise(
-        repository
-          .createPendingQrAttempt({
+    test.each(cardPaymentProviders)(
+      "a QR settlement can win after card started the public payment window (%s)",
+      async (provider) => {
+        const repository = await makeRepository();
+        const customer = paymentLifecycleCustomerId();
+        const reservation = await createHeldReservation(customer);
+        const { admission, locale, snapshot } = makeOrdinaryAdmission(
+          reservation,
+          customer
+        );
+        const orderId = standaloneReservationOrderId(reservation.id);
+        const accountKey = "synthetic-fio-account";
+        const card = await Effect.runPromise(
+          repository.createPendingProviderAttempt({
             ...admission,
-            orderId,
             locale,
+            orderId,
             accountingSnapshot: snapshot,
+            provider,
+            providerOrderId: `order-${uniqueId()}`,
             publicPayment: { accountKey },
           })
-          .pipe(Effect.provideService(FioPollWake, { wake: () => Effect.void }))
-      );
-      const card = await Effect.runPromise(
-        repository.createPendingProviderAttempt({
-          orderId,
-          amount: admission.amount,
-          locale,
-          provider: "nexi",
-          providerOrderId: `order-${uniqueId()}`,
-          publicPayment: { accountKey, useAcceptedCommitment: true },
-        })
-      );
-
-      const paidAt = Temporal.Now.instant();
-      const [cardSettlement, qrSettlement] = await Promise.all([
-        Effect.runPromise(
-          repository.markPaid({
-            orderId,
-            id: card.id,
-            paidAt,
-            providerOperationId: "synthetic-card-race",
-          })
-        ),
-        Effect.runPromise(
+        );
+        const qr = await Effect.runPromise(
+          repository
+            .createPendingQrAttempt({
+              orderId,
+              amount: admission.amount,
+              locale,
+              publicPayment: { accountKey, useAcceptedCommitment: true },
+            })
+            .pipe(
+              Effect.provideService(FioPollWake, { wake: () => Effect.void })
+            )
+        );
+        const paidAt = Temporal.Now.instant();
+        const settled = await Effect.runPromise(
           repository.recordVerifiedQrPayment({
             orderId,
             id: qr.id,
+            providerOperationId: "synthetic-fio-movement",
             paidAt,
-            providerOperationId: "synthetic-fio-race",
           })
-        ),
-      ]);
-      if (cardSettlement.changed) {
-        expect(cardSettlement.attempt.refundState).toBe("not_required");
-        expect(qrSettlement.status).toBe("refund");
-      } else {
-        expect(cardSettlement.attempt.refundState).toBe("required");
-        expect(qrSettlement).toMatchObject({
+        );
+        expect(settled).toMatchObject({
           status: "winner",
-          transition: { changed: true, attempt: { id: qr.id } },
+          transition: { attempt: { id: qr.id }, changed: true },
+        });
+
+        const duplicate = await Effect.runPromise(
+          repository.markPaid({
+            orderId,
+            id: card.id,
+            providerOperationId: "synthetic-nexi-operation",
+            paidAt,
+          })
+        );
+        expect(duplicate).toMatchObject({
+          changed: false,
+          attempt: { id: card.id, state: "paid", refundState: "required" },
         });
       }
-    });
+    );
+
+    test.each(cardPaymentProviders)(
+      "a concurrent verified card settlement and QR credit produce one winner (%s)",
+      async (provider) => {
+        const repository = await makeRepository();
+        const customer = paymentLifecycleCustomerId();
+        const reservation = await createHeldReservation(customer);
+        const { admission, locale, snapshot } = makeOrdinaryAdmission(
+          reservation,
+          customer
+        );
+        const orderId = standaloneReservationOrderId(reservation.id);
+        const accountKey = "synthetic-fio-account";
+        const qr = await Effect.runPromise(
+          repository
+            .createPendingQrAttempt({
+              ...admission,
+              orderId,
+              locale,
+              accountingSnapshot: snapshot,
+              publicPayment: { accountKey },
+            })
+            .pipe(
+              Effect.provideService(FioPollWake, { wake: () => Effect.void })
+            )
+        );
+        const card = await Effect.runPromise(
+          repository.createPendingProviderAttempt({
+            orderId,
+            amount: admission.amount,
+            locale,
+            provider,
+            providerOrderId: `order-${uniqueId()}`,
+            publicPayment: { accountKey, useAcceptedCommitment: true },
+          })
+        );
+
+        const paidAt = Temporal.Now.instant();
+        const [cardSettlement, qrSettlement] = await Promise.all([
+          Effect.runPromise(
+            repository.markPaid({
+              orderId,
+              id: card.id,
+              paidAt,
+              providerOperationId: "synthetic-card-race",
+            })
+          ),
+          Effect.runPromise(
+            repository.recordVerifiedQrPayment({
+              orderId,
+              id: qr.id,
+              paidAt,
+              providerOperationId: "synthetic-fio-race",
+            })
+          ),
+        ]);
+        if (cardSettlement.changed) {
+          expect(cardSettlement.attempt.refundState).toBe("not_required");
+          expect(qrSettlement.status).toBe("refund");
+        } else {
+          expect(cardSettlement.attempt.refundState).toBe("required");
+          expect(qrSettlement).toMatchObject({
+            status: "winner",
+            transition: { changed: true, attempt: { id: qr.id } },
+          });
+        }
+      }
+    );
 
     describe("a declined card on an order payable by card or QR", () => {
       const accountKey = "synthetic-fio-account";
@@ -1212,7 +1239,7 @@ describe.skipIf(!testDatabase)(
             staleCancellingBefore: Temporal.Now.instant(),
             pendingPaymentCancellation: {
               paymentAttemptId: qr.id,
-              failureCode: "admin_forced_payment_cancellation",
+              failureCode: "renamed_code",
             },
           });
         }).pipe(
@@ -2297,7 +2324,7 @@ describe.skipIf(!testDatabase)(
           id: nexi.id,
           orderId,
           state: "failed",
-          failureCode: NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE,
+          ...unpaidOutcomeColumns("fallback_eligible"),
         })
       );
       const releaseRetriedAttempt = (retriedAttemptId: typeof marked.id) =>
@@ -4808,8 +4835,8 @@ describe.skipIf(!testDatabase)(
       );
       reservationIds.push(reservationId);
       await testDatabase.pool.query(
-        `insert into payment_attempts (id, workspace_reservation_id, provider, provider_order_id, state, failure_code, refund_state, amount_value, amount_exponent, currency)
-         values ($1, $1, 'nexi', $1, 'expired', 'payment_abandoned_after_provider_cutoff', 'not_required', 29000, 2, 'CZK')`,
+        `insert into payment_attempts (id, workspace_reservation_id, provider, provider_order_id, state, failure_code, unpaid_outcome, refund_state, amount_value, amount_exponent, currency)
+         values ($1, $1, 'nexi', $1, 'expired', 'payment_abandoned_after_provider_cutoff', 'abandoned', 'not_required', 29000, 2, 'CZK')`,
         [reservationId]
       );
       await testDatabase.pool.query(

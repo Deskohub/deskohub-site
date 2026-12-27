@@ -22,9 +22,10 @@ import {
   CustomerAvatarUnavailableError,
 } from "./customer-avatar.service";
 import {
+  admitCurrentAvatarMutation,
   type CustomerAvatarUpload,
   removeCurrentCustomerAvatar,
-  uploadCurrentCustomerAvatar,
+  uploadAccountAvatar,
 } from "./customer-avatar-mutations";
 import { CustomerAvatarRejectedError } from "./customer-avatar-normalization";
 
@@ -108,12 +109,16 @@ const run = async <A, E>(
   return { exit, ...records };
 };
 
+const admittedUpload = admitCurrentAvatarMutation.pipe(
+  Effect.flatMap((account) => uploadAccountAvatar(account, upload))
+);
+
 describe("admitting an avatar mutation", () => {
   test("refuses a session awaiting deletion as withheld while avatars are withheld", async () => {
-    const { exit, resolutions, media } = await run(
-      uploadCurrentCustomerAvatar(upload),
-      { deletionRequested: true, avatarsReleased: false }
-    );
+    const { exit, resolutions, media } = await run(admittedUpload, {
+      deletionRequested: true,
+      avatarsReleased: false,
+    });
 
     expect(failureOf(exit)).toEqual(
       new AccountFeatureWithheldError({ feature: "avatars" })
@@ -123,7 +128,7 @@ describe("admitting an avatar mutation", () => {
   });
 
   test("refuses a standing without a linked account with the resolver's failure", async () => {
-    const { exit, media } = await run(uploadCurrentCustomerAvatar(upload), {
+    const { exit, media } = await run(admittedUpload, {
       deletionRequested: true,
       standing: testResolvedStandings["awaiting deletion"],
     });
@@ -138,9 +143,9 @@ describe("admitting an avatar mutation", () => {
   });
 });
 
-describe("uploadCurrentCustomerAvatar", () => {
+describe("uploading an avatar", () => {
   test("stores the upload for the resolved session account", async () => {
-    const { exit, media } = await run(uploadCurrentCustomerAvatar(upload));
+    const { exit, media } = await run(admittedUpload);
 
     expect(exit).toEqual(
       Exit.succeed({ status: "uploaded", avatar: storedAvatar })
@@ -151,7 +156,7 @@ describe("uploadCurrentCustomerAvatar", () => {
   });
 
   test("reports a typed rejection as its reason", async () => {
-    const { exit } = await run(uploadCurrentCustomerAvatar(upload), {
+    const { exit } = await run(admittedUpload, {
       uploadResult: Effect.fail(
         new CustomerAvatarRejectedError({ reason: "file-too-large" })
       ),
@@ -163,7 +168,7 @@ describe("uploadCurrentCustomerAvatar", () => {
   });
 
   test("reports a provider failure as retryable", async () => {
-    const { exit } = await run(uploadCurrentCustomerAvatar(upload), {
+    const { exit } = await run(admittedUpload, {
       uploadResult: Effect.fail(new CustomerAvatarProviderError({})),
     });
 
@@ -171,7 +176,7 @@ describe("uploadCurrentCustomerAvatar", () => {
   });
 
   test("fails an unavailable media namespace", async () => {
-    const { exit } = await run(uploadCurrentCustomerAvatar(upload), {
+    const { exit } = await run(admittedUpload, {
       uploadResult: Effect.fail(new CustomerAvatarUnavailableError({})),
     });
 
@@ -179,10 +184,9 @@ describe("uploadCurrentCustomerAvatar", () => {
   });
 
   test("fails unauthenticated before resolution or media work", async () => {
-    const { exit, resolutions, media } = await run(
-      uploadCurrentCustomerAvatar(upload),
-      { signedIn: false }
-    );
+    const { exit, resolutions, media } = await run(admittedUpload, {
+      signedIn: false,
+    });
 
     expect(failureOf(exit)).toEqual(
       new CustomerAccountAccessError({ reason: "unauthenticated" })
@@ -192,10 +196,9 @@ describe("uploadCurrentCustomerAvatar", () => {
   });
 
   test("refuses while avatars are withheld, before resolution or media work", async () => {
-    const { exit, resolutions, media } = await run(
-      uploadCurrentCustomerAvatar(upload),
-      { avatarsReleased: false }
-    );
+    const { exit, resolutions, media } = await run(admittedUpload, {
+      avatarsReleased: false,
+    });
 
     expect(failureOf(exit)).toEqual(
       new AccountFeatureWithheldError({ feature: "avatars" })

@@ -1,11 +1,7 @@
 import { expect, test } from "bun:test";
 import * as AdminApi from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
-import {
-  ApproveCliAuthenticationRequest,
-  CliSessionAdministrationItem,
-  RenameCliSessionRequest,
-} from "./cli-sessions";
+import { CliSessionAdministrationItem } from "./cli-sessions";
 
 const session = {
   id: "01900000-0000-7000-8000-000000000005",
@@ -36,21 +32,5 @@ test("mirrors the admin API's CLI session schema", () => {
         status: "active",
       })
     ).toBe(accepts(AdminApi.CliSession, sample));
-  }
-});
-
-test("mirrors the admin API's code, session id and client name", () => {
-  for (const code of ["a".repeat(43), "a".repeat(42), `${"a".repeat(42)}+`]) {
-    expect(
-      accepts(ApproveCliAuthenticationRequest, {
-        code,
-        sessionLifetime: { _tag: "Never" },
-      })
-    ).toBe(accepts(AdminApi.CliAuthenticationCode, code));
-  }
-  for (const clientName of ["  Laptop  ", "", "x".repeat(81)]) {
-    expect(
-      accepts(RenameCliSessionRequest, { sessionId: session.id, clientName })
-    ).toBe(accepts(AdminApi.CliClientName, clientName));
   }
 });

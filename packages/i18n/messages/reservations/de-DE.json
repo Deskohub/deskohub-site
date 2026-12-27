@@ -60,5 +60,7 @@
   "reservationPaymentRetryCancelled": "Diese Reservierung wurde storniert und kann nicht mehr bezahlt werden.",
   "reservationPaymentRetryEnded": "Der Termin dieser Reservierung ist bereits vorbei. Wähl für eine neue Buchung einen anderen Termin.",
   "reservationPaymentRetryUnavailable": "Diese Reservierung kann nicht erneut bezahlt werden. Erstell eine neue oder melde dich bei uns, wenn du Hilfe brauchst.",
+  "reservationEditUnavailableReleased": "Deine neue Auswahl ist nicht mehr frei und deine vorherige Reservierung haben wir freigegeben. Wähl eine andere Option und reservier erneut.",
+  "reservationFailedReleased": "{reason} Deine vorherige Reservierung haben wir freigegeben.",
   "reservationErrorMessage": "Die Zahlung konnte nicht gestartet werden. Prüf bitte deine Angaben und versuch es noch einmal."
 }

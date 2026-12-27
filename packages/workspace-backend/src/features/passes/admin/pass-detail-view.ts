@@ -3,10 +3,8 @@ import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { AdminPassDetail as AdminPassDetailView } from "@deskohub/workspace-rpc";
 import { Effect, Option } from "effect";
 import { getPassDayTableId } from "../backend/pass-desks";
-import {
-  isEndedPassDay,
-  readPassDayBookings,
-} from "../backend/settle-unlimited-pass-days";
+import { readPassDayBookings } from "../backend/read-pass-day-bookings";
+import { isEndedPassDay } from "../backend/settle-unlimited-pass-days";
 import { type AdminPassDetail, readAdminPass } from "./pass-reads";
 import { readPassWithdrawal } from "./pass-withdrawals";
 

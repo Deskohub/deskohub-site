@@ -12,7 +12,8 @@ import { EmailServiceError } from "@deskohub/email/backend/service";
 import { IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import { ReservationInviteeRetention } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-retention.service";
+import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { NodeCrypto } from "@effect/platform-node";
 import { eq } from "drizzle-orm";
 import {
@@ -82,7 +83,6 @@ import {
   resendNoticeReplayMinutes,
 } from "./reservation-invitee-notice-transport";
 import { ReservationInviteeNoticeWorker } from "./reservation-invitee-notice-worker";
-import { ReservationInviteeRetention } from "./reservation-invitee-retention.service";
 import {
   getBookedPeopleQuery,
   ReservationInvitees,
@@ -276,9 +276,6 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
         repository.ensure({
           reservationId: rescheduled,
           deviceId: IgloohomeDeviceIdSchema.make("synthetic-keypad"),
-          scheduledAccessStartsAt: Temporal.Instant.from(
-            "2030-03-10T08:00:00Z"
-          ),
           accessStartsAt: Temporal.Instant.from("2030-03-10T08:00:00Z"),
           accessEndsAt: Temporal.Instant.from("2030-03-10T23:00:00Z"),
           replacingIssued: null,
@@ -1958,33 +1955,5 @@ describe.skipIf(!testDatabase)("ReservationInvitees on Postgres", () => {
         )
       )
     ).toEqual([]);
-  });
-
-  test("deletes a released hold's rows", async () => {
-    const reservationId = await insertReservation({ reservation: "held" });
-    await record(reservationId, {
-      contactAttends: true,
-      invitees: [invitee("released")],
-    });
-    await run(
-      ReservationInvitees.use((invitees) =>
-        invitees.deleteForReservation(reservationId)
-      )
-    );
-    const rows = await Effect.runPromise(
-      testDatabase.db
-        .select({ id: reservationInvitees.id })
-        .from(reservationInvitees)
-        .where(eq(reservationInvitees.workspaceReservationId, reservationId))
-    );
-    expect(rows).toEqual([]);
-    // The reservation row itself stays.
-    const [reservation] = await Effect.runPromise(
-      testDatabase.db
-        .select({ id: workspaceReservations.id })
-        .from(workspaceReservations)
-        .where(eq(workspaceReservations.id, reservationId))
-    );
-    expect(reservation?.id).toBe(reservationId);
   });
 });

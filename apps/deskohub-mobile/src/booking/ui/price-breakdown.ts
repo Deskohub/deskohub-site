@@ -276,9 +276,3 @@ export const priceBreakdown = (
   total: summary.total,
   vatStatus: summary.vatStatus,
 });
-
-/** A line's amount with its sign: a reduction is negative. */
-export const priceLineAmount = (line: PriceLine): Money =>
-  line._tag === "Reduction"
-    ? { ...line.amount, value: -Math.abs(line.amount.value) }
-    : line.amount;

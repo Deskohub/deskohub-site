@@ -3,14 +3,10 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import {
-  getCoworkAdvertisedPriceReservation,
-  normalizedCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import {
-  getMeetingRoomAdvertisedPriceReservation,
-  normalizeMeetingRoomReservationOrder,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { getCoworkAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizeMeetingRoomReservationOrder } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { getMeetingRoomAdvertisedPriceReservation } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-pricing";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import {
   getOfficeAdvertisedPriceReservation,
   officeReservationOrderSchema,

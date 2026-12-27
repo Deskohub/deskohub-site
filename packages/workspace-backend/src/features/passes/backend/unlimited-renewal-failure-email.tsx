@@ -27,6 +27,7 @@ import {
   unlimitedRenewalFailureEmailSubject,
 } from "../../../emails/unlimited-renewal-failure";
 import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
+import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 
 const failureMetadata = Schema.Struct({
   orderId: orderIdSchema,
@@ -76,7 +77,7 @@ export const sendUnlimitedRenewalFailureEmail = Effect.fn(
       orderId: input.orderId,
       paymentAttemptId: input.paymentAttemptId,
       renewalOn: input.renewalOn,
-      deploymentEnvironment: process.env.VERCEL_ENV ?? "development",
+      deploymentEnvironment: yield* deploymentStageConfig.pipe(Effect.orDie),
     }),
     sensitiveContent: true,
   });

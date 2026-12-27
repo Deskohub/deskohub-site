@@ -83,6 +83,7 @@ import {
 import { workspaceStatementConcurrency } from "../../../db/database.service";
 import { excludeDotyposReservationsById } from "../../checkout/backend/reservation/workspace-table-occupancy";
 import type { InvalidDotyposTableSeats } from "../../checkout/backend/reservation/workspace-table-selection";
+import { CoworkPassesReleaseGate } from "../../passes/backend/cowork-passes-release-gate";
 import {
   getBookingsWithCapacityClaims,
   observeCapacityInventory,
@@ -94,6 +95,7 @@ import {
 } from "../../team-table/backend/team-table-availability";
 import { TeamTableInventory } from "../../team-table/backend/team-table-inventory";
 import type { TeamTablePlan } from "../../team-table/backend/team-table-plan";
+import { TeamTableReleaseGate } from "../../team-table/backend/team-table-release-gate";
 import { AvailabilityClaims } from "./availability-claims";
 import {
   createMeetingRoomIntervalEvaluator,
@@ -194,7 +196,20 @@ export class AvailabilityGates extends Context.Service<
     readonly coworkPasses: Effect.Effect<boolean>;
     readonly teamTable: Effect.Effect<boolean>;
   }
->()("@deskohub/workspace-backend/AvailabilityGates") {}
+>()("@deskohub/workspace-backend/AvailabilityGates") {
+  /** Read from the release gates in scope. */
+  static FromReleaseGates = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const coworkPasses = yield* CoworkPassesReleaseGate;
+      const teamTable = yield* TeamTableReleaseGate;
+      return {
+        coworkPasses: coworkPasses.isOpen,
+        teamTable: teamTable.isOpen,
+      };
+    })
+  );
+}
 
 export interface IWorkspaceAvailabilityService {
   /**
@@ -283,7 +298,7 @@ const implementation = Effect.gen(function* () {
   const providerInventory = yield* makeProviderInventory;
   const workspaceReservations = yield* AvailabilityClaims;
   const gates = yield* AvailabilityGates;
-  const teamTableInventory = yield* Effect.serviceOption(TeamTableInventory);
+  const loadTeamTableInventory = yield* TeamTableInventory;
 
   const loadInventory = Effect.fn("workspaceAvailability.loadInventory")(
     function* (
@@ -389,14 +404,13 @@ const implementation = Effect.gen(function* () {
         localTableClaims,
         teamTableReservationIds: observations.teamTableReservationIds,
       };
-      const teamTableBookings =
-        input.loadTeamTableBookings && Option.isSome(teamTableInventory)
-          ? yield* teamTableInventory.value(
-              activeReservations,
-              capacityClaims,
-              yield* currentInstant
-            )
-          : [];
+      const teamTableBookings = input.loadTeamTableBookings
+        ? yield* loadTeamTableInventory(
+            activeReservations,
+            capacityClaims,
+            yield* currentInstant
+          )
+        : [];
 
       return {
         tables,
@@ -547,7 +561,7 @@ const implementation = Effect.gen(function* () {
   );
 
   const requireTeamTable = Effect.fnUntraced(function* () {
-    if (Option.isNone(teamTableInventory) || !(yield* gates.teamTable))
+    if (!(yield* gates.teamTable))
       return yield* new TeamTableAvailabilityClosed();
   });
 
@@ -640,8 +654,6 @@ const implementation = Effect.gen(function* () {
     options?: TeamTablePlanOptions
   ) {
     if (!options?.forExistingOrder) yield* requireTeamTable();
-    if (Option.isNone(teamTableInventory))
-      return yield* new TeamTableAvailabilityClosed();
     if (!isTableReservationInterval(reservation)) {
       return yield* new AvailabilityQueryInvalid({
         message: "Invalid Team Table interval",

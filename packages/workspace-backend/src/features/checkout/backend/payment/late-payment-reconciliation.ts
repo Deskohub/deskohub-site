@@ -1,18 +1,16 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Duration, Effect } from "effect";
-import { WorkspaceDatabase } from "../../../../db/database.service";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
-import { FioPollWake } from "../fio/fio-poll-wake.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import { paymentAttemptLogFields } from "../repositories/payment-attempt.repository";
-import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   type UnreportedPaymentCheck,
   UnreportedPaymentRepository,
 } from "../repositories/unreported-payment.repository";
 import { recoveryClaimTimeout } from "./late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
+import { wakeLateTransferPolls } from "./late-transfer-poll-wake";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
 import { PaymentProviders } from "./payment-provider";
 import { ProviderPaymentFinalizationService } from "./provider-payment-finalization.service";
@@ -32,8 +30,6 @@ const unreportedLookback = { hours: 7 * 24 } as const;
 const unreportedBatchLimit = 10;
 const unreportedConcurrency = 5;
 const verificationDeadline = Duration.seconds(8);
-
-const lateTransferReadSpacing = { hours: 1 } as const;
 
 /**
  * Queues every late-payment recovery again that waits without a run: its
@@ -236,29 +232,6 @@ const settleUnreportedPayments = Effect.fn(
     { concurrency: unreportedConcurrency }
   );
   return { count: settled.filter(Boolean).length, failed: failures.length };
-});
-
-/**
- * Has the bank statement read for QR payments whose window closed. Polling
- * stops with the last payable QR payment, but a transfer can arrive days later.
- */
-const wakeLateTransferPolls = Effect.fn(
-  "latePaymentReconciliation.wakeLateTransferPolls"
-)(function* (now: Temporal.Instant) {
-  const qrPayments = yield* QrPaymentRepository;
-  const polls = yield* FioPollWake;
-  const { transaction } = yield* WorkspaceDatabase;
-  const accounts = yield* qrPayments.findAccountsAwaitingLateTransfers(
-    now.subtract(lateTransferReadSpacing)
-  );
-  const [woken, failures] = yield* Effect.partition(accounts, (accountKey) =>
-    transaction(polls.wake(accountKey, { lateTransfers: true })).pipe(
-      Effect.tapError((cause) =>
-        Effect.logError("Late QR transfer read could not be queued", { cause })
-      )
-    )
-  );
-  return { count: woken.length, failed: failures.length };
 });
 
 /**

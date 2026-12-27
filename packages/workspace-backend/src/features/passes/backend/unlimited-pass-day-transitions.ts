@@ -15,7 +15,7 @@ type PassDayAttempt = Pick<
   | "passDayHoldGeneration"
   | "passDayHoldRequestedAt"
   | "dotyposReservationId"
-  | "failureCode"
+  | "holdOutcome"
 >;
 
 /** Matches the pass day only while it still holds this hold attempt. */
@@ -41,9 +41,9 @@ export const matchesPassDayAttempt = (row: PassDayAttempt) =>
           workspaceReservations.dotyposReservationId,
           row.dotyposReservationId
         ),
-    row.failureCode === null
-      ? isNull(workspaceReservations.failureCode)
-      : eq(workspaceReservations.failureCode, row.failureCode)
+    row.holdOutcome === null
+      ? isNull(workspaceReservations.holdOutcome)
+      : eq(workspaceReservations.holdOutcome, row.holdOutcome)
   );
 
 /**

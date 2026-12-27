@@ -238,15 +238,28 @@ describe("reservation mutations over the Workspace backend", () => {
     ]);
   });
 
+  test("settles a withdrawal remotely and expires the backend's cache tags", async () => {
+    remoteResult = Effect.succeed({
+      result: { outcome: "settled" },
+      invalidated: ["workspace-reservation-records"],
+    });
+
+    expect(
+      await settleAdministrationReservationWithdrawal({ reservationId })
+    ).toHaveProperty("data");
+    expect(updateTag.mock.calls).toEqual([["workspace-reservation-records"]]);
+  });
+
   test("sends the access mutation apart from its reservation", async () => {
     remoteResult = Effect.succeed({
       result: { grantState: "issued" },
-      invalidated: [],
+      invalidated: ["workspace-reservation-records"],
     });
 
     expect(
       await mutateReservationAccess({ reservationId, kind: "retry-failed" })
     ).toEqual({ data: { grantState: "issued" } });
+    expect(updateTag.mock.calls).toEqual([["workspace-reservation-records"]]);
     expect(remoteCalls).toEqual([
       {
         name: "mutateAccess",

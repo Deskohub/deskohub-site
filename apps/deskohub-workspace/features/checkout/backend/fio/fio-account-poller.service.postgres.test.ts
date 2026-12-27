@@ -2,6 +2,7 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { listFioSettlementsForAccount } from "@deskohub/workspace-backend/features/checkout/backend/repositories/fio-payment-settlement.test-utils";
 import { sql } from "drizzle-orm";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -211,7 +212,7 @@ const createHarness = () => {
     release: (orderId: string) =>
       pool.query(
         `with attempts as (
-           update payment_attempts set state = 'expired', failure_code = 'payment_unfinished_at_bank_step'
+           update payment_attempts set state = 'expired', failure_code = 'payment_unfinished_at_bank_step', unpaid_outcome = 'bank_step_unfinished'
            where order_id = $1)
          update workspace_reservations set reservation_state = 'cancelled', payment_state = 'expired', cancellation_cause = 'hold_expired'
          where id = $1`,
@@ -285,9 +286,7 @@ const createHarness = () => {
       ),
     evidence: () =>
       Effect.runPromise(
-        Effect.flatMap(FioPaymentSettlementService, (service) =>
-          service.listForAccount({ accountKey })
-        ).pipe(Effect.provide(settlements))
+        listFioSettlementsForAccount({ accountKey }).pipe(Effect.provide(db))
       ),
   };
 };

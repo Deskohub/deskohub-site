@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Logger, References } from "effect";
-import {
-  runStandaloneWorkspaceEffect,
-  setStandaloneWorkspaceObservability,
-} from "./standalone-workspace-effect";
+import { runStandaloneWorkspaceEffect } from "./standalone-workspace-effect";
+import { setStandaloneWorkspaceObservability } from "./standalone-workspace-observability";
 
 describe("runStandaloneWorkspaceEffect", () => {
   test("resolves with the effect's value and annotates its logs", async () => {

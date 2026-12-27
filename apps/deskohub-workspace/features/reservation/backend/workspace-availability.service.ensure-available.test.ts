@@ -11,12 +11,14 @@ import {
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import {
   type AvailabilityReservation,
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
 } from "@/features/reservation/backend/workspace-availability.service";
+import { unreleasedTeamTables } from "@/features/team-table/backend/team-table-services.test-utils";
 
 const meetingRoomTable = Schema.decodeUnknownSync(DotyposTableSchema)({
   _cloudId: "cloud",
@@ -79,6 +81,12 @@ const checkAvailability = async (
     ),
   };
   const availabilityLayer = WorkspaceAvailabilityService.Default.pipe(
+    Layer.provide(
+      Layer.merge(
+        unreleasedTeamTables,
+        CoworkPassesReleaseGate.fromDecision(false)
+      )
+    ),
     Layer.provide(AdvisoryAvailabilityInventory.Provider),
     Layer.provide(
       Layer.mergeAll(

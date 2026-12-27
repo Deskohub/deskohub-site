@@ -6,14 +6,13 @@ import {
   retryReservationWithdrawal,
 } from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
 import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
-import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Layer } from "effect";
-import { updateTag } from "next/cache";
 import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import {
   WithdrawalService,
   WithdrawalUnavailableError,
 } from "@/features/withdrawal/backend/withdrawal.service";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import type {
@@ -39,16 +38,6 @@ const administrationOverVercelQueues =
 type ReservationAccessMutationInput = Parameters<
   ReservationAccessAdministration["Service"]["mutate"]
 >[0];
-
-/** Expires on this deployment the cache tags the backend's write staled. */
-const expireInvalidated = <A>(mutation: {
-  readonly result: A;
-  readonly invalidated: readonly WorkspaceCacheTag[];
-}) =>
-  Effect.sync(() => {
-    for (const tag of mutation.invalidated) updateTag(tag);
-    return mutation.result;
-  });
 
 const remoteRefusal = (refusal: {
   readonly code: ReservationAdministrationError["code"];
@@ -86,7 +75,7 @@ export const cancelAdministrationReservation = (
     }).pipe(Effect.provide(administrationOverVercelQueues)),
     (client) =>
       client.cancelAdministrationReservation(input).pipe(
-        Effect.flatMap(expireInvalidated),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.map((result) => ({
           ...result,
           invoice:
@@ -118,7 +107,7 @@ export const restoreAdministrationReservation = (
     }).pipe(Effect.provide(administrationOverVercelQueues)),
     (client) =>
       client.restoreAdministrationReservation(input).pipe(
-        Effect.flatMap(expireInvalidated),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.map((result) => ({
           ...result,
           invoice:
@@ -151,7 +140,7 @@ export const settleAdministrationReservationWithdrawal = (
     ),
     (client) =>
       client.settleAdministrationReservationWithdrawal({ reservationId }).pipe(
-        Effect.flatMap(expireInvalidated),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.catchTags({
           AdminReservationWithdrawalNotFound: () =>
             Effect.fail(new ReservationWithdrawalNotFoundError()),
@@ -184,7 +173,7 @@ export const mutateAdministrationReservationAccess = (
       return client
         .mutateAdministrationReservationAccess({ reservationId, mutation })
         .pipe(
-          Effect.flatMap(expireInvalidated),
+          Effect.flatMap(updateInvalidatedTags),
           Effect.catchTag("AdminReservationAccessRefused", ({ reason }) =>
             Effect.fail(
               new ReservationAccessAdministrationError({

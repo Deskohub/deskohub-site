@@ -214,6 +214,7 @@ test("updates the profile remotely with the entered phone region", async () => {
 
 test("sends the remembered referral code and forgets it when told", async () => {
   forgetCode.mockClear();
+  update.mockClear();
   const result = await Effect.runPromise(
     withRequest(completeProfileWithTransport(completion, "cs-CZ"))
   );
@@ -226,6 +227,7 @@ test("sends the remembered referral code and forgets it when told", async () => 
     profile: { referralCode: "SYNTHETIC-REF" },
   });
   expect(forgetCode).toHaveBeenCalledTimes(1);
+  expect(update.mock.calls).toEqual(invalidated.map((tag) => [tag]));
 });
 
 test("keeps the remembered referral code when the backend keeps it", async () => {

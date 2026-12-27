@@ -52,12 +52,17 @@ export class CustomerInvoicesLoadError extends Data.TaggedError(
   readonly code: CustomerInvoiceLoadFailureCode;
 }> {}
 
-/** Logs the step's fixed code, never its cause, and fails with it. */
+/**
+ * Logs the step's fixed code and what failed, and fails with the code alone.
+ * The caller gets no cause, so this line is the only one that has it.
+ */
 export const failCustomerInvoicesLoad = (
-  code: CustomerInvoiceLoadFailureCode
+  code: CustomerInvoiceLoadFailureCode,
+  cause?: unknown
 ) =>
   Effect.logError("Customer invoices could not be loaded", {
     failureCode: code,
+    ...(cause !== undefined && { cause }),
   }).pipe(Effect.andThen(Effect.fail(new CustomerInvoicesLoadError({ code }))));
 
 /**
@@ -86,7 +91,7 @@ const authorizeCustomerInvoices = (
           ? Effect.fail(
               new CustomerInvoicesUnavailableError({ account: error })
             )
-          : failCustomerInvoicesLoad("account.authority")
+          : failCustomerInvoicesLoad("account.authority", error)
     )
   );
 
@@ -153,7 +158,9 @@ export const makeCustomerInvoiceRecords = <InvoiceFailure, DocumentFailure>({
       const list = authorize.pipe(
         Effect.flatMap((account) =>
           listForCustomer(account.dotyposCustomerId).pipe(
-            Effect.catch(() => failCustomerInvoicesLoad("invoice.read"))
+            Effect.catch((cause) =>
+              failCustomerInvoicesLoad("invoice.read", cause)
+            )
           )
         ),
         Effect.withSpan("CustomerInvoiceRecords.list")
@@ -166,7 +173,11 @@ export const makeCustomerInvoiceRecords = <InvoiceFailure, DocumentFailure>({
         const invoice = yield* findForCustomer(
           account.dotyposCustomerId,
           invoiceId
-        ).pipe(Effect.catch(() => failCustomerInvoicesLoad("invoice.read")));
+        ).pipe(
+          Effect.catch((cause) =>
+            failCustomerInvoicesLoad("invoice.read", cause)
+          )
+        );
         if (!invoice) return yield* new CustomerInvoiceNotFoundError();
         return invoice;
       });
@@ -179,8 +190,8 @@ export const makeCustomerInvoiceRecords = <InvoiceFailure, DocumentFailure>({
           return yield* new CustomerInvoiceNotFoundError();
         }
         const document = yield* findCorrectiveDocument(invoice.id).pipe(
-          Effect.catch(() =>
-            failCustomerInvoicesLoad("corrective-document.read")
+          Effect.catch((cause) =>
+            failCustomerInvoicesLoad("corrective-document.read", cause)
           )
         );
         // A cancellation always has its corrective document; a missing one
