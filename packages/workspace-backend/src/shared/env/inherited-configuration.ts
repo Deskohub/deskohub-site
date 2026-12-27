@@ -1,4 +1,4 @@
-import { ConfigProvider, Effect, type Layer } from "effect";
+import { Config, ConfigProvider, Effect, type Layer } from "effect";
 
 /** Where effects read their settings from. */
 export type Configuration = Layer.Layer<never>;
@@ -13,3 +13,7 @@ export const inheritedConfiguration: Effect.Effect<Configuration> = Effect.map(
   ConfigProvider.ConfigProvider,
   ConfigProvider.layer
 );
+
+/** Report unavailable host settings without exposing the provider to callers. */
+export const configurationSourceError = (message: string) =>
+  new Config.ConfigError(new ConfigProvider.SourceError({ message }));

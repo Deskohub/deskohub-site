@@ -2,7 +2,7 @@ import type {
   NexiHostedPaymentPageStateCode,
   NexiHostedPaymentStep,
 } from "../errors";
-import type { NexiBuildResponse } from "./nexi-build-api";
+import type { NexiBuildResponse, NexiCardFormFaults } from "./nexi-build-api";
 
 // Pure model of the Nexi XPay hosted payment page as seen through Playwright AI
 // snapshots and the session's response log. The driver polls this model; it
@@ -242,10 +242,7 @@ export type NexiHostedPageObservation = {
   // Card-data saves Nexi rejected since the driver started this payment.
   readonly cardDataRejections: number;
   /** What Nexi's server failed at for the card form, in this payment. */
-  readonly cardFormFaults: {
-    readonly browserCheckFailed: boolean;
-    readonly failedFields: readonly string[];
-  };
+  readonly cardFormFaults: NexiCardFormFaults;
   /** Nexi didn't deliver the script of the challenge page it opened last. */
   readonly challengeScriptMissing: boolean;
   readonly isReturnUrl: boolean;
@@ -322,17 +319,23 @@ export const classifyNexiHostedPage = (
     // from a slow transition.
     if (observation.cardDataRejections > 0)
       return { kind: "card-submission-rejected" };
-    const { browserCheckFailed, failedFields } = observation.cardFormFaults;
+    const { browserCheckFailed, failedFields, formSetupFailed } =
+      observation.cardFormFaults;
+    const ready = cardFields.every((field) => field?.enabled === true);
+    const isNexiPage =
+      observation.url !== undefined && isNexiHostedPaymentUrl(observation.url);
     return {
       kind: "card-entry",
       providerServerError:
-        browserCheckFailed ||
-        nexiCardFields.some(
-          (field) =>
-            findNexiCardField(nodes, field) === undefined &&
-            failedFields.includes(field.toUpperCase())
-        ),
-      ready: cardFields.every((field) => field?.enabled === true),
+        isNexiPage &&
+        (browserCheckFailed ||
+          (!ready && formSetupFailed) ||
+          nexiCardFields.some(
+            (field) =>
+              findNexiCardField(nodes, field) === undefined &&
+              failedFields.includes(field.toUpperCase())
+          )),
+      ready,
     };
   }
 

@@ -2,13 +2,13 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   CustomerTeamTableOfferings,
   CustomerTeamTableQuote,
 } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Option, Schema } from "effect";
-import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import {
   peeking,
   testPeekedStandings,
