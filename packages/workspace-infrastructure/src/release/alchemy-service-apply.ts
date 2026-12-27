@@ -81,6 +81,10 @@ export const alchemyStackCommand = (
     {
       cwd: packageRoot,
       env: {
+        // Alchemy's launcher runs under Node unless this names Bun, which
+        // only `bun run` sets. The release deploys with the pinned Bun
+        // whichever way it was started.
+        npm_execpath: process.execPath,
         [releaseWriterVariable]: request.writer,
         [releaseRestoreAbsenceVariable]:
           request.scope === "absence" ? "true" : undefined,
@@ -95,13 +99,17 @@ export const alchemyStackCommand = (
       // Forwarded to stderr: the release command's stdout is its result.
       stdout: "pipe",
       stderr: "inherit",
+      // GitHub kills a cancelled step 10 seconds after its first signal. The
+      // run must end well before that to record what its deploy left behind.
+      forceKillAfter: "5 seconds",
     }
   );
 
 /**
  * A stack apply that runs one command per request and checks its exit. A
- * command that never started changed nothing; once the process exists,
- * any failure leaves the outcome unknown.
+ * plan changes no resource the stack declares, and a command that never
+ * started did nothing, so either failure deployed nothing. Once a deploy's process exists, any failure
+ * leaves the outcome unknown.
  */
 export const commandServiceApply = (
   command: (request: StackApplyRequest) => ChildProcess.Command
@@ -121,18 +129,23 @@ export const commandServiceApply = (
                 outcome,
                 reason,
               });
+          const failedRun = failed(
+            request.action === "plan" ? "not-started" : "unknown"
+          );
           return spawner.spawn(command(request)).pipe(
             Effect.mapError((error) => failed("not-started")(error.message)),
             Effect.flatMap((handle) =>
               exitCodeWithOutputOnStderr(handle, stdio).pipe(
-                Effect.mapError((error) => failed("unknown")(error.message))
+                Effect.mapError((error) => failedRun(error.message))
               )
             ),
             Effect.flatMap((exitCode) =>
               exitCode === 0
                 ? Effect.void
                 : Effect.fail(
-                    failed("unknown")(`The apply exited with code ${exitCode}`)
+                    failedRun(
+                      `The ${request.action} exited with code ${exitCode}`
+                    )
                   )
             ),
             Effect.scoped

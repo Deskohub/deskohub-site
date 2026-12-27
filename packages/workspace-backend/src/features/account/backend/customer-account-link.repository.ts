@@ -66,10 +66,13 @@ interface ICustomerAccountLinkRepository {
   readonly hasPendingProvisioning: (
     ids: readonly string[]
   ) => Effect.Effect<boolean, CustomerAccountLinkError>;
-  /** Clears a create intent only when its provider write was definitively rejected. */
-  readonly cancelCreate: (
+  /**
+   * Clears exactly this intent, and only once its provider write can no longer
+   * take effect: a create Dotypos rejected, or a reservation confirmed expired.
+   */
+  readonly cancelProvisioning: (
     accountId: CustomerAccountId,
-    provisioningId: string
+    intent: PendingProvisioning
   ) => Effect.Effect<void, CustomerAccountLinkError>;
   /**
    * A signup referral is written in the link's transaction and only when this
@@ -181,17 +184,22 @@ export class CustomerAccountLinkRepository extends Context.Service<
         }
       );
 
-      const cancelCreate = Effect.fn(
-        "CustomerAccountLinkRepository.cancelCreate"
-      )((accountId: CustomerAccountId, provisioningId: string) =>
+      const cancelProvisioning = Effect.fn(
+        "CustomerAccountLinkRepository.cancelProvisioning"
+      )((accountId: CustomerAccountId, intent: PendingProvisioning) =>
         db
           .update(customerAccounts)
           .set({ provisioningId: null, pendingDotyposCustomerId: null })
           .where(
             and(
               eq(customerAccounts.id, accountId),
-              eq(customerAccounts.provisioningId, provisioningId),
-              isNull(customerAccounts.pendingDotyposCustomerId),
+              eq(customerAccounts.provisioningId, intent.id),
+              intent.customerId === null
+                ? isNull(customerAccounts.pendingDotyposCustomerId)
+                : eq(
+                    customerAccounts.pendingDotyposCustomerId,
+                    intent.customerId
+                  ),
               isNull(customerAccounts.deletedAt)
             )
           )
@@ -326,7 +334,7 @@ export class CustomerAccountLinkRepository extends Context.Service<
       );
 
       return {
-        cancelCreate,
+        cancelProvisioning,
         claim,
         find,
         hasPendingProvisioning,

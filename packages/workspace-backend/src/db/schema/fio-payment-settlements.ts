@@ -81,7 +81,7 @@ export const fioPaymentSettlements = pgTable(
     check(
       "fio_payment_settlements_reference_check",
       sql`(${t.orderId} is null) = (${t.paymentAttemptId} is null)
-        and (${t.disposition} = 'discrepancy' or ${t.orderId} is not null)
+        and (${t.disposition} in ('discrepancy', 'refunded') or ${t.orderId} is not null)
         and (${t.orderId} is null or ${t.variableSymbol} is not null)`
     ),
     check(

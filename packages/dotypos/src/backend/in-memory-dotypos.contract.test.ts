@@ -363,8 +363,7 @@ describe("in-memory Dotypos agrees with Live on recorded response shapes", () =>
   test("reassigns and replays a confirmed booking without changing its details", async () => {
     const input = {
       reservationId: reservationId("confirmed"),
-      expectedBooking: fixtureBooking,
-      expectedNoteLine: reservationMarker,
+      expectedCustomerId: fixtureBooking.customerId,
       customerId: customerId("new-holder"),
     };
     const result = await agree(
@@ -388,7 +387,7 @@ describe("in-memory Dotypos agrees with Live on recorded response shapes", () =>
         sameVersion: true,
         status: "CONFIRMED",
         customerId: input.customerId,
-        note: input.expectedNoteLine,
+        note: reservationMarker,
       },
     });
   });

@@ -22,6 +22,7 @@ export const passkeySignInFailureMessage = (
     PasskeyCeremonyBusy: failed,
     PasskeyRejected: failed,
     PasskeyCeremonyFailed: failed,
+    PasskeyUnconfirmed: failed,
   });
 };
 
@@ -34,6 +35,7 @@ export const addPasskeyFailureMessage = (
     PasskeyNotSupported: () => m.passkey_unsupported({}, { locale }),
     PasskeyAlreadyRegistered: () =>
       m.passkey_add_already_registered({}, { locale }),
+    PasskeyUnconfirmed: () => m.passkey_add_unconfirmed({}, { locale }),
     PasskeyNoCredential: failed,
     PasskeyCancelled: failed,
     PasskeyCeremonyBusy: failed,

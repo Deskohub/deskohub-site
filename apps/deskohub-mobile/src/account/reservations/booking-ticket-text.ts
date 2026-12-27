@@ -15,6 +15,7 @@ import type {
 } from "./booking-ticket";
 import type {
   TicketBadgeKind,
+  TicketMoneyNote,
   TicketPriceNote,
   TicketReason,
   TicketStep,
@@ -78,6 +79,8 @@ const reasonTone = {
   cancelled: "neutral",
   refund: "warning",
   "email-late": "warning",
+  "access-pending": "neutral",
+  "access-failed": "warning",
 } as const satisfies Record<TicketReason, TicketReasonTone>;
 
 const reasonText = (reason: TicketReason, locale: AppLocale) =>
@@ -87,6 +90,8 @@ const reasonText = (reason: TicketReason, locale: AppLocale) =>
     cancelled: m.reservationStatusCancelled,
     refund: m.reservations_reason_refund,
     "email-late": m.reservations_reason_email_late,
+    "access-pending": m.reservations_reason_access_pending,
+    "access-failed": m.reservations_reason_access_failed,
   })[reason]({}, { locale });
 
 export const countdownText = (
@@ -131,6 +136,14 @@ export const ticketLead = (
         )
       ),
   });
+
+/** What happens to the money of an order that is booked again. */
+export const moneyNoteText = (note: TicketMoneyNote, locale: AppLocale) =>
+  ({
+    refund: m.reservations_refund_note,
+    "unfinished-bank-step": m.reservations_unfinished_bank_step_note,
+    "transfer-may-arrive": m.reservations_transfer_may_arrive_note,
+  })[note]({}, { locale });
 
 const stepTitle = ({ name, state }: TicketStep, locale: AppLocale): string =>
   ({

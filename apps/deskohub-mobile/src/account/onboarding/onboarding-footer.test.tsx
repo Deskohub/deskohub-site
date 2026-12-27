@@ -1,5 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { Option } from "effect";
+import { CustomerViewError } from "../../customer-api/customer-view-error";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { ProfileSubmitState } from "../profile/profile-save";
 
@@ -8,6 +9,7 @@ mock.module("expo-router", () =>
 );
 
 const { Button } = await import("../../ui/controls");
+const { Notice } = await import("../../ui/notice");
 const { OnboardingForm } = await import("./onboarding-form");
 const { ActionFooter } = await import("../../ui/action-footer");
 const { elementTree, find, findAll, hostTree } = await import(
@@ -81,5 +83,35 @@ test.each(["about-you", "billing"] as const)(
     expect(button?.props.label).toBe(label);
     button?.props.onPress();
     expect(onPress).toHaveBeenCalledTimes(1);
+  }
+);
+
+test.each([
+  ["not saved", ProfileSubmitState.NotSaved(), "error"],
+  [
+    "unknown",
+    ProfileSubmitState.Failed({ error: CustomerViewError.Unconfirmed() }),
+    "warning",
+  ],
+] as const)(
+  "a create left %s shows a notice and offers another try",
+  (_, state, tone) => {
+    const tree = elementTree(OnboardingFooter, {
+      step: "billing",
+      state,
+      shownFields: [],
+      label: "Create profile",
+      busyLabel: "Creating",
+      onPress: () => undefined,
+      locale: "en-US",
+      wide: false,
+    });
+    expect(find(tree, Notice)?.props).toMatchObject({
+      tone,
+      message: expect.any(String),
+    });
+    const button = find(tree, Button)?.props;
+    expect(button?.icon).toBeDefined();
+    expect(button?.busy).toBe(false);
   }
 );

@@ -59,6 +59,7 @@ import type {
   CampaignRecipientStatus,
   CampaignStatus,
 } from "../campaign-states";
+import { campaignLocaleEntries } from "../recipient-locale";
 
 export const everyoneFilter: AudienceFilter = {
   _tag: "Group",
@@ -115,6 +116,46 @@ type SeededRecipient = {
   readonly failureCode?: string;
 };
 
+/**
+ * `content` as the Email Library document that says the same: one written
+ * body per language.
+ */
+export const writtenEmailDocumentFixture = (input: {
+  readonly purpose: CampaignPurpose;
+  readonly content: CampaignLocalizedContent;
+}): typeof EmailDocument.Encoded => {
+  const text = (value: string) =>
+    value === "" ? [] : [{ _tag: "Text" as const, text: value }];
+  const contents = campaignLocaleEntries(input.content);
+  return {
+    purpose: input.purpose,
+    templateKey: "workspace",
+    values: [],
+    structure: [
+      {
+        _tag: "WrittenBody",
+        id: "body",
+        bodies: Object.fromEntries(
+          contents.map(([locale, { body }]) => [locale, body])
+        ),
+      },
+    ],
+    translations: Object.fromEntries(
+      contents.map(([locale, { subject, preheader, operationalReason }]) => [
+        locale,
+        {
+          subject: text(subject),
+          preheader: text(preheader),
+          texts: {},
+          ...(operationalReason !== undefined && {
+            operationalReason: text(operationalReason),
+          }),
+        },
+      ])
+    ),
+  };
+};
+
 /** Inserts a send of `campaignId` with its frozen recipients. */
 const insertSend = Effect.fn("insertCampaignFixtureSend")(function* (
   db: WorkspaceDatabaseClient,
@@ -125,6 +166,7 @@ const insertSend = Effect.fn("insertCampaignFixtureSend")(function* (
     readonly automationVersionId?: AutomationVersionId;
     readonly purpose: CampaignPurpose;
     readonly content: CampaignLocalizedContent;
+    readonly frozenEmailVersionId?: EmailVersionId;
     readonly deliveryAttempt?: number;
     readonly recipients: readonly SeededRecipient[];
   }
@@ -135,6 +177,7 @@ const insertSend = Effect.fn("insertCampaignFixtureSend")(function* (
       id: input.sendId,
       campaignId: input.campaignId,
       automationVersionId: input.automationVersionId,
+      frozenEmailVersionId: input.frozenEmailVersionId,
       audienceFilter: everyoneFilter,
       contentHash: hashCampaignContent({
         purpose: input.purpose,
@@ -173,6 +216,11 @@ export const insertCampaignSendFixture = Effect.fn("insertCampaignSendFixture")(
       readonly status?: CampaignStatus;
       readonly deliveryAttempt?: number;
       readonly content?: CampaignLocalizedContent;
+      /** The library email the campaign sends in place of its own content. */
+      readonly publishedEmail?: {
+        readonly emailId: EmailId;
+        readonly versionId: EmailVersionId;
+      };
       readonly recipients: readonly SeededRecipient[];
     }
   ) {
@@ -183,7 +231,8 @@ export const insertCampaignSendFixture = Effect.fn("insertCampaignSendFixture")(
         title: "Autumn news",
         purpose: input.purpose,
         templateKey: "workspace",
-        content,
+        content: input.publishedEmail ? {} : content,
+        emailId: input.publishedEmail?.emailId,
         status: input.status ?? "sending",
       })
       .returning();
@@ -193,6 +242,7 @@ export const insertCampaignSendFixture = Effect.fn("insertCampaignSendFixture")(
       ...input,
       campaignId: campaign.id,
       content,
+      frozenEmailVersionId: input.publishedEmail?.versionId,
     });
     return { campaignId: campaign.id, sendId };
   }
@@ -336,9 +386,6 @@ export const seedPublishedEmail = async (
   readonly emailId: EmailId;
   readonly versionId: EmailVersionId;
 }> => {
-  const published = Schema.decodeUnknownSync(EmailDocumentForPublication)(
-    input.document
-  );
   const [email] = await Effect.runPromise(
     db
       .insert(emails)
@@ -349,19 +396,33 @@ export const seedPublishedEmail = async (
       .returning({ id: emails.id })
   );
   assert(email, "Expected an inserted email");
+  const versionId = await publishEmailVersion(db, email.id, input.document);
+  return { emailId: email.id, versionId };
+};
+
+/** Publishes `document` as version `versionNumber` of the email. */
+export const publishEmailVersion = async (
+  db: WorkspaceDatabaseClient,
+  emailId: EmailId,
+  document: typeof EmailDocument.Encoded,
+  versionNumber = 1
+): Promise<EmailVersionId> => {
+  const published = Schema.decodeUnknownSync(EmailDocumentForPublication)(
+    document
+  );
   const [version] = await Effect.runPromise(
     db
       .insert(emailVersions)
       .values({
-        emailId: email.id,
-        versionNumber: 1,
+        emailId,
+        versionNumber,
         document: published,
         requiredValueNames: [...requiredEmailValueNames(published)],
       })
       .returning({ id: emailVersions.id })
   );
   assert(version, "Expected an inserted email version");
-  return { emailId: email.id, versionId: version.id };
+  return version.id;
 };
 
 /** Inserts a synthetic cowork discount that Email Library values can issue codes from. */

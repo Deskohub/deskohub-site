@@ -8,6 +8,10 @@ import {
   AdministrationLegacyUsername,
   type AdministrationLegacyUsernameType,
 } from "@deskohub/workspace-admin-api";
+import {
+  type RecordedEnd,
+  recordingEnd,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -347,16 +351,15 @@ describe.skipIf(!testDatabase)(
             .from(manualInvoiceActors)
             .where(inArray(manualInvoiceActors.invoiceId, legacyInvoices));
 
-          const applied = yield* backfill({
+          const link = {
             legacyUsername,
             email: target.email,
             dryRun: false,
-          });
-          const rerun = yield* backfill({
-            legacyUsername,
-            email: target.email,
-            dryRun: false,
-          });
+          };
+          const ends: RecordedEnd[] = [];
+          const operation = "administrators.backfillLegacyAdministrator";
+          const applied = yield* recordingEnd(operation, backfill(link), ends);
+          const rerun = yield* recordingEnd(operation, backfill(link), ends);
           const reassigned = yield* backfill({
             legacyUsername,
             email: other.email,
@@ -418,6 +421,7 @@ describe.skipIf(!testDatabase)(
             actorsAfterDryRun,
             applied,
             rerun,
+            ends,
             reassigned,
             storedSessions,
             storedEvents,
@@ -446,6 +450,10 @@ describe.skipIf(!testDatabase)(
       expect(outcome.actorsAfterDryRun).toEqual([]);
 
       expect(outcome.applied).toEqual({ ...outcome.dryRun, dryRun: false });
+      expect(outcome.ends).toEqual([
+        { outcome: "succeeded" },
+        { outcome: "replayed" },
+      ]);
       expect(outcome.rerun).toEqual({
         dryRun: false,
         administratorRole: "already_granted",

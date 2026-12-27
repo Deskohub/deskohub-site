@@ -17,6 +17,7 @@ import type { AdministrationCustomerSummary } from "./administration.service";
 import { customerListQuery } from "./customer-list-query";
 import { AdministrationCustomerTable } from "./customer-table";
 import { formatAdministrationDateTime } from "./formatters";
+import { m } from "./i18n";
 
 const customerSummary = (
   id: string,
@@ -210,7 +211,7 @@ describe("AdministrationCustomerTable", () => {
     );
 
     expect(
-      view.getByText("Zatím žádný zákazník nemá rezervaci.")
+      view.getByText(m.administrationCustomerListEmpty({}, { locale: "cs-CZ" }))
     ).toBeDefined();
   });
 });

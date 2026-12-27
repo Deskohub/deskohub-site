@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import type { E2EBrowserSession } from "../browser-session";
 import type { WorkspaceE2EConfig } from "../config";
+import type { WorkspaceE2EError } from "../errors";
 import { assert } from "../runtime";
 import type { CheckoutData } from "../types";
 import { readMockHostedPaymentUrl } from "./mock-payment-url";
@@ -10,37 +11,36 @@ import {
   waitForReturnedPaymentTabToClose,
 } from "./payment";
 
-export const completeHostedPayment = ({
+export const completeHostedPayment = <R = never>({
+  beforeAuthorization = Effect.void,
   config,
   data,
   hostedPaymentPage,
   outcome = "approved",
-  onNexiAuthorizationRequested,
   session,
 }: {
+  /** Runs just before the provider is asked to authorize the payment. */
+  readonly beforeAuthorization?: Effect.Effect<void, WorkspaceE2EError, R>;
   readonly config: WorkspaceE2EConfig;
   readonly data: CheckoutData;
   readonly hostedPaymentPage: HostedPaymentPage;
   readonly outcome?: "approved" | "declined";
-  readonly onNexiAuthorizationRequested?: () => void;
   readonly session: E2EBrowserSession;
-}) => {
+}): Effect.Effect<void, WorkspaceE2EError, R> => {
   const { baseUrl, timeouts } = config;
   if (hostedPaymentPage.provider === "nexi") {
     return completeNexiHostedPayment({
+      beforeAuthorization,
       challengeOutcome: outcome === "approved" ? "authenticated" : "failed",
       data,
       hostedPaymentPage,
-      ...(onNexiAuthorizationRequested
-        ? { onPaymentAuthorizationRequested: onNexiAuthorizationRequested }
-        : {}),
       session,
       timeouts,
     });
   }
   const name =
     outcome === "approved" ? "Approve test payment" : "Decline test payment";
-  return session
+  const submit = session
     .use("submit mock hosted payment", async (page) => {
       assert(
         page === hostedPaymentPage.page &&
@@ -60,4 +60,5 @@ export const completeHostedPayment = ({
         })
       )
     );
+  return Effect.andThen(beforeAuthorization, submit);
 };

@@ -1,4 +1,5 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { reportReplayedAnswer } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { remainingPassRefundValue } from "@deskohub/workspace-domain/features/passes/admin/pass-adjustments";
@@ -13,6 +14,11 @@ import {
   passPurchases,
   paymentAttempts,
 } from "../../../db/schema";
+import type { PassTransferProgress } from "../../../db/schema/pass-administration-changes";
+import {
+  admitPassHolder,
+  findPassHolderAccount,
+} from "../../account/backend/customer-account-by-email";
 import { type PassChangeRequest, passChangeSchema } from "./pass-change";
 
 export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
@@ -21,6 +27,7 @@ export class PassChangeRefused extends Data.TaggedError("PassChangeRefused")<{
     | "changed"
     | "pending-change"
     | "successor-present"
+    | "overlapping-pass"
     | "invalid-validity"
     | "refund-limit"
     | "first-use"
@@ -52,8 +59,30 @@ export const lockPassForChange = Effect.fn("lockPassForChange")(function* (
   return { order, purchase };
 });
 
+/**
+ * The change as asked, naming the login a new holder's address got meanwhile.
+ * A run that found none made up an account id, which no other run shares.
+ */
+const nameNewHolder = Effect.fnUntraced(function* (
+  change: PassChangeRequest["change"],
+  newLoginEmail: string | undefined
+) {
+  if (newLoginEmail === undefined || !("holderAccountId" in change))
+    return change;
+  const holderAccountId = yield* findPassHolderAccount(newLoginEmail);
+  return holderAccountId ? { ...change, holderAccountId } : change;
+});
+
+/**
+ * The record of a request that was sent before, or nothing for a new one.
+ * Read it inside the lock its first run records the change under.
+ */
 export const readPassChangeReplay = Effect.fn("readPassChangeReplay")(
-  function* (input: PassChangeRequest, actorAccountId: CustomerAccountId) {
+  function* (
+    input: PassChangeRequest,
+    actorAccountId: CustomerAccountId,
+    newLoginEmail?: string
+  ) {
     const { db } = yield* WorkspaceTransaction;
     const [change] = yield* db
       .select()
@@ -64,9 +93,13 @@ export const readPassChangeReplay = Effect.fn("readPassChangeReplay")(
       change.actorAccountId !== actorAccountId ||
       change.passId !== input.passId ||
       change.reason !== input.reason ||
-      !sameChange(change.change, input.change)
+      !sameChange(
+        change.change,
+        yield* nameNewHolder(input.change, newLoginEmail)
+      )
     )
       return yield* new PassChangeRefused({ reason: "changed" });
+    if (change.completedAt) yield* reportReplayedAnswer;
     return change;
   }
 );
@@ -75,7 +108,8 @@ export const insertPassChange = Effect.fn("insertPassChange")(function* (
   input: PassChangeRequest,
   actor: AdministratorAccountActor,
   now: Temporal.Instant,
-  outcome: "pending" | "completed"
+  outcome: "pending" | "completed",
+  transferProgress?: PassTransferProgress
 ) {
   const { db } = yield* WorkspaceTransaction;
   const [record] = yield* db
@@ -89,12 +123,30 @@ export const insertPassChange = Effect.fn("insertPassChange")(function* (
       reason: input.reason,
       requestedAt: now,
       completedAt: outcome === "completed" ? now : null,
+      transferProgress,
     })
     .onConflictDoNothing()
     .returning();
   if (!record)
     return yield* new PassChangeRefused({ reason: "pending-change" });
   return record;
+});
+
+/**
+ * Gives the pass's new holder a login if they have none, in the transaction
+ * that records the change, so a refused change leaves none behind. Returns
+ * the change naming the account that holds the pass.
+ */
+export const admitNewHolder = Effect.fn("admitNewHolder")(function* <
+  Change extends { readonly holderAccountId: CustomerAccountId },
+>(change: Change, newLoginEmail: string | undefined) {
+  const holderAccountId = yield* admitPassHolder({
+    accountId: change.holderAccountId,
+    newLoginEmail,
+  });
+  if (!holderAccountId)
+    return yield* new PassChangeRefused({ reason: "holder-unavailable" });
+  return { ...change, holderAccountId };
 });
 
 export const requireNoPendingPassChange = Effect.fn(

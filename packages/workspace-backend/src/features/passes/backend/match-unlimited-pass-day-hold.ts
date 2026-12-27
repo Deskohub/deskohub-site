@@ -1,6 +1,7 @@
 import type {
   DotyposCustomerId,
   DotyposReservation,
+  DotyposReservationId,
   DotyposTableId,
 } from "@deskohub/dotypos";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
@@ -31,7 +32,25 @@ export const hasUnlimitedPassDayMarker = (
     ?.split("\n")
     .includes(formatPassDayMarker(passId, serviceDate, generation)) ?? false;
 
-/** Matches the booking facts required when settling a marked attempt. */
+/**
+ * An attached pass day is the booking with its number, still held for its
+ * customer. Staff may change that booking's note, table, times and seats in
+ * Dotypos, so none of them identifies it.
+ */
+export const isAttachedPassDayBooking = (
+  record: Pick<DotyposReservation, "id" | "_customerId">,
+  attached: {
+    readonly reservationId: DotyposReservationId;
+    readonly customerId: DotyposCustomerId;
+  }
+) =>
+  record.id === attached.reservationId &&
+  record._customerId === attached.customerId;
+
+/**
+ * Matches a booking that is still exactly as Workspace made it. An unattached
+ * attempt has no other identity, and automatic moves refuse a day staff edited.
+ */
 export const matchesUnlimitedPassDayHold = (
   record: Pick<
     DotyposReservation,

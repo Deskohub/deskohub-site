@@ -235,6 +235,33 @@ describe("openingCoworkDraft", () => {
     );
   });
 
+  test("booking the same choices again later doesn't bring back the date picked before", async () => {
+    const { offerings, booked } = await opening();
+    const choices = {
+      selection: { ...booked.selection, date: undefined },
+    };
+    const draft = (visit: string) =>
+      openingCoworkDraft({
+        kept: Option.some({
+          seed: bookingPreselectionKey(
+            Option.some({ ...choices, visit: "first" })
+          ),
+          draft: selectCoworkDate(
+            defaultCoworkDraft(offerings),
+            booked.selection.date
+          ),
+        }),
+        preselection: Option.some({ ...choices, visit }),
+        offerings,
+      });
+
+    expect(draft("first").date).toEqual(Option.some(booked.selection.date));
+    expect(draft("second")).toMatchObject({
+      tier: "reserved-desk",
+      date: Option.none(),
+    });
+  });
+
   test("a new preselection replaces the kept draft; none keeps it", async () => {
     const { offerings, booked } = await opening();
     const earlier = selectCoworkDate(

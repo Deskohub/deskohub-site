@@ -187,6 +187,7 @@ describe.skipIf(!testDatabase)(
         },
         customerNotice: "not_owed",
         reservation: "none",
+        passStaysActive: null,
       });
       expect(first.outcome).toBe("cancelled");
       expect(first.cancellation.correctiveDocumentNumber).toMatch(
@@ -245,6 +246,90 @@ describe.skipIf(!testDatabase)(
       expect(
         firstDelivered.claims.map(({ audience }) => audience).toSorted()
       ).toEqual(["customer", "internal"]);
+    });
+
+    const today = Temporal.Now.plainDateISO("Europe/Prague");
+    const tomorrow = today.add({ days: 1 }).toString();
+    const past = today.subtract({ days: 5 }).toString();
+    const future = today.add({ days: 5 }).toString();
+    const later = today.add({ days: 40 }).toString();
+
+    test.each([
+      { product: "unlimited", validFrom: past, validUntil: later, stays: true },
+      {
+        product: "entry-pack",
+        validFrom: past,
+        validUntil: later,
+        stays: true,
+      },
+      // Paid but not started yet.
+      {
+        product: "unlimited",
+        validFrom: future,
+        validUntil: later,
+        stays: true,
+      },
+      // `validUntil` is the day after the last day: today is the last day.
+      {
+        product: "unlimited",
+        validFrom: past,
+        validUntil: tomorrow,
+        stays: true,
+      },
+      // Its status stays active after its last day, which was yesterday.
+      { product: "unlimited", validFrom: past, validUntil: today.toString() },
+      { product: "unlimited", validFrom: "2026-01-01", validUntil: past },
+      { product: "unlimited", status: "withdrawn" },
+      { product: "unlimited", status: "cancelled" },
+      { product: "entry-pack", status: "depleted" },
+    ] as const)(
+      "plans for the pass the invoice bills: %o",
+      async ({ product, stays, ...pass }) => {
+        const invoice = await kit.issuePassInvoice({
+          product,
+          status: "active",
+          validFrom: past,
+          validUntil: later,
+          ...pass,
+        });
+
+        const plan = await makeService().run((service) =>
+          service.plan(invoice.id)
+        );
+
+        expect(plan).toMatchObject({
+          reservation: "none",
+          passStaysActive: stays ? product : null,
+        });
+      }
+    );
+
+    test("cancelling an active pass's invoice leaves the pass as it was", async () => {
+      const actor = await kit.makeActor("service-pass");
+      const invoice = await kit.issuePassInvoice({
+        product: "unlimited",
+        status: "active",
+        validFrom: past,
+        validUntil: later,
+      });
+      const { run } = makeService();
+      const readPass = () =>
+        kit.query("select * from pass_purchases where id = $1", [
+          invoice.orderId,
+        ]);
+      const before = await readPass();
+
+      const cancelled = await run((service) =>
+        service.cancelStandalone({
+          invoiceId: invoice.id,
+          actor,
+          confirmedCustomerNotice: false,
+        })
+      );
+
+      expect(cancelled.outcome).toBe("cancelled");
+      expect(before).toHaveLength(1);
+      expect(await readPass()).toEqual(before);
     });
 
     test("an unreadable invoice document fails document_unavailable before anything is written", async () => {

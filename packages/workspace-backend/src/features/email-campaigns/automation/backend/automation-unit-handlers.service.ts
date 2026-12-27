@@ -85,7 +85,11 @@ export class AutomationUnitHandlers extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         CoworkPassesReleaseGateForReminders,
-        PassReminderReads.Default.pipe(Layer.provide(WorkspaceDatabase.Default))
+        PassReminderReads.Default.pipe(
+          Layer.provide(
+            Layer.merge(WorkspaceDatabase.Default, WorkspaceDotyposLayer)
+          )
+        )
       )
     )
   );

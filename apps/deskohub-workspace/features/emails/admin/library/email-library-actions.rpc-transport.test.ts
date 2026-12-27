@@ -92,13 +92,14 @@ describe("reusable email writes over the Workspace backend", () => {
   test("sends the draft encoded and returns the published version", async () => {
     remoteResult = Effect.succeed({
       result: { publishedVersion: 4 },
-      invalidated: [],
+      invalidated: ["workspace-cdn:all"],
     });
 
     await expect(
       writeReusableEmail({ emailId, draft, publish: true })
     ).resolves.toEqual({ data: { publishedVersion: 4 } });
     expect(remoteCalls).toHaveBeenCalledWith({ emailId, draft, publish: true });
+    expect(updateTag.mock.calls).toEqual([["workspace-cdn:all"]]);
   });
 
   test.each([

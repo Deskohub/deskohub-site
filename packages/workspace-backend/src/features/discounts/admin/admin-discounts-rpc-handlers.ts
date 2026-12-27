@@ -8,13 +8,13 @@ import {
   type AdminVoucher as AdminVoucherWire,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import { answerUnavailable } from "../../../shared/answer-unavailable";
 import {
   CalendarResourceConfigLive,
   WorkspaceGoogleCalendarLayer,
 } from "../../../shared/backend/config/google-calendar.config";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
-import { RequireAdministratorLive } from "../../account/auth/rpc-session";
-import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
+import { RequireAdministratorDefault } from "../../account/auth/rpc-session";
 import {
   type AdminDiscount,
   type AdminDiscountCode,
@@ -81,11 +81,9 @@ const dashboardToWire = <Page extends Partial<DiscountAdminDashboard>>(
 });
 
 /** Storage, Dotypos, and calendar failures, and defects, read as discounts being unavailable. */
-const unavailableUnlessAnswered = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.mapError(() => new AdminDiscountsUnavailable()),
-    Effect.catchDefect(() => Effect.fail(new AdminDiscountsUnavailable()))
-  );
+const unavailableUnlessAnswered = answerUnavailable(
+  () => new AdminDiscountsUnavailable()
+);
 
 const found = <A>(record: A) => ({ kind: "found" as const, record });
 const absentWhenMissing = <A, E, R>(
@@ -200,13 +198,13 @@ export const adminDiscountsRpcHandlersOver = <E, R>(
           ),
           // The Admin UI settles its own pages and calendar source.
           Effect.map((result) => ({ result, invalidated: [] })),
-          Effect.mapError((cause) => {
-            const refusal = discountMutationRefusal(cause);
-            return refusal === undefined
-              ? new AdminDiscountsUnavailable()
-              : new AdminDiscountMutationRefused(refusal);
-          }),
-          Effect.catchDefect(() => Effect.fail(new AdminDiscountsUnavailable()))
+          answerUnavailable(
+            () => new AdminDiscountsUnavailable(),
+            (failure) => {
+              const refusal = discountMutationRefusal(failure);
+              return refusal && new AdminDiscountMutationRefused(refusal);
+            }
+          )
         ),
     })
   );
@@ -228,5 +226,5 @@ export const AdminDiscountsRpcHandlers = Layer.mergeAll(
       )
     )
   ),
-  RequireAdministratorLive.pipe(Layer.provide(AccountRoleGrants.Default))
+  RequireAdministratorDefault
 );

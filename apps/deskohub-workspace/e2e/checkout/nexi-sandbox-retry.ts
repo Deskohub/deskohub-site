@@ -68,7 +68,8 @@ export const decideNexiSandboxRetry = ({
   error,
   requireNoAuthorization = false,
 }: {
-  // Whether the driver activated Pay, the only authorization request.
+  // Whether the driver reached the Pay activation, the only authorization
+  // request.
   readonly authorizationRequested: boolean;
   readonly error: Pick<
     WorkspaceE2EError,

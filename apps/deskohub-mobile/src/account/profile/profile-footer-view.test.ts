@@ -81,4 +81,26 @@ describe("profileFooterView", () => {
       saving: false,
     });
   });
+
+  test.each([
+    ["not saved", ProfileSubmitState.NotSaved(), "not-saved"],
+    [
+      "unknown",
+      ProfileSubmitState.Failed({ error: CustomerViewError.Unconfirmed() }),
+      "failed",
+    ],
+  ] as const)(
+    "a save left %s can be sent again, until the profile turns out to hold it",
+    (_, state, kind) => {
+      expect(profileFooterView(state, true, identityFields)).toMatchObject({
+        message: { kind },
+        saveEnabled: true,
+      });
+      expect(profileFooterView(state, false, identityFields)).toEqual({
+        message: { kind: "no-changes" },
+        saveEnabled: false,
+        saving: false,
+      });
+    }
+  );
 });

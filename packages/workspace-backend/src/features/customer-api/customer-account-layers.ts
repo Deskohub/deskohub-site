@@ -111,7 +111,7 @@ interface ICustomerAccountLayers {
  * The account Layers each customer API request builds its operation from,
  * inside the request's context, so a Layer that can't be built fails only
  * the requests that use it, as unavailable. An endpoint whose Layers carry a
- * release gate provides them with `providePerRequest`, so the gate decides
+ * release gate provides them inside its own handler, so the gate decides
  * once for its request alone. The website and the API container each
  * provide their own composition.
  */

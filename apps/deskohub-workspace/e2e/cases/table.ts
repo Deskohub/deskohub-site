@@ -2,7 +2,10 @@ import { Effect } from "effect";
 import { HttpClient } from "effect/http";
 import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import { m } from "@/features/i18n";
-import { formatReservationDisplayDateTimeRange } from "@/features/reservation/reservation-date";
+import {
+  formatReservationDisplayDateTimeRange,
+  getAccessCodeShownFrom,
+} from "@/features/reservation/reservation-date";
 import { formatMoney } from "@/shared/money/money";
 import type { WorkspaceE2EDateAllocation } from "../allocation";
 import {
@@ -398,10 +401,18 @@ const assertTeamTablePostFulfillment = ({
           session: browser,
           timeoutMs: config.timeouts.browserNavigation,
         });
+        // The PIN shows only from the Prague day the reservation starts on.
+        const showsCode =
+          Temporal.Instant.compare(
+            Temporal.Now.instant(),
+            getAccessCodeShownFrom(dotyposReservation.reservedFrom)
+          ) >= 0;
         yield* waitForPageCondition(
           browser,
-          "Team Table access code visible",
-          hasReservationAccessCode,
+          showsCode
+            ? "Team Table access code visible"
+            : "Team Table access page says when the code shows",
+          showsCode ? hasReservationAccessCode : hasUpcomingReservationAccess,
           undefined,
           { timeoutMs: config.timeouts.uiTransition }
         );
@@ -478,6 +489,14 @@ export const hasTeamTableStatusAttendees = (expected: {
   if (rows.length !== expected.count) return false;
   const labels = rows.map((row) => row.firstElementChild?.textContent?.trim());
   return expected.invitees.every((email) => labels.includes(email));
+};
+
+export const hasUpcomingReservationAccess = (): boolean => {
+  const access = document.querySelector("[data-reservation-access]");
+  return Boolean(
+    access?.querySelector("[data-reservation-access-upcoming]") &&
+      !access.querySelector("[data-reservation-access-code]")
+  );
 };
 
 export const hasReservationAccessCode = (): boolean => {

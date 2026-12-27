@@ -19,6 +19,8 @@
  * route answers `PUBLISH_FIXTURE_PUBLISH_STATUS` (default 201) and records
  * the publication; the manifest route answers with the latest publication
  * for the platform, signed with the PEM key in `PUBLISH_FIXTURE_SIGNING_KEY`.
+ * `PUBLISH_FIXTURE_SERVES` is what it serves before that: JSON with the
+ * publication's `type` and, for an update, its `commit`.
  * `PUBLISH_FIXTURE_MANIFEST=another-update` serves a different update id,
  * and `PUBLISH_FIXTURE_LOSE_FIRST_RESPONSE=1` records the first publication
  * but fails its request as if the response was lost. Blob uploads answer
@@ -213,6 +215,42 @@ const cloudStorage = fakeCloudStorage({
 });
 
 const latest = new Map<string, MobileUpdatePublication>();
+const ServedBefore = Schema.fromJsonString(
+  Schema.Struct({
+    type: Schema.Literals(["update", "rollBackToEmbedded"]),
+    commit: Schema.optionalKey(Schema.String),
+  })
+);
+if (process.env.PUBLISH_FIXTURE_SERVES) {
+  const { type, commit } = Schema.decodeUnknownSync(ServedBefore)(
+    process.env.PUBLISH_FIXTURE_SERVES
+  );
+  for (const platform of ["android", "ios"] as const) {
+    const target = {
+      id: randomUUID(),
+      platform,
+      runtimeVersion: `fixture-runtime-${platform}`,
+    };
+    latest.set(
+      platform,
+      type === "rollBackToEmbedded"
+        ? { type, ...target }
+        : {
+            type,
+            ...target,
+            launchAsset: {
+              hash: "A".repeat(43),
+              key: "fixture",
+              contentType: "application/javascript",
+              url: `${blobStoreOrigin}/fixture.hbc`,
+            },
+            assets: [],
+            metadata: commit === undefined ? {} : { commit },
+            extra: {},
+          }
+    );
+  }
+}
 let responseLost = false;
 
 /** A reply whose single part is `text`, signed with the deployed key. */

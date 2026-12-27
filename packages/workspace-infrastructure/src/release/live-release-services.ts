@@ -14,7 +14,11 @@ import type { ReleaseRecord } from "./release-record";
 export class ReleaseRecordLost extends Data.TaggedError("ReleaseRecordLost")<{
   readonly liveWorkloads: ReadonlyArray<WorkspaceWorkload>;
   readonly liveRevisions: ReadonlyArray<string>;
-}> {}
+}> {
+  override get message() {
+    return `The release record names no serving release, but ${this.liveWorkloads.join(", ")} still run, so the record was lost. Nothing was changed. Restore the last good version of the record object in the state bucket.`;
+  }
+}
 
 /**
  * A release-owned service is still rolling out a change. No writer starts
@@ -25,7 +29,11 @@ export class ReleaseServicesReconciling extends Data.TaggedError(
   "ReleaseServicesReconciling"
 )<{
   readonly workloads: ReadonlyArray<WorkspaceWorkload>;
-}> {}
+}> {
+  override get message() {
+    return `Cloud Run is still rolling out ${this.workloads.join(", ")}. Nothing was changed. Try again once the rollout has ended.`;
+  }
+}
 
 export const releaseWorkloads: ReadonlyArray<WorkspaceWorkload> = [
   "api",
@@ -89,7 +97,11 @@ export class ReleaseRecordNamesOtherService extends Data.TaggedError(
   "ReleaseRecordNamesOtherService"
 )<{
   readonly revisions: ReadonlyArray<string>;
-}> {}
+}> {
+  override get message() {
+    return `The release record names revisions of another service: ${this.revisions.join(", ")}. The API service cannot serve them, so nothing was changed. The old stack must be destroyed and the record reset first.`;
+  }
+}
 
 /** Every revision name the record may declare or route traffic to. */
 const recordRevisions = (record: ReleaseRecord) => [

@@ -797,6 +797,7 @@ describe.skipIf(!testDatabase)(
         holdLapsedLater,
         holdExpiredLater,
         failedLater,
+        cancellationFailedLater,
         // Failed then, but its retry is undated, so it reads as it is now.
         retriedLater,
         // Failed then; recovered since, so it reads in progress and is flagged.
@@ -821,7 +822,7 @@ describe.skipIf(!testDatabase)(
       ).toEqual([cancelledLater, holdLapsedLater, holdExpiredLater]);
       expect(
         await matching(inStatus("in_progress"), transitionedLater, atOne)
-      ).toEqual([retriedLater]);
+      ).toEqual([failedLater, cancellationFailedLater, retriedLater]);
     });
 
     test("reports when a reservation's status changed in a way a replay can't date", async () => {
@@ -845,6 +846,10 @@ describe.skipIf(!testDatabase)(
       const noon = onEventDay("12:00").toString();
       // The failed cancellation is dated only by the row's last update.
       expect(await undated(["booked"])).toEqual({
+        [cancellationFailedLater]: noon,
+      });
+      // A cancellation decides whatever fulfillment did.
+      expect(await undated(["cancelled"])).toEqual({
         [cancellationFailedLater]: noon,
       });
       // The failure may have followed a fulfillment it erased, and the

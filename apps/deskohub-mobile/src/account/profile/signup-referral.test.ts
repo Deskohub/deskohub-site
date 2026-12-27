@@ -10,6 +10,7 @@ import {
   makeFakeCustomerData,
   settle,
 } from "../../customer-api/testing/customer-data-test-registry";
+import type { FakeRequestOutcome } from "../../customer-api/testing/fake-workspace";
 import { sampleWorkspaceData } from "../../customer-api/testing/sample-fixtures";
 import {
   acknowledgeSignupReferralAtom,
@@ -97,26 +98,39 @@ describe("acknowledgeSignupReferralAtom", () => {
     ).toEqual(Option.none());
   });
 
-  test("a failed dismissal keeps the outcome", async () => {
+  /** Dismisses the outcome while the Workspace answers `answer`. */
+  const dismissWith = async (answer: FakeRequestOutcome) => {
     const { registry, workspace } = makeFakeCustomerData("linked");
     workspace.setAccount(linkedWith({ status: "applied" }));
     await settle(registry, accountAtom);
-    workspace.fail("acknowledgeSignupReferral", "service-unavailable");
-
+    workspace.fail("acknowledgeSignupReferral", answer);
+    const unmount = registry.mount(accountAtom);
     registry.mount(acknowledgeSignupReferralAtom);
     registry.set(acknowledgeSignupReferralAtom, undefined);
-    const result = await Effect.runPromise(
-      Effect.result(
-        AtomRegistry.getResult(acknowledgeSignupReferralAtom, {
-          suspendOnWaiting: true,
-        })(registry)
-      )
-    );
+    const result = await settle(registry, acknowledgeSignupReferralAtom);
+    const account = await settle(registry, accountAtom);
+    unmount();
+    return {
+      result,
+      shown:
+        account._tag === "Success"
+          ? signupReferralOf(account.success)
+          : undefined,
+    };
+  };
 
+  test("a dismissal that didn't reach the account keeps the outcome", async () => {
+    const { result, shown } = await dismissWith("service-unavailable");
     expect(result._tag).toBe("Failure");
-    expect(workspace.calls).toEqual([
-      "getAccount",
-      "acknowledgeSignupReferral",
-    ]);
+    expect(shown).toEqual(Option.some({ status: "applied" }));
   });
+
+  test.each(["unavailable-once-applied", "transport-failure"] as const)(
+    "a dismissal the account holds although the answer was %s succeeds",
+    async (answer) => {
+      const { result, shown } = await dismissWith(answer);
+      expect(result._tag).toBe("Success");
+      expect(shown).toEqual(Option.none());
+    }
+  );
 });

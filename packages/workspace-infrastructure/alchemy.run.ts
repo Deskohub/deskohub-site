@@ -75,8 +75,8 @@ export default Alchemy.Stack(
   "DeskohubWorkspace",
   {
     // The custom domain mapping provider, plus deletion-only providers for
-    // pre-rename edge rows so locked cleanup-only destroys can drain a stack
-    // deployed before the edge removal.
+    // pre-rename edge rows, so a stack deployed before the edge removal
+    // can still be drained.
     providers: Layer.mergeAll(
       cloudRunDomainMappingProviders,
       retiredEdgeProviders

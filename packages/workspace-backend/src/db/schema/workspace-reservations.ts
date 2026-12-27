@@ -176,7 +176,11 @@ export const workspaceReservations = pgTable(
     activeCustomerEmailDeliveryOpenSpaceTables: text(
       "active_customer_email_delivery_open_space_tables"
     ),
-    /** Identifies the access refresh generation used by customer email sends. */
+    /**
+     * Identifies the access refresh generation used by customer email sends.
+     * Once a finished booking's refresh is delivered, the instant of that delivery.
+     * Cleared by the delivery that finishes the booking.
+     */
     accessDeliveryRefreshAt: instant("access_delivery_refresh_at"),
     /** A refresh superseded a customer send accepted by its email provider. */
     accessDeliveryRefreshAfterAccepted: boolean(
@@ -208,9 +212,18 @@ export const workspaceReservations = pgTable(
       text("cancellation_cause").$type<ReservationCancellationCause>(),
     /**
      * When the customer's cancellation email went out for the current
-     * cancellation; null when none was sent or recorded. A restore clears it.
+     * cancellation; null when none was sent or recorded. A restore keeps it
+     * until the restoration email it owes the customer is sent or declined
+     * (`isRestorationEmailOwed`).
      */
     cancellationEmailSentAt: instant("cancellation_email_sent_at"),
+    /**
+     * When Workspace first saw that Dotypos had cancelled the booking while
+     * Workspace still held it. Null when it saw none, and for cancellations
+     * made in Dotypos before the column. Cleared once Dotypos holds the
+     * booking again. Writing it leaves `updated_at`, which stamps claims.
+     */
+    dotyposCancellationSeenAt: instant("dotypos_cancellation_seen_at"),
     paidAt: instant("paid_at"),
     fulfilledAt: instant("fulfilled_at"),
     fulfillmentFailedAt: instant("fulfillment_failed_at"),

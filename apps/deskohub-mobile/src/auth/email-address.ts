@@ -1,8 +1,7 @@
-/** The longest address SMTP delivers (RFC 5321 path limit). */
-const maxEmailAddressLength = 254;
+import isEmail from "validator/lib/isEmail.js";
 
-const emailAddressPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Whether a value has the shape of a deliverable email address. */
-export const isEmailAddress = (value: string): boolean =>
-  value.length <= maxEmailAddressLength && emailAddressPattern.test(value);
+/**
+ * Whether the Workspace takes a trimmed value as an email address: the check
+ * its contact, invitee and account schemas apply.
+ */
+export const isEmailAddress = (value: string): boolean => isEmail(value);

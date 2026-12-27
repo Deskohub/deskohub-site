@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
-import { chromium } from "@playwright/test";
+import { type BrowserType, chromium } from "@playwright/test";
 
 const systemChromiumCommands = [
   "google-chrome",
@@ -53,3 +53,15 @@ export const playwrightChromiumAvailable = async (
     return false;
   }
 };
+
+/**
+ * Reports whether Playwright's build of `engine` is installed, for checks that
+ * run in browsers CI doesn't install and so are skipped there.
+ */
+export const playwrightBrowserInstalled = (
+  engine: BrowserType
+): Promise<boolean> =>
+  access(engine.executablePath(), constants.X_OK).then(
+    () => true,
+    () => false
+  );

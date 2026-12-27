@@ -202,7 +202,7 @@ describe("renderPublicPageMarkdown", () => {
     );
     const open = await renderPublicPageMarkdown("en-US", "/pricing", {
       ...releases(),
-      pricingPasses: { offersAutoRenewal: true },
+      passes: { offersAutoRenewal: true },
     });
 
     expect(closed).not.toContain("/passes/unlimited");

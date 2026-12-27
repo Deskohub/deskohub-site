@@ -1,3 +1,4 @@
+import type { AcceptedPaymentDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { submitReservation } from "@deskohub/workspace-backend/features/checkout/backend/checkout/submit-reservation";
 import { Effect, Match } from "effect";
 import type { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
@@ -9,9 +10,12 @@ import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/w
 import { getReservationAvailabilityUnavailableMessage } from "@/features/reservation/reservation.i18n";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 
-export const submitWorkspaceReservation = (input: SubmitReservationInput) =>
+export const submitWorkspaceReservation = (
+  input: SubmitReservationInput,
+  documents: AcceptedPaymentDocuments
+) =>
   submitReservation(
-    input,
+    { ...input, documents },
     getPublicReservationPaymentAccount,
     getReservationStatusPath
   ).pipe(

@@ -57,8 +57,10 @@ const smallLimits = {
   discountApplications: 6,
   invoices: 7,
   invoiceDeliveries: 8,
+  replacedMarketingConsents: 15,
   legalEvidenceEvents: 9,
   accessGrants: 10,
+  issuedPins: 16,
   withdrawals: 11,
   passkeys: 12,
   connectedAssistants: 13,
@@ -73,8 +75,10 @@ const productionLimits = {
   discountApplications: 2000,
   invoices: 500,
   invoiceDeliveries: 500,
+  replacedMarketingConsents: 500,
   legalEvidenceEvents: 2000,
   accessGrants: 500,
+  issuedPins: 2000,
   withdrawals: 500,
   passkeys: 500,
   connectedAssistants: 500,
@@ -154,12 +158,23 @@ const expectedReads = (
   },
   { source: "marketingConsent", input: exportCustomerId },
   {
+    source: "replacedMarketingConsents",
+    input: {
+      customerId: exportCustomerId,
+      limit: limits.replacedMarketingConsents,
+    },
+  },
+  {
     source: "legalEvidenceEvents",
     input: { workspaceReservationIds, limit: limits.legalEvidenceEvents },
   },
   {
     source: "accessGrants",
     input: { workspaceReservationIds, limit: limits.accessGrants },
+  },
+  {
+    source: "issuedPins",
+    input: { workspaceReservationIds, limit: limits.issuedPins },
   },
   {
     source: "withdrawals",
@@ -221,8 +236,10 @@ const sectionSources = [
   "invoices",
   "invoiceDeliveries",
   "marketingConsent",
+  "replacedMarketingConsents",
   "legalEvidenceEvents",
   "accessGrants",
+  "issuedPins",
   "withdrawals",
   "passkeys",
   "connectedAssistants",
@@ -336,6 +353,16 @@ describe("AccountDataExportService.download", () => {
     ]);
     expect(archive.json("consents.json")).toEqual({
       marketingConsent: null,
+      replacedMarketingConsents: [
+        {
+          documentHash: "synthetic-marketing-document",
+          locale: "cs-CZ",
+          grantedAt: "2026-06-01T08:00:00Z",
+          withdrawnAt: "2026-06-02T08:00:00Z",
+          grantSource: "account",
+          replacedAt: "2026-06-03T08:00:00Z",
+        },
+      ],
       analyticsConsentDecisions: [
         {
           decision: "grant",
@@ -354,6 +381,16 @@ describe("AccountDataExportService.download", () => {
         expect.objectContaining({
           workspaceReservationId: exportReservationId,
         }),
+      ],
+      issuedPins: [
+        {
+          workspaceReservationId: exportReservationId,
+          validFrom: "2026-08-09T06:00:00Z",
+          validUntil: "2026-08-09T16:00:00Z",
+          issuedAt: "2026-08-08T06:30:00Z",
+          retiredAt: "2026-08-08T09:00:00Z",
+          retirementReason: "booking_moved",
+        },
       ],
     });
     expect(archive.json("withdrawals.json")).toEqual([
@@ -474,8 +511,10 @@ describe("AccountDataExportService load failures", () => {
     invoices: "invoices",
     invoiceDeliveries: "invoice-deliveries",
     marketingConsent: "marketing-consent",
+    replacedMarketingConsents: "marketing-consent",
     legalEvidenceEvents: "legal-evidence",
     accessGrants: "access-grants",
+    issuedPins: "access-grants",
     withdrawals: "withdrawals",
     passkeys: "passkeys",
     connectedAssistants: "connected-assistants",
@@ -500,8 +539,17 @@ describe("AccountDataExportService load failures", () => {
     invoices: unreadableQuery,
     invoiceDeliveries: unreadableQuery,
     marketingConsent: Effect.fail(new MarketingConsentUnavailable({ cause })),
+    replacedMarketingConsents: Effect.fail(
+      new MarketingConsentUnavailable({ cause })
+    ),
     legalEvidenceEvents: unreadableQuery,
     accessGrants: Effect.fail(
+      new ReservationAccessStorageError({
+        operation: "load",
+        message: cause.message,
+      })
+    ),
+    issuedPins: Effect.fail(
       new ReservationAccessStorageError({
         operation: "load",
         message: cause.message,

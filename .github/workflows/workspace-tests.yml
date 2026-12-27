@@ -33,6 +33,45 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: bun scripts/validate-migration-count.ts "$BASE_SHA"
 
+  # Uncached Biome lint takes about as long as the rest of the validation, so
+  # it has its own runner: in one job, a run with a cold cache hit the limit.
+  lint-workspace:
+    if: github.event.action != 'converted_to_draft'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - run: bun install --frozen-lockfile
+
+      - name: Lint Workspace
+        run: bun turbo lint --filter=deskohub-workspace
+
+      # Workspace lint reaches only the packages the Workspace depends on, so
+      # every package directory is checked here, uncached, from the root.
+      - name: Lint packages
+        run: bun biome check packages
+
+      - name: Lint the GitHub actions
+        run: bun biome check .github/actions
+
+      - name: Lint the Workspace infrastructure
+        run: bun turbo lint --filter=@deskohub/workspace-infrastructure
+
+      - name: Lint the Workspace API
+        run: bun turbo lint --filter=deskohub-workspace-api
+
   validate-workspace:
     if: github.event.action != 'converted_to_draft'
     runs-on: ubuntu-latest
@@ -68,16 +107,27 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # The production release ends by running this script after nothing but
+      # an install and this command. Both steps stay directly after the
+      # install, before anything else generates files the script could miss.
+      - name: Generate the translations the campaign text move needs
+        run: bun turbo i18n:compile --filter=deskohub-workspace
+
+      - name: Run the campaign text move as a release does
+        working-directory: apps/deskohub-workspace
+        env:
+          DATABASE_URL: postgresql://workspace:workspace@127.0.0.1:5432/workspace
+        run: |
+          bun run db:migrate
+          bun scripts/move-campaign-texts.ts
+
       - name: Report TypeScript compiler versions
         run: bun tsc --version && bun tsc6 --version
 
-      - name: Lint Workspace
-        run: bun turbo lint --filter=deskohub-workspace
-
-      # Workspace lint reaches only the packages the Workspace depends on, so
-      # every package directory is checked here, uncached, from the root.
-      - name: Lint packages
-        run: bun biome check packages
+      # The workflows run these scripts with Node before any packages are
+      # installed, so they stay JavaScript with JSDoc types.
+      - name: Typecheck the GitHub actions
+        run: bun tsc --project .github/actions/tsconfig.json
 
       # A cached shard replays its pass while its inputs are unchanged, so
       # the checks that its inputs cover every file the tests read run here,
@@ -122,7 +172,13 @@ jobs:
           git diff --exit-code -- \
             .github/actions/workspace-e2e-allocation/index.mjs
 
-      - run: bun turbo typecheck
+      # The Workspace app and API typechecks each need several gigabytes and
+      # would start together, which exhausts the runner's memory. The app
+      # waits for the rest; the second command replays the first one's tasks.
+      - name: Typecheck
+        run: |
+          bun turbo typecheck --filter='!deskohub-workspace'
+          bun turbo typecheck
 
       # Vercel skips the portal for commits that don't affect it relative to
       # their parent alone, so every pull request builds it here.
@@ -135,14 +191,8 @@ jobs:
 
       # The app shards can be skipped. Split the infrastructure suite across
       # the two jobs that always install Bun dependencies.
-      - name: Lint the Workspace infrastructure
-        run: bun turbo lint --filter=@deskohub/workspace-infrastructure
-
       - name: Test the Workspace infrastructure (shard 1/2)
         run: bun turbo run test:shard-1 --filter=@deskohub/workspace-infrastructure
-
-      - name: Lint the Workspace API
-        run: bun turbo lint --filter=deskohub-workspace-api
 
       - name: Test the Workspace API preview generation guard
         run: bun test apps/deskohub-workspace-api/src
@@ -349,6 +399,7 @@ jobs:
 
   test-functional:
     needs:
+      - lint-workspace
       - validate-workspace
       - validate-workspace-migrations
       - select-workspace-shards
@@ -361,6 +412,7 @@ jobs:
     steps:
       - name: Require all Workspace CI jobs to succeed
         env:
+          LINT_RESULT: ${{ needs.lint-workspace.result }}
           VALIDATION_RESULT: ${{ needs.validate-workspace.result }}
           MIGRATION_COUNT_RESULT: ${{ needs.validate-workspace-migrations.result }}
           SHARD_SELECTION_RESULT: ${{ needs.select-workspace-shards.result }}
@@ -368,7 +420,8 @@ jobs:
           ADMINISTRATION_MESSAGES_RESULT: ${{ needs.validate-administration-messages.result }}
           WORKSPACE_SHARDS_AFFECTED: ${{ needs.select-workspace-shards.outputs.affected }}
         run: |
-          if [[ "$VALIDATION_RESULT" != success || \
+          if [[ "$LINT_RESULT" != success || \
+                "$VALIDATION_RESULT" != success || \
                 "$MIGRATION_COUNT_RESULT" != success || \
                 "$SHARD_SELECTION_RESULT" != success || \
                 "$ADMINISTRATION_MESSAGES_RESULT" != success ]]; then

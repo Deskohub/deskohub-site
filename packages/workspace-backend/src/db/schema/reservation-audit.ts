@@ -10,6 +10,7 @@ import {
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -43,6 +44,8 @@ export const reservationAuditEvents = pgTable(
     correlationId: uuid("correlation_id").notNull(),
     administrationActionId: uuid("administration_action_id"),
     causedByEventId: uuid("caused_by_event_id"),
+    /** Staff's answer a completed cancellation relied on; null when not asked. */
+    cancelledInTime: boolean("cancelled_in_time"),
     schemaVersion: integer("schema_version").$type<1>().notNull().default(1),
   },
   (t) => [

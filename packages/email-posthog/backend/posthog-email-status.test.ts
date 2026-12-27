@@ -216,6 +216,38 @@ describe("fetchPostHogEmailStatus", () => {
     });
   });
 
+  const attemptTimeouts: [
+    host: string,
+    env: Record<string, string>,
+    milliseconds: number,
+  ][] = [
+    [
+      "the production backend",
+      { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+      5000,
+    ],
+    [
+      "a preview backend, whatever VERCEL_ENV says",
+      { WORKSPACE_DEPLOYMENT_STAGE: "preview", VERCEL_ENV: "production" },
+      30_000,
+    ],
+    ["production on Vercel", { VERCEL_ENV: "production" }, 5000],
+    ["an unnamed deployment", {}, 30_000],
+  ];
+
+  for (const [host, env, milliseconds] of attemptTimeouts) {
+    test(`abandons a stalled read on ${host} after ${milliseconds} ms`, async () => {
+      const fake = makeFakePostHog(() => ({ hangs: true }));
+      await runAgainst(
+        fake,
+        fetchPostHogEmailStatus(connection, messageId),
+        env
+      );
+
+      expect(fake.clock.now).toBe(milliseconds);
+    });
+  }
+
   test("uses the configured timeout", async () => {
     const fake = makeFakePostHog(() => ({ hangs: true }));
     const { exit } = await runAgainst(

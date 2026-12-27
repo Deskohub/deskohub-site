@@ -5,10 +5,10 @@ import {
   CliApprovalUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { answerUnavailable } from "../../shared/answer-unavailable";
 import { CliAuthentication } from "./cli-authentication.service";
 
-const unavailable = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.mapError(effect, () => new AdminCliUnavailable());
+const unavailable = answerUnavailable(() => new AdminCliUnavailable());
 
 const unchanged = <A>(result: A) => ({ result, invalidated: [] });
 
@@ -38,10 +38,12 @@ export const AdminCliSessionHandlers = AdminCliSessionRpcs.toLayer(
           .approve({ code, sessionLifetime, approvedBy: actor })
           .pipe(
             Effect.map(unchanged),
-            Effect.mapError((error) =>
-              error._tag === "CliApprovalUnavailableError"
-                ? new CliApprovalUnavailable({ message: error.message })
-                : new AdminCliUnavailable()
+            answerUnavailable(
+              () => new AdminCliUnavailable(),
+              (failure) =>
+                failure._tag === "CliApprovalUnavailableError"
+                  ? new CliApprovalUnavailable({ message: failure.message })
+                  : undefined
             )
           );
       }),

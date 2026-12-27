@@ -10,16 +10,13 @@ import {
 } from "@/shared/components/ui/status-badge";
 import { formatMoney } from "@/shared/money/money";
 import { EmptyState } from "./empty-state";
-import {
-  formatAdministrationDateTime,
-  getAdministrationPaymentStatus,
-} from "./formatters";
+import { formatAdministrationDateTime } from "./formatters";
 import { m } from "./i18n";
 import { NexiOrderLink } from "./nexi-order-link";
 import { AdministrationAlert } from "./notice";
 import type { AdministrationOrder } from "./payment-administration.service";
 import {
-  getAdministrationPaymentAttemptStateLabel,
+  getAdministrationOrderPaymentStatusLabel,
   getProviderValueLabel,
 } from "./payment-presentation";
 import { PaymentAmount, PaymentStatusLabel } from "./payment-status";
@@ -39,6 +36,13 @@ export const formatProviderMoney = (
     : `${amount} ${currency}`;
 };
 
+/** The local payment attempt behind the order, whether it paid for a reservation or a pass. */
+export const getOrderPayment = (
+  order: Pick<AdministrationOrder, "link" | "passLink">
+) => order.link ?? order.passLink;
+
+type OrderPayment = NonNullable<ReturnType<typeof getOrderPayment>>;
+
 export const formatOrderMoney = (
   order: AdministrationOrder,
   locale: Locale
@@ -50,7 +54,8 @@ export const formatOrderMoney = (
       locale
     );
   }
-  if (order.link) return formatMoney(order.link.amount, locale);
+  const payment = getOrderPayment(order);
+  if (payment) return formatMoney(payment.amount, locale);
   return m.administrationPaymentNotReported({}, { locale });
 };
 
@@ -105,39 +110,22 @@ export function ProviderStatusBadge({
   );
 }
 
-/**
- * The local payment attempt's status: its state, or the recorded refund with
- * the same wording as every other payment summary.
- */
-export const getPaymentAttemptStatusLabel = (
-  link: NonNullable<AdministrationOrder["link"]>,
-  locale: Locale
-) => {
-  const status = getAdministrationPaymentStatus(
-    { ...link, provider: "nexi" },
-    locale
-  );
-  return status.refunded
-    ? status.label
-    : getAdministrationPaymentAttemptStateLabel(link.state, locale);
-};
-
 export function PaymentAttemptStatusBadge({
-  link,
   locale,
+  payment,
 }: {
-  readonly link: NonNullable<AdministrationOrder["link"]>;
   readonly locale: Locale;
+  readonly payment: OrderPayment;
 }) {
-  const refunded = getAdministrationPaymentStatus(
-    { ...link, provider: "nexi" },
-    locale
-  ).refunded;
   return (
     <StatusBadge
-      tone={refunded ? "attention" : getProviderStatusTone(link.state)}
+      tone={
+        payment.refundState === "refunded"
+          ? "attention"
+          : getProviderStatusTone(payment.state)
+      }
     >
-      {getPaymentAttemptStatusLabel(link, locale)}
+      {getAdministrationOrderPaymentStatusLabel(payment, locale)}
     </StatusBadge>
   );
 }

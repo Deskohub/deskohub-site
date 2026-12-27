@@ -1,9 +1,10 @@
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { m } from "@/features/i18n";
-import { getPaymentSubmitLegalDocuments } from "@/features/legal/payment-submit-evidence";
 import { orderIdSchema } from "@/features/order";
 import { currencyCZK } from "@/shared/money/currencies";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
@@ -32,10 +33,23 @@ const payCheckout = mock(
     data: { status: "purchase_error", reason: "unavailable" },
   })
 );
+type RepriceInput = Parameters<
+  typeof import("../entry-pack-checkout-actions").repriceEntryPackCheckout
+>[0];
+type RepriceResult = Awaited<
+  ReturnType<
+    typeof import("../entry-pack-checkout-actions").repriceEntryPackCheckout
+  >
+>;
+const repriceCheckout = mock(
+  async (_input: RepriceInput): Promise<RepriceResult> => ({
+    data: { status: "code_unavailable" },
+  })
+);
 mock.module("../entry-pack-checkout-actions", () => ({
   beginEntryPackCheckout: beginCheckout,
   payEntryPackCheckout: payCheckout,
-  repriceEntryPackCheckout: mock(),
+  repriceEntryPackCheckout: repriceCheckout,
 }));
 mock.module("next/image", () => ({ default: () => null }));
 
@@ -134,6 +148,98 @@ test("sign-in after selecting a new pack drops the previous draft order", () => 
   );
   expect(signInReturn().get("size")).toBe("10");
   expect(signInReturn().has("order")).toBe(false);
+});
+
+test("a changed Entry pack takes over the code of the order shown on Pay, also after sign-in", async () => {
+  beginCheckout.mockClear();
+  const orderId = orderIdSchema.make(crypto.randomUUID());
+  const price = {
+    fingerprint: "0".repeat(64),
+    subtotal: currencyCZK(115_000),
+    total: currencyCZK(115_000),
+    discounts: [],
+  };
+  const state = {
+    status: "ready",
+    product,
+    price: { ...price, appliedDiscountCode: "SYNTHETIC" },
+    validFrom: "2026-11-19",
+    lastUsableDate: "2027-01-18",
+    disclosure: { documents: [] },
+    billing: { purpose: "personal", invoice: "none" },
+  } as const;
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  const replaceState = spyOn(window.history, "replaceState");
+  beginCheckout.mockResolvedValueOnce({ data: { status: "signed_out" } });
+  beginCheckout.mockResolvedValueOnce({
+    data: {
+      ...state,
+      product: { ...product, size: 10 },
+      price: {
+        ...price,
+        unappliedDiscountCode: { code: "SYNTHETIC", reason: "unavailable" },
+      },
+    },
+  });
+  try {
+    const view = render(
+      <EntryPackCheckout
+        discountCodeEntryEnabled
+        locale={locale}
+        buyer={{
+          kind: "linked",
+          email: testEmailAddress("pack-code-buyer"),
+          name: "Fixture Buyer",
+        }}
+        initialProduct={product}
+        initialStep="details"
+        initialPayment={{ orderId, state }}
+        validity={{ 5: "2027-01-18", 10: "2027-02-18" }}
+      />
+    );
+    fireEvent.click(
+      view.getByRole("button", {
+        name: new RegExp(m.entryPackCheckoutDetails({}, { locale }), "i"),
+      })
+    );
+    fireEvent.click(view.getByRole("button", { name: /choose your pack/i }));
+    fireEvent.click(view.getByRole("radio", { name: /10 entries/i }));
+    const search = () =>
+      new URL(
+        String(replaceState.mock.calls.at(-1)?.[2]),
+        "https://deskohub.example"
+      ).searchParams;
+    expect(search().get("codeOrder")).toBe(orderId);
+    const next = () =>
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.checkoutContinueButton({}, { locale }),
+        })
+      );
+    next();
+    next();
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    expect(decodeURIComponent(String(assign.mock.calls[0]?.[0]))).toContain(
+      `codeOrder=${orderId}`
+    );
+
+    next();
+    const code = await view.findByRole<HTMLInputElement>("textbox", {
+      name: m.checkoutDiscountCodeLabel({}, { locale }),
+    });
+    expect(code.value).toBe("SYNTHETIC");
+    expect(view.getByRole("alert").textContent).toBe(
+      m.checkoutDiscountCodeUnavailable({}, { locale })
+    );
+    for (const [input] of beginCheckout.mock.calls) {
+      expect(input.orderId).not.toBe(orderId);
+      expect(input.discountCodeOrderId).toBe(orderId);
+    }
+    expect(search().has("codeOrder")).toBe(false);
+  } finally {
+    assign.mockRestore();
+    replaceState.mockRestore();
+  }
 });
 
 test("Details retries the same request without exposing a failed draft in the URL", async () => {
@@ -244,7 +350,9 @@ test("Pay removes the applied-code label after repricing keeps a different disco
         validFrom: "2026-11-19",
         lastUsableDate: "2027-01-18",
         disclosure: {
-          documents: getPaymentSubmitLegalDocuments(locale),
+          documents: listPaymentSubmitDocuments(
+            getPublishedPaymentDocuments(locale, false)
+          ),
           earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
         },
         billing: { purpose: "personal", invoice: "none" },
@@ -268,6 +376,87 @@ test("Pay removes the applied-code label after repricing keeps a different disco
   expect(view.queryByText(/^Voucher ·/)).toBeNull();
 });
 
+test("Pay keeps the typed code and price when the code can't be checked, and tells a retry from a wrong code", async () => {
+  const code = "PACK-EXAMPLE";
+  const price = {
+    fingerprint: "0".repeat(64),
+    subtotal: currencyCZK(115_000),
+    total: currencyCZK(115_000),
+    discounts: [],
+  };
+  const view = render(
+    <EntryPackPay
+      discountCodeEntryEnabled
+      locale={locale}
+      orderId={orderIdSchema.make(crypto.randomUUID())}
+      state={{
+        status: "ready",
+        product,
+        price,
+        validFrom: "2026-11-19",
+        lastUsableDate: "2027-01-18",
+        disclosure: {
+          documents: listPaymentSubmitDocuments(
+            getPublishedPaymentDocuments(locale, false)
+          ),
+          earlyStartRequest: m.passEarlyStartConsent({}, { locale }),
+        },
+        billing: { purpose: "personal", invoice: "none" },
+      }}
+      headingRef={null}
+      onExpire={() => {}}
+      onRequestPayment={() => {}}
+    />
+  );
+  const alert = () => view.getByRole("alert").textContent;
+  const codeInput = () =>
+    view.getByLabelText(m.checkoutDiscountCodeLabel({}, { locale }));
+  const apply = () =>
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.checkoutDiscountCodeApply({}, { locale }),
+      })
+    );
+  const shownTotals = view.getAllByText(/1,150/).length;
+
+  repriceCheckout.mockImplementationOnce(async () => ({
+    serverError: "Synthetic outage",
+  }));
+  fireEvent.change(codeInput(), { target: { value: code } });
+  apply();
+  await waitFor(() =>
+    expect(alert()).toBe(m.checkoutDiscountCodeNotChecked({}, { locale }))
+  );
+  expect(codeInput()).toHaveProperty("value", code);
+  expect(view.getAllByText(/1,150/)).toHaveLength(shownTotals);
+
+  apply();
+  await waitFor(() =>
+    expect(alert()).toBe(m.checkoutDiscountCodeUnavailable({}, { locale }))
+  );
+  expect(codeInput()).toHaveProperty("value", code);
+
+  repriceCheckout.mockImplementationOnce(async () => ({
+    data: {
+      status: "ready",
+      price: {
+        ...price,
+        fingerprint: "1".repeat(64),
+        total: currencyCZK(100_000),
+        appliedDiscountCode: code,
+        discounts: [{ id: "code", label: "Code", amount: currencyCZK(15_000) }],
+      },
+    },
+  }));
+  apply();
+  await view.findByText(m.entryPackCheckoutCodeApplied({ code }, { locale }));
+  expect(alert()).toBe("");
+  expect(view.getAllByText(/1,000/).length).toBeGreaterThan(0);
+  expect(
+    repriceCheckout.mock.calls.map(([input]) => input.submittedCode)
+  ).toEqual([code, code, code]);
+});
+
 test.each([true, false])(
   "Pay submits billing and legal evidence with code entry enabled: %s",
   async (discountCodeEntryEnabled) => {
@@ -279,7 +468,9 @@ test.each([true, false])(
             crypto.randomUUID()
           ),
         };
-    const documents = getPaymentSubmitLegalDocuments(locale);
+    const documents = listPaymentSubmitDocuments(
+      getPublishedPaymentDocuments(locale, false)
+    );
     const billing = { purpose: "personal", invoice: "none" } as const;
     const fingerprint = "0".repeat(64);
     const view = render(

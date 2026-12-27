@@ -66,6 +66,10 @@ const removeCustomerAvatar = mock<typeof avatarActions.removeCustomerAvatar>(
   () => Promise.resolve({ data: { status: "removed" } })
 );
 
+const readCustomerProfile = mock<typeof accountActions.readCustomerProfile>(
+  () => Promise.resolve({ serverError: "unused" })
+);
+
 mock.module(
   "@/features/account/actions",
   (): Partial<typeof accountActions> => ({
@@ -76,6 +80,7 @@ mock.module(
     lookupAresBusiness: () =>
       Promise.resolve({ data: { status: "not-found", message: "" } }),
     completeCustomerProfile,
+    readCustomerProfile,
     updateCustomerProfile,
   })
 );
@@ -848,8 +853,11 @@ describe("ProfileForm", () => {
   test("preserves typed values and the guard after a rejected save", async () => {
     updateCustomerProfile.mockImplementationOnce(() =>
       Promise.resolve({
-        serverError: "We could not update your profile. Please try again.",
+        serverError: m.accountUnavailableDescription({}, { locale: "en-US" }),
       })
+    );
+    readCustomerProfile.mockImplementationOnce(() =>
+      Promise.resolve({ data: { profile: editProfile } })
     );
     const { ProfileForm } = await import("./profile-form");
     const { UnsavedChangesProvider } = await import(
@@ -884,7 +892,7 @@ describe("ProfileForm", () => {
       expect(firstName.value).toBe("Grace");
       expect(lastName.value).toBe("Byron");
       expect(
-        view.getByText("We could not update your profile. Please try again.")
+        view.getByText(m.accountProfileNotSaved({}, { locale: "en-US" }))
       ).toBeTruthy();
 
       const link = view.getByRole("link", { name: "Next" });

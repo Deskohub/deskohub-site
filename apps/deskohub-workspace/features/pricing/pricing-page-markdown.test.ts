@@ -22,10 +22,10 @@ const renderPricingPage = async (
   locale: Locale,
   offerings: ReadonlyArray<PublicOffering>,
   {
-    pricingPasses,
+    passes,
     teamTablePrices = [],
   }: {
-    readonly pricingPasses?: PublicPageMarkdownSources["pricingPasses"];
+    readonly passes?: PublicPageMarkdownSources["passes"];
     readonly teamTablePrices?: ReadonlyArray<TeamTablePrice>;
   } = {}
 ) =>
@@ -36,7 +36,7 @@ const renderPricingPage = async (
         offerings: Effect.succeed(offerings),
         teamTablePrices: Effect.succeed(teamTablePrices),
         saleBanner: Effect.succeed(undefined),
-        pricingPasses,
+        passes,
       })
     )
   );
@@ -51,7 +51,7 @@ test("prints Team Table rates and a booking link alongside Unlimited membership"
   const locale = "en-US";
   const offerings = advertisedCatalogOfferings({ locale });
   const markdown = await renderPricingPage(locale, offerings, {
-    pricingPasses: { offersAutoRenewal: false },
+    passes: { offersAutoRenewal: false },
     teamTablePrices: [
       {
         seats: 4,
@@ -127,7 +127,7 @@ describe.each(locales)("pricingPageMarkdown in %s", (locale) => {
     const markdown = await renderPricingPage(
       locale,
       advertisedCatalogOfferings({ locale }),
-      { pricingPasses: { offersAutoRenewal: false } }
+      { passes: { offersAutoRenewal: false } }
     );
     const text = markdownPlainText(markdown);
 
@@ -161,7 +161,7 @@ describe.each(locales)("pricingPageMarkdown in %s", (locale) => {
     const markdown = await renderPricingPage(
       locale,
       advertisedCatalogOfferings({ locale }),
-      { pricingPasses: { offersAutoRenewal: false } }
+      { passes: { offersAutoRenewal: false } }
     );
     const text = markdownPlainText(markdown);
 
@@ -183,7 +183,7 @@ test("discloses optional 30-day renewal for a membership bought for yourself", a
   const markdown = await renderPricingPage(
     locale,
     advertisedCatalogOfferings({ locale }),
-    { pricingPasses: { offersAutoRenewal: true } }
+    { passes: { offersAutoRenewal: true } }
   );
 
   expect(markdown).toContain(

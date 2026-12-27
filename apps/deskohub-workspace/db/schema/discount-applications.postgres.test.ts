@@ -47,8 +47,12 @@ const seedClaimTargets = async (client: PoolClient) => {
      values ('claim-discount', '{}', 1000)`
   );
   await client.query(
-    `insert into discount_codes (id, code, enabled, discount_id)
-     values ('claim-code', 'SYNTHETIC_CLAIM_CODE', true, 'claim-discount')`
+    `insert into promotion_codes (id, kind, code, enabled)
+     values ('claim-code', 'discount', 'SYNTHETIC_CLAIM_CODE', true)`
+  );
+  await client.query(
+    `insert into discount_codes (id, promotion_code_id, discount_id)
+     values ('claim-code', 'claim-code', 'claim-discount')`
   );
   await client.query(
     `insert into promotion_codes (id, kind, code, enabled)

@@ -1,0 +1,40 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A Workspace RPC answers a failure without its cause, so the handler is the
+// last place that knows why. answerUnavailable and answerFailure log the cause
+// and answer; a handler that words an "unavailable" answer elsewhere, or
+// catches a failure and ignores it, loses it. This catches the common
+// spellings only: it can't see a catchTag, Effect.match or orElseSucceed that
+// drops a failure, or words it, before the helper runs.
+file($name, $body) where {
+  $name <: r".*packages/workspace-backend/src/.*(?:-rpc(?:-handlers)?|email-webhook-handlers|exchange-capability)\.ts$",
+  $body <: contains bubble or {
+    `new $class($...)` as $dropped where {
+      $class <: r"^\w+Unavailable$",
+      not $dropped <: within `answerUnavailable($...)`,
+      not $dropped <: within `answerFailure($...)`,
+      not $dropped <: within `logUnavailableCause($...)`,
+      register_diagnostic(
+        span = $dropped,
+        message = "Answer a failed RPC with answerUnavailable or answerFailure, which log its cause.",
+        severity = "error"
+      )
+    },
+    or {
+      `Effect.$catch(() => $_)`,
+      `Effect.$catch($_, () => $_)`,
+      `Effect.$catch(($_) => new $_())`,
+      `Effect.$catch($_, ($_) => new $_())`,
+      `Effect.$catch(($ignored) => $_)` where { $ignored <: r"^_.*" },
+      `Effect.$catch($_, ($ignored) => $_)` where { $ignored <: r"^_.*" }
+    } as $dropped where {
+      $catch <: r"^(?:mapError|catch|catchCause|catchDefect)$",
+      register_diagnostic(
+        span = $dropped,
+        message = "Answer a failed RPC with answerUnavailable or answerFailure, which log its cause.",
+        severity = "error"
+      )
+    }
+  }
+}

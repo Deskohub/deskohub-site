@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   DotyposCustomerIdSchema,
   DotyposService,
+  type DotyposTableId,
   DotyposTableSchema,
   DotyposUnavailable,
   DotyposUncertain,
@@ -25,6 +26,7 @@ import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/res
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
+import { unreleasedTeamTables } from "@/features/team-table/backend/team-table-services.test-utils";
 import {
   holdPostgresTransaction,
   waitForAdvisoryLockWaiter,
@@ -188,7 +190,9 @@ describe.skipIf(!database)("Unlimited Open Space re-seating", () => {
       );
       return Layer.mergeAll(
         WorkspaceTableAssignmentService.Default,
-        WorkspaceAvailabilityService.Default
+        WorkspaceAvailabilityService.Default.pipe(
+          Layer.provide(unreleasedTeamTables)
+        )
       ).pipe(
         Layer.provideMerge(PassDayMoves.Default),
         Layer.provide(AdvisoryAvailabilityInventory.Provider),
@@ -685,14 +689,28 @@ describe.skipIf(!database)("Unlimited Open Space re-seating", () => {
     expect((await day.getRecord(day.original.id)).status).toBe("CONFIRMED");
   });
 
-  test("withdrawal never cancels a changed moved hold and releases it after exact ownership is restored", async () => {
+  test.each([
+    [
+      "ends a moved day but keeps its booking when staff gave it to another customer",
+      () => ({ _customerId: DotyposCustomerIdSchema.make("999999") }),
+      "CONFIRMED",
+    ],
+    [
+      "cancels a moved booking staff edited",
+      (sourceTableId: DotyposTableId) => ({
+        _tableId: sourceTableId,
+        note: "Synthetic staff note",
+      }),
+      "CANCELLED",
+    ],
+  ] as const)("withdrawal %s", async (_, edit, status) => {
     const day = await fixture();
     await Effect.runPromise(day.reserve().pipe(Effect.provide(day.runtime())));
     const [audit] = await day.moves();
     const target = await day.getRecord(audit.target_reservation_id);
     provider.reservations.set(target.id, {
       ...target,
-      note: "Different booking marker",
+      ...edit(day.source.id),
     });
     await pool.query(
       "update pass_purchases set status = 'withdrawn', access_ends_on = valid_from where id = $1",
@@ -715,13 +733,8 @@ describe.skipIf(!database)("Unlimited Open Space re-seating", () => {
       yield* releaseUnlimitedPassDays(purchase);
     }).pipe(WorkspaceLockSections.passPurchaseFulfillment(day.passId));
     await Effect.runPromise(release.pipe(Effect.provide(layer)));
-    expect((await day.readDay()).reservation_state).toBe("cancelling");
-    expect((await day.getRecord(target.id)).status).toBe("CONFIRMED");
-
-    provider.reservations.set(target.id, target);
-    await Effect.runPromise(release.pipe(Effect.provide(layer)));
     expect((await day.readDay()).reservation_state).toBe("cancelled");
-    expect((await day.getRecord(target.id)).status).toBe("CANCELLED");
+    expect((await day.getRecord(target.id)).status).toBe(status);
     expect(unconditionalCancellations).toBe(0);
   });
 

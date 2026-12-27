@@ -85,6 +85,6 @@ describe("clearDiscountCodeForm", () => {
 
     expect(request.checkBotId).toHaveBeenCalledTimes(1);
     // The unsealed token fails as a removal that could not be made.
-    expect(url.searchParams.get("discountCodeError")).toBe("unavailable");
+    expect(url.searchParams.get("discountCodeError")).toBe("not-checked");
   });
 });

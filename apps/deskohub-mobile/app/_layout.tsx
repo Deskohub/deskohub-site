@@ -1,6 +1,12 @@
 import { DefaultTheme, SplashScreen, Stack, ThemeProvider } from "expo-router";
 import { useState } from "react";
+import {
+  useWithdrawalCutOffState,
+  WithdrawalCutOffContext,
+  withdrawalCutOffHref,
+} from "../src/account/reservations/withdrawal-cut-off";
 import { AnalyticsRoot } from "../src/analytics/analytics-root";
+import { useAccountScreensOpen } from "../src/auth/account-screens-guard";
 import { initializeBotProtection } from "../src/auth/bot-protection";
 import { SignedInToast } from "../src/auth/signed-in-toast";
 import { useAuthSession } from "../src/auth/use-auth-session";
@@ -44,41 +50,52 @@ export default function RootLayout() {
   // replaced by the guard's redirect. Later session re-checks never unmount it.
   const [restored, setRestored] = useState(false);
   if (!restored && !restoring) setRestored(true);
+  const accountScreensOpen = useAccountScreensOpen(session);
+  const withdrawal = useWithdrawalCutOffState(session);
   if (!brandFontReady) return null;
 
   return (
     <AppLocaleProvider locale={locale} choose={choose}>
       <ToastProvider>
-        <UpdateOfferProvider
-          initialReadyUpdate={launchUpdate.lateReadyUpdate}
-          settled={launchUpdate.settled}
-        >
+        <UpdateOfferProvider settled={launchUpdate.settled}>
           <LaunchHost restored={restored} phase={launchUpdate.phase}>
             <SignedInToast />
             <AnalyticsRoot>
               <CustomerDataExitCleanup>
                 <ThemeProvider value={navigationTheme}>
-                  <Stack screenOptions={{ headerShown: false }}>
-                    <Stack.Screen name="sign-in" />
-                    <Stack.Protected guard={session.status === "signed-in"}>
-                      <Stack.Screen name="(account)" />
-                    </Stack.Protected>
-                    {/* Navy under the "Signing you in…" screen, so no light
+                  <WithdrawalCutOffContext value={withdrawal}>
+                    <Stack screenOptions={{ headerShown: false }}>
+                      <Stack.Screen name="sign-in" />
+                      {/* A closed guard opens sign-in, unless it cut off a
+                    withdrawal: its page comes first. */}
+                      <Stack.Protected
+                        guard={accountScreensOpen}
+                        redirectTo={
+                          withdrawal.cutOff?.told === false
+                            ? withdrawalCutOffHref
+                            : undefined
+                        }
+                      >
+                        <Stack.Screen name="(account)" />
+                      </Stack.Protected>
+                      {/* Navy under the "Signing you in…" screen, so no light
                     frame shows between it and the sign-in screen. */}
-                    <Stack.Screen
-                      name="auth/callback"
-                      options={{
-                        animation: "fade",
-                        contentStyle: { backgroundColor: color.navy },
-                      }}
-                    />
-                    <Stack.Screen name="account-deleted" />
-                    <Stack.Screen name="dev/effect-smoke" />
-                    <Stack.Screen name="dev/design-system" />
-                    <Stack.Screen name="dev/booking-components" />
-                    <Stack.Screen name="dev/reservations" />
-                    <Stack.Screen name="dev/reveal-benchmark" />
-                  </Stack>
+                      <Stack.Screen
+                        name="auth/callback"
+                        options={{
+                          animation: "fade",
+                          contentStyle: { backgroundColor: color.navy },
+                        }}
+                      />
+                      <Stack.Screen name="account-deleted" />
+                      <Stack.Screen name="withdrawal-by-email" />
+                      <Stack.Screen name="dev/effect-smoke" />
+                      <Stack.Screen name="dev/design-system" />
+                      <Stack.Screen name="dev/booking-components" />
+                      <Stack.Screen name="dev/reservations" />
+                      <Stack.Screen name="dev/reveal-benchmark" />
+                    </Stack>
+                  </WithdrawalCutOffContext>
                 </ThemeProvider>
               </CustomerDataExitCleanup>
             </AnalyticsRoot>

@@ -1,6 +1,8 @@
 import { appendFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { $ } from "bun";
+import { releaseFeatureFlagSnapshotMarker } from "./release-feature-flag-snapshot";
+import { runCommand } from "./shared/command";
 import { skippedSourceMapUploadMarker } from "./source-map-upload-failure";
 
 export const findDeploymentUrl = (output: string) =>
@@ -21,6 +23,59 @@ export const skippedSourceMapUploadWarnings = (output: string) =>
       .replaceAll("\r", "%0D");
     return [`::warning title=Source maps not uploaded to PostHog::${reason}\n`];
   });
+
+/**
+ * The feature flag snapshot the build logged for the backend release, still
+ * encoded; none when the build could not refresh it.
+ */
+export const findReleaseFeatureFlagSnapshot = (output: string) => {
+  const line = output
+    .split("\n")
+    .findLast((line) => line.includes(releaseFeatureFlagSnapshotMarker));
+  return line
+    ?.slice(
+      line.indexOf(releaseFeatureFlagSnapshotMarker) +
+        releaseFeatureFlagSnapshotMarker.length
+    )
+    .trim();
+};
+
+/**
+ * Reads the snapshot from the deployment's stored build log, because the live
+ * stream of `vercel deploy` can lose lines. Any failure leaves the snapshot
+ * out, which the backend release warns about; it never stops the release.
+ */
+export const readReleaseFeatureFlagSnapshot = async ({
+  deploymentUrl,
+  run = runCommand,
+  timeoutMs = 60_000,
+  vercelToken,
+}: {
+  readonly deploymentUrl: string;
+  readonly run?: typeof runCommand;
+  readonly timeoutMs?: number;
+  readonly vercelToken: string;
+}) => {
+  const log = await run(
+    [
+      "bunx",
+      "vercel@54.9.1",
+      "inspect",
+      deploymentUrl,
+      "--logs",
+      "--scope",
+      "filip-kalny-projects",
+      "--token",
+      vercelToken,
+    ],
+    { timeoutMs }
+  ).catch(() => undefined);
+  if (log === undefined || log.timedOut || log.exitCode !== 0) {
+    process.stderr.write("Could not read the stored Vercel build log.\n");
+    return undefined;
+  }
+  return findReleaseFeatureFlagSnapshot(`${log.stdout}\n${log.stderr}`);
+};
 
 const buildStagedProductionDeployment = async () => {
   const githubOutput = process.env.GITHUB_OUTPUT;
@@ -58,7 +113,13 @@ const buildStagedProductionDeployment = async () => {
     throw new Error("Vercel did not return a deployment URL");
   }
 
-  await appendFile(githubOutput, `url=${deploymentUrl}\n`);
+  const featureFlagSnapshot =
+    (await readReleaseFeatureFlagSnapshot({ deploymentUrl, vercelToken })) ??
+    "";
+  await appendFile(
+    githubOutput,
+    `url=${deploymentUrl}\nfeature-flag-snapshot=${featureFlagSnapshot}\n`
+  );
 };
 
 if (import.meta.main) {

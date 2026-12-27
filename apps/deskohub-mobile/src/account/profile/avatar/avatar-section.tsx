@@ -28,8 +28,8 @@ const cameraDisc = 44;
  * Profile screen, with a camera button and "Change photo" to pick a new one
  * and, once there is a photo, "Remove photo". A finished change or removal
  * confirms in a toast; progress and problems show in a notice under it.
- * Renders nothing while the release withholds avatars, including once the
- * Workspace answers that it does.
+ * Renders nothing but a failure's notice while the release withholds avatars,
+ * and nothing once the Workspace answers that it does.
  */
 export function AvatarSection({
   avatar,
@@ -56,7 +56,12 @@ export function AvatarSection({
       toast.show({ message: notice.message });
   }, [confirmed, notice.message, toast]);
 
-  if (avatar.kind === "hidden" || feedback._tag === "Withheld") return null;
+  if (feedback._tag === "Withheld") return null;
+  // Photos may be withheld after an unclear change, which still needs saying.
+  if (avatar.kind === "hidden")
+    return feedback._tag === "Failed" ? (
+      <Notice tone={notice.tone} message={notice.message} />
+    ) : null;
   const image = avatar.avatar;
   const changeLabel =
     image === null

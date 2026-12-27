@@ -11,7 +11,7 @@ export const isReusableAttemptState = (state: PaymentAttempt["state"]) =>
  * or `undefined` when there is none to open again. Opening it again starts no
  * new payment: the page belongs to the attempt's one provider order.
  */
-export const getReusableProviderRedirectUrl = (
+const getReusableProviderRedirectUrl = (
   attempt: Pick<
     PaymentAttempt,
     "providerRedirectUrl" | "securityToken" | "state"

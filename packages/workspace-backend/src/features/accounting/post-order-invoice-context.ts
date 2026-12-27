@@ -1,11 +1,12 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Effect, Result } from "effect";
+import { Effect, Option } from "effect";
+import { openHeldReservationLink } from "../reservation/backend/held-reservation-link";
 import { openReservationAccessCookie } from "../reservation/backend/reservation-access-cookie";
 import type { WorkspaceReservation } from "../reservation/backend/workspace-reservation-lookup";
+import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
 import type { AccountingDocumentSnapshot } from "./accounting-document-snapshot-schema";
-import { isFulfilledReservation } from "./invoice-eligibility";
 import type { ReservationInvoice } from "./invoice-record";
 
 type InvoiceReservation = Pick<
@@ -14,7 +15,6 @@ type InvoiceReservation = Pick<
   | "locale"
   | "paymentState"
   | "reservationState"
-  | "fulfillmentState"
   | "fulfilledAt"
   | "activePaymentAttemptId"
   | "dotyposCustomerId"
@@ -30,6 +30,9 @@ interface PostOrderInvoiceReads<
   readonly findReservation: (
     id: WorkspaceReservationId
   ) => Effect.Effect<InvoiceReservation | null, ReservationError, R>;
+  readonly isBookingRunning: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<boolean, ReservationError, R>;
   readonly findSnapshot: (
     id: PaymentAttemptId
   ) => Effect.Effect<AccountingDocumentSnapshot | null, SnapshotError, R>;
@@ -64,15 +67,14 @@ export const getPostOrderContext = Effect.fn(
   input: PostOrderInvoiceAccess,
   reads: PostOrderInvoiceReads<ReservationError, SnapshotError, InvoiceError, R>
 ) {
-  if (!input.accessCookie) return { state: "unavailable" as const };
-  const authorized = yield* openReservationAccessCookie({
-    value: input.accessCookie,
-    orderId: input.orderId,
-  }).pipe(Effect.result);
-  if (
-    Result.isFailure(authorized) ||
-    authorized.success.locale !== input.locale
-  ) {
+  const { accessCookie, orderId } = input;
+  if (!accessCookie) return { state: "unavailable" as const };
+  const authorized = yield* openHeldReservationLink({
+    open: (options) =>
+      openReservationAccessCookie({ value: accessCookie, orderId }, options),
+    isBookingRunning: reads.isBookingRunning(orderId),
+  });
+  if (Option.isNone(authorized) || authorized.value.locale !== input.locale) {
     return { state: "unavailable" as const };
   }
 

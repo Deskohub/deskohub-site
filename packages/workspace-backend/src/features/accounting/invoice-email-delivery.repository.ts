@@ -1,18 +1,13 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
-import type { EmailDeliveryId } from "@deskohub/email";
 import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounting/invoice";
 import type {
   InvoiceDeliveryStatus,
   InvoiceDeliverySummary,
   InvoiceEmailDeliveryAudience,
-  InvoiceEmailDeliveryFailureCode,
   InvoiceEmailDeliveryState,
 } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
-import {
-  type InvoiceId,
-  invoiceIdSchema,
-} from "@deskohub/workspace-domain/features/accounting/manual-invoice";
-import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
@@ -28,11 +23,12 @@ import {
   readLimitSentinel,
   requireWithinReadLimit,
 } from "../../shared/backend/read-limit";
-import { isStaleDeliveryClaim } from "./delivery-claim-lease";
-
-interface InvoiceEmailDeliveryClaim {
-  readonly attemptNumber: number;
-}
+import {
+  type AcceptedInvoiceDelivery,
+  type FailedInvoiceDelivery,
+  type InvoiceEmailClaim,
+  makeInvoiceDeliveryLedger,
+} from "./invoice-delivery-ledger";
 
 /**
  * The state of one invoice email sent to the customer. The operator's
@@ -48,42 +44,37 @@ export interface CustomerInvoiceDelivery {
 
 export interface IInvoiceEmailDeliveryRepository {
   /**
-   * Claims the audience's original invoice email: a first claim, or another
-   * attempt after a failure or an expired lease. `null` when it was accepted
-   * or another worker holds it; `cancelled` when the invoice is cancelled.
-   * Admission waits for a cancellation of the invoice in progress.
+   * Claims the invoice email the audience is owed: a first claim, or another
+   * attempt after a failure or an expired lease. What the customer is owed is
+   * the original, or a resend they asked for that never went out. `null` when
+   * it was accepted or another worker holds it; `cancelled` when the invoice
+   * is cancelled. Admission waits for a cancellation of the invoice in
+   * progress.
    */
   readonly claim: (input: {
-    readonly invoiceId: string;
+    readonly invoiceId: InvoiceId;
     readonly audience: InvoiceEmailDeliveryAudience;
   }) => Effect.Effect<
-    InvoiceEmailDeliveryClaim | "cancelled" | null,
+    InvoiceEmailClaim | "cancelled" | null,
     DatabaseQueryError
   >;
   /** Claims an explicit customer resend, admitted like `claim`. */
   readonly claimResend: (input: {
-    readonly invoiceId: string;
+    readonly invoiceId: InvoiceId;
   }) => Effect.Effect<
-    InvoiceEmailDeliveryClaim | "cancelled" | null,
+    InvoiceEmailClaim | "cancelled" | null,
     DatabaseQueryError
   >;
   /**
    * Records the claimed attempt as accepted. An attempt another claim has
    * superseded still records that the email was accepted (`sentTo`).
    */
-  readonly markAccepted: (input: {
-    readonly invoiceId: string;
-    readonly audience: InvoiceEmailDeliveryAudience;
-    readonly attemptNumber: number;
-    readonly providerDeliveryId: EmailDeliveryId;
-    readonly acceptedAt: Temporal.Instant;
-  }) => Effect.Effect<void, EffectDrizzleQueryError>;
-  readonly markFailed: (input: {
-    readonly invoiceId: string;
-    readonly audience: InvoiceEmailDeliveryAudience;
-    readonly attemptNumber: number;
-    readonly failureCode: InvoiceEmailDeliveryFailureCode;
-  }) => Effect.Effect<void, EffectDrizzleQueryError>;
+  readonly markAccepted: (
+    accepted: AcceptedInvoiceDelivery & InvoiceEmailClaim
+  ) => Effect.Effect<void, EffectDrizzleQueryError>;
+  readonly markFailed: (
+    failed: FailedInvoiceDelivery & InvoiceEmailClaim
+  ) => Effect.Effect<void, EffectDrizzleQueryError>;
   /**
    * The customer-audience deliveries of the Dotypos customer's invoices,
    * oldest first, scoped by the invoice's own customer column. Fails with
@@ -115,84 +106,7 @@ export class InvoiceEmailDeliveryRepository extends Context.Service<
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
 
-      const claimOriginal = Effect.fnUntraced(function* ({
-        audience,
-        invoiceId,
-      }: {
-        readonly invoiceId: string;
-        readonly audience: InvoiceEmailDeliveryAudience;
-      }) {
-        const now = Temporal.Now.instant();
-        const [claimed] = yield* db
-          .insert(invoiceEmailDeliveries)
-          .values({
-            invoiceId,
-            audience,
-            state: "processing",
-            attemptCount: 1,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: [
-              invoiceEmailDeliveries.invoiceId,
-              invoiceEmailDeliveries.audience,
-            ],
-            set: {
-              state: "processing",
-              attemptCount: sql`${invoiceEmailDeliveries.attemptCount} + 1`,
-              providerDeliveryId: null,
-              failureCode: null,
-              // An earlier acceptance stays recorded: the invoice was sent.
-              updatedAt: now,
-            },
-            setWhere: or(
-              eq(invoiceEmailDeliveries.state, "failed"),
-              isStaleProcessing()
-            ),
-          })
-          .returning({
-            attemptNumber: invoiceEmailDeliveries.attemptCount,
-          });
-
-        return claimed ?? null;
-      });
-
-      const claimCustomerResend = Effect.fnUntraced(function* (
-        invoiceId: string
-      ) {
-        const now = Temporal.Now.instant();
-        const [claimed] = yield* db
-          .insert(invoiceEmailDeliveries)
-          .values({
-            invoiceId,
-            audience: "customer",
-            state: "processing",
-            attemptCount: 1,
-            updatedAt: now,
-          })
-          .onConflictDoUpdate({
-            target: [
-              invoiceEmailDeliveries.invoiceId,
-              invoiceEmailDeliveries.audience,
-            ],
-            set: {
-              state: "processing",
-              attemptCount: sql`case when ${invoiceEmailDeliveries.state} = 'processing' then ${invoiceEmailDeliveries.attemptCount} else ${invoiceEmailDeliveries.attemptCount} + 1 end`,
-              failureCode: null,
-              updatedAt: now,
-            },
-            setWhere: or(
-              eq(invoiceEmailDeliveries.state, "accepted"),
-              eq(invoiceEmailDeliveries.state, "failed"),
-              isStaleProcessing()
-            ),
-          })
-          .returning({
-            attemptNumber: invoiceEmailDeliveries.attemptCount,
-          });
-
-        return claimed ?? null;
-      });
+      const ledger = makeInvoiceDeliveryLedger(db, invoiceEmailDeliveries);
 
       /**
        * Admits a claim only while the invoice is not cancelled. The share lock
@@ -201,7 +115,7 @@ export class InvoiceEmailDeliveryRepository extends Context.Service<
        * sees it.
        */
       const admitUncancelled = <A, E>(
-        invoiceId: string,
+        invoiceId: InvoiceId,
         claim: Effect.Effect<A, E>
       ) =>
         transaction(
@@ -217,12 +131,7 @@ export class InvoiceEmailDeliveryRepository extends Context.Service<
             const [cancellation] = yield* db
               .select({ invoiceId: invoiceCancellations.invoiceId })
               .from(invoiceCancellations)
-              .where(
-                eq(
-                  invoiceCancellations.invoiceId,
-                  invoiceIdSchema.make(invoiceId)
-                )
-              )
+              .where(eq(invoiceCancellations.invoiceId, invoiceId))
               .limit(1);
             if (cancellation) return "cancelled" as const;
             return yield* claim;
@@ -236,69 +145,28 @@ export class InvoiceEmailDeliveryRepository extends Context.Service<
         }) {
           return yield* admitUncancelled(
             invoiceId,
-            claimOriginal({ audience, invoiceId })
+            audience === "customer"
+              ? ledger.claimOwed(invoiceId)
+              : ledger
+                  .claim({ audience, invoiceId })
+                  .pipe(
+                    Effect.map((claim) => claim && { ...claim, resend: false })
+                  )
           );
         }),
         claimResend: Effect.fn("InvoiceEmailDeliveryRepository.claimResend")(
           function* ({ invoiceId }) {
             return yield* admitUncancelled(
               invoiceId,
-              claimCustomerResend(invoiceId)
+              ledger.claimResend(invoiceId)
             );
           }
         ),
         markAccepted: Effect.fn("InvoiceEmailDeliveryRepository.markAccepted")(
-          function* (input) {
-            const [recorded] = yield* db
-              .update(invoiceEmailDeliveries)
-              .set({
-                state: "accepted",
-                providerDeliveryId: input.providerDeliveryId,
-                failureCode: null,
-                acceptedAt: input.acceptedAt,
-                updatedAt: input.acceptedAt,
-              })
-              .where(
-                and(
-                  eq(invoiceEmailDeliveries.invoiceId, input.invoiceId),
-                  eq(invoiceEmailDeliveries.audience, input.audience),
-                  eq(invoiceEmailDeliveries.state, "processing"),
-                  eq(invoiceEmailDeliveries.attemptCount, input.attemptNumber)
-                )
-              )
-              .returning({ id: invoiceEmailDeliveries.id });
-            if (recorded) return;
-            // Another claim superseded the attempt; the email still went out.
-            yield* db
-              .update(invoiceEmailDeliveries)
-              .set({ acceptedAt: input.acceptedAt })
-              .where(
-                and(
-                  eq(invoiceEmailDeliveries.invoiceId, input.invoiceId),
-                  eq(invoiceEmailDeliveries.audience, input.audience),
-                  isNull(invoiceEmailDeliveries.acceptedAt)
-                )
-              );
-          }
+          ledger.markAccepted
         ),
         markFailed: Effect.fn("InvoiceEmailDeliveryRepository.markFailed")(
-          function* (input) {
-            yield* db
-              .update(invoiceEmailDeliveries)
-              .set({
-                state: "failed",
-                failureCode: input.failureCode,
-                updatedAt: Temporal.Now.instant(),
-              })
-              .where(
-                and(
-                  eq(invoiceEmailDeliveries.invoiceId, input.invoiceId),
-                  eq(invoiceEmailDeliveries.audience, input.audience),
-                  eq(invoiceEmailDeliveries.state, "processing"),
-                  eq(invoiceEmailDeliveries.attemptCount, input.attemptNumber)
-                )
-              );
-          }
+          ledger.markFailed
         ),
         listForCustomer: Effect.fn(
           "InvoiceEmailDeliveryRepository.listForCustomer"
@@ -339,7 +207,7 @@ export class InvoiceEmailDeliveryRepository extends Context.Service<
                       audience: invoiceEmailDeliveries.audience,
                       state: invoiceEmailDeliveries.state,
                       acceptedAt: invoiceEmailDeliveries.acceptedAt,
-                      stale: sql<boolean>`${isStaleProcessing()}`,
+                      stale: sql<boolean>`${ledger.isStaleClaim()}`,
                     })
                     .from(invoiceEmailDeliveries)
                     .where(
@@ -403,7 +271,3 @@ const summarizeInvoiceDeliveries = (
 /** The delivery summary of an invoice with no delivery yet. */
 export const noInvoiceDeliveries: InvoiceDeliverySummary =
   summarizeInvoiceDeliveries([]);
-
-/** Matches a processing invoice delivery whose claim outlived its lease. */
-const isStaleProcessing = (): SQL =>
-  isStaleDeliveryClaim(invoiceEmailDeliveries);

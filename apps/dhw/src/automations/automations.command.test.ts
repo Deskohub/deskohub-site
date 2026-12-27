@@ -545,6 +545,39 @@ describe("dhw automations show and dry-run", () => {
     expect(fake.errors).toEqual([frequencyWarning]);
   });
 
+  test("dry-run shows each email's preview line, and none when it has none", async () => {
+    const email = { html: "<p>Hello</p>", text: "Hello" };
+    const dryRun = dryRunFor(hourly, "completed", {
+      emails: [
+        {
+          ...email,
+          locale: "en-US",
+          subject: "Welcome",
+          preheader: "Your desk is ready",
+        },
+        { ...email, locale: "cs-CZ", subject: "Vítejte" },
+      ],
+    });
+    const fake = makeAutomationLayer({
+      getAutomationDryRun: () => Effect.succeed(dryRun),
+    });
+    await runSuccess(["automations", "dry-run", campaignId], fake.layer);
+    const lines = fake.output.join("\n").split("\n");
+    expect(lines).toContain("en-US\tWelcome\tYour desk is ready");
+    expect(lines).toContain("cs-CZ\tVítejte");
+
+    const json = makeAutomationLayer({
+      getAutomationDryRun: () => Effect.succeed(dryRun),
+    });
+    await runSuccess(
+      ["automations", "dry-run", campaignId, "--json"],
+      json.layer
+    );
+    const [english, czech] = JSON.parse(json.output.join("")).emails;
+    expect(english.preheader).toBe("Your desk is ready");
+    expect(czech).not.toHaveProperty("preheader");
+  });
+
   test("dry-run gives up with a message when the run never settles", async () => {
     const fake = makeAutomationLayer({
       getAutomationDryRun: () =>

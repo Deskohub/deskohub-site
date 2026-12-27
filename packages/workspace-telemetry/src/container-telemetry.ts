@@ -21,44 +21,43 @@ const containerSettings = Schema.Struct({
 });
 
 const readContainerSettings = () => {
-  const environment = process.env;
   const settings = {
-    POSTHOG_LOGS_EXPORT: environment.POSTHOG_LOGS_EXPORT || undefined,
-    POSTHOG_TRACES_EXPORT: environment.POSTHOG_TRACES_EXPORT || undefined,
-    WORKSPACE_LOG_FORMAT: environment.WORKSPACE_LOG_FORMAT || undefined,
-    WORKSPACE_LOG_LEVEL: environment.WORKSPACE_LOG_LEVEL || undefined,
+    POSTHOG_LOGS_EXPORT: process.env.POSTHOG_LOGS_EXPORT || undefined,
+    POSTHOG_TRACES_EXPORT: process.env.POSTHOG_TRACES_EXPORT || undefined,
+    WORKSPACE_LOG_FORMAT: process.env.WORKSPACE_LOG_FORMAT || undefined,
+    WORKSPACE_LOG_LEVEL: process.env.WORKSPACE_LOG_LEVEL || undefined,
   };
   if (!Schema.is(containerSettings)(settings)) {
     throw new Error("Invalid Workspace telemetry settings");
   }
-  return { environment, settings };
+  return settings;
 };
 
 /** Scope the container's SDK providers to its runtime so shutdown drains them. */
 export const WorkspaceContainerTelemetryLive: Layer.Layer<never> = Layer.unwrap(
   Effect.gen(function* () {
-    const { environment, settings } = yield* Effect.sync(readContainerSettings);
+    const settings = yield* Effect.sync(readContainerSettings);
     const deploymentStage =
-      environment.WORKSPACE_DEPLOYMENT_STAGE || environment.VERCEL_ENV;
+      process.env.WORKSPACE_DEPLOYMENT_STAGE || process.env.VERCEL_ENV;
     const { revisionSha, deploymentId } = resolveDeploymentIdentity({
-      WORKSPACE_REVISION_SHA: environment.WORKSPACE_REVISION_SHA,
-      WORKSPACE_DEPLOYMENT_ID: environment.WORKSPACE_DEPLOYMENT_ID,
-      VERCEL_GIT_COMMIT_SHA: environment.VERCEL_GIT_COMMIT_SHA,
-      VERCEL_DEPLOYMENT_ID: environment.VERCEL_DEPLOYMENT_ID,
-      K_REVISION: environment.K_REVISION,
+      WORKSPACE_REVISION_SHA: process.env.WORKSPACE_REVISION_SHA,
+      WORKSPACE_DEPLOYMENT_ID: process.env.WORKSPACE_DEPLOYMENT_ID,
+      VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA,
+      VERCEL_DEPLOYMENT_ID: process.env.VERCEL_DEPLOYMENT_ID,
+      K_REVISION: process.env.K_REVISION,
     });
     const sinkOptions = {
       deploymentEnvironment: deploymentStage,
       serviceVersion: revisionSha,
       deploymentId,
-      posthogHost: environment.POSTHOG_INGEST_HOST,
-      posthogProjectToken: environment.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN,
+      posthogHost: process.env.POSTHOG_INGEST_HOST,
+      posthogProjectToken: process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN,
     };
     const loggerSettings = {
       format: settings.WORKSPACE_LOG_FORMAT ?? "cloud-logging-json",
       identity: {
         deploymentStage,
-        serviceRole: environment.WORKSPACE_SERVICE_ROLE || "api",
+        serviceRole: process.env.WORKSPACE_SERVICE_ROLE || "api",
         revisionSha,
         deploymentId,
       },

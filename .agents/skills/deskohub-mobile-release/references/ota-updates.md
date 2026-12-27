@@ -50,11 +50,46 @@ Before planning an OTA, check that some build can receive it:
   build of that commit before the publish; it then takes the update as a
   customer's app would.
 
-`.github/workflows/mobile-ota.yml` is the single production OTA publisher. On pushes to `main` touching mobile runtime files, `bun.lock`, root `package.json`, or `patches/**`, a `decide` job checks out explicit `refs/heads/main` with full history and runs `apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts` to reject stale reruns and skip docs, tests, web-only platform files (`*.web.*`, `web-sign-in*.ts`), unrelated patches, and lockfile changes that do not affect `apps/deskohub-mobile`'s resolved production dependency closure. Only when `decide` returns `should-publish=true` does `publish` enter the `mobile-ota-main` concurrency group (so skipped lockfile runs never evict a queued mobile publish). Inside `publish`, the job also checks out live `refs/heads/main`, verifies the event commit is on `main`, runs `eas-build-post-install`, and publishes the live `main` tip using the `main`-only `mobile-ota` GitHub environment (`MOBILE_UPDATES_PUBLISH_TOKEN` and `BLOB_READ_WRITE_TOKEN`, without the Android release keystore), so a delayed queued job or a `publish` rerun can never drop or revert a newer `main` OTA. `mobile-ota-workflow.test.ts` and `mobile-ota-trigger.test.ts` pin these invariants.
+`.github/workflows/mobile-ota.yml` is the single production OTA publisher. An app must never reach phones before the server it was written against, so it publishes only what the live server covers:
 
-`mobile-release.yml` runs a `verify-runtime` job before publishing the GitHub Release to check that the APK's embedded `assets/fingerprint` matches `expo-updates runtimeversion:resolve`, and does not publish an OTA itself so a slow tag build can never overwrite a newer `main` OTA with an older commit's JavaScript. A JavaScript-only fix on `main` reaches installed apps automatically through `mobile-ota.yml` whenever nothing native changed since their APK; after a native change they keep their old runtime until the customer installs the new APK, which the update banner offers.
+- **Live server**: the commit of the production release confirmed last. The proof is a successful `cutover` job in `deploy-workspace-production.yml`, read from GitHub by `apps/deskohub-mobile/scripts/release/live-server-release.ts`. That job succeeds only when every provider the release deploys to serves it (Vercel, and Cloud Run while `WORKSPACE_GCP_PRODUCTION_BACKEND_DEPLOY` is on), every check passed and the result was recorded. Renaming the job or giving it a display name breaks the lookup; `mobile-ota-workflow.test.ts` fails then.
+- **Covered commits**: the live commit, then each commit on `main` after it up to the first that needs a server release. That is one touching a path that starts a release, read from the release workflow itself, outside `apps/deskohub-mobile/**`. App-only changes start a release too, because the website ships the same app as the PWA, but they go out to native apps at once. Every other change that starts a server release waits, `packages/**`, `patches/**` and `bun.lock` included. An app-only change that lands on top of a waiting server change waits with it.
+- **When it runs**: when a server release ends, whatever its result, and on pushes to the app's own files. Nothing polls. A run whose own commit isn't covered yet stops; the release that covers it starts the next run.
+- **What it publishes**: the newest covered commit, built from that commit's checkout. Each update records its commit in the manifest's `metadata.commit`. Per platform, the run compares it with the commit installed apps receive now. It never replaces a newer app, and publishes nothing when `mobile-ota-trigger.ts` finds no change in the native bundle between the two. If the published commit isn't on `main`, the two can't be compared: the run fails, and so does every later one, until someone starts the workflow with `commit` set to the commit the error names.
 
-A manual publish runs from `apps/deskohub-workspace`:
+`decide` needs no secrets. `publish` queues in the `mobile-ota-main` concurrency group with the `main`-only `mobile-ota` environment (`MOBILE_UPDATES_PUBLISH_TOKEN` and `BLOB_READ_WRITE_TOKEN`, without the Android release keystore) and selects the commit again there. A replaced or rerun job therefore publishes the newest covered commit, or nothing. If a run fails, start the workflow by hand without inputs. The next run whose own commit is covered would also make up for it, but that can take a while: the run after a failed server release stops, even when an earlier app-only change is still unpublished.
+
+`mobile-ota-release.test.ts` and `mobile-ota-workflow.test.ts` pin these rules. To see what a run would do now, without publishing, from the repository root:
+
+```bash
+git fetch origin main
+GITHUB_TOKEN="$(gh auth token)" GITHUB_API_URL=https://api.github.com \
+  GITHUB_REPOSITORY=Deskohub/deskohub-site \
+  bun apps/deskohub-mobile/scripts/release/mobile-ota-release.ts select --main origin/main
+```
+
+### When a server release fails or is rolled back
+
+- **The release run fails or rolls itself back**: do nothing. Its app was never published, so installed apps still match the server that serves again.
+- **Someone rolls the server back by hand, after its release was confirmed**: its app may be out, and GitHub still shows that release as live. The workflow can't see this, so a person decides. Older JavaScript can meet newer data on the phone, which is why nothing is republished automatically.
+  1. Find the commit of the server that serves now. If its app matters for the failure, run the workflow with `commit` set to it. That replaces the newer app.
+  2. When that run has ended, disable the workflow (`gh workflow disable mobile-ota.yml`), or the next app-only push publishes the withdrawn app again. A disabled workflow can't be started by hand either.
+  3. Merge nothing that starts a server release, app-only changes included, until `main` has the revert or the fix. Every such release deploys all of `main`, so it puts the withdrawn server back.
+  4. Merge the revert or the fix. Once its server release is confirmed live, enable the workflow and start it without inputs.
+- **A server change is reverted on `main`**: automatic runs need nothing. They publish the newest covered commit, which has the revert too. Don't publish an older commit by hand with `commit`: the check compares history, not content, so it accepts a commit whose server change was reverted since.
+- **Someone runs an older release again**: it counts as live, and no older app replaces the newer one. Republish with `commit` if the older server needs its app.
+
+### Publish by hand
+
+Publishing reaches every customer's app, so do it only with the user's go-ahead. Run "Mobile OTA update" from `main`:
+
+- No inputs: what an automatic run would publish.
+- `commit`: exactly that commit, a full SHA on `main` that the live server covers. Check first that no server change it needs was reverted since; the run can't see that. It publishes even over a newer app or a rollback.
+- `commit` with `skip-server-check`: an emergency publish. Nothing checks the server, and the run carries a warning. First check yourself that the live server accepts everything the app sends. The automatic runs leave that app in place until a newer commit is covered.
+
+`mobile-release.yml` runs a `verify-runtime` job before publishing the GitHub Release to check that the APK's embedded `assets/fingerprint` matches `expo-updates runtimeversion:resolve`, and does not publish an OTA itself so a slow tag build can never overwrite a newer `main` OTA with an older commit's JavaScript. A JavaScript-only fix on `main` reaches installed apps automatically through `mobile-ota.yml`, once the server it needs is live, whenever nothing native changed since their APK; after a native change they keep their old runtime until the customer installs the new APK, which the update banner offers.
+
+Without GitHub Actions, a publish runs from `apps/deskohub-workspace`, with the commit to publish checked out. This path checks nothing about the server. The update records the checked-out commit, and later runs compare theirs with it. So publish only from a clean checkout of a commit on `main`. A hotfix goes to `main` first; from any other commit, every later automatic run fails:
 
 ```bash
 MOBILE_UPDATES_CODE_SIGNING=required \
@@ -70,6 +105,8 @@ MOBILE_UPDATES_CODE_SIGNING=required \
   `EXPO_PUBLIC_API_ORIGIN` as the target build had them.
 - Without `MOBILE_UPDATES_CODE_SIGNING=required` the publish resolves a
   runtime version no release build has.
+- `--published <file>` publishes nothing. It writes what installed apps receive
+  now, with each update's commit, to a JSON file.
 - `--platform android` (repeatable) limits the platforms; the default is
   Android and iOS. After publishing, the script fetches the manifest as an app
   would and fails unless the deployment serves that update with a signature
@@ -84,6 +121,10 @@ version the checked-out config resolves, with no export and no Blob token, so
 run it from the affected release's commit with that release's env. The
 manifest route then answers the directive until a normal publish for that
 runtime version supersedes it.
+
+An automatic run leaves a rollback in place until a commit made after it
+changes the app. A fix that was already on `main` when you rolled back needs a
+run with its `commit`.
 
 The route sends the signed directive to every app on that runtime version,
 including one already on its embedded update, which may hold the rolled-back
@@ -113,7 +154,13 @@ behind the animated die. The die lands before Expo restarts with a matching
 reload image. `restartCount > 0` skips the OTA launch check. A late download
 or failed restart keeps the download available for required recovery and
 the next cold start. The optional restart prompt waits until the next eligible
-foreground OTA check and skips the running bundle. Keep native splash and
+foreground OTA check and skips the running bundle. `src/updates/pending-update.ts`
+is the one record of that download and of whether a restart is due: launch and
+required recovery `keep` a download without prompting, and only a foreground
+check (`checkedOnReturn`) makes the restart due. A check ends when the
+app closes, because Android can open it again in the same JS runtime.
+`expo-updates` runs checks and downloads one at a time, so mocks must too
+(`src/updates/testing/one-at-a-time.ts`). Keep native splash and
 reload fades off so the stationary mark cannot overlap the animated die.
 When the session is restored, `LaunchHost` reveals the mounted navigator once.
 

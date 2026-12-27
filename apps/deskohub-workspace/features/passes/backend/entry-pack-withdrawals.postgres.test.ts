@@ -6,6 +6,8 @@ import {
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
+import { readPassWithdrawal } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
+import { returnSpentEntryPackClaim } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
 import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
 import {
@@ -32,6 +34,7 @@ import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.r
 import { WithdrawalEmails } from "@/features/withdrawal/backend/withdrawal-emails.service";
 import { staffLocale } from "@/shared/backend/staff-locale";
 import { currencyCZK } from "@/shared/money/currencies";
+import { redeemPassPromotions } from "@/shared/testing/redeemed-promotions.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -160,6 +163,24 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
   const snapshotLayer = Layer.mock(AccountingDocumentSnapshots, {
     findPassPurchase: (id) => Effect.succeed(snapshots.get(id)),
   });
+  const bookings = Layer.mock(DotyposService, {
+    getReservationsByIds: (ids) =>
+      Effect.succeed(
+        new Map(
+          [...providerReservations.values()].flatMap(
+            ({ dotyposReservationId, reservedFrom }) =>
+              reservedFrom && ids.includes(dotyposReservationId)
+                ? [
+                    [
+                      dotyposReservationId,
+                      { startDate: reservedFrom.toString() },
+                    ],
+                  ]
+                : []
+          )
+        )
+      ),
+  });
   const layer = EntryPackWithdrawals.Default.pipe(
     Layer.provide(
       EntryPackWithdrawalContracts.Default.pipe(
@@ -173,7 +194,13 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       )
     ),
     Layer.provideMerge(
-      Layer.mergeAll(storage, cancellation, reservationDetails, snapshotLayer)
+      Layer.mergeAll(
+        storage,
+        cancellation,
+        reservationDetails,
+        snapshotLayer,
+        bookings
+      )
     )
   );
   const run = (effect) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
@@ -229,6 +256,7 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         earlyStart
           ? {
               earlyPerformanceConsent: true,
+              // Purchases before one flag covered both products stored this too.
               entryPackEarlyStartRequested: true,
             }
           : {},
@@ -246,7 +274,8 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     pack: Awaited<ReturnType<typeof seed>>,
     date: string,
     status: "reserved" | "consumed",
-    stay: "day" | "overnight" = "day"
+    stay: "day" | "overnight" = "day",
+    fulfillment: "fulfilled" | "awaiting_delivery" = "fulfilled"
   ) => {
     const reservation = await run(
       workspaceFixtures(database.db).reservation({
@@ -257,7 +286,7 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
             ? {
                 reservation: "confirmed",
                 payment: "paid",
-                fulfillment: "fulfilled",
+                fulfillment,
               }
             : { reservation: "held" },
       })
@@ -400,6 +429,23 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       refund_state: "required",
       refund_target_value: 60_000,
     });
+    // Recorded, with none of its bookings cancelled yet.
+    const untouched = await addClaim(await seed(), "2027-03-30", "consumed");
+    const withdrawn = (id: typeof past) =>
+      run(
+        Effect.flatMap(WorkspaceReservationRepository, (reservations) =>
+          reservations.isWithdrawn(id)
+        )
+      );
+    expect(await claim(future)).toMatchObject({
+      reservation_state: "confirmed",
+    });
+    for (const id of [future, retry, reserved]) {
+      expect(await withdrawn(id)).toBe(true);
+    }
+    for (const id of [past, today, untouched]) {
+      expect(await withdrawn(id)).toBe(false);
+    }
 
     expect((await run(Effect.flip(cancel(input)))).code).toBe(
       "entry_pack_bookings_release_failed"
@@ -413,8 +459,28 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       status: "consumed",
       reservation_state: "cancellation_failed",
     });
+    // Staff moved this booking in Dotypos, so its old date no longer finds it.
+    providerReservations.set(retry, {
+      ...getProviderReservation(retry),
+      reservedFrom: Temporal.Instant.from("2027-04-09T07:00:00Z"),
+    });
+    const unfinishedDays = async () =>
+      Option.getOrThrow(await run(readPassWithdrawal(pack.id))).days;
+    expect(await unfinishedDays()).toEqual([
+      {
+        date: "2027-03-30",
+        reason: "not-cancelled",
+        bookedOn: ["2027-04-09"],
+      },
+      {
+        date: "2027-03-31",
+        reason: "not-cancelled",
+        bookedOn: ["2027-03-31"],
+      },
+    ]);
     await run(cancel(input));
     await run(cancel(input));
+    expect(await unfinishedDays()).toEqual([]);
     for (const id of [past, today]) {
       expect(await claim(id)).toMatchObject({
         status: "consumed",
@@ -437,6 +503,25 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     expect(providerCalls.filter((id) => id === retryProviderId)).toHaveLength(
       2
     );
+  });
+
+  test("releases a future booking whose own confirmation was never reported", async () => {
+    const pack = await seed();
+    const unreported = await addClaim(
+      pack,
+      "2027-03-29",
+      "consumed",
+      "day",
+      "awaiting_delivery"
+    );
+    const input = await statement(pack);
+    await run(recordEffect(input));
+    await run(cancel(input));
+    expect(await claim(unreported)).toEqual({
+      status: "released",
+      reservation_state: "cancelled",
+      cancellation_cause: "customer_withdrawal",
+    });
   });
 
   test("opens on verified delivery and closes after the extended final day", async () => {
@@ -489,6 +574,26 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     expect(input.refundBasis).toEqual({ kind: "full" });
     expect(input.refundAmount).toEqual(currencyCZK(100_119));
     await run(recordEffect(input));
+  });
+
+  test("refunds more once a cancelled booking gave its entry back", async () => {
+    const pack = await seed();
+    const reservationId = await addClaim(pack, "2027-03-26", "consumed");
+    const spent = await statement(pack);
+    expect(spent.refundBasis).toMatchObject({ unstarted: 4, total: 5 });
+
+    await run(
+      Effect.flatMap(WorkspaceDatabase, ({ transaction }) =>
+        transaction(returnSpentEntryPackClaim(reservationId))
+      )
+    );
+
+    const returned = await statement(pack);
+    expect(returned.refundBasis).toEqual({ kind: "full" });
+    expect(returned.refundAmount.value).toBeGreaterThan(
+      spent.refundAmount.value
+    );
+    await run(recordEffect(returned));
   });
 
   test("can record a zero refund before the final booked service ends", async () => {
@@ -772,10 +877,21 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         Effect.andThen(
           emails.sendReceipt({ withdrawal, receiptEmail: email }),
           emails.sendOperatorNotice({ withdrawal, customerEmail: email })
+        ).pipe(
+          Effect.andThen(
+            emails.sendHeldUpNotice({
+              withdrawal,
+              customerEmail: Option.some(email),
+            })
+          )
         )
       ).pipe(Effect.provide(delivery))
     );
-    const [receipt, notice] = outbox;
+    const [receipt, notice, heldUp] = outbox;
+    expect(heldUp?.to).toEqual(notice?.to);
+    expect(heldUp?.text).toContain(`/admin/passes/${pack.id}`);
+    for (const personal of [email, withdrawal.statementName, pack.buyer])
+      expect(`${heldUp?.subject} ${heldUp?.html}`).not.toContain(personal);
     const buyerLocale = { locale: "de-DE" } as const;
     expect(receipt?.text).toContain(m.passEntryPack({}, buyerLocale));
     expect(receipt?.text).toContain(
@@ -818,5 +934,70 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       refund_target_value: 90_000,
       refunded_amount_value: 90_000,
     });
+  });
+
+  test.each([
+    ["discount", 100_119],
+    ["voucher", 100_119],
+    ["voucher", 0],
+  ] as const)(
+    "gives a %s and the first-booking invitation back once after a full withdrawal of a pack paid %i",
+    async (promotion, paid) => {
+      const pack = await seed({ paid });
+      const { claims, canUseInvitation } = await redeemPassPromotions(
+        database,
+        { orderId: pack.id, paymentAttemptId: pack.attempt, promotion }
+      );
+      expect(await canUseInvitation()).toBe(false);
+      const input = await statement(pack);
+      expect(input.refundBasis).toEqual({ kind: "full" });
+      const recorded = await Promise.all([
+        run(recordEffect(input)),
+        run(recordEffect(input)),
+      ]);
+      expect(recorded.filter(({ recorded }) => recorded)).toHaveLength(1);
+      const released = {
+        state: "released",
+        releaseReason: "customer_withdrawal",
+        releasedAt: new Date(submittedAt.epochMilliseconds).toISOString(),
+      };
+      expect(await claims()).toEqual([released, released]);
+      expect(await canUseInvitation()).toBe(true);
+
+      await run(cancel(input));
+      if (paid > 0) await providerRefund(pack.attempt, paid);
+      await run(
+        recordEffect({ ...input, submittedAt: submittedAt.add({ hours: 1 }) })
+      );
+      expect(await claims()).toEqual([released, released]);
+    }
+  );
+
+  test("keeps the promotions of a pack used after a partial withdrawal or a refund alone", async () => {
+    const kept = { state: "redeemed", releaseReason: null, releasedAt: null };
+    const withdrawn = await seed();
+    await addClaim(withdrawn, "2027-03-26", "consumed");
+    const afterWithdrawal = await redeemPassPromotions(database, {
+      orderId: withdrawn.id,
+      paymentAttemptId: withdrawn.attempt,
+      promotion: "voucher",
+    });
+    const input = await statement(withdrawn);
+    expect(input.refundBasis.kind).toBe("partial");
+    await run(recordEffect(input));
+    await run(cancel(input));
+
+    const refunded = await seed();
+    const afterRefund = await redeemPassPromotions(database, {
+      orderId: refunded.id,
+      paymentAttemptId: refunded.attempt,
+      promotion: "voucher",
+    });
+    await providerRefund(refunded.attempt, 100_119);
+
+    for (const { claims, canUseInvitation } of [afterWithdrawal, afterRefund]) {
+      expect(await claims()).toEqual([kept, kept]);
+      expect(await canUseInvitation()).toBe(false);
+    }
   });
 });

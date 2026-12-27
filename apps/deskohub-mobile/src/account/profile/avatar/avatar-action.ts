@@ -1,4 +1,5 @@
 import type {
+  CustomerAccountState,
   CustomerAvatarRejected,
   CustomerAvatarRejectionReason,
 } from "@deskohub/workspace-customer-api";
@@ -8,10 +9,12 @@ import { CustomerApi } from "../../../customer-api/customer-api.service";
 import {
   accountAtom,
   customerDataRuntime,
+  readAccount,
 } from "../../../customer-api/customer-data-runtime";
 import {
   customerWrite,
   refreshAfterWrite,
+  settleChange,
 } from "../../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
@@ -51,34 +54,55 @@ export type AvatarActionFailure =
   | AvatarFileUnreadable
   | DeviceCapabilityFailed;
 
-// The account no longer has a usable profile: read it again, so the screen
-// follows its new state.
-const refreshWhenLinkRequired =
+// The account no longer has a usable profile, or its photo may have changed:
+// read it again, so the screen follows its new state.
+const refreshWhenAccountMayDiffer =
   (get: Atom.FnContext) =>
   <A, E, R>(write: Effect.Effect<A, E, R>) =>
     Effect.tapError(write, (error) =>
       Effect.sync(() => get.refresh(accountAtom)).pipe(
         Effect.when(
           Effect.succeed(
-            Predicate.isTagged(error, "CustomerAccountLinkRequired")
+            Predicate.isTagged(error, "CustomerAccountLinkRequired") ||
+              Predicate.isTagged(error, "CustomerChangeUnknown")
           )
         )
       )
     );
 
-// One customer API write that changes the account's avatar.
-const writeAvatar = <A, E, R>({
-  get,
-  write,
-}: {
-  readonly get: Atom.FnContext;
-  readonly write: Effect.Effect<A, E, R>;
-}) =>
-  write.pipe(
-    customerWrite,
-    refreshAfterWrite(get, [accountAtom]),
-    refreshWhenLinkRequired(get)
+// The photo the account has; none when the read can't tell. The Workspace also
+// answers without one while it can't look it up, so that isn't "no photo".
+const photoOf = (account: CustomerAccountState) =>
+  account.kind === "linked" && account.avatar.kind === "available"
+    ? Option.fromNullOr(account.avatar.avatar)
+    : Option.none();
+
+type AvatarPhoto = Option.Option.Value<ReturnType<typeof photoOf>>;
+
+/**
+ * Settles an avatar write's unclear answer by the photo the account has now,
+ * which `saved` judges, or can't.
+ */
+const settleAvatar = (saved: (now: AvatarPhoto) => Option.Option<boolean>) =>
+  settleChange(
+    Effect.map(readAccount, (now) => Option.flatMap(photoOf(now), saved))
   );
+
+// The photo on screen. Taken before a write is sent: the account may be read
+// again before the answer.
+const shownPhoto = (get: Atom.FnContext) =>
+  Effect.sync(() =>
+    Option.flatMap(AsyncResult.value(get.registry.get(accountAtom)), photoOf)
+  );
+
+// The screen reads the account again after a write it depends on.
+const refreshAvatar =
+  (get: Atom.FnContext) =>
+  <A, E, R>(write: Effect.Effect<A, E, R>) =>
+    write.pipe(
+      refreshAfterWrite(get, [accountAtom]),
+      refreshWhenAccountMayDiffer(get)
+    );
 
 // The image the customer picked, checked against the upload contract; none
 // when they cancelled.
@@ -101,13 +125,25 @@ const uploadAvatar = ({
   readonly file: AvatarFile;
   readonly get: Atom.FnContext;
 }) =>
-  Effect.flatMap(avatarFormData(file), (payload) =>
-    writeAvatar({
-      get,
-      write: Effect.flatMap(Effect.service(CustomerApi), (api) =>
+  Effect.Do.pipe(
+    Effect.bind("payload", () => avatarFormData(file)),
+    Effect.bind("before", () => shownPhoto(get)),
+    Effect.flatMap(({ payload, before }) =>
+      Effect.flatMap(Effect.service(CustomerApi), (api) =>
         api.account.uploadAvatar({ payload })
-      ),
-    })
+      ).pipe(
+        customerWrite,
+        Effect.asVoid,
+        Effect.catchTags(
+          // Every upload gets a version of its own. With no photo before it
+          // to compare, the one there now may be older than this upload.
+          settleAvatar(({ version }) =>
+            Option.map(before, (photo) => photo.version !== version)
+          )
+        ),
+        refreshAvatar(get)
+      )
+    )
   );
 
 const changeAvatar = (get: Atom.FnContext) =>
@@ -136,12 +172,15 @@ const removeAvatar = (get: Atom.FnContext) =>
   Stream.concat(
     Stream.succeed<AvatarStep>("removing"),
     Stream.fromEffect(
-      writeAvatar({
-        get,
-        write: Effect.flatMap(Effect.service(CustomerApi), (api) =>
-          api.account.removeAvatar()
-        ),
-      }).pipe(Effect.as<AvatarStep>("removed"))
+      Effect.flatMap(Effect.service(CustomerApi), (api) =>
+        api.account.removeAvatar()
+      ).pipe(
+        customerWrite,
+        Effect.asVoid,
+        Effect.catchTags(settleAvatar(() => Option.some(false))),
+        refreshAvatar(get),
+        Effect.as<AvatarStep>("removed")
+      )
     )
   );
 

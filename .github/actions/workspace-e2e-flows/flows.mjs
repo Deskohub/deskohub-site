@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Single source of truth for Workspace E2E flow identifiers, PR description
  * parsing, flow set operations, and GitHub commit status encoding.
@@ -7,23 +8,77 @@
  * packages, while the Workspace E2E runner imports the exact same rules.
  */
 
-export const WORKSPACE_E2E_FLOW_IDS = Object.freeze([
-  "checkout-cowork",
-  "checkout-meeting-room",
-  "checkout-office",
-  "checkout-table",
-  "payments",
-  "discounts",
-  "referrals",
-  "agent-booking",
-  "account",
-  "admin",
-  "email-campaigns",
-  "access-codes",
-  "public-site",
-  "webkit",
-]);
+/**
+ * @typedef {(typeof WORKSPACE_E2E_FLOW_IDS)[number]} WorkflowE2EFlowId
+ *
+ * @typedef {object} ParsedE2EFlowsSuccess
+ * @property {true} ok
+ * @property {"all" | "none" | "subset"} kind
+ * @property {string} flows
+ * @property {readonly WorkflowE2EFlowId[]} selected
+ * @property {boolean} runE2E
+ * @property {boolean} installWebkit
+ *
+ * @typedef {object} ParsedE2EFlowsFailure
+ * @property {false} ok
+ * @property {string} error
+ *
+ * @typedef {ParsedE2EFlowsSuccess | ParsedE2EFlowsFailure} ParsedE2EFlowsResult
+ *
+ * @typedef {"failed" | "partial" | "passed" | "restored" | "running" | "same-tree-passed" | "skipped-none"} E2EStatusDescriptionKind
+ *
+ * @typedef {{ readonly kind: "superseded" } | { readonly kind: "other" }} UnscopedE2EStatus
+ *
+ * @typedef {object} CarriedE2EStatus
+ * @property {"carried-passed"} kind
+ * @property {readonly WorkflowE2EFlowId[]} selected
+ * @property {string} sourceSha
+ *
+ * @typedef {object} ScopedE2EStatus
+ * @property {"failed" | "partial" | "passed" | "restored" | "running" | "skipped-none"} kind
+ * @property {readonly WorkflowE2EFlowId[]} selected
+ *
+ * @typedef {UnscopedE2EStatus | CarriedE2EStatus | ScopedE2EStatus} ClassifiedE2EStatus
+ *
+ * @typedef {object} GitHubCommitStatusRecord
+ * @property {string} [context]
+ * @property {{ readonly login?: string } | null} [creator]
+ * @property {string | null} [description]
+ * @property {number} [id]
+ * @property {string} [state]
+ * @property {string | null} [target_url]
+ *
+ * @typedef {object} CarriedCoverageSource
+ * @property {string} sourceSha
+ * @property {readonly WorkflowE2EFlowId[]} flows
+ * @property {string} flowsCsv
+ *
+ * @typedef {object} ActiveE2ERun
+ * @property {string} description
+ * @property {string} targetUrl
+ * @property {readonly WorkflowE2EFlowId[]} flows
+ */
 
+export const WORKSPACE_E2E_FLOW_IDS = Object.freeze(
+  /** @type {const} */ ([
+    "checkout-cowork",
+    "checkout-meeting-room",
+    "checkout-office",
+    "checkout-table",
+    "payments",
+    "discounts",
+    "referrals",
+    "agent-booking",
+    "account",
+    "admin",
+    "email-campaigns",
+    "access-codes",
+    "public-site",
+    "webkit",
+  ])
+);
+
+/** @type {Readonly<Record<WorkflowE2EFlowId, string>>} */
 export const WORKSPACE_E2E_FLOW_SHORT_CODES = Object.freeze({
   "checkout-cowork": "cc",
   "checkout-meeting-room": "cm",
@@ -45,14 +100,23 @@ export const WORKSPACE_E2E_STATUS_MAX_LENGTH = 140;
 export const WORKSPACE_E2E_SUPERSEDED_DESCRIPTION =
   "Superseded by a newer PR head before E2E finished";
 
+/** @type {ReadonlySet<string>} */
 const flowIdSet = new Set(WORKSPACE_E2E_FLOW_IDS);
+/** @type {ReadonlyMap<string, WorkflowE2EFlowId>} */
 const flowIdByShortCode = new Map(
-  Object.entries(WORKSPACE_E2E_FLOW_SHORT_CODES).map(([id, code]) => [code, id])
+  WORKSPACE_E2E_FLOW_IDS.map((id) => [WORKSPACE_E2E_FLOW_SHORT_CODES[id], id])
 );
 const flowOrderIndex = new Map(
   WORKSPACE_E2E_FLOW_IDS.map((id, index) => [id, index])
 );
 
+/**
+ * @param {string} token
+ * @returns {token is WorkflowE2EFlowId}
+ */
+const isFlowId = (token) => flowIdSet.has(token);
+
+/** @param {Iterable<WorkflowE2EFlowId>} ids */
 const sortUniqueFlowIds = (ids) =>
   [...new Set(ids)].sort(
     (left, right) =>
@@ -60,6 +124,10 @@ const sortUniqueFlowIds = (ids) =>
       (flowOrderIndex.get(right) ?? Number.MAX_SAFE_INTEGER)
   );
 
+/**
+ * @param {Iterable<WorkflowE2EFlowId>} selected
+ * @returns {ParsedE2EFlowsSuccess}
+ */
 const buildFlowSelection = (selected) => {
   const ordered = sortUniqueFlowIds(selected);
   if (ordered.length === 0) {
@@ -95,6 +163,10 @@ const buildFlowSelection = (selected) => {
 export const validFlowListMessage = () =>
   `Valid values: all, none, or a list from: ${WORKSPACE_E2E_FLOW_IDS.join(", ")}`;
 
+/**
+ * @param {readonly string[]} tokens
+ * @returns {ParsedE2EFlowsResult}
+ */
 export const parseFlowTokens = (tokens) => {
   if (!Array.isArray(tokens) || tokens.length === 0) {
     return {
@@ -105,6 +177,7 @@ export const parseFlowTokens = (tokens) => {
   const unknown = [];
   let hasAll = false;
   let hasNone = false;
+  /** @type {WorkflowE2EFlowId[]} */
   const flows = [];
 
   for (const rawToken of tokens) {
@@ -113,7 +186,7 @@ export const parseFlowTokens = (tokens) => {
       hasAll = true;
     } else if (token === "none") {
       hasNone = true;
-    } else if (flowIdSet.has(token)) {
+    } else if (isFlowId(token)) {
       flows.push(token);
     } else {
       unknown.push(token);
@@ -148,6 +221,10 @@ export const parseFlowTokens = (tokens) => {
   return buildFlowSelection(flows);
 };
 
+/**
+ * @param {string | null | undefined} raw
+ * @returns {ParsedE2EFlowsResult}
+ */
 export const parseFlowsInput = (raw) => {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) {
@@ -169,6 +246,7 @@ export const parseFlowsInput = (raw) => {
 // Per GFM Section 4.2, ATX headings allow at most 3 leading spaces and an
 // optional closing sequence of `#` preceded by spaces/tabs and followed only
 // by spaces/tabs. 4+ leading spaces or a leading tab is an indented code block.
+/** @param {string} line */
 const stripClosingAtxHashes = (line) => line.replace(/[ \t]+#+[ \t]*$/, "");
 const sectionHeadingPattern = /^ {0,3}##[ \t]+e2e[ \t]+flows[ \t]*:?[ \t]*$/i;
 const anyHeadingPattern = /^ {0,3}#{1,6}(?:[ \t]+.*|[ \t]*)$/;
@@ -194,6 +272,20 @@ const htmlType6Start =
 const htmlType7Start =
   /^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*(?:[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*[ \t]*\/?>|<\/[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*$/;
 
+/**
+ * An open HTML block hides its lines until `endPattern` matches or, for the
+ * types without one, until a blank line.
+ * @typedef {object} HtmlBlock
+ * @property {"html-comment" | "html-raw"} kind
+ * @property {RegExp} [endPattern]
+ * @property {boolean} [endOnBlank]
+ */
+
+/**
+ * @param {string} line
+ * @param {boolean} inParagraph
+ * @returns {HtmlBlock | null}
+ */
 const matchHtmlBlockStart = (line, inParagraph) => {
   if (htmlType1Start.test(line)) {
     return { kind: "html-raw", endPattern: htmlType1End };
@@ -224,6 +316,9 @@ const matchHtmlBlockStart = (line, inParagraph) => {
  * and reports whether an unclosed `<!--` remains open at end of line.
  * When `allowUnclosed` is false (single-line blocks such as ATX headings),
  * an unclosed `<!--` is preserved as literal text per GFM §4.2 / §6.6.
+ * @param {string} line
+ * @param {boolean} inCommentStart
+ * @param {{ allowUnclosed?: boolean }} [options]
  */
 const stripInlineHtmlComments = (
   line,
@@ -308,19 +403,25 @@ const anyListMarkerPattern = /^( {0,3})(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|$)/;
 const listItemStartPattern = /^ {0,3}(?:[-*+]|1[.)])[ \t]+\S/;
 const blockquoteStartPattern = /^ {0,3}>/;
 
+/**
+ * @param {number} column
+ * @param {string} ch
+ */
 const advanceColumn = (column, ch) =>
   ch === "\t" ? column + (4 - (column % 4)) : column + 1;
 
+/** @param {string} line */
 const computeListContentIndent = (line) => {
   const match = listItemOpenPattern.exec(line);
   if (!match) return null;
+  const [, indent = "", marker = "", spacing = ""] = match;
   let col = 0;
-  for (const ch of match[1]) {
+  for (const ch of indent) {
     col = advanceColumn(col, ch);
   }
-  col += match[2].length;
+  col += marker.length;
   const afterMarkerCol = col;
-  for (const ch of match[3]) {
+  for (const ch of spacing) {
     col = advanceColumn(col, ch);
   }
   const spacesAfter = col - afterMarkerCol;
@@ -330,6 +431,10 @@ const computeListContentIndent = (line) => {
   return spacesAfter >= 5 ? afterMarkerCol + 1 : col;
 };
 
+/**
+ * @param {string} line
+ * @param {number} maxColumns
+ */
 const stripUpToColumns = (line, maxColumns) => {
   let col = 0;
   let index = 0;
@@ -354,11 +459,28 @@ const stripUpToColumns = (line, maxColumns) => {
   return line.slice(index);
 };
 
+/**
+ * Returns the marker of the code fence `line` opens, or an empty string.
+ * Backtick info strings cannot contain backticks in GFM.
+ * @param {string} line
+ */
+const matchFenceMarker = (line) => {
+  const [opening = "", marker = ""] = fenceOpenPattern.exec(line) ?? [];
+  return marker.startsWith("`") && line.slice(opening.length).includes("`")
+    ? ""
+    : marker;
+};
+
+/**
+ * @param {string} line
+ * @param {boolean} isBlank
+ * @param {number | null} listContentIndent
+ */
 const interruptsParagraph = (line, isBlank, listContentIndent) => {
   if (isBlank) return true;
   if (listContentIndent !== null) {
-    const markerMatch = anyListMarkerPattern.exec(line);
-    if (markerMatch && markerMatch[1].length < listContentIndent) {
+    const [, indent] = anyListMarkerPattern.exec(line) ?? [];
+    if (indent !== undefined && indent.length < listContentIndent) {
       return true;
     }
   }
@@ -373,12 +495,7 @@ const interruptsParagraph = (line, isBlank, listContentIndent) => {
   ) {
     return true;
   }
-  const fenceMatch = fenceOpenPattern.exec(candidate);
-  if (
-    fenceMatch &&
-    (fenceMatch[1][0] !== "`" ||
-      !candidate.slice(fenceMatch[0].length).includes("`"))
-  ) {
+  if (matchFenceMarker(candidate) !== "") {
     return true;
   }
   if (matchHtmlBlockStart(candidate, true) !== null) {
@@ -390,19 +507,34 @@ const interruptsParagraph = (line, isBlank, listContentIndent) => {
   return false;
 };
 
+/**
+ * @typedef {object} ScannedLine
+ * @property {number} index
+ * @property {string} line
+ * @property {string} visibleLine
+ * @property {boolean} hidden
+ * @property {"" | "fence" | "html-comment" | "html-raw" | "indented-code"} hiddenKind
+ */
+
+/**
+ * @param {readonly string[]} lines
+ * @returns {readonly ScannedLine[]}
+ */
 const scanVisibleLines = (lines) => {
+  /** @type {ScannedLine[]} */
   const visible = [];
   let fenceChar = "";
   let fenceLength = 0;
   let previousBlank = true;
   let inParagraph = false;
+  /** @type {number | null} */
   let listContentIndent = null;
   let inIndentedCode = false;
+  /** @type {HtmlBlock | null} */
   let htmlBlock = null;
   let inInlineComment = false;
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
+  for (const [index, line] of lines.entries()) {
     const isBlank = /^[ \t]*$/.test(line);
 
     if (fenceChar) {
@@ -442,7 +574,7 @@ const scanVisibleLines = (lines) => {
         continue;
       }
       const hiddenKind = htmlBlock.kind;
-      if (htmlBlock.endPattern && htmlBlock.endPattern.test(line)) {
+      if (htmlBlock.endPattern?.test(line)) {
         htmlBlock = null;
       }
       previousBlank = isBlank;
@@ -502,29 +634,22 @@ const scanVisibleLines = (lines) => {
       }
     }
 
-    const fenceMatch = fenceOpenPattern.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      // Backtick info strings cannot contain backticks in GFM.
-      if (
-        marker[0] !== "`" ||
-        !line.slice(fenceMatch[0].length).includes("`")
-      ) {
-        fenceChar = marker[0];
-        fenceLength = marker.length;
-        inIndentedCode = false;
-        previousBlank = false;
-        inParagraph = false;
-        listContentIndent = null;
-        visible.push({
-          index,
-          line,
-          visibleLine: "",
-          hidden: true,
-          hiddenKind: "fence",
-        });
-        continue;
-      }
+    const fenceMarker = matchFenceMarker(line);
+    if (fenceMarker !== "") {
+      fenceChar = fenceMarker.charAt(0);
+      fenceLength = fenceMarker.length;
+      inIndentedCode = false;
+      previousBlank = false;
+      inParagraph = false;
+      listContentIndent = null;
+      visible.push({
+        index,
+        line,
+        visibleLine: "",
+        hidden: true,
+        hiddenKind: "fence",
+      });
+      continue;
     }
 
     if (isBlank) {
@@ -563,9 +688,7 @@ const scanVisibleLines = (lines) => {
 
     const matchedHtml = matchHtmlBlockStart(line, inParagraph);
     if (matchedHtml) {
-      const endsOnSameLine =
-        matchedHtml.endPattern && matchedHtml.endPattern.test(line);
-      if (!endsOnSameLine) {
+      if (!matchedHtml.endPattern?.test(line)) {
         htmlBlock = matchedHtml;
       }
       previousBlank = false;
@@ -586,8 +709,10 @@ const scanVisibleLines = (lines) => {
     // GFM type-7 HTML tag on the immediately following line starts an HTML
     // block. Test the raw line because GFM resolves block structure before
     // inline HTML comments (so `=== <!-- note -->` stays paragraph text).
+    /** @type {boolean} */
     const closesSetextHeading =
       inParagraph && setextUnderlinePattern.test(line);
+    /** @type {boolean} */
     const continuesParagraph =
       !closesSetextHeading &&
       !anyHeadingPattern.test(line) &&
@@ -618,13 +743,19 @@ const scanVisibleLines = (lines) => {
   return visible;
 };
 
+/** @param {ScannedLine} entry */
 const isVisibleSectionHeading = (entry) =>
   !entry.hidden &&
   sectionHeadingPattern.test(stripClosingAtxHashes(entry.visibleLine));
 
+/** @param {ScannedLine} entry */
 const isVisibleAnyHeading = (entry) =>
   !entry.hidden && anyHeadingPattern.test(entry.visibleLine);
 
+/**
+ * @param {string | null | undefined} body
+ * @returns {ParsedE2EFlowsResult}
+ */
 export const parsePrBodyE2EFlows = (body) => {
   const text = String(body ?? "").replace(/\r\n?/g, "\n");
   const lines = text.split("\n");
@@ -637,7 +768,8 @@ export const parsePrBodyE2EFlows = (body) => {
     }
   }
 
-  if (headingIndices.length === 0) {
+  const [headingIndex] = headingIndices;
+  if (headingIndex === undefined) {
     return {
       ok: false,
       error: `Missing \`## E2E flows\` section in the PR description. ${validFlowListMessage()}`,
@@ -651,28 +783,17 @@ export const parsePrBodyE2EFlows = (body) => {
     };
   }
 
-  const start = headingIndices[0] + 1;
-  let end = lines.length;
-  for (let index = start; index < scanned.length; index += 1) {
-    const entry = scanned[index];
-    if (isVisibleAnyHeading(entry)) {
-      end = index;
-      break;
-    }
-  }
-
+  /** @type {string[]} */
   const tokens = [];
 
-  for (let index = start; index < end; index += 1) {
-    const entry = scanned[index];
+  for (const entry of scanned.slice(headingIndex + 1)) {
+    // The next heading of any level ends the section.
+    if (isVisibleAnyHeading(entry)) break;
     if (entry.hidden) {
       if (entry.hiddenKind === "html-comment") {
         continue;
       }
-      if (
-        entry.hiddenKind === "indented-code" &&
-        /^[ \t]*$/.test(entry.line)
-      ) {
+      if (entry.hiddenKind === "indented-code" && /^[ \t]*$/.test(entry.line)) {
         continue;
       }
       if (entry.hiddenKind === "indented-code") {
@@ -702,19 +823,23 @@ export const parsePrBodyE2EFlows = (body) => {
       };
     }
     const line = rawLine.replace(/[ \t]+$/, "");
-    const match = bulletPattern.exec(line);
-    if (!match) {
+    const [, token] = bulletPattern.exec(line) ?? [];
+    if (token === undefined) {
       return {
         ok: false,
         error: `Invalid entry in \`## E2E flows\`: "${line.trim()}". Use bullet items like \`- admin\`, \`- all\`, or \`- none\`.`,
       };
     }
-    tokens.push(match[1]);
+    tokens.push(token);
   }
 
   return parseFlowTokens(tokens);
 };
 
+/**
+ * @param {string} base
+ * @param {readonly WorkflowE2EFlowId[]} selected
+ */
 const formatScopeSuffix = (base, selected) => {
   const ordered = sortUniqueFlowIds(selected);
   if (ordered.length === 0) return `${base} [flows: none]`;
@@ -725,6 +850,32 @@ const formatScopeSuffix = (base, selected) => {
   return `${base} [codes: ${codes.join(",")}]`;
 };
 
+/** @type {ReadonlySet<string>} */
+const statusDescriptionKinds = new Set(
+  /** @type {const} @satisfies {readonly E2EStatusDescriptionKind[]} */ ([
+    "failed",
+    "partial",
+    "passed",
+    "restored",
+    "running",
+    "same-tree-passed",
+    "skipped-none",
+  ])
+);
+
+/**
+ * @param {string} kind
+ * @returns {kind is E2EStatusDescriptionKind}
+ */
+export const isE2EStatusDescriptionKind = (kind) =>
+  statusDescriptionKinds.has(kind);
+
+/**
+ * @param {object} input
+ * @param {E2EStatusDescriptionKind} input.kind
+ * @param {string} [input.flows]
+ * @param {string} [input.sourceSha]
+ */
 export const formatE2EStatusDescription = ({ kind, flows, sourceSha }) => {
   if (kind === "skipped-none") {
     return "Protected preview E2E skipped [flows: none]";
@@ -770,6 +921,10 @@ export const formatE2EStatusDescription = ({ kind, flows, sourceSha }) => {
   throw new Error(`Unsupported status description kind: ${kind}`);
 };
 
+/**
+ * @param {string | undefined} tag
+ * @returns {readonly WorkflowE2EFlowId[] | null}
+ */
 const parseScopeTag = (tag) => {
   if (!tag) return [...WORKSPACE_E2E_FLOW_IDS];
   const flowsMatch = /^\[flows:\s*([^\]]+)\]$/.exec(tag);
@@ -777,21 +932,21 @@ const parseScopeTag = (tag) => {
     const parsed = parseFlowsInput(flowsMatch[1]);
     return parsed.ok ? parsed.selected : null;
   }
-  const codesMatch = /^\[codes:\s*([^\]]+)\]$/.exec(tag);
-  if (codesMatch) {
-    const codes = codesMatch[1].split(",").map((part) => part.trim());
-    if (
-      codes.length === 0 ||
-      codes.some((code) => !flowIdByShortCode.has(code))
-    ) {
-      return null;
-    }
-    return sortUniqueFlowIds(codes.map((code) => flowIdByShortCode.get(code)));
+  const [, codeList] = /^\[codes:\s*([^\]]+)\]$/.exec(tag) ?? [];
+  if (codeList !== undefined) {
+    const codes = codeList.split(",").map((part) => part.trim());
+    const selected = codes
+      .map((code) => flowIdByShortCode.get(code))
+      .filter((id) => id !== undefined);
+    // One unknown code invalidates the whole tag.
+    return selected.length === codes.length
+      ? sortUniqueFlowIds(selected)
+      : null;
   }
   return null;
 };
 
-const statusPatterns = [
+const statusPatterns = /** @type {const} */ ([
   {
     kind: "passed",
     pattern:
@@ -822,8 +977,12 @@ const statusPatterns = [
     pattern:
       /^Same tree as ([0-9a-f]{7}), which passed E2E(?:\s+(\[(?:flows|codes):[^\]]+\]))?$/,
   },
-];
+]);
 
+/**
+ * @param {string | null | undefined} description
+ * @returns {ClassifiedE2EStatus}
+ */
 export const classifyE2EStatusDescription = (description) => {
   const text = String(description ?? "");
   if (text === WORKSPACE_E2E_SUPERSEDED_DESCRIPTION) {
@@ -836,9 +995,10 @@ export const classifyE2EStatusDescription = (description) => {
     const match = pattern.exec(text);
     if (!match) continue;
     if (kind === "carried-passed") {
-      const selected = parseScopeTag(match[2]);
+      const [, sourceSha = "", tag] = match;
+      const selected = parseScopeTag(tag);
       if (selected === null) return { kind: "other" };
-      return { kind, selected, sourceSha: match[1] };
+      return { kind, selected, sourceSha };
     }
     const selected = parseScopeTag(match[1]);
     if (selected === null) return { kind: "other" };
@@ -847,14 +1007,25 @@ export const classifyE2EStatusDescription = (description) => {
   return { kind: "other" };
 };
 
-export const unionFlowIds = (...lists) =>
-  sortUniqueFlowIds(lists.flatMap((list) => list));
+/** @param {readonly (readonly WorkflowE2EFlowId[])[]} lists */
+export const unionFlowIds = (...lists) => sortUniqueFlowIds(lists.flat());
 
+/**
+ * @param {readonly WorkflowE2EFlowId[]} requested
+ * @param {readonly WorkflowE2EFlowId[]} covered
+ */
 export const diffFlowIds = (requested, covered) => {
   const coveredSet = new Set(covered);
   return sortUniqueFlowIds(requested).filter((id) => !coveredSet.has(id));
 };
 
+/**
+ * @param {readonly GitHubCommitStatusRecord[]} statuses
+ * @param {object} [options]
+ * @param {string} [options.context]
+ * @param {string} [options.creator]
+ * @param {boolean} [options.includeCarried]
+ */
 export const summarizeCommitStatuses = (
   statuses,
   {
@@ -863,17 +1034,19 @@ export const summarizeCommitStatuses = (
     includeCarried = false,
   } = {}
 ) => {
-  const relevant = (Array.isArray(statuses) ? statuses : []).filter(
+  /** @type {readonly GitHubCommitStatusRecord[]} */
+  const readable = Array.isArray(statuses) ? statuses : [];
+  const relevant = readable.filter(
     (status) =>
-      status &&
-      status.context === context &&
-      status.creator?.login === creator
+      status && status.context === context && status.creator?.login === creator
   );
 
   const latest = relevant[0] ?? null;
   let latestRunKind = null;
   let latestRunState = null;
+  /** @type {WorkflowE2EFlowId[]} */
   const runningFlowIds = [];
+  /** @type {ActiveE2ERun[]} */
   const activeRuns = [];
   let runningDescription = "";
   let runningTargetUrl = "";
@@ -889,10 +1062,15 @@ export const summarizeCommitStatuses = (
   // Track carried flows per source SHA so filtering out head-failed/running
   // flows retains accurate provenance and never cites a commit for flows it
   // did not pass.
+  /** @type {Set<WorkflowE2EFlowId>} */
   const realDecidedFlows = new Set();
+  /** @type {WorkflowE2EFlowId[]} */
   const realPassedFlowIds = [];
+  /** @type {string[]} */
   const carriedSourcesOrder = [];
+  /** @type {Map<string, Set<WorkflowE2EFlowId>>} */
   const carriedFlowsBySource = new Map();
+  /** @type {WorkflowE2EFlowId[]} */
   const failedFlowIds = [];
 
   for (const status of relevant) {
@@ -1014,6 +1192,7 @@ export const summarizeCommitStatuses = (
   // Never let carried coverage include any flow that failed or is actively
   // running on the head SHA itself, and retain each surviving flow's source.
   const headBlockedSet = new Set([...failedFlowIds, ...runningFlowIds]);
+  /** @type {CarriedCoverageSource[]} */
   const carriedSources = [];
   for (const sourceSha of carriedSourcesOrder) {
     const surviving = sortUniqueFlowIds(
@@ -1043,12 +1222,9 @@ export const summarizeCommitStatuses = (
     ...carriedPassedFlowIds,
   ]);
   const running = buildFlowSelection(runningFlowIds);
+  const headCoverage = realPassed.selected.length > 0 ? "real" : "none";
   const coverageSource =
-    realPassed.selected.length > 0 && carriedPassedFlowIds.length === 0
-      ? "real"
-      : carriedPassedFlowIds.length > 0
-        ? "carried"
-        : "none";
+    carriedPassedFlowIds.length > 0 ? "carried" : headCoverage;
 
   return {
     latestState: latest?.state ?? "",
@@ -1078,6 +1254,13 @@ export const summarizeCommitStatuses = (
   };
 };
 
+/** @typedef {ReturnType<typeof summarizeCommitStatuses>} CommitStatusFlowSummary */
+
+/**
+ * @param {readonly CarriedCoverageSource[]} carriedSources
+ * @param {readonly WorkflowE2EFlowId[]} requestedSelected
+ * @returns {CarriedCoverageSource | null}
+ */
 export const findCoveringCarriedSource = (
   carriedSources,
   requestedSelected
@@ -1092,7 +1275,7 @@ export const findCoveringCarriedSource = (
   }
   return (
     carriedSources.find(
-      (entry) =>
+      (/** @type {CarriedCoverageSource} */ entry) =>
         Boolean(entry?.sourceSha) &&
         diffFlowIds(requestedSelected, entry.flows ?? []).length === 0
     ) ?? null

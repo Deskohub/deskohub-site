@@ -21,8 +21,8 @@ import {
  * the stack moved to IAM-private Cloud Run (#1450).
  *
  * The active stack never declares these resources. Keeping minimal
- * deletion-only providers registered lets a locked `alchemy destroy`
- * (`cleanup-only`) cleanly drain a pre-rename stack whose state still
+ * deletion-only providers registered lets a plain apply or destroy
+ * cleanly drain a pre-rename stack whose state still
  * holds saved `DeskohubWorkspace.EdgeBackendService` or
  * `DeskohubWorkspace.EdgeSecurityPolicy` rows.
  */

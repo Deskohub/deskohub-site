@@ -88,6 +88,10 @@ type OwnerAnswers = {
     "listForCustomer"
   >;
   readonly marketingConsent: ReadOf<typeof MarketingConsentLedger, "find">;
+  readonly replacedMarketingConsents: ReadOf<
+    typeof MarketingConsentLedger,
+    "listReplaced"
+  >;
   readonly legalEvidenceEvents: ReadOf<
     typeof LegalEvidenceEventRepository,
     "listForReservations"
@@ -95,6 +99,10 @@ type OwnerAnswers = {
   readonly accessGrants: ReadOf<
     typeof ReservationAccessRepository,
     "listForReservations"
+  >;
+  readonly issuedPins: ReadOf<
+    typeof ReservationAccessRepository,
+    "listIssuedPinsForReservations"
   >;
   readonly withdrawals: ReadOf<
     typeof WithdrawalRepository,
@@ -334,6 +342,16 @@ export const syntheticExportSources = (): AccountDataExportSources => ({
     },
   ]),
   marketingConsent: Effect.succeed(null),
+  replacedMarketingConsents: Effect.succeed([
+    {
+      documentHash: "synthetic-marketing-document",
+      locale: "cs-CZ",
+      grantedAt: at("2026-06-01T08:00:00Z"),
+      withdrawnAt: at("2026-06-02T08:00:00Z"),
+      grantSource: "account",
+      replacedAt: at("2026-06-03T08:00:00Z"),
+    },
+  ]),
   legalEvidenceEvents: Effect.succeed([
     {
       workspaceReservationId: exportReservationId,
@@ -356,6 +374,16 @@ export const syntheticExportSources = (): AccountDataExportSources => ({
       accessStartsAt: at("2026-08-10T06:45:00Z"),
       accessEndsAt: at("2026-08-10T15:15:00Z"),
       issuedAt: at("2026-08-10T06:30:00Z"),
+    },
+  ]),
+  issuedPins: Effect.succeed([
+    {
+      workspaceReservationId: exportReservationId,
+      validFrom: at("2026-08-09T06:00:00Z"),
+      validUntil: at("2026-08-09T16:00:00Z"),
+      issuedAt: at("2026-08-08T06:30:00Z"),
+      retiredAt: at("2026-08-08T09:00:00Z"),
+      retirementReason: "booking_moved",
     },
   ]),
   passkeys: Effect.succeed([
@@ -601,6 +629,10 @@ export const fakeAccountDataExportSources = (
     }),
     Layer.mock(MarketingConsentLedger, {
       find: read("marketingConsent", () => sources().marketingConsent),
+      listReplaced: read(
+        "replacedMarketingConsents",
+        () => sources().replacedMarketingConsents
+      ),
     }),
     Layer.mock(LegalEvidenceEventRepository, {
       listForReservations: read(
@@ -610,6 +642,10 @@ export const fakeAccountDataExportSources = (
     }),
     Layer.mock(ReservationAccessRepository, {
       listForReservations: read("accessGrants", () => sources().accessGrants),
+      listIssuedPinsForReservations: read(
+        "issuedPins",
+        () => sources().issuedPins
+      ),
     }),
     Layer.mock(WithdrawalRepository, {
       listRecordsForAccount: read("withdrawals", () => sources().withdrawals),

@@ -1,5 +1,4 @@
 import { Effect, Match, Option } from "effect";
-import type { AuthSessionState } from "../auth/auth-session-state";
 import {
   AccountExitFence,
   type AccountSession,
@@ -78,10 +77,6 @@ export const eraseDraftForSignOut = <A, E, R>(
     )
   );
 
-export const confirmsSignOut = (
-  error: { readonly status?: number } | null | undefined
-) => error == null || error.status === 401;
-
 const discardDraft = (
   shouldClear: Parameters<typeof clearDeviceOnboardingDraft>[1]
 ) =>
@@ -96,9 +91,7 @@ const accountExitCleanup = (session: AccountSession) =>
       discardDraft((owner) =>
         Effect.succeed(
           owner.accountId === session.accountId &&
-            (session.sessionId === undefined
-              ? owner.sessionStartedAt <= session.sessionStartedAt
-              : owner.sessionId === session.sessionId)
+            owner.sessionId === session.sessionId
         )
       )
     ),
@@ -174,17 +167,6 @@ export type AccountPresence =
   | { readonly status: "signed-out" }
   | ({ readonly status: "signed-in" } & AccountSession);
 
-export const accountPresenceOf = (
-  session: AuthSessionState
-): AccountPresence =>
-  session.status === "signed-in"
-    ? {
-        status: "signed-in",
-        accountId: session.user.id,
-        sessionStartedAt: session.signedInAt.getTime(),
-      }
-    : session;
-
 /**
  * The exit that moving from `previous` to `next` means: the previous account
  * signed out or was replaced by another. Reauthentication of the same
@@ -205,16 +187,10 @@ export const accountExitOf = (
         scope: "account",
         accountId: previous.accountId,
         sessionStartedAt: previous.sessionStartedAt,
-        ...(previous.sessionId === undefined
-          ? {}
-          : { sessionId: previous.sessionId }),
+        sessionId: previous.sessionId,
       };
     }
-    if (
-      previous.sessionId !== undefined &&
-      next.sessionId !== undefined &&
-      previous.sessionId !== next.sessionId
-    )
+    if (previous.sessionId !== next.sessionId)
       return { scope: "onboarding-session", sessionId: previous.sessionId };
     return undefined;
   }

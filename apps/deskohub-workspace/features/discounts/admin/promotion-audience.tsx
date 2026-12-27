@@ -7,10 +7,10 @@ import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import type { DiscountAdminMutation } from "./contracts";
-import { AdminMutationButton } from "./customer-admin-client";
 import { formatDiscountAdminCustomerContact } from "./customer-contact";
 import { formatDiscountAdminCustomerName } from "./customer-display-name";
 import type { AdminDiscountCodeDetail } from "./discount-administration.service";
+import { ConfirmedMutationButton } from "./mutation-controls";
 
 type ConfirmedMutation = {
   readonly confirmation: string;
@@ -49,12 +49,12 @@ export function PromotionAudienceSection({
           <p className="mt-1 text-sm text-navy-blue/65">{summary}</p>
         </div>
         {customers.length > 0 && (
-          <AdminMutationButton
+          <ConfirmedMutationButton
             confirmation={makeUnrestricted.confirmation}
             mutation={makeUnrestricted.mutation}
           >
             {m.discountsMakeUnrestricted({}, { locale })}
-          </AdminMutationButton>
+          </ConfirmedMutationButton>
         )}
       </div>
       {customers.length === 0 ? (
@@ -122,12 +122,12 @@ function PromotionAudienceCustomer({
         </p>
       </div>
       {removal ? (
-        <AdminMutationButton
+        <ConfirmedMutationButton
           confirmation={removal.confirmation}
           mutation={removal.mutation}
         >
           {m.discountsRemove({}, { locale })}
-        </AdminMutationButton>
+        </ConfirmedMutationButton>
       ) : (
         <span className="text-xs text-navy-blue/65">
           {m.discountsUseMakeUnrestricted({}, { locale })}

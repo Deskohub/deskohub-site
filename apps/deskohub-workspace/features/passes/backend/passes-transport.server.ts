@@ -10,8 +10,6 @@ import {
 } from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
 import { cancelSessionUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
 import { Effect, Layer } from "effect";
-import { revalidateTag } from "next/cache";
-import { after } from "next/server";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { accountFailure } from "@/features/account/backend/account-transport.server";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -21,6 +19,8 @@ import { CustomerProfileService } from "@/features/account/backend/customer-prof
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
+import { revalidateInvalidatedTagsAfterResponse } from "@/shared/backend/cache-invalidation";
+import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -43,22 +43,6 @@ const customerCaller = (locale: SupportedLocale) =>
     RequestCaller.customer(headers, locale)
   );
 
-/** A page read cannot update tags in place, so it expires them afterwards. */
-const expireAfterResponse = <A>({
-  result,
-  invalidated,
-}: {
-  readonly result: A;
-  readonly invalidated: readonly string[];
-}) => {
-  if (invalidated.length > 0) {
-    after(() => {
-      for (const tag of invalidated) revalidateTag(tag, "max");
-    });
-  }
-  return result;
-};
-
 /** The Entry Packs the signed-in customer holds and the passes they gave. */
 export const accountEntryPackHoldingsWithTransport = Effect.fnUntraced(
   function* (locale: SupportedLocale) {
@@ -77,22 +61,23 @@ export const accountEntryPackHoldingsWithTransport = Effect.fnUntraced(
     return yield* withWorkspaceRpcClient(caller, preview, (client) =>
       client.accountEntryPacks()
     ).pipe(
-      Effect.map((response): AccountEntryPackHoldings => {
-        const holdings = expireAfterResponse(response);
-        return holdings === "unavailable"
-          ? holdings
-          : {
-              held: holdings.held.map((pack) => ({
-                ...pack,
-                orderId: orderId(pack.orderId),
-                validUntil: plainDate(pack.validUntil),
-              })),
-              boughtForOthers: holdings.boughtForOthers.map((gift) => ({
-                ...gift,
-                orderId: orderId(gift.orderId),
-              })),
-            };
-      }),
+      revalidateInvalidatedTagsAfterResponse,
+      Effect.map(
+        (holdings): AccountEntryPackHoldings =>
+          holdings === "unavailable"
+            ? holdings
+            : {
+                held: holdings.held.map((pack) => ({
+                  ...pack,
+                  orderId: orderId(pack.orderId),
+                  validUntil: plainDate(pack.validUntil),
+                })),
+                boughtForOthers: holdings.boughtForOthers.map((gift) => ({
+                  ...gift,
+                  orderId: orderId(gift.orderId),
+                })),
+              }
+      ),
       // A review account holds no passes; any other refused session matches
       // the signed-out standing.
       Effect.catchTags({
@@ -119,7 +104,8 @@ export const accountUnlimitedPassHoldingsWithTransport = Effect.fnUntraced(
           Layer.mergeAll(
             CurrentCustomerAccount.Live,
             WorkspaceDatabase.Default,
-            SharedAvailabilityInventoryLive
+            SharedAvailabilityInventoryLive,
+            WorkspaceDotyposLayer
           )
         )
       );
@@ -130,9 +116,10 @@ export const accountUnlimitedPassHoldingsWithTransport = Effect.fnUntraced(
     return yield* withWorkspaceRpcClient(caller, preview, (client) =>
       client.accountUnlimitedPasses()
     ).pipe(
+      revalidateInvalidatedTagsAfterResponse,
       Effect.map(
-        (response): AccountUnlimitedPassHoldings =>
-          expireAfterResponse(response).map(
+        (holdings): AccountUnlimitedPassHoldings =>
+          holdings.map(
             ({ autoRenewal, ...pass }): AccountUnlimitedPassHolding => ({
               ...pass,
               orderId: orderId(pass.orderId),
@@ -162,8 +149,8 @@ export const accountUnlimitedPassHoldingsWithTransport = Effect.fnUntraced(
 );
 
 /**
- * The Unlimited Pass start dates. The caller checks the release first; the
- * signed-in buyer's unpaid predecessors release their holds.
+ * The Unlimited Pass start dates. The caller checks the release first. The
+ * places a signed-in buyer's own unfinished purchases hold count as free.
  */
 export const unlimitedPassStartDatesWithTransport = Effect.fnUntraced(
   function* (input: {
@@ -174,20 +161,12 @@ export const unlimitedPassStartDatesWithTransport = Effect.fnUntraced(
     const { transport, preview } = yield* passesBackend;
     if (transport === "local") {
       const actor = yield* CurrentCustomerAccount;
-      const session = input.predecessorOrderIds.size
-        ? yield* actor.requireActive.pipe(
-            Effect.catchTag(
-              "CustomerAccountAccessError",
-              () => Effect.undefined
-            )
-          )
-        : undefined;
+      const session = yield* actor.requireActive.pipe(
+        Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined)
+      );
       return yield* readUnlimitedPassStartDates({
         ...(input.startsOn && { startsOn: input.startsOn }),
-        ...(session && {
-          buyerAccountId: session.accountId,
-          predecessorOrderIds: input.predecessorOrderIds,
-        }),
+        ...(session && { buyerAccountId: session.accountId }),
       });
     }
 

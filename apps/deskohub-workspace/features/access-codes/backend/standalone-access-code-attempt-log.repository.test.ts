@@ -9,7 +9,12 @@ import {
   test,
 } from "bun:test";
 import assert from "node:assert/strict";
-import { AlgoPinSchema, IgloohomeDeviceIdSchema } from "@deskohub/igloohome";
+import {
+  AlgoPinSchema,
+  IgloohomeDeviceIdSchema,
+  IgloohomePinIdSchema,
+  IgloohomeService,
+} from "@deskohub/igloohome";
 import {
   AdministrationProviderCredentialId,
   AdministrationStandaloneAccessCodeAttemptId,
@@ -17,17 +22,23 @@ import {
   AdministrationWorkspaceSiteLocalWholeHourDateTime,
 } from "@deskohub/workspace-admin-api";
 import { eq, inArray, sql } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
+import { Cause, Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { Pool } from "pg";
 import { standaloneAccessCodeAttemptEvents } from "@/db/schema";
 import type { AdministratorAccountActor } from "@/features/administrators/account-role";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
+import {
+  holdPostgresTransaction,
+  waitForAdvisoryLockWaiter,
+  waitForPostgresLockWaiter,
+} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { StandaloneAccessCodeAdministration } from "./standalone-access-code-administration.service";
 import {
   type IStandaloneAccessCodeAttemptLogRepository,
   type StandaloneAccessCodeAttempt,
   StandaloneAccessCodeAttemptLogRepository,
+  StandaloneAccessCodeAttemptLogStorageError,
 } from "./standalone-access-code-attempt-log.repository";
 
 const decodeAttemptId = Schema.decodeUnknownSync(
@@ -217,6 +228,111 @@ describe.skipIf(!postgresDatabase)(
         drop function if exists
           standalone_access_code_attempt_events_test_reconcile_barrier()
       `);
+    };
+
+    /** Drops the first `failures` commits that store a created event. */
+    const installFailingCreatedCommit = async (failures: number) => {
+      await removeFailingCreatedCommit();
+      // A sequence keeps counting across the transactions it rolls back.
+      await barrierPool.query(
+        "create sequence standalone_access_code_test_created_commits"
+      );
+      await barrierPool.query(`
+        create function standalone_access_code_test_fail_created_commit()
+        returns trigger as $$
+        begin
+          if nextval('standalone_access_code_test_created_commits') <= ${failures} then
+            raise exception 'fixture commit failure';
+          end if;
+          return null;
+        end;
+        $$ language plpgsql
+      `);
+      await barrierPool.query(`
+        create constraint trigger standalone_access_code_test_created_commit
+        after insert on standalone_access_code_attempt_events
+        deferrable initially deferred
+        for each row when (new.event_kind = 'created')
+        execute function standalone_access_code_test_fail_created_commit()
+      `);
+    };
+
+    const removeFailingCreatedCommit = async () => {
+      await barrierPool.query(`
+        drop trigger if exists standalone_access_code_test_created_commit
+        on standalone_access_code_attempt_events
+      `);
+      await barrierPool.query(
+        "drop function if exists standalone_access_code_test_fail_created_commit()"
+      );
+      await barrierPool.query(
+        "drop sequence if exists standalone_access_code_test_created_commits"
+      );
+    };
+
+    const createCode = (
+      attempt: StandaloneAccessCodeAttempt,
+      whileIssuing: () => Promise<void> = async () => {}
+    ) =>
+      Effect.gen(function* () {
+        const administration = yield* StandaloneAccessCodeAdministration;
+        return yield* administration.create({
+          attemptId: attempt.attemptId,
+          actor: attempt.actor,
+          source: attempt.source,
+          request: {
+            name: attempt.name,
+            startsAt: attempt.startsAtLocal,
+            endsAt: attempt.endsAtLocal,
+          },
+        });
+      }).pipe(
+        Effect.provide(
+          StandaloneAccessCodeAdministration.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(
+                  StandaloneAccessCodeAttemptLogRepository,
+                  attempts
+                ),
+                Layer.mock(IgloohomeService, {
+                  issueHourlyAlgoPin: () =>
+                    Effect.promise(whileIssuing).pipe(
+                      Effect.as({
+                        pin,
+                        pinId: IgloohomePinIdSchema.make("fixture-pin-id"),
+                      })
+                    ),
+                })
+              )
+            )
+          )
+        )
+      );
+
+    const windowLockKey = [
+      "standalone-access-code",
+      `${deviceId}|${window.startsAt.toString()}|${window.endsAt.toString()}`,
+    ] as const;
+
+    /** Holds the window's lock, so saving an outcome waits for `commit`. */
+    const holdWindowLock = () =>
+      holdPostgresTransaction(
+        barrierPool,
+        "select pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+        windowLockKey
+      );
+
+    /** Waits for a save that runs on after its caller has its answer. */
+    const waitForCreatedEvent = async (
+      attemptId: (typeof attemptIds)[number]
+    ) => {
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline) {
+        if ((await eventKindsOf(attemptId)).includes("created")) return;
+        await Bun.sleep(10);
+      }
+      throw new Error("Timed out waiting for the created event.");
     };
 
     const insertRogueCreatedEvent = {
@@ -572,20 +688,121 @@ describe.skipIf(!postgresDatabase)(
       expect(await eventKindsOf(blockedAttempt.attemptId)).toEqual([]);
     });
 
-    test("treats a stale started attempt as ambiguous for the window until reconciled", async () => {
-      const stale = attemptFixture();
-      await Effect.runPromise(claim({ attempt: stale }));
+    test("does not ask for the removal of an attempt whose outcome was never recorded", async () => {
+      const unrecorded = attemptFixture();
+      await Effect.runPromise(claim({ attempt: unrecorded }));
 
-      const blockedAttempt = attemptFixture();
-      const blocked = await Effect.runPromise(
+      const next = await Effect.runPromise(
         claim({
-          attempt: blockedAttempt,
+          attempt: attemptFixture(),
           staleBefore: Temporal.Now.instant(),
         })
       );
 
-      expect(blocked).toMatchObject({ kind: "cleanup-required" });
+      // The unrecorded code may be in use, so it keeps its variance.
+      expect(next).toMatchObject({ kind: "claimed", variance: 3 });
+      expect(await eventKindsOf(unrecorded.attemptId)).toEqual(["started"]);
+    });
+
+    test("asks for the removal of an unrecorded attempt once its own client reports no answer", async () => {
+      const unanswered = attemptFixture();
+      await Effect.runPromise(claim({ attempt: unanswered }));
+      const replay = await Effect.runPromise(
+        claim({ attempt: unanswered, staleBefore: Temporal.Now.instant() })
+      );
+      expect(replay).toMatchObject({ kind: "ambiguous" });
+
+      const blockedAttempt = attemptFixture();
+      const blocked = await Effect.runPromise(
+        claim({ attempt: blockedAttempt })
+      );
+      expect(blocked).toEqual({
+        kind: "cleanup-required",
+        cleanupTarget: { attemptId: unanswered.attemptId, name: accessName },
+      });
       expect(await eventKindsOf(blockedAttempt.attemptId)).toEqual([]);
+    });
+
+    test("fails a terminal append whose commit fails with a storage error", async () => {
+      const attempt = attemptFixture();
+      await Effect.runPromise(claim({ attempt }));
+      await installFailingCreatedCommit(1);
+      try {
+        const exit = await Effect.runPromiseExit(
+          attempts.appendTerminal({
+            attempt,
+            variance: 2,
+            eventKind: "created",
+            occurredAt: Temporal.Now.instant(),
+            providerCredentialId,
+          })
+        );
+        assert(Exit.isFailure(exit));
+        expect(Cause.squash(exit.cause)).toBeInstanceOf(
+          StandaloneAccessCodeAttemptLogStorageError
+        );
+        expect(Cause.hasDies(exit.cause)).toBe(false);
+      } finally {
+        await removeFailingCreatedCommit();
+      }
+    });
+
+    test("records a created code whose first save fails, so the next request is not asked to remove it", async () => {
+      const attempt = attemptFixture();
+      await installFailingCreatedCommit(1);
+      try {
+        const outcome = await Effect.runPromise(createCode(attempt));
+        expect(outcome).toMatchObject({ outcome: "created", pin });
+      } finally {
+        await removeFailingCreatedCommit();
+      }
+      expect(await eventKindsOf(attempt.attemptId)).toEqual([
+        "created",
+        "started",
+      ]);
+
+      const next = await Effect.runPromise(
+        claim({
+          attempt: attemptFixture(),
+          staleBefore: Temporal.Now.instant(),
+        })
+      );
+      expect(next).toMatchObject({ kind: "claimed", variance: 3 });
+    });
+
+    test("returns the PIN while a slow save is pending, and stores the event afterwards", async () => {
+      const attempt = attemptFixture();
+      let held: Awaited<ReturnType<typeof holdWindowLock>> | undefined;
+      try {
+        const outcome = await Effect.runPromise(
+          createCode(attempt, async () => {
+            held = await holdWindowLock();
+          })
+        );
+        expect(outcome).toMatchObject({ outcome: "created", pin });
+        expect(await eventKindsOf(attempt.attemptId)).toEqual(["started"]);
+      } finally {
+        await held?.commit();
+      }
+      await waitForCreatedEvent(attempt.attemptId);
+    });
+
+    test("stores the created event when the caller leaves during the save", async () => {
+      const attempt = attemptFixture();
+      let held: Awaited<ReturnType<typeof holdWindowLock>> | undefined;
+      try {
+        const creation = Effect.runFork(
+          createCode(attempt, async () => {
+            held = await holdWindowLock();
+          })
+        );
+        await waitForAdvisoryLockWaiter(barrierPool, windowLockKey);
+        await Effect.runPromise(Fiber.interrupt(creation));
+        expect(await eventKindsOf(attempt.attemptId)).toEqual(["started"]);
+      } finally {
+        await held?.commit();
+      }
+      await waitForCreatedEvent(attempt.attemptId);
     });
 
     test("does not treat an old created attempt as unresolved ambiguity", async () => {

@@ -224,7 +224,7 @@ describe.skipIf(!testDatabase)(
       expect(await accountDotyposCustomerId(rival)).toBeNull();
     });
 
-    test("cancels only the matching unresolved create intent", async () => {
+    test("cancels only the exact intent: its id and its customer, or none yet", async () => {
       const account = customerAccountIdSchema.make(uniqueId());
       const intentId = uniqueId();
       const customerId = uniqueDotyposId();
@@ -234,18 +234,30 @@ describe.skipIf(!testDatabase)(
         Effect.gen(function* () {
           const links = yield* CustomerAccountLinkRepository;
           yield* links.reserve(account, { id: intentId, customerId: null });
-          yield* links.cancelCreate(account, uniqueId());
+          yield* links.cancelProvisioning(account, {
+            id: uniqueId(),
+            customerId: null,
+          });
           const afterWrongIntent = yield* links.pending(account);
           yield* links.reserve(account, { id: intentId, customerId });
-          yield* links.cancelCreate(account, intentId);
+          yield* links.cancelProvisioning(account, {
+            id: intentId,
+            customerId: null,
+          });
           const afterKnownCustomer = yield* links.pending(account);
-          return { afterWrongIntent, afterKnownCustomer };
+          yield* links.cancelProvisioning(account, {
+            id: intentId,
+            customerId,
+          });
+          const afterExactIntent = yield* links.pending(account);
+          return { afterWrongIntent, afterKnownCustomer, afterExactIntent };
         }).pipe(Effect.provide(makeRepositoryLayer()))
       );
 
       expect(states).toEqual({
         afterWrongIntent: { id: intentId, customerId: null },
         afterKnownCustomer: { id: intentId, customerId },
+        afterExactIntent: null,
       });
     });
 

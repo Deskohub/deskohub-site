@@ -1,11 +1,7 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { deploymentStageSchema } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
-import {
-  authGatewayPasskeyGateHeader,
-  authGatewayScreeningHeader,
-  authGatewaySignInCodeGateHeader,
-} from "@deskohub/workspace-rpc";
+import { authGatewayScreeningHeader } from "@deskohub/workspace-rpc";
 import {
   Config,
   Context,
@@ -40,11 +36,14 @@ import {
   resolveCustomerMcpResource,
   resolvePasskeyRelyingParty,
 } from "./auth-hosts";
+import {
+  isPasskeyReleased,
+  isSignInCodeReleased,
+} from "./auth-release-headers";
 import { parseBetterAuthSecrets } from "./auth-secrets";
 import { makeWorkspaceAuth } from "./auth-server";
 import { containerSendMagicLink } from "./container-magic-link";
 import { AccountDeletionAuthority } from "./delete-account-endpoint";
-import { reportAccountDeletion } from "./forwarded-account-deletion";
 import { resolveGoogleSignInConfiguration } from "./google-sign-in-configuration";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
 import { reviewAccountCredentialsSchema } from "./review-account-credentials";
@@ -244,12 +243,9 @@ export const ContainerAuthLive = Layer.effectContext(
         )
           ? Effect.void
           : Effect.fail(new AuthScreeningRefused()),
-      passkeysEnabled: (headers) =>
-        Effect.succeed(headers?.get(authGatewayPasskeyGateHeader) === "open"),
+      passkeysEnabled: (headers) => Effect.succeed(isPasskeyReleased(headers)),
       signInCodeEnabled: (headers) =>
-        Effect.succeed(
-          headers?.get(authGatewaySignInCodeGateHeader) === "open"
-        ),
+        Effect.succeed(isSignInCodeReleased(headers)),
       services: Layer.mergeAll(
         AccountRoleGrants.Default,
         LoginLifecycleRecords.Default,
@@ -267,7 +263,6 @@ export const ContainerAuthLive = Layer.effectContext(
         Effect.flatMap(CustomerAccountDeletionService, (deletion) =>
           deletion.requestDeletion(accountId)
         ).pipe(
-          Effect.tap(() => Effect.sync(() => reportAccountDeletion(accountId))),
           Effect.provide(
             containerAccountDeletion.pipe(
               Layer.provide(

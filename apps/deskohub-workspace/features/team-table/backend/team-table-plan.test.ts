@@ -34,7 +34,7 @@ const table = (
     : ["cowork:open-space"],
 });
 
-test("requires an exact size and picks the already-booked table at the exclusive end", () => {
+test("picks the smallest table that fits and prefers one already booked that day", () => {
   const clean = table("a-clean", 4);
   const booked = table("b-booked", 4);
   const larger = table("c-larger", 8);

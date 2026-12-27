@@ -6,7 +6,7 @@ import type {
   UnlimitedPassProduct,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { isUnlimitedPassRenewalEligible } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
-import { getUnlimitedPassAccessDay } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
+import { getHeldUnlimitedPassStatus } from "@deskohub/workspace-domain/features/passes/unlimited-pass-period";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
@@ -18,15 +18,16 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, type Layer } from "effect";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
+import { logStandingOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import type { CustomerProfileService } from "../../account/backend/customer-profile.service";
-import { AdvisoryAvailabilityInventory } from "../../reservation/backend/availability-inventory";
 import {
   type EntryPackGiftState,
   recoverEntryPackGiftClaims,
 } from "./entry-pack-gift-states";
 import { getHeldEntryPackStatus, listHeldEntryPacks } from "./held-entry-packs";
 import { listHeldUnlimitedPasses } from "./held-unlimited-passes";
+import { readNextPassDeskLabels } from "./pass-desks";
 import { readBoughtPassGifts, readHeldPassGiftBuyers } from "./pass-gift-reads";
 import { canHolderViewPassOrderStatus } from "./pass-order-status-access";
 import {
@@ -131,6 +132,7 @@ export const readAccountEntryPackHoldings = Effect.fn(
     (standing.kind !== "linked" && standing.kind !== "unlinked") ||
     standing.reviewMarker !== "absent"
   ) {
+    yield* logStandingOutage(standing);
     return "unavailable" satisfies AccountEntryPackHoldings;
   }
 
@@ -173,22 +175,6 @@ export const readAccountEntryPackHoldings = Effect.fn(
   return { held, boughtForOthers } satisfies AccountEntryPackHoldings;
 });
 
-const readDeskNames = (deskIds: readonly (string | null)[]) =>
-  deskIds.some((deskId) => deskId !== null)
-    ? Effect.flatMap(
-        AdvisoryAvailabilityInventory,
-        (inventory) => inventory.tables
-      ).pipe(
-        Effect.map(
-          (tables) =>
-            new Map(tables.map((table) => [table.id, table.name?.trim()]))
-        ),
-        catchRecoverableCause(() =>
-          Effect.succeed(new Map<string, string | undefined>())
-        )
-      )
-    : Effect.succeed(new Map<string, string | undefined>());
-
 /**
  * Reads the Unlimited Passes the signed-in customer holds. Retries any gift
  * claim the verified sign-in could not complete first, so this read can write.
@@ -198,7 +184,10 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
 )(function* () {
   const account = yield* CurrentCustomerAccount;
   const standing = yield* account.peek;
-  if (standing.kind === "unavailable") return "unavailable" as const;
+  if (standing.kind === "unavailable") {
+    yield* logStandingOutage(standing);
+    return "unavailable" as const;
+  }
   if (standing.kind !== "linked" && standing.kind !== "unlinked") return [];
   if (standing.reviewMarker === "unreadable") return "unavailable" as const;
 
@@ -209,23 +198,26 @@ export const readAccountUnlimitedPassHoldings = Effect.fn(
       passes: listHeldUnlimitedPasses(accountId),
       now: currentInstant,
       autoRenewals: listUnlimitedAutoRenewals(accountId).pipe(
-        catchRecoverableCause(() =>
-          Effect.logWarning("account.unlimited-auto-renewals.unavailable").pipe(
-            Effect.as("unavailable" as const)
-          )
+        catchRecoverableCause((cause) =>
+          Effect.logWarning("account.unlimited-auto-renewals.unavailable", {
+            cause,
+          }).pipe(Effect.as("unavailable" as const))
         )
       ),
     },
     { concurrency: "unbounded" }
   );
   const today = getCurrentWorkspaceDate(now);
-  const deskNames = yield* readDeskNames(passes.map(({ deskId }) => deskId));
+  const deskLabels = yield* readNextPassDeskLabels(
+    passes.map(({ orderId }) => orderId),
+    plainDate(today)
+  );
   return passes.flatMap((pass): AccountUnlimitedPassHolding[] =>
     toUnlimitedPassHolding(pass, {
       accountId,
       now,
       today,
-      deskNames,
+      deskLabels,
       autoRenewals,
     })
   );
@@ -282,13 +274,13 @@ function toUnlimitedPassHolding(
     accountId,
     now,
     today,
-    deskNames,
+    deskLabels,
     autoRenewals,
   }: {
     readonly accountId: CustomerAccountId;
     readonly now: Temporal.Instant;
     readonly today: Temporal.PlainDate;
-    readonly deskNames: ReadonlyMap<string, string | undefined>;
+    readonly deskLabels: ReadonlyMap<OrderId, string>;
     readonly autoRenewals:
       | ReadonlyMap<OrderId, UnlimitedAutoRenewal>
       | "unavailable";
@@ -298,18 +290,9 @@ function toUnlimitedPassHolding(
     pass.paymentState === "complimentary" ? pass.grantedAt : pass.paidAt;
   if (acquiredAt === null) return [];
 
-  const start = Temporal.PlainDate.from(pass.validFrom);
   const end = Temporal.PlainDate.from(pass.accessEndsOn ?? pass.validUntil);
-  const accessDay = getUnlimitedPassAccessDay({ ...pass, date: today });
-  const issued =
-    pass.paymentState === "paid" || pass.paymentState === "complimentary";
-  const isActive = Boolean(accessDay && (pass.status !== "active" || issued));
-  const isUpcoming =
-    !isActive &&
-    pass.status === "active" &&
-    issued &&
-    Temporal.PlainDate.compare(today, start) < 0;
-  const isPast = !isActive && !isUpcoming;
+  const held = getHeldUnlimitedPassStatus(pass, today);
+  const isPast = held.status === "expired" || held.status === "ended";
 
   const summary = {
     orderId: pass.orderId,
@@ -324,7 +307,7 @@ function toUnlimitedPassHolding(
         ? ({ kind: "shared" } as const)
         : ({
             kind: "assigned",
-            name: pass.deskId ? deskNames.get(pass.deskId) : undefined,
+            name: deskLabels.get(pass.orderId),
           } as const),
     canViewOrderStatus: canHolderViewPassOrderStatus(pass, accountId),
     renewable:
@@ -334,29 +317,8 @@ function toUnlimitedPassHolding(
     ...autoRenewalOf(pass, accountId, autoRenewals, today, isPast),
   };
 
-  if (accessDay && isActive) {
-    return [
-      {
-        ...summary,
-        status: "active",
-        day: accessDay.day,
-        totalDays: accessDay.totalDays,
-        daysLeft: accessDay.totalDays - accessDay.day + 1,
-      },
-    ];
+  if (held.status === "active") {
+    return [{ ...summary, ...held, daysLeft: held.totalDays - held.day + 1 }];
   }
-  if (isUpcoming) {
-    return [{ ...summary, status: "upcoming" }];
-  }
-  return [
-    {
-      ...summary,
-      status:
-        pass.status === "expired" ||
-        (pass.status === "active" &&
-          Temporal.PlainDate.compare(today, end) >= 0)
-          ? "expired"
-          : "ended",
-    },
-  ];
+  return [{ ...summary, status: held.status }];
 }

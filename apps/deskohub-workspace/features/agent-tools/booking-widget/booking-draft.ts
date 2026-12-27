@@ -2,6 +2,7 @@ import {
   baseLocale,
   matchSupportedLocale,
 } from "@deskohub/i18n/locale-registry";
+import { tableMinimumSeats } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { Schema, SchemaGetter } from "effect";
 import {
   workspaceCoworkCurrentTiers,
@@ -56,13 +57,20 @@ export const getFamilyOfferings = (
   family: WorkspaceReservationKind
 ) => offerings.filter((offering) => offering.family === family);
 
-export const getTeamTableOfferings = (
+/**
+ * How many people a Team Table booking takes: any group from two to the
+ * seats of the largest offered table. The listing has one offering per table
+ * size, but a group books its own number and gets the smallest table that fits.
+ */
+export const getTeamTablePeopleRange = (
   offerings: ReadonlyArray<AgentOffering>
-) =>
-  offerings.filter(
-    (offering): offering is AgentOffering & { readonly seats: number } =>
-      offering.family === "table" && offering.seats !== undefined
-  );
+) => ({
+  min: tableMinimumSeats,
+  max: Math.max(
+    tableMinimumSeats,
+    ...getFamilyOfferings(offerings, "table").map(({ seats }) => seats ?? 0)
+  ),
+});
 
 const hoursPerDay = 24;
 
@@ -114,13 +122,6 @@ export const getInitialDraft = ({
   today,
 }: BookingStart): BookingDraft => {
   const date = selection.date ?? today;
-  const tableOfferings = getTeamTableOfferings(offerings);
-  const requestedSeats =
-    selection.family === "table" ? selection.seats : undefined;
-  const initialTable =
-    requestedSeats === undefined
-      ? tableOfferings[0]
-      : tableOfferings.find(({ seats }) => seats === requestedSeats);
 
   return {
     family: getInitialFamily(offerings, selection.family),
@@ -133,7 +134,10 @@ export const getInitialDraft = ({
     tableEndTime: selection.end_time ?? "",
     dayCount: getInitialDayCount(date, selection.end_date),
     seats: String(selection.family === "table" ? 1 : (selection.seats ?? 1)),
-    tableSeats: String(initialTable?.seats ?? ""),
+    tablePeople: String(
+      (selection.family === "table" ? selection.seats : undefined) ??
+        tableMinimumSeats
+    ),
   };
 };
 
@@ -186,7 +190,7 @@ const bookingDraftSchema = Schema.Struct({
   tableEndTime: Schema.String,
   dayCount: Schema.String,
   seats: Schema.String,
-  tableSeats: Schema.String,
+  tablePeople: Schema.String,
 });
 
 export type BookingDraft = typeof bookingDraftSchema.Type;
@@ -201,13 +205,16 @@ const formOnly = <T, E>() =>
     () => "The booking view doesn't encode a selection into its form."
   );
 
-/** A whole count from a number field, from 1 to `max`. */
-const countFromInput = (max: number | undefined, message: string) =>
+/** A whole count from a number field, from `min` to `max`. */
+const countFromInput = (
+  { min = 1, max }: { readonly min?: number; readonly max?: number },
+  message: string
+) =>
   Schema.FiniteFromString.check(
     Schema.isInt({ message }),
     max === undefined
-      ? Schema.isGreaterThanOrEqualTo(1, { message })
-      : Schema.isBetween({ minimum: 1, maximum: max }, { message })
+      ? Schema.isGreaterThanOrEqualTo(min, { message })
+      : Schema.isBetween({ minimum: min, maximum: max }, { message })
   );
 
 /**
@@ -232,7 +239,7 @@ export const makeBookingDraftSchema = ({
     (office?.max_duration_hours ?? hoursPerDay) / hoursPerDay
   );
   const maxSeats = office?.max_seats;
-  const tableOfferings = getTeamTableOfferings(offerings);
+  const tablePeople = getTeamTablePeopleRange(offerings);
 
   return Schema.Union([
     Schema.Struct({
@@ -294,11 +301,11 @@ export const makeBookingDraftSchema = ({
       family: Schema.Literal("office"),
       date,
       dayCount: countFromInput(
-        maxDays,
+        { max: maxDays },
         m.bookingWidgetDayCountRange({ max: maxDays }, { locale })
       ),
       seats: countFromInput(
-        maxSeats,
+        { max: maxSeats },
         m.bookingWidgetSeatCountRange({ max: maxSeats ?? 1 }, { locale })
       ),
     }).pipe(
@@ -316,12 +323,9 @@ export const makeBookingDraftSchema = ({
       ...bookingDraftSchema.fields,
       family: Schema.Literal("table"),
       date,
-      tableSeats: Schema.FiniteFromString.check(
-        Schema.makeFilter(
-          (seats: number) =>
-            tableOfferings.some((offering) => offering.seats === seats),
-          { message: m.bookingWidgetTableSizeRequired({}, { locale }) }
-        )
+      tablePeople: countFromInput(
+        tablePeople,
+        m.bookingWidgetTeamTablePeopleRange(tablePeople, { locale })
       ),
       tableStartTime: Schema.String.check(
         Schema.isPattern(quarterHourTimePattern, {
@@ -336,10 +340,10 @@ export const makeBookingDraftSchema = ({
     }).pipe(
       Schema.decodeTo(bookingSelectionSchema.members[3], {
         decode: SchemaGetter.transform(
-          ({ family, date, tableSeats, tableStartTime, tableEndTime }) => ({
+          ({ family, date, tablePeople, tableStartTime, tableEndTime }) => ({
             family,
             date,
-            seats: tableSeats,
+            seats: tablePeople,
             start_time: tableStartTime,
             end_time: tableEndTime,
           })

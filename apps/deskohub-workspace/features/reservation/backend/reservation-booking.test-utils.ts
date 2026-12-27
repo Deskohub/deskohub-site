@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
-import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { unusedTeamTableHolds } from "@/features/team-table/backend/team-table-services.test-utils";
 import {
   type PayStateSubmission,
   prepareWorkspacePayState,
@@ -10,7 +10,7 @@ import { ReservationHolds } from "./reservation-holds.service";
 
 const teamTableDisabled = Layer.mergeAll(
   TeamTableReleaseGate.fromDecision(false),
-  Layer.mock(OpenSpaceTableMoves, {})
+  unusedTeamTableHolds
 );
 
 /**
@@ -23,7 +23,7 @@ export const prepareOverProvidedServices = (submission: PayStateSubmission) =>
     Effect.provide(
       ReservationBooking.Default.pipe(
         Layer.provide(
-          Layer.mergeAll(ReservationHolds.Default, teamTableDisabled)
+          ReservationHolds.Default.pipe(Layer.provideMerge(teamTableDisabled))
         )
       )
     )

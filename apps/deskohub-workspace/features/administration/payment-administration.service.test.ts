@@ -58,6 +58,7 @@ const makeDatabase = async (
         row.paymentAttemptId,
         row.providerOrderId,
         row.reservationId,
+        null, // passId
         row.state,
         row.refundState,
         row.refundTargetValue,
@@ -235,6 +236,7 @@ describe("PaymentAdministrationService", () => {
         providerAvailable: false,
         providerStatus: "not_found",
         link: null,
+        passLink: null,
       },
       {
         orderId: orderId("lost-order"),
@@ -242,6 +244,7 @@ describe("PaymentAdministrationService", () => {
         providerAvailable: false,
         providerStatus: "unavailable",
         link: null,
+        passLink: null,
       },
       {
         orderId: orderId("lost-order"),
@@ -249,6 +252,7 @@ describe("PaymentAdministrationService", () => {
         providerAvailable: false,
         providerStatus: "unavailable",
         link: null,
+        passLink: null,
       },
     ]);
   });
@@ -284,9 +288,10 @@ describe("PaymentAdministrationService", () => {
           ...operations[0],
           linkedReservationId:
             workspaceReservationIdSchema.make("linked-reservation"),
+          linkedPassId: null,
         },
-        { ...operations[1], linkedReservationId: null },
-        { ...operations[2], linkedReservationId: null },
+        { ...operations[1], linkedReservationId: null, linkedPassId: null },
+        { ...operations[2], linkedReservationId: null, linkedPassId: null },
       ],
       providerAvailable: true,
       truncated: true,
@@ -336,6 +341,7 @@ describe("PaymentAdministrationService", () => {
       linkedReservationId: workspaceReservationIdSchema.make(
         "operation-reservation"
       ),
+      linkedPassId: null,
     });
   });
 

@@ -5,7 +5,7 @@ import type {
   AnalyticsConsentDecisionSource,
   AnalyticsConsentMirrorSource,
 } from "@deskohub/workspace-domain/features/legal/analytics-consent-decision";
-import { getLegalDocumentVersion } from "@deskohub/workspace-domain/features/legal/document-version";
+import { getLegalDocumentVersion } from "@deskohub/workspace-domain/features/legal/legal-document-version";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { asc, desc, eq } from "drizzle-orm";
 import { Context, Data, Effect, Layer, Option } from "effect";

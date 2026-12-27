@@ -231,8 +231,9 @@ function InvoiceCancellationPending({
 
 /**
  * The confirmation for a live invoice: the notice the customer will get when
- * the invoice was sent, and the reservation cancelled with it, whose own
- * confirmations come from the reservation dialog's shared part.
+ * the invoice was sent, the active pass that stays active, and the reservation
+ * cancelled with it, whose own confirmations come from the reservation
+ * dialog's shared part.
  */
 function InvoiceCancellationForm({
   isExecuting,
@@ -262,6 +263,14 @@ function InvoiceCancellationForm({
               { invoiceNumber: preview.invoiceNumber },
               { locale }
             )}
+          </AdministrationAlert>
+        )}
+        {preview.passStaysActive && (
+          <AdministrationAlert status="warning">
+            {{
+              "entry-pack": m.accountingInvoiceCancelEntryPackWarning,
+              unlimited: m.accountingInvoiceCancelUnlimitedWarning,
+            }[preview.passStaysActive]({}, { locale })}
           </AdministrationAlert>
         )}
         {preview.reservation && (

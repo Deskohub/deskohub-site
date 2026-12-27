@@ -1,0 +1,2 @@
+[test]
+preload = ["./test-clock.preload.ts", "./test-cleanup.preload.ts"]

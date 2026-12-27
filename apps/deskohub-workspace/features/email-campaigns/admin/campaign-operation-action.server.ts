@@ -3,13 +3,14 @@ import "server-only";
 import {
   type AdministrationOperationError,
   campaignOperations,
-  OperationInputInvalid,
 } from "@deskohub/workspace-admin-api";
 import {
   CampaignOperationCall,
   encodedCampaignOperationInput,
 } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-operation-wire";
-import { Effect, Match, Schema, Struct } from "effect";
+import { reportAnsweredFailure } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
+import { Effect, Match, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import {
   type AdministrationPath,
   administrationHref,
@@ -46,12 +47,11 @@ const operationResult = (request: CampaignOperationCall) =>
         )
       )
     ),
-    Effect.match({
-      onFailure: toFailure,
-      onSuccess: (output): CampaignOperationResult => ({
-        _tag: "Success",
-        output,
-      }),
+    Effect.matchEffect({
+      onFailure: (error) =>
+        Effect.as(reportAnsweredFailure(error._tag), toFailure(error)),
+      onSuccess: (output) =>
+        Effect.succeed<CampaignOperationResult>({ _tag: "Success", output }),
     })
   );
 
@@ -83,6 +83,8 @@ const campaignPages = ({
 export const campaignOperationAction = defineAdministrationAction(
   {
     operation: "email-campaigns.admin.run-operation",
+    change: (input) =>
+      administrationRpcChange("AdminCampaigns.runOperation", input),
     schema: Schema.toStandardSchemaV1(CampaignOperationCall, {
       parseOptions: { errors: "all", onExcessProperty: "error" },
     }),

@@ -10,7 +10,11 @@ import { Array as Arr, Config, Effect, Match } from "effect";
  * signature.
  */
 export const loadCampaignSigningKeys = (
-  purpose: "confirmation-code" | "unsubscribe-token" | "recipient-payload"
+  purpose:
+    | "fire-address"
+    | "confirmation-code"
+    | "unsubscribe-token"
+    | "recipient-payload"
 ) =>
   Config.String("BETTER_AUTH_SECRETS").pipe(
     Effect.map(parseBetterAuthSecrets),

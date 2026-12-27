@@ -137,3 +137,21 @@ export const offersAccessLink = (
 ) =>
   (order.status === "fulfilled" || order.status === "paid_delivery_delayed") &&
   offersAccessCode(order);
+
+/**
+ * The state of the new access details a confirmed booking gets when it moves,
+ * as the website's `getOrderAccessUpdate` reads it: `pending` while they are
+ * on their way, `failed` once Workspace finds they are not getting through.
+ */
+export const orderAccessUpdate = ({
+  status,
+  fulfillmentStatus,
+}: Pick<CustomerOrderState, "status" | "fulfillmentStatus">):
+  | "pending"
+  | "failed"
+  | undefined => {
+  if (status !== "fulfilled" || fulfillmentStatus === "fulfilled") {
+    return undefined;
+  }
+  return fulfillmentStatus === "failed" ? "failed" : "pending";
+};

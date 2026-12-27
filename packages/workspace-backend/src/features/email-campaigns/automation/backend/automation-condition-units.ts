@@ -5,14 +5,17 @@ import type {
   AutomationStepId,
   AutomationVersionId,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
-import type { AutomationTriggerKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-states";
-import { isPassReminderKind } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-triggers";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
-import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Effect, Option, Schema } from "effect";
 import type { AudienceEvaluationContext } from "../../backend/audience-evaluation-context";
 import type { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
 import { AutomationRunTransitions } from "./automation-run-transitions";
+import {
+  type AutomationRunTrigger,
+  hasReadableTrigger,
+  type ReadableAutomationRunTrigger,
+  triggeringReservationOf,
+} from "./automation-run-trigger";
 import { planAutomationRunUnits } from "./automation-run-units";
 import type { PlannedAutomationUnit } from "./automation-unit-handler";
 import {
@@ -76,33 +79,27 @@ export const conditionStepAt = (
       : Option.none()
   );
 
-/** What started a run, as its condition evaluates it. */
-export type AutomationRunTrigger = {
-  readonly triggerKind: AutomationTriggerKind;
-  readonly triggerAt: Temporal.Instant;
-  readonly triggerReservationId: WorkspaceReservationId | null;
-};
-
 /**
  * A run's condition context at `now`: its automation, which `This`
  * campaign sources name, and its trigger, which trigger-relative periods
  * count from.
  */
 export const automationRunEvaluationContext = (
-  run: AutomationRunTrigger,
+  trigger: ReadableAutomationRunTrigger,
   input: { readonly campaignId: CampaignId; readonly now: Temporal.Instant }
 ): AudienceEvaluationContext => ({
   now: input.now,
   campaignId: Option.some(input.campaignId),
   trigger: Option.some({
-    kind: run.triggerKind,
-    at: run.triggerAt,
-    reservationId: Option.fromNullishOr(run.triggerReservationId),
+    kind: trigger.kind,
+    at: trigger.at,
+    reservationId: triggeringReservationOf(trigger),
   }),
 });
 
 /** A `ready`, unowned run at a Condition step, row-locked by the caller. */
-export type ConditionStepRun = AutomationRunTrigger & {
+export type ConditionStepRun = {
+  readonly trigger: AutomationRunTrigger;
   readonly runId: AutomationRunId;
   readonly dotyposCustomerId: DotyposCustomerId;
 };
@@ -115,6 +112,10 @@ export type ConditionStepRuns = {
   readonly runs: readonly [ConditionStepRun, ...ConditionStepRun[]];
 };
 
+type ReadableConditionStepRun = ConditionStepRun & {
+  readonly trigger: ReadableAutomationRunTrigger;
+};
+
 /** What planning condition steps did. */
 export type ConditionStepsPlan = {
   /** Runs given to a condition unit. */
@@ -123,7 +124,8 @@ export type ConditionStepsPlan = {
   readonly unitsPlanned: number;
   /**
    * Runs ended `failed / evaluation-unavailable` instead: their flow or step
-   * is gone, or a referenced saved audience was deleted.
+   * is gone, a referenced saved audience was deleted, or their stored
+   * trigger can't be read.
    */
   readonly runsEnded: number;
 };
@@ -150,7 +152,11 @@ type StepPlan =
  */
 const planStep = (
   facts: AutomationEvaluationFacts["Service"],
-  input: ConditionStepRuns & {
+  input: Omit<ConditionStepRuns, "runs"> & {
+    readonly runs: readonly [
+      ReadableConditionStepRun,
+      ...ReadableConditionStepRun[],
+    ];
     readonly campaignId: CampaignId;
     readonly at: Temporal.Instant;
     readonly chainedSteps: number;
@@ -171,7 +177,7 @@ const planStep = (
       facts
         .plan({
           filters: { condition: filter },
-          context: automationRunEvaluationContext(first, {
+          context: automationRunEvaluationContext(first.trigger, {
             campaignId: input.campaignId,
             now: input.at,
           }),
@@ -232,17 +238,27 @@ export const planConditionSteps = Effect.fn("automationConditionSteps.plan")(
       readonly chainedSteps: number;
     }
   ) {
-    const steps = input.steps.flatMap<ConditionStepRuns>((step) => {
+    const steps = input.steps.flatMap((step) => {
+      const readable = step.runs.filter(hasReadableTrigger);
       // The normal packing maps one run to each customer. Pass reminders
       // can reach the same condition independently for the same holder.
-      if (
-        step.runs.some(({ triggerKind }) => isPassReminderKind(triggerKind))
-      ) {
-        return step.runs.map((run) => ({ ...step, runs: [run] as const }));
+      if (readable.some(({ trigger }) => trigger._tag === "PassReminder")) {
+        return readable.map((run) => ({ ...step, runs: [run] as const }));
       }
-      return [step];
+      const [first, ...rest] = readable;
+      return first === undefined
+        ? []
+        : [{ ...step, runs: [first, ...rest] as const }];
     });
-    const stepPlans = yield* Effect.forEach(steps, (step) =>
+    const unreadable = input.steps.flatMap((step): StepPlan[] => {
+      const runIds = step.runs.flatMap((run) =>
+        hasReadableTrigger(run) ? [] : [run.runId]
+      );
+      return runIds.length === 0
+        ? []
+        : [{ _tag: "Unavailable", stepId: step.stepId, runIds }];
+    });
+    const planned = yield* Effect.forEach(steps, (step) =>
       planStep(facts, {
         ...step,
         campaignId: input.campaignId,
@@ -250,6 +266,7 @@ export const planConditionSteps = Effect.fn("automationConditionSteps.plan")(
         chainedSteps: input.chainedSteps,
       })
     );
+    const stepPlans = [...unreadable, ...planned];
     const ended = yield* Effect.forEach(stepPlans, (stepPlan) =>
       stepPlan._tag === "Unavailable"
         ? AutomationRunTransitions.end({

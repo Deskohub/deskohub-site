@@ -50,7 +50,10 @@ import {
   makeReferralReferrerCandidate as referrerCandidate,
 } from "./referral-candidates";
 import { ReferralReleaseGate } from "./referral-release-gate";
-import { makeReferralStandingReads } from "./referral-standing";
+import {
+  type ExpiredCustomerHistory,
+  makeReferralStandingReads,
+} from "./referral-standing";
 import {
   evaluateReferral,
   type InvitationReferral,
@@ -800,11 +803,20 @@ export class ReferralService extends Context.Service<
          * one step at a time, as the transaction requires.
          */
         const findAcceptanceWindow = Effect.fnUntraced(function* (
-          dotyposCustomerId: DotyposCustomerId
+          dotyposCustomerId: DotyposCustomerId,
+          expiredHistory: ExpiredCustomerHistory | undefined
         ) {
+          // The rules reach the window only now, so a fact they settled on
+          // before the locks has changed.
+          if (!expiredHistory) return yield* fail("referrer_changed");
           const history =
             yield* standing.loadCustomerHistoryInTurn(dotyposCustomerId);
-          if (history.hasPreviousPaidBooking) return "closed" as const;
+          if (
+            history.hasPreviousPaidBooking ||
+            (yield* standing.hasPaidBookingSince(expiredHistory))
+          ) {
+            return "closed" as const;
+          }
           const [pendingOrder] = yield* db
             .select({ id: orders.id })
             .from(orders)
@@ -820,14 +832,38 @@ export class ReferralService extends Context.Service<
         });
 
         /**
+         * The paid history under the customer's expired records, read before
+         * the locks because it takes several Dotypos calls and the referral
+         * graph lock holds up other customers' payments. Undefined when the
+         * rules settle the code without the invitation window.
+         */
+        const findExpiredHistoryBeforeLocks = Effect.fnUntraced(function* (
+          code: ReferralCode,
+          dotyposCustomerId: DotyposCustomerId
+        ) {
+          const evaluation = evaluateReferral({
+            invitedDotyposCustomerId: dotyposCustomerId,
+            target: yield* findActiveReferralTarget(code),
+          });
+          if (evaluation.kind !== "needs_attribution") return undefined;
+          const { kind } = evaluation.resume(
+            yield* findAttribution(dotyposCustomerId)
+          );
+          return kind === "needs_invitation_window"
+            ? yield* standing.findExpiredCustomerHistory(dotyposCustomerId)
+            : undefined;
+        });
+
+        /**
          * Acceptance reads every fact under its locks, inside its transaction,
-         * one at a time.
+         * one at a time. Only the expired records are found before them.
          */
         const decideAcceptedReferral = Effect.fnUntraced(function* (input: {
           readonly code: ReferralCode;
           readonly identity: LinkedCustomerAccount;
           readonly referrerDotyposCustomerId: DotyposCustomerId;
           readonly referrerAccountId: CustomerAccountId | undefined;
+          readonly expiredHistory: ExpiredCustomerHistory | undefined;
         }) {
           const { dotyposCustomerId } = input.identity;
           const target = yield* findLockedReferralTarget(input);
@@ -838,7 +874,10 @@ export class ReferralService extends Context.Service<
             }),
             {
               attribution: findAttribution(dotyposCustomerId),
-              invitationWindow: findAcceptanceWindow(dotyposCustomerId),
+              invitationWindow: findAcceptanceWindow(
+                dotyposCustomerId,
+                input.expiredHistory
+              ),
               referrerByInvitee: loadReferrerByInvitee,
             }
           );
@@ -883,13 +922,17 @@ export class ReferralService extends Context.Service<
             if (!code) return yield* fail("invalid_code");
             const identity = yield* requireCurrentIdentity(input);
 
-            // Read before the locks only to know which accounts to lock; the
-            // verdict reads everything again under them.
+            // Read before the locks to know which accounts to lock; the
+            // verdict reads it again under them.
             const referralCode = yield* findReferralCode(code);
             if (!referralCode) return yield* fail("unavailable");
             const { referrerDotyposCustomerId } = referralCode;
             const referrerAccountId = yield* findReferrerAccountId(
               referrerDotyposCustomerId
+            );
+            const expiredHistory = yield* findExpiredHistoryBeforeLocks(
+              code,
+              identity.dotyposCustomerId
             );
             return yield* advisoryLock.withTransactionPermit(
               transaction(
@@ -909,6 +952,7 @@ export class ReferralService extends Context.Service<
                     identity,
                     referrerDotyposCustomerId,
                     referrerAccountId,
+                    expiredHistory,
                   });
                   return yield* Match.value(verdict).pipe(
                     Match.discriminatorsExhaustive("kind")({

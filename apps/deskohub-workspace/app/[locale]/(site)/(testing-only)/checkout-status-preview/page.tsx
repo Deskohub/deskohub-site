@@ -14,35 +14,58 @@ type CheckoutStatusPreviewPageProps = {
   searchParams: Promise<SearchParamsRecord>;
 };
 
-/** The payment and fulfillment each previewed checkout status stands for. */
+/** The status, payment, and fulfillment each previewed state stands for. */
 const previewProgress = {
-  pending: { paymentStatus: "pending", fulfillmentStatus: "not_started" },
+  pending: {
+    status: "pending",
+    paymentStatus: "pending",
+    fulfillmentStatus: "not_started",
+  },
   payment_pending_delayed: {
+    status: "payment_pending_delayed",
     paymentStatus: "pending",
     fulfillmentStatus: "not_started",
   },
   paid_waiting_fulfillment: {
+    status: "paid_waiting_fulfillment",
     paymentStatus: "paid",
     fulfillmentStatus: "processing",
   },
   paid_fulfillment_delayed: {
+    status: "paid_fulfillment_delayed",
     paymentStatus: "paid",
     fulfillmentStatus: "processing",
   },
   paid_awaiting_delivery: {
+    status: "paid_awaiting_delivery",
     paymentStatus: "paid",
     fulfillmentStatus: "awaiting_delivery",
   },
   paid_delivery_delayed: {
+    status: "paid_delivery_delayed",
     paymentStatus: "paid",
     fulfillmentStatus: "awaiting_delivery",
   },
-  fulfillment_failed: { paymentStatus: "paid", fulfillmentStatus: "failed" },
+  fulfillment_failed: {
+    status: "fulfillment_failed",
+    paymentStatus: "paid",
+    fulfillmentStatus: "failed",
+  },
+  access_update_pending: {
+    status: "fulfilled",
+    paymentStatus: "paid",
+    fulfillmentStatus: "awaiting_delivery",
+  },
+  access_update_failed: {
+    status: "fulfilled",
+    paymentStatus: "paid",
+    fulfillmentStatus: "failed",
+  },
 } as const satisfies Record<
   string,
   Pick<
     Extract<CheckoutStatusViewModel, { readonly kind: "cowork" }>,
-    "paymentStatus" | "fulfillmentStatus"
+    "status" | "paymentStatus" | "fulfillmentStatus"
   >
 >;
 
@@ -54,6 +77,8 @@ const previewStates = [
   "paid_awaiting_delivery",
   "paid_delivery_delayed",
   "fulfillment_failed",
+  "access_update_pending",
+  "access_update_failed",
 ] as const satisfies ReadonlyArray<keyof typeof previewProgress>;
 
 const decodePreviewSearchParams = getSearchParamsDecoder(
@@ -78,7 +103,6 @@ export default async function CheckoutStatusPreviewPage({
     kind: "cowork",
     orderId: workspaceReservationIdSchema.make("checkout-status-preview"),
     returnOutcome: "success",
-    status: previewState,
     ...previewProgress[previewState],
     supportContactPrefill: {
       name: "Ada Lovelace",

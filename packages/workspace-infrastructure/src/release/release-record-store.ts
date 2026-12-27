@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
+import { describeStatus } from "../google-api";
 import type { ReleaseRecord } from "./release-record";
 
 /**
@@ -13,7 +14,11 @@ export class ReleaseRecordConflict extends Data.TaggedError(
   "ReleaseRecordConflict"
 )<{
   readonly expectedVersion: string;
-}> {}
+}> {
+  override get message() {
+    return `Another run changed the release record after this one read version ${this.expectedVersion}. This run did not write its decision. Check "bun run release status" before trying again.`;
+  }
+}
 
 /**
  * The stored record does not decode as a release record. Nothing is
@@ -24,7 +29,11 @@ export class ReleaseRecordCorrupt extends Data.TaggedError(
 )<{
   readonly version: string;
   readonly reason: string;
-}> {}
+}> {
+  override get message() {
+    return `The release record at version ${this.version} is unreadable: ${this.reason}. Nothing is written over it. Restore the last good version of the record object in the state bucket.`;
+  }
+}
 
 /**
  * The store could not be reached, refused the credentials, or answered
@@ -38,7 +47,15 @@ export class ReleaseStoreUnavailable extends Data.TaggedError(
   /** The HTTP status, or null when no response arrived. */
   readonly status: number | null;
   readonly reason: string;
-}> {}
+}> {
+  override get message() {
+    const outcome =
+      this.operation === "write"
+        ? ' The write may still have landed: check "bun run release status".'
+        : "";
+    return `Could not ${this.operation} the release record (${describeStatus(this.status)}): ${this.reason}.${outcome}`;
+  }
+}
 
 export type ReleaseStoreFailure =
   | ReleaseRecordCorrupt

@@ -34,17 +34,20 @@ export type CustomerValueSourceFailure =
   | CustomerValueUnavailable
   | CustomerValueRejected;
 
+/** Whose details to read, and the language to name products and statuses in. */
+export type CustomerValueRead = {
+  readonly customerId: DotyposCustomerId;
+  readonly locale: string;
+};
+
 export interface ICustomerValueSource {
-  readonly profile: (input: {
-    readonly customerId: DotyposCustomerId;
-  }) => Effect.Effect<
-    AdministrationCustomerProfile,
-    CustomerValueSourceFailure
-  >;
+  readonly profile: (
+    input: CustomerValueRead
+  ) => Effect.Effect<AdministrationCustomerProfile, CustomerValueSourceFailure>;
   /** History is the administration's bounded window; its truncation flags remain in the result. */
-  readonly activity: (input: {
-    readonly customerId: DotyposCustomerId;
-  }) => Effect.Effect<
+  readonly activity: (
+    input: CustomerValueRead
+  ) => Effect.Effect<
     AdministrationCustomerActivity,
     CustomerValueSourceFailure
   >;

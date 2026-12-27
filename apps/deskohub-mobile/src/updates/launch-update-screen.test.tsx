@@ -18,6 +18,7 @@ import {
 } from "../ui/testing/element-tree";
 import { Text } from "../ui/text";
 import { space } from "../ui/tokens";
+import { UpdateFeedback } from "./update-status";
 
 const { LaunchMotion } = await import("../ui/launch-motion");
 const { LaunchUpdateScreen, LaunchUpdateStatus } = await import(
@@ -111,4 +112,59 @@ describe("LaunchUpdateStatus", () => {
     if (status === undefined) throw new Error("Expected status text.");
     expect(textOf(status)).toBe(message);
   });
+});
+
+describe("the required update", () => {
+  const live = (kind: "idle" | "working" | "error") => {
+    const tree = hostTree(
+      elementTree(
+        LaunchUpdateScreen,
+        {
+          stage: "required",
+          offer: {
+            requirement: "js",
+            activity: { kind },
+            fallback: undefined,
+            prompt: undefined,
+            accept: () => undefined,
+            dismiss: () => undefined,
+            hostedByScreen: false,
+          },
+          onSettled: () => undefined,
+          onRevealed: () => undefined,
+        },
+        (node) => <AppLocaleProvider locale="en-US">{node}</AppLocaleProvider>
+      ),
+      (node) => <AppLocaleProvider locale="en-US">{node}</AppLocaleProvider>
+    );
+    return findAll(tree, "View").filter(
+      ({ props }) => props["aria-live"] === "polite"
+    );
+  };
+
+  test("keeps one live region mounted, so its first message is announced", () => {
+    const [idle, ...others] = live("idle");
+    expect(others).toHaveLength(0);
+    expect(idle?.props.role).toBe("status");
+    // Android drops a view that draws nothing, and the live region with it.
+    expect(idle?.props.collapsable).toBe(false);
+    expect(findAll(idle, "Text")).toHaveLength(0);
+    for (const kind of ["working", "error"] as const) {
+      const [region] = live(kind);
+      expect(findAll(region, "Text")).toHaveLength(1);
+    }
+  });
+});
+
+test("the running app's update status is a live region on Android", () => {
+  const tree = elementTree(
+    UpdateFeedback,
+    {
+      activity: { kind: "working" },
+      accept: () => undefined,
+      dismiss: () => undefined,
+    },
+    (node) => <AppLocaleProvider locale="en-US">{node}</AppLocaleProvider>
+  );
+  expect(find(tree, Text)?.props.accessibilityLiveRegion).toBe("polite");
 });

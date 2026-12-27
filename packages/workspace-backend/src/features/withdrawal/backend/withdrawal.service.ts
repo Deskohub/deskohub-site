@@ -167,6 +167,7 @@ export class WithdrawalService extends Context.Service<
           const { retryAt } = withdrawal.stepRetries[step];
           return !retryAt || Temporal.Instant.compare(retryAt, startedAt) <= 0;
         };
+        let isHeldUp = false;
         const keepClaim = (held: boolean) =>
           held ? Effect.void : Effect.fail(new SettlementClaimLostError());
 
@@ -195,7 +196,37 @@ export class WithdrawalService extends Context.Service<
               retryAt,
             })
           );
+          // Each step counts its own failures; only the first to get there tells.
+          isHeldUp ||=
+            attempts + 1 === heldUpAfterAttempts &&
+            Object.values(withdrawal.stepRetries).every(
+              (step) => step.attempts < heldUpAfterAttempts
+            );
         });
+
+        /**
+         * One email to staff for a pass withdrawal that keeps failing. It is
+         * extra to the alert in administration, so its own failure changes
+         * nothing about the settlement.
+         */
+        const tellStaffHeldUp = Effect.suspend(() =>
+          isHeldUp && withdrawal.contract.kind !== "reservation"
+            ? Effect.option(accountEmail(withdrawal.accountId)).pipe(
+                Effect.flatMap((customerEmail) =>
+                  emails.sendHeldUpNotice({ withdrawal, customerEmail })
+                ),
+                Effect.retry({
+                  schedule: Schedule.exponential("250 millis"),
+                  times: 2,
+                }),
+                Effect.catch((error) =>
+                  Effect.logError(
+                    "Staff could not be emailed about a held-up withdrawal"
+                  ).pipe(Effect.annotateLogs({ failureTag: error._tag }))
+                )
+              )
+            : Effect.void
+        );
 
         const runStep = <E extends { readonly _tag: string }>(
           step: WithdrawalSettlementStep,
@@ -334,6 +365,7 @@ export class WithdrawalService extends Context.Service<
         });
 
         return yield* settlement.pipe(
+          Effect.tap(tellStaffHeldUp),
           Effect.catchTag("SettlementClaimLostError", () =>
             Effect.as(
               Effect.logInfo(
@@ -498,6 +530,12 @@ class SettlementClaimLostError extends Data.TaggedError(
 
 /** How long a settlement run owns its claim before another may take over. */
 const settlementClaimLifetime = Duration.minutes(10);
+
+/**
+ * The failed attempt of a step after which staff are emailed about a pass
+ * withdrawal: about 75 minutes after submission when only the job retries.
+ */
+const heldUpAfterAttempts = 5;
 
 /**
  * The wait before a settlement step's next attempt after `attempts` failed

@@ -96,6 +96,7 @@ AdministrationService.Live = Layer.succeed(AdministrationService, {
       overviewCalls += 1;
       return blockedOverview ?? Promise.resolve(customerOverview);
     }),
+  countReservationsNeedingAttention: unused,
   countReservationsNeedingRefund: unused,
   listReservations: unused,
   exportReservations: unused,

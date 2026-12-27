@@ -60,6 +60,7 @@ export type CheckoutRow = {
   provider_order_id: string | null;
   security_token: string | null;
   payment_attempt_state: PaymentAttemptState | null;
+  payment_attempt_created_at: Temporal.Instant | null;
   amount_value: number | null;
   amount_exponent: number | null;
   currency: string | null;

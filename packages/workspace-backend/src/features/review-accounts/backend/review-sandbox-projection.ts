@@ -63,6 +63,9 @@ const toHistorySummary = (
     reviewSandbox: true,
     product: toHistoryProduct(reservation.details),
     startsAt: reservation.startsAt.toString(),
+    ...(reservation.setupStartsAt && {
+      setupStartsAt: reservation.setupStartsAt.toString(),
+    }),
     endsAt: reservation.endsAt.toString(),
     seats: reservation.seats,
     status: historyStatuses[reservation.state],
@@ -146,7 +149,13 @@ export const toReviewSandboxStatus = (
       "meeting-room": (details): CheckoutStatusViewModel => ({
         ...view,
         kind: "meeting-room",
-        summary: { ...summary, ...details },
+        summary: {
+          ...summary,
+          ...details,
+          ...(reservation.setupStartsAt && {
+            setupFrom: reservation.setupStartsAt,
+          }),
+        },
       }),
       office: (details): CheckoutStatusViewModel => ({
         ...view,

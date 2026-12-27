@@ -1,6 +1,5 @@
 import { Coffee } from "lucide-react";
 import { useId } from "react";
-import { cs, de, enUS, hi, sk, uk, vi } from "react-day-picker/locale";
 import { workspaceProductMonitorOptions } from "@/features/checkout/product-catalog";
 import {
   getWorkspaceProductMessage,
@@ -14,7 +13,7 @@ import {
   toCalendarDate,
 } from "@/shared/components/date-time/canonical-value";
 import { Button } from "@/shared/components/ui/button";
-import { Calendar } from "@/shared/components/ui/calendar";
+import { Calendar, getCalendarLocale } from "@/shared/components/ui/calendar";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import { Switch } from "@/shared/components/ui/switch";
 import { formatMoney } from "@/shared/money/money";
@@ -40,16 +39,6 @@ export type UnlimitedPassAvailability =
   | { readonly status: "loading" }
   | { readonly status: "unavailable"; readonly message?: string }
   | { readonly status: "ready"; readonly starts: UnlimitedPassStartDates };
-
-const calendarLocales = {
-  "cs-CZ": cs,
-  "de-DE": de,
-  "en-US": enUS,
-  "hi-IN": hi,
-  "sk-SK": sk,
-  "uk-UA": uk,
-  "vi-VN": vi,
-} satisfies Record<Locale, typeof enUS>;
 
 export function UnlimitedPassChoose({
   locale,
@@ -206,12 +195,11 @@ export function UnlimitedPassChoose({
                 day_button:
                   "inline-flex h-9 w-full max-w-10 items-center justify-center rounded-lg text-navy-blue focus-visible:outline-2 focus-visible:outline-burned-orange disabled:opacity-45",
               }}
-              locale={calendarLocales[locale]}
+              locale={getCalendarLocale(locale)}
               mode="single"
               numberOfMonths={numberOfMonths}
               showOutsideDays={false}
               today={toCalendarDate(firstDay)}
-              weekStartsOn={1}
               startMonth={toCalendarDate(firstDay)}
               endMonth={toCalendarDate(lastDay)}
               month={toCalendarDate(Temporal.PlainDate.from(calendarMonth))}

@@ -10,6 +10,7 @@ import {
   isCustomerAccountAccessDenial,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { WithdrawalRecord } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { AccountDataExportSectionContents } from "@deskohub/workspace-rpc";
 import { Context, Data, Effect, Layer, Schema } from "effect";
@@ -21,11 +22,16 @@ import type { CustomerLatePaymentRecoveryRecord } from "../../checkout/backend/r
 import type { CustomerLegalEvidenceEventRecord } from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import type { CustomerPaymentAttemptRecord } from "../../checkout/backend/repositories/payment-attempt.repository";
 import type { StoredAnalyticsConsentDecision } from "../../legal/backend/analytics-consent-ledger";
-import type { CustomerMarketingConsent } from "../../legal/backend/marketing-consent-ledger";
+import type {
+  CustomerMarketingConsent,
+  ReplacedMarketingConsent,
+} from "../../legal/backend/marketing-consent-ledger";
 import type { CustomerBookedReservation } from "../../reservation/backend/customer-booked-reservations";
 import type { CustomerReservationRecord } from "../../reservation/backend/workspace-reservation.repository";
-import type { ReservationAccessGrantStatus } from "../../reservation-access/backend/reservation-access.repository";
-import type { AccountWithdrawalRecord } from "../../withdrawal/backend/account-withdrawal-records";
+import type {
+  ReservationAccessGrantStatus,
+  ReservationAccessIssuedPin,
+} from "../../reservation-access/backend/reservation-access.repository";
 import type { CustomerAccountSession } from "../auth/customer-account-session";
 import type { LinkedCustomerAccount } from "../customer-account";
 import type { AccountExportDocument } from "./account-export-invoice-documents";
@@ -86,14 +92,19 @@ export class AccountDataExportLoadError extends Data.TaggedError(
   readonly kind: AccountDataExportFailureKind;
 }> {}
 
-/** Logs the step's fixed values, never its cause, and fails with them. */
+/**
+ * Logs the step's fixed values and what failed, and fails with the values
+ * alone. The caller gets no cause, so this line is the only one that has it.
+ */
 export const failAccountDataExportLoad = (
   code: AccountDataExportFailureCode,
-  kind: AccountDataExportFailureKind
+  kind: AccountDataExportFailureKind,
+  cause?: unknown
 ) =>
   Effect.logError("Account data export could not be assembled", {
     failureCode: code,
     failureKind: kind,
+    ...(cause !== undefined && { cause }),
   }).pipe(
     Effect.andThen(Effect.fail(new AccountDataExportLoadError({ code, kind })))
   );
@@ -111,8 +122,10 @@ export type AccountDataExportLimits = {
   readonly discountApplications: number;
   readonly invoices: number;
   readonly invoiceDeliveries: number;
+  readonly replacedMarketingConsents: number;
   readonly legalEvidenceEvents: number;
   readonly accessGrants: number;
+  readonly issuedPins: number;
   readonly withdrawals: number;
   readonly passkeys: number;
   readonly connectedAssistants: number;
@@ -137,8 +150,10 @@ export const AccountDataExportLimits =
         discountApplications: 2000,
         invoices: 500,
         invoiceDeliveries: 500,
+        replacedMarketingConsents: 500,
         legalEvidenceEvents: 2000,
         accessGrants: 500,
+        issuedPins: 2000,
         withdrawals: 500,
         passkeys: 500,
         connectedAssistants: 500,
@@ -198,7 +213,7 @@ export const authorizeAccountDataExport: Effect.Effect<
     > =>
       isCustomerAccountAccessDenial(error)
         ? Effect.fail(new AccountDataExportUnavailableError())
-        : failAccountDataExportLoad("account.authority", "unreadable")
+        : failAccountDataExportLoad("account.authority", "unreadable", error)
   )
 );
 
@@ -257,15 +272,23 @@ export interface IAccountDataExportSources {
   readonly marketingConsent: (
     customerId: DotyposCustomerId
   ) => Effect.Effect<CustomerMarketingConsent | null, unknown>;
+  /** The earlier consents that later grants replaced. */
+  readonly replacedMarketingConsents: (
+    input: CustomerScope
+  ) => Effect.Effect<readonly ReplacedMarketingConsent[], unknown>;
   readonly legalEvidenceEvents: (
     input: ReservationScope
   ) => Effect.Effect<readonly CustomerLegalEvidenceEventRecord[], unknown>;
   readonly accessGrants: (
     input: ReservationScope
   ) => Effect.Effect<readonly ReservationAccessGrantStatus[], unknown>;
+  /** The hours of every PIN given, also those a later one replaced. */
+  readonly issuedPins: (
+    input: ReservationScope
+  ) => Effect.Effect<readonly ReservationAccessIssuedPin[], unknown>;
   readonly withdrawals: (
     input: AccountScope
-  ) => Effect.Effect<readonly AccountWithdrawalRecord[], unknown>;
+  ) => Effect.Effect<readonly WithdrawalRecord[], unknown>;
   readonly passkeys: (
     input: AccountScope
   ) => Effect.Effect<readonly AccountExportPasskey[], unknown>;
@@ -418,6 +441,13 @@ export class AccountDataExportRecords extends Context.Service<
           "marketing-consent",
           sources.marketingConsent(dotyposCustomerId)
         );
+        const replacedMarketingConsents = yield* readSection(
+          "marketing-consent",
+          sources.replacedMarketingConsents({
+            dotyposCustomerId,
+            limit: limits.replacedMarketingConsents,
+          })
+        );
         const legalEvidenceEvents = yield* readSection(
           "legal-evidence",
           sources.legalEvidenceEvents({
@@ -430,6 +460,13 @@ export class AccountDataExportRecords extends Context.Service<
           sources.accessGrants({
             workspaceReservationIds,
             limit: limits.accessGrants,
+          })
+        );
+        const issuedPins = yield* readSection(
+          "access-grants",
+          sources.issuedPins({
+            workspaceReservationIds,
+            limit: limits.issuedPins,
           })
         );
         const accountWithdrawals = yield* readSection(
@@ -499,13 +536,19 @@ export class AccountDataExportRecords extends Context.Service<
           }),
           "consents.json": toSectionJson({
             marketingConsent,
+            replacedMarketingConsents,
             analyticsConsentDecisions,
             legalEvidenceEvents,
           }),
-          "access-grants.json": toSectionJson({ accessGrants: grants }),
+          "access-grants.json": toSectionJson({
+            accessGrants: grants,
+            issuedPins,
+          }),
           "withdrawals.json": toSectionJson(accountWithdrawals),
         }).pipe(
-          Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
+          Effect.catch((cause) =>
+            failAccountDataExportLoad("archive", "unreadable", cause)
+          )
         );
 
         const documents = toArchiveDocuments(invoiceDocuments);
@@ -585,7 +628,8 @@ const readSection = <A>(
     Effect.catch((error) =>
       failAccountDataExportLoad(
         code,
-        error instanceof ReadLimitExceededError ? "over-limit" : "unreadable"
+        error instanceof ReadLimitExceededError ? "over-limit" : "unreadable",
+        error
       )
     )
   );

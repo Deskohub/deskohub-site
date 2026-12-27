@@ -35,6 +35,8 @@ export function getPassShorteningRefund(input: {
   readonly validUntil: PlainDate;
   readonly newValidUntil: PlainDate;
   readonly credits?: readonly PassRefundCredit[];
+  /** Refunds on the payment that no earlier shortening accounts for. */
+  readonly unassignedRefund?: number;
 }): number {
   const removedDays = daysBetween(input.newValidUntil, input.validUntil);
   const totalDays =
@@ -58,8 +60,51 @@ export function getPassShorteningRefund(input: {
           daysBetween(credit.from, credit.until)
       )
     );
-  }, 0);
+  }, input.unassignedRefund ?? 0);
   return Math.max(0, Number(wholeKoruna * 100n) - prior);
+}
+
+/**
+ * Splits what was refunded on the payment between the pass's earlier
+ * shortenings, given oldest first, and what none of them accounts for.
+ *
+ * A refund made directly in Nexi lowers each shortening's suggestion until it is
+ * used up. Whatever a shortening's saved refund left of its share came out of
+ * that direct refund, so the next shortening must not subtract it again.
+ */
+export function attributePassRefunds(input: {
+  readonly product: "entry-pack" | "unlimited";
+  readonly paid: Money;
+  readonly validFrom: PlainDate;
+  readonly refunded: number;
+  readonly shortenings: readonly PassRefundCredit[];
+}): {
+  readonly refundCredits: readonly PassRefundCredit[];
+  readonly unassignedRefund: number;
+} {
+  const refundCredits: PassRefundCredit[] = [];
+  let unassignedRefund = Math.max(
+    0,
+    input.refunded -
+      input.shortenings.reduce((total, { value }) => total + value, 0)
+  );
+  for (const shortening of input.shortenings) {
+    const share = getPassShorteningRefund({
+      product: input.product,
+      paid: input.paid,
+      validFrom: input.validFrom,
+      validUntil: shortening.until,
+      newValidUntil: shortening.from,
+      credits: refundCredits,
+    });
+    const absorbed = Math.min(
+      unassignedRefund,
+      Math.max(0, share - shortening.value)
+    );
+    unassignedRefund -= absorbed;
+    refundCredits.push({ ...shortening, value: shortening.value + absorbed });
+  }
+  return { refundCredits, unassignedRefund };
 }
 
 type PassCancellationTerms = {

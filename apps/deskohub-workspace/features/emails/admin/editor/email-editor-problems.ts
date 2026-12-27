@@ -15,6 +15,7 @@ import {
   disallowedEmailImages,
   type EmailImageNotAllowed,
 } from "@/features/emails/body/email-image-policy";
+import { writtenBodyProblems } from "@/features/emails/body/written-body-problems";
 import type { Locale } from "@/features/i18n";
 import type { EmailDraftFormValues } from "./email-draft-form";
 import { emailEditorFieldIds } from "./email-editor-field-ids";
@@ -58,7 +59,6 @@ const componentSettingMessages = new Map(
 const valueSettingMessages = new Map(
   Object.entries({
     path: m.emailsEditorProblemValuePath,
-    sort: m.emailsEditorProblemValueSort,
     discountId: m.emailsEditorProblemValueDiscount,
     validDays: m.emailsEditorProblemValueValidDays,
     maxUses: m.emailsEditorProblemValueMaxUses,
@@ -71,8 +71,6 @@ const selectionMessages = {
   "unknown-path": m.emailsEditorProblemSelectionUnknownPath,
   "fields-required": m.emailsEditorProblemSelectionFieldsRequired,
   "invalid-fields": m.emailsEditorProblemSelectionInvalidFields,
-  "list-only": m.emailsEditorProblemSelectionListOnly,
-  "invalid-sort": m.emailsEditorProblemSelectionInvalidSort,
   unsupported: m.emailsEditorProblemSelectionUnsupported,
 } as const;
 
@@ -81,8 +79,6 @@ const selectionSettings = {
   "unknown-path": "path",
   "fields-required": "fields",
   "invalid-fields": "fields",
-  "list-only": "path",
-  "invalid-sort": "sort",
   unsupported: "path",
 } as const satisfies Record<keyof typeof selectionMessages, string>;
 
@@ -372,10 +368,6 @@ export const emailEditorProblems = ({
         ...block(componentId, "sort"),
         message: m.emailsEditorProblemListSortInvalid({ name }, { locale }),
       }),
-      ListLimitExceeded: ({ componentId, name }) => ({
-        ...block(componentId, "limit"),
-        message: m.emailsEditorProblemListLimitExceeded({ name }, { locale }),
-      }),
       DocumentInvalid: () => ({
         fieldId: undefined,
         locale: undefined,
@@ -385,17 +377,22 @@ export const emailEditorProblems = ({
     });
 
   const image = ({ componentId }: EmailImageNotAllowed) => ({
-    ...block(componentId, "src"),
+    ...block(
+      componentId,
+      structure.find(({ id }) => id === componentId)?._tag === "Image"
+        ? "src"
+        : undefined
+    ),
     message: m.emailsEditorProblemImageNotAllowed({}, { locale }),
   });
 
+  const cloudName = Option.fromNullishOr(imageCloudName);
   return [
     ...emailDraftProblems(decoded).map(placed),
-    ...disallowedEmailImages(
-      decoded,
-      Option.fromNullishOr(imageCloudName),
-      publishedImageSources
-    ).map(image),
+    ...writtenBodyProblems(decoded, cloudName).map(placed),
+    ...disallowedEmailImages(decoded, cloudName, publishedImageSources).map(
+      image
+    ),
   ];
 };
 

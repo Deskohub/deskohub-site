@@ -17,6 +17,7 @@ import {
   checkoutSessionKeySchema,
   paymentAttemptIdSchema,
 } from "@/features/checkout/checkout-identifiers";
+import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import type { DatasourceConfig, WorkspaceE2EConfig } from "../config";
 import { workspaceE2ETimeouts } from "../timeouts";
 import type { CheckoutRow } from "../types";
@@ -25,7 +26,6 @@ import {
   assertInternalDiscountApplications,
   assertLatePaymentRecoveryOutcome,
   assertLegalEvidenceRows,
-  getPreviewFulfillmentMarkerDiagnosticCode,
   getProviderSessionRowDiagnosticCode,
   replayPaymentWebhook,
   waitForProviderSessionRowAfterRedirect,
@@ -220,33 +220,6 @@ test("classifies provider session rows after the hosted redirect barrier", () =>
   ).toBeUndefined();
 });
 
-test("stops waiting for the preview fulfillment marker once the order cannot fulfill", () => {
-  expect(getPreviewFulfillmentMarkerDiagnosticCode(undefined)).toBeUndefined();
-  expect(
-    getPreviewFulfillmentMarkerDiagnosticCode(makeCheckoutRow())
-  ).toBeUndefined();
-  expect(
-    getPreviewFulfillmentMarkerDiagnosticCode(
-      makeCheckoutRow({
-        fulfillment_state: "processing",
-        payment_state: "paid",
-      })
-    )
-  ).toBeUndefined();
-  for (const payment_state of ["failed", "cancelled", "expired"] as const) {
-    expect(
-      getPreviewFulfillmentMarkerDiagnosticCode(
-        makeCheckoutRow({ payment_state })
-      )
-    ).toBe("checkout_payment_terminal_before_fulfillment");
-  }
-  expect(
-    getPreviewFulfillmentMarkerDiagnosticCode(
-      makeCheckoutRow({ fulfillment_state: "failed", payment_state: "paid" })
-    )
-  ).toBe("checkout_fulfillment_failed_before_marker");
-});
-
 test("waits briefly for the provider session row to converge after redirect", async () => {
   const incompleteRow = makeCheckoutRow();
   const completeRow = makeHostedCheckoutRow();
@@ -395,6 +368,77 @@ test.each([
     expect(JSON.stringify(error)).not.toContain(
       "provider payload must stay private"
     );
+  }
+);
+
+test.each([
+  [
+    "Nexi's outage passes",
+    "nexi_webhook_verification_failed",
+    [true],
+    2,
+    "sent",
+  ],
+  [
+    "Nexi's outage lasts",
+    "nexi_webhook_verification_failed",
+    [true, true, true],
+    3,
+    "nexi_order_lookup_unavailable",
+  ],
+  [
+    "the log blames no outage",
+    "nexi_webhook_verification_failed",
+    [false],
+    1,
+    "nexi_webhook_verification_failed",
+  ],
+  [
+    "the app failed at something else",
+    "nexi_webhook_fulfillment_failed",
+    [],
+    1,
+    "nexi_webhook_fulfillment_failed",
+  ],
+] as const)(
+  "sends a notification again only for a proven outage: %s",
+  async (_case, code, proofs, sent, outcome) => {
+    const asked: (string | undefined)[] = [];
+    let requests = 0;
+    const exit = await Effect.runPromiseExit(
+      replayPaymentWebhook(
+        makeConfig(),
+        makeWebhookCheckoutRow(),
+        (_access, { vercelId }) =>
+          Effect.sync(() => proofs[asked.push(vercelId) - 1] ?? false)
+      ).pipe(
+        withInstantSleeps,
+        Effect.provide(
+          makeWebhookHttpClient(async () => {
+            requests += 1;
+            return requests > proofs.length && outcome === "sent"
+              ? new Response(null, { status: 200 })
+              : Response.json(
+                  { code },
+                  {
+                    status: 500,
+                    headers: { "x-vercel-id": `fra1::request-${requests}` },
+                  }
+                );
+          })
+        )
+      )
+    );
+
+    expect(requests).toBe(sent);
+    expect(asked).toEqual(
+      proofs.map((_proof, index) => `fra1::request-${index + 1}`)
+    );
+    expect(
+      Exit.isSuccess(exit)
+        ? "sent"
+        : Option.getOrThrow(Cause.findErrorOption(exit.cause)).diagnosticCode
+    ).toBe(outcome);
   }
 );
 
@@ -614,6 +658,7 @@ const makeCheckoutRow = (
   provider_order_id: null,
   security_token: null,
   payment_attempt_state: null,
+  payment_attempt_created_at: null,
   amount_value: null,
   amount_exponent: null,
   currency: null,

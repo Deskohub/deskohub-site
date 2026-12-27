@@ -1,3 +1,4 @@
+import type { Option } from "effect";
 import KeyRound from "lucide-react-native/icons/key-round";
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
@@ -6,6 +7,7 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { Button, LiveMessage } from "../../ui/controls";
 import { space } from "../../ui/tokens";
+import type { SignedInAs } from "../signed-in-as";
 import type { PasskeyFailure } from "./passkey-failure";
 import { passkeySignInFailureMessage } from "./passkey-failure-message";
 import { usePasskeyCeremony } from "./use-passkey-ceremony";
@@ -16,8 +18,8 @@ const isNotUsed = (failure: PasskeyFailure) =>
 
 /**
  * Signs in with a passkey saved for Deskohub. `onSignedIn` runs once the
- * session exists and the auth client has been told to refresh it; its
- * session data may still be loading. `onPendingChange` reports while the
+ * session exists, with whom the server's answer names; the auth client has
+ * been told to refresh its session data, which may still be loading. `onPendingChange` reports while the
  * ceremony may change the session, and `disabled` holds the option while
  * another sign-in method runs. With `onNotUsed`, a closed system sheet or a
  * device without a passkey goes to the screen to explain, instead of
@@ -29,7 +31,7 @@ export function PasskeySignInOption({
   onPendingChange,
   onNotUsed,
 }: {
-  readonly onSignedIn: () => void;
+  readonly onSignedIn: (answered: Option.Option<SignedInAs>) => void;
   readonly disabled?: boolean;
   readonly onPendingChange?: (pending: boolean) => void;
   readonly onNotUsed?: () => void;

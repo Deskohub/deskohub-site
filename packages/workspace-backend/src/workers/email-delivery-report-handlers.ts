@@ -7,6 +7,7 @@ import {
   entryPackConfirmationDeliveryReports,
   unlimitedConfirmationDeliveryReports,
 } from "../features/passes/backend/pass-confirmation-delivery";
+import { restorationEmailDeliveryReports } from "../features/reservation/backend/restoration-email-delivery";
 import {
   DeliveryReportError,
   type DeliveryReportHandler,
@@ -28,7 +29,7 @@ const over = <R, E>(
         cause instanceof DeliveryReportError
           ? cause
           : new DeliveryReportError({
-              errorCode: "resend_webhook_processing_failed",
+              errorCode: "delivery_report_processing_failed",
               message: "Email delivery handler dependencies failed.",
               eventId: report.eventId,
               cause,
@@ -47,4 +48,5 @@ export const standaloneDeliveryReportHandlers = [
   ),
   over(entryPackConfirmationDeliveryReports, WorkspaceDatabase.Default),
   over(unlimitedConfirmationDeliveryReports, WorkspaceDatabase.Default),
+  over(restorationEmailDeliveryReports, WorkspaceDatabase.Default),
 ];

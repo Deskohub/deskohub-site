@@ -1,6 +1,6 @@
 import { Cause, Effect, Exit } from "effect";
 import { WorkspaceE2EProviderVerificationPermitService } from "./coordination/provider-verification-permit.service";
-import type { WorkspaceE2EError } from "./errors";
+import { type WorkspaceE2EError, workspaceE2EError } from "./errors";
 import { withinWorkspaceE2EDeadline } from "./polling";
 import {
   CurrentReservationCase,
@@ -57,6 +57,49 @@ const e2eOutcomeStatus: Record<E2EOutcome, string> = {
   timed_out: "TIMEOUT",
 };
 
+type TerminalStep = {
+  readonly cause: Cause.Cause<unknown>;
+  readonly id: string;
+};
+
+/**
+ * Whether a step ended because of a step nested in it: the nested failure
+ * passed through, or the step's own end interrupted the nested step it was
+ * still waiting for.
+ */
+const endedBecauseOf = (cause: Cause.Cause<unknown>, nested: TerminalStep) =>
+  Cause.hasInterruptsOnly(nested.cause)
+    ? toE2EResult(Exit.failCause(cause)).outcome !== "failed"
+    : Cause.squash(cause) === Cause.squash(nested.cause);
+
+/**
+ * Combines the case body's exit with its cleanup's exit. A cleanup failure on
+ * a passing or interrupted case fails the case outright; when both the body
+ * and cleanup fail, both are preserved with the body's diagnostic code so
+ * cleanup never hides the original failure and never passes silently.
+ */
+const combineCaseExits = (
+  caseId: string,
+  bodyExit: Exit.Exit<void, WorkspaceE2EError>,
+  cleanupExit: Exit.Exit<void, WorkspaceE2EError>
+): Effect.Effect<void, WorkspaceE2EError> => {
+  if (Exit.isSuccess(cleanupExit)) return bodyExit;
+  if (Exit.isSuccess(bodyExit) || Cause.hasInterruptsOnly(bodyExit.cause)) {
+    return cleanupExit;
+  }
+  const diagnosticCode =
+    findWorkspaceE2EDiagnosticCode(bodyExit.cause) ??
+    findWorkspaceE2EDiagnosticCode(cleanupExit.cause);
+  return Effect.fail(
+    workspaceE2EError(`${caseId} failed and its cleanup failed`, {
+      cause: Cause.squash(bodyExit.cause),
+      cleanupFailure: Cause.squash(cleanupExit.cause),
+      ...(diagnosticCode ? { diagnosticCode } : {}),
+      operation: `${caseId} e2e case`,
+    })
+  );
+};
+
 /**
  * Runs one Playwright test's E2E case. The body runs inside the case watchdog
  * and gets the step runner. A genuine body failure runs `onFailure` while the
@@ -64,8 +107,8 @@ const e2eOutcomeStatus: Record<E2EOutcome, string> = {
  * timeout, or interruption as the traced case finalization phase. The case
  * span settles over body and cleanup together, and only then does a genuinely
  * failed or timed-out case emit its one annotation with the last step that
- * did not pass. Interrupted cases never annotate, and an annotation failure
- * never masks the case outcome.
+ * did not pass, or the innermost one when steps are nested. Interrupted cases
+ * never annotate, and an annotation failure never masks the case outcome.
  */
 export const runE2ECase = <R, RC = never, RF = never>(input: {
   readonly body: (
@@ -81,7 +124,7 @@ export const runE2ECase = <R, RC = never, RF = never>(input: {
   Effect.gen(function* () {
     const telemetry = yield* E2ETelemetryService;
     const { caseId, cleanup, onFailure, watchdogMs } = input;
-    let terminalStepId: string | undefined;
+    let terminalStep: TerminalStep | undefined;
     let bodyDurationMs = 0;
 
     function step<
@@ -124,12 +167,20 @@ export const runE2ECase = <R, RC = never, RF = never>(input: {
         caseId,
         effect: Effect.suspend(() => {
           const startedAt = Date.now();
+          const terminalBefore = terminalStep;
           return Effect.sync(() => log(`STEP START ${operation}`)).pipe(
             Effect.andThen(admitted),
             Effect.onExit((exit) =>
               Effect.sync(() => {
                 const { outcome } = toE2EResult(exit);
-                if (outcome !== "passed") terminalStepId = id;
+                // A nested step that caused this failure keeps the blame.
+                const nested =
+                  terminalStep === terminalBefore ? undefined : terminalStep;
+                if (
+                  Exit.isFailure(exit) &&
+                  !(nested && endedBecauseOf(exit.cause, nested))
+                )
+                  terminalStep = { cause: exit.cause, id };
                 const elapsed = formatWorkspaceE2EDuration(
                   Date.now() - startedAt
                 );
@@ -169,20 +220,24 @@ export const runE2ECase = <R, RC = never, RF = never>(input: {
           )
         )
       : watched;
-    // A failing cleanup replaces the case's own outcome. Effect's finalizers
-    // keep the body's failure first and add theirs, so cleanup runs on the
-    // body's exit here instead.
+    // A failing cleanup still fails a passing or interrupted case, and when
+    // the body already failed it is kept alongside the body's failure rather
+    // than replacing the recorded reason.
     const finalized = cleanup
       ? Effect.uninterruptibleMask((restore) =>
           Effect.exit(restore(observed)).pipe(
-            Effect.flatMap((exit) =>
-              telemetry
-                .tracePhase({
+            Effect.flatMap((bodyExit) =>
+              Effect.exit(
+                telemetry.tracePhase({
                   caseId,
                   effect: cleanup,
                   phaseId: "case-finalization",
                 })
-                .pipe(Effect.andThen(exit))
+              ).pipe(
+                Effect.flatMap((cleanupExit) =>
+                  combineCaseExits(caseId, bodyExit, cleanupExit)
+                )
+              )
             )
           )
         )
@@ -217,7 +272,7 @@ export const runE2ECase = <R, RC = never, RF = never>(input: {
               ...(diagnosticCode ? { diagnosticCode } : {}),
               failureKind: result.failureKind,
               outcome: result.outcome,
-              ...(terminalStepId ? { stepId: terminalStepId } : {}),
+              ...(terminalStep ? { stepId: terminalStep.id } : {}),
             })
           ).pipe(
             Effect.catchCause(() =>

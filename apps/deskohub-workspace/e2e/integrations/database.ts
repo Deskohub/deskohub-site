@@ -18,7 +18,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Effect, Schedule, Schema } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -53,8 +53,10 @@ import type {
 import type { LegalEvidenceAcknowledgements } from "@/features/checkout/legal-evidence";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import type { VoucherId } from "@/features/discounts/persistence-contracts";
+import { orderIdSchema } from "@/features/order";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
+import { findNexiVerificationOutage } from "../checkout/nexi-payment-retry-refusal";
 import { matchesExpectedReservationDetails } from "../checkout/reservation-details";
 import type { DatasourceConfig, WorkspaceE2EConfig } from "../config";
 import type { E2EPaymentProvider } from "../e2e-env";
@@ -215,9 +217,29 @@ const isProviderSessionRow = (
   row !== undefined &&
   getProviderSessionRowDiagnosticCode(row, savedCard) === undefined;
 
+/**
+ * Sends the payment's notification again, as Nexi would. The app checks it with
+ * Nexi and answers 500 when Nexi can't be asked, so that it is sent again.
+ * When the app's own log proves that, so does this, a few times.
+ */
 export const replayPaymentWebhook = (
   config: WorkspaceE2EConfig,
-  row: CheckoutRow
+  row: CheckoutRow,
+  findVerificationOutage = findNexiVerificationOutage
+): Effect.Effect<void, WorkspaceE2EError, HttpClient.HttpClient> =>
+  sendPaymentWebhook(config, row, findVerificationOutage).pipe(
+    Effect.retry({
+      schedule: Schedule.spaced("5 seconds"),
+      times: 2,
+      while: ({ diagnosticCode }) =>
+        diagnosticCode === "nexi_order_lookup_unavailable",
+    })
+  );
+
+const sendPaymentWebhook = (
+  config: WorkspaceE2EConfig,
+  row: CheckoutRow,
+  findVerificationOutage: typeof findNexiVerificationOutage
 ): Effect.Effect<void, WorkspaceE2EError, HttpClient.HttpClient> =>
   Effect.gen(function* () {
     const paymentProvider = row.provider;
@@ -251,6 +273,7 @@ export const replayPaymentWebhook = (
       config.baseUrl
     );
     const httpClient = yield* HttpClient.HttpClient;
+    const sentAt = Temporal.Now.instant();
     const response = yield* HttpClientRequest.post(webhookUrl).pipe(
       HttpClientRequest.setHeaders(previewWebhookHeaders(config)),
       HttpClientRequest.bodyJson(
@@ -291,6 +314,17 @@ export const replayPaymentWebhook = (
       const diagnosticCode = isNexi
         ? yield* readNexiWebhookDiagnosticCode(response)
         : undefined;
+      if (
+        diagnosticCode === "nexi_webhook_verification_failed" &&
+        (yield* findVerificationOutage(config.previewLogs, {
+          at: sentAt,
+          vercelId: response.headers["x-vercel-id"],
+        }))
+      )
+        return yield* workspaceE2EError(
+          "Nexi did not answer the app's check of the replayed notification",
+          { diagnosticCode: "nexi_order_lookup_unavailable", operation }
+        );
       return yield* workspaceE2EError(
         `${providerName} webhook replay failed with ${response.status}`,
         {
@@ -764,7 +798,7 @@ export const validateInternalPostgres = (
     return row;
   });
 
-const checkoutRowSelection = {
+export const checkoutRowSelection = {
   reservation_id: workspaceReservations.id,
   checkout_session_key: workspaceReservations.checkoutSessionKey,
   checkout_attempt_key: workspaceReservations.checkoutAttemptKey,
@@ -792,6 +826,7 @@ const checkoutRowSelection = {
   provider_order_id: paymentAttempts.providerOrderId,
   security_token: paymentAttempts.securityToken,
   payment_attempt_state: paymentAttempts.state,
+  payment_attempt_created_at: paymentAttempts.createdAt,
   amount_value: paymentAttempts.amountValue,
   amount_exponent: paymentAttempts.amountExponent,
   currency: paymentAttempts.currency,
@@ -832,6 +867,33 @@ const readCheckoutRowFromDatabase = (
       .where(eq(workspaceReservations.id, orderId))
       .limit(1)
   ).pipe(Effect.map((rows) => rows[0]));
+
+/** The order's newest payment attempt, for a booking or a pass. */
+export const readLatestPaymentStart = Effect.fnUntraced(function* (
+  orderId: string
+) {
+  const { db } = yield* E2EDatabase;
+  const [attempt] = yield* runRetrySafeDatabaseOperation(
+    "read payment start",
+    db
+      .select({
+        payment_attempt_id: paymentAttempts.id,
+        payment_attempt_created_at: paymentAttempts.createdAt,
+        provider: paymentAttempts.provider,
+        security_token: paymentAttempts.securityToken,
+        payment_attempt_state: paymentAttempts.state,
+      })
+      .from(paymentAttempts)
+      .where(eq(paymentAttempts.orderId, orderIdSchema.make(orderId)))
+      .orderBy(desc(paymentAttempts.createdAt), desc(paymentAttempts.id))
+      .limit(1)
+  );
+  return attempt;
+});
+
+export type PaymentStartRow = NonNullable<
+  Effect.Success<ReturnType<typeof readLatestPaymentStart>>
+>;
 
 export const readCheckoutRow = (
   orderId: WorkspaceReservationId
@@ -1275,13 +1337,6 @@ export const waitForLatePaymentRecoveryOutcome = (
         // Status-page verification can settle the recovery while the
         // replayed webhook is still being processed; wait for both.
         if (checkoutRow.webhook_state !== "processed") return undefined;
-        if (
-          expected.state === "recovered" &&
-          checkoutRow.fulfillment_state !== "processing" &&
-          checkoutRow.fulfillment_state !== "fulfilled"
-        ) {
-          return undefined;
-        }
         return { checkoutRow, recovery };
       }),
       {
@@ -1413,85 +1468,6 @@ export const markFulfillmentFailedForE2E = (
     );
   });
 
-const terminalUnpaidPaymentStates: ReadonlySet<PaymentState> =
-  new Set<PaymentState>(["failed", "cancelled", "expired"]);
-
-export const getPreviewFulfillmentMarkerDiagnosticCode = (
-  row: CheckoutRow | undefined
-): WorkspaceE2EDiagnosticCode | undefined => {
-  if (!row) return undefined;
-  if (terminalUnpaidPaymentStates.has(row.payment_state)) {
-    return "checkout_payment_terminal_before_fulfillment";
-  }
-  if (row.fulfillment_state === "failed") {
-    return "checkout_fulfillment_failed_before_marker";
-  }
-  return undefined;
-};
-
-export const markPreviewFulfillmentDeliveredForE2E = (
-  config: DatasourceConfig,
-  orderId: WorkspaceReservationId
-): Effect.Effect<void, WorkspaceE2EError, E2EDatabase> =>
-  Effect.gen(function* () {
-    const { db } = yield* E2EDatabase;
-    const row = yield* pollUntil(
-      Effect.gen(function* () {
-        const rows = yield* runRetrySafeDatabaseOperation(
-          "mark preview fulfillment delivered",
-          db
-            .update(workspaceReservations)
-            .set({
-              fulfillmentState: "fulfilled",
-              fulfilledAt: sql`coalesce(${workspaceReservations.fulfilledAt}, now())`,
-              updatedAt: Temporal.Now.instant(),
-            })
-            .where(
-              and(
-                eq(workspaceReservations.id, orderId),
-                eq(workspaceReservations.paymentState, "paid"),
-                eq(workspaceReservations.fulfillmentState, "processing"),
-                isNotNull(workspaceReservations.reservationConfirmedAt),
-                isNotNull(workspaceReservations.dotyposReservationId)
-              )
-            )
-            .returning({ id: workspaceReservations.id })
-        );
-
-        if (rows[0]?.id !== orderId) {
-          const current = yield* readCheckoutRowFromDatabase(db, orderId);
-          const diagnosticCode =
-            getPreviewFulfillmentMarkerDiagnosticCode(current);
-          if (diagnosticCode) {
-            return yield* workspaceE2EError(
-              `Checkout ${orderId} can no longer reach fulfillment (payment ${current?.payment_state}, fulfillment ${current?.fulfillment_state})`,
-              {
-                diagnosticCode,
-                operation: "mark preview fulfillment delivered",
-              }
-            );
-          }
-          return current?.fulfillment_state === "fulfilled"
-            ? current
-            : undefined;
-        }
-
-        return yield* readCheckoutRowFromDatabase(db, orderId);
-      }),
-      {
-        initialIntervalMs: workspaceE2EPollInitialIntervalMs.database,
-        intervalMs: workspaceE2EPollIntervalMs.datasource,
-        label: `preview fulfillment marker for ${orderId}`,
-        timeoutMs: config.timeouts.datasource,
-      }
-    );
-
-    yield* tryWorkspaceE2ESync("assert preview fulfillment marker row", () =>
-      assert(row, "preview fulfillment marker row missing")
-    );
-    log("Preview fulfillment delivery marker applied");
-  });
-
 const isPostgresComplete = (row: CheckoutRow, config: DatasourceConfig) =>
   row.reservation_state === "confirmed" &&
   row.payment_state === "paid" &&
@@ -1532,11 +1508,11 @@ export const assertPaymentTerminalRow = (
     );
     assert(
       row.payment_failure_code === scenario.failureCode,
-      "terminal payment failure code mismatch"
+      `terminal payment failure code was ${row.payment_failure_code ?? "missing"}, expected ${scenario.failureCode}`
     );
     assert(
       row.last_provider_status === scenario.providerStatus,
-      "terminal payment provider status mismatch"
+      `terminal payment provider status was ${row.last_provider_status ?? "missing"}, expected ${scenario.providerStatus}`
     );
     assert(
       row.fulfillment_state === "not_started",

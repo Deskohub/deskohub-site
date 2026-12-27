@@ -51,6 +51,7 @@ import {
 import {
   type InvoiceAdministrationListItem,
   InvoiceAdministrationService,
+  InvoiceEmailAlreadyAcceptedError,
 } from "../accounting/admin/invoice-administration.service";
 import { AdministrationService } from "../administration/administration.service";
 import { currentAdministrationProvenance } from "../administration/administration-provenance";
@@ -84,6 +85,9 @@ import {
   DiscountRequestLedger,
   makeDiscountOperations,
 } from "../discounts/admin/discount-operations.service";
+import { PassChangeAdministration } from "../passes/admin/pass-change-administration.service";
+import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-administration.service";
+import { PassWithdrawalNotFoundError } from "../passes/admin/pass-withdrawals";
 import { ReservationProductDetailsBackfill } from "../reservation/backend/reservation-product-details-backfill.service";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { AdministrationActionRecordLive } from "./administration-action-record";
@@ -175,6 +179,8 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
     const administration = yield* AdministrationService;
     const reservationAdministration = yield* ReservationAdministrationService;
     const withdrawals = yield* WithdrawalService;
+    const passWithdrawals = yield* PassWithdrawalAdministration;
+    const passChanges = yield* PassChangeAdministration;
     const reservationAccess = yield* ReservationAccessAdministration;
     const authentication = yield* CliAuthentication;
     const discounts = yield* DiscountAdministration;
@@ -200,14 +206,40 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               .pipe(
                 Effect.flatMap((source) => administration.loadOverview(source))
               ),
+            attentionNeeded: administration.countReservationsNeedingAttention(),
             refundsNeeded: administration.countReservationsNeedingRefund(),
+            heldPassWithdrawals: passWithdrawals.countHeld(),
+            heldPassChanges: passChanges.countHeld(),
+            unreleasedPasses: passChanges.countUnreleased(),
           },
           { concurrency: "unbounded" }
         ).pipe(
-          Effect.map(({ overview, refundsNeeded }) => ({
-            ...overview,
-            refundAttention: { unavailable: false, value: refundsNeeded },
-          })),
+          Effect.map(
+            ({
+              attentionNeeded,
+              overview,
+              refundsNeeded,
+              heldPassWithdrawals,
+              heldPassChanges,
+              unreleasedPasses,
+            }) => ({
+              ...overview,
+              attention: { unavailable: false, value: attentionNeeded },
+              refundAttention: { unavailable: false, value: refundsNeeded },
+              passWithdrawalAttention: {
+                unavailable: false,
+                value: heldPassWithdrawals,
+              },
+              passChangeAttention: {
+                unavailable: false,
+                value: heldPassChanges,
+              },
+              passBookingAttention: {
+                unavailable: false,
+                value: unreleasedPasses,
+              },
+            })
+          ),
           mapServiceFailure
         )
       )
@@ -289,6 +321,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               ...(payload.confirmedConsequences && {
                 confirmedConsequences: payload.confirmedConsequences,
               }),
+              ...(payload.dotyposCancellation && {
+                dotyposCancellation: payload.dotyposCancellation,
+              }),
               force: payload.force ?? false,
               reservationId: params.reservationId,
               sendCancellationEmail: payload.sendCancellationEmail,
@@ -315,6 +350,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               acknowledgeRefundedPayment: payload.acknowledgeRefundedPayment,
               reservationId: params.reservationId,
               sendRestorationEmail: payload.sendRestorationEmail,
+              ...(payload.declineOwedRestorationEmail && {
+                declineOwedRestorationEmail: true,
+              }),
             })
             .pipe(
               Effect.map(({ invoice, ...result }) => ({
@@ -337,6 +375,23 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
             cause instanceof ReservationWithdrawalNotFoundError
               ? new CliResourceNotFound({
                   message: "The reservation has no customer withdrawal.",
+                })
+              : makeServiceUnavailable()
+          )
+        )
+      )
+      .handle("listHeldPassWithdrawals", () =>
+        passWithdrawals.listHeld().pipe(mapServiceFailure)
+      )
+      .handle("listHeldPassChanges", () =>
+        passChanges.listHeld().pipe(mapServiceFailure)
+      )
+      .handle("retryPassWithdrawal", ({ params }) =>
+        passWithdrawals.retry(params.passId).pipe(
+          mapAdministrationApiFailure((cause) =>
+            cause instanceof PassWithdrawalNotFoundError
+              ? new CliResourceNotFound({
+                  message: "The pass has no customer withdrawal.",
                 })
               : makeServiceUnavailable()
           )
@@ -643,13 +698,20 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
       )
       .handle("resendInvoice", ({ params }) =>
         invoices.retry(params.invoiceId).pipe(
-          mapAdministrationApiFailure((cause) =>
-            cause instanceof InvoiceAdministrationNotFoundError
+          mapAdministrationApiFailure((cause) => {
+            if (cause instanceof InvoiceEmailAlreadyAcceptedError) {
+              const { message } = cause;
+              return new CliMutationRejected({
+                code: "email_already_accepted",
+                message,
+              });
+            }
+            return cause instanceof InvoiceAdministrationNotFoundError
               ? new CliResourceNotFound({
                   message: "The invoice was not found.",
                 })
-              : makeServiceUnavailable()
-          )
+              : makeServiceUnavailable();
+          })
         )
       )
       .handle(
@@ -810,7 +872,8 @@ export const CliSessionAdministrationAuthenticationLive = Layer.effect(
 
 type InvoiceAdministration = typeof InvoiceAdministrationService.Service;
 
-// Released v1 clients validate a closed set of invoice sources.
+// Released v1 clients validate a closed set of invoice sources; `passProduct`
+// names a pass purchase to the newer ones.
 const toV1Invoice = <
   Invoice extends Pick<InvoiceAdministrationListItem, "source">,
 >(
@@ -1045,7 +1108,8 @@ const toCliReservationAccessGrant = (grant: ReservationAccessGrant) => ({
   deviceId: grant.deviceId,
   providerCredentialId: grant.providerCredentialId,
   accessName: getReservationAccessName(grant),
-  scheduledStartsAt: grant.scheduledAccessStartsAt.toString(),
+  // The same instant as `startsAt`; released dhw versions require it.
+  scheduledStartsAt: grant.accessStartsAt.toString(),
   startsAt: grant.accessStartsAt.toString(),
   endsAt: grant.accessEndsAt.toString(),
   provisioningStartedAt: grant.provisioningStartedAt?.toString() ?? null,

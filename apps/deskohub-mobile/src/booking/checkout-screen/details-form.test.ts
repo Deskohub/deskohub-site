@@ -17,8 +17,8 @@ import {
   type SavedBilling,
   type SelfContact,
   savedBillingOf,
+  selfToBook,
   validateDetails,
-  withRejectedSavedFields,
 } from "./details-form";
 
 const linkedAccount = (
@@ -73,7 +73,7 @@ const billing = (
 });
 
 const problemsOf = (self: SelfContact, form: DetailsDraft) => {
-  const validation = validateDetails(as(self), form);
+  const validation = validateDetails(as(self), form, "CZ");
   return validation._tag === "Invalid" ? validation.problems : {};
 };
 
@@ -86,13 +86,6 @@ describe("detailsAccess", () => {
     if (access._tag !== "Ready") return;
     expect(access.self.name).toEqual(Option.some("Jana Nováková"));
     expect(Option.isNone(access.self.phone)).toBe(true);
-  });
-
-  test("an invalid saved phone is asked for again", () => {
-    const access = detailsAccess(linkedAccount({ phone: "12" }));
-    expect(access._tag === "Ready" && Option.isNone(access.self.phone)).toBe(
-      true
-    );
   });
 
   test("an account without a profile enters its name and phone", () => {
@@ -120,7 +113,7 @@ describe("detailsAccess", () => {
 
 describe("validateDetails", () => {
   test("self with a full profile sends the profile's contact and no invoice", () => {
-    expect(validateDetails(as(profileSelf), draft())).toEqual({
+    expect(validateDetails(as(profileSelf), draft(), "CZ")).toEqual({
       _tag: "Valid",
       details: {
         bookingFor: "self",
@@ -137,7 +130,8 @@ describe("validateDetails", () => {
   test("marketing consent is sent only when ticked, and only for oneself", () => {
     const ticked = validateDetails(
       as(profileSelf),
-      draft({ marketingConsent: true })
+      draft({ marketingConsent: true }),
+      "CZ"
     );
     expect(ticked._tag === "Valid" && ticked.details.marketingConsent).toBe(
       true
@@ -152,7 +146,8 @@ describe("validateDetails", () => {
           email: testEmailAddress("guest"),
           phone: "777 123 456",
         },
-      })
+      }),
+      "CZ"
     );
     expect(forSomeoneElse._tag).toBe("Valid");
     if (forSomeoneElse._tag !== "Valid") return;
@@ -170,7 +165,8 @@ describe("validateDetails", () => {
     ).toEqual({ phone: "invalid_phone" });
     const entered = validateDetails(
       as(noPhone),
-      draft({ self: { name: "", phone: " 777 123 456 " } })
+      draft({ self: { name: "", phone: " 777 123 456 " } }),
+      "CZ"
     );
     expect(entered._tag === "Valid" && entered.details.contact.phone).toBe(
       "777 123 456"
@@ -217,7 +213,8 @@ describe("validateDetails", () => {
     });
     const valid = validateDetails(
       as(profileSelf),
-      draft({ billing: "personal-invoice", personalAddress: address })
+      draft({ billing: "personal-invoice", personalAddress: address }),
+      "CZ"
     );
     expect(valid._tag === "Valid" && valid.details.billing).toEqual({
       purpose: "personal",
@@ -238,7 +235,8 @@ describe("validateDetails", () => {
     };
     const valid = validateDetails(
       as(profileSelf, saved),
-      draft({ billing: "personal-invoice" })
+      draft({ billing: "personal-invoice" }),
+      "CZ"
     );
     expect(valid._tag === "Valid" && valid.details.billing).toEqual({
       purpose: "personal",
@@ -282,7 +280,8 @@ describe("validateDetails", () => {
       draft({
         billing: "business",
         company: company({ legalName: "Firma s.r.o.", companyId: "12345678" }),
-      })
+      }),
+      "CZ"
     );
     expect(valid._tag === "Valid" && valid.details.billing).toEqual({
       purpose: "business",
@@ -311,7 +310,7 @@ describe("validateDetails", () => {
         address: { ...address, line1: "" },
       },
     });
-    expect(validateDetails(as(profileSelf), leftOver)._tag).toBe("Valid");
+    expect(validateDetails(as(profileSelf), leftOver, "CZ")._tag).toBe("Valid");
   });
 });
 
@@ -442,14 +441,15 @@ describe("savedBillingOf", () => {
   });
 });
 
-describe("withRejectedSavedFields", () => {
+describe("selfToBook", () => {
   test("a saved phone the server rejected is asked for and sent as entered", () => {
-    const rejected = withRejectedSavedFields(profileSelf, new Set(["phone"]));
+    const rejected = selfToBook(profileSelf, new Set(["phone"]), "CZ");
     expect(rejected.name).toEqual(profileSelf.name);
     expect(problemsOf(rejected, draft())).toEqual({ phone: "required" });
     const corrected = validateDetails(
       as(rejected),
-      draft({ self: { name: "", phone: "+420 777 123 456" } })
+      draft({ self: { name: "", phone: "+420 777 123 456" } }),
+      "CZ"
     );
     expect(corrected._tag === "Valid" && corrected.details.contact.phone).toBe(
       "+420 777 123 456"
@@ -457,9 +457,70 @@ describe("withRejectedSavedFields", () => {
   });
 
   test("a rejected saved name is asked for too", () => {
-    const rejected = withRejectedSavedFields(profileSelf, new Set(["name"]));
+    const rejected = selfToBook(profileSelf, new Set(["name"]), "CZ");
     expect(Option.isNone(rejected.name)).toBe(true);
     expect(rejected.phone).toEqual(profileSelf.phone);
+  });
+});
+
+describe("the contact's phone, read in the checkout language's region", () => {
+  const phoneProblem = (phone: string, region: string) => {
+    const validation = validateDetails(
+      as({ ...profileSelf, phone: Option.none() }),
+      draft({ self: { name: "", phone } }),
+      region
+    );
+    return validation._tag === "Invalid"
+      ? validation.problems.phone
+      : undefined;
+  };
+
+  test("accepts any way of writing a valid number", () => {
+    for (const phone of [
+      "777/123/456",
+      "777 123 456",
+      "(777) 123-456",
+      "00420777123456",
+      "+420 777 123 456",
+    ]) {
+      expect([phone, phoneProblem(phone, "CZ")]).toEqual([phone, undefined]);
+    }
+  });
+
+  test("refuses a number with a digit too many or too few", () => {
+    for (const phone of [
+      "7771234567",
+      "77712345",
+      "+420 777 123 4567",
+      "+999 777 123 456",
+    ]) {
+      expect([phone, phoneProblem(phone, "CZ")]).toEqual([
+        phone,
+        "invalid_phone",
+      ]);
+    }
+  });
+
+  test("a number without a country code belongs to the language's region", () => {
+    expect(phoneProblem("0151 23456789", "DE")).toBeUndefined();
+    expect(phoneProblem("0151 23456789", "CZ")).toBe("invalid_phone");
+    expect(phoneProblem("777 123 456", "SK")).toBe("invalid_phone");
+    expect(phoneProblem("+420 777 123 456", "SK")).toBeUndefined();
+  });
+
+  test("a saved number the server would refuse there is asked for again", () => {
+    const contactIn = (region: string, phone: string) =>
+      selfToBook(
+        { ...profileSelf, phone: Option.some(phone) },
+        new Set(),
+        region
+      ).phone;
+    expect(contactIn("CZ", "777123456")).toEqual(Option.some("777123456"));
+    expect(contactIn("SK", "777123456")).toEqual(Option.none());
+    expect(contactIn("SK", "+420777123456")).toEqual(
+      Option.some("+420777123456")
+    );
+    expect(contactIn("CZ", "12")).toEqual(Option.none());
   });
 });
 

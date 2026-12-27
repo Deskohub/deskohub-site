@@ -1,4 +1,5 @@
 import {
+  type DotyposReservation,
   type DotyposReservationId,
   type DotyposReservationStatus,
   DotyposService,
@@ -25,8 +26,9 @@ type DotyposHoldReleaseFailureCode =
  * What a release requires of the live Dotypos status before it cancels:
  *
  * - `require_new`: read it, cancel only `NEW`, take `CANCELLED` as already
- *   released, and refuse any other status. Hold cleanup and session
- *   supersession.
+ *   released, and refuse any other status. The cancel is conditional on the
+ *   booking that was read, so one staff confirm or change meanwhile is kept.
+ *   Hold cleanup and session supersession.
  * - `unchecked`: cancel without reading it. Late payment read `NEW` itself
  *   before claiming.
  */
@@ -98,18 +100,69 @@ export class DotyposHoldRelease extends Context.Service<
             Effect.ignore
           );
 
+      // Cancels exactly the booking that was read. Any change since then fails
+      // the write as a version conflict.
+      const cancelAsRead = (record: DotyposReservation) => {
+        const { _customerId: customerId, _tableId: tableId, note } = record;
+        const expectedNoteLine = note
+          ?.split("\n")
+          .find((line) => line.trim().length > 0);
+        // Workspace writes all three, so staff cleared one: theirs to settle.
+        if (!customerId || !tableId || !expectedNoteLine) {
+          return Effect.succeed({
+            refused: record.status,
+          } satisfies DotyposHoldRefusal);
+        }
+        return dotypos
+          .setReservationStatusIfMatches({
+            reservationId: record.id,
+            expectedBooking: {
+              customerId,
+              tableId,
+              seats: Number(record.seats),
+              startDate: new Date(record.startDate),
+              endDate: new Date(record.endDate),
+            },
+            expectedNoteLine,
+            expectedCurrentStatus: "NEW",
+            status: "CANCELLED",
+          })
+          .pipe(Effect.as("cancelled" as const));
+      };
+
+      const releaseIfNew = Effect.fnUntraced(function* (
+        id: DotyposReservationId
+      ) {
+        const record = yield* dotypos.getReservationWithoutCustomer(id);
+        if (record.status === "CANCELLED") return "already_cancelled" as const;
+        if (record.status !== "NEW") {
+          return { refused: record.status } satisfies DotyposHoldRefusal;
+        }
+        return yield* cancelAsRead(record);
+      });
+
       const releaseUnderRule = Effect.fnUntraced(function* (input: {
         readonly dotyposReservationId: DotyposReservationId;
         readonly liveStatus: DotyposHoldLiveStatusRule;
       }) {
         if (input.liveStatus === "require_new") {
-          const status = yield* dotypos.getReservationStatus(
-            input.dotyposReservationId
+          const release = releaseIfNew(input.dotyposReservationId);
+          // A booking that changed under the cancel is read once more; one
+          // that keeps changing is being worked on, so it stays.
+          return yield* release.pipe(
+            Effect.catchTag("DotyposVersionConflict", () => release),
+            Effect.catchTag("DotyposVersionConflict", () =>
+              dotypos
+                .getReservationStatus(input.dotyposReservationId)
+                .pipe(
+                  Effect.map((status) =>
+                    status === "CANCELLED"
+                      ? ("already_cancelled" as const)
+                      : ({ refused: status } satisfies DotyposHoldRefusal)
+                  )
+                )
+            )
           );
-          if (status === "CANCELLED") return "already_cancelled" as const;
-          if (status !== "NEW") {
-            return { refused: status } satisfies DotyposHoldRefusal;
-          }
         }
         yield* dotypos.cancelReservation(input.dotyposReservationId);
         return "cancelled" as const;

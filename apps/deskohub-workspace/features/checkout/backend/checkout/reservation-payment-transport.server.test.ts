@@ -1,6 +1,8 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import { workspaceCacheTags } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Layer } from "effect";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
@@ -34,7 +36,18 @@ const paidFulfillment = {
 
 const updateTag = mock((_tag: string) => {});
 const setCookie = mock(() => {});
+interface RecordedRpcInput {
+  readonly documents?: {
+    readonly termsAndConditions: { readonly hash: string };
+    readonly operatingRules: { readonly hash: string };
+  };
+  readonly release?: { readonly qrPayments?: boolean };
+}
 const recordedAnalytics: string[] = [];
+const rpcRequests: Array<{
+  readonly method: string;
+  readonly input: RecordedRpcInput;
+}> = [];
 let queue = makeMemoryQueue();
 let reply: object = {};
 
@@ -90,7 +103,36 @@ mock.module("@/features/checkout/backend/analytics", () => ({
 }));
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   RequestCaller: { protectedReservation: () => ({}) },
-  withWorkspaceRpcClient: () => Effect.sync(() => reply),
+  withWorkspaceRpcClient: (
+    _caller: Record<string, never>,
+    _preview: string | undefined,
+    invoke: (client: {
+      submitReservation: (input: RecordedRpcInput) => Effect.Effect<object>;
+      continueReservationPayment: (
+        input: RecordedRpcInput
+      ) => Effect.Effect<object>;
+      preparePaymentRetry: (input: RecordedRpcInput) => Effect.Effect<object>;
+      reopenPaymentPage: () => Effect.Effect<object>;
+    }) => Effect.Effect<object>
+  ) =>
+    invoke({
+      submitReservation: (input) =>
+        Effect.sync(() => {
+          rpcRequests.push({ method: "submitReservation", input });
+          return reply;
+        }),
+      continueReservationPayment: (input) =>
+        Effect.sync(() => {
+          rpcRequests.push({ method: "continueReservationPayment", input });
+          return reply;
+        }),
+      preparePaymentRetry: (input) =>
+        Effect.sync(() => {
+          rpcRequests.push({ method: "preparePaymentRetry", input });
+          return reply;
+        }),
+      reopenPaymentPage: () => Effect.sync(() => reply),
+    }),
 }));
 const workspaceBackendPreview = await import(
   "@/shared/rpc/workspace-backend-preview.server"
@@ -100,6 +142,18 @@ mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   checkoutBackend: Effect.succeed({ transport: "remote", preview: undefined }),
 }));
 
+const renewalGate = await import(
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate"
+);
+mock.module(
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate",
+  () => ({
+    ...renewalGate,
+    CoworkUnlimitedAutoRenewalReleaseGateForRun:
+      renewalGate.CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(false),
+  })
+);
+
 const { submitReservationRemotely, continueReservationPaymentRemotely } =
   await import("./reservation-payment-transport.server");
 const { checkoutSubmissionError } = await import(
@@ -108,21 +162,35 @@ const { checkoutSubmissionError } = await import(
 const { CurrentWorkspaceRequestHeaders } = await import(
   "@/shared/backend/workspace-request-context"
 );
+const { QrPaymentsReleaseGate } = await import(
+  "@/features/checkout/backend/checkout/public-reservation-payment-account"
+);
 const { ReferralReleaseGate } = await import(
   "@/features/referrals/referral-release-gate"
 );
 
-const withRequest = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+const withRequest = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  options?: { readonly qrPayments?: boolean }
+) =>
   effect.pipe(
     Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
-    Effect.provide(ReferralReleaseGate.fromDecision(true))
+    Effect.provide(ReferralReleaseGate.fromDecision(true)),
+    Effect.provide(
+      QrPaymentsReleaseGate.fromDecision(options?.qrPayments ?? true)
+    )
   );
 
-const submit = () =>
+const submit = (renewalOffered = false) =>
   Effect.runPromiseExit(
     withRequest(
       submitReservationRemotely(
-        { locale: "cs-CZ", payStateToken: "synthetic.iv.payload.tag" },
+        {
+          locale: "cs-CZ",
+          payStateToken: "synthetic.iv.payload.tag",
+          acceptedDocuments: [],
+        },
+        getPublishedPaymentDocuments("cs-CZ", renewalOffered),
         undefined
       )
     )
@@ -133,6 +201,7 @@ beforeEach(() => {
   updateTag.mockClear();
   setCookie.mockClear();
   recordedAnalytics.length = 0;
+  rpcRequests.length = 0;
 });
 
 test("applies every invalidated tag and captures the backend's analytics", async () => {
@@ -256,11 +325,69 @@ test("applies a resumed payment's tags and analytics", async () => {
     )
   );
   expect(result).toEqual({ status: "qr_pending" });
+  expect(rpcRequests).toContainEqual({
+    method: "continueReservationPayment",
+    input: expect.objectContaining({
+      release: expect.objectContaining({ qrPayments: true }),
+    }),
+  });
   expect(updateTag.mock.calls.flat()).toEqual([
     workspaceCacheTags.reservationRecords,
   ]);
   expect(recordedAnalytics).toEqual(["started"]);
 });
+
+test("forwards a closed qr_payments release decision to remote checkout calls", async () => {
+  reply = {
+    result: {
+      checkout: { status: "in_progress" },
+      analytics: [],
+      forgetReferral: false,
+    },
+    invalidated: [],
+  };
+  const exit = await Effect.runPromiseExit(
+    withRequest(
+      submitReservationRemotely(
+        { locale: "cs-CZ", payStateToken: "synthetic.iv.payload.tag" },
+        getPublishedPaymentDocuments("cs-CZ", false),
+        undefined
+      ),
+      { qrPayments: false }
+    )
+  );
+  expect(Exit.isSuccess(exit)).toBe(true);
+  expect(rpcRequests).toContainEqual({
+    method: "submitReservation",
+    input: expect.objectContaining({
+      release: expect.objectContaining({ qrPayments: false }),
+    }),
+  });
+});
+
+test.each([false, true])(
+  "sends the accepted terms with automatic renewal offered=%s",
+  async (offered) => {
+    reply = {
+      result: {
+        checkout: { status: "in_progress" },
+        analytics: [],
+        forgetReferral: false,
+      },
+      invalidated: [],
+    };
+    expect(Exit.isSuccess(await submit(offered))).toBe(true);
+    // The backend accepts only the fields it knows.
+    expect(rpcRequests[0]?.input).not.toHaveProperty("acceptedDocuments");
+    const [terms, rules] = listPaymentSubmitDocuments(
+      getPublishedPaymentDocuments("cs-CZ", offered)
+    );
+    expect(rpcRequests[0]?.input.documents).toMatchObject({
+      termsAndConditions: { hash: terms?.hash },
+      operatingRules: { hash: rules?.hash },
+    });
+  }
+);
 
 // The backend schedules the retried hold's cleanup itself; a schedule it
 // still returns is not published again here.
@@ -283,4 +410,19 @@ test("a remote payment retry applies its tags without scheduling hold cleanup", 
     workspaceCacheTags.reservations,
   ]);
   expect(queue.published()).toEqual([]);
+});
+
+test("reopening a payment page applies its tags", async () => {
+  reply = {
+    result: { status: "unavailable" },
+    invalidated: [workspaceCacheTags.reservationRecords],
+  };
+  const { reopenPaymentPage } = await import(
+    "@/features/checkout/actions/reopen-payment-page"
+  );
+  const result = await reopenPaymentPage({ orderId, locale: "cs-CZ" });
+  expect(result).toMatchObject({ data: { status: "unavailable" } });
+  expect(updateTag.mock.calls.flat()).toEqual([
+    workspaceCacheTags.reservationRecords,
+  ]);
 });

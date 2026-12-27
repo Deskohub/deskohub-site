@@ -1,5 +1,4 @@
 import type { ReservationBillingSelectionInput } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
-import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import type {
   ReservationCheckoutCustomerForm,
   ReservationContactValues,
@@ -15,19 +14,22 @@ import type {
 } from "react-hook-form";
 import type {
   SiteToolEntryPackQuote,
+  SiteToolReservationForm,
   SiteToolReservationIntent,
 } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
-import type { CheckoutSummary } from "@/features/checkout/checkout-summary";
 import { type Locale, m } from "@/features/i18n";
-import type { OrderId } from "@/features/order";
 import {
   getInvalidFormFields,
   type InvalidFormField,
 } from "@/shared/utils/form-field-errors";
 import type { ReservationCheckoutAdvertisedPrice } from "./reservation-checkout-form";
 import { confirmReservationContactEmail } from "./reservation-customer-fields";
-import type { useCheckoutEmailVerification } from "./use-checkout-email-verification";
 import type {
+  CheckoutContactExtras,
+  useCheckoutEmailVerification,
+} from "./use-checkout-email-verification";
+import type {
+  CheckoutExtras,
   CheckoutSubmission,
   useReservationCheckout,
 } from "./use-reservation-checkout";
@@ -100,6 +102,29 @@ export type ReservationCheckoutFormFields<Input extends FieldValues> = {
   readonly marketingConsent: ReservationFormFieldEntry<Input>;
 };
 
+/**
+ * How booking one space differs from booking at its advertised price: what the
+ * customer sees and what goes with the reservation. The checkout form carries
+ * these through without knowing which space they belong to.
+ */
+export type ReservationSpace<Data> = {
+  /** The price this booking shows while it isn't the advertised one. */
+  readonly price?: Pick<ReservationCheckoutAdvertisedPrice, "sale" | "total">;
+  /** Whether only the account holder can be the booking's contact. */
+  readonly holderOnly?: boolean;
+  /** What checkout receives beside the reservation. */
+  readonly checkoutExtras?: (data: Data) => CheckoutExtras;
+  /** What must survive a signed-out customer's email check, beside the contact. */
+  readonly contactExtras?: (data: Data) => CheckoutContactExtras;
+  /** Runs, back at the selection step, when checkout refuses the offer. */
+  readonly onOfferRefused?: () => void;
+  /** What the site tool reads and drives in this space only. */
+  readonly siteTool?: Pick<
+    SiteToolReservationForm,
+    "applyEntryPack" | "entryPackId" | "officeSelection"
+  >;
+};
+
 /** What the checkout form's submission reads and drives in one render. */
 export type ReservationFormSubmissionContext<
   Input extends FieldValues,
@@ -120,14 +145,12 @@ export type ReservationFormSubmissionContext<
   readonly checkout: ReservationCheckout;
   readonly checkoutCustomer: ReservationCheckoutCustomerForm;
   readonly checkoutStep: ReturnType<typeof useReservationCheckoutStep>;
-  readonly displayedOfficePrice?: CheckoutSummary;
   readonly emailVerification: ReturnType<typeof useCheckoutEmailVerification>;
-  readonly entryPackId?: OrderId;
   readonly fields: ReservationCheckoutFormFields<Input>;
   readonly form: UseFormReturn<Input, unknown, Data>;
-  readonly getOfficeSelection?: (data: Data) => CheckoutOfficeSelection;
   readonly getReservation: (data: Data) => ReservationOrderIssuanceData;
   readonly locale: Locale;
+  readonly space?: ReservationSpace<Data>;
 };
 
 /**
@@ -213,28 +236,23 @@ const getCheckoutDetails = <
   {
     asksMarketingConsent,
     booksForSomeoneElse,
-    displayedOfficePrice,
-    entryPackId,
     getReservation,
+    space,
   }: ReservationFormSubmissionContext<Input, Data>,
   {
     advertisedPriceToken,
     data,
-    officeSelection,
     marketingConsentSource,
     entryPackQuote,
   }: {
     readonly advertisedPriceToken: string;
     readonly data: Data;
-    readonly officeSelection?: CheckoutOfficeSelection;
     readonly marketingConsentSource: "site_tool" | undefined;
     readonly entryPackQuote: SiteToolEntryPackQuote | undefined;
   }
 ): Parameters<ReservationCheckout["startCheckout"]>[0] => ({
   advertisedPriceToken: entryPackQuote?.token ?? advertisedPriceToken,
   ...(entryPackQuote && { siteToolEntryPackQuote: true }),
-  ...(displayedOfficePrice && { displayedOfficePrice }),
-  ...(entryPackId && { entryPackId }),
   ...(!booksForSomeoneElse && { customer: "account" }),
   ...getMarketingConsentPayload(
     asksMarketingConsent,
@@ -242,7 +260,7 @@ const getCheckoutDetails = <
     marketingConsentSource
   ),
   reservation: getReservation(data),
-  ...(officeSelection?.kind === "people" && { people: officeSelection.people }),
+  ...space?.checkoutExtras?.(data),
 });
 
 const isEntryPackQuoteUnavailable = <
@@ -255,7 +273,7 @@ const isEntryPackQuoteUnavailable = <
   Boolean(
     entryPackQuote &&
       (context.booksForSomeoneElse ||
-        context.entryPackId !== entryPackQuote.passId ||
+        context.space?.siteTool?.entryPackId !== entryPackQuote.passId ||
         context.checkoutCustomer.status === "signed-out")
   );
 
@@ -305,7 +323,6 @@ const proceedToCheckout = <
     return { status: "error", message };
   }
 
-  const officeSelection = context.getOfficeSelection?.(data);
   if (checkoutCustomer.status === "signed-out") {
     emailVerification.verify({
       name: data.name,
@@ -313,7 +330,7 @@ const proceedToCheckout = <
       phone: data.phone,
       billing: data.billing,
       marketingConsent: data.marketingConsent,
-      ...(officeSelection && { officeSelection }),
+      ...context.space?.contactExtras?.(data),
     });
     return { status: "email-verification" };
   }
@@ -322,7 +339,6 @@ const proceedToCheckout = <
     getCheckoutDetails(context, {
       advertisedPriceToken: advertisedPrice.token,
       data,
-      officeSelection,
       marketingConsentSource,
       entryPackQuote: siteTool?.entryPackQuote,
     })

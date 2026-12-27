@@ -106,9 +106,15 @@
   `backend/held-customer-account-link.ts`) resolve in this order, for the
   account the enclosing section holds:
   1. An existing durable link wins.
-  2. One unique active exact-email Dotypos profile gets linked.
-  3. Reserve a unique expired profile before reactivating it. Only a
-     confirmed activation promotes the reservation to a link.
+  2. One unique active exact-email Dotypos profile gets linked, even beside
+     expired ones: a booking or gift may have created it after an account
+     deletion.
+  3. With none active, reserve the profile that expired last before
+     reactivating it. Only a confirmed activation promotes the reservation to
+     a link. A retry keeps the reserved profile, unless it is still expired and
+     an active one exists: then confirm its expiry under If-Match, release the
+     reservation, and link the active one. Reviving both would leave the email
+     with two active profiles, and every later booking for it ambiguous.
   4. No match requires profile completion; create the Dotypos profile only
      after the customer completes it.
   5. Ambiguous, deleted, unusable, or already-claimed profiles return the
@@ -121,6 +127,10 @@
   A create reserves its ID as soon as it is known.
   Reconcile pending work before retry. A matching email alone cannot prove
   a lost write. Do not send another create on an inconclusive search.
+- Everything after step 1 runs inside `CustomerAccountSections.withCustomerEmail`
+  for the login email, so bookings and gifts can't create another customer
+  meanwhile. `existingLinkOr` checks the link first and takes that lock only
+  for an unlinked account, so a linked one never waits for a booking.
 - Claim links through database uniqueness and conflict rereads, so same-account
   races converge and a customer claimed by another account is rejected. Only
   the call that inserted a link reports `created`. A signup referral passed to
@@ -129,7 +139,7 @@
   completion input.
 - Profile creation (`CustomerProfileService.create`, in its own `active`
   account section, reused when an enclosing section holds the account) reruns
-  the held resolution steps (`resolveHeldCustomerAccountLink`) and creates only on
+  the held resolution steps (`linkExactEmailCustomer`) and creates only on
   `not-found`. After a failed link write the retry verifies the marker on
   the exact-email match and checks the reserved ID before linking. An empty
   success array or uncertain create leaves the intent in place. A definitive
@@ -252,8 +262,33 @@ glossary defines the customer account, reservation author, and tombstone.
   `account-created` event or referral, and B's migration enforces the result.
   Workspace rejects such a login's sessions until its owner signs in by link
   or code to that email, which verifies the same row. Account-created
-  reconciliation and campaign audiences count only verified logins. Nothing
-  creates unverified logins any more.
+  reconciliation and campaign audiences count only verified logins.
+- `ensurePassHolderAccount` gives a gift recipient or the holder of a granted
+  pass an unverified login for their address, so the pass has a holder. Its
+  first verified sign-in is the sign-up: the `user.update` hooks stamp the
+  login's creation instant, and `dateAccountFromLogin` moves the account's
+  `created_at` to it. A legacy account keeps its date. Google can't make that
+  first sign-in, because Better Auth refuses to link it to an unverified login.
+- Create that login only in the transaction that records the pass or the pass
+  change, so a refused gift, grant or reassignment leaves none behind and never
+  touches a login that existed. Until then, `choosePassHolder` answers whether
+  the address has a login without creating one, and `admitPassHolder` creates
+  it. The unique login email makes a second pass for the same new address wait
+  for the first to commit or roll back. The account id chosen for an address
+  without a login is private to one run, so `readPassChangeReplay` looks the
+  holder up by address again before it compares a repeated request.
+- The daily auth cleanup removes the login of a gift that ended unpaid
+  (`unused-gift-logins.ts`): never verified, no records of its own, and every
+  pass it holds unpaid, past its validity and without payment activity for
+  30 days. It also removes the login of a staff grant or reassignment that was
+  accepted and failed in Dotypos 30 days ago or more: `failedAt` is set, the
+  granted pass is void with its days released, and the login was created with
+  the change. A pending change can still be retried, so it keeps the login. It
+  tombstones the account and deletes the login, oldest first and
+  a bounded number per run. A new foreign key to a login or customer account
+  joins `accountRecordColumns`; a test enforces it. A transaction that names
+  an existing account as a pass holder takes `holdPassHolderAccount` or the
+  account lock first, so the cleanup can't remove the login meanwhile.
 
 ## Review accounts
 
@@ -291,7 +326,7 @@ glossary defines the customer account, reservation author, and tombstone.
   posts included, its pathname (`withRequestPathname`), which
   `getRequestPathname` reads; a render without one is not found. The page's
   own check still covers client navigations, which skip the shared layout.
-- `loadAccountPageState` (`features/account/page-data.server.ts`) declares
+- `loadAccountStateWithHistory` (`features/account/backend/account-state.ts`) declares
   every capability it reads in its requirements (`AccountPageCapabilities`),
   and `loadCustomerAccountPage` provides them once at the page's single
   runtime edge through `accountPageCapabilities`
@@ -542,6 +577,12 @@ glossary defines the customer account, reservation author, and tombstone.
   send E.164. The Workspace reads it as a `CustomerProfileSave`, with the
   phone decoded to its `PhoneNumber`: the profile actions' schemas decode to
   it, and the customer API handlers read the payload into it.
+- A save can land and still answer as unavailable. The website's profile form
+  then reads the profile through `readCustomerProfile` and compares it with
+  `holdsProfileSave` (`components/profile-save-check.ts`), which compares
+  values as they're stored, not as typed. A completion counts as done only
+  when the linked profile holds the sent details, never because the account
+  has a profile.
 
 ## Deletion
 

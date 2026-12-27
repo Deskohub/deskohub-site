@@ -57,6 +57,10 @@ export const postHogFeatureFlags = definePostHogFeatureFlags<
     payload: Schema.Undefined,
     value: Schema.Boolean,
   },
+  "qr_payments": {
+    payload: Schema.Undefined,
+    value: Schema.Boolean,
+  },
   "referrals": {
     payload: Schema.Undefined,
     value: Schema.Boolean,
@@ -132,6 +136,10 @@ export interface PostHogFeatureFlagDefinitions {
     readonly payload: undefined;
   };
   readonly "overnight_stays": {
+    readonly value: boolean;
+    readonly payload: undefined;
+  };
+  readonly "qr_payments": {
     readonly value: boolean;
     readonly payload: undefined;
   };

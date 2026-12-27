@@ -16,18 +16,6 @@ export const toGcpDuration = (duration: Duration.Duration) =>
   `${Math.round(Duration.toSeconds(duration))}s`;
 
 /**
- * The Cloud Tasks queue ID of one contract: the contract's own ID, or in a
- * sandbox run with a disposable suffix, that ID plus the suffix.
- */
-export const queueIdOf = (
-  config: WorkspaceStackConfig,
-  contract: QueueContract
-) =>
-  config.stage === "sandbox" && config.disposableQueueSuffix !== undefined
-    ? `${contract.queueId}-${config.disposableQueueSuffix}`
-    : contract.queueId;
-
-/**
  * The workloads that may enqueue onto one queue in this stack. Cache
  * invalidation has producers only while the stack configures a frontend
  * origin to invalidate.
@@ -80,7 +68,7 @@ export const queueProps = (
   config: WorkspaceStackConfig,
   contract: QueueContract
 ): QueueProps => ({
-  queueId: queueIdOf(config, contract),
+  queueId: contract.queueId,
   location: config.region,
   retryConfig:
     contract.transportLifetime.kind === "bounded"

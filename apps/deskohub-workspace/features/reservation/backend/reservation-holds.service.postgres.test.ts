@@ -1,3 +1,6 @@
+import { noSharedPaymentWindow } from "@/features/checkout/backend/repositories/qr-payment.test-utils";
+import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { unreleasedTeamTables } from "@/features/team-table/backend/team-table-services.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { dotyposHoldFixture } from "./workspace-reservation.test-utils";
 import "@/shared/polyfills/temporal";
@@ -34,6 +37,7 @@ import {
   ReservationHoldCleanupService,
   UnpaidHoldRelease,
 } from "@/features/checkout/backend/holds";
+import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
 import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/payment/provider-payment-finalization.service";
 import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
@@ -252,8 +256,7 @@ describe.skipIf(!postgresDatabase)(
       > = mock(() => Effect.void);
       const provider = Layer.mock(DotyposService, {
         createReservation: dotypos.createReservation,
-        cancelReservation: dotypos.cancelReservation,
-        getReservationStatus: dotypos.getReservationStatus,
+        ...holdReleaseDotypos(dotypos),
         ...options.providerReads,
         ...(options.conditionalCancel && {
           setReservationStatusIfMatches: options.conditionalCancel,
@@ -375,13 +378,15 @@ describe.skipIf(!postgresDatabase)(
               Effect.andThen(bothDrafted.await),
               Effect.andThen(reservations.claimHoldCreation(id)),
               Effect.tap(() => countdown(bothClaimed, claimed)),
-              Effect.tap((won) => (won ? Effect.void : settled.await))
+              Effect.tap((claimedAt) =>
+                claimedAt ? Effect.void : settled.await
+              )
             ),
           attachHold: (input) =>
             reservations.attachHold(input).pipe(Effect.ensuring(settled.open)),
-          releaseHoldCreation: (id) =>
+          releaseHoldCreation: (input) =>
             reservations
-              .releaseHoldCreation(id)
+              .releaseHoldCreation(input)
               .pipe(Effect.ensuring(settled.open)),
         }),
       });
@@ -1260,6 +1265,12 @@ describe.skipIf(!postgresDatabase)(
               providerReservationId: null,
             };
             const availability = WorkspaceAvailabilityService.Default.pipe(
+              Layer.provide(
+                Layer.merge(
+                  unreleasedTeamTables,
+                  CoworkPassesReleaseGate.fromDecision(false)
+                )
+              ),
               Layer.provide(AdvisoryAvailabilityInventory.Provider),
               Layer.provide(
                 Layer.mergeAll(
@@ -1272,6 +1283,8 @@ describe.skipIf(!postgresDatabase)(
                   }),
                   Layer.mock(WorkspaceReservationRepository, {
                     selectLocalTableCapacity: () => Effect.succeed([]),
+                    selectTeamTableDotyposReservationIds: () =>
+                      Effect.succeed([]),
                     selectPendingPassDayCapacity: () =>
                       Effect.sync(() =>
                         bareDeskAvailable ? [] : [pendingDay]
@@ -1481,6 +1494,7 @@ describe.skipIf(!postgresDatabase)(
           dotyposReservationId: dotypos.createdHolds[0],
         });
         const cleanup = ReservationHoldCleanupService.Default.pipe(
+          Layer.provide(noSharedPaymentWindow),
           Layer.provide(UnpaidHoldRelease.Default),
           Layer.provide(
             Layer.mergeAll(
@@ -1491,7 +1505,7 @@ describe.skipIf(!postgresDatabase)(
               Layer.mock(PaymentLifecycleRepository, {}),
               Layer.mock(ProviderPaymentFinalizationService, {}),
               recordCheckoutAnalytics().layer,
-              Layer.mock(DotyposService, dotypos)
+              Layer.mock(DotyposService, holdReleaseDotypos(dotypos))
             )
           )
         );

@@ -4,16 +4,9 @@ import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { verifyPreviewRuntime } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
-import {
-  Config,
-  ConfigProvider,
-  Context,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-} from "effect";
+import { type Config, Context, Effect, Layer, Option, Predicate } from "effect";
 import { CalendarResourceConfig } from "./calendar-resource-config";
+import { configurationSourceError } from "./env/inherited-configuration";
 import {
   isPreviewApplicationRole,
   type PreviewApplicationRole,
@@ -60,10 +53,8 @@ const previewExternalLayers = (
 const disabledProviderError = (
   provider: PreviewExternalProviderName
 ): Config.ConfigError =>
-  new Config.ConfigError(
-    new ConfigProvider.SourceError({
-      message: `Preview external provider "${provider}" is disabled for this runtime.`,
-    })
+  configurationSourceError(
+    `Preview external provider "${provider}" is disabled for this runtime.`
   );
 
 interface ExternalProviderServiceMap {

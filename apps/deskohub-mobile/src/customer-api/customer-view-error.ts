@@ -19,6 +19,8 @@ import type {
 import { Cause, Data, Match, Option, type Schema } from "effect";
 import type { HttpClientError } from "effect/http";
 import type {
+  CustomerChangeNotSaved,
+  CustomerChangeUnknown,
   CustomerRequestTimedOut,
   CustomerWriteUnconfirmed,
 } from "./customer-request";
@@ -43,6 +45,8 @@ export type CustomerRequestFailure =
   | CustomerAuthRejected
   | CustomerRequestTimedOut
   | CustomerWriteUnconfirmed
+  | CustomerChangeNotSaved
+  | CustomerChangeUnknown
   | HttpClientError.HttpClientError
   | Schema.SchemaError;
 
@@ -58,6 +62,10 @@ export type CustomerViewError = Data.TaggedEnum<{
   TimedOut: Record<never, never>;
   /** A write may have been applied; the screen refetches and shows that. */
   Unconfirmed: Record<never, never>;
+  /** The answer was unclear; the server doesn't hold the change. */
+  NotSaved: Record<never, never>;
+  /** The answer was unclear, and so was what the server holds. */
+  SaveUnknown: Record<never, never>;
   /** The account has no usable profile for this; refetch the account. */
   LinkRequired: { readonly reason: CustomerAccountLinkRequired["reason"] };
   /** The release withholds the feature; hide it. */
@@ -65,7 +73,8 @@ export type CustomerViewError = Data.TaggedEnum<{
     readonly feature: CustomerFeatureUnavailable["feature"] | "passes";
   };
   NotFound: Record<never, never>;
-  AccessCodeUnavailable: Record<never, never>;
+  /** With `shownFrom`, the door code shows from that instant. */
+  AccessCodeUnavailable: { readonly shownFrom?: string };
   InvoiceNotIssued: Record<never, never>;
   AvatarRejected: { readonly reason: CustomerAvatarRejected["reason"] };
   /** The preference changed elsewhere; read it again before saving. */
@@ -111,8 +120,10 @@ export const toCustomerViewError = (
       CustomerMarketingPreferencesRejected: () =>
         CustomerViewError.MarketingPreferencesStale(),
       CustomerReservationNotFound: () => CustomerViewError.NotFound(),
-      CustomerAccessCodeUnavailable: () =>
-        CustomerViewError.AccessCodeUnavailable(),
+      CustomerAccessCodeUnavailable: ({ shownFrom }) =>
+        CustomerViewError.AccessCodeUnavailable(
+          shownFrom === undefined ? {} : { shownFrom }
+        ),
       CustomerPassesUnavailable: () =>
         CustomerViewError.FeatureUnavailable({ feature: "passes" }),
       CustomerPassNotFound: () => CustomerViewError.NotFound(),
@@ -123,6 +134,8 @@ export const toCustomerViewError = (
         CustomerViewError.AuthRejected({ reason, code }),
       CustomerRequestTimedOut: () => CustomerViewError.TimedOut(),
       CustomerWriteUnconfirmed: () => CustomerViewError.Unconfirmed(),
+      CustomerChangeNotSaved: () => CustomerViewError.NotSaved(),
+      CustomerChangeUnknown: () => CustomerViewError.SaveUnknown(),
       HttpClientError: fromHttpClientError,
       SchemaError: () => CustomerViewError.Unexpected(),
     })
@@ -137,6 +150,22 @@ export const viewErrorOf = <E extends CustomerRequestFailure>(
     onSome: toCustomerViewError,
   });
 
+/**
+ * Why the check after an unclear write failed, when the customer has to do
+ * something about it before trying again: sign in, wait, or see to the
+ * account. A check that simply got no answer has nothing to add.
+ */
+export const uncheckedReasonOf = (
+  failure: CustomerRequestFailure
+): Option.Option<CustomerViewError> =>
+  Option.filter(
+    Option.some(toCustomerViewError(failure)),
+    (error) =>
+      CustomerViewError.$is("SessionRequired")(error) ||
+      CustomerViewError.$is("RateLimited")(error) ||
+      CustomerViewError.$is("LinkRequired")(error)
+  );
+
 /** Whether a "Try again" action makes sense for the failure. */
 export const isRetryableViewError = (error: CustomerViewError) =>
   Match.value(error).pipe(
@@ -147,6 +176,8 @@ export const isRetryableViewError = (error: CustomerViewError) =>
       SessionRequired: () => false,
       RateLimited: () => false,
       Unconfirmed: () => false,
+      NotSaved: () => false,
+      SaveUnknown: () => false,
       LinkRequired: () => false,
       FeatureUnavailable: () => false,
       NotFound: () => false,

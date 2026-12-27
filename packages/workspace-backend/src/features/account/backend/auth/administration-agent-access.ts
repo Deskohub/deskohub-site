@@ -101,7 +101,15 @@ export const revokeAdministrationAgentAccess = Effect.fn(
         )
         .returning({ id: authOauthConsent.id }),
       tokens: deleteTokens(carriesAdministration(accountId)),
-    })
+    }).pipe(
+      Effect.map(({ consents, tokens }) => ({
+        ended:
+          consents.length +
+            tokens.refreshTokens.length +
+            tokens.accessTokens.length >
+          0,
+      }))
+    )
   );
 });
 

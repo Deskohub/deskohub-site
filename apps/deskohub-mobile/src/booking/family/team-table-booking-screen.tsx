@@ -1,7 +1,4 @@
-import type {
-  CustomerTeamTableOfferings,
-  CustomerTeamTableSelection,
-} from "@deskohub/workspace-customer-api";
+import type { CustomerTeamTableOfferings } from "@deskohub/workspace-customer-api";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -21,6 +18,7 @@ import { radius, space } from "../../ui/tokens";
 import {
   bookingDatePreselectionOf,
   teamTablePreselectionOf,
+  teamTableSeatsPreselectionOf,
 } from "../booking-preselection";
 import { bookCheckoutHref } from "../booking-routes";
 import { checkoutRequestAtom } from "../checkout/checkout-flow";
@@ -38,8 +36,10 @@ import {
   tableInvitations,
 } from "../selection/team-table-people";
 import {
+  bookableTeamTableOpening,
   isTeamTableDateAvailable,
   openingTeamTableDraft,
+  type TeamTableOpening,
   teamTableDates,
   teamTableSelection,
 } from "../selection/team-table-selection";
@@ -51,7 +51,11 @@ import { TeamTableIllustration } from "../ui/space-illustration";
 import { bookingClockAtom } from "./booking-clock";
 import { unneededReadAtom } from "./booking-family-atoms";
 import { bookingQueryMessage } from "./booking-family-copy";
-import { useBookingStarted, useRestartReason } from "./booking-family-hooks";
+import {
+  useBookingStarted,
+  useLeaveClosedSpace,
+  useRestartReason,
+} from "./booking-family-hooks";
 import {
   type BookingRead,
   bookingReadOf,
@@ -110,36 +114,56 @@ function TeamTableCatalog() {
   const preselectedDate = Option.getOrUndefined(
     bookingDatePreselectionOf(params)
   );
+  const preselectedSeats = Option.getOrUndefined(
+    teamTableSeatsPreselectionOf(params)
+  );
   const value = Option.getOrUndefined(readValue(catalog));
   const capacities = teamTableCapacities(value?.offerings ?? []);
   const first = capacities[0];
-  if (first !== undefined) {
+  const closed =
+    catalog.kind === "failed"
+      ? catalog.error._tag === "OfferingUnavailable"
+      : catalog.kind === "loaded" && first === undefined;
+  const leaving = closed && preselectedSeats !== undefined;
+  useLeaveClosedSpace(leaving);
+  if (value !== undefined && first !== undefined) {
     return (
       <TeamTableSelectionStep
-        key={JSON.stringify([preselection ?? null, preselectedDate ?? null])}
+        key={JSON.stringify([
+          preselection ?? null,
+          preselectedDate ?? null,
+          preselectedSeats ?? null,
+        ])}
         catalog={catalog}
         refreshCatalog={refresh}
         capacities={capacities}
         initialOffering={first}
-        preselection={preselection}
-        preselectedDate={preselectedDate}
+        opening={bookableTeamTableOpening(
+          {
+            selection: preselection,
+            date: preselectedDate,
+            seats: preselectedSeats,
+          },
+          {
+            maxSeats: maximumTeamTableSeats(capacities),
+            bookableDates: value.bookableDates,
+          }
+        )}
         restarting={Option.isSome(restartReasonOf(params.restart))}
       />
     );
   }
+  const skeleton = (
+    <TeamTableSkeleton date={preselection?.date ?? preselectedDate} seats={2} />
+  );
   return (
     <BookingStepSkeleton
       title={m.booking_checkout_line_team_table({}, { locale })}
     >
       <BookingReadView
-        read={catalog}
+        read={leaving ? { kind: "loading" } : catalog}
         onRetry={refresh}
-        loading={
-          <TeamTableSkeleton
-            date={preselection?.date ?? preselectedDate}
-            seats={2}
-          />
-        }
+        loading={skeleton}
       >
         {() => (
           <Notice
@@ -154,21 +178,22 @@ function TeamTableCatalog() {
 
 type TeamTableOffering = CustomerTeamTableOfferings["offerings"][number];
 
+const maximumTeamTableSeats = (capacities: ReadonlyArray<TeamTableOffering>) =>
+  capacities.reduce((max, { product }) => Math.max(max, product.seats), 0);
+
 function TeamTableSelectionStep({
   catalog,
   refreshCatalog,
   capacities,
   initialOffering,
-  preselection,
-  preselectedDate,
+  opening,
   restarting,
 }: {
   readonly catalog: BookingRead<CustomerTeamTableOfferings>;
   readonly refreshCatalog: () => void;
   readonly capacities: ReadonlyArray<TeamTableOffering>;
   readonly initialOffering: TeamTableOffering;
-  readonly preselection: CustomerTeamTableSelection | undefined;
-  readonly preselectedDate: PragueDate | undefined;
+  readonly opening: TeamTableOpening;
   readonly restarting: boolean;
 }) {
   const locale = useAppLocale();
@@ -177,24 +202,18 @@ function TeamTableSelectionStep({
   const request = useAtomValue(checkoutRequestAtom);
   const setCheckoutRequest = useAtomSet(checkoutRequestAtom);
   const contact = useTeamTableContact();
-  const maxSeats = capacities.reduce(
-    (max, capacity) => Math.max(max, capacity.product.seats),
-    0
-  );
+  const maxSeats = maximumTeamTableSeats(capacities);
   const [draft, setDraft] = useState(() => {
     const restart = restarting ? Option.getOrUndefined(request) : undefined;
     const restartedSelection =
       restart?.selection.family === "table" ? restart.selection : undefined;
     return openingTeamTableDraft(
-      2,
-      restartedSelection ??
-        (preselection && preselection.seats <= maxSeats
-          ? preselection
-          : undefined),
+      opening.seats,
+      restartedSelection ?? opening.selection,
       restartedSelection !== undefined && restart?._tag === "Booking"
         ? restart.people
         : undefined,
-      preselectedDate
+      opening.date
     );
   });
   const [accessCodeModalOpen, setAccessCodeModalOpen] = useState(false);

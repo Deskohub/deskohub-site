@@ -57,7 +57,12 @@ const laterInstant = (a: Temporal.Instant, b: Temporal.Instant) =>
 export type DeliverVerdict = Data.TaggedEnum<{
   Send: Record<never, never>;
   Withdraw: Record<never, never>;
-  Skip: { readonly reason: AutomationRunSkipReason };
+  Skip: {
+    readonly reason: Extract<
+      AutomationRunSkipReason,
+      "already-sent-once" | "consent-withdrawn"
+    >;
+  };
   Defer: {
     readonly recheckAt: Temporal.Instant;
     readonly cause: AutomationSendDeferralCause;
@@ -66,11 +71,26 @@ export type DeliverVerdict = Data.TaggedEnum<{
 export const DeliverVerdict = Data.taggedEnum<DeliverVerdict>();
 
 /**
- * One run's verdict from its trigger, its once-per-customer send's earlier
- * email to the customer and the one-off campaign gap: a withdrawn trigger
- * withdraws it; otherwise a customer the campaign already sent its email
- * skips it; otherwise a moved
- * trigger or the gap defers it to the later of their rechecks.
+ * The order a Send step's policies are judged in, for the deliver unit's
+ * commit and the dry run alike: a customer the campaign already sent its
+ * email skips the run; otherwise the one-off campaign gap defers it.
+ */
+export const sendPolicyVerdictOf = (input: {
+  readonly alreadySentOnce: boolean;
+  readonly gapHold: Option.Option<Temporal.Instant>;
+}): Exclude<DeliverVerdict, { readonly _tag: "Withdraw" }> =>
+  input.alreadySentOnce
+    ? DeliverVerdict.Skip({ reason: "already-sent-once" })
+    : Option.match(input.gapHold, {
+        onNone: () => DeliverVerdict.Send(),
+        onSome: (recheckAt) =>
+          DeliverVerdict.Defer({ recheckAt, cause: "one-off-campaign-gap" }),
+      });
+
+/**
+ * One run's verdict from its trigger and its Send step's policies: a
+ * withdrawn trigger withdraws it; otherwise a policy skip stands; otherwise
+ * a moved trigger or the gap defers it to the later of their rechecks.
  */
 export const deliverVerdictOf = (input: {
   readonly trigger: "send" | "withdraw" | "defer";
@@ -79,34 +99,14 @@ export const deliverVerdictOf = (input: {
   readonly triggerRecheckAt: Temporal.Instant;
 }): DeliverVerdict => {
   if (input.trigger === "withdraw") return DeliverVerdict.Withdraw();
-  if (input.alreadySentOnce)
-    return DeliverVerdict.Skip({ reason: "already-sent-once" });
-  const deferrals = [
-    ...(input.trigger === "defer"
-      ? [
-          {
-            recheckAt: input.triggerRecheckAt,
-            cause: "trigger-not-reached" as const,
-          },
-        ]
-      : []),
-    ...Option.toArray(
-      Option.map(input.gapHold, (recheckAt) => ({
-        recheckAt,
-        cause: "one-off-campaign-gap" as const,
-      }))
-    ),
-  ];
-  const [first, ...rest] = deferrals;
-  if (first === undefined) return DeliverVerdict.Send();
+  const verdict = sendPolicyVerdictOf(input);
+  if (input.trigger === "send" || verdict._tag === "Skip") return verdict;
   // The later recheck wins; the gap names a tie.
-  return DeliverVerdict.Defer(
-    rest.reduce(
-      (later, deferral) =>
-        Temporal.Instant.compare(deferral.recheckAt, later.recheckAt) >= 0
-          ? deferral
-          : later,
-      first
-    )
-  );
+  return verdict._tag === "Defer" &&
+    Temporal.Instant.compare(verdict.recheckAt, input.triggerRecheckAt) >= 0
+    ? verdict
+    : DeliverVerdict.Defer({
+        recheckAt: input.triggerRecheckAt,
+        cause: "trigger-not-reached",
+      });
 };

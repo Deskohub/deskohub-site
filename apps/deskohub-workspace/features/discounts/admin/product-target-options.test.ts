@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  getWorkspaceMeetingRoomProductTitle,
+  getWorkspaceOfficeProductTitle,
+} from "@/features/checkout/product-catalog.i18n";
+import {
   discountProductTargetOptions,
   formatDiscountProductTargets,
   getDiscountProductTargetLabel,
@@ -20,16 +24,16 @@ describe("discount product target labels", () => {
       "All cowork tiers",
       "Open Space only",
       "Reserved Desk only",
-      "Meeting room",
-      "Private office",
+      getWorkspaceMeetingRoomProductTitle("en-US"),
+      getWorkspaceOfficeProductTitle("en-US"),
       "Team Table",
     ]);
     expect(labels("cs-CZ")).toEqual([
       "Všechny úrovně coworku",
       "Pouze Sdílené místo",
       "Pouze Vyhrazené místo",
-      "Zasedačka",
-      "Soukromá kancelář",
+      getWorkspaceMeetingRoomProductTitle("cs-CZ"),
+      getWorkspaceOfficeProductTitle("cs-CZ"),
       "Týmový stůl",
     ]);
   });
@@ -61,6 +65,8 @@ describe("discount product target labels", () => {
         [{ kind: "cowork", tier: "reserved-desk" }, { kind: "meeting-room" }],
         "cs-CZ"
       )
-    ).toBe("Pouze Vyhrazené místo, Zasedačka");
+    ).toBe(
+      `Pouze Vyhrazené místo, ${getWorkspaceMeetingRoomProductTitle("cs-CZ")}`
+    );
   });
 });

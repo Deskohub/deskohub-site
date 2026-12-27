@@ -38,7 +38,10 @@ import {
   type StoredDiscountAdjustment,
 } from "../discount-definition";
 import { listDiscountGroups } from "../discount-groups";
-import { toAdminCalendarSale } from "./admin-calendar-sale";
+import {
+  isCalendarEventInDateRange,
+  toAdminCalendarSale,
+} from "./admin-calendar-sale";
 import { toAdminDiscountGroup } from "./admin-discount-group";
 import type {
   AdminDiscount,
@@ -657,8 +660,12 @@ const loadCalendarDashboard = (input: {
   const today = Temporal.Now.plainDateISO(
     workspaceSiteConstants.location.timeZone
   );
-  const from = today.subtract({ days: 30 }).toString();
-  const to = today.add({ years: 1 }).toString();
+  const range = {
+    from: today.subtract({ days: 30 }),
+    to: today.add({ years: 1 }),
+  };
+  const from = range.from.toString();
+  const to = range.to.toString();
   const calendarUrl = `https://calendar.google.com/calendar/u/0/r?cid=${encodeURIComponent(input.salesCalendarId)}`;
 
   return input.calendar
@@ -668,16 +675,24 @@ const loadCalendarDashboard = (input: {
       to,
     })
     .pipe(
+      // Calendar also returns events from the days around the requested range.
+      Effect.map((events) =>
+        events.filter((event) => isCalendarEventInDateRange(event, range))
+      ),
+      Effect.flatMap((events) =>
+        Effect.forEach(events, (event) =>
+          toAdminCalendarSale({
+            calendarId: input.salesCalendarId,
+            calendarUrl,
+            discounts: input.discounts,
+            event,
+          })
+        )
+      ),
       Effect.map((events) => ({
-        events: events
-          .map((event) =>
-            toAdminCalendarSale({
-              calendarUrl,
-              discounts: input.discounts,
-              event,
-            })
-          )
-          .toSorted((left, right) => left.start.localeCompare(right.start)),
+        events: events.toSorted((left, right) =>
+          left.start.localeCompare(right.start)
+        ),
         unavailable: false,
         calendarUrl,
         from,

@@ -27,6 +27,7 @@ import {
 } from "./email-campaign-routes";
 import { fioAccountPollRoute } from "./fio-account-poll-route";
 import { latePaymentRecoveryRoute } from "./late-payment-recovery-route";
+import { latePaymentsRoute } from "./late-payments-route";
 import {
   paidFulfillmentQueueRoute,
   paidFulfillmentReconciliationRoute,
@@ -117,7 +118,7 @@ const unavailable = HttpServerResponse.empty({
 });
 
 // A preview client must never dispatch on a revision without a preview binding.
-export const rejectPreviewGeneration = HttpRouter.middleware((httpEffect) =>
+const rejectPreviewGeneration = HttpRouter.middleware((httpEffect) =>
   Effect.flatMap(HttpServerRequest.HttpServerRequest, ({ headers }) =>
     headers[previewGenerationHeader] === undefined
       ? httpEffect
@@ -191,6 +192,7 @@ export const workspaceRoutes = <E, R>(
           ? Layer.mergeAll(
               authCleanupRoute(),
               contractWithdrawalsRoute(),
+              latePaymentsRoute(),
               passPurchasesRoute(),
               emailAutomationsRoute(),
               reservationInviteeRetentionRoute(),

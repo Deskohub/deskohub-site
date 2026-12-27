@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AdministrationReservationDetailType } from "@deskohub/workspace-admin-api";
 import {
+  getInvoiceSourceLabel,
   planInvoiceCancellation,
   planReservationInvoiceConsequences,
 } from "./invoice-output";
@@ -29,6 +30,7 @@ describe("planInvoiceCancellation", () => {
     ).map((reservationPlan) => ({
       customerNotice,
       reservation: reservationPlan,
+      passStaysActive: null,
     }))
   );
 
@@ -66,6 +68,49 @@ describe("planInvoiceCancellation", () => {
         );
       }
     }
+  });
+});
+
+describe("a pass invoice", () => {
+  const promptFor = (passStaysActive: "entry-pack" | "unlimited" | null) =>
+    planInvoiceCancellation({
+      invoiceNumber: "WS-FV-2026-000009",
+      plan: {
+        customerNotice: "not_owed",
+        reservation: "none",
+        passStaysActive,
+      },
+      reservation: null,
+      flags: { sendCancellationEmail: false },
+    });
+
+  test("warns in the prompt about the active pass and confirms nothing more", () => {
+    const [plain, pack, unlimited] = [
+      promptFor(null),
+      promptFor("entry-pack"),
+      promptFor("unlimited"),
+    ];
+
+    for (const [warned, product] of [
+      [pack, "Entry pack"],
+      [unlimited, "Unlimited pass"],
+    ] as const) {
+      expect(plain.prompt).not.toContain(product);
+      expect(warned.prompt.split("\n")).toHaveLength(
+        plain.prompt.split("\n").length + 1
+      );
+      expect(warned.prompt).toContain(product);
+      expect(warned.input).toEqual(plain.input);
+    }
+  });
+
+  test("is named by its product, and any other invoice by its source", () => {
+    const label = (passProduct: "entry-pack" | "unlimited" | null) =>
+      getInvoiceSourceLabel({ source: "legacy", passProduct });
+
+    expect(label(null)).toBe("legacy");
+    expect(label("entry-pack")).toContain("Entry pack");
+    expect(label("unlimited")).toContain("Unlimited");
   });
 });
 

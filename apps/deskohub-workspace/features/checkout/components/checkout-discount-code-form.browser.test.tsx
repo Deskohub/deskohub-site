@@ -6,6 +6,7 @@ const fixtureBrowserTimeoutMs = 15_000;
 const fixtureFirstNavigationTimeoutMs = 45_000;
 const firstSubmittedCode = "SYNTHETIC-ORDINARY-CODE";
 const secondSubmittedCode = "SYNTHETIC-NEXT-CODE";
+const uncheckedSubmittedCode = "SYNTHETIC-UNCHECKED-CODE";
 
 const fixtureFiles = {
   "app/layout.tsx": `
@@ -20,11 +21,15 @@ import { CheckoutDiscountCodeForm } from "@/features/checkout/components/checkou
 import { CheckoutPayShell } from "../pay-shell";
 
 type PageProps = {
-  readonly searchParams: Promise<{ readonly payState?: string }>;
+  readonly searchParams: Promise<{
+    readonly payState?: string;
+    readonly discountCodeErrorId?: string;
+  }>;
 };
 
 export default async function Page({ searchParams }: PageProps) {
-  const { payState = "before-referral" } = await searchParams;
+  const { payState = "before-referral", discountCodeErrorId } =
+    await searchParams;
   return (
     <main data-page-state={payState}>
       <CheckoutPayShell
@@ -34,6 +39,8 @@ export default async function Page({ searchParams }: PageProps) {
             locale="en-US"
             payStateToken={payState}
             referralApplied={payState === "after-referral"}
+            rejection={discountCodeErrorId ? "not-checked" : undefined}
+            rejectionId={discountCodeErrorId}
           />
         }
       />
@@ -75,6 +82,12 @@ export async function applyDiscountCodeForm(
   formData: FormData
 ) {
   const submittedCode = formData.get("submittedCode");
+  if (submittedCode === "SYNTHETIC-UNCHECKED-CODE") {
+    redirect(
+      "/pay?payState=before-referral&discountCodeErrorId=synthetic-rejection",
+      RedirectType.replace
+    );
+  }
   if (payStateToken === "before-referral" && submittedCode === "SYNTHETIC-ORDINARY-CODE") {
     redirect("/pay?payState=after-referral", RedirectType.replace);
   }
@@ -255,6 +268,12 @@ test("clears the ordinary code after a fresh referral state in the compiled brow
           "#checkout-discount-code-form",
           "onSubmit"
         );
+        // A code that couldn't be checked comes back on the same Pay state.
+        await input.fill(uncheckedSubmittedCode);
+        await input.press("Enter");
+        await page.locator("#checkout-discount-code-error").waitFor();
+        expect(await input.inputValue()).toBe(uncheckedSubmittedCode);
+
         await input.fill(firstSubmittedCode);
         const originalInput = await input.elementHandle();
         if (!originalInput) throw new Error("Missing discount code input");

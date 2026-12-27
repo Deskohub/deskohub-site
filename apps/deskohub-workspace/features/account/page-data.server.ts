@@ -17,10 +17,7 @@ import { referralOverviewWithTransport } from "./backend/referrals-transport.ser
 // each state shows. Loading it never fails, and keeps the account state's
 // deliberate side effects (auto-link referral recording and the signup
 // referral retry).
-export {
-  type CustomerAccountStateWithHistory as CustomerAccountPageState,
-  loadAccountStateWithHistory as loadAccountPageState,
-} from "@/features/account/backend/account-state";
+export type { CustomerAccountStateWithHistory as CustomerAccountPageState } from "@/features/account/backend/account-state";
 
 /**
  * Loads the account page state behind the page's single runtime edge. The

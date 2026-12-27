@@ -56,6 +56,7 @@ import {
   loadAutomationEntryVersions,
   takenReceiptKeys,
 } from "./automation-run-entry";
+import { automationRunTriggerOf } from "./automation-run-trigger";
 import {
   isOfTriggerStay,
   loadStayVisits,
@@ -206,10 +207,14 @@ const occurrenceOf = ({
 }: IntakeDecision): AutomationTriggerOccurrence => ({
   dotyposCustomerId: event.dotyposCustomerId,
   dedupKey,
-  kind: event.kind,
-  at: event.occurredAt,
+  trigger: automationRunTriggerOf({
+    triggerKind: event.kind,
+    triggerAt: event.occurredAt,
+    triggerReservationId: event.workspaceReservationId,
+    triggerPassId: null,
+    passReminderContext: null,
+  }),
   eventId: event.id,
-  reservationId: event.workspaceReservationId,
 });
 
 const isAfterOrAt = (left: Temporal.Instant, right: Temporal.Instant) =>

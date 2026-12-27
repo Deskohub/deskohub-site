@@ -19,10 +19,7 @@ import {
 } from "../billing/billing-sections";
 import { billingFieldsOf } from "../profile/profile-draft";
 import { invalidOf, useFocusFirstInvalid } from "../profile/profile-form";
-import {
-  type CompletionRequiredAccount,
-  useOnboardingDraft,
-} from "./onboarding-draft";
+import { type OnboardingAccount, useOnboardingDraft } from "./onboarding-draft";
 import { OnboardingForm } from "./onboarding-form";
 import { OnboardingGate } from "./onboarding-gate";
 import { useOnboardingLayout } from "./onboarding-layout";
@@ -44,11 +41,7 @@ export function BillingStepScreen() {
   );
 }
 
-function BillingStepForm({
-  account,
-}: {
-  readonly account: CompletionRequiredAccount;
-}) {
+function BillingStepForm({ account }: { readonly account: OnboardingAccount }) {
   const locale = useAppLocale();
   const router = useRouter();
   const navigation = useNavigation<NavigationProp<ParamListBase>>();

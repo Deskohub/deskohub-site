@@ -939,7 +939,9 @@ describe.skipIf(!testDatabase)(
         transaction(
           WorkspaceLocks.manualInvoiceCreation(invoiceId).pipe(
             Effect.andThen(
-              transaction(WorkspaceLocks.manualInvoiceNewCustomer())
+              transaction(
+                WorkspaceLocks.customerEmail(testEmailAddress("lock-order"))
+              )
             ),
             Effect.andThen(
               transaction(WorkspaceLocks.manualInvoiceIssue(invoiceId))

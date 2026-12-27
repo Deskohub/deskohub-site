@@ -59,12 +59,13 @@ const saleBannerMarkdown = (banner: LandingPageSaleBannerContent) =>
  * The home page's facts as Markdown: the hero with the sale banner while a
  * sale runs, the location with access, the offering, the amenities, the FAQ
  * questions and the contact band. The photo carousel is images only. The
- * note that private offices are not offered yet shows while office booking
- * is unpublished, as on the HTML page.
+ * pass link shows while passes are released, and the note that private
+ * offices are not offered yet while office booking is unpublished, as on
+ * the HTML page.
  */
 export const landingPageMarkdown = (
   locale: Locale,
-  { isPublished, saleBanner }: PublicPageMarkdownSources
+  { isPublished, passes, saleBanner }: PublicPageMarkdownSources
 ): Effect.Effect<MarkdownBlocks> => {
   const contactUrl = getWorkspacePageUrl(
     getUnprefixedPagePath("/[locale]/contact")
@@ -152,6 +153,16 @@ export const landingPageMarkdown = (
           m.landingOfferingCoworkPageLink({}, { locale })
         )
       ),
+      ...(passes
+        ? [
+            markdownListItem(
+              markdownLink(
+                getWorkspacePageUrl(getUnprefixedPagePath("/[locale]/pricing")),
+                m.landingOfferingPassesLink({}, { locale })
+              )
+            ),
+          ]
+        : []),
     ]),
     ...(isPublished(tableReservationPath)
       ? [

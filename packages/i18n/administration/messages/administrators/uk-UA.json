@@ -18,6 +18,7 @@
   "administratorsGrantGranted": "Обліковий запис {email} тепер має роль адміністратора.",
   "administratorsGrantAlreadyAdministrator": "Обліковий запис {email} уже має роль адміністратора. Нічого не змінилося.",
   "administratorsGrantAccountNotFound": "Жоден обліковий запис не входить у Deskohub із цією електронною адресою. Попросіть цю людину один раз увійти в Deskohub із цією адресою і спробуйте ще раз.",
+  "administratorsGrantReviewAccount": "Ця електронна адреса належить обліковому запису для перевірки каталогом застосунків. Такий обліковий запис не може мати роль адміністратора. Введіть іншу електронну адресу.",
   "administratorsGrantFailed": "Не вдалося надати роль адміністратора. Спробуйте ще раз.",
   "administratorsEmailRequired": "Введіть електронну адресу.",
   "administratorsEmailInvalid": "Введіть правильну електронну адресу.",

@@ -19,6 +19,7 @@ import { m } from "@/features/administration/i18n";
 import { orderListQuery } from "@/features/administration/order-list-query";
 import type { loadAdministrationOrdersPage } from "@/features/administration/page-data.server";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -46,6 +47,7 @@ const listedResult: ListResult = {
     providerAvailable: true,
     providerStatus: "not_returned" as const,
     link: null,
+    passLink: null,
   })),
   providerAvailable: true,
   truncated: false,
@@ -101,13 +103,21 @@ const providerUnavailable = m.administrationOrderListProviderUnavailable(
 const truncated = m.administrationOrderListTruncated({}, { locale });
 
 describe("OrdersAdministrationPage", () => {
-  beforeAll(() => registerWorkspaceComponentTestEnv());
+  beforeAll(() => {
+    registerWorkspaceComponentTestEnv();
+    // The refund control reads an idle action.
+    workspaceUseAction.mockImplementation(() => ({
+      execute: mock(),
+      isExecuting: false,
+    }));
+  });
   afterEach(() => {
     result = listedResult;
     loadNexiOrders.mockClear();
     loadFioQueue.mockClear();
   });
   afterAll(async () => {
+    workspaceUseAction.mockReset();
     await new Promise((resolve) => setTimeout(resolve, 0));
     await unregisterWorkspaceComponentTestEnv();
   });
@@ -145,8 +155,8 @@ describe("OrdersAdministrationPage", () => {
     expect(view.getByText("100.2500 EUR")).toBeTruthy();
     expect(view.queryByRole("link", { name: "View order" })).toBeNull();
     expect(
-      view.queryByRole("button", { name: "Record manual refund" })
-    ).toBeNull();
+      view.getByRole("button", { name: "Record manual refund" })
+    ).toBeTruthy();
     expect(
       view.getByRole("link", { name: "Older movements" }).getAttribute("href")
     ).toBe(`/en-US/admin/orders?fio=unmatched&fioBefore=${fioDiscrepancy.id}`);
@@ -154,12 +164,54 @@ describe("OrdersAdministrationPage", () => {
     expect(loadFioQueue).toHaveBeenCalledWith("unmatched", undefined);
   });
 
+  test("keeps a returned unmatched transfer listed without offering it again", async () => {
+    loadFioQueue.mockResolvedValueOnce({
+      movements: [
+        {
+          ...fioDiscrepancy,
+          disposition: "refunded",
+          discrepancyReason: null,
+          refundedAt: Temporal.Instant.from("2026-11-21T09:00:00Z"),
+          canRecordRefund: false,
+        },
+      ],
+      beforeId: undefined,
+      nextCursor: fioDiscrepancy.id,
+    });
+    const view = await prerenderListPage({ fio: "unmatched" });
+    expect(view.getByText(fioDiscrepancy.movementId)).toBeTruthy();
+    expect(view.getByText("Manual refund recorded")).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Record manual refund" })
+    ).toBeNull();
+  });
+
+  test.each([true, false])(
+    "asks staff to check Dotypos before a refund only after a reviewed recovery: %s",
+    async (recoveryNeededReview) => {
+      loadFioQueue.mockResolvedValueOnce({
+        movements: [{ ...fioPendingRefund, recoveryNeededReview }],
+        beforeId: undefined,
+        nextCursor: fioDiscrepancy.id,
+      });
+      const view = await prerenderListPage({ fio: "refund_required" });
+      expect(
+        view.queryAllByText(
+          m.administrationReservationNoticeRecoveryReview({}, { locale })
+        )
+      ).toHaveLength(recoveryNeededReview ? 1 : 0);
+    }
+  );
+
   test("links pending refund work to the relevant order and forwards pagination", async () => {
     const view = await prerenderListPage({
       fio: "refund_required",
       fioBefore: fioPendingRefund.id,
     });
     expect(view.getByText("Manual refund required")).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Record manual refund" })
+    ).toBeNull();
     expect(
       view.getByRole("link", { name: "View order" }).getAttribute("href")
     ).toBe(`/en-US/admin/orders/${fioPendingRefund.orderId}`);

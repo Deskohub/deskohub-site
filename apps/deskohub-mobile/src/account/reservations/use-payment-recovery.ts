@@ -7,7 +7,6 @@ import { checkoutRequestAtom } from "../../booking/checkout/checkout-flow";
 import { retryMessage } from "../../booking/checkout-screen/checkout-copy";
 import type { BookingSelection } from "../../booking/selection/booking-selection";
 import { useAppLocale } from "../../i18n/locale-context";
-import { m } from "../../i18n/messages";
 import type { PaymentRecovery } from "./booking-ticket-model";
 import {
   PaymentPageOutcome,
@@ -16,6 +15,7 @@ import {
   reopenPaymentPageAtom,
   retryPaymentAtom,
 } from "./payment-recovery";
+import { paymentRetryRefusalMessage } from "./payment-recovery-copy";
 import type { ReservationOrder } from "./status-refresh";
 
 /**
@@ -24,7 +24,9 @@ import type { ReservationOrder } from "./status-refresh";
  * server answers decides what the ticket offers next, and the order's status
  * is read again after each: a page it won't reopen isn't offered until a
  * fresh read says it can be (the provider's answer can change), and a retry
- * it refuses isn't offered again on this visit.
+ * it refuses says why and isn't offered again on this visit, unless the order
+ * has a payment: then the fresh status takes over. A notice goes once the
+ * order's status moves on from the one it explains.
  */
 export const usePaymentRecovery = (
   order: ReservationOrder,
@@ -87,7 +89,16 @@ export const usePaymentRecovery = (
     ReservationOrder | undefined
   >(undefined);
   const [retryRefused, setRetryRefused] = useState(false);
-  const [notice, setNotice] = useState<string | undefined>(undefined);
+  const [shownNotice, setShownNotice] = useState<
+    | { readonly message: string; readonly on: ReservationOrder["status"] }
+    | undefined
+  >(undefined);
+  const notice =
+    shownNotice?.on === order.status ? shownNotice.message : undefined;
+  const setNotice = (message: string | undefined) =>
+    setShownNotice(
+      message === undefined ? undefined : { message, on: order.status }
+    );
 
   /** A failure with no answer to act on says what to try; nothing else changes. */
   const failed = (cause: Cause.Cause<PaymentRecoveryFailed>) =>
@@ -143,13 +154,13 @@ export const usePaymentRecovery = (
             );
             router.push(bookCheckoutHref);
           },
-          // The earlier payment may still arrive: never book again now.
-          CheckLater: () => {
-            setNotice(m.reservations_payment_retry_settling({}, { locale }));
+          CheckLater: ({ reason }) => {
+            setNotice(paymentRetryRefusalMessage(reason, locale));
             onCheckAgain();
           },
-          BookAgain: () => {
+          BookAgain: ({ reason }) => {
             setRetryRefused(true);
+            setNotice(paymentRetryRefusalMessage(reason, locale));
             onCheckAgain();
           },
           NotFound: onCheckAgain,

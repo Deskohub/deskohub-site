@@ -44,6 +44,8 @@ For failed `/fe/build/` responses, the failure `network.har` keeps only provider
 - `pay` restarts only if the driver never activated Pay. Once Pay is activated, Nexi may have authorized even if `validateAndPay` returned 5xx, and retiring the local attempt wouldn't cancel that, so the case fails.
 - `challenge` and `return` follow authorization and never restart.
 
+The late-payment cases use the same restart. They release the hold through `beforeAuthorization`, which runs once Pay is ready and just before it is activated, for the attempt being paid. A rejection before Pay therefore restarts on a held reservation, and the payment is still authorized only after the hold is gone. Once the release starts, the attempt never restarts. These cases set `realProviderOnly`, so in `fallback` mode neither a failed connection to Nexi nor a second rejection moves them to mock; both fail the case.
+
 The `restart-sandbox-rejected-payment` step:
 
 1. Logs the diagnostic code and the code-only Nexi failure lines.

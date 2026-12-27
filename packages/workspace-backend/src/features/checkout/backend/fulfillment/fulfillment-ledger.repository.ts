@@ -1,5 +1,6 @@
 import type { EmailDeliveryId } from "@deskohub/email";
 import type { Locale } from "@deskohub/i18n/paraglide/runtime";
+import type { InvoiceEmailDeliveryAudience } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
@@ -9,10 +10,12 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
   ne,
+  not,
   notExists,
   or,
   sql,
@@ -22,12 +25,16 @@ import { Context, Data, Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import { retryDatabaseRead } from "../../../../db/retry-database-read";
 import {
+  type FulfillmentState,
+  invoiceEmailDeliveries,
+  invoices,
   type LatePaymentRecoveryState,
   latePaymentRecoveries,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../../../db/schema";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
+import { isWithdrawnReservation } from "../../../reservation/backend/withdrawn-reservation";
 import {
   decodeOptionalWorkspaceReservation,
   ensureUpdated,
@@ -46,6 +53,32 @@ const matchesAccessDeliveryRefresh = (refreshAt: Temporal.Instant | null) =>
     ? isNull(workspaceReservations.accessDeliveryRefreshAt)
     : eq(workspaceReservations.accessDeliveryRefreshAt, refreshAt);
 
+/**
+ * What a completed send records. The first one finishes the booking and
+ * closes any refresh it delivered. A later one, of new access details, keeps
+ * the finish date and moves its generation's instant to its own completion,
+ * which dates the current delivery outcome. So a delivered booking carries a
+ * refresh instant only when an earlier delivery finished it.
+ */
+const completedDelivery = (completedAt: Temporal.Instant) => {
+  const at = sql`${completedAt.toString()}::timestamptz`;
+  return {
+    fulfillmentState: "fulfilled" as const,
+    fulfilledAt: sql`coalesce(${workspaceReservations.fulfilledAt}, ${at})`,
+    accessDeliveryRefreshAt: sql`case when ${workspaceReservations.fulfilledAt} is not null then ${at} end`,
+  };
+};
+
+/**
+ * A cancellation in progress owns the row by its `updated_at`, so what the
+ * customer's send does meanwhile is recorded without moving it.
+ */
+const recordedSendAt = () =>
+  sql`case when ${workspaceReservations.reservationState} = 'cancelling' then ${workspaceReservations.updatedAt} else ${Temporal.Now.instant().toString()}::timestamptz end`;
+
+/** When the current delivery completed; `greatest` skips an unset refresh. */
+const currentDeliveryCompletedAt = sql`greatest(${workspaceReservations.fulfilledAt}, ${workspaceReservations.accessDeliveryRefreshAt})`;
+
 export interface PaidFulfillmentProgress
   extends Pick<
     WorkspaceReservationRow,
@@ -53,6 +86,17 @@ export interface PaidFulfillmentProgress
   > {
   /** The unrecovered recovery of the active payment attempt, if any. */
   readonly latePaymentRecoveryState: LatePaymentRecoveryState | null;
+  /** Its customer withdrew from it, so nothing more is sent. */
+  readonly withdrawn: boolean;
+}
+
+/** What fulfillment has done for an order so far. */
+export interface FulfillmentAchievements {
+  readonly fulfillmentState: FulfillmentState | null;
+  /** The reservation's invoices, cancelled ones included. */
+  readonly invoices: number;
+  readonly customerInvoiceEmails: number;
+  readonly internalInvoiceEmails: number;
 }
 
 export const fulfillmentEmailFailureCode = "fulfillment_email_failed";
@@ -90,6 +134,10 @@ export interface IFulfillmentLedger {
   readonly findPaidFulfillmentProgress: (
     id: WorkspaceReservationId
   ) => Effect.Effect<PaidFulfillmentProgress | null, EffectDrizzleQueryError>;
+  /** Read before and after a run, it shows what the run achieved. */
+  readonly readAchievements: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<FulfillmentAchievements, EffectDrizzleQueryError>;
   readonly findByActiveCustomerEmailDeliveryId: (
     customerEmailDeliveryId: EmailDeliveryId
   ) => Effect.Effect<
@@ -175,7 +223,8 @@ export interface IFulfillmentLedger {
  * state in the checkout lifecycle reference.
  *
  * A claim retakes a `processing` run whose `updatedAt` is at or before
- * `staleProcessingBefore`, never an `awaiting_delivery` one. `markFulfilled`
+ * `staleProcessingBefore`, never an `awaiting_delivery` one or a booking its
+ * customer withdrew from. `markFulfilled`
  * and `markFulfillmentFailed` fence on state alone, not on the claim, so a
  * stalled run that was reclaimed can still settle it. Change that only
  * together with the invoice delivery lease's fence.
@@ -239,6 +288,7 @@ export class FulfillmentLedger extends Context.Service<
                   "confirmed",
                 ]),
                 isOutsideLatePaymentRecovery(),
+                not(isWithdrawnReservation),
                 or(
                   inArray(workspaceReservations.fulfillmentState, [
                     "not_started",
@@ -267,6 +317,7 @@ export class FulfillmentLedger extends Context.Service<
                 reservationState: workspaceReservations.reservationState,
                 fulfillmentState: workspaceReservations.fulfillmentState,
                 latePaymentRecoveryState: latePaymentRecoveries.state,
+                withdrawn: sql<boolean>`${isWithdrawnReservation}`,
               })
               .from(workspaceReservations)
               .leftJoin(
@@ -279,6 +330,40 @@ export class FulfillmentLedger extends Context.Service<
           },
           (effect, reservationId) =>
             effect.pipe(Effect.annotateLogs({ reservationId }))
+        ),
+        readAchievements: Effect.fn("workspaceReservations.readAchievements")(
+          function* (id) {
+            const acceptedFor = (audience: InvoiceEmailDeliveryAudience) =>
+              db.$count(
+                invoiceEmailDeliveries,
+                and(
+                  eq(invoiceEmailDeliveries.audience, audience),
+                  isNotNull(invoiceEmailDeliveries.acceptedAt),
+                  inArray(
+                    invoiceEmailDeliveries.invoiceId,
+                    db
+                      .select({ id: invoices.id })
+                      .from(invoices)
+                      .where(eq(invoices.workspaceReservationId, id))
+                  )
+                )
+              );
+            const [reservation] = yield* db
+              .select({
+                fulfillmentState: workspaceReservations.fulfillmentState,
+              })
+              .from(workspaceReservations)
+              .where(eq(workspaceReservations.id, id));
+            return {
+              fulfillmentState: reservation?.fulfillmentState ?? null,
+              invoices: yield* db.$count(
+                invoices,
+                eq(invoices.workspaceReservationId, id)
+              ),
+              customerInvoiceEmails: yield* acceptedFor("customer"),
+              internalInvoiceEmails: yield* acceptedFor("internal"),
+            };
+          }
         ),
         findByActiveCustomerEmailDeliveryId: Effect.fn(
           "workspaceReservations.findByActiveCustomerEmailDeliveryId"
@@ -324,7 +409,7 @@ export class FulfillmentLedger extends Context.Service<
             .update(workspaceReservations)
             .set({
               activeCustomerEmailDeliveryLocale: input.locale,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -360,7 +445,7 @@ export class FulfillmentLedger extends Context.Service<
             .update(workspaceReservations)
             .set({
               activeCustomerEmailDeliveryOpenSpaceTables: sql`coalesce(${tableNames}, ${input.tableNames})`,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -396,7 +481,7 @@ export class FulfillmentLedger extends Context.Service<
               // so the next generation resolves the current preference again.
               activeCustomerEmailDeliveryLocale: null,
               activeCustomerEmailDeliveryOpenSpaceTables: null,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -471,12 +556,11 @@ export class FulfillmentLedger extends Context.Service<
           const [updated] = yield* db
             .update(workspaceReservations)
             .set({
-              fulfillmentState: "fulfilled",
-              fulfilledAt: input.fulfilledAt,
+              ...completedDelivery(input.fulfilledAt),
               // A recovery keeps the failure's time, so a status replay
               // knows the reservation failed before it recovered.
               fulfillmentFailureCode: null,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -498,8 +582,7 @@ export class FulfillmentLedger extends Context.Service<
             eq(workspaceReservations.fulfillmentState, "awaiting_delivery"),
             and(
               eq(workspaceReservations.fulfillmentState, "fulfilled"),
-              sql`${workspaceReservations.fulfilledAt} is not null`,
-              lt(workspaceReservations.fulfilledAt, input.failedAt)
+              sql`${currentDeliveryCompletedAt} < ${input.failedAt.toString()}::timestamptz`
             ),
             and(
               eq(workspaceReservations.fulfillmentState, "failed"),
@@ -515,12 +598,12 @@ export class FulfillmentLedger extends Context.Service<
             .update(workspaceReservations)
             .set({
               fulfillmentState: "failed",
-              // A bounce of a refreshed link cannot erase an earlier
-              // completion of the reservation itself.
-              fulfilledAt: sql`case when ${workspaceReservations.accessDeliveryRefreshAt} is null then null else ${workspaceReservations.fulfilledAt} end`,
+              // A bounce undoes only a first delivery. Later ones, also those
+              // that once overwrote the finish date, leave a refresh instant.
+              fulfilledAt: sql`case when ${workspaceReservations.accessDeliveryRefreshAt} is not null then ${workspaceReservations.fulfilledAt} end`,
               fulfillmentFailedAt: input.failedAt,
               fulfillmentFailureCode: input.failureCode,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -541,14 +624,13 @@ export class FulfillmentLedger extends Context.Service<
             const updated = yield* db
               .update(workspaceReservations)
               .set({
-                fulfillmentState: "fulfilled",
-                fulfilledAt: input.fulfilledAt,
+                ...completedDelivery(input.fulfilledAt),
                 activeCustomerEmailDeliveryId: input.customerEmailDeliveryId,
                 // Recording the accepted send closes its idempotency generation,
                 // so a later recovery resolves the current preference again.
                 activeCustomerEmailDeliveryLocale: null,
                 activeCustomerEmailDeliveryOpenSpaceTables: null,
-                updatedAt: Temporal.Now.instant(),
+                updatedAt: recordedSendAt(),
               })
               .where(
                 and(
@@ -577,7 +659,7 @@ export class FulfillmentLedger extends Context.Service<
               fulfillmentState: "failed",
               fulfillmentFailedAt: input.failedAt,
               fulfillmentFailureCode: input.failureCode,
-              updatedAt: Temporal.Now.instant(),
+              updatedAt: recordedSendAt(),
             })
             .where(
               and(
@@ -614,7 +696,8 @@ export class FulfillmentLedger extends Context.Service<
                     "processing",
                   ]),
                   lte(workspaceReservations.updatedAt, input.updatedBefore),
-                  isOutsideLatePaymentRecovery()
+                  isOutsideLatePaymentRecovery(),
+                  not(isWithdrawnReservation)
                 )
               )
               .orderBy(

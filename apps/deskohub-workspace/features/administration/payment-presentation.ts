@@ -1,7 +1,9 @@
 export {
+  getAdministrationOrderPaymentStatusLabel,
   getAdministrationPaymentAttemptStateLabel,
   getAdministrationPaymentProviderLabel,
   getAdministrationPaymentStateLabel,
+  getAdministrationRefundLabel,
   getProviderValueLabel,
   getRefundAmountDue,
   needsNexiRefund,

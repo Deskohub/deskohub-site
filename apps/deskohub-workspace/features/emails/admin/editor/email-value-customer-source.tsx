@@ -4,14 +4,6 @@ import type { EmailCustomerField } from "@deskohub/workspace-admin-api";
 import { m } from "@/features/administration/i18n";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import { CompactLabel } from "@/shared/components/ui/compact-field-controls";
-import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
-import { Label } from "@/shared/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectValue,
-} from "@/shared/components/ui/select";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type {
   EmailDraftValueDefinition,
@@ -22,18 +14,15 @@ import {
   useEmailFieldProblems,
 } from "./email-editor-context";
 import { emailEditorFieldIds } from "./email-editor-field-ids";
-import { EmailValueNumberInput } from "./email-value-number-input";
 import {
   type EmailCustomerFieldPath,
   emailCustomerFieldPathLabel,
   emailCustomerScalarPaths,
-  emailListSortPaths,
   selectedEmailCustomerField,
   selectedEmailCustomerFieldPaths,
 } from "./email-value-options";
 
 const pathKey = (path: EmailCustomerFieldPath) => JSON.stringify(path);
-const unsorted = "none";
 
 type CustomerRecordField = Extract<EmailCustomerField, { kind: "record" }>;
 
@@ -64,13 +53,10 @@ function EmailValueRecordFields({
     if (include) next.add(pathKey(path));
     else next.delete(pathKey(path));
     const fields = fieldPaths.filter((option) => next.has(pathKey(option)));
-    const { fields: _fields, sort, ...rest } = source;
-    // A sort by a field the list no longer includes can't apply.
-    const keepsSort = sort?.path === undefined || next.has(pathKey(sort.path));
+    const { fields: _fields, ...rest } = source;
     onChange({
       ...rest,
       ...(fields.length > 0 && { fields: fields.map((path) => [...path]) }),
-      ...(sort && keepsSort && { sort }),
     });
   };
 
@@ -117,155 +103,7 @@ function EmailValueRecordFields({
   );
 }
 
-/** The path a list value sorts its items by, and the direction. */
-function EmailValueListSort({
-  definition,
-  index,
-  onChange,
-  source,
-}: {
-  readonly definition: EmailDraftValueDefinition;
-  readonly index: number;
-  readonly onChange: (source: EmailDraftValueSource) => void;
-  readonly source: EmailDraftValueSource;
-}) {
-  const locale = useRouteLocale();
-  const sortId = emailEditorFieldIds.valueSetting(index, "sort");
-  const sortProblems = useEmailFieldProblems(sortId);
-  const sortPaths = emailListSortPaths(definition);
-  const sortPath = source.sort?.path;
-  const variant = sortProblems.invalid ? "error" : "default";
-
-  const chooseSortPath = (key: string) => {
-    const { sort, ...rest } = source;
-    const path = sortPaths.find((option) => pathKey(option) === key);
-    onChange(
-      path
-        ? {
-            ...rest,
-            sort: { path: [...path], direction: sort?.direction ?? "asc" },
-          }
-        : rest
-    );
-  };
-  const sortLabel = (path: EmailCustomerFieldPath) =>
-    path.length > 0
-      ? emailCustomerFieldPathLabel(path)
-      : m.emailsEditorValuesSortItem({}, { locale });
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="space-y-1.5">
-          <Label htmlFor={sortId}>
-            {m.emailsEditorValuesSortLabel({}, { locale })}
-          </Label>
-          <Select
-            value={sortPath ? pathKey(sortPath) : unsorted}
-            onValueChange={chooseSortPath}
-          >
-            <CompactSelectTrigger
-              id={sortId}
-              className="w-auto min-w-44"
-              variant={variant}
-              {...sortProblems.controlProps}
-            >
-              <SelectValue />
-            </CompactSelectTrigger>
-            <SelectContent>
-              <SelectItem value={unsorted}>
-                {m.emailsEditorValuesSortNone({}, { locale })}
-              </SelectItem>
-              {sortPaths.map((path) => (
-                <SelectItem key={pathKey(path)} value={pathKey(path)}>
-                  {sortLabel(path)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor={`${sortId}-direction`}>
-            {m.emailsEditorValuesSortDirectionLabel({}, { locale })}
-          </Label>
-          <Select
-            disabled={!sortPath}
-            value={source.sort?.direction ?? ""}
-            onValueChange={(direction) =>
-              onChange({
-                ...source,
-                sort: {
-                  ...source.sort,
-                  direction: direction === "desc" ? "desc" : "asc",
-                },
-              })
-            }
-          >
-            <CompactSelectTrigger
-              id={`${sortId}-direction`}
-              className="w-auto min-w-36"
-              variant={variant}
-              {...sortProblems.controlProps}
-            >
-              <SelectValue />
-            </CompactSelectTrigger>
-            <SelectContent>
-              <SelectItem value="asc">
-                {m.emailsEditorValuesSortAscending({}, { locale })}
-              </SelectItem>
-              <SelectItem value="desc">
-                {m.emailsEditorValuesSortDescending({}, { locale })}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-      <EmailFieldProblems fieldId={sortId} />
-    </div>
-  );
-}
-
-/** How a list value sorts and limits its items. */
-function EmailValueListOrder({
-  definition,
-  index,
-  onChange,
-  source,
-}: {
-  readonly definition: EmailDraftValueDefinition;
-  readonly index: number;
-  readonly onChange: (source: EmailDraftValueSource) => void;
-  readonly source: EmailDraftValueSource;
-}) {
-  const locale = useRouteLocale();
-  const changeLimit = (limit: number | undefined) => {
-    const { limit: _limit, ...rest } = source;
-    onChange(limit === undefined ? rest : { ...rest, limit });
-  };
-
-  return (
-    <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-      <EmailValueListSort
-        definition={definition}
-        index={index}
-        onChange={onChange}
-        source={source}
-      />
-      <EmailValueNumberInput
-        id={emailEditorFieldIds.valueSetting(index, "limit")}
-        label={m.emailsEditorValuesLimitLabel({}, { locale })}
-        hint={m.emailsEditorValuesLimitHint({}, { locale })}
-        value={source.limit}
-        onChange={changeLimit}
-      />
-    </div>
-  );
-}
-
-/**
- * The settings of a customer value past its field: which fields a record or
- * a list of records includes, and how a list is sorted and limited.
- */
+/** Which fields a customer value that is a record, or a list of records, includes. */
 export function EmailValueCustomerSource({
   definition,
   index,
@@ -279,14 +117,14 @@ export function EmailValueCustomerSource({
   const source = definition.source;
   if (!field || !source) return;
   const item = field.kind === "list" ? field.element : field;
-  const settings = { definition, index, onChange, source } as const;
-
+  if (item.kind !== "record") return;
   return (
-    <>
-      {item.kind === "record" && (
-        <EmailValueRecordFields {...settings} item={item} />
-      )}
-      {field.kind === "list" && <EmailValueListOrder {...settings} />}
-    </>
+    <EmailValueRecordFields
+      definition={definition}
+      index={index}
+      item={item}
+      onChange={onChange}
+      source={source}
+    />
   );
 }

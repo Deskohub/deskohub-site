@@ -1,9 +1,11 @@
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, type IconComponent } from "../../ui/icon";
 import { RadioMark } from "../../ui/radio-card";
 import { SwitchTrack } from "../../ui/switch";
 import { Text } from "../../ui/text";
 import { color, radius, space } from "../../ui/tokens";
+import { useChoiceGroup } from "../../ui/use-choice-group";
+import { useFontScale } from "../../ui/viewport";
 
 /**
  * An optional extra as the website draws it: its icon and a switch on the
@@ -75,7 +77,15 @@ export function AddonOptions<Value extends string>({
   readonly selected: Value | undefined;
   readonly onSelect: (value: Value) => void;
 }) {
-  const { fontScale } = useWindowDimensions();
+  const fontScale = useFontScale();
+  const radio = useChoiceGroup({
+    options: options.map(({ value, disabled }) => ({
+      value,
+      disabled: disabled === true,
+    })),
+    selected,
+    onSelect,
+  });
   const columns = fontScale > twoColumnsUpToFontScale ? 1 : 2;
   return (
     <View role="radiogroup" aria-label={label} style={styles.grid}>
@@ -85,11 +95,7 @@ export function AddonOptions<Value extends string>({
         return (
           <Pressable
             key={option.value}
-            role="radio"
-            aria-checked={checked}
-            aria-disabled={disabled}
-            disabled={disabled}
-            onPress={() => onSelect(option.value)}
+            {...radio(option.value)}
             style={({ pressed }) => [
               styles.option,
               columns === 2 ? styles.half : styles.whole,

@@ -21,6 +21,12 @@ export const isNexiWebhookDiagnosticCode = (
   nexiWebhookDiagnosticCodes.some((code) => code === value);
 
 const workspaceE2ERunnerDiagnosticCodes = [
+  "checkout_payment_not_started",
+  "nexi_order_lookup_unavailable",
+  "nexi_payment_session_refused",
+  "nexi_payment_session_unanswered",
+  "nexi_payment_session_unavailable",
+  "nexi_rejected_payment_unsettled",
   "provider_session_row_read_failed_after_redirect",
   "provider_session_reservation_missing_after_redirect",
   "provider_session_active_attempt_missing_after_redirect",
@@ -30,7 +36,13 @@ const workspaceE2ERunnerDiagnosticCodes = [
   "postgres_legal_evidence_validation_failed",
   "postgres_local_pii_validation_failed",
   "checkout_payment_terminal_before_fulfillment",
-  "checkout_fulfillment_failed_before_marker",
+  "checkout_fulfillment_failed",
+  "app_delivery_payment_not_recorded",
+  "app_delivery_not_started",
+  "app_delivery_reservation_not_confirmed",
+  "app_delivery_access_not_issued",
+  "app_delivery_email_not_accepted",
+  "app_delivery_report_not_received",
 ] as const;
 
 const workspaceE2EProfileNavigationDiagnosticCodes = [
@@ -159,6 +171,7 @@ const nexiHostedPaymentPageStates = [
   "card_submission_rejected",
   "provider_error_page",
   "provider_failure_page",
+  "provider_script_missing",
   "provider_server_error",
   "continue_enabled",
   "continue_disabled",

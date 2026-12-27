@@ -276,6 +276,40 @@ describe("case outcomes", () => {
     expect(annotations(observations)).toEqual([]);
   });
 
+  test("fails an interrupted case when its cleanup fails", async () => {
+    const observations: E2ETelemetryObservation[] = [];
+    const cleanupFailure = workspaceE2EError("cleanup failed after interrupt");
+
+    const exit = await runCase(
+      {
+        body: () => Effect.interrupt,
+        cleanup: Effect.fail(cleanupFailure),
+      },
+      observations
+    );
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(Cause.hasInterruptsOnly(exit.cause)).toBe(false);
+      expect(Cause.squash(exit.cause)).toBe(cleanupFailure);
+    }
+    expect(observations).toContainEqual({
+      caseId,
+      failureKind: "error",
+      outcome: "failed",
+      scope: "case",
+      timeoutMs: 1_000,
+    });
+    expect(annotations(observations)).toEqual([
+      {
+        caseId,
+        failureKind: "error",
+        outcome: "failed",
+        scope: "annotation",
+      },
+    ]);
+  });
+
   test("classifies a dying cleanup as a failed defect", async () => {
     const observations: E2ETelemetryObservation[] = [];
 
@@ -412,21 +446,25 @@ describe("case finalization", () => {
     }
   );
 
-  test("lets a failing cleanup replace the body or watchdog failure", async () => {
-    const observations: E2ETelemetryObservation[] = [];
+  test("keeps the body or watchdog failure alongside a failing cleanup", async () => {
+    const failedObservations: E2ETelemetryObservation[] = [];
+    const timedOutObservations: E2ETelemetryObservation[] = [];
+    const bodyFailure = workspaceE2EError("verification failed", {
+      diagnosticCode: "nexi_hosted_continue_provider_error_page",
+    });
     const cleanupFailure = workspaceE2EError("journal flush failed");
 
     const failed = await runCase(
       {
         body: (step) =>
           step({
-            execute: Effect.fail(workspaceE2EError("verification failed")),
+            execute: Effect.fail(bodyFailure),
             id: "verify",
             timeoutMs: 100,
           }),
         cleanup: Effect.fail(cleanupFailure),
       },
-      []
+      failedObservations
     );
     const timedOut = await runCase(
       {
@@ -434,17 +472,51 @@ describe("case finalization", () => {
         cleanup: Effect.fail(cleanupFailure),
         watchdogMs: 20,
       },
-      observations
+      timedOutObservations
     );
 
-    for (const exit of [failed, timedOut]) {
-      expect(Exit.isFailure(exit)).toBe(true);
-      if (Exit.isFailure(exit)) {
-        expect(Cause.squash(exit.cause)).toBe(cleanupFailure);
-      }
+    expect(Exit.isFailure(failed)).toBe(true);
+    if (Exit.isFailure(failed)) {
+      const squashed = Cause.squash(failed.cause);
+      expect(squashed).toMatchObject({
+        cause: bodyFailure,
+        cleanupFailure,
+        diagnosticCode: "nexi_hosted_continue_provider_error_page",
+      });
     }
-    expect(annotations(observations)).toEqual([
-      { caseId, failureKind: "error", outcome: "failed", scope: "annotation" },
+    expect(annotations(failedObservations)).toEqual([
+      {
+        caseId,
+        diagnosticCode: "nexi_hosted_continue_provider_error_page",
+        failureKind: "error",
+        outcome: "failed",
+        scope: "annotation",
+        stepId: "verify",
+      },
+    ]);
+    expect(failedObservations).toContainEqual({
+      caseId,
+      failureKind: "error",
+      outcome: "failed",
+      phaseId: "case-finalization",
+      scope: "phase",
+    });
+
+    expect(Exit.isFailure(timedOut)).toBe(true);
+    if (Exit.isFailure(timedOut)) {
+      const squashed = Cause.squash(timedOut.cause);
+      expect(squashed).toMatchObject({
+        cause: expect.objectContaining({ reason: "timeout" }),
+        cleanupFailure,
+      });
+    }
+    expect(annotations(timedOutObservations)).toEqual([
+      {
+        caseId,
+        failureKind: "timeout",
+        outcome: "timed_out",
+        scope: "annotation",
+      },
     ]);
   });
 
@@ -473,6 +545,70 @@ describe("case finalization", () => {
     expect(annotations(observations)).toEqual([
       expect.objectContaining({ stepId: "retry" }),
     ]);
+  });
+
+  const nestedCase = async (
+    inner: Effect.Effect<void, WorkspaceE2EError>,
+    outer: {
+      readonly after?: (
+        nested: Effect.Effect<void, WorkspaceE2EError>
+      ) => Effect.Effect<void, WorkspaceE2EError>;
+      readonly timeoutMs?: number;
+    } = {}
+  ) => {
+    const observations: E2ETelemetryObservation[] = [];
+    await runCase(
+      {
+        body: (step) => {
+          const nested = step({
+            execute: inner,
+            id: "release-hold",
+            timeoutMs: 100,
+          });
+          return step({
+            execute: outer.after?.(nested) ?? nested,
+            id: "complete-payment",
+            timeoutMs: outer.timeoutMs ?? 500,
+          });
+        },
+      },
+      observations
+    );
+    return annotations(observations);
+  };
+
+  test.each([
+    ["fails", Effect.fail(workspaceE2EError("not released")), 500, "failed"],
+    ["dies", Effect.die(new Error("not released")), 500, "failed"],
+    ["times out", Effect.never, 500, "timed_out"],
+    ["outlives the outer step", Effect.never, 50, "timed_out"],
+  ] as const)(
+    "names the nested step that %s, not the step around it",
+    async (_, inner, timeoutMs, outcome) => {
+      expect(await nestedCase(inner, { timeoutMs })).toEqual([
+        expect.objectContaining({ outcome, stepId: "release-hold" }),
+      ]);
+    }
+  );
+
+  test("names the outer step when its own failure follows a nested step", async () => {
+    const providerFailure = Effect.fail(
+      workspaceE2EError("provider error page")
+    );
+    const releaseFailure = Effect.fail(workspaceE2EError("not released"));
+
+    for (const [inner, after] of [
+      [Effect.void, Effect.andThen(providerFailure)],
+      [
+        releaseFailure,
+        (nested: Effect.Effect<void, WorkspaceE2EError>) =>
+          nested.pipe(Effect.ignore, Effect.andThen(providerFailure)),
+      ],
+    ] as const) {
+      expect(await nestedCase(inner, { after })).toEqual([
+        expect.objectContaining({ stepId: "complete-payment" }),
+      ]);
+    }
   });
 });
 

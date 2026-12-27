@@ -1,13 +1,6 @@
-import {
-  ConfigProvider,
-  Context,
-  Effect,
-  Layer,
-  Logger,
-  References,
-  Tracer,
-} from "effect";
+import { Context, Effect, Layer, Logger, References, Tracer } from "effect";
 import { PreviewTaskPublication } from "./backend/queue/preview-task-publication";
+import { inheritedConfiguration } from "./env/inherited-configuration";
 import { PreviewExternalProviders } from "./preview-external-providers";
 import type { WebHandlerHost } from "./web-handler";
 
@@ -17,7 +10,7 @@ import type { WebHandlerHost } from "./web-handler";
  * services. Each request starts with its own caller and span context.
  */
 export const containerWebHandlerHost = Effect.gen(function* () {
-  const configuration = yield* ConfigProvider.ConfigProvider;
+  const configuration = yield* inheritedConfiguration;
   const services = yield* Effect.context<never>();
   const layer = Layer.succeedContext(
     services.pipe(

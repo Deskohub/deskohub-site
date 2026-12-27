@@ -3,7 +3,6 @@ import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/chec
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   buildLatePaymentRecoveryTimeline,
-  buildLatePaymentTimeline,
   type LatePaymentRecoveryRow,
 } from "./late-payment-timeline";
 
@@ -30,35 +29,11 @@ const withoutCopy = ({
   id,
   occurredAt,
   tone,
-}: ReturnType<typeof buildLatePaymentTimeline>[number]) => ({
+}: ReturnType<typeof buildLatePaymentRecoveryTimeline>[number]) => ({
   event,
   id,
   occurredAt,
   tone,
-});
-
-describe("buildLatePaymentTimeline", () => {
-  test("records each late payment as a warning when Nexi reported it", () => {
-    expect(
-      buildLatePaymentTimeline([
-        { eventId: "first", receivedAt: verifiedPaidAt, reservationId },
-        { eventId: "second", receivedAt: completedAt, reservationId },
-      ]).map(withoutCopy)
-    ).toEqual([
-      {
-        event: { source: "reservation", kind: "late_payment" },
-        id: "late-payment-first",
-        occurredAt: "2026-10-01T10:00:00Z",
-        tone: "warning",
-      },
-      {
-        event: { source: "reservation", kind: "late_payment" },
-        id: "late-payment-second",
-        occurredAt: "2026-10-01T10:05:00Z",
-        tone: "warning",
-      },
-    ]);
-  });
 });
 
 describe("buildLatePaymentRecoveryTimeline", () => {

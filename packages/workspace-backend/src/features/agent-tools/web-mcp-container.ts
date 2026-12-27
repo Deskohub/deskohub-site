@@ -32,7 +32,6 @@ import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
 import { AgentToolAdmission } from "./agent-tool-admission.service";
 import type { AgentToolViewDocuments } from "./agent-tool-view";
-import { rejectEventStreams } from "./agent-tools-container";
 import { answerWebMcp } from "./web-mcp";
 import { WebMcpGateway } from "./web-mcp-gateway";
 
@@ -111,16 +110,8 @@ export const WebMcpGatewayContainer = Layer.effect(
     );
     return continueMutationsAfterDisconnect((request) =>
       Effect.runPromise(
-        rejectEventStreams(request).pipe(
-          Effect.flatMap(
-            Option.match({
-              onSome: Effect.succeed,
-              onNone: () =>
-                answerWebMcp(request, new URL(request.url).origin).pipe(
-                  Effect.provide(services)
-                ),
-            })
-          ),
+        answerWebMcp(request, new URL(request.url).origin).pipe(
+          Effect.provide(services),
           withWorkspaceRequestContext(request.headers),
           Effect.catchCause((cause) =>
             Effect.logError("WebMCP request failed", { cause }).pipe(

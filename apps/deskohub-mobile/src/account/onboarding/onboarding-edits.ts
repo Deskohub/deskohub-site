@@ -21,6 +21,13 @@ export const onboardingSessionIdAtom = Atom.make<string | undefined>(
   undefined
 ).pipe(Atom.keepAlive);
 
+/**
+ * Whether a completion sent from here got an unclear answer and none has
+ * succeeded since. It outlasts the submit's state, which an edit clears: the
+ * account may turn out linked with details the customer has since corrected.
+ */
+export const completionUnsettledAtom = Atom.make(false).pipe(Atom.keepAlive);
+
 export const setOnboardingSession = (
   registry: AtomRegistry.AtomRegistry,
   sessionId: string | undefined
@@ -28,6 +35,7 @@ export const setOnboardingSession = (
   if (registry.get(onboardingSessionIdAtom) === sessionId) return;
   registry.set(onboardingSessionIdAtom, sessionId);
   registry.set(completionEditsAtom, Option.none());
+  registry.set(completionUnsettledAtom, false);
   registry.set(completionDraftRecoveryAtom, AsyncResult.initial());
 };
 

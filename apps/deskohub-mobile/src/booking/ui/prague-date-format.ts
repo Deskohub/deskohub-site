@@ -58,14 +58,14 @@ export const formatPragueTime = (
   }).format(new Date(`1970-01-01T${time}:00Z`));
 };
 
+/** The Prague time of day at `instant`, HH:mm. */
+export const pragueTimeAt = (instant: Date): string => {
+  const { hour, minute } = pragueDateTimeAt(instant);
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+};
+
 /** The Prague time of day at `instant`, written as {@link formatPragueTime} writes it. */
 export const formatPragueTimeAt = (
   instant: Date,
   locale: CustomerLocale
-): string => {
-  const { hour, minute } = pragueDateTimeAt(instant);
-  return formatPragueTime(
-    `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
-    locale
-  );
-};
+): string => formatPragueTime(pragueTimeAt(instant), locale);

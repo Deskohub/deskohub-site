@@ -43,7 +43,7 @@ import {
 import { reservationListQuery } from "./reservation-list-query";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import {
-  countAdministrationReservationsNeedingRefund,
+  countAdministrationReservationsNeedingStaff,
   listAdministrationBookings,
   listAdministrationReservations,
   loadAdministrationBookingBreadcrumb,
@@ -112,10 +112,10 @@ export const loadAdministrationOverview = () =>
     readAdministrationOverview(locale, overviewSource)
   );
 
-export const loadAdministrationRefundAttention = cache(() =>
+export const loadAdministrationReservationAttention = cache(() =>
   runAdministration(
-    "administration.refund-attention",
-    countAdministrationReservationsNeedingRefund
+    "administration.reservation-attention",
+    countAdministrationReservationsNeedingStaff
   )
 );
 

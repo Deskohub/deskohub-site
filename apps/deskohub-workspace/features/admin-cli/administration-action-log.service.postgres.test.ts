@@ -106,10 +106,11 @@ describe.skipIf(!testDatabase)(
           cli_session_id: string | null;
           assistant_connection_id: string | null;
           finished_at: Date | null;
+          changed_record_id: string | null;
         }>(
           `select operation, outcome, failure, actor_account_id,
              actor_account_email, cli_session_id, assistant_connection_id,
-             finished_at
+             finished_at, changed_record_id
            from administration_actions where id = $1`,
           [id]
         )
@@ -117,17 +118,22 @@ describe.skipIf(!testDatabase)(
 
     const startAndFinish = (
       channel: AdministrationChannel,
-      ends: ReadonlyArray<AdministrationActionEnd>
+      ends: ReadonlyArray<AdministrationActionEnd>,
+      {
+        changedRecordId = null,
+        namedRecordId,
+      }: { changedRecordId?: string; namedRecordId?: string } = {}
     ) =>
       run(
         Effect.gen(function* () {
           const log = yield* AdministrationActionLog;
           const id = yield* log.start({
             operation: "administration.renameSession",
+            changedRecordId,
             caller: caller(channel),
           });
           for (const end of ends) {
-            yield* log.finish(id, end);
+            yield* log.finish(id, end, namedRecordId);
           }
           return id;
         })
@@ -171,6 +177,26 @@ describe.skipIf(!testDatabase)(
         actor_account_email: administrator.email,
         cli_session_id: null,
         assistant_connection_id: null,
+      });
+    });
+
+    test("names the record an action changes", async () => {
+      const known = await startAndFinish(
+        { _tag: "AdminUi" },
+        [{ outcome: "succeeded" }],
+        { changedRecordId: "discount-known" }
+      );
+      const named = await startAndFinish(
+        { _tag: "AdminUi" },
+        [{ outcome: "succeeded" }],
+        { namedRecordId: "discount-created" }
+      );
+
+      expect(await readAction(known)).toMatchObject({
+        changed_record_id: "discount-known",
+      });
+      expect(await readAction(named)).toMatchObject({
+        changed_record_id: "discount-created",
       });
     });
 

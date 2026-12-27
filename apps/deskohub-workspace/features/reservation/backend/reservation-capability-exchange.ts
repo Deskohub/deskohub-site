@@ -27,6 +27,7 @@ import {
   parseCanonicalReservationInvoiceUrl,
   parseCanonicalReservationStatusUrl,
 } from "./canonical-reservation-url";
+import { findOutdatedReservationLinkCookies } from "./outdated-reservation-link-cookies";
 
 const exchangeQueries = [
   [reservationAccessTokenQueryParam, "reservation-access"],
@@ -67,7 +68,8 @@ export const exchangeReservationCapability = (
       locale,
     }).pipe(Effect.mapError(() => new CapabilityExchangeRejected()));
     const { transport, preview } = yield* capabilitiesBackend;
-    const { expiresAt, ...cookie } = yield* transport === "local"
+    const { expiresAt, keepForSeconds, ...cookie } = yield* transport ===
+    "local"
       ? exchangeCapability(input)
       : withWorkspaceRpcClient(
           { ...workspaceRpcCaller(request), locale },
@@ -80,9 +82,20 @@ export const exchangeReservationCapability = (
     const response = NextResponse.redirect(
       publicUrl(`${url.pathname}${url.search}`, request.url)
     );
+    for (const name of findOutdatedReservationLinkCookies(
+      request.cookies.getAll(),
+      cookie.name
+    )) {
+      response.cookies.set({ ...cookie, name, value: "", maxAge: 0 });
+    }
     response.cookies.set({
       ...cookie,
-      expires: expiresAt === undefined ? undefined : new Date(expiresAt),
+      ...(keepForSeconds === undefined
+        ? { expires: expiresAt === undefined ? undefined : new Date(expiresAt) }
+        : {
+            maxAge: keepForSeconds,
+            expires: new Date(Date.now() + keepForSeconds * 1000),
+          }),
     });
     setLocaleCookie(response, localeCookieName, locale);
     return markPrivateResponse(response);

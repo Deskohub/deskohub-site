@@ -7,6 +7,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { EmailValueName } from "@deskohub/workspace-admin-api";
 import { CustomerValueSource } from "@deskohub/workspace-backend/features/emails/customer-value-source";
 import { CustomerActivityReads } from "@deskohub/workspace-backend/features/emails/values/customer/customer-value-source.service";
+import { getAdministrationReservationProductTitle } from "@deskohub/workspace-domain/features/administration/reservation-product";
 import { Effect, Layer, Option, Schema } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { AdministrationCustomerActivity } from "@/features/administration/administration.service";
@@ -66,7 +67,10 @@ const activity: AdministrationCustomerActivity = {
   marketingConsent: null,
   stats: {
     reservationCount: 0,
-    favoriteProduct: null,
+    favoriteProduct: getAdministrationReservationProductTitle(
+      { kind: "meeting-room" },
+      "en-US"
+    ),
     revenue: [],
     discountSavings: [],
     favoriteReservationProduct: { kind: "meeting-room" },
@@ -103,7 +107,7 @@ const runProfile = (
   authenticated = true
 ) =>
   Effect.flatMap(CustomerValueSource, (source) =>
-    source.profile({ customerId })
+    source.profile({ customerId, locale: "en-US" })
   ).pipe(
     Effect.provide(layer),
     Effect.provide(
@@ -358,7 +362,7 @@ describe("CustomerValueSource", () => {
                 eligible: true,
                 discountLabels: {
                   "cs-CZ": "Internal-only synthetic label",
-                  "en-US": "Internal-only synthetic label",
+                  "en-US": "Synthetic",
                 },
               }),
             ],
@@ -370,6 +374,7 @@ describe("CustomerValueSource", () => {
       success: {
         codes: [
           {
+            discountLabel: "Synthetic",
             validFrom: at.toString(),
             validUntil: null,
             createdAt: at.toString(),
@@ -487,7 +492,7 @@ describe("CustomerValueSource", () => {
 
   test("rejects malformed stored activity instead of reporting a temporary failure", async () => {
     const result = await Effect.flatMap(CustomerValueSource, (source) =>
-      source.activity({ customerId })
+      source.activity({ customerId, locale: "en-US" })
     ).pipe(
       Effect.provide(
         sourceLayer({
@@ -518,7 +523,7 @@ describe("CustomerValueSource", () => {
 
   test("projects activity to the authoritative contract and keeps nulls and bounded history flags", async () => {
     const result = await Effect.flatMap(CustomerValueSource, (source) =>
-      source.activity({ customerId })
+      source.activity({ customerId, locale: "en-US" })
     ).pipe(
       Effect.provide(sourceLayer()),
       Effect.provideService(CurrentAdministrator, actor),
@@ -526,7 +531,7 @@ describe("CustomerValueSource", () => {
     );
     expect(result.reservationHistoryTruncated).toBe(true);
     expect(result.marketingConsent).toBeNull();
-    expect(result.stats.favoriteProduct).toBeNull();
+    expect(result.stats.favoriteProduct).toBe(activity.stats.favoriteProduct);
     expect(Object.hasOwn(result.stats, "favoriteReservationProduct")).toBe(
       false
     );

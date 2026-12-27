@@ -23,6 +23,10 @@ import {
   CustomerPassLayers,
 } from "@deskohub/workspace-backend/features/customer-api/customer-pass-layers";
 import { reconcileUnlimitedPassReleases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
+import {
+  makeUnlimitedDraftProvider,
+  unlimitedPurchaseTestLayer,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -53,10 +57,7 @@ import {
   workspaceReservations,
 } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
-import {
-  holdCustomerAccountAndPassPurchase,
-  WorkspaceLockSections,
-} from "@/db/workspace-locks";
+import { WorkspaceLockSections } from "@/db/workspace-locks";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import {
@@ -81,7 +82,10 @@ import {
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";
 import { fixtureReservationAuthorId } from "@/shared/testing/workspace-fixtures.test-utils";
-import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
+import {
+  overlapNewLogins,
+  waitForPostgresLockWaiter,
+} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
@@ -735,12 +739,12 @@ it("keeps a timed-out replacement claimed while only the cancelled original is v
       yield* releaseUnlimitedPassDays(replacement).pipe(
         Effect.provideService(DotyposService, {
           ...replacementService,
-          cancelReservation: (id) =>
-            provider.service.cancelReservation(id).pipe(
+          setReservationStatusIf: (input) =>
+            provider.service.setReservationStatusIf(input).pipe(
               Effect.andThen(
                 Effect.fail(
                   new DotyposUncertain({
-                    operation: "cancelReservation",
+                    operation: "setReservationStatusIf",
                     reason: "timeout",
                   })
                 )
@@ -854,7 +858,7 @@ for (const firstObservation of [
                 kind: "cowork",
               })
           ).pipe(
-            Effect.provide(WorkspaceTableAssignmentService.Default),
+            Effect.provide(WorkspaceTableAssignmentService.WithoutPassDayMoves),
             Effect.provideService(DotyposService, {
               ...service,
               getTables: () =>
@@ -890,7 +894,9 @@ for (const firstObservation of [
                 reservation: originalReservation,
                 kind: "cowork",
               })
-          ).pipe(Effect.provide(WorkspaceTableAssignmentService.Default));
+          ).pipe(
+            Effect.provide(WorkspaceTableAssignmentService.WithoutPassDayMoves)
+          );
           expect(unavailable).toBe("unavailable");
         } else if (firstObservation === "live capacity") {
           yield* getBookableUnlimitedStarts({
@@ -1182,22 +1188,6 @@ it("Continue acknowledges retired predecessors when a stale date prevents a draf
     }).pipe(Effect.provide(layer))
   );
 });
-
-function makeUnlimitedDraftProvider() {
-  return makeInMemoryDotypos({
-    tables: [
-      Schema.decodeUnknownSync(DotyposTableSchema)({
-        id: tableId,
-        _cloudId: "1",
-        display: true,
-        enabled: true,
-        name: "Synthetic reserved desk",
-        seats: "1",
-        tags: ["cowork:reserved-desk"],
-      }),
-    ],
-  });
-}
 
 it("uses the website's dates, holds and fresh Pay continuation for an Unlimited purchase", async () => {
   const accountId = newAccountId();
@@ -1671,67 +1661,20 @@ it("recovers payment after the buyer edits an agent's Unlimited Details handoff"
   );
 });
 
-function unlimitedNewDraftLayer(
+const unlimitedNewDraftLayer = (
   accountId: ReturnType<typeof newAccountId>,
   email: string,
   dotypos: typeof DotyposService.Service
-) {
-  const session = {
-    ...testSessionProfile,
-    accountId,
-    email,
-    deletionRequested: false,
-  };
-  const testDatabase = requireTestDatabase(database);
-  return Layer.mergeAll(
-    testDatabase.layer,
-    Layer.succeed(DotyposService, dotypos),
-    WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase.databasePool),
-    WorkspaceReservationRepository.Default.pipe(
-      Layer.provide(testDatabase.layer)
-    ),
-    Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
-      listLimitations: () => Effect.succeed([]),
+) =>
+  Layer.mergeAll(
+    unlimitedPurchaseTestLayer({
+      testDatabase: requireTestDatabase(database),
+      accountId,
+      email,
+      dotypos,
     }),
-    Layer.mock(CurrentCustomerAccount, {
-      requireActive: Effect.succeed(session),
-      peek: Effect.succeed({
-        kind: "linked",
-        session,
-        account: { accountId, dotyposCustomerId: customerId },
-        autoLinked: false,
-      }),
-    }),
-    Layer.mock(CustomerAccountSections, {
-      withActiveAccount: (buyer, operation, options) => {
-        const hold = options?.passPurchaseOrderId
-          ? holdCustomerAccountAndPassPurchase(
-              buyer,
-              options.passPurchaseOrderId
-            )
-          : WorkspaceLockSections.customerAccount(buyer);
-        return hold(
-          Effect.provideService(operation, HeldCustomerAccount, {
-            accountId: buyer,
-            email,
-          })
-        );
-      },
-    }),
-    Layer.mock(CustomerAccountContactService, {}),
-    passCheckoutTestServices(Effect.succeed(true)),
-    Layer.mock(DiscountService, {
-      quote: ({ product, discountableSubtotal }) =>
-        Effect.succeed({
-          product,
-          discountableSubtotal,
-          discountedSubtotal: discountableSubtotal,
-          totalDiscount: currencyCZK(0),
-          discounts: [],
-        }),
-    })
+    passCheckoutTestServices(Effect.succeed(true))
   );
-}
 
 it("starts a renewal at the source's exclusive end and rejects a replay with a changed source", async () => {
   const provider = makeUnlimitedDraftProvider();
@@ -1798,7 +1741,14 @@ it("starts a renewal at the source's exclusive end and rejects a replay with a c
   );
 });
 
-it.each(["linked", "matched", "new", "uncertain create"] as const)(
+it.each([
+  "linked",
+  "matched",
+  "expired",
+  "new",
+  "uncertain create",
+  "create without an id",
+] as const)(
   "uses a supplied gift name only to create a missing Dotypos profile (%s)",
   async (standing) => {
     const accountId = newAccountId();
@@ -1815,6 +1765,11 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
       display: true,
       deleted: false,
     });
+    const expiredProfile = {
+      ...profile,
+      id: DotyposCustomerIdSchema.make("455"),
+      expireDate: "2020-01-01T00:00:00.000Z",
+    };
     const provider = makeUnlimitedDraftProvider();
     let present = standing === "matched";
     let lookups = 0;
@@ -1829,8 +1784,14 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
             lookups += 1;
             expect(input).toEqual({ firstName: "", email: holderEmail });
             expect(options?.lookupFields).toEqual(["email"]);
-            return present
-              ? { _tag: "Matched", customer: profile, matches: [profile] }
+            if (present)
+              return { _tag: "Matched", customer: profile, matches: [profile] };
+            return standing === "expired"
+              ? {
+                  _tag: "Matched",
+                  customer: expiredProfile,
+                  matches: [expiredProfile],
+                }
               : { _tag: "NotFound", matches: [] };
           }),
         createCustomer: (input) =>
@@ -1843,6 +1804,10 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
                 operation: "createCustomer",
                 reason: "timeout",
               });
+            if (standing === "create without an id") {
+              const { id: _id, ...withoutId } = profile;
+              return withoutId;
+            }
             return profile;
           }),
       }
@@ -1896,7 +1861,14 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
         ).toBe(true);
         expect(provider.reservations.size).toBe(unlimitedPassDays);
         expect(lookups).toBe(
-          { linked: 0, matched: 1, new: 1, "uncertain create": 2 }[standing]
+          {
+            linked: 0,
+            matched: 1,
+            expired: 1,
+            new: 1,
+            "uncertain create": 2,
+            "create without an id": 2,
+          }[standing]
         );
         const [holder] = yield* db
           .select()
@@ -1930,6 +1902,188 @@ it.each(["linked", "matched", "new", "uncertain create"] as const)(
     );
   }
 );
+
+it("refuses a nameless recipient alike with no Dotypos record and with only an expired one, before any order", async () => {
+  const outcomes = await Promise.all(
+    (["new", "expired"] as const).map((standing) => {
+      const accountId = newAccountId();
+      const holderEmail = testEmailAddress(`unlimited-nameless-${standing}`);
+      const expired = Schema.decodeUnknownSync(DotyposCustomerSchema)({
+        id: "455",
+        _cloudId: "1",
+        email: holderEmail,
+        firstName: "Expired holder",
+        points: "0",
+        flags: "0",
+        display: true,
+        deleted: false,
+        expireDate: "2020-01-01T00:00:00.000Z",
+      });
+      const provider = makeUnlimitedDraftProvider();
+      const layer = unlimitedNewDraftLayer(
+        accountId,
+        testEmailAddress(`unlimited-nameless-buyer-${standing}`),
+        {
+          ...provider.service,
+          findCustomer: () =>
+            Effect.succeed(
+              standing === "expired"
+                ? { _tag: "Matched", customer: expired, matches: [expired] }
+                : { _tag: "NotFound", matches: [] }
+            ),
+          createCustomer: () => Effect.die("no name to create a customer with"),
+        }
+      );
+      const orderId = orderIdSchema.make(crypto.randomUUID());
+      return Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* WorkspaceDatabase;
+          yield* db.insert(customerAccounts).values({ id: accountId });
+          const outcome = yield* Effect.result(
+            beginUnlimitedPassPurchase({
+              orderId,
+              locale: "en-US" as const,
+              selection: {
+                tier: "reserved-desk" as const,
+                startDate: date(getCurrentWorkspaceDate().add({ days: 2 })),
+              },
+              holderEmail,
+            })
+          );
+          const recorded = yield* db
+            .select({ id: orders.id })
+            .from(orders)
+            .where(eq(orders.id, orderId));
+          return { outcome, recorded, holds: provider.reservations.size };
+        }).pipe(Effect.provide(layer))
+      );
+    })
+  );
+  for (const outcome of outcomes) {
+    expect(outcome).toEqual({
+      outcome: Result.fail(
+        expect.objectContaining({ reason: "holder-unavailable" })
+      ),
+      recorded: [],
+      holds: 0,
+    });
+  }
+});
+
+/** A buyer whose gift goes to an address Dotypos has no customer for. */
+const giftToNewCustomerLayer = (
+  accountId: ReturnType<typeof newAccountId>,
+  buyerEmail: string,
+  holderEmail: string
+) => {
+  const { service } = makeUnlimitedDraftProvider();
+  return unlimitedNewDraftLayer(accountId, buyerEmail, {
+    ...service,
+    findCustomer: () => Effect.succeed({ _tag: "NotFound", matches: [] }),
+    createCustomer: () =>
+      Effect.succeed(
+        Schema.decodeUnknownSync(DotyposCustomerSchema)({
+          id: "457",
+          _cloudId: "1",
+          email: holderEmail,
+          firstName: "Fixture",
+          points: "0",
+          flags: "0",
+          display: true,
+          deleted: false,
+        })
+      ),
+  });
+};
+
+it("leaves no login behind when a gift to a new address is refused, and keeps one that was there", async () => {
+  const accountId = newAccountId();
+  const holderEmail = testEmailAddress("unlimited-refused-recipient");
+  const layer = giftToNewCustomerLayer(
+    accountId,
+    testEmailAddress("unlimited-refused-buyer"),
+    holderEmail
+  );
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const { db } = yield* WorkspaceDatabase;
+      yield* db.insert(customerAccounts).values({ id: accountId });
+      const refuse = Effect.suspend(() =>
+        beginUnlimitedPassPurchase({
+          orderId: orderIdSchema.make(crypto.randomUUID()),
+          locale: "en-US",
+          // No desk in the fixture has this monitor.
+          selection: {
+            tier: "reserved-desk-workstation",
+            monitorOption: "2x27-qhd",
+            startDate: date(getCurrentWorkspaceDate().add({ days: 2 })),
+          },
+          holderEmail,
+          recipientName: "Fixture Recipient",
+        })
+      ).pipe(Effect.result);
+      const refused = Result.fail(
+        expect.objectContaining({ _tag: "UnlimitedPassCapacityUnavailable" })
+      );
+      const logins = db
+        .select({ id: authUser.id })
+        .from(authUser)
+        .where(eq(authUser.email, holderEmail));
+      const accounts = db.$count(customerAccounts);
+      const accountsBefore = yield* accounts;
+
+      expect(yield* refuse).toEqual(refused);
+      expect(yield* logins).toEqual([]);
+      expect(yield* accounts).toBe(accountsBefore);
+
+      const existing = newAccountId();
+      yield* db.insert(customerAccounts).values({ id: existing });
+      yield* db
+        .insert(authUser)
+        .values({ id: existing, email: holderEmail, name: "" });
+      expect(yield* refuse).toEqual(refused);
+      expect(yield* logins).toEqual([{ id: existing }]);
+    }).pipe(Effect.provide(layer))
+  );
+});
+
+it("answers a gift to a new address sent twice at once with one pass", async () => {
+  const testDatabase = requireTestDatabase(database);
+  const accountId = newAccountId();
+  const holderEmail = testEmailAddress("unlimited-sent-twice-recipient");
+  await Effect.runPromise(
+    testDatabase.db.insert(customerAccounts).values({ id: accountId })
+  );
+  const begin = beginUnlimitedPassPurchase({
+    orderId: orderIdSchema.make(crypto.randomUUID()),
+    locale: "en-US",
+    selection: {
+      tier: "reserved-desk",
+      startDate: date(getCurrentWorkspaceDate().add({ days: 2 })),
+    },
+    holderEmail,
+    recipientName: "Fixture Recipient",
+  }).pipe(
+    Effect.provide(
+      giftToNewCustomerLayer(
+        accountId,
+        testEmailAddress("unlimited-sent-twice-buyer"),
+        holderEmail
+      )
+    )
+  );
+
+  const [first, second] = await overlapNewLogins(testDatabase.pool, () =>
+    Promise.all([Effect.runPromise(begin), Effect.runPromise(begin)])
+  );
+
+  expect(second.id).toBe(first.id);
+  const { rows } = await testDatabase.pool.query(
+    `select id from auth."user" where email = $1`,
+    [holderEmail]
+  );
+  expect(rows).toEqual([{ id: first.holderAccountId }]);
+});
 
 async function checkDelayedContinue(
   retirement: "replacement" | "capacity refusal"
@@ -2996,12 +3150,12 @@ it("records no event for an unbooked release or a superseded confirmation", asyn
         confirmUnlimitedPassDays(purchase).pipe(
           Effect.provideService(DotyposService, {
             ...provider.service,
-            confirmReservation: (id) =>
+            setReservationStatusIf: (input) =>
               provider.service
-                .confirmReservation(id)
+                .setReservationStatusIf(input)
                 .pipe(
                   Effect.tap(() =>
-                    id === superseded?.dotyposReservationId
+                    input.reservationId === superseded?.dotyposReservationId
                       ? Effect.promise(() =>
                           requireTestDatabase(database).pool.query(
                             "update workspace_reservations set reservation_state = 'cancelling' where id = $1",

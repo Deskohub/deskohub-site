@@ -24,7 +24,11 @@ const navigationPlan = selectedWorkspaceE2EInstantNavigationPlan(flowSelection);
 export default defineConfig({
   ...workspaceE2EPlaywrightDefaults,
   outputDir: "./e2e-artifacts/instant-navigation",
-  reporter: workspaceE2EPlaywrightReporter("Workspace instant navigation E2E"),
+  reporter: workspaceE2EPlaywrightReporter("Workspace instant navigation E2E", {
+    // No spec here uses serial mode, so each test can run again alone.
+    independentProjects: ["administration-navigation", "navigation", "webkit"],
+    suite: "instant-navigation",
+  }),
   projects: [
     {
       // Seeds the synthetic administrator the administration navigation

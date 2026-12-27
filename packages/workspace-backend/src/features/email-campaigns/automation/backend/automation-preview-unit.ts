@@ -56,6 +56,7 @@ import {
   AudienceScope,
 } from "../../backend/audience-evaluation-context";
 import { CampaignCandidateRepository } from "../../backend/campaign-candidate.repository";
+import { byRecipientPreference } from "../../backend/campaign-mailbox";
 import { consentingCampaignCustomers } from "../../backend/campaign-reachability";
 import { CampaignRecipientService } from "../../backend/campaign-recipient.service";
 import {
@@ -69,6 +70,7 @@ import {
   sendStepOf,
   simulatedRunOutcome,
   simulateRun,
+  simulateSharedSends,
 } from "../automation-dry-run-simulation";
 import {
   readsTriggeringVisit,
@@ -83,14 +85,18 @@ import {
   AutomationEvaluationFacts,
   type AutomationEvaluationPlan,
 } from "./automation-evaluation-facts.service";
+import { loadAddressKeysOf } from "./automation-fire-addresses";
 import {
   type AutomationPreviewOutcomeRow,
   type AutomationPreviewRow,
   closePreview,
+  correctPreviewRows,
+  previewUnitKey,
   type ReplayEvent,
   recordPreviewUnit,
   replayEventScope,
   selectReplayEvents,
+  selectSharedAddressRows,
 } from "./automation-previews";
 import {
   isOfTriggerStay,
@@ -104,8 +110,10 @@ import {
   triggerStay,
 } from "./automation-trigger-qualification";
 import {
+  type AutomationUnitDefect,
   AutomationUnitFetchFailure,
   type AutomationUnitHandler,
+  automationUnitDeadlineMissLimit,
   type ClaimedAutomationUnit,
   type PlannedAutomationUnit,
   registerAutomationUnitHandler,
@@ -118,9 +126,6 @@ const previewUnitSubjectSchema = Schema.Struct({
 });
 type PreviewUnitSubject = typeof previewUnitSubjectSchema.Type;
 
-/** After this many deadline misses a solo unit's customers are `unavailable` (§5.3). */
-const unavailableAfterDeadlineMisses = 3;
-
 /** The `preview` unit that evaluates one packed chunk of a dry run's customers. */
 export const plannedPreviewUnit = (input: {
   readonly previewId: AutomationPreviewId;
@@ -131,7 +136,7 @@ export const plannedPreviewUnit = (input: {
   readonly requestCost: number;
 }): PlannedAutomationUnit => ({
   kind: "preview",
-  key: `preview:${input.previewId}:${input.index}`,
+  key: previewUnitKey(input.previewId, input.index),
   campaignId: input.campaignId,
   subject: Schema.encodeSync(previewUnitSubjectSchema)({
     previewId: input.previewId,
@@ -300,17 +305,13 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
         )
       );
 
-  /** Customers admitted by the audience, with the preview's reachability rules. */
-  const audienceMembers = (input: {
+  /** The audience among `customers`, resolved as the engine resolves it. */
+  const resolveAudience = (input: {
     readonly job: PreviewJob;
     readonly filter: AudienceFilter;
     readonly customers: readonly DotyposCustomerId[];
     readonly context: AudienceEvaluationContext;
     readonly source: AudienceFactSource;
-    readonly selection:
-      | "audience"
-      | "reachable-mailboxes"
-      | "reachable-customers";
   }) =>
     recipients
       .resolve({
@@ -320,29 +321,50 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
         context: input.context,
         facts: input.source,
       })
-      .pipe(
-        Effect.map(
-          ({ recipients: reachable, exclusions, duplicates }) =>
-            new Set<DotyposCustomerId>([
-              ...reachable.map(({ dotyposCustomerId }) => dotyposCustomerId),
-              ...(input.selection === "audience"
-                ? exclusions.map(({ dotyposCustomerId }) => dotyposCustomerId)
-                : []),
-              ...(input.selection === "reachable-mailboxes"
-                ? []
-                : duplicates.flatMap(
-                    ({ duplicateCustomerIds }) => duplicateCustomerIds
-                  )),
-            ])
-        ),
-        Effect.mapError(evaluationFailure)
-      );
+      .pipe(Effect.mapError(evaluationFailure));
+
+  /** Every customer the audience admits, reachable or not. */
+  const audienceMembers = (input: Parameters<typeof resolveAudience>[0]) =>
+    resolveAudience(input).pipe(
+      Effect.map(
+        ({ recipients: reachable, exclusions, duplicates }) =>
+          new Set<DotyposCustomerId>([
+            ...[...reachable, ...exclusions].map(
+              ({ dotyposCustomerId }) => dotyposCustomerId
+            ),
+            ...duplicates.flatMap(
+              ({ duplicateCustomerIds }) => duplicateCustomerIds
+            ),
+          ])
+      )
+    );
+
+  /**
+   * The reachable customers the audience admits with their addresses, the
+   * customer a one-off campaign would mail before the others sharing theirs.
+   */
+  const reachableMembers = (input: Parameters<typeof resolveAudience>[0]) =>
+    resolveAudience(input).pipe(
+      Effect.map(
+        ({ recipients: reachable, duplicates }) =>
+          new Map<DotyposCustomerId, string>([
+            ...reachable.map(
+              ({ dotyposCustomerId, email }) =>
+                [dotyposCustomerId, email] as const
+            ),
+            ...duplicates.flatMap(({ duplicateCustomerIds, email }) =>
+              duplicateCustomerIds.map((id) => [id, email] as const)
+            ),
+          ])
+      )
+    );
 
   /**
    * A schedule's entrants at its next fire `F` (design §8.1): the pool
    * chunk evaluated like a fire chunk, with the same reachability
-   * exclusions and per-chunk email dedup, then simulated from `F` with
-   * conditions on facts as they are now.
+   * exclusions, then simulated from `F` with conditions on facts as they are
+   * now. Every member's row carries their keyed address, so the last unit
+   * judges the customers sharing one together (`judgeSharedAddresses`).
    */
   const evaluateUpcomingFire = (
     job: PreviewJob,
@@ -394,22 +416,19 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
       ),
       Effect.bind("now", () => currentInstant),
       Effect.bind("members", ({ planned, now }) =>
-        audienceMembers({
+        reachableMembers({
           job,
           filter: job.audienceFilter,
           customers,
           context: contextAt(now),
           source: planned.source,
-          selection: passReminder
-            ? "reachable-customers"
-            : "reachable-mailboxes",
         })
       ),
       Effect.bind("active", ({ members }) =>
         // Pass reminders forecast customers, while open runs belong to passes.
         passReminder
           ? Effect.succeed(new Set<DotyposCustomerId>())
-          : openRunCustomers(job.preview.campaignId, [...members])
+          : openRunCustomers(job.preview.campaignId, [...members.keys()])
       ),
       Effect.let("entrants", ({ members, active }) =>
         customers.filter((id) => members.has(id) && !active.has(id))
@@ -431,34 +450,65 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
           customers: entrants,
           now,
           since: oneOffCampaignEmailsSince(now),
-        })
+        }).pipe(Effect.mapError(databaseFailure))
       ),
-      Effect.flatMap(({ now, members, active, decisions, sendPolicyFacts }) =>
-        Effect.forEach(customers, (customerId) => {
-          if (!members.has(customerId)) {
-            return Effect.succeed(row(customerId, entryRow("not-in-audience")));
-          }
-          if (active.has(customerId)) {
-            return Effect.succeed(row(customerId, entryRow("already-active")));
-          }
-          return simulateRun({
-            steps: job.flow.steps,
-            triggerAt: fireAt,
-            evaluateCondition: (step) =>
-              Effect.succeed<AudienceFilterOutcome>(
-                decisions.get(step.id)?.get(customerId)?.outcome ?? "unknown"
-              ),
-            sendPolicyFacts: sendPolicyFacts.get(customerId),
-          }).pipe(
-            Effect.map((end) =>
-              row(customerId, {
-                triggerAt: fireAt,
-                customerEventId: null,
-                ...simulatedRunOutcome(end, now),
-              })
-            )
-          );
-        })
+      // Pass reminders go to each pass, whatever address its holder has.
+      Effect.bind("addressKeysOf", ({ members }) =>
+        passReminder || members.size === 0
+          ? Effect.succeedNone
+          : Effect.asSome(loadAddressKeysOf)
+      ),
+      Effect.flatMap(
+        ({
+          now,
+          members,
+          active,
+          decisions,
+          sendPolicyFacts,
+          addressKeysOf,
+        }) => {
+          const ordered = [
+            ...members.keys(),
+            ...customers.filter((id) => !members.has(id)),
+          ];
+          return Effect.forEach(ordered, (customerId) => {
+            const email = members.get(customerId);
+            if (email === undefined) {
+              return Effect.succeed(
+                row(customerId, entryRow("not-in-audience"))
+              );
+            }
+            const address = Option.match(addressKeysOf, {
+              onNone: () => ({}),
+              onSome: (keysOf) => ({
+                addressKey: keysOf([job.preview.id], email)[0],
+              }),
+            });
+            if (active.has(customerId)) {
+              return Effect.succeed(
+                row(customerId, { ...entryRow("already-active"), ...address })
+              );
+            }
+            return simulateRun({
+              steps: job.flow.steps,
+              triggerAt: fireAt,
+              evaluateCondition: (step) =>
+                Effect.succeed<AudienceFilterOutcome>(
+                  decisions.get(step.id)?.get(customerId)?.outcome ?? "unknown"
+                ),
+              sendPolicyFacts: sendPolicyFacts.get(customerId),
+            }).pipe(
+              Effect.map((end) =>
+                row(customerId, {
+                  triggerAt: fireAt,
+                  customerEventId: null,
+                  ...simulatedRunOutcome(end, now),
+                  ...address,
+                })
+              )
+            );
+          });
+        }
       ),
       Effect.catchTag("AutomationConditionAudienceMissing", () =>
         Effect.succeed(
@@ -661,7 +711,7 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
                 now
               )
           ),
-        })
+        }).pipe(Effect.mapError(databaseFailure))
       ),
       Effect.flatMap(
         ({
@@ -693,7 +743,6 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
               customers: [event.dotyposCustomerId],
               context: entryContext,
               source: planned.source,
-              selection: "audience",
             }).pipe(
               Effect.flatMap((members) =>
                 members.has(event.dotyposCustomerId)
@@ -869,14 +918,14 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
    * consent first, then pass coverage for the customers who still consent.
    */
   const sendPolicyFactsOf = (input: {
-    readonly job: PreviewJob;
+    readonly job: Pick<PreviewJob, "preview" | "flow">;
     readonly customers: readonly DotyposCustomerId[];
     readonly now: Temporal.Instant;
     /** The earliest one-off email any simulated send could still be held by. */
     readonly since: Temporal.Instant;
   }): Effect.Effect<
     ReadonlyMap<DotyposCustomerId, SendPolicyFacts>,
-    AutomationUnitFetchFailure
+    DatabaseQueryError
   > => {
     const send = sendStepOf(input.job.flow.steps);
     const carries = (policy: (step: SendStep) => boolean) =>
@@ -920,14 +969,83 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
               }
             )
           )
-      ),
-      Effect.mapError(databaseFailure)
+      )
     );
   };
 
+  /**
+   * Judges the sends to addresses several customers share, once the whole
+   * audience is in, as delivery does for a fire that has entered: by what
+   * is on record for all of them, one email each.
+   */
+  const judgeSharedAddresses = Effect.fnUntraced(function* (
+    job: Omit<PreviewJob, "audienceFilter" | "events">,
+    now: Temporal.Instant
+  ) {
+    const send = sendStepOf(job.flow.steps);
+    const rows = yield* selectSharedAddressRows(job.preview.id);
+    if (rows.length === 0 || Option.isNone(send)) return;
+    const customers = rows.map(({ dotyposCustomerId }) => dotyposCustomerId);
+    const facts = yield* sendPolicyFactsOf({
+      job,
+      customers,
+      now,
+      since: oneOffCampaignEmailsSince(now),
+    });
+    const consenting = yield* consentingCampaignCustomers({
+      db,
+      purpose: send.value.skipPassHolders === true ? "marketing" : job.purpose,
+      customerIds: customers,
+    });
+    const reservedAt = new Map(
+      (yield* candidates.listCandidates({
+        purpose: job.purpose,
+        ids: customers,
+      })).map(({ dotyposCustomerId, latestReservationAt }) => [
+        dotyposCustomerId,
+        latestReservationAt,
+      ])
+    );
+    const corrected = [
+      ...Map.groupBy(rows, ({ addressKey }) => addressKey).values(),
+    ].flatMap((sharers) => [
+      ...simulateSharedSends({
+        step: send.value,
+        sends: sharers
+          .flatMap(({ dotyposCustomerId, outcome, sendAt }) =>
+            outcome === "would-send" && sendAt !== null
+              ? [
+                  {
+                    dotyposCustomerId,
+                    sendAt,
+                    latestReservationAt:
+                      reservedAt.get(dotyposCustomerId) ?? null,
+                  },
+                ]
+              : []
+          )
+          .toSorted(byRecipientPreference),
+        sharers: sharers.flatMap(
+          ({ dotyposCustomerId }) => facts.get(dotyposCustomerId) ?? []
+        ),
+        consentWithdrawn: sharers.some(
+          ({ dotyposCustomerId }) => !consenting.has(dotyposCustomerId)
+        ),
+      }),
+    ]);
+    yield* correctPreviewRows({
+      previewId: job.preview.id,
+      corrected: new Map(
+        corrected.map(([customerId, end]) => [
+          customerId,
+          simulatedRunOutcome(end, now),
+        ])
+      ),
+    });
+  });
+
   /** Why the pre-submit check of `skipPassHolders` would skip each customer now. */
   const guardSkipsOf = (input: {
-    readonly job: PreviewJob;
     readonly customers: readonly DotyposCustomerId[];
     readonly now: Temporal.Instant;
   }) =>
@@ -999,8 +1117,11 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
   const evaluateUnit = (
     job: PreviewJob,
     unit: ClaimedAutomationUnit<PreviewUnitSubject>
-  ) =>
-    unit.deadlineMisses >= unavailableAfterDeadlineMisses
+  ): Effect.Effect<
+    readonly AutomationPreviewOutcomeRow[],
+    AutomationUnitFetchFailure | AutomationUnitDefect
+  > =>
+    unit.deadlineMisses >= automationUnitDeadlineMissLimit
       ? // The unit can't read visits in time: payment and the stored tiers
         // still exclude what they can; a Reserved Desk visit stays unavailable.
         qualifiedJob(job, "tiers").pipe(
@@ -1018,7 +1139,10 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
         Effect.flatMap(
           (
             loaded
-          ): Effect.Effect<PreviewUnitFetch, AutomationUnitFetchFailure> =>
+          ): Effect.Effect<
+            PreviewUnitFetch,
+            AutomationUnitFetchFailure | AutomationUnitDefect
+          > =>
             Match.value(loaded).pipe(
               Match.tagsExhaustive({
                 Closed: (closed) => Effect.succeed(closed),
@@ -1046,12 +1170,19 @@ export const makePreviewUnitHandler = Effect.gen(function* () {
                       Option.match({
                         onNone: () =>
                           supersede({ preview, unitId: unit.id, at }),
-                        onSome: () =>
+                        onSome: (copy) =>
                           recordPreviewUnit({
                             previewId: preview.id,
                             rows,
                             at,
-                          }),
+                          }).pipe(
+                            Effect.flatMap((completed) =>
+                              judgeSharedAddresses(
+                                { ...copy, preview },
+                                at
+                              ).pipe(Effect.when(Effect.succeed(completed)))
+                            )
+                          ),
                       })
                     )
                   ),

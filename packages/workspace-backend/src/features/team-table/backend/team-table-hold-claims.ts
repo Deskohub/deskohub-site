@@ -20,7 +20,10 @@ import {
   formatPaymentOrderLine,
   noteNamesPaymentOrder,
 } from "../../checkout/backend/reservation/order-reservation-note";
-import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
+import {
+  decodeBookedReservation,
+  isActiveReservation,
+} from "../../reservation/backend/booked-reservation";
 
 export type TeamTableHoldClaim = typeof teamTableHoldClaims.$inferSelect;
 type HoldClaim = TeamTableHoldClaim;
@@ -204,8 +207,7 @@ const makeTeamTableHoldClaims = Effect.gen(function* () {
       return { kind: "unresolved" } as const;
     if (record.status === "CANCELLED")
       return { kind: "cancelled", record } as const;
-    if (record.status === "NEW" || record.status === "CONFIRMED")
-      return { kind: "active", record } as const;
+    if (isActiveReservation(record)) return { kind: "active", record } as const;
     return { kind: "unresolved" } as const;
   });
 
@@ -215,7 +217,7 @@ const makeTeamTableHoldClaims = Effect.gen(function* () {
     record: DotyposReservation
   ) {
     if (
-      (record.status !== "NEW" && record.status !== "CONFIRMED") ||
+      !isActiveReservation(record) ||
       !matchesTeamTableBooking(record, claim, customerId)
     )
       return false;

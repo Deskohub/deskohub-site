@@ -30,6 +30,11 @@ type ActionResult = Awaited<
     typeof import("@/features/account/unlimited-auto-renewal-actions").cancelAccountUnlimitedAutoRenewal
   >
 >;
+type ReadRenewalActionResult = Awaited<
+  ReturnType<
+    typeof import("@/features/account/unlimited-auto-renewal-actions").readAccountUnlimitedAutoRenewal
+  >
+>;
 type ReplaceCardActionResult = Awaited<
   ReturnType<
     typeof import("@/features/account/saved-card-actions").replaceUnlimitedRenewalCard
@@ -44,6 +49,10 @@ type VerifyReplacementActionResult = Awaited<
 const stopRenewal = mock(
   (_input: { readonly orderId: OrderId }): Promise<ActionResult> =>
     Promise.resolve({ data: { status: "cancelled" } })
+);
+const readRenewal = mock(
+  (_input: { readonly orderId: OrderId }): Promise<ReadRenewalActionResult> =>
+    Promise.resolve({ data: { status: "pending" } })
 );
 const hostedPage = "https://nexi.invalid/hosted/card-replacement";
 const replaceCard = mock(
@@ -67,6 +76,7 @@ mock.module("next/navigation", () => ({
 }));
 mock.module("@/features/account/unlimited-auto-renewal-actions", () => ({
   cancelAccountUnlimitedAutoRenewal: stopRenewal,
+  readAccountUnlimitedAutoRenewal: readRenewal,
 }));
 mock.module("@/features/account/saved-card-actions", () => ({
   replaceUnlimitedRenewalCard: replaceCard,
@@ -121,6 +131,7 @@ function renderCard(pass: AccountUnlimitedPass) {
 
 beforeEach(() => {
   stopRenewal.mockClear();
+  readRenewal.mockClear();
   replaceCard.mockClear();
   verifyReplacement.mockClear();
   assigned.length = 0;
@@ -411,6 +422,90 @@ test("shows permanent unavailable copy with support email when cancellation is u
   expect(view.getByRole("status").textContent).toContain(nextRenewalOn);
   expect(refresh).not.toHaveBeenCalled();
 });
+
+const confirmStop = async (view: ReturnType<typeof renderCard>) => {
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.accountUnlimitedAutoRenewalCancel({}, { locale }),
+    })
+  );
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.accountUnlimitedAutoRenewalConfirm({}, { locale }),
+      })
+    );
+  });
+  // Reading back never sends the cancellation again.
+  expect(stopRenewal).toHaveBeenCalledTimes(1);
+  expect(readRenewal).toHaveBeenCalledWith({ orderId });
+};
+const textOf = (copy: string) => copy.replaceAll(/<[^>]+>/g, "");
+
+test.each([
+  [
+    "customer",
+    m.accountUnlimitedAutoRenewalStoppedUntil({ date: endsOn }, { locale }),
+  ],
+  [
+    "replaced",
+    m.accountUnlimitedAutoRenewalReplaced({ date: endsOn }, { locale }),
+  ],
+] as const)(
+  "shows renewal as stopped (%s) behind an unclear answer once it reads as stopped",
+  async (reason, copy) => {
+    stopRenewal.mockResolvedValueOnce({ serverError: "unavailable" });
+    readRenewal.mockResolvedValueOnce({
+      data: { status: "cancelled", reason },
+    });
+    const view = renderCard(pass);
+    await confirmStop(view);
+
+    expect(view.getByRole("status").textContent).toBe(copy);
+    expect(view.getByRole("alert").textContent).toBe("");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  }
+);
+
+test.each([
+  [
+    "still on",
+    { data: { status: "pending" } },
+    textOf(m.accountUnlimitedAutoRenewalNotStopped({}, { locale })),
+  ],
+  [
+    "unlisted",
+    { data: { status: "unavailable" } },
+    textOf(m.accountUnlimitedAutoRenewalUnconfirmed({}, { locale })),
+  ],
+  [
+    "unreadable",
+    { serverError: "Session expired." },
+    `Session expired. ${textOf(m.accountUnlimitedAutoRenewalUnconfirmedAfterReason({}, { locale }))}`,
+  ],
+] satisfies [string, ReadRenewalActionResult, string][])(
+  "lets the customer stop again or write when renewal reads as %s after a lost answer",
+  async (_name, read, copy) => {
+    stopRenewal.mockRejectedValueOnce(new Error("synthetic network loss"));
+    readRenewal.mockResolvedValueOnce(read);
+    const view = renderCard(pass);
+    await confirmStop(view);
+
+    expect(view.getByRole("alert").textContent).toBe(copy);
+    expect(
+      view
+        .getByRole("link", { name: workspaceSiteConstants.contact.infoEmail })
+        .getAttribute("href")
+    ).toBe(`mailto:${workspaceSiteConstants.contact.infoEmail}`);
+    expect(view.getByRole("status").textContent).toContain(nextRenewalOn);
+    expect(
+      view.getByRole("button", {
+        name: m.accountUnlimitedAutoRenewalConfirm({}, { locale }),
+      })
+    ).toBeTruthy();
+    expect(refresh).not.toHaveBeenCalled();
+  }
+);
 
 test("distinguishes customer-stopped and replaced-by-newer-membership states with paid end date", () => {
   const customerStopped = renderCard({

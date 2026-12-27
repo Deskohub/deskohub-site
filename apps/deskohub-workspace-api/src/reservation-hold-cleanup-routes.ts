@@ -1,69 +1,52 @@
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
-import { AccountingDocumentSnapshots } from "@deskohub/workspace-backend/features/accounting/accounting-document-snapshots";
-import { AccountingSnapshotKeyService } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
-import { CheckoutAnalyticsLive } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics-live";
 import { ReservationHoldCleanupService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup.service";
 import { reservationHoldCleanupConsumer } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { reservationHoldCleanupTopic } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-topic";
 import { UnpaidHoldRelease } from "@deskohub/workspace-backend/features/checkout/backend/holds/unpaid-hold-release.service";
 import { ProviderPaymentFinalizationService } from "@deskohub/workspace-backend/features/checkout/backend/payment/provider-payment-finalization.service";
-import { LatePaymentRecoveryRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/late-payment-recovery.repository";
-import { PaymentAttemptRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-attempt.repository";
-import { PaymentLifecycleRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle.repository";
-import { QrPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/qr-payment.repository";
-import { queueServices } from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
-import { fulfillingOrderHandlers } from "@deskohub/workspace-backend/features/checkout/fulfilling-order-handlers";
-import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
+import {
+  paymentFinalizationRuntime,
+  paymentRecords,
+} from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
+import { containerPaymentChannel } from "@deskohub/workspace-backend/features/checkout/container-payment-channel";
 import { ContainerDotypos } from "@deskohub/workspace-backend/shared/container-dotypos";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
-import { WorkerPaymentProviders } from "@deskohub/workspace-backend/workers/payment-provider";
 import { Effect, Layer } from "effect";
 import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
 
 /**
  * Hold cleanup over the deployment's database, Dotypos, payment providers and
- * analytics. A cancelled hold's reservation cache tags are queued for the
- * website through `WorkerCacheInvalidation`, which the Dotypos write
- * invalidation finds in the run's context.
+ * analytics. A payment it finds settles as an app checkout's does; outside
+ * production it also reads the test payments a preview's website took. A
+ * cancelled hold's reservation cache tags are queued for the website through
+ * `WorkerCacheInvalidation`, which the Dotypos write invalidation finds in
+ * the run's context.
  */
-export const ReservationHoldCleanupLive =
-  ReservationHoldCleanupService.Default.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        UnpaidHoldRelease.Default,
-        ProviderPaymentFinalizationService.Default.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              fulfillingOrderHandlers(),
-              PaymentAttemptRepository.Default
-            )
-          ),
-          Layer.provide(LatePaymentRecoveryRepository.Default),
-          Layer.provide(queueServices(ConfiguredCloudTasksPublisher))
+export const ReservationHoldCleanupLive = Layer.unwrap(
+  Effect.map(
+    paymentFinalizationRuntime({
+      ...containerPaymentChannel,
+      provider: "fallback",
+    }),
+    (payments) =>
+      ReservationHoldCleanupService.Default.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            UnpaidHoldRelease.Default,
+            ProviderPaymentFinalizationService.Default,
+            WorkspaceDatabaseAdvisoryLock.Default
+          )
         ),
-        QrPaymentRepository.Default,
-        WorkspaceDatabaseAdvisoryLock.Default
+        Layer.provide(payments.layer),
+        Layer.provide(paymentRecords),
+        Layer.provide(ContainerDotypos)
       )
-    ),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        WorkspaceReservationRepository.Default,
-        PaymentLifecycleRepository.Default,
-        CheckoutAnalyticsLive,
-        WorkerPaymentProviders
-      )
-    ),
-    Layer.provide(
-      AccountingDocumentSnapshots.Default.pipe(
-        Layer.provide(AccountingSnapshotKeyService.Default)
-      )
-    ),
-    Layer.provide(ContainerDotypos),
-    Layer.provideMerge(WorkerCacheInvalidation),
-    Layer.provideMerge(WorkspaceDatabase.Default)
-  );
+  )
+).pipe(
+  Layer.provideMerge(WorkerCacheInvalidation),
+  Layer.provideMerge(WorkspaceDatabase.Default)
+);
 
 const holdSweepBatchLimit = 25;
 

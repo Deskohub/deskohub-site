@@ -1,8 +1,11 @@
 import { instant } from "@next/playwright";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { cookieBannerNecessaryOnlyButton } from "../legal-cookie-consent";
 import { isNotFoundPage } from "../not-found-page";
 import { enablePreviewAccess } from "../preview-access";
+import { workspaceE2ETimeouts } from "../timeouts";
 import { hasLoadedResource, requireBaseUrl } from "./navigation-test-helpers";
+import { preparePublicLegalBrowser } from "./public-account-legal-assertions";
 
 const reservationStepsName = "Reservation steps";
 // The date field's calendar button carries the date label in every family;
@@ -77,6 +80,40 @@ for (const navigation of directNavigationCases) {
     ).toBeVisible();
   });
 }
+
+test("the cookie banner leaves an open booking calendar open on a first visit", async ({
+  context,
+  page,
+}) => {
+  await preparePublicLegalBrowser(context);
+  // The banner waits for the session, so holding the answer opens the
+  // calendar first.
+  const session = Promise.withResolvers<void>();
+  await page.route("**/api/auth/get-session*", async (route) => {
+    await session.promise;
+    await route.continue();
+  });
+  await page.goto("/en-US/reservation/cowork");
+  const banner = cookieBannerNecessaryOnlyButton(page, "en-US");
+  const calendar = page
+    .getByRole("dialog", { name: "Reservation date" })
+    .getByRole("grid");
+
+  await page
+    .getByRole("button", { name: calendarButtonName("Reservation date") })
+    .click();
+  await expect(calendar).toBeVisible();
+  await expect(banner).toBeHidden();
+  session.resolve();
+
+  await expect(banner).toBeVisible({
+    timeout: workspaceE2ETimeouts.uiTransition,
+  });
+  // The banner's library last focuses it when its fade-in ends.
+  await expect(page.locator("#cc-main .cm")).toHaveCSS("opacity", "1");
+  await expect(calendar.locator(":focus")).toHaveCount(1);
+  await expect(calendar).toBeVisible();
+});
 
 test("serves the reservation status shell on direct navigation", async ({
   baseURL,

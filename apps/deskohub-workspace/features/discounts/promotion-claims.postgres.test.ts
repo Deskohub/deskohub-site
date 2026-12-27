@@ -102,8 +102,6 @@ const createDiscountCode = async (maxUses: number | null) => {
     db
       .insert(discountCodes)
       .values({
-        code: canonicalPromotionCodeSchema.make(`DC${uniqueSuffix()}`),
-        enabled: true,
         promotionCodeId,
         discountId: storedDiscount.id,
         maxUses,

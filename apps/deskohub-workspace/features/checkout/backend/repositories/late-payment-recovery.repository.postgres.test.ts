@@ -18,6 +18,7 @@ import {
   discounts,
   latePaymentRecoveries,
   paymentAttempts,
+  promotionCodes,
   workspaceReservations,
 } from "@/db/schema";
 import {
@@ -67,9 +68,9 @@ describe.skipIf(!testDatabase)(
         "delete from discount_applications where workspace_reservation_id = any($1)",
         [reservationIds]
       );
-      // Deleting a discount code also deletes its synced promotion code.
+      // Deleting a promotion also deletes its discount code.
       await testDatabase.pool.query(
-        "delete from discount_codes where discount_id = any($1)",
+        "delete from promotion_codes where id in (select promotion_code_id from discount_codes where discount_id = any($1))",
         [discountIds]
       );
       await testDatabase.pool.query(
@@ -200,14 +201,21 @@ describe.skipIf(!testDatabase)(
         })
       );
       const codeId = discountCodeIdSchema.make(`late-code-${input.id}`);
+      const promotionCodeId = promotionCodeIdSchema.make(codeId);
       await Effect.runPromise(
-        testDatabase.db.insert(discountCodes).values({
-          id: codeId,
+        testDatabase.db.insert(promotionCodes).values({
+          id: promotionCodeId,
+          kind: "discount",
           code: canonicalPromotionCodeSchema.make(
             `LATE-${input.id.toUpperCase()}`
           ),
           enabled: true,
-          promotionCodeId: promotionCodeIdSchema.make(codeId),
+        })
+      );
+      await Effect.runPromise(
+        testDatabase.db.insert(discountCodes).values({
+          id: codeId,
+          promotionCodeId,
           discountId,
         })
       );

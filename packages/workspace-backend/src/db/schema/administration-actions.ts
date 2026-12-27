@@ -19,9 +19,10 @@ import { cliSessions } from "./cli-authentication";
 import { quotedSqlList } from "./sql-list";
 
 /**
- * One administration request that could change state: the operation,
- * who called it, through which channel, and how it ended. It stores no
- * request input or output. A row stays when its channel is revoked.
+ * One administration request that could change state: the operation, the
+ * record it changed, who called it, through which channel, and how it
+ * ended. It stores no other request input or output. A row stays when its
+ * channel is revoked.
  */
 export const administrationActions = pgTable(
   "administration_actions",
@@ -30,6 +31,12 @@ export const administrationActions = pgTable(
     operation: text("operation")
       .notNull()
       .$type<AdministrationOperationReference>(),
+    /**
+     * The changed record's ID, whose kind the operation tells. Null when the
+     * request named none, changed several, or ended before creating one, and
+     * for rows from before the column.
+     */
+    changedRecordId: text("changed_record_id"),
     outcome: text("outcome").notNull().$type<AdministrationActionOutcome>(),
     /** The declared error's tag, for a `failed` outcome. */
     failure: text("failure"),

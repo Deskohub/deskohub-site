@@ -101,6 +101,7 @@ let publishedIdentity: AnalyticsAccountIdentity = pendingIdentity;
 let lastSettledIdentity: SettledIdentity | undefined;
 let lifecycleOverride: LifecycleOverride | undefined;
 let accountTransitionPending = false;
+let accountChanges = 0;
 let completedRefreshEpoch: number | undefined;
 let refreshEpoch = 0;
 let authorityRefreshPending = false;
@@ -274,6 +275,7 @@ const recordSettledIdentity = (identity: AnalyticsAccountIdentity): boolean => {
     lastSettledIdentity === undefined ||
     !sameIdentity(lastSettledIdentity, settledIdentity);
   lastSettledIdentity = settledIdentity;
+  if (changed) accountChanges += 1;
   return changed;
 };
 
@@ -459,6 +461,7 @@ const requestExternalRefresh = () => {
 
 const beginRemoteAccountTransition = () => {
   refreshEpoch += 1;
+  accountChanges += 1;
   if (!accountTransitionPending) {
     lifecycleOverride = "pending";
   }
@@ -525,6 +528,17 @@ export function getAnalyticsAccountIdentity(): AnalyticsAccountIdentity {
   return publishedIdentity;
 }
 
+/**
+ * Counts the times this browser's account changed or began to: a different
+ * settled identity, or an account transition here or in another tab. A check
+ * that is pending or fails changes nothing, so an equal count means the
+ * device is still signed in as it was, as far as anyone knows.
+ */
+export function countAnalyticsAccountChanges(): number {
+  syncAnalyticsIdentity();
+  return accountChanges;
+}
+
 export function subscribeAnalyticsAccountIdentity(
   listener: () => void
 ): () => void {
@@ -568,6 +582,7 @@ export function refreshAnalyticsAccountIdentity(options?: {
 
 export function beginAnalyticsAccountTransition(): void {
   refreshEpoch += 1;
+  accountChanges += 1;
   accountTransitionPending = true;
   lifecycleOverride = "pending";
   completedRefreshEpoch = undefined;
@@ -577,6 +592,7 @@ export function beginAnalyticsAccountTransition(): void {
 
 export function completeAnalyticsAccountSignOut(): void {
   refreshEpoch += 1;
+  accountChanges += 1;
   accountTransitionPending = false;
   lifecycleOverride = "anonymous";
   completedRefreshEpoch = undefined;

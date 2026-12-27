@@ -12,12 +12,15 @@ import type { LinkedCustomerAccount } from "../customer-account";
 import type {
   CustomerAccountLinkError,
   CustomerAccountLinkRepository,
+  PendingProvisioning,
 } from "./customer-account-link.repository";
-import { HeldCustomerAccount } from "./customer-account-sections";
+import {
+  type CustomerAccountSections,
+  HeldCustomerAccount,
+} from "./customer-account-sections";
 import type {
   CustomerDotyposAdapter,
   DotyposCustomerError,
-  ExactEmailCustomerMatch,
 } from "./customer-dotypos-adapter.service";
 
 const accessError = (
@@ -40,13 +43,15 @@ export type HeldCustomerAccountLinkSteps = {
   readonly isReviewAccount: (
     accountId: CustomerAccountId
   ) => Effect.Effect<boolean, EffectDrizzleQueryError>;
-  readonly classify: (
-    email: string
-  ) => Effect.Effect<ExactEmailCustomerMatch, DotyposCustomerError>;
+  readonly classify: CustomerDotyposAdapter["Service"]["classifyExactEmailCustomers"];
   readonly claimLink: CustomerAccountLinkRepository["Service"]["claim"];
   readonly pending: CustomerAccountLinkRepository["Service"]["pending"];
   readonly reserve: CustomerAccountLinkRepository["Service"]["reserve"];
   readonly hasPendingProvisioning: CustomerAccountLinkRepository["Service"]["hasPendingProvisioning"];
+  /** What became of a pending customer; one found inactive stays inactive. */
+  readonly settlePending: CustomerDotyposAdapter["Service"]["deletionTarget"];
+  readonly cancelPending: CustomerAccountLinkRepository["Service"]["cancelProvisioning"];
+  readonly withCustomerEmail: CustomerAccountSections["Service"]["withCustomerEmail"];
   readonly reactivate: (
     customerId: DotyposCustomerId,
     provisioningId: string
@@ -57,6 +62,7 @@ export type HeldCustomerAccountLinkSteps = {
 export const customerAccountLinkSteps = (
   links: CustomerAccountLinkRepository["Service"],
   dotypos: CustomerDotyposAdapter["Service"],
+  sections: Pick<CustomerAccountSections["Service"], "withCustomerEmail">,
   isReviewAccount: HeldCustomerAccountLinkSteps["isReviewAccount"]
 ): HeldCustomerAccountLinkSteps => ({
   findLink: links.find,
@@ -66,6 +72,9 @@ export const customerAccountLinkSteps = (
   pending: links.pending,
   reserve: links.reserve,
   hasPendingProvisioning: links.hasPendingProvisioning,
+  settlePending: dotypos.deletionTarget,
+  cancelPending: links.cancelProvisioning,
+  withCustomerEmail: sections.withCustomerEmail,
   reactivate: dotypos.reactivateCustomer,
 });
 
@@ -81,17 +90,13 @@ export type CustomerAccountLinkResolution = {
 };
 
 /**
- * Resolution steps for the account the enclosing section holds: an existing
- * link wins, then one usable exact-email Dotypos customer is reactivated if
- * expired and claimed. No match fails with `not-found`, which leaves profile
- * creation to the caller; every other outcome is the support state. A signup
- * referral is written with the link only when this claim creates it.
+ * The held account's existing link, or `unlinked` run under the login email's
+ * customer lock, so no booking or gift creates another customer for the email
+ * meanwhile. A linked account never waits for that lock.
  */
-export const resolveHeldCustomerAccountLink = Effect.fn(
-  "account.resolveHeldCustomerAccountLink"
-)(function* (
+export const existingLinkOr = Effect.fnUntraced(function* <A, E, R>(
   dependencies: HeldCustomerAccountLinkSteps,
-  signupReferral?: ReferralSignupIntent
+  unlinked: Effect.Effect<A, E, R>
 ) {
   const identity = yield* HeldCustomerAccount;
   const existingCustomerId = yield* dependencies
@@ -115,14 +120,50 @@ export const resolveHeldCustomerAccountLink = Effect.fn(
     return yield* customerAccountUnavailable("account.review");
   }
 
-  const pending = yield* dependencies
+  return yield* dependencies.withCustomerEmail(identity.email, unlinked);
+});
+
+/**
+ * Resolution steps for the account the enclosing section holds: an existing
+ * link wins, then `linkExactEmailCustomer`.
+ */
+export const resolveHeldCustomerAccountLink = Effect.fn(
+  "account.resolveHeldCustomerAccountLink"
+)((dependencies: HeldCustomerAccountLinkSteps) =>
+  existingLinkOr(dependencies, linkExactEmailCustomer(dependencies))
+);
+
+/**
+ * Links the held, unlinked account to the one usable exact-email Dotypos
+ * customer, reactivating it if expired. No match fails with `not-found`, which
+ * leaves profile creation to the caller; every other outcome is the support
+ * state. Runs under the login email's customer lock (`existingLinkOr`). A
+ * signup referral is written with the link only when this claim creates it.
+ */
+export const linkExactEmailCustomer = Effect.fn(
+  "account.linkExactEmailCustomer"
+)(function* (
+  dependencies: HeldCustomerAccountLinkSteps,
+  signupReferral?: ReferralSignupIntent
+) {
+  const identity = yield* HeldCustomerAccount;
+  const reserved = yield* dependencies
     .pending(identity.accountId)
     .pipe(Effect.mapError(mapCustomerAccountFailure("account-link.read")));
   const match = yield* dependencies
-    .classify(identity.email)
+    .classify(identity.email, reserved?.customerId)
     .pipe(
       Effect.mapError(mapCustomerAccountFailure("dotypos.customer-lookup"))
     );
+  // A current customer replaces a reserved one that is still expired. Reviving
+  // both would leave the email with two current customers.
+  const superseded =
+    reserved?.customerId &&
+    match.kind === "matched" &&
+    match.state === "active" &&
+    match.customerId !== reserved.customerId;
+  if (superseded) yield* releaseReservation(dependencies, reserved);
+  const pending = superseded ? null : reserved;
   // A missing or ambiguous search result cannot rule out a lost create.
   // Never fall through to a second POST or adopt a different customer.
   if (match.kind !== "matched") {
@@ -155,13 +196,13 @@ export const resolveHeldCustomerAccountLink = Effect.fn(
     pending?.id ??
     (match.state === "expired" ? crypto.randomUUID() : undefined);
   if (provisioningId && !pending?.customerId) {
-    const reserved = yield* dependencies
+    const bound = yield* dependencies
       .reserve(identity.accountId, {
         id: provisioningId,
         customerId: match.customerId,
       })
       .pipe(Effect.mapError(mapCustomerAccountFailure("account-link.claim")));
-    if (!reserved) return yield* accessError("link-required", "claimed");
+    if (!bound) return yield* accessError("link-required", "claimed");
   }
   if (match.state === "expired" && provisioningId) {
     yield* dependencies
@@ -192,4 +233,23 @@ export const resolveHeldCustomerAccountLink = Effect.fn(
     },
     autoLinked: true,
   } satisfies CustomerAccountLinkResolution;
+});
+
+/** Gives up a reserved customer once its reactivation can no longer land. */
+const releaseReservation = Effect.fnUntraced(function* (
+  dependencies: HeldCustomerAccountLinkSteps,
+  reservation: PendingProvisioning
+) {
+  const { accountId, email } = yield* HeldCustomerAccount;
+  const { active } = yield* dependencies
+    .settlePending(email, reservation)
+    .pipe(
+      Effect.mapError(mapCustomerAccountFailure("dotypos.customer-expiration"))
+    );
+  if (active) {
+    return yield* customerAccountUnavailable("dotypos.customer-lookup");
+  }
+  yield* dependencies
+    .cancelPending(accountId, reservation)
+    .pipe(Effect.mapError(mapCustomerAccountFailure("account-link.claim")));
 });

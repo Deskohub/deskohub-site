@@ -43,6 +43,7 @@ const heldPaidProgress = {
   reservationState: "held",
   fulfillmentState: "not_started",
   latePaymentRecoveryState: null,
+  withdrawn: false,
 } as const satisfies PaidFulfillmentProgress;
 
 const fulfillmentFailure = (
@@ -281,6 +282,15 @@ describe("paid fulfillment queue", () => {
       { fulfillmentState: "not_started", reservationState: "cancelled" },
       "reservation_cancelled",
     ],
+    [
+      "a booking its customer withdrew from",
+      {
+        fulfillmentState: "processing",
+        reservationState: "confirmed",
+        withdrawn: true,
+      },
+      "reservation_withdrawn",
+    ],
     ["a fulfilled order", {}, "fulfillment_settled"],
     [
       "an unpaid order",
@@ -423,7 +433,7 @@ describe("paid fulfillment queue", () => {
     );
 
     expect(selectStalledPaidFulfillments).toHaveBeenCalledWith({
-      updatedBefore: Temporal.Instant.from("2026-10-11T05:45:00Z"),
+      updatedBefore: Temporal.Instant.from("2026-10-11T05:55:00Z"),
       limit: 25,
     });
     expect(fulfillPaidOrder.mock.calls.map(([orderId]) => orderId)).toEqual(

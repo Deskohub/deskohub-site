@@ -21,6 +21,8 @@ export type WebSignInOperation =
   | "google";
 
 export type WebSignInFailureReason =
+  /** Better Auth refused the address; it takes fewer than the Workspace. */
+  | "invalid-email"
   /** BotID judged the request automated. */
   | "automated"
   | "rate-limited"
@@ -66,6 +68,8 @@ export interface WebSignInErrorAnswer {
 export class WebSignInFailure extends Data.TaggedError("WebSignInFailure")<{
   readonly operation: WebSignInOperation;
   readonly reason: WebSignInFailureReason;
+  /** The attempt refused the account it signed in to and signed it out. */
+  readonly signedOut?: boolean;
   /**
    * When the server next accepts a sign-in email for the address. Only an
    * address-limit failure whose answer names a valid instant carries it; an
@@ -104,6 +108,7 @@ const webSignInFailureReason = (
   if (code === "BOT_DETECTED") return "automated";
   switch (operation) {
     case "send-email":
+      if (code === "VALIDATION_ERROR") return "invalid-email";
       if (status !== 429) return "failed";
       return code === "SIGN_IN_EMAIL_LIMIT_REACHED"
         ? "address-limit"

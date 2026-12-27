@@ -19,7 +19,8 @@ type PaidFulfillmentQueueProgress = Data.TaggedEnum<{
       | "reservation_not_paid"
       | "fulfillment_settled"
       | "late_payment_recovery_settled"
-      | "reservation_cancelled";
+      | "reservation_cancelled"
+      | "reservation_withdrawn";
   };
   /** Fulfillment can still progress, so the message is redelivered. */
   Pending: {
@@ -121,6 +122,11 @@ const describePaidFulfillmentProgress = (
   if (!claimableFulfillmentStates[progress.fulfillmentState]) {
     return PaidFulfillmentQueueProgress.Settled({
       reason: "fulfillment_settled",
+    });
+  }
+  if (progress.withdrawn) {
+    return PaidFulfillmentQueueProgress.Settled({
+      reason: "reservation_withdrawn",
     });
   }
   return describeClaimableFulfillmentProgress(progress);

@@ -1,6 +1,4 @@
-import catalog from "@deskohub/i18n/messages/reservations/cs-CZ.json" with {
-  type: "json",
-};
+import * as m from "@deskohub/i18n/paraglide/messages";
 import {
   type WorkspaceCoworkProductTier,
   type WorkspaceProductMonitorOption,
@@ -13,25 +11,25 @@ import {
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
 
 const tierTitles = {
-  "open-space": catalog.reservationOpenSpaceTitle,
-  "reserved-desk": catalog.reservationReservedDeskTitle,
-  basic: catalog.reservationTierBasicTitle,
-  plus: catalog.reservationTierCoworkTitle,
-  profi: catalog.reservationTierProfiTitle,
-} satisfies Record<WorkspaceCoworkProductTier, string>;
+  "open-space": m.reservationOpenSpaceTitle,
+  "reserved-desk": m.reservationReservedDeskTitle,
+  basic: m.reservationTierBasicTitle,
+  plus: m.reservationTierCoworkTitle,
+  profi: m.reservationTierProfiTitle,
+};
 
 export const getWorkspaceProductTierTitle = (
   tier: WorkspaceCoworkProductTier
-) => tierTitles[tier];
+) => tierTitles[tier]({}, { locale: staffLocale });
 
 export const getWorkspaceMeetingRoomProductTitle = () =>
-  catalog.reservationTierMeetingRoomTitle;
+  m.reservationTierMeetingRoomTitle({}, { locale: staffLocale });
 
 export const getWorkspaceOfficeProductTitle = () =>
-  catalog.reservationOfficeProductTitle;
+  m.reservationOfficeProductTitle({}, { locale: staffLocale });
 
 export const getWorkspaceTableProductTitle = () =>
-  catalog.reservationTableProductTitle;
+  m.reservationTableProductTitle({}, { locale: staffLocale });
 
 const monitorResolutionLabels = { qhd: "QHD", "4k": "4K" };
 
@@ -45,32 +43,18 @@ export const getWorkspaceProductMonitorTitle = (
     unit: "inch",
     unitDisplay: "narrow",
   }).format(sizeInches);
-  return catalog.reservationMonitorSetupTitle
-    .replace("{count}", String(count))
-    .replace("{size}", size)
-    .replace("{resolution}", monitorResolutionLabels[resolution]);
+  return m.reservationMonitorSetupTitle(
+    { count, size, resolution: monitorResolutionLabels[resolution] },
+    { locale: staffLocale }
+  );
 };
-
-const hoursPluralRules = new Intl.PluralRules(staffLocale);
-const hours = catalog.reservationMeetingRoomDurationHours[0]?.match;
 
 export const getWorkspaceMeetingRoomDurationLabel = (
   duration: MeetingRoomReservationDuration
-) => {
-  if (isMeetingRoomWholeDayReservationDuration(duration)) {
-    return catalog.reservationMeetingRoomDurationWholeDay;
-  }
-  const category = hoursPluralRules.select(duration.amount);
-  const templates = {
-    one: hours?.["countPlural=one"],
-    few: hours?.["countPlural=few"],
-  };
-  const template =
-    category === "one" || category === "few"
-      ? templates[category]
-      : hours?.["countPlural=other"];
-  return (
-    template?.replace("{count}", String(duration.amount)) ??
-    String(duration.amount)
-  );
-};
+) =>
+  isMeetingRoomWholeDayReservationDuration(duration)
+    ? m.reservationMeetingRoomDurationWholeDay({}, { locale: staffLocale })
+    : m.reservationMeetingRoomDurationHours(
+        { count: duration.amount },
+        { locale: staffLocale }
+      );

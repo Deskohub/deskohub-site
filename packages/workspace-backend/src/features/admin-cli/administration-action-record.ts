@@ -11,7 +11,10 @@ import {
   type AdministrationActionEnd,
   AdministrationActionLog,
 } from "@deskohub/workspace-backend/features/admin-cli/administration-action-log.service";
-import { CurrentAdministrationAction } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
+import {
+  type AdministrationVerdict,
+  CurrentAdministrationAction,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import { mapServiceFailure } from "@deskohub/workspace-domain/features/admin-cli/administration-api-failure";
 import { administrationContractCodec } from "@deskohub/workspace-domain/features/admin-cli/administration-contract-codec";
 import {
@@ -26,12 +29,18 @@ import {
   Ref,
   Schema,
 } from "effect";
-import { HttpServerRequest } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 import {
   HttpApi,
   type HttpApiEndpoint,
   type HttpApiGroup,
 } from "effect/http-api";
+import {
+  type AdministrationChange,
+  administrationChange,
+  reportsItsVerdict,
+  storableRecordId,
+} from "./administration-changes";
 
 /** How long recording a request's end may hold its response. */
 const finishTimeout = "5 seconds";
@@ -56,7 +65,14 @@ export const AdministrationActionRecordLive = Layer.effect(
           Option.match({
             onNone: () => httpEffect,
             onSome: (operation) =>
-              recordAdministrationAction(operation, httpEffect).pipe(
+              requestFields.pipe(
+                Effect.flatMap((fields) =>
+                  recordAdministrationAction(
+                    administrationChange(operation, fields),
+                    httpEffect,
+                    mapServiceFailure
+                  )
+                ),
                 Effect.provideService(AdministrationActionLog, log)
               ),
           })
@@ -65,26 +81,59 @@ export const AdministrationActionRecordLive = Layer.effect(
   })
 );
 
-/** Records an operation before it runs and records how it ended. */
+type ActionStart = ReturnType<AdministrationActionLog["Service"]["start"]>;
+
+/**
+ * Records a change before it runs and records how it ended. When the start
+ * can't be recorded, nothing runs and the call fails with what `unrecorded`
+ * makes of the failure, in the words of the caller's own channel.
+ *
+ * A change whose answer can say that nothing changed reports its verdict. If
+ * it returns without one, the record stays `started` and the gap is logged:
+ * an unknown end must not read as a success.
+ */
 export const recordAdministrationAction = Effect.fn(
   "AdministrationActionRecord.record"
-)(function* <A, E, R>(
-  operation: AdministrationOperationReference,
-  effect: Effect.Effect<A, E, R>
+)(function* <A, E, R, Refusal>(
+  { operation, changedRecordId }: AdministrationChange,
+  effect: Effect.Effect<A, E, R>,
+  unrecorded: (
+    start: ActionStart
+  ) => Effect.Effect<Effect.Success<ActionStart>, Refusal>
 ) {
   const log = yield* AdministrationActionLog;
   const caller = yield* CurrentAdministrationCaller;
-  const id = yield* log.start({ operation, caller }).pipe(mapServiceFailure);
-  const replayed = yield* Ref.make(false);
+  const id = yield* log
+    .start({ operation, changedRecordId, caller })
+    .pipe(unrecorded);
+  const report = yield* Ref.make<AdministrationActionReport>({
+    replayed: false,
+  });
   return yield* effect.pipe(
     Effect.provideService(CurrentAdministrationAction, {
       id,
-      markReplayed: Ref.set(replayed, true),
+      markReplayed: Ref.update(report, (reported) => ({
+        ...reported,
+        replayed: true,
+      })),
+      nameRecord: (recordId) =>
+        Ref.update(report, (reported) => ({
+          ...reported,
+          recordId: storableRecordId(recordId) ?? undefined,
+        })),
+      reportVerdict: (verdict) =>
+        Ref.update(report, (reported) => ({ ...reported, verdict })),
     }),
     Effect.onExit((exit) =>
-      Ref.get(replayed).pipe(
-        Effect.flatMap((wasReplayed) =>
-          log.finish(id, endOf(exit, wasReplayed))
+      Ref.get(report).pipe(
+        Effect.flatMap((reported) =>
+          Option.match(endOf(operation, exit, reported), {
+            onNone: () =>
+              Effect.logError("Administration action reported no verdict").pipe(
+                Effect.annotateLogs({ actionId: id, operation })
+              ),
+            onSome: (end) => log.finish(id, end, reported.recordId),
+          })
         ),
         Effect.timeout(finishTimeout),
         Effect.catchCause(() =>
@@ -97,6 +146,13 @@ export const recordAdministrationAction = Effect.fn(
     )
   );
 });
+
+/** What the running change reported about itself. */
+interface AdministrationActionReport {
+  readonly replayed: boolean;
+  readonly recordId?: string | undefined;
+  readonly verdict?: AdministrationVerdict | undefined;
+}
 
 /**
  * The operation a request records, or none for a read, a dry run or a
@@ -180,6 +236,20 @@ const requestBody = HttpServerRequest.HttpServerRequest.pipe(
 );
 
 /**
+ * The request's body fields and path parameters, by name, before the
+ * endpoint decodes them. A parameter wins over a body field of its name, as
+ * the parameter is what picks the record.
+ */
+const requestFields = Effect.gen(function* () {
+  const body = yield* requestBody;
+  const route = yield* Effect.serviceOption(HttpRouter.RouteContext);
+  return {
+    ...(Predicate.isObject(body) && body),
+    ...Option.getOrUndefined(route)?.params,
+  };
+});
+
+/**
  * Whether the request runs its operation as the dry run its contract
  * declares as the preview: the body decodes to `dryRun: true` with the
  * payload schema the endpoint picks for the request's JSON media type and
@@ -235,25 +305,53 @@ const mediaTypeOf = (request: HttpServerRequest.HttpServerRequest) =>
 /** A declared administration error: every one is a tagged schema class. */
 const TaggedError = Schema.Struct({ _tag: Schema.NonEmptyString });
 
+/**
+ * How the action ended, or none when its answer needed a verdict and it
+ * reported none.
+ */
 const endOf = (
+  operation: AdministrationOperationReference,
   exit: Exit.Exit<unknown, unknown>,
-  replayed: boolean
-): AdministrationActionEnd => {
+  { replayed, verdict }: AdministrationActionReport
+): Option.Option<AdministrationActionEnd> => {
+  const reportedFailure = Predicate.isObject(verdict)
+    ? verdict.failed
+    : undefined;
   if (Exit.isSuccess(exit)) {
-    return { outcome: replayed ? "replayed" : "succeeded" };
+    if (reportedFailure !== undefined) {
+      return Option.some({ outcome: "failed", failure: reportedFailure });
+    }
+    if (replayed || verdict === "unchanged") {
+      return Option.some({ outcome: "replayed" });
+    }
+    if (verdict === "pending") return Option.some({ outcome: "pending" });
+    return verdict === undefined && reportsItsVerdict(operation)
+      ? Option.none()
+      : Option.some({ outcome: "succeeded" });
   }
   return Cause.findErrorOption(exit.cause).pipe(
     Option.match({
-      onSome: (error): AdministrationActionEnd => ({
-        outcome: "failed",
-        failure: Schema.decodeUnknownOption(TaggedError)(error).pipe(
-          Option.match({ onNone: () => "unknown", onSome: ({ _tag }) => _tag })
-        ),
-      }),
+      onSome: (error): AdministrationActionEnd => {
+        if (verdict === "changed-then-failed") return { outcome: "succeeded" };
+        if (verdict === "pending") return { outcome: "pending" };
+        return {
+          outcome: "failed",
+          // The change's own word for its failure is the same on every channel.
+          failure:
+            reportedFailure ??
+            Schema.decodeUnknownOption(TaggedError)(error).pipe(
+              Option.match({
+                onNone: () => "unknown",
+                onSome: ({ _tag }) => _tag,
+              })
+            ),
+        };
+      },
       onNone: (): AdministrationActionEnd =>
         Cause.hasDies(exit.cause)
           ? { outcome: "defect" }
           : { outcome: "interrupted" },
-    })
+    }),
+    Option.some
   );
 };

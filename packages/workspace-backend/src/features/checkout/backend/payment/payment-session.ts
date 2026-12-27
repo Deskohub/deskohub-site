@@ -216,18 +216,31 @@ export const makeStartPaymentSession = (
         const hostedPaymentPage = yield* prepared.create.pipe(
           Effect.tapError(
             Effect.fnUntraced(function* (cause) {
+              const providerStatus = cause.creationFailureStatus;
               if (!cause.creationRejection) {
                 yield* Effect.logError(
                   "Ambiguous hosted payment page creation failure retained the active attempt",
                   {
                     orderId: input.orderId,
                     paymentAttemptId: attempt.id,
-                    errorTag: cause.transportErrorTag ?? cause._tag,
+                    providerStatus,
                   }
                 );
+                if (providerStatus === undefined) return;
+                // The session's own failure is the answer, recorded or not.
+                yield* handler
+                  .recordSessionFailure({ id: attempt.id, providerStatus })
+                  .pipe(
+                    Effect.catch((recordingCause) =>
+                      Effect.logWarning(
+                        "Hosted payment page creation failure could not be recorded",
+                        { ...paymentAttemptLogFields(attempt), recordingCause }
+                      )
+                    )
+                  );
                 return;
               }
-              const { failureCode, providerStatus } = cause.creationRejection;
+              const { failureCode } = cause.creationRejection;
               const requestNotSent =
                 failureCode === NEXI_HPP_REQUEST_NOT_SENT_FAILURE_CODE;
               const fallback =
@@ -245,7 +258,7 @@ export const makeStartPaymentSession = (
                 failureCode: fallback
                   ? NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
                   : failureCode,
-                providerStatus,
+                ...(providerStatus !== undefined && { providerStatus }),
                 ...(requestNotSent && {
                   fromAttemptStates: ["created"],
                   requireTransition: true,

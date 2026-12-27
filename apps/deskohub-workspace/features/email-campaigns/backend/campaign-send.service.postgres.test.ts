@@ -7,15 +7,20 @@ import {
   EmailDeliveryIdSchema,
   type EmailMessage,
   type EmailSendResult,
+  EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
+import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { NodeCrypto } from "@effect/platform-node";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { emails } from "@/db/schema";
+import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import type { AudienceFilter } from "../audience-filter";
 import type { CampaignLocalizedContent } from "../body/campaign-content";
+import { hashCampaignContent } from "../body/campaign-content-hash";
 import type { CampaignId } from "../campaign-identifiers";
 import type { CampaignRecipientStatus } from "../campaign-states";
 import { CampaignFallbackContentMissing } from "../errors";
@@ -39,6 +44,8 @@ import {
   seedAutomatedSend,
   seedAutomationVersion,
   seedCampaignSend,
+  seedPublishedEmail,
+  writtenEmailDocumentFixture,
 } from "./email-campaigns.test-utils";
 import { OnceCampaignLifecycle } from "./once-campaign-lifecycle";
 
@@ -104,12 +111,15 @@ describe.skipIf(!testDatabase)(
     let sentEmails: EmailMessage[] = [];
     let enqueued: CampaignDeliveryAttempt[] = [];
     let queueAvailable = true;
+    /** How many more test emails the provider accepts. */
+    let acceptedEmails = Number.POSITIVE_INFINITY;
     let resolvedEmails: readonly string[] = [];
 
     beforeEach(() => {
       sentEmails = [];
       enqueued = [];
       queueAvailable = true;
+      acceptedEmails = Number.POSITIVE_INFINITY;
       resolvedEmails = [testEmailAddress("ada"), testEmailAddress("bob")];
     });
 
@@ -148,14 +158,19 @@ describe.skipIf(!testDatabase)(
             }),
             Layer.mock(EmailServiceTag, {
               send: (message) =>
-                Effect.sync((): EmailSendResult => {
+                Effect.suspend(() => {
+                  if (sentEmails.length >= acceptedEmails) {
+                    return Effect.fail(
+                      new EmailServiceError("synthetic provider failure")
+                    );
+                  }
                   sentEmails.push(message);
-                  return {
+                  return Effect.succeed<EmailSendResult>({
                     id: EmailDeliveryIdSchema.make(`test-${sentEmails.length}`),
                     status: "sent",
                     provider: "test",
                     timestamp: new Date(),
-                  };
+                  });
                 }),
             }),
             Layer.succeed(CampaignSendQueueService, {
@@ -235,6 +250,27 @@ describe.skipIf(!testDatabase)(
       );
       campaignIds.push(campaign.id);
       return campaign;
+    };
+
+    /** What the stored record of one administrator change says. */
+    const recorded = async <A, E>(
+      operation:
+        | "campaigns.testSendCampaign"
+        | "campaigns.sendCampaign"
+        | "campaigns.retryCampaign",
+      change: (sends: CampaignSendService["Service"]) => Effect.Effect<A, E>
+    ) => {
+      const administrator = await Effect.runPromise(
+        workspaceFixtures(testDatabase.db).account("campaign-records")
+      );
+      const { record } = await Effect.runPromise(
+        storedActionOf(
+          operation,
+          administrator,
+          Effect.flatMap(CampaignSendService, change)
+        ).pipe(Effect.provide(services), Effect.provide(testDatabase.layer))
+      );
+      return record;
     };
 
     const testSend = (campaignId: CampaignId, extraRecipients: string[] = []) =>
@@ -326,6 +362,103 @@ describe.skipIf(!testDatabase)(
       );
       expect(await sendCount(campaign.id)).toBe(0);
       expect(await sendStatus(campaign.id)).toEqual(Option.none());
+    });
+
+    describe("a draft moved to a written library email", () => {
+      /** Replaces the draft's own texts with a library email that says the same. */
+      const moveToLibrary = async (
+        campaignId: CampaignId,
+        content: CampaignLocalizedContent
+      ) => {
+        const email = await seedPublishedEmail(testDatabase.db, {
+          document: writtenEmailDocumentFixture({
+            purpose: "marketing",
+            content,
+          }),
+        });
+        await testDatabase.pool.query(
+          "update email_campaigns set email_id = $2, content = '{}'::jsonb where id = $1",
+          [campaignId, email.emailId]
+        );
+        return email;
+      };
+
+      test("sends with the code its own texts were tested with, freezing the email", async () => {
+        const campaign = await createDraft();
+        await testSend(campaign.id);
+        const code = mailedCode();
+        const email = await moveToLibrary(campaign.id, bilingualContent);
+
+        const exit = await send(campaign.id, code);
+
+        expect(Exit.isSuccess(exit)).toBe(true);
+        const { rows } = await testDatabase.pool.query(
+          "select frozen_email_version_id, content_hash from email_campaign_sends where campaign_id = $1",
+          [campaign.id]
+        );
+        expect(rows).toEqual([
+          {
+            frozen_email_version_id: email.versionId,
+            content_hash: hashCampaignContent({
+              purpose: "marketing",
+              templateKey: "workspace",
+              locales: bilingualContent,
+            }),
+          },
+        ]);
+      });
+
+      test("mails the same test emails, apart from the code", async () => {
+        const campaign = await createDraft();
+        const testEmails = async () => {
+          sentEmails = [];
+          expect(Exit.isSuccess(await testSend(campaign.id))).toBe(true);
+          return JSON.stringify(sentEmails).replaceAll(mailedCode(), "CODE");
+        };
+        const own = await testEmails();
+        await moveToLibrary(campaign.id, bilingualContent);
+
+        expect(await testEmails()).toBe(own);
+      });
+
+      test("refuses content that doesn't reach the whole audience", async () => {
+        const campaign = await createDraft({
+          content: englishOnlyContent,
+          audienceFilter: englishOnlyFilter,
+        });
+        await testSend(campaign.id);
+        const code = mailedCode();
+        const [email] = await Effect.runPromise(
+          testDatabase.db
+            .insert(emails)
+            .values({ title: "English only", draft: {} })
+            .returning({ id: emails.id })
+        );
+        // A moved draft may lack the Czech that publishing requires.
+        await testDatabase.pool.query(
+          "insert into email_versions (email_id, version_number, document, required_value_names) values ($1, 1, $2, '{}')",
+          [
+            email?.id,
+            writtenEmailDocumentFixture({
+              purpose: "marketing",
+              content: englishOnlyContent,
+            }),
+          ]
+        );
+        await testDatabase.pool.query(
+          "update email_campaigns set email_id = $2, content = '{}'::jsonb where id = $1",
+          [campaign.id, email?.id]
+        );
+        await testDatabase.pool.query(
+          "update email_campaign_audiences set filter = $2 where id = $1",
+          [campaign.audienceId, everyoneFilter]
+        );
+
+        expect(failure(await send(campaign.id, code))).toMatchObject({
+          _tag: "CampaignFallbackContentMissing",
+        });
+        expect(await sendCount(campaign.id)).toBe(0);
+      });
     });
 
     test("refuses a test send to an address outside the test domain", async () => {
@@ -438,6 +571,50 @@ describe.skipIf(!testDatabase)(
       const retried = await retry(campaign.id);
       expect(Exit.isSuccess(retried) && retried.value.retriedCount).toBe(2);
       expect(await storedStatus(campaign.id)).toBe("sending");
+    });
+
+    test("a send's record follows the queue, and a test send's its emails", async () => {
+      const { id: campaignId } = await createDraft();
+      const testSendRecord = () =>
+        recorded("campaigns.testSendCampaign", (sends) =>
+          sends.testSend({ campaignId, extraRecipients: [] })
+        );
+      const sendRecord = (confirmationCode: string) =>
+        recorded("campaigns.sendCampaign", (sends) =>
+          sends.send({ campaignId, confirmationCode })
+        );
+      const retryRecord = () =>
+        recorded("campaigns.retryCampaign", (sends) =>
+          sends.retryUndelivered({ campaignId })
+        );
+
+      acceptedEmails = 1;
+      expect(await testSendRecord()).toBe(
+        "failed: CampaignEmailDeliveryFailed"
+      );
+      expect(sentEmails).toHaveLength(1);
+      acceptedEmails = Number.POSITIVE_INFINITY;
+      expect(await testSendRecord()).toBe("succeeded");
+
+      queueAvailable = false;
+      expect(await sendRecord(mailedCode())).toBe(
+        "failed: CampaignDeliveryQueueFailed"
+      );
+      expect(await retryRecord()).toBe("failed: CampaignDeliveryQueueFailed");
+      queueAvailable = true;
+      expect(await retryRecord()).toBe("pending");
+      expect(await storedStatus(campaignId)).toBe("sending");
+      expect(await retryRecord()).toBe("failed: CampaignNotRetryable");
+      expect(await sendRecord(mailedCode())).toBe("failed: CampaignReadOnly");
+
+      const { id } = await createDraft();
+      await testSend(id);
+      expect(
+        await recorded("campaigns.sendCampaign", (sends) =>
+          sends.send({ campaignId: id, confirmationCode: mailedCode() })
+        )
+      ).toBe("pending");
+      expect(enqueued).toHaveLength(2);
     });
 
     test("retries only the undelivered recipients of a Failed campaign", async () => {

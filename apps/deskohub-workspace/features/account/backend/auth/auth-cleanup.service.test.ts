@@ -242,6 +242,7 @@ describe.skipIf(!testDatabase)("AuthCleanupService", () => {
       ...noAgentRows,
       agentRefreshReplays: 0,
       orphanedAccounts: 1,
+      unusedGiftLogins: 0,
     });
     expect(await readAccountDeletions(runId)).toEqual({
       "recent-orphan": false,

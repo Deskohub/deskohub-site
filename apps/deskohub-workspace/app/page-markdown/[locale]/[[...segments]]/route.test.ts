@@ -5,7 +5,7 @@ import { Effect, Layer } from "effect";
 import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
 import { DiscountReleaseGateService } from "@/features/discounts/discount-release-gate.service";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
-import { type Locale, m } from "@/features/i18n";
+import { getWorkspacePageUrl, type Locale, m } from "@/features/i18n";
 import { getLegalDocument } from "@/features/legal/content";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { PublishedPublicPagesService } from "@/features/public-pages/backend";
@@ -14,7 +14,11 @@ import {
   publicPages,
 } from "@/features/public-pages/public-page-definitions";
 import { publicPageMarkdown } from "@/features/public-pages/public-page-markdown";
-import { markdownPlainText } from "@/shared/markdown/markdown.test-utils";
+import { tableReservationPath } from "@/features/reservation/routes";
+import {
+  markdownLinkUrls,
+  markdownPlainText,
+} from "@/shared/markdown/markdown.test-utils";
 import { currencyCZK } from "@/shared/money/currencies";
 
 // Outside a Next.js render there is no cache to configure.
@@ -154,6 +158,31 @@ describe("public page Markdown route", () => {
     }
   );
 
+  describe.each([
+    ["home", undefined, m.landingOfferingPassesLink],
+    ["coworking", ["coworking"], m.coworkingComparePassesLink],
+    [
+      "coworking booking",
+      ["reservation", "cowork"],
+      m.passPurchaseOffersHeading,
+    ],
+  ] as const)("the %s page", (_page, segments, passesLabel) => {
+    test.each(["on", "off", "undecided"] as const)(
+      "links to the pass prices only when their global release is on (%s)",
+      async (release) => {
+        coworkPassesRelease = release;
+        const locale = "en-US";
+        const markdown = await (await getMarkdown(locale, segments)).text();
+
+        expect(
+          markdown.includes(
+            `[${passesLabel({}, { locale })}](https://workspace.deskohub.cz/pricing)`
+          )
+        ).toBe(release === "on");
+      }
+    );
+  });
+
   test("renders every page of the registry in every locale", async () => {
     for (const { pathname } of publicPages) {
       for (const locale of ["en-US", "cs-CZ"] as const) {
@@ -212,6 +241,20 @@ describe("public page Markdown route", () => {
       ({ pathname }) => pathname !== "/reservation/table"
     );
     expect((await getMarkdown("en-US", segments)).status).toBe(404);
+  });
+
+  test("the cowork booking page links the Team Table only while its page is released", async () => {
+    const segments = ["reservation", "cowork"];
+    const link = getWorkspacePageUrl(tableReservationPath);
+    const open = await getMarkdown("en-US", segments);
+    expect(markdownLinkUrls(await open.text())).toContain(link);
+
+    publishedPages = publicPages.filter(
+      ({ pathname }) => pathname !== tableReservationPath
+    );
+    const closed = await getMarkdown("en-US", segments);
+    expect(closed.status).toBe(200);
+    expect(markdownLinkUrls(await closed.text())).not.toContain(link);
   });
 
   test.each([

@@ -15,6 +15,7 @@ const restorationRefusalsByKey = {
   refund_check_failed: "refund_check_failed",
   table_unavailable: "table_unavailable",
   changed_in_dotypos: "changed_in_dotypos",
+  entry_unavailable: "entry_unavailable",
   dotypos_failed: "dotypos_failed",
   access_uncertain: "access_uncertain",
   details_unavailable: "details_unavailable",

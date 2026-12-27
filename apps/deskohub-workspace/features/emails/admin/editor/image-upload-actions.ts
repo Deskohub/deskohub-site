@@ -1,6 +1,7 @@
 "use server";
 
 import { Effect, Layer, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
@@ -45,6 +46,8 @@ const authorizeEmailImageUploadWorkflow = (
 const authorizeEmailImageUploadAction = defineAdministrationAction(
   {
     operation: "email-campaigns.admin.authorize-image-upload",
+    change: () =>
+      administrationRpcChange("AdminEmails.authorizeImageUpload", undefined),
     schema: Schema.toStandardSchemaV1(Schema.Undefined),
     failureCopy: emailsEditorActionFailureCopy,
     capabilities: Layer.empty,

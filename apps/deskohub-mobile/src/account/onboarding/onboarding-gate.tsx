@@ -1,3 +1,4 @@
+import { accountPhoneRegion } from "@deskohub/workspace-customer-api";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
 import { AsyncResult, type Atom } from "effect/reactivity";
@@ -17,16 +18,22 @@ import { QuietUpdateOffer } from "../../updates/update-offer-card";
 import { OnboardingSkeleton } from "../account-loading-skeleton";
 import {
   completeProfileAtom,
+  hasUnsavedChanges,
   profileSubmitState,
 } from "../profile/profile-save";
-import type { CompletionRequiredAccount } from "./onboarding-draft";
-import { completionDraftRecoveryAtom } from "./onboarding-edits";
+import type { OnboardingAccount } from "./onboarding-draft";
+import {
+  completionDraftRecoveryAtom,
+  completionEditsAtom,
+  completionUnsettledAtom,
+} from "./onboarding-edits";
 import { onboardingView } from "./onboarding-model";
 import { closeOnboarding, finishOnlyState } from "./onboarding-routes";
 
 /**
  * An onboarding step for the account as GET /account reads it: the step's
- * form while the account needs a profile; the finish once this flow
+ * form while the account needs a profile, or holds other details than the
+ * ones this flow couldn't confirm; the finish once this flow
  * created it, in place of the steps, so Back from the finish leaves
  * onboarding; and otherwise back to the screen onboarding opened over.
  * Only the step in view moves on, so one step navigates.
@@ -34,12 +41,14 @@ import { closeOnboarding, finishOnlyState } from "./onboarding-routes";
 export function OnboardingGate({
   children,
 }: {
-  readonly children: (account: CompletionRequiredAccount) => ReactNode;
+  readonly children: (account: OnboardingAccount) => ReactNode;
 }) {
   const locale = useAppLocale();
   const account = useAtomValue(accountAtom);
   const refresh = useAtomRefresh(accountAtom);
   const completion = profileSubmitState(useAtomValue(completeProfileAtom));
+  const unsettled = useAtomValue(completionUnsettledAtom);
+  const edits = useAtomValue(completionEditsAtom);
   const current = Option.getOrUndefined(AsyncResult.value(account));
   if (current === undefined)
     return (
@@ -56,17 +65,27 @@ export function OnboardingGate({
         </AsyncView>
       </ScrollScreen>
     );
-  if (current.kind === "completion-required")
+  const view = onboardingView({
+    account: current,
+    completion,
+    unsettled,
+    unsaved:
+      current.kind === "linked" &&
+      hasUnsavedChanges(edits, {
+        profile: current.profile,
+        phoneRegion: accountPhoneRegion(current.locale),
+      }),
+  });
+  if (
+    view === "form" &&
+    (current.kind === "completion-required" || current.kind === "linked")
+  )
     return (
       <OnboardingDraftGate account={account} refresh={refresh}>
         {children(current)}
       </OnboardingDraftGate>
     );
-  return onboardingView(current, completion) === "finish" ? (
-    <ShowFinish />
-  ) : (
-    <LeaveOnboarding />
-  );
+  return view === "finish" ? <ShowFinish /> : <LeaveOnboarding />;
 }
 
 function OnboardingDraftGate({

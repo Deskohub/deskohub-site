@@ -6,6 +6,7 @@ import {
   type AutomationFlow,
   AutomationStepId,
 } from "@deskohub/workspace-admin-api";
+import { AutomationRunTrigger } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-run-trigger";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -48,10 +49,11 @@ const occurrence = (
 ): AutomationTriggerOccurrence => ({
   dotyposCustomerId: customer(name),
   dedupKey: `${prefix}:${key}`,
-  kind: "schedule",
-  at: now.add({ minutes: minutesAfter }),
+  trigger: AutomationRunTrigger.Customer({
+    kind: "schedule",
+    at: now.add({ minutes: minutesAfter }),
+  }),
   eventId: null,
-  reservationId: null,
 });
 
 describe.skipIf(!database)("enterAutomationRuns on Postgres", () => {

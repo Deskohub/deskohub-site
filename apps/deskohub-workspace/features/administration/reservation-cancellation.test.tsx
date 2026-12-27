@@ -80,6 +80,10 @@ const fixtureReservationId = "01980000-0000-7000-8000-00000000abcd";
 const renderCancellation = async (
   props?: Partial<{
     canCancel: boolean;
+    dotyposCancellation: {
+      bookingUpdatedAt: string | null;
+      asksCancelledInTime: boolean;
+    } | null;
     reservationId: string;
     invoice: {
       invoiceNumber: string;
@@ -92,16 +96,23 @@ const renderCancellation = async (
   const { ReservationCancellation } = await import(
     "./reservation-cancellation"
   );
-  return render(
+  const element = (current: typeof props) => (
     <RouteLocaleProvider locale={locale}>
       <ReservationCancellation
         canCancel={true}
+        dotyposCancellation={null}
         invoice={null}
         reservationId={fixtureReservationId}
-        {...props}
+        {...current}
       />
     </RouteLocaleProvider>
   );
+  const view = render(element(props));
+  return {
+    ...view,
+    /** The page refreshed with these props. */
+    refresh: (current: typeof props) => view.rerender(element(current)),
+  };
 };
 
 const openDialog = async (view: ReturnType<typeof render>) => {
@@ -143,6 +154,73 @@ describe("ReservationCancellation", () => {
       confirmedConsequences: { invoice: false, customerNotice: false },
       reservationId: fixtureReservationId,
       sendCancellationEmail: true,
+    });
+  });
+
+  describe("a booking already cancelled in Dotypos", () => {
+    const bookingUpdatedAt = "2026-12-20T10:00:00.123456Z";
+    const finish = m.administrationReservationCancellationFinish(
+      {},
+      { locale: "en-US" }
+    );
+    const openFinish = async (asksCancelledInTime: boolean) => {
+      withActionOptions();
+      const view = await renderCancellation({
+        dotyposCancellation: { bookingUpdatedAt, asksCancelledInTime },
+      });
+      await act(async () => {
+        fireEvent.click(view.getByRole("button", { name: finish }));
+      });
+      return view;
+    };
+
+    test("is finished as staff saw it, without a question", async () => {
+      const view = await openFinish(false);
+      expect(
+        within(view.getByRole("dialog")).queryAllByRole("radio")
+      ).toHaveLength(0);
+
+      await submitDialog(view);
+
+      expect(submittedActionInput(execute.mock.calls)).toMatchObject({
+        dotyposCancellation: { bookingUpdatedAt },
+        sendCancellationEmail: true,
+      });
+    });
+
+    test.each([
+      [0, true],
+      [1, false],
+    ])(
+      "is finished only with an answer when seen late (choice %d)",
+      async (choice, cancelledInTime) => {
+        const view = await openFinish(true);
+        await submitDialog(view);
+        expect(execute).not.toHaveBeenCalled();
+
+        const radio = within(view.getByRole("dialog")).getAllByRole("radio")[
+          choice
+        ];
+        await act(async () => {
+          if (radio) fireEvent.click(radio);
+        });
+        await submitDialog(view);
+
+        expect(submittedActionInput(execute.mock.calls)).toMatchObject({
+          dotyposCancellation: { bookingUpdatedAt, cancelledInTime },
+        });
+      }
+    );
+
+    test("never turns into cancelling a booking restored while the dialog is open", async () => {
+      const view = await openFinish(false);
+      view.refresh({ dotyposCancellation: null });
+
+      await submitDialog(view);
+
+      expect(submittedActionInput(execute.mock.calls)).toMatchObject({
+        dotyposCancellation: { bookingUpdatedAt },
+      });
     });
   });
 

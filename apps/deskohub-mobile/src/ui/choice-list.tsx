@@ -5,6 +5,7 @@ import {
   radioCardStyle,
   radioGroupStyle,
 } from "./radio-card";
+import { type ChoiceArrowKeys, useChoiceGroup } from "./use-choice-group";
 
 export interface Choice<Value extends string> {
   readonly value: Value;
@@ -28,6 +29,7 @@ export function ChoiceList<Value extends string>({
   selected,
   onSelect,
   disabled = false,
+  arrowKeys,
 }: {
   /** Names the group for assistive technology. */
   readonly label: string;
@@ -35,7 +37,18 @@ export function ChoiceList<Value extends string>({
   readonly selected: Value | undefined;
   readonly onSelect: (value: Value) => void;
   readonly disabled?: boolean;
+  /** `focus` leaves the choice to Space and Enter, for one that saves at once. */
+  readonly arrowKeys?: ChoiceArrowKeys | undefined;
 }) {
+  const option = useChoiceGroup({
+    options: choices.map((choice) => ({
+      value: choice.value,
+      disabled: disabled || choice.disabled === true,
+    })),
+    selected,
+    onSelect,
+    arrowKeys,
+  });
   return (
     <View role="radiogroup" aria-label={label} style={radioGroupStyle}>
       {choices.map((choice) => {
@@ -44,11 +57,7 @@ export function ChoiceList<Value extends string>({
         return (
           <Pressable
             key={choice.value}
-            role="radio"
-            aria-checked={isSelected}
-            aria-disabled={isDisabled}
-            disabled={isDisabled}
-            onPress={() => onSelect(choice.value)}
+            {...option(choice.value)}
             style={({ pressed }) =>
               radioCardStyle({
                 checked: isSelected,

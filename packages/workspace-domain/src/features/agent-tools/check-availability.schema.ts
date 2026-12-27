@@ -23,7 +23,7 @@ export const checkAvailabilityResultSchema = Schema.Struct({
   family: workspaceReservationKindSchema,
   available: Schema.Boolean.annotate({
     description:
-      "Whether the whole selection looked free. For a Team Table request without times, whether any slot looked free for the requested size on that date.",
+      "Whether the whole selection looked free. For a Team Table request without times, whether a table that fits the group looked free at any time on that date.",
   }),
   days: Schema.Array(
     Schema.Struct({

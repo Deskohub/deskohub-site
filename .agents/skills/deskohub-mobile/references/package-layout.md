@@ -7,7 +7,9 @@ Paths are relative to `apps/deskohub-mobile`.
 - `app/` holds the Expo Router routes. `app/_layout.tsx` gates the signed-in
   routes and mounts analytics, locale, customer-data cleanup and the update
   banner. `app/(account)/(tabs)` holds the Today, Find space, My bookings and Account
-  tabs, drawn by the custom `TabBar` (`src/ui/tab-bar.tsx`); Find space's root is
+  tabs, listed once in `src/navigation/account-tabs.ts` (route name, address, icon
+  and title) for the custom `TabBar` (`src/ui/tab-bar.tsx`) and the wide-screen
+  `NavigationRail`; Find space's root is
   the choice of spaces, while booking a space and checkout stack outside the
   tab bar in `app/(account)/book`. A hidden tab (`href: null`) that gains
   focus redirects to the initial tab, so keep screens without the bar out of
@@ -33,6 +35,10 @@ Paths are relative to `apps/deskohub-mobile`.
   transport, the account-read budget, account scope and session recheck per
   signed-in account. Screens read through these Effect services, never with
   their own `fetch`.
+- A change the server answers unclearly (503, or no readable answer) may have
+  applied. Never report it as done or failed from that answer. Settle it in the
+  write with `whenUnclear` or `settleChange` (`customer-request.ts`): read what
+  the server holds now, then answer saved, not saved, or can't tell.
 - `messages/*.json` and `project.inlang/` are the Paraglide source (`en-US`
   base, `cs-CZ`); `i18n:compile` writes `src/i18n/paraglide/`, which is
   git-ignored, so compile before Metro, typecheck or tests (the Turbo tasks do

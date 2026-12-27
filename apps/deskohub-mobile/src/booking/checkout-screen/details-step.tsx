@@ -1,3 +1,4 @@
+import { getLocaleDefinition } from "@deskohub/i18n/locale-registry";
 import { Option } from "effect";
 import ExternalLink from "lucide-react-native/icons/external-link";
 import Pencil from "lucide-react-native/icons/pencil";
@@ -70,8 +71,8 @@ import {
   type InvoiceAddress,
   orderedProblems,
   problemsAfterChange,
+  selfToBook,
   validateDetails,
-  withRejectedSavedFields,
 } from "./details-form";
 
 const WebsiteCheckout: WithRequiredChildren<
@@ -141,6 +142,7 @@ export function DetailsStep(props: DetailsStepProps) {
     onContinue,
     onRetry,
     locale,
+    consentLocale,
     initialProblems = {},
   } = props;
   const draft =
@@ -192,7 +194,9 @@ export function DetailsStep(props: DetailsStepProps) {
       setScrollTo({ field });
     }
   }
-  const self = withRejectedSavedFields(profile.self, rejectedSaved);
+  // The server reads a phone in the language the checkout is created in.
+  const { phoneRegion } = getLocaleDefinition(consentLocale);
+  const self = selfToBook(profile.self, rejectedSaved, phoneRegion);
 
   useEffect(() => {
     if (scrollTo === null) return;
@@ -224,7 +228,11 @@ export function DetailsStep(props: DetailsStepProps) {
 
   const submit = () => {
     if (busy) return;
-    const validation = validateDetails({ ...profile, self }, draft);
+    const validation = validateDetails(
+      { ...profile, self },
+      draft,
+      phoneRegion
+    );
     if (validation._tag === "Invalid") {
       setProblems(validation.problems);
       const first = orderedProblems(validation.problems)[0];

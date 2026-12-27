@@ -186,7 +186,13 @@ export function MonthCalendar({
           disabled={disabled || !calendar.canGoPrevious}
           onPress={() => page(-1)}
         />
-        <Text variant="bodyStrong" aria-live="polite" style={styles.title}>
+        <Text
+          variant="bodyStrong"
+          aria-live="polite"
+          // Text doesn't map `aria-live` to Android's live region; View does.
+          accessibilityLiveRegion="polite"
+          style={styles.title}
+        >
           {monthTitle(calendar.month, locale)}
         </Text>
         <PageButton

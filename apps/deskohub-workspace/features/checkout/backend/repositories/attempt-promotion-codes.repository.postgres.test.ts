@@ -10,6 +10,7 @@ import {
   discountCodes,
   discounts,
   paymentAttempts,
+  promotionCodes,
 } from "@/db/schema";
 import {
   type PaymentAttemptId,
@@ -48,7 +49,7 @@ describe.skipIf(!postgres)(
         [reservationIds]
       );
       await postgres.pool.query(
-        "delete from discount_codes where discount_id = any($1)",
+        "delete from promotion_codes where id in (select promotion_code_id from discount_codes where discount_id = any($1))",
         [discountIds]
       );
       await postgres.pool.query("delete from discounts where id = any($1)", [
@@ -109,12 +110,19 @@ describe.skipIf(!postgres)(
         })
       );
       const codeId = discountCodeIdSchema.make(`retry-code-${input.id}`);
+      const promotionCodeId = promotionCodeIdSchema.make(codeId);
+      await Effect.runPromise(
+        postgres.db.insert(promotionCodes).values({
+          id: promotionCodeId,
+          kind: "discount",
+          code: canonicalPromotionCodeSchema.make(input.code),
+          enabled: true,
+        })
+      );
       await Effect.runPromise(
         postgres.db.insert(discountCodes).values({
           id: codeId,
-          code: canonicalPromotionCodeSchema.make(input.code),
-          enabled: true,
-          promotionCodeId: promotionCodeIdSchema.make(codeId),
+          promotionCodeId,
           discountId,
         })
       );

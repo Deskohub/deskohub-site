@@ -4,10 +4,13 @@ export { findReservationEntryClaim } from "./reservation-entry-claim";
 
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
+import type { PassStatus } from "@deskohub/workspace-domain/features/passes/pass";
 import type { PassTier } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
+  type AnyColumn,
   and,
   count,
   eq,
@@ -16,6 +19,7 @@ import {
   isNull,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { Data, Effect } from "effect";
@@ -24,11 +28,13 @@ import {
   WorkspaceTransaction,
 } from "../../../db/database.service";
 import { customerAccounts } from "../../../db/schema/customer-accounts";
+import { passAdministrationChanges } from "../../../db/schema/pass-administration-changes";
 import { passEntryClaims } from "../../../db/schema/pass-entry-claims";
 import { passPurchases } from "../../../db/schema/pass-purchases";
 import { workspaceReservations } from "../../../db/schema/workspace-reservations";
 import { WorkspaceLocks } from "../../../db/workspace-locks";
 import { hasClaimablePassOrder } from "./entry-pack-payment-eligibility";
+import { pendingPassChange } from "./pending-pass-change";
 import { getUnlimitedPassCoverageTiers } from "./unlimited-pass-window";
 
 export class EntryPackUnavailableError extends Data.TaggedError(
@@ -49,11 +55,16 @@ export type EntryPackWithdrawalCancellation = {
   readonly submittedOn: PlainDate;
 };
 
-/** Paid bookings through the withdrawal date are retained. Unspent holds end. */
+/**
+ * Paid bookings through the withdrawal date are retained. Unspent holds end.
+ * Takes one withdrawal's values, or its columns in a query over many.
+ */
 export const isEntryPackClaimCancelledByWithdrawal = ({
   passId,
   submittedOn,
-}: EntryPackWithdrawalCancellation) =>
+}:
+  | EntryPackWithdrawalCancellation
+  | { readonly passId: AnyColumn; readonly submittedOn: SQL }) =>
   and(
     eq(passEntryClaims.passId, passId),
     or(
@@ -232,34 +243,47 @@ export const reserveEntryPackClaim = Effect.fn("reserveEntryPackClaim")(
   }
 );
 
+/** The original author, pass and date of a reservation's released claim. */
+const findReleasedEntryPackClaim = Effect.fn("findReleasedEntryPackClaim")(
+  function* (reservationId: WorkspaceReservationId) {
+    const { db } = yield* WorkspaceTransaction;
+    const [claim] = yield* db
+      .select({
+        passId: passEntryClaims.passId,
+        date: passEntryClaims.date,
+        holderAccountId: workspaceReservations.authorAccountId,
+      })
+      .from(passEntryClaims)
+      .innerJoin(
+        workspaceReservations,
+        eq(workspaceReservations.id, passEntryClaims.reservationId)
+      )
+      .where(
+        and(
+          eq(passEntryClaims.reservationId, reservationId),
+          eq(passEntryClaims.status, "released")
+        )
+      );
+    if (!claim) return undefined;
+    if (!claim.holderAccountId) return yield* new EntryPackUnavailableError({});
+    return { ...claim, holderAccountId: claim.holderAccountId };
+  }
+);
+
+/** Fails when a released claim could not be re-admitted now. */
+export const checkReleasedEntryPackClaim = Effect.fn(
+  "checkReleasedEntryPackClaim"
+)(function* (reservationId: WorkspaceReservationId) {
+  const claim = yield* findReleasedEntryPackClaim(reservationId);
+  if (claim) yield* checkEntryPackClaim(reservationId, claim);
+});
+
 /** Re-admits only the original author, pass and date of a released claim. */
 export const reserveReleasedEntryPackClaim = Effect.fn(
   "reserveReleasedEntryPackClaim"
 )(function* (reservationId: WorkspaceReservationId) {
-  const { db } = yield* WorkspaceTransaction;
-  const [claim] = yield* db
-    .select({
-      passId: passEntryClaims.passId,
-      date: passEntryClaims.date,
-      holderAccountId: workspaceReservations.authorAccountId,
-    })
-    .from(passEntryClaims)
-    .innerJoin(
-      workspaceReservations,
-      eq(workspaceReservations.id, passEntryClaims.reservationId)
-    )
-    .where(
-      and(
-        eq(passEntryClaims.reservationId, reservationId),
-        eq(passEntryClaims.status, "released")
-      )
-    );
-  if (!claim) return;
-  if (!claim.holderAccountId) return yield* new EntryPackUnavailableError({});
-  yield* reserveEntryPackClaim(reservationId, {
-    ...claim,
-    holderAccountId: claim.holderAccountId,
-  });
+  const claim = yield* findReleasedEntryPackClaim(reservationId);
+  if (claim) yield* reserveEntryPackClaim(reservationId, claim);
 });
 
 export const releaseReservedEntryPackClaim = Effect.fn(
@@ -276,6 +300,94 @@ export const releaseReservedEntryPackClaim = Effect.fn(
       )
     );
 });
+
+/** A finished pack reopens with the entry; an ended one stays settled. */
+const takesEntriesBack = (status: PassStatus) =>
+  status === "active" || status === "depleted";
+
+/**
+ * Whether cancelling the booking in time would give an entry back. The change
+ * that cancels a pack still gives back those of the days after its request.
+ */
+export const hasReturnableEntry = Effect.fn("hasReturnableEntry")(function* (
+  db: WorkspaceDatabaseClient,
+  reservationId: WorkspaceReservationId
+) {
+  const [claim] = yield* db
+    .select({
+      packStatus: passPurchases.status,
+      date: passEntryClaims.date,
+      endingSince: passAdministrationChanges.requestedAt,
+    })
+    .from(passEntryClaims)
+    .innerJoin(passPurchases, eq(passPurchases.id, passEntryClaims.passId))
+    .leftJoin(
+      passAdministrationChanges,
+      and(
+        eq(passAdministrationChanges.passId, passPurchases.id),
+        sql`${passAdministrationChanges.change}->>'_tag' = 'cancel'`,
+        pendingPassChange
+      )
+    )
+    .where(
+      and(
+        eq(passEntryClaims.reservationId, reservationId),
+        eq(passEntryClaims.status, "consumed")
+      )
+    );
+  if (!claim) return false;
+  return (
+    takesEntriesBack(claim.packStatus) ||
+    (claim.endingSince !== null &&
+      claim.date > getWorkspaceDate(claim.endingSince).toString())
+  );
+});
+
+/** An entry given back to a pack the holder can still book with. */
+export type ReturnedPackEntry = {
+  /** The first date the pack no longer covers. */
+  readonly validUntil: PlainDate;
+};
+
+/**
+ * Gives a spent entry back to its pack and reopens a finished one. A
+ * withdrawn or cancelled pack gets none: ending the pack already settled what
+ * was used and releases its own bookings.
+ */
+export const returnSpentEntryPackClaim = Effect.fn("returnSpentEntryPackClaim")(
+  function* (reservationId: WorkspaceReservationId) {
+    const { db } = yield* WorkspaceTransaction;
+    const claim = yield* findReservationEntryClaim(db, reservationId);
+    if (claim?.status !== "consumed") return null;
+    const [pack] = yield* db
+      .select({
+        status: passPurchases.status,
+        validUntil: passPurchases.validUntil,
+      })
+      .from(passPurchases)
+      .where(eq(passPurchases.id, claim.passId))
+      .for("no key update");
+    if (!(pack && takesEntriesBack(pack.status))) return null;
+    const [returned] = yield* db
+      .update(passEntryClaims)
+      .set({ status: "released" })
+      .where(
+        and(
+          eq(passEntryClaims.reservationId, reservationId),
+          eq(passEntryClaims.status, "consumed")
+        )
+      )
+      .returning({ reservationId: passEntryClaims.reservationId });
+    if (!returned) return null;
+    if (pack.status === "depleted") {
+      yield* db
+        .update(passPurchases)
+        .set({ status: "active" })
+        .where(eq(passPurchases.id, claim.passId));
+    }
+    return { validUntil: pack.validUntil } satisfies ReturnedPackEntry;
+  }
+);
 
 /** Payment admission and spending serialize with withdrawal on the pack row. */
 export const lockEntryPackForPayment = Effect.fn("lockEntryPackForPayment")(
@@ -329,3 +441,18 @@ export const consumeEntryPackClaim = Effect.fn("consumeEntryPackClaim")(
       );
   }
 );
+
+/**
+ * Spends a returned entry again for the booking it paid, which has to qualify
+ * as a new one does. Whether there was a returned entry to take.
+ */
+export const retakeReturnedEntryPackClaim = Effect.fn(
+  "retakeReturnedEntryPackClaim"
+)(function* (reservationId: WorkspaceReservationId) {
+  const { db } = yield* WorkspaceTransaction;
+  const claim = yield* findReservationEntryClaim(db, reservationId);
+  if (claim?.status !== "released") return false;
+  yield* reserveReleasedEntryPackClaim(reservationId);
+  yield* consumeEntryPackClaim(reservationId);
+  return true;
+});

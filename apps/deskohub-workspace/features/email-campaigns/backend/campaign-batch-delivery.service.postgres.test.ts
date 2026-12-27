@@ -19,6 +19,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Exit, Fiber, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { customerMarketingConsents } from "@/db/schema";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   deliverProfile,
@@ -31,6 +32,7 @@ import {
   type CampaignSendId,
   campaignSendIdSchema,
 } from "../campaign-identifiers";
+import { campaignRecipientStatuses } from "../campaign-states";
 import {
   batchSendKinds,
   failureTagOf,
@@ -56,7 +58,7 @@ import {
  */
 const pinnedOneOffPayloadHashes = {
   replayed: "8c05cadec89241e0bc4ab73c76ad57c79e82ea0e37ef1e8e5cb1d16d1e75fb32",
-  inFlight: "a04e8d48a336c15ca59d0260d86e56402b07bd9fc1e1ca4598fa943bf20abeb9",
+  inFlight: "b9f887ab22de50c9180ad5edc309e0779a5b405dc058a70a886b2bb3a31c9fe9",
 } as const;
 
 /** Fixed sends, so their keys and payloads are fixed too. */
@@ -529,6 +531,79 @@ describe.skipIf(!database)(
             });
           return { harness, id, send, persist };
         };
+
+        test("only the attempt's pending recipients that none of its batches carries are unbatched", async () => {
+          const harness = makeBatchDeliveryHarness(database);
+          const ids = (names: readonly string[]) =>
+            names.map((name) => customerId(`${kind}-unbatched-${name}`));
+          const [batched, retried, ...unbatched] = ids([
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+          ]);
+          const settled = campaignRecipientStatuses.filter(
+            (status) => status !== "pending"
+          );
+          const recipient = (id: DotyposCustomerId | undefined) => ({
+            dotyposCustomerId: requireValue(id),
+            locale: "cs-CZ" as const,
+          });
+          const { campaignId, send } = await harness.seedSend({
+            kind,
+            purpose: "operational",
+            recipients: [batched, retried, ...unbatched, ...ids(settled)].map(
+              (id) => deliverProfile(requireValue(id))
+            ),
+          });
+          (kind === "one-off" ? campaignIds : automatedCampaignIds).push(
+            campaignId
+          );
+          await harness.persist({
+            kind,
+            send,
+            recipients: [recipient(batched), recipient(retried)],
+          });
+          for (const status of settled) {
+            await pool.query(
+              "update email_campaign_recipients set status = $3, skip_reason = $4 where send_id = $1 and dotypos_customer_id = $2",
+              [
+                send.sendId,
+                ids([status])[0],
+                status,
+                status === "skipped" ? "missing-email" : null,
+              ]
+            );
+          }
+          await pool.query(
+            "update email_campaign_recipients set delivery_attempt = 2 where send_id = $1 and dotypos_customer_id = $2",
+            [send.sendId, retried]
+          );
+
+          const expected = unbatched.map(recipient);
+          expect(await harness.listUnbatched(send)).toEqual(expected);
+          expect(await harness.listUnbatched(send, { limit: 2 })).toEqual(
+            expected.slice(0, 2)
+          );
+          // The batch of the first attempt doesn't hold back the retry.
+          expect(
+            await harness.listUnbatched({ ...send, deliveryAttempt: 2 })
+          ).toEqual([recipient(retried)]);
+          expect(
+            failureTagOf(await harness.ensureUnbatched(send, expected))
+          ).toBeUndefined();
+          for (const id of [batched, retried, ...ids(settled)]) {
+            expect(
+              failureTagOf(
+                await harness.ensureUnbatched(send, [
+                  ...expected,
+                  recipient(id),
+                ])
+              )
+            ).toBe("CampaignDeliveryIncomplete");
+          }
+        });
 
         test("an accepted first request settles its recipients sent", async () => {
           const { harness, id, send, persist } = await setUp({

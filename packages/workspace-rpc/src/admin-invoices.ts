@@ -1,4 +1,5 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
+import { administrationSources } from "@deskohub/workspace-admin-api/administration-source";
 import { Temporal } from "@js-temporal/polyfill";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
@@ -167,11 +168,7 @@ export const AdminInvoiceNotices = Schema.Struct({
   needsAttention: Schema.Boolean,
 });
 
-const AdministrationSource = Schema.Literals([
-  "admin-ui",
-  "dhw-cli",
-  "assistant",
-]);
+const AdministrationSource = Schema.Literals(administrationSources);
 
 export const AdminInvoiceCancellation = Schema.Struct({
   cancelledAt: Schema.String,
@@ -185,6 +182,11 @@ export const AdminInvoiceCancellation = Schema.Struct({
   notices: AdminInvoiceNotices,
 });
 
+/** The pass product named; absent from backends that predate it. */
+const passProduct = Schema.optionalKey(
+  Schema.NullOr(Schema.Literals(["entry-pack", "unlimited"]))
+);
+
 export const AdminInvoiceCancellationPlan = Schema.Struct({
   customerNotice: Schema.Literals(["owed", "not_owed"]),
   reservation: Schema.Literals([
@@ -193,6 +195,7 @@ export const AdminInvoiceCancellationPlan = Schema.Struct({
     "already_cancelled",
     "cancellation_in_progress",
   ]),
+  passStaysActive: passProduct,
 });
 
 /** A readable invoice as the Admin UI lists it. */
@@ -210,11 +213,10 @@ export const AdminInvoiceListItem = Schema.Struct({
     "pass-purchase",
     "reservation-request",
     "post-order-link",
-    "admin-ui",
-    "dhw-cli",
-    "assistant",
+    ...administrationSources,
     "legacy",
   ]),
+  passProduct,
   actor: Schema.NullOr(Schema.String),
   delivery: Schema.Struct({
     customer: DeliveryStatus,
@@ -379,6 +381,7 @@ export const AdminInvoiceCancellationPreview = Schema.Union([
     invoiceNumber: Schema.String,
     customerNotice: AdminInvoiceCancellationPlan.fields.customerNotice,
     reservation: Schema.NullOr(AdminInvoiceCancelledReservation),
+    passStaysActive: passProduct,
   }),
 ]);
 
@@ -486,6 +489,15 @@ export class AdminInvoiceCustomerRejected extends Schema.TaggedError<AdminInvoic
 export class AdminInvoiceCreationInProgress extends Schema.TaggedError<AdminInvoiceCreationInProgress>()(
   "AdminInvoiceCreationInProgress",
   {}
+) {}
+
+/**
+ * The provider accepted the invoice's email before, with other content, so it
+ * refused to send the retry. The recipient most likely has the earlier one.
+ */
+export class AdminInvoiceEmailAlreadyAccepted extends Schema.TaggedError<AdminInvoiceEmailAlreadyAccepted>()(
+  "AdminInvoiceEmailAlreadyAccepted",
+  { message: Schema.String }
 ) {}
 
 /** The invoice can't be cancelled as confirmed. */
@@ -609,7 +621,11 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
   Rpc.make("AdminInvoices.resendInvoice", {
     payload: AdminInvoiceRequest,
     success: Mutation(AdminInvoiceRetryResult),
-    error: Schema.Union([AdminInvoiceNotFound, AdminInvoicesUnavailable]),
+    error: Schema.Union([
+      AdminInvoiceNotFound,
+      AdminInvoiceEmailAlreadyAccepted,
+      AdminInvoicesUnavailable,
+    ]),
   }),
   Rpc.make("AdminInvoices.previewInvoiceCancellation", {
     payload: AdminInvoiceRequest,

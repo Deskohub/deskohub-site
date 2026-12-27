@@ -1,7 +1,6 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import type { PaymentReturnTarget } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import type { ReservationAuthorizationUnavailableError } from "../../../reservation/backend/reservation-authorization-error";
@@ -18,10 +17,7 @@ import {
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { getLatePaymentStatusKind } from "./checkout-reservation-status-kind";
 import { PaymentPageProviderStatus } from "./payment-page-provider-status";
-import {
-  decidePaymentPageReopening,
-  getPaymentPageToReopen,
-} from "./reusable-payment-attempt";
+import { findReopenablePaymentPage } from "./payment-page-reopening";
 
 /**
  * Why an order's payment page can't be opened again, each matching a status
@@ -112,23 +108,16 @@ const implementation = Effect.fnUntraced(function* (
     if (!attempt || attempt.workspaceReservationId !== reservation.id) {
       return closed("no_active_attempt");
     }
-    const page = getPaymentPageToReopen(attempt, yield* currentInstant);
-    if ("closed" in page) return closed(page.closed);
-    const observation = yield* providerStatus.observe({
+    const page = yield* findReopenablePaymentPage({
       attempt,
       reservation,
-    });
-    const decision = decidePaymentPageReopening(
-      attempt,
-      yield* currentInstant,
-      observation
-    );
-    return decision === "open"
-      ? ({
+    }).pipe(Effect.provideService(PaymentPageProviderStatus, providerStatus));
+    return "closed" in page
+      ? closed(page.closed)
+      : ({
           state: "opened",
           providerRedirectUrl: page.providerRedirectUrl,
-        } satisfies PaymentPageReopening)
-      : closed(decision);
+        } satisfies PaymentPageReopening);
   });
 
   const reopen = Effect.fn("CheckoutPaymentPageService.reopen")(

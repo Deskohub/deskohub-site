@@ -42,6 +42,7 @@ export const beginCustomerPassPurchase = Effect.fn(
     buyerProfile,
     orderId,
     supersedeOrderId,
+    discountCodeOrderId,
     ...details
   } = input;
   if (expectedBuyerAccountId !== undefined) {
@@ -76,6 +77,9 @@ export const beginCustomerPassPurchase = Effect.fn(
       ...(profile && { buyerProfile: profile }),
       ...(supersedeOrderId && {
         supersedeOrderId: orderIdSchema.make(supersedeOrderId),
+      }),
+      ...(discountCodeOrderId && {
+        discountCodeOrderId: orderIdSchema.make(discountCodeOrderId),
       }),
     })
     .pipe(

@@ -501,7 +501,7 @@ test("publication freezes selected field types and rejects incompatible historic
   ).toThrow();
 });
 
-test("typed list components select sorting and limits within the frozen source", () => {
+test("typed list components sort by a field the frozen source selects", () => {
   const values = [
     {
       name: "recent",
@@ -509,7 +509,6 @@ test("typed list components select sorting and limits within the frozen source",
         kind: "customer",
         path: ["activity", "reservations"],
         fields: [["id"]],
-        limit: 3,
       },
     },
   ];
@@ -533,9 +532,6 @@ test("typed list components select sorting and limits within the frozen source",
       ],
     })
   ).toThrow();
-  expect(() =>
-    publish({ ...document, values, structure: [{ ...component, limit: 4 }] })
-  ).toThrow();
 });
 
 test("unfinished inline values round-trip in drafts and cannot publish", () => {
@@ -555,48 +551,24 @@ test("unfinished inline values round-trip in drafts and cannot publish", () => {
   }
 });
 
-test("publication freezes source sorting separately from projected customer fields", () => {
-  const published = publish({
-    ...document,
-    values: [
-      {
-        name: "codes",
-        source: {
-          kind: "customer",
-          path: ["profile", "codes"],
-          fields: [["code"]],
-          sort: { path: ["createdAt"], direction: "desc" },
-          limit: 2,
-        },
-      },
-    ],
-  });
-  expect(published.values[0]?.customerSortShape).toEqual({
-    kind: "scalar",
-    type: "string",
-    nullable: false,
-    optional: false,
-  });
-  expect(published.values[0]?.customerShape).toMatchObject({
-    kind: "list",
-    element: { kind: "record", fields: { code: { type: "string" } } },
-  });
-  expect(
-    Object.keys(
-      published.values[0]?.customerShape?.kind === "list" &&
-        published.values[0].customerShape.element.kind === "record"
-        ? published.values[0].customerShape.element.fields
-        : {}
-    )
-  ).toEqual(["code"]);
-  const historical = Schema.decodeUnknownSync(EmailValueDefinition)({
-    name: "legacy_sort",
+test("a version published while values had their own sort still decodes with it", () => {
+  const historical = {
+    name: "codes",
     source: {
       kind: "customer",
       path: ["profile", "codes"],
       fields: [["code"]],
       sort: { path: ["createdAt"], direction: "desc" },
+      limit: 2,
     },
-  });
-  expect(historical.customerSortShape).toBeUndefined();
+    customerSortShape: {
+      kind: "scalar",
+      type: "string",
+      nullable: false,
+      optional: false,
+    },
+  } as const;
+  expect<unknown>(
+    Schema.decodeUnknownSync(EmailValueDefinition)(historical)
+  ).toEqual(historical);
 });

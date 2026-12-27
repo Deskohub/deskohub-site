@@ -13,6 +13,7 @@ import {
   type EmailId,
   type EmailVersionId,
 } from "@deskohub/workspace-admin-api";
+import type { AutomationRunTriggerRow } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-run-trigger";
 import { Effect, Fiber, Schema } from "effect";
 import type { WorkspaceDatabaseClient } from "@/db/database.service";
 import { emailCampaignAutomationRuns } from "@/db/schema";
@@ -46,7 +47,6 @@ import {
   drainAutomationUnitQueue,
   makeAutomationUnitQueueFake,
 } from "./automation-unit-queue.test-utils";
-import type { PassReminderRun } from "./pass-reminder-delivery";
 
 /** A Dotypos profile with a test-domain email. */
 export const deliverProfile = (
@@ -113,7 +113,7 @@ export const seedDeliverAutomation = async (
 
 /** A send-ready run to seed, with its triggering reservation if any. */
 export type SeedSendReadyRun = Partial<
-  Pick<PassReminderRun, "triggerPassId" | "passReminderContext">
+  Pick<AutomationRunTriggerRow, "triggerPassId" | "passReminderContext">
 > & {
   readonly customer: DotyposCustomerId;
   readonly triggerKind?: AutomationTriggerKind;

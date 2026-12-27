@@ -10,12 +10,20 @@ import {
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
   WorkspaceSessionAuthority,
 } from "../account/auth/rpc-session";
-import { AdministrationActionLog } from "../admin-cli/administration-action-log.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
@@ -35,6 +43,8 @@ import {
   ReservationAdministrationService,
 } from "./reservation-administration.service";
 
+const actionLog = inMemoryAdministrationActionLog();
+
 const reservationId = workspaceReservationIdSchema.make(
   "reservation-synthetic"
 );
@@ -53,11 +63,12 @@ const run = (
   ) => Effect.Effect<unknown, unknown>
 ) => {
   const calls: unknown[] = [];
+  const log = capturedCloudLog();
   const reads = Layer.mock(AdministrationReservationReads)({
     listReservations: (input) => {
       calls.push({ list: input });
       return scenario.failing === "defect"
-        ? Effect.die(new Error("Synthetic defect"))
+        ? Effect.die(crash())
         : Effect.succeed({
             items: [],
             page: 1,
@@ -67,12 +78,14 @@ const run = (
             dateSortUnavailable: true,
           });
     },
+    countReservationsNeedingAttention: () => Effect.succeed(5),
     countReservationsNeedingRefund: () =>
       scenario.failing === "dotypos"
         ? Effect.die(
             new DotyposUnavailable({
               operation: "listReservations",
               reason: "server",
+              cause: databaseFailure(),
             })
           )
         : Effect.succeed(3),
@@ -89,7 +102,7 @@ const run = (
         ? Effect.fail(
             new AdministrationListSourceUnavailableError({
               source: "booking-details",
-              cause: "synthetic",
+              cause: databaseFailure(),
             })
           )
         : Effect.succeed([]),
@@ -104,6 +117,7 @@ const run = (
                 code: "not_cancellable",
                 reason: "pending_payment",
                 message: "Synthetic refusal",
+                cause: databaseFailure(),
               })
             )
           : Effect.succeed({
@@ -126,7 +140,7 @@ const run = (
                 message: "Synthetic refusal",
               })
             )
-          : Effect.die(new Error("Synthetic defect"));
+          : Effect.die(crash());
       },
     }),
     access: Layer.mock(ReservationAccessAdministration)({
@@ -140,25 +154,16 @@ const run = (
         );
       },
     }),
-    withdrawals: Layer.merge(
-      Layer.mock(WithdrawalService)({
-        settleNow: (contract) => {
-          calls.push({ settle: contract });
-          return scenario.withdrawal === "unavailable"
-            ? Effect.fail(
-                new WithdrawalUnavailableError({ message: "Synthetic outage" })
-              )
-            : Effect.succeed(Option.none());
-        },
-      }),
-      Layer.mock(AdministrationActionLog)({
-        start: ({ operation }) => {
-          calls.push({ recorded: operation });
-          return Effect.succeed("action-synthetic");
-        },
-        finish: () => Effect.void,
-      })
-    ),
+    withdrawals: Layer.mock(WithdrawalService)({
+      settleNow: (contract) => {
+        calls.push({ settle: contract });
+        return scenario.withdrawal === "unavailable"
+          ? Effect.fail(
+              new WithdrawalUnavailableError({ message: "Synthetic outage" })
+            )
+          : Effect.succeed(Option.none());
+      },
+    }),
   };
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => ({
@@ -177,9 +182,12 @@ const run = (
     adminReservationsRpcHandlersOver(reads, writes),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(scenario.caller !== "customer"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(scenario.caller !== "customer"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(
@@ -204,9 +212,9 @@ const run = (
     makeClient().pipe(
       Effect.flatMap((client) => Effect.result(call(client))),
       Effect.scoped,
-      Effect.provide(layer)
+      Effect.provide(Layer.merge(layer, log.layer))
     )
-  ).then((result) => ({ result, calls }));
+  ).then((result) => ({ result, calls, lines: log.lines }));
 };
 
 const makeClient = () =>
@@ -247,40 +255,62 @@ test("finds a reservation by an administrator's identifier", async () => {
   expect(successOf(result)).toBe(reservationId);
 });
 
-test("counts reservations awaiting refund work", async () => {
-  const { result } = await run({}, (client) =>
+test("counts the reservations in each work queue", async () => {
+  const attention = await run({}, (client) =>
+    client("AdminReservations.countReservationsNeedingAttention", undefined)
+  );
+  expect(successOf(attention.result)).toBe(5);
+  const refunds = await run({}, (client) =>
     client("AdminReservations.countReservationsNeedingRefund", undefined)
   );
-  expect(successOf(result)).toBe(3);
+  expect(successOf(refunds.result)).toBe(3);
 });
 
 test("reads Dotypos failures and defects as unavailable", async () => {
-  for (const [failing, call] of [
+  for (const [failing, rpc, causes, call] of [
     [
       "dotypos",
+      "AdminReservations.countReservationsNeedingRefund",
+      ["Die", "DotyposUnavailable", ...databaseFailureCauses],
       (client: Effect.Success<ReturnType<typeof makeClient>>) =>
         client("AdminReservations.countReservationsNeedingRefund", undefined),
     ],
     [
       "defect",
+      "AdminReservations.listReservations",
+      crashCauses,
       (client: Effect.Success<ReturnType<typeof makeClient>>) =>
         client("AdminReservations.listReservations", {}),
     ],
   ] as const) {
-    expect((await run({ failing }, call)).result).toMatchObject({
+    const { result, lines } = await run({ failing }, call);
+    expect(result).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "AdminReservationsUnavailable" },
+    });
+    expectFailureLogged(lines, {
+      rpc,
+      answer: "AdminReservationsUnavailable",
+      causes,
     });
   }
 });
 
 test("tells an incomplete export apart from an unavailable one", async () => {
-  const { result } = await run({ failing: "export-source" }, (client) =>
+  const { result, lines } = await run({ failing: "export-source" }, (client) =>
     client("AdminReservations.exportReservations", {})
   );
   expect(result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "AdminReservationExportUnavailable" },
+  });
+  expectFailureLogged(lines, {
+    rpc: "AdminReservations.exportReservations",
+    answer: "AdminReservationExportUnavailable",
+    causes: [
+      "AdministrationListSourceUnavailableError",
+      ...databaseFailureCauses,
+    ],
   });
 });
 
@@ -353,6 +383,13 @@ test("keeps a refusal's code, reason and refunded payment across the wire", asyn
       reason: "pending_payment",
     },
   });
+  // The refusal hides a failed read, which only the log can tell.
+  expectFailureLogged(cancelled.lines, {
+    rpc: "AdminReservations.cancelReservation",
+    answer: "AdminReservationMutationRefused",
+    causes: ["ReservationAdministrationError", ...databaseFailureCauses],
+    severity: "WARNING",
+  });
   const restored = await run({ refusing: true }, (client) =>
     client("AdminReservations.restoreReservation", {
       reservationId,
@@ -367,10 +404,11 @@ test("keeps a refusal's code, reason and refunded payment across the wire", asyn
       refundedPayment: { coverage: "full" },
     },
   });
+  expect(restored.lines).toEqual([]);
 });
 
 test("reads a restore defect as unavailable", async () => {
-  const { result } = await run({}, (client) =>
+  const { result, lines } = await run({}, (client) =>
     client("AdminReservations.restoreReservation", {
       reservationId,
       acknowledgeRefundedPayment: true,
@@ -380,9 +418,15 @@ test("reads a restore defect as unavailable", async () => {
   expect(result).toMatchObject({
     failure: { _tag: "AdminReservationsUnavailable" },
   });
+  expectFailureLogged(lines, {
+    rpc: "AdminReservations.restoreReservation",
+    answer: "AdminReservationsUnavailable",
+    causes: crashCauses,
+  });
 });
 
 test("records the withdrawal settlement and tells a missing withdrawal apart", async () => {
+  actionLog.reset();
   const missing = await run({ withdrawal: "missing" }, (client) =>
     client("AdminReservations.settleWithdrawal", { reservationId })
   );
@@ -390,14 +434,26 @@ test("records the withdrawal settlement and tells a missing withdrawal apart", a
     failure: { _tag: "AdminReservationWithdrawalNotFound" },
   });
   expect(missing.calls).toEqual([
-    { recorded: "administration.retryReservationWithdrawal" },
     { settle: { kind: "reservation", id: reservationId } },
+  ]);
+  // The gate records it once; the handler no longer records it again.
+  expect(actionLog.actions()).toEqual([
+    expect.objectContaining({
+      operation: "administration.retryReservationWithdrawal",
+      changedRecordId: reservationId,
+      end: { outcome: "failed", failure: "AdminReservationWithdrawalNotFound" },
+    }),
   ]);
   const unavailable = await run({ withdrawal: "unavailable" }, (client) =>
     client("AdminReservations.settleWithdrawal", { reservationId })
   );
   expect(unavailable.result).toMatchObject({
     failure: { _tag: "AdminReservationsUnavailable" },
+  });
+  expectFailureLogged(unavailable.lines, {
+    rpc: "AdminReservations.settleWithdrawal",
+    answer: "AdminReservationsUnavailable",
+    causes: ["WithdrawalUnavailableError"],
   });
 });
 

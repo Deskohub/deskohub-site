@@ -203,15 +203,20 @@ export function HeldUnlimitedPassCard({
               : m.passes_ends_in({ count: left - 1 }, { locale })
           }
         />
-        <Fact
-          title={m.passes_where({}, { locale })}
-          value={pass.seatLabel ?? m.passes_any_free_desk({}, { locale })}
-          detail={
-            pass.seatLabel === undefined
-              ? m.passes_no_booking({}, { locale })
-              : m.passes_same_desk({}, { locale })
-          }
-        />
+        {pass.tier === "open-space" ? (
+          <Fact
+            title={m.passes_where({}, { locale })}
+            value={m.passes_any_free_desk({}, { locale })}
+            detail={m.passes_no_booking({}, { locale })}
+          />
+        ) : (
+          pass.seatLabel !== undefined && (
+            <Fact
+              title={m.passes_where({}, { locale })}
+              value={pass.seatLabel}
+            />
+          )
+        )}
       </View>
     </PassCard>
   );

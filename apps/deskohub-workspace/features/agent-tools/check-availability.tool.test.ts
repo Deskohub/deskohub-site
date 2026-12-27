@@ -106,6 +106,30 @@ describe("check_availability", () => {
     expect(services.dotyposRequests).toEqual([]);
   });
 
+  test("takes the number of people for a Team Table and finds nothing free when no table fits", async () => {
+    const date = workspaceDateFromToday(1);
+    const services = makeAgentToolTestServices({
+      teamTableEnabled: true,
+      teamTableSizes: [4, 8],
+    });
+    const checkGroup = (seats: number) =>
+      checkAvailability({ family: "table", date, seats }, services);
+
+    expect(await checkGroup(3)).toMatchObject({
+      available: true,
+      table: { seats: 3 },
+    });
+    expect(await checkGroup(9)).toMatchObject({
+      available: false,
+      table: { seats: 9, availableStarts: [] },
+    });
+    const failure = await checkAvailabilityFailure(
+      { family: "table", date, seats: 1 },
+      services
+    );
+    expect(failure.details).toEqual({ code: "invalid_input", field: "seats" });
+  });
+
   test("answers cowork days from the advisory snapshot without calling Dotypos", async () => {
     const first = workspaceDateFromToday(1);
     const busy = workspaceDateFromToday(2);

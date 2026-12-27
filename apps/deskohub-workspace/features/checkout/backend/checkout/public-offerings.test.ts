@@ -7,7 +7,7 @@ import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features
 import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
 import { getMeetingRoomDurationAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
 import { getOfficeSeatAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Logger, References } from "effect";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/meeting-room-product-catalog";
 import { workspaceCoworkCurrentTiers } from "@/features/checkout/product-catalog";
 import { calendarSaleDiscountServiceLayer } from "@/features/discounts/calendar-sale.test-utils";
@@ -100,7 +100,6 @@ describe("public offerings", () => {
     );
 
     expect(listing.advertisedOn.toString()).toBe(today.toString());
-    expect(listing.complete).toBeTrue();
     expect(
       listing.offerings.map(({ kind, price, advertisedPrice }) => ({
         kind,
@@ -180,17 +179,68 @@ describe("public offerings", () => {
       return { failed, recovered };
     }).pipe(Effect.provide(layer), Effect.runPromise);
 
-    expect(failed.complete).toBeFalse();
     expect(
       failed.offerings.map(({ advertisedPrice }) => advertisedPrice.discount)
     ).toEqual(failed.offerings.map(() => currencyCZK(0)));
     expect(failed.offerings[0]?.advertisedPrice.price).toEqual(
       currencyCZK(29_000)
     );
-    expect(recovered.complete).toBeTrue();
     expect(recovered.offerings[0]?.advertisedPrice.price).toEqual(
       currencyCZK(23_200)
     );
+  });
+
+  test("keeps a valid sale and reports the event when another sale is malformed", async () => {
+    const logged: unknown[] = [];
+    const logger = Logger.make<unknown, void>(({ fiber, message }) => {
+      logged.push({
+        annotations: fiber.getRef(References.CurrentLogAnnotations),
+        message,
+      });
+    });
+
+    const listing = await loadPublicOfferings(locale).pipe(
+      Effect.provide(
+        saleLayer({
+          calendarId: "public-offerings-malformed-event",
+          firstDay: today,
+          lastDay: today,
+          listEvents: (events) =>
+            Effect.succeed([
+              ...events,
+              { ...events[0], id: "malformed-sale", description: "20 % off" },
+            ]),
+        })
+      ),
+      Effect.provide(Logger.layer([logger])),
+      Effect.runPromise
+    );
+
+    expect(listing.offerings.map(({ kind }) => kind)).toEqual([
+      "cowork",
+      "cowork",
+      "meeting-room",
+      "meeting-room",
+      "meeting-room",
+      "office",
+    ]);
+    expect(listing.offerings[0]?.advertisedPrice.price).toEqual(
+      currencyCZK(23_200)
+    );
+    expect(logged).toContainEqual({
+      annotations: expect.objectContaining({
+        discountProvider: "calendar",
+        discountErrorReason: "invalid_discount_reference",
+      }),
+      message: expect.arrayContaining([
+        {
+          cause: expect.objectContaining({
+            _tag: "CalendarSaleConfigurationError",
+            eventReference: "malformed-sale",
+          }),
+        },
+      ]),
+    });
   });
 });
 

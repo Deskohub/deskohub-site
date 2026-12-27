@@ -1,18 +1,11 @@
 "use client";
 
-import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { formatCurrencyName } from "@deskohub/i18n/currency";
-import { Option, type Schema } from "effect";
-import { ArrowUpRight, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { Option } from "effect";
+import { ArrowUpRight, Pencil, Plus, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useMemo, useRef, useState } from "react";
-import {
-  type DefaultValues,
-  type FieldValues,
-  useForm,
-  useFormContext,
-  useWatch,
-} from "react-hook-form";
+import { useMemo, useState } from "react";
+import { useFormContext, useWatch } from "react-hook-form";
 import { AdministrationLink as Link } from "@/features/administration/admin-link";
 import {
   type AdministrationHref,
@@ -24,7 +17,6 @@ import {
   type AdministrationDataTableColumn,
 } from "@/features/administration/data-table";
 import { m } from "@/features/administration/i18n";
-import { AdministrationAlert } from "@/features/administration/notice";
 import type { DiscountAdjustment } from "@/features/discounts/contracts";
 import {
   type DiscountLabels,
@@ -45,7 +37,6 @@ import { Checkbox } from "@/shared/components/ui/checkbox";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import { DisclosureButton } from "@/shared/components/ui/disclosure-button";
 import {
-  Form,
   FormControl,
   FormField,
   FormItem,
@@ -62,8 +53,6 @@ import {
 import { formatMoney, type Money } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
 import { formatCount } from "@/shared/utils/number";
-import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
-import { mutateDiscountAdmin } from "./actions";
 import {
   findCalendarSaleDiscount,
   getCalendarSaleDiscountLabel,
@@ -94,10 +83,7 @@ import {
   type DiscountDefinitionFormValues,
   type VoucherFormValues,
 } from "./form-schemas";
-import {
-  type MutationFormFeedback,
-  reconcileMutationFormFeedback,
-} from "./mutation-form-feedback";
+import { ConfirmedMutationButton, MutationForm } from "./mutation-controls";
 import {
   discountProductTargetOptions,
   formatDiscountProductTargets,
@@ -299,7 +285,7 @@ export function DiscountCodesAdminTable({
           editLabel={m.discountsEditItemLabel({ name: code.code }, { locale })}
           expanded={expanded}
           keepDeleteVisible
-          onDelete={() => ({ kind: "delete-code", id: code.id })}
+          deletion={{ kind: "delete-code", id: code.id }}
           onEdit={() => setExpandedId(expanded ? null : code.id)}
         />
       )}
@@ -407,7 +393,7 @@ export function VouchersAdminTable({
           )}
           expanded={expanded}
           keepDeleteVisible
-          onDelete={() => ({ kind: "delete-voucher", id: voucher.id })}
+          deletion={{ kind: "delete-voucher", id: voucher.id }}
           onEdit={() => setExpandedId(expanded ? null : voucher.id)}
         />
       )}
@@ -468,7 +454,7 @@ export function VoucherEditor({
                 { name: voucher.code },
                 { locale }
               )}
-              mutation={() => ({ kind: "delete-voucher", id: voucher.id })}
+              mutation={{ kind: "delete-voucher", id: voucher.id }}
               onDeleted={
                 deleteRedirect
                   ? () =>
@@ -698,12 +684,23 @@ function CalendarAssociationBadge({
   if (association.kind === "associated") {
     return (
       <div>
-        <StatusBadge tone="positive">
-          {m.discountsCalendarAssociated({}, { locale })}
-        </StatusBadge>
+        {association.withheldFromCustomers ? (
+          <StatusBadge tone="attention">
+            {m.discountsCalendarWithheld({}, { locale })}
+          </StatusBadge>
+        ) : (
+          <StatusBadge tone="positive">
+            {m.discountsCalendarAssociated({}, { locale })}
+          </StatusBadge>
+        )}
         <p className="mt-1 max-w-48 truncate text-xs text-navy-blue/70">
           {getCalendarSaleDiscountLabel(association, discountsById, locale)}
         </p>
+        {association.withheldFromCustomers && (
+          <p className="mt-1 max-w-48 text-xs text-navy-blue/70">
+            {m.discountsCalendarWithheldHint({}, { locale })}
+          </p>
+        )}
       </div>
     );
   }
@@ -809,9 +806,9 @@ export function CreateVoucherForm({
 function RowActions({
   confirmation,
   deleteLabel,
+  deletion,
   editLabel,
   expanded,
-  onDelete,
   onEdit,
   keepDeleteVisible = false,
 }: {
@@ -819,7 +816,7 @@ function RowActions({
   readonly deleteLabel: string;
   readonly editLabel: string;
   readonly expanded: boolean;
-  readonly onDelete: () => DiscountAdminMutation;
+  readonly deletion: DiscountAdminMutation;
   readonly onEdit: () => void;
   readonly keepDeleteVisible?: boolean;
 }) {
@@ -830,7 +827,7 @@ function RowActions({
           confirmation={confirmation}
           iconOnly
           label={deleteLabel}
-          mutation={onDelete}
+          mutation={deletion}
         />
       )}
       <DisclosureButton
@@ -887,7 +884,7 @@ function DiscountEditor({
                 { name: discountLabelFor(discount.labels, locale) },
                 { locale }
               )}
-              mutation={() => ({ kind: "delete-discount", id: discount.id })}
+              mutation={{ kind: "delete-discount", id: discount.id }}
               onDeleted={onDeleted}
             />
           ) : undefined
@@ -939,213 +936,31 @@ function DiscountCodeEditor({
   );
 }
 
-function MutationForm<Input extends FieldValues, Values = Input>({
-  buildMutation,
-  children,
-  defaultValues,
-  deleteControl,
-  resetOnSuccessTo = "initial",
-  requireDirty = false,
-  schema,
-  submitIcon,
-  submitLabel,
-  onSuccess,
-}: {
-  /** None when the values cannot form a mutation the action would accept. */
-  readonly buildMutation: (
-    values: Values
-  ) => Option.Option<DiscountAdminMutationRequest>;
-  readonly children: ReactNode;
-  readonly defaultValues: DefaultValues<Input>;
-  readonly deleteControl?: ReactNode;
-  /**
-   * Edit forms rebase onto the submitted values so a follow-up edit submits
-   * the saved state plus the new change; create forms clear back to defaults.
-   */
-  readonly resetOnSuccessTo?: "initial" | "submitted";
-  readonly requireDirty?: boolean;
-  readonly schema: Schema.Codec<Values, Input>;
-  readonly submitIcon: ReactNode;
-  readonly submitLabel: string;
-  readonly onSuccess?: (message: string) => void;
-}) {
-  const router = useRouter();
-  const locale = useRouteLocale();
-  const [feedback, setFeedback] = useState<MutationFormFeedback<Input> | null>(
-    null
-  );
-  const form = useForm<Input, unknown, Values>({
-    defaultValues,
-    mode: "onSubmit",
-    reValidateMode: "onChange",
-    resolver: effectSchemaResolver(schema),
-  });
-  const { isDirty } = form.formState;
-  // `compute` makes useWatch deep-compare the values, so the snapshot keeps
-  // its identity until a field value actually changes.
-  const formValues = useWatch({
-    control: form.control,
-    compute: (values) => values,
-  });
-  const reconciledFeedback = reconcileMutationFormFeedback(
-    feedback,
-    formValues
-  );
-  if (reconciledFeedback !== feedback) setFeedback(reconciledFeedback);
-  // Snapshot taken at submit entry so the success reset cannot absorb values
-  // edited while the request is in flight.
-  const submittedValuesRef = useRef<Input | null>(null);
-  const recordSubmittedValues = (values: Input) => {
-    submittedValuesRef.current = values;
-  };
-
-  const checkFormMessage = () => m.discountsSaveFailedCheckForm({}, { locale });
-  const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
-    onSuccess: ({ data }) => {
-      if (!data) return;
-      // Rebase the defaults onto the submitted snapshot while retaining every
-      // current value, so dirty state recomputes against the snapshot and an
-      // in-flight edit that reverted a field to its original value survives.
-      form.reset(
-        resetOnSuccessTo === "submitted"
-          ? (submittedValuesRef.current ?? undefined)
-          : undefined,
-        resetOnSuccessTo === "submitted" ? { keepValues: true } : undefined
-      );
-      const message = data.createdDiscountId
-        ? m.discountsCreatedDiscountNotice(
-            { notice: data.notice, calendarId: data.createdDiscountId },
-            { locale }
-          )
-        : data.notice;
-      if (onSuccess) onSuccess(message);
-      else setFeedback({ kind: "success", message });
-      router.refresh();
-    },
-    onError: ({ error }) => {
-      setFeedback({
-        kind: "error",
-        message: error.serverError ?? checkFormMessage(),
-      });
-    },
-    onTransportError: () => {
-      setFeedback({
-        kind: "error",
-        message: m.discountsSaveFailedRetry({}, { locale }),
-      });
-    },
-  });
-
-  const disabled = isExecuting || (requireDirty && !isDirty);
-
-  return (
-    <Form {...form}>
-      <form
-        noValidate
-        onSubmit={(event) => {
-          // Bound at event time so the submitted-values ref is only written
-          // outside render.
-          void form.handleSubmit((values) => {
-            Option.match(buildMutation(values), {
-              onNone: () =>
-                setFeedback({ kind: "error", message: checkFormMessage() }),
-              onSome: (mutation) => {
-                recordSubmittedValues(form.getValues());
-                execute(mutation);
-              },
-            });
-          })(event);
-        }}
-      >
-        {children}
-        {feedback && (
-          <AdministrationAlert
-            className="mt-5 font-semibold"
-            role={feedback.kind === "error" ? "alert" : "status"}
-            status={feedback.kind}
-          >
-            {feedback.message}
-          </AdministrationAlert>
-        )}
-        <div className="mt-6 flex items-center justify-between border-t border-navy-blue/10 pt-5">
-          <div>{deleteControl}</div>
-          <Button
-            disabled={disabled}
-            tone={isDirty ? "burned-orange-ink" : "burned-orange"}
-            type="submit"
-          >
-            {submitIcon}
-            {isExecuting ? m.discountsSaving({}, { locale }) : submitLabel}
-          </Button>
-        </div>
-      </form>
-    </Form>
-  );
-}
-
 function DeleteButton({
-  loading,
   confirmation,
   iconOnly = false,
   label,
   mutation,
   onDeleted,
 }: {
-  readonly loading?: boolean;
   readonly confirmation: string;
   readonly iconOnly?: boolean;
   readonly label: string;
-  readonly mutation: () => DiscountAdminMutation;
+  readonly mutation: DiscountAdminMutation;
   readonly onDeleted?: () => void;
 }) {
-  const router = useRouter();
   const locale = useRouteLocale();
-  const [error, setError] = useState<string | null>(null);
-  const { execute, isExecuting } = useWorkspaceAction(mutateDiscountAdmin, {
-    onSuccess: ({ data }) => {
-      if (!data) return;
-      onDeleted?.();
-      router.refresh();
-    },
-    onError: ({ error: actionError }) => {
-      setError(
-        actionError.serverError ?? m.discountsDeleteFailed({}, { locale })
-      );
-    },
-    onTransportError: () => {
-      setError(m.discountsDeleteFailedRetry({}, { locale }));
-    },
-  });
-
   return (
-    <>
-      <Button
-        loading={loading}
-        aria-label={label}
-        disabled={isExecuting}
-        onClick={() => {
-          setError(null);
-          if (globalThis.confirm(confirmation)) {
-            execute(mutation());
-          }
-        }}
-        size={iconOnly ? "icon" : "default"}
-        tone="burned-orange-ink"
-        type="button"
-        variant="secondary"
-      >
-        <Trash2 aria-hidden className="size-4" />
-        {!iconOnly &&
-          (isExecuting
-            ? m.discountsDeleting({}, { locale })
-            : m.discountsDelete({}, { locale }))}
-      </Button>
-      {error && (
-        <AdministrationAlert className="mt-3" role="alert" status="error">
-          {error}
-        </AdministrationAlert>
-      )}
-    </>
+    <ConfirmedMutationButton
+      confirmation={confirmation}
+      label={label}
+      mutation={mutation}
+      onSuccess={onDeleted}
+      purpose="delete"
+      size={iconOnly ? "icon" : "default"}
+    >
+      {iconOnly ? undefined : m.discountsDelete({}, { locale })}
+    </ConfirmedMutationButton>
   );
 }
 

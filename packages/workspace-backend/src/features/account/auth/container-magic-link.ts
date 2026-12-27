@@ -1,32 +1,10 @@
 import { EmailServiceTag } from "@deskohub/email";
 import { makeEmailConfigLayer } from "@deskohub/email/backend/email-config";
 import { EmailProviders } from "@deskohub/email/backend/email-providers";
-import { escapeHtml } from "@deskohub/email/backend/escaping";
 import {
   makeResendEmailProvider,
   resendRequestTimeouts,
 } from "@deskohub/email-resend";
-import csCZ from "@deskohub/i18n/messages/workspace-auth/cs-CZ.json" with {
-  type: "json",
-};
-import deDE from "@deskohub/i18n/messages/workspace-auth/de-DE.json" with {
-  type: "json",
-};
-import enUS from "@deskohub/i18n/messages/workspace-auth/en-US.json" with {
-  type: "json",
-};
-import hiIN from "@deskohub/i18n/messages/workspace-auth/hi-IN.json" with {
-  type: "json",
-};
-import skSK from "@deskohub/i18n/messages/workspace-auth/sk-SK.json" with {
-  type: "json",
-};
-import ukUA from "@deskohub/i18n/messages/workspace-auth/uk-UA.json" with {
-  type: "json",
-};
-import viVN from "@deskohub/i18n/messages/workspace-auth/vi-VN.json" with {
-  type: "json",
-};
 import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Config, Effect, Layer, Match, Option } from "effect";
@@ -34,55 +12,14 @@ import { FetchHttpClient } from "effect/http";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { type MagicLinkSendFunction, readMagicLinkLocale } from "./auth-server";
 import { lookupMagicLinkDeliveryLocale } from "./customer-locale-preference";
+import { renderMagicLinkEmail } from "./magic-link-email";
 import { reportPreviewAuthDelivery } from "./preview-auth-delivery";
 import type { RunAuthEffect } from "./run-auth-effect";
 import {
   emitAuthorizedMagicLinkLine,
-  type MagicLinkDeliveryRequest,
   makeMagicLinkEmailDelivery,
   workspaceDefaultFromAddress,
 } from "./send-magic-link-email";
-
-const catalog = {
-  "cs-CZ": csCZ,
-  "de-DE": deDE,
-  "en-US": enUS,
-  "hi-IN": hiIN,
-  "sk-SK": skSK,
-  "uk-UA": ukUA,
-  "vi-VN": viVN,
-};
-
-const renderMagicLinkEmail = ({
-  locale,
-  url,
-  code,
-}: MagicLinkDeliveryRequest) =>
-  Effect.sync(() => {
-    const copy = catalog[locale];
-    const heading = copy.accountMagicLinkEmailHeading;
-    const body = copy.accountMagicLinkEmailBody;
-    const button = copy.accountMagicLinkEmailButton;
-    const note = copy.accountMagicLinkEmailNote;
-    const codeLines = code
-      ? [
-          copy.accountMagicLinkEmailCodeIntro,
-          code,
-          copy.accountMagicLinkEmailCodeExpiry,
-        ]
-      : [];
-    return {
-      subject: copy.accountMagicLinkEmailSubject,
-      html: [
-        `<h1>${escapeHtml(heading)}</h1>`,
-        `<p>${escapeHtml(body)}</p>`,
-        `<p><a href="${escapeHtml(url)}">${escapeHtml(button)}</a></p>`,
-        ...codeLines.map((line) => `<p>${escapeHtml(line)}</p>`),
-        `<p>${escapeHtml(note)}</p>`,
-      ].join(""),
-      text: [heading, body, url, ...codeLines, note].join("\n\n"),
-    };
-  });
 
 const sender = {
   name: workspaceSiteConstants.brand.name,

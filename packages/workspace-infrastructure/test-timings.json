@@ -1,8 +1,6 @@
 {
   "version": 1,
   "files": {
-    "sandbox-probe/probe-client.test.ts": 1471,
-    "sandbox-probe/probe.test.ts": 277,
     "scripts/backend-preview-orchestration.test.ts": 220,
     "scripts/backend-preview.test.ts": 1354,
     "scripts/nightly-workers.test.ts": 2105,
@@ -11,6 +9,7 @@
     "scripts/test-shards.test.ts": 2,
     "src/alchemy-cli-contract.test.ts": 6993,
     "src/alchemy-surface.test.ts": 612,
+    "src/bootstrap-sandbox-wif.test.ts": 3000,
     "src/command-line.test.ts": 505,
     "src/config/stack-config.test.ts": 113,
     "src/contracts/workspace-contracts.test.ts": 112,
@@ -161,9 +160,6 @@
     "src/resources/cloud-run-domain-mapping.test.ts": 872,
     "src/resources/platform-declarations.test.ts": 51,
     "src/resources/retired-edge-providers.test.ts": 1205,
-    "src/sandbox-access.test.ts": 8914,
-    "src/sandbox-hosted-proof-runner.test.ts": 212982,
-    "src/sandbox-hosted-proof.test.ts": 1708,
     "src/stack-target.test.ts": 932
   }
 }

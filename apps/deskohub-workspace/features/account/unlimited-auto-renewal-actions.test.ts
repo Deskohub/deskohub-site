@@ -1,5 +1,9 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import type {
+  AccountUnlimitedPassHolding,
+  AccountUnlimitedPassHoldings,
+} from "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
@@ -17,7 +21,9 @@ import { type OrderId, orderIdSchema } from "@/features/order";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
+import { currencyCZK } from "@/shared/money/currencies";
 import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 
 await mockWorkspaceActionRequest();
 
@@ -89,9 +95,33 @@ mock.module(
   })
 );
 
-const { cancelAccountUnlimitedAutoRenewal } = await import(
-  "./unlimited-auto-renewal-actions"
+const passHoldings = await import(
+  "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings"
 );
+let holdings: AccountUnlimitedPassHoldings;
+mock.module(
+  "@deskohub/workspace-backend/features/passes/backend/account-pass-holdings",
+  () => ({
+    ...passHoldings,
+    readAccountUnlimitedPassHoldings: () => Effect.sync(() => holdings),
+  })
+);
+
+const { cancelAccountUnlimitedAutoRenewal, readAccountUnlimitedAutoRenewal } =
+  await import("./unlimited-auto-renewal-actions");
+
+const holding = (
+  autoRenewal: AccountUnlimitedPassHolding["autoRenewal"]
+): AccountUnlimitedPassHolding => ({
+  orderId,
+  tier: "open-space",
+  boughtForYou: false,
+  firstDay: plainDateStringSchema.make("2026-11-20"),
+  lastDay: plainDateStringSchema.make("2026-12-19"),
+  seating: { kind: "shared" },
+  status: "upcoming",
+  ...(autoRenewal && { autoRenewal }),
+});
 
 beforeEach(() => {
   previewEnabled = true;
@@ -145,5 +175,52 @@ test("rejects an account ID supplied with an otherwise valid order", async () =>
   expect(
     (await cancelAccountUnlimitedAutoRenewal(input)).validationErrors
   ).toBeDefined();
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["without a session", null, m.accountSessionExpired],
+  [
+    "while the account awaits deletion",
+    { ...customer, deletionRequested: true },
+    m.accountDeletionPendingError,
+  ],
+] as const)("refuses to read a renewal %s", async (_name, current, reason) => {
+  session = current;
+  // What the holdings read lists for either customer.
+  holdings = [];
+  expect(await readAccountUnlimitedAutoRenewal({ orderId })).toEqual({
+    serverError: reason({}, { locale: "en-US" }),
+  });
+});
+
+test("reads the submitted order's renewal without cancelling it", async () => {
+  const read = async (held: AccountUnlimitedPassHoldings) => {
+    holdings = held;
+    return (await readAccountUnlimitedAutoRenewal({ orderId })).data;
+  };
+
+  expect(
+    await read([holding({ status: "cancelled", reason: "replaced" })])
+  ).toEqual({ status: "cancelled", reason: "replaced" });
+  expect(
+    await read([
+      holding({
+        status: "pending",
+        nextRenewalOn: plainDateStringSchema.make("2026-12-20"),
+        amount: currencyCZK(3500),
+      }),
+    ])
+  ).toEqual({ status: "pending" });
+  // What isn't listed isn't known to be stopped.
+  const other = {
+    ...holding({ status: "cancelled" }),
+    orderId: orderIdSchema.make(crypto.randomUUID()),
+  };
+  expect(await read([holding(undefined), other])).toEqual({
+    status: "unavailable",
+  });
+  expect(await read([])).toEqual({ status: "unavailable" });
+  expect(await read("unavailable")).toEqual({ status: "unavailable" });
   expect(cancel).not.toHaveBeenCalled();
 });

@@ -65,6 +65,8 @@ export interface VerifyPayment extends PaymentReference {
   readonly amount: Money;
   readonly securityToken: string;
   readonly deadline?: Duration.Input;
+  /** Outlasts a short provider outage. Only where no customer waits. */
+  readonly patient?: boolean;
 }
 
 interface PaymentProviderOrder {
@@ -89,6 +91,17 @@ interface PaymentVerificationDetails {
   readonly providerOrderStatus?: string;
   readonly mismatches: readonly string[];
   readonly hasActivity: boolean;
+  /**
+   * The provider reports money authorized or captured, or a payment state that
+   * doesn't rule it out.
+   */
+  readonly mayHoldMoney: boolean;
+  /**
+   * The payment's money went back to the customer. A payment whose money all
+   * went back is a `failure`, and one refunded in part stays `pending`: only
+   * staff can tell what it still pays for. Neither is ever a `success`.
+   */
+  readonly moneyReturned?: "fully" | "partly" | undefined;
   /** The provider confirms that this session ended and can no longer settle. */
   readonly closedWithoutPayment?: true;
 }
@@ -109,11 +122,16 @@ export class PaymentProviderError extends Data.TaggedError(
   readonly message: string;
   readonly cause?: unknown;
   readonly notFound?: boolean;
-  readonly transportErrorTag?: string;
   readonly invalidInput?: boolean;
+  /**
+   * Why creating a session failed, stored as the attempt's provider status.
+   * A closed classification: never provider text, which may echo customer
+   * data.
+   */
+  readonly creationFailureStatus?: string;
+  /** The provider definitely created nothing, so the attempt ends. */
   readonly creationRejection?: {
     readonly failureCode: ProviderPaymentFailureCode;
-    readonly providerStatus: string;
   };
 }> {}
 

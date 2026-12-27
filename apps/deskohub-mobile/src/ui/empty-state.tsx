@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { type EmailLink, useEmailLinkText } from "./email-link";
 import { Icon, type IconComponent } from "./icon";
 import { useLiveRegionAnnouncement } from "./live-announcement";
 import { Text } from "./text";
@@ -25,6 +26,10 @@ export const discColors = {
   { readonly background: string; readonly ink: string }
 >;
 
+/** `title` closed like a sentence, unless it already is one. */
+const asSentence = (title: string) =>
+  /[.!?…।]$/.test(title) ? title : `${title}.`;
+
 /**
  * What a place shows when it has nothing yet, or couldn't load: an icon
  * disc, a title, an optional line of `body` and the one next action as
@@ -41,6 +46,7 @@ export function EmptyState({
   tone = "neutral",
   dashed = false,
   live,
+  email,
   children,
 }: {
   readonly icon: IconComponent;
@@ -49,13 +55,16 @@ export function EmptyState({
   readonly tone?: EmptyStateTone;
   readonly dashed?: boolean;
   readonly live?: "polite" | "assertive";
+  /** The address in `body` to show as a link. */
+  readonly email?: EmailLink;
   /** The actions, such as one full-width button. */
   readonly children?: ReactNode;
 }) {
   const disc = discColors[tone];
   // A live title is read with the line under it, such as a failure's cause.
   const announced =
-    title !== "" && body !== undefined ? `${title}. ${body}` : title;
+    title !== "" && body !== undefined ? `${asSentence(title)} ${body}` : title;
+  const content = useEmailLinkText(body ?? "", email);
   useLiveRegionAnnouncement(live && announced, live ?? "polite");
   return (
     <View style={[styles.empty, dashed && styles.dashed]}>
@@ -76,8 +85,12 @@ export function EmptyState({
         {title}
       </Text>
       {body !== undefined && (
-        <Text variant="bodySmall" style={[styles.centred, styles.body]}>
-          {body}
+        <Text
+          variant="bodySmall"
+          selectable={content.selectable}
+          style={[styles.centred, styles.body]}
+        >
+          {content.children}
         </Text>
       )}
       {children !== undefined && <View style={styles.actions}>{children}</View>}

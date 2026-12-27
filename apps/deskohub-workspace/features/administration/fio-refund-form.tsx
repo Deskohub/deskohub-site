@@ -9,9 +9,11 @@ import { recordFioManualRefund } from "./fio-refund-action";
 import { m } from "./i18n";
 
 export function FioRefundForm({
+  instruction,
   locale,
   settlementId,
 }: {
+  readonly instruction: string;
   readonly locale: Locale;
   readonly settlementId: string;
 }) {
@@ -37,9 +39,7 @@ export function FioRefundForm({
         execute({ settlementId });
       }}
     >
-      <p className="text-sm">
-        {m.administrationFioRefundInstruction({}, { locale })}
-      </p>
+      <p className="text-sm">{instruction}</p>
       <Button
         disabled={isExecuting}
         size="sm"

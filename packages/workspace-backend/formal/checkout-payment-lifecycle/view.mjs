@@ -8,7 +8,14 @@ const holdLabel = ({ booking, cause, due }) => {
   return cause === "forced" ? "Force-cancelled by an operator" : "Cancelled by an operator";
 };
 
-const paymentLabel = ({ payState, active, recovery, task, windowOpen }) => {
+const paymentLabel = ({
+  payState,
+  active,
+  recovery,
+  task,
+  windowOpen,
+  fulfillment,
+}) => {
   if (Object.values(recovery).includes("processing")) return "Late payment recovery running";
   const recovering = Object.keys(recovery).filter((attempt) => recovery[attempt] === "pending");
   if (recovering.length > 0) {
@@ -16,7 +23,12 @@ const paymentLabel = ({ payState, active, recovery, task, windowOpen }) => {
       ? "Late payment recovery queued"
       : "Late payment recovery not queued";
   }
-  if (payState === "paid") return "Paid";
+  if (payState === "paid") {
+    if (fulfillment === "done") return "Paid and fulfilled";
+    return fulfillment === "queued"
+      ? "Paid, fulfillment queued"
+      : "Paid, fulfillment not queued";
+  }
   if (payState === "pending") {
     if (active === "B") return "Retried card payment open";
     return windowOpen ? "Payment window open" : "Payment window ended";
@@ -47,6 +59,8 @@ export function step(action, from, to) {
       return "the hold deadline passes";
     case "TaskNameLapses":
       return "the queue forgets the finished task";
+    case "RunFulfillment":
+      return "a fulfillment run confirms the booking to the customer";
     case "RecoveryRunFails":
       return "a recovery run fails and its task is acknowledged";
     case "Done":
@@ -74,13 +88,24 @@ export function step(action, from, to) {
   const attempt = changed(from, to, "seen") ?? changed(from, to, "recovery");
   const outcome = attempt && to.seen[attempt];
   if (action === "HoldCleanup") {
+    if (Object.values(to.att).includes("unfinished")) {
+      return to.booking === "released"
+        ? "cleanup gives up on the unfinished bank step and releases the hold"
+        : "cleanup gives up on the unfinished bank step, but Dotypos keeps the hold";
+    }
     if (to.booking === "released") return "cleanup releases the hold";
     if (to.booking === "releaseFailed") return "cleanup tries to release the hold, but Dotypos keeps it";
     if (!attempt) return "cleanup queues the recovery again";
+  }
+  if (to.payState === "paid" && to.fulfillment === "none") {
+    return "the payment is saved, but its fulfillment message is lost";
+  }
+  if (outcome === "recovery" && to.task[attempt] === "none") {
+    return "recovery is recorded, but its message is lost";
   }
   if (outcome === "kept") return "the payment confirms the booking";
   if (outcome === "recovery") return "the late payment starts recovery";
   if (outcome === "refund") return "the payment is marked for refund";
   if (outcome === "refused") return "Workspace refuses the payment, and every redelivery is refused too";
-  return "recovery is recorded, but the worker dies before queueing it";
+  return "recovery is recorded, but its message is lost";
 }

@@ -48,6 +48,8 @@ export interface SecurityScreenState {
   readonly announcement: SecurityAnnouncement | undefined;
   /** A passkey is being added: the other passkey controls wait. */
   readonly adding: boolean;
+  /** The last passkey added may be saved, or not. */
+  readonly addUnconfirmed: boolean;
   /**
    * A change was refused because the sign-in is too old; `outcome` is the
    * latest `reauthenticate()`'s. Cleared once the customer repeats a change.
@@ -61,6 +63,7 @@ export const initialSecurityScreenState: SecurityScreenState = {
   dialog: undefined,
   announcement: undefined,
   adding: false,
+  addUnconfirmed: false,
   reauthentication: undefined,
 };
 
@@ -88,6 +91,8 @@ export type SecurityScreenEvent = Data.TaggedEnum<{
   /** Adding a passkey needs a recent sign-in. */
   AddReauthenticationRequired: Record<never, never>;
   PasskeyAdded: Record<never, never>;
+  /** Nobody knows whether the passkey was saved. */
+  PasskeyAddUnconfirmed: Record<never, never>;
   /** The add ceremony ended, after its outcome. */
   PasskeyAddSettled: Record<never, never>;
   ReauthenticationEnded: { readonly outcome: ReauthenticationOutcome };
@@ -171,6 +176,7 @@ export const securityScreenReducer = (
       PasskeyAddStarted: () => ({
         ...state,
         adding: true,
+        addUnconfirmed: false,
         // The button says it waits for the device; the last outcome goes.
         announcement: undefined,
         reauthentication: undefined,
@@ -181,6 +187,7 @@ export const securityScreenReducer = (
         reauthentication: reauthenticationRequested,
       }),
       PasskeyAdded: () => ({ ...state, reauthentication: undefined }),
+      PasskeyAddUnconfirmed: () => ({ ...state, addUnconfirmed: true }),
       PasskeyAddSettled: () => ({
         ...state,
         adding: false,

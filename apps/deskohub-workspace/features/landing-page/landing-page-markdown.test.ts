@@ -29,7 +29,8 @@ const sources = (
   meetingRoomPublished: boolean,
   saleBanner?: LandingPageSaleBannerContent,
   officePublished = true,
-  teamTablePublished = false
+  teamTablePublished = false,
+  passes?: PublicPageMarkdownSources["passes"]
 ): PublicPageMarkdownSources => ({
   isPublished: (pathname) =>
     !(
@@ -40,6 +41,7 @@ const sources = (
   offerings: Effect.succeed([]),
   teamTablePrices: Effect.succeed([]),
   saleBanner: Effect.succeed(saleBanner),
+  passes,
 });
 
 const renderLandingPage = async (
@@ -183,6 +185,28 @@ describe.each(locales)("landingPageMarkdown in %s", (locale) => {
       `${origin}/contact`,
       "https://bar.deskohub.cz/",
     ]);
+  });
+
+  test("adds a link to the pass prices only while passes are released", async () => {
+    const pricingUrl = `${origin}/pricing`;
+    const pricingLinks = (markdown: string) =>
+      markdownLinkUrls(markdown).filter((url) => url === pricingUrl);
+    const passLink = `[${m.landingOfferingPassesLink({}, { locale })}](${pricingUrl})`;
+
+    const closed = await renderLandingPage(locale, true);
+    const released = serializeMarkdown(
+      await Effect.runPromise(
+        landingPageMarkdown(
+          locale,
+          sources(true, undefined, true, false, { offersAutoRenewal: false })
+        )
+      )
+    );
+
+    expect(pricingLinks(closed)).toHaveLength(1);
+    expect(pricingLinks(released)).toHaveLength(2);
+    expect(closed).not.toContain(passLink);
+    expect(released).toContain(passLink);
   });
 
   test("shows an active sale's banner under the hero heading, as the HTML page does", async () => {

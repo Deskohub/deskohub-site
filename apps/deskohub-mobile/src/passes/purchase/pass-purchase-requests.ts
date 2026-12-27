@@ -7,6 +7,7 @@ import {
   type UpdateCustomerPassPurchasePrice,
 } from "@deskohub/workspace-customer-api";
 import { Data, Effect } from "effect";
+import { HttpClientError } from "effect/http";
 import { Atom } from "effect/reactivity";
 import { paymentBrowserLayer } from "../../booking/payment-browser";
 import { PaymentBrowser } from "../../booking/payment-browser.service";
@@ -95,6 +96,10 @@ const writePass = <A, E, R>(
     )
   );
 
+/** The server refused the request itself, before anything ran. */
+const isRefusedRequest = (error: unknown) =>
+  HttpClientError.isHttpClientError(error) && error.response?.status === 400;
+
 export const beginPassPurchaseAtom = customerDataRuntime.fn(
   ({
     payload,
@@ -103,13 +108,22 @@ export const beginPassPurchaseAtom = customerDataRuntime.fn(
     payload: BeginCustomerPassPurchase;
     owns?: () => boolean;
   }) =>
-    writePass(
-      (passes, expectedBuyerAccountId) =>
+    writePass((passes, expectedBuyerAccountId) => {
+      const { discountCodeOrderId, ...withoutCode } = payload;
+      const send = (input: BeginCustomerPassPurchase) =>
         passes.beginPassPurchase({
-          payload: { ...payload, expectedBuyerAccountId },
-        }),
-      owns
-    )
+          payload: { ...input, expectedBuyerAccountId },
+        });
+      // A rolled-back server doesn't know the field and refuses the order.
+      // The order matters more than its code, so send it without.
+      return send(payload).pipe(
+        Effect.catchIf(
+          (error) =>
+            discountCodeOrderId !== undefined && isRefusedRequest(error),
+          () => send(withoutCode)
+        )
+      );
+    }, owns)
 );
 
 export const submitPassPurchaseAtom = customerDataRuntime.fn(

@@ -56,6 +56,7 @@ const signedIn = (id: string): AuthSessionState => ({
   status: "signed-in",
   user: { id, email: testEmailAddress(id) },
   signedInAt: new Date("2026-11-10T08:00:00.000Z"),
+  sessionId: "session",
 });
 
 const { render, container } = clientRoot();

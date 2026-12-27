@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   AdminInvoiceArchiveRejected,
   AdminInvoiceCustomerRejected,
+  AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceNotFound,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesUnavailable,
@@ -65,6 +66,7 @@ type InvoicesClient = Pick<
   | "getAdministrationInvoicePdf"
   | "getAdministrationInvoicePreviewPdf"
   | "previewAdministrationInvoiceCancellation"
+  | "resendAdministrationInvoice"
 >;
 
 type InvoicesPayload = Parameters<InvoicesClient[keyof InvoicesClient]>[0];
@@ -95,6 +97,7 @@ const remote = mock(
       previewAdministrationInvoiceCancellation: answer(
         "previewInvoiceCancellation"
       ),
+      resendAdministrationInvoice: answer("resendInvoice"),
     })
 );
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
@@ -107,6 +110,7 @@ const {
   cancelAdministrationInvoice,
   createAdministrationInvoice,
   previewAdministrationInvoiceCancellation,
+  retryAdministrationInvoice,
 } = await import("./actions");
 const { loadInvoiceAdministrationDetail, loadInvoiceAdministrationPdf } =
   await import("./page-data.server");
@@ -161,7 +165,12 @@ const wireDetail = {
   archivedAt: null,
   replacesInvoiceId: null,
   replacedByInvoiceId: null,
-  cancellationPlan: { customerNotice: "owed", reservation: "none" },
+  passProduct: null,
+  cancellationPlan: {
+    customerNotice: "owed",
+    reservation: "none",
+    passStaysActive: null,
+  },
   locale,
   serviceDate: "2026-11-30",
   dueDate: "2026-12-14",
@@ -220,6 +229,42 @@ describe("invoice administration over the Workspace backend", () => {
     expect(updateTag).toHaveBeenCalledWith("invoices");
     expect(revalidate).toHaveBeenCalledWith(`/admin/invoices/${invoiceId}`);
     expect(localLayer).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    {
+      action: "resend",
+      send: () => retryAdministrationInvoice({ invoiceId }),
+      result: { changed: true, needsAttention: false },
+    },
+    {
+      action: "cancellation",
+      send: () =>
+        cancelAdministrationInvoice({
+          invoiceId,
+          confirmedCustomerNotice: true,
+          reservation: { sendCancellationEmail: false },
+        }),
+      result: {
+        invoiceId,
+        outcome: "cancelled",
+        cancellation: { correctiveDocumentNumber: "D2026000001" },
+        reservation: null,
+      },
+    },
+    {
+      action: "archive",
+      send: () => archiveAdministrationInvoice({ invoiceId }),
+      result: { changed: true },
+    },
+  ])("replays the cache tags of a remote $action", async ({ send, result }) => {
+    remoteResult = Effect.succeed({
+      result,
+      invalidated: ["reservations", "records"],
+    });
+
+    expect(await send()).toHaveProperty("data");
+    expect(updateTag.mock.calls).toEqual([["reservations"], ["records"]]);
   });
 
   test("words a remote customer refusal like the local one", async () => {
@@ -316,6 +361,16 @@ describe("invoice administration over the Workspace backend", () => {
     });
   });
 
+  test("words a remote refusal of an email the provider already accepted like the local one", async () => {
+    remoteResult = Effect.fail(
+      new AdminInvoiceEmailAlreadyAccepted({ message: "Synthetic refusal" })
+    );
+
+    expect(await retryAdministrationInvoice({ invoiceId })).toEqual({
+      serverError: m.accountingInvoiceRetryAlreadyAccepted({}, { locale }),
+    });
+  });
+
   test("names the reservation a remote cancellation preview cancels", async () => {
     remoteResult = Effect.succeed({
       state: "live",
@@ -340,8 +395,24 @@ describe("invoice administration over the Workspace backend", () => {
         invoiceNumber: "2026000001",
         customerNotice: "owed",
         reservation: { reservationId, label: expect.any(String) },
+        // The backend above predates the field.
+        passStaysActive: null,
       },
     });
+  });
+
+  test("previews the active pass a remote cancellation leaves active", async () => {
+    remoteResult = Effect.succeed({
+      state: "live",
+      invoiceNumber: "2026000001",
+      customerNotice: "not_owed",
+      reservation: null,
+      passStaysActive: "unlimited",
+    });
+
+    expect(
+      await previewAdministrationInvoiceCancellation({ invoiceId })
+    ).toMatchObject({ data: { passStaysActive: "unlimited" } });
   });
 
   test("keeps the generic failure copy when invoices are unavailable", async () => {
@@ -365,6 +436,17 @@ describe("invoice administration over the Workspace backend", () => {
     expect(remoteCalls).toEqual([
       { name: "getInvoice", payload: { invoiceId } },
     ]);
+  });
+
+  test("reads no pass product from a backend that predates it", async () => {
+    const { passProduct: _, cancellationPlan, ...recorded } = wireDetail;
+    const { passStaysActive: __, ...plan } = cancellationPlan;
+    remoteResult = Effect.succeed({ ...recorded, cancellationPlan: plan });
+
+    expect(await loadInvoiceAdministrationDetail(invoiceId)).toMatchObject({
+      passProduct: null,
+      cancellationPlan: { ...plan, passStaysActive: null },
+    });
   });
 
   test("serves an invoice PDF's bytes and name from the backend", async () => {

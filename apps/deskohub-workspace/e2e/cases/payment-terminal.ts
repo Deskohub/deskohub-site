@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import {
   openPage,
+  readNetworkLog,
   readPageUrl,
   waitForPageCondition,
   waitForPageText,
@@ -11,6 +12,7 @@ import type {
   OpenE2EBrowserSession,
 } from "../browser-session";
 import type { WorkspaceE2EStepRunner } from "../case-runner";
+import { expectFailedAuthenticationStatus } from "../checkout/nexi-failed-authentication";
 import {
   prepareCheckoutPaymentAttempt,
   submitPaymentWithConnectionFallback,
@@ -166,6 +168,8 @@ export const assertPaymentTerminalPath = (
       });
       yield* check({
         execute: validateReconciledTerminalRow({
+          config,
+          openSession,
           orderId,
           paymentProvider: failed.provider,
           scenario: {
@@ -483,11 +487,15 @@ export const assertReturnedTerminalStatusPage = ({
   });
 
 const validateReconciledTerminalRow = ({
+  config,
+  openSession,
   orderId,
   paymentProvider,
   scenario,
   state,
 }: {
+  config: WorkspaceE2EConfig;
+  openSession: OpenE2EBrowserSession;
   orderId: WorkspaceReservationId;
   paymentProvider: E2EPaymentProvider;
   scenario: PaymentTerminalScenario;
@@ -503,5 +511,17 @@ const validateReconciledTerminalRow = ({
       }
     );
     state.checkoutRow = checkoutRow;
-    yield* assertPaymentTerminalRow(checkoutRow, scenario, paymentProvider);
+    const providerStatus =
+      paymentProvider === "nexi"
+        ? yield* expectFailedAuthenticationStatus(
+            config,
+            checkoutRow,
+            yield* readNetworkLog(yield* openSession)
+          )
+        : scenario.providerStatus;
+    yield* assertPaymentTerminalRow(
+      checkoutRow,
+      { ...scenario, providerStatus },
+      paymentProvider
+    );
   });

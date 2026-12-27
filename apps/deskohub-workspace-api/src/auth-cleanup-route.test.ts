@@ -3,6 +3,10 @@ import {
   AuthCleanupFailure,
   AuthCleanupService,
 } from "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service";
+import {
+  MarketingConsentLedger,
+  MarketingConsentUnavailable,
+} from "@deskohub/workspace-backend/features/legal/backend/marketing-consent-ledger";
 import { Effect, Layer } from "effect";
 import { authCleanupRoute } from "./auth-cleanup-route";
 import { workspaceRoutes } from "./routes";
@@ -25,22 +29,37 @@ const counts = {
   agentClientAssertions: 0,
   agentRefreshReplays: 0,
   orphanedAccounts: 0,
+  unusedGiftLogins: 0,
 };
 const cleanupCalls: Date[] = [];
-const cleanup = (fail = false) =>
-  Layer.succeed(AuthCleanupService, {
-    deleteExpiredRows: ({ now }) => {
-      cleanupCalls.push(now);
-      return fail
-        ? Effect.fail(
-            new AuthCleanupFailure({ code: "account.cleanup.unavailable" })
-          )
-        : Effect.succeed(counts);
-    },
-  });
+let consentSweeps = 0;
+const cleanup = (fail?: "auth" | "consents") =>
+  Layer.mergeAll(
+    Layer.succeed(AuthCleanupService, {
+      deleteExpiredRows: ({ now }) => {
+        cleanupCalls.push(now);
+        return fail === "auth"
+          ? Effect.fail(
+              new AuthCleanupFailure({ code: "account.cleanup.unavailable" })
+            )
+          : Effect.succeed(counts);
+      },
+    }),
+    Layer.mock(MarketingConsentLedger, {
+      deleteExpiredReplaced: Effect.suspend(() => {
+        consentSweeps += 1;
+        return fail === "consents"
+          ? Effect.fail(
+              new MarketingConsentUnavailable({ cause: "synthetic failure" })
+            )
+          : Effect.succeed(4);
+      }),
+    })
+  );
 
 afterEach(async () => {
   cleanupCalls.length = 0;
+  consentSweeps = 0;
   await disposeServers();
 });
 
@@ -55,7 +74,10 @@ test("sweeps rows expired at the run's time for the scheduler invoker", async ()
   const response = await call(handler, { headers: await bearer() });
 
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual(counts);
+  expect(await response.json()).toEqual({
+    ...counts,
+    replacedMarketingConsents: 4,
+  });
   expect(cleanupCalls).toHaveLength(1);
   expect(cleanupCalls[0]?.getTime()).toBeGreaterThanOrEqual(before);
 });
@@ -73,6 +95,7 @@ test("rejects requests without a valid scheduler identity before sweeping", asyn
       .status
   ).toBe(403);
   expect(cleanupCalls).toHaveLength(0);
+  expect(consentSweeps).toBe(0);
 });
 
 test("rejects every request when the scheduler invoker is not configured", async () => {
@@ -82,6 +105,7 @@ test("rejects every request when the scheduler invoker is not configured", async
 
   expect((await call(handler, { headers: await bearer() })).status).toBe(401);
   expect(cleanupCalls).toHaveLength(0);
+  expect(consentSweeps).toBe(0);
 });
 
 test("does not serve other methods", async () => {
@@ -91,16 +115,24 @@ test("does not serve other methods", async () => {
     (await call(handler, { method: "POST", headers: await bearer() })).status
   ).toBe(404);
   expect(cleanupCalls).toHaveLength(0);
+  expect(consentSweeps).toBe(0);
 });
 
-test("answers a failed sweep with a bodiless 500", async () => {
-  const handler = serve(authCleanupRoute(cleanup(true)), schedulerEnvironment);
-  const response = await call(handler, { headers: await bearer() });
+test.each(["auth", "consents"] as const)(
+  "runs both sweeps and answers a bodiless 500 when the %s sweep fails",
+  async (sweep) => {
+    const handler = serve(
+      authCleanupRoute(cleanup(sweep)),
+      schedulerEnvironment
+    );
+    const response = await call(handler, { headers: await bearer() });
 
-  expect(response.status).toBe(500);
-  expect(await response.text()).toBe("");
-  expect(cleanupCalls).toHaveLength(1);
-});
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe("");
+    expect(cleanupCalls).toHaveLength(1);
+    expect(consentSweeps).toBe(1);
+  }
+);
 
 test("mounts the route on the scheduler worker only", async () => {
   for (const role of ["api", "tasks-worker", "scheduler-worker"]) {

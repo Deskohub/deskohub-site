@@ -330,7 +330,6 @@ export function seedWorkspaceE2EReservationHistory(
           deviceId,
           state: "uncertain",
           failureCode: "workspace_e2e_fixture_uncertain",
-          scheduledAccessStartsAt: accessInterval.scheduledStartsAt,
           accessStartsAt: accessInterval.startsAt,
           accessEndsAt: accessInterval.endsAt,
         },

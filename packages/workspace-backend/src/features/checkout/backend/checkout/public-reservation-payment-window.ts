@@ -1,6 +1,7 @@
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option } from "effect";
+import { logAccountOutage } from "../../../account/backend/account-outage";
 import { CustomerAccountReservationOwnership } from "../../../account/backend/customer-account-reservation-ownership";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
@@ -10,22 +11,34 @@ import {
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import { requirePayStateAuthor } from "./pay-state-author";
 import { isOrderBoundPayState } from "./pay-state-contract";
+import { QrPaymentsReleaseGate } from "./qr-payments-release-gate";
 
 export type PublicReservationPaymentAccount = (
   accountKey?: string
-) => Effect.Effect<FioReceivingAccountDisplay | undefined, never, FioAccounts>;
+) => Effect.Effect<
+  FioReceivingAccountDisplay | undefined,
+  never,
+  FioAccounts | QrPaymentsReleaseGate
+>;
 
-export const makePublicReservationPaymentAccount =
-  (mockOnly: () => boolean): PublicReservationPaymentAccount =>
-  (accountKey) =>
-    FioAccounts.pipe(
-      Effect.map((accounts) => {
-        if (mockOnly()) return undefined;
-        return accountKey === undefined
-          ? accounts.getDefaultReceivingAccount()
-          : accounts.getReceivingAccountDisplay(accountKey);
-      })
-    );
+export const makePublicReservationPaymentAccount = (
+  mockOnly: () => boolean
+): PublicReservationPaymentAccount =>
+  Effect.fnUntraced(function* (accountKey?: string) {
+    if (mockOnly()) return undefined;
+    if (!(yield* QrPaymentsReleaseGate.isOpen)) return undefined;
+    const accounts = yield* FioAccounts;
+    const account =
+      accountKey === undefined
+        ? accounts.getDefaultReceivingAccount()
+        : accounts.getReceivingAccountDisplay(accountKey);
+    if (accountKey === undefined && !account) {
+      yield* Effect.logWarning(
+        "QR payments gate is open, but no default Fio receiving account is configured."
+      );
+    }
+    return account;
+  });
 
 /** Only the active author can pay using the commitment already recorded. */
 export const readAuthorPaymentWindow = Effect.fn(
@@ -36,7 +49,10 @@ export const readAuthorPaymentWindow = Effect.fn(
 ) {
   if (!(yield* getPublicReservationPaymentAccount())) return undefined;
   const ownership = yield* CustomerAccountReservationOwnership;
-  const author = yield* ownership.activeAccountId.pipe(Effect.option);
+  const author = yield* ownership.activeAccountId.pipe(
+    Effect.tapError((failure) => logAccountOutage("unavailable", failure)),
+    Effect.option
+  );
   if (Option.isNone(author)) return undefined;
 
   const reservations = yield* WorkspaceReservationRepository;
@@ -57,7 +73,7 @@ export const readAuthorPaymentWindow = Effect.fn(
   if (!window || Temporal.Instant.compare(window.expiresAt, now) <= 0)
     return undefined;
   const account = yield* getPublicReservationPaymentAccount(window.accountKey);
-  return account ? { window, account } : undefined;
+  return account ? { window, account, reservation } : undefined;
 });
 
 export const readPublicPayStatePayment = Effect.fn(

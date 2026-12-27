@@ -8,7 +8,9 @@ import {
   type CompatibleDeployment,
   compatibleDeploymentWindowHours,
   type GitSha,
+  isUnverifiedPromotion,
   type MaterializedDeployment,
+  type PendingApply,
   type ReleaseDeployment,
   ReleaseId,
   type ReleaseOrigin,
@@ -22,38 +24,84 @@ export class StaleReleaseGeneration extends Data.TaggedError(
 )<{
   readonly expectedGeneration: number;
   readonly currentGeneration: number;
-}> {}
+}> {
+  override get message() {
+    return `This step was decided at release generation ${this.expectedGeneration}, but the record is now at ${this.currentGeneration}. Nothing was changed. Read "bun run release status" and decide again.`;
+  }
+}
 
 export class ReleaseApplyPending extends Data.TaggedError(
   "ReleaseApplyPending"
 )<{
   readonly releaseId: ReleaseId;
-}> {}
+  /** The release serves already, and only its checks never passed. */
+  readonly unverified: boolean;
+}> {
+  override get message() {
+    return this.unverified
+      ? `${this.releaseId} serves, but no run recorded that its checks passed, so it is not a release to return to. Nothing was changed. Return to the last good release with "bun run release restore", or check this one by hand and then run "bun run release confirm --release-id ${this.releaseId}". Follow "A release that stays unverified" in the verify-production-deploy-rollback skill.`
+      : `An earlier run left the traffic change to ${this.releaseId} unfinished. Nothing was changed. Finish it with "bun run release recover", or return to an earlier release with "bun run release restore".`;
+  }
+}
+
+/** The refusal for a record whose `pending` traffic change is unfinished. */
+export const releaseApplyPending = (pending: PendingApply) =>
+  new ReleaseApplyPending({
+    releaseId: pending.target.releaseId,
+    unverified: isUnverifiedPromotion(pending),
+  });
+
+/** `confirm` named a release that is not live and waiting for its checks. */
+export class ReleaseNotUnverified extends Data.TaggedError(
+  "ReleaseNotUnverified"
+)<{
+  readonly releaseId: ReleaseId;
+}> {
+  override get message() {
+    return `${this.releaseId} is not a promoted release waiting for its checks, so there is nothing to confirm. Nothing was changed. If "bun run release status" shows its promotion unfinished, run "bun run release recover" first.`;
+  }
+}
 
 /** The candidate revision's readback does not match the staged release. */
 export class CandidateNotVerified extends Data.TaggedError(
   "CandidateNotVerified"
 )<{
   readonly releaseId: ReleaseId;
-}> {}
+}> {
+  override get message() {
+    return `Cloud Run does not show ${this.releaseId} ready with its own image and no traffic, so it was not promoted. The previous release keeps serving. Check the revision's logs, then release again.`;
+  }
+}
 
 export class NoPendingReleaseApply extends Data.TaggedError(
   "NoPendingReleaseApply"
-) {}
+) {
+  override get message() {
+    return "The release record has no traffic change to settle. Nothing was changed.";
+  }
+}
 
 export class ReleaseNotStaged extends Data.TaggedError("ReleaseNotStaged")<{
   readonly releaseId: ReleaseId;
-}> {}
+}> {
+  override get message() {
+    return `${this.releaseId} is not the staged release, so it cannot be promoted. Nothing was changed. Stage it first.`;
+  }
+}
 
 /**
- * Restore accepts only the active release, the previous one, or an
- * unexpired compatible one.
+ * Restore accepts only the active release, the previous one, an unexpired
+ * compatible one, or the unverified one a pending traffic change concerns.
  */
 export class ReleaseNotRestorable extends Data.TaggedError(
   "ReleaseNotRestorable"
 )<{
   readonly releaseId: ReleaseId;
-}> {}
+}> {
+  override get message() {
+    return `${this.releaseId} is neither the active nor the previous release, nor one still kept for open pages, so it cannot be restored. Nothing was changed.`;
+  }
+}
 
 /**
  * Readback does not show the intended target serving on the API service
@@ -75,7 +123,15 @@ export class ReleaseApplyNotObserved extends Data.TaggedError(
   readonly observed: Readonly<
     Partial<Record<WorkspaceWorkload, TrafficReadback>>
   >;
-}> {}
+}> {
+  override get message() {
+    const observed = Object.entries(this.observed).map(
+      ([workload, { servingRevision, servingImageDigest }]) =>
+        `${workload} serves ${servingRevision ?? "no single revision"} (${servingImageDigest ?? "no known image"})`
+    );
+    return `The deploy ended, but Cloud Run does not show ${this.intended} serving everywhere: ${observed.join("; ")}. The traffic change stays pending. Finish it with "bun run release recover", or return to an earlier release with "bun run release restore".`;
+  }
+}
 
 /** What the platform actually serves, read back after an apply. */
 export interface TrafficReadback {
@@ -177,11 +233,7 @@ const fence = (record: ReleaseRecord, expectedGeneration: number) =>
 const requireNoPendingApply = (record: ReleaseRecord) =>
   record.pendingApply === null
     ? Effect.void
-    : Effect.fail(
-        new ReleaseApplyPending({
-          releaseId: record.pendingApply.target.releaseId,
-        })
-      );
+    : Effect.fail(releaseApplyPending(record.pendingApply));
 
 const isoOf = (now: DateTime.Utc) => DateTime.formatIso(now);
 
@@ -358,6 +410,14 @@ const templateWithoutCandidate = (
     : freshTemplate(target, generation, input);
 };
 
+/** The release that serves, or may, without its checks having passed. */
+const unverifiedRelease = ({
+  pendingApply,
+}: ReleaseRecord): ReleaseDeployment | null =>
+  pendingApply?.operation === "promote"
+    ? pendingApply.target
+    : (pendingApply?.undoes ?? null);
+
 /**
  * Persist the intent to move traffic back to the previous verified release,
  * a deployment still inside its compatible window, or the active release
@@ -366,6 +426,9 @@ const templateWithoutCandidate = (
  * unlocked it. An unverified candidate is dropped, so it loses its traffic
  * tag; the service template stays the revision Cloud Run already runs when
  * that one is ready and current.
+ *
+ * Returning to the release a restore was undoing is a promotion again: it
+ * never passed its checks, so it comes back unverified.
  */
 export const restore = Effect.fn("WorkspaceRelease.restore")(function* (
   record: ReleaseRecord,
@@ -377,12 +440,24 @@ export const restore = Effect.fn("WorkspaceRelease.restore")(function* (
     ...(record.previous === null ? [] : [record.previous]),
     ...unexpired(record.compatible, input.now),
   ];
-  const target = candidates.find(
-    (entry) => entry.releaseId === input.releaseId
-  );
-  if (target === undefined) {
+  const good = candidates.find((entry) => entry.releaseId === input.releaseId);
+  const unverified = unverifiedRelease(record);
+  const target =
+    good ?? (unverified?.releaseId === input.releaseId ? unverified : null);
+  if (target === null) {
     return yield* new ReleaseNotRestorable({ releaseId: input.releaseId });
   }
+  const change = {
+    target: deploymentOf(target),
+    trafficGeneration: record.trafficGeneration + 1,
+    startedAt: isoOf(input.now),
+  };
+  const undoing: PendingApply =
+    unverified === null
+      ? { ...change, operation: "restore" }
+      : { ...change, operation: "restore", undoes: deploymentOf(unverified) };
+  const pendingApply: PendingApply =
+    good === undefined ? { ...change, operation: "promote" } : undoing;
   return {
     ...record,
     materialized: templateWithoutCandidate(
@@ -394,12 +469,29 @@ export const restore = Effect.fn("WorkspaceRelease.restore")(function* (
     candidate: null,
     generation: record.generation + 1,
     trafficGeneration: record.trafficGeneration + 1,
-    pendingApply: {
-      operation: "restore",
-      target: deploymentOf(target),
-      trafficGeneration: record.trafficGeneration + 1,
-      startedAt: isoOf(input.now),
-    },
+    pendingApply,
+  } satisfies ReleaseRecord;
+});
+
+/**
+ * Take back a decision whose apply is proven never to have started, so the
+ * record again says what the platform still runs. The generation keeps
+ * advancing. The traffic generation returns to its earlier value, the one
+ * the live service carries: no apply ever stamped the withdrawn one.
+ */
+export const withdraw = Effect.fn("WorkspaceRelease.withdraw")(function* (
+  record: ReleaseRecord,
+  input: {
+    readonly expectedGeneration: number;
+    /** The record the decision replaced. */
+    readonly replaced: ReleaseRecord;
+  }
+) {
+  yield* fence(record, input.expectedGeneration);
+  return {
+    ...input.replaced,
+    generation: record.generation + 1,
+    writer: record.writer,
   } satisfies ReleaseRecord;
 });
 
@@ -417,8 +509,8 @@ export interface SettleInput {
 }
 
 const servesPendingApply = (
-  input: SettleInput,
-  pending: NonNullable<ReleaseRecord["pendingApply"]>
+  input: Pick<SettleInput, "readback" | "workers">,
+  pending: Pick<PendingApply, "target" | "trafficGeneration">
 ) =>
   input.readback.servingRevision === pending.target.revision &&
   input.readback.servingImageDigest === pending.target.imageDigest &&
@@ -427,11 +519,83 @@ const servesPendingApply = (
     (worker) => worker.servingImageDigest === pending.target.imageDigest
   );
 
+const requireServesPendingApply = (
+  input: Pick<SettleInput, "readback" | "workers">,
+  pending: Pick<PendingApply, "target" | "trafficGeneration">
+) =>
+  servesPendingApply(input, pending)
+    ? Effect.void
+    : Effect.fail(
+        new ReleaseApplyNotObserved({
+          intended: pending.target.releaseId,
+          servingRevision: input.readback.servingRevision,
+          observed: { api: input.readback, ...input.workers },
+        })
+      );
+
+/** The record once `pending` is finished: its target is the active release. */
+const withTrafficMoved = (
+  record: ReleaseRecord,
+  pending: PendingApply,
+  now: DateTime.Utc
+): ReleaseRecord => {
+  const generation = record.generation + 1;
+  if (pending.target.releaseId === record.active?.releaseId) {
+    // Restoring the active release only re-asserts its traffic.
+    return { ...record, generation, pendingApply: null };
+  }
+  const demoted: ReadonlyArray<CompatibleDeployment> =
+    record.active === null
+      ? []
+      : [
+          {
+            ...record.active,
+            expiresAt: isoOf(
+              DateTime.addDuration(
+                now,
+                Duration.hours(compatibleDeploymentWindowHours)
+              )
+            ),
+          },
+        ];
+  const keptCompatible = withoutRelease(
+    unexpired(record.compatible, now),
+    pending.target.releaseId
+  );
+  return {
+    generation,
+    trafficGeneration: record.trafficGeneration,
+    // The first release creates the template; later ones were candidates.
+    materialized:
+      record.materialized === null ||
+      record.candidate?.releaseId === pending.target.releaseId
+        ? pending.target
+        : record.materialized,
+    active: { ...pending.target, verifiedAt: isoOf(now) },
+    previous: record.active,
+    candidate:
+      record.candidate?.releaseId === pending.target.releaseId
+        ? null
+        : record.candidate,
+    compatible: [
+      ...(record.active === null
+        ? keptCompatible
+        : withoutRelease(keptCompatible, record.active.releaseId)),
+      ...demoted,
+    ],
+    pendingApply: null,
+    writer: record.writer,
+  };
+};
+
 /**
  * Settle the persisted traffic intent from readback. A normal apply and a
  * recovery after an unknown apply response take the same path: only
  * readback showing the target serving completes it. Anything else keeps
  * the intent pending, because an interrupted request may still land.
+ *
+ * A promotion that serves is only marked unverified. It stays pending until
+ * `confirmPromotion`, so no later release returns to a build nobody checked.
  */
 export const settleApply = Effect.fn("WorkspaceRelease.settleApply")(function* (
   record: ReleaseRecord,
@@ -442,72 +606,49 @@ export const settleApply = Effect.fn("WorkspaceRelease.settleApply")(function* (
   if (pending === null) {
     return yield* new NoPendingReleaseApply();
   }
-  const generation = record.generation + 1;
-  if (
-    servesPendingApply(input, pending) &&
-    pending.target.releaseId === record.active?.releaseId
-  ) {
-    // Restoring the active release only re-asserts its traffic.
-    return {
-      ...record,
-      generation,
-      pendingApply: null,
-    } satisfies ReleaseRecord;
-  }
-  if (servesPendingApply(input, pending)) {
-    const verified: VerifiedDeployment = {
-      ...pending.target,
-      verifiedAt: isoOf(input.now),
-    };
-    const demoted: ReadonlyArray<CompatibleDeployment> =
-      record.active === null
-        ? []
-        : [
-            {
-              ...record.active,
-              expiresAt: isoOf(
-                DateTime.addDuration(
-                  input.now,
-                  Duration.hours(compatibleDeploymentWindowHours)
-                )
-              ),
-            },
-          ];
-    const keptCompatible = withoutRelease(
-      unexpired(record.compatible, input.now),
-      pending.target.releaseId
-    );
-    return {
-      generation,
-      trafficGeneration: record.trafficGeneration,
-      // The first release creates the template; later ones were candidates.
-      materialized:
-        record.materialized === null ||
-        record.candidate?.releaseId === pending.target.releaseId
-          ? pending.target
-          : record.materialized,
-      active: verified,
-      previous: record.active,
-      candidate:
-        record.candidate?.releaseId === pending.target.releaseId
-          ? null
-          : record.candidate,
-      compatible: [
-        ...(record.active === null
-          ? keptCompatible
-          : withoutRelease(keptCompatible, record.active.releaseId)),
-        ...demoted,
-      ],
-      pendingApply: null,
-      writer: record.writer,
-    } satisfies ReleaseRecord;
-  }
-  return yield* new ReleaseApplyNotObserved({
-    intended: pending.target.releaseId,
-    servingRevision: input.readback.servingRevision,
-    observed: { api: input.readback, ...input.workers },
-  });
+  yield* requireServesPendingApply(input, pending);
+  return pending.operation === "promote"
+    ? ({
+        ...record,
+        pendingApply: {
+          ...pending,
+          unverifiedSince: pending.unverifiedSince ?? isoOf(input.now),
+        },
+      } satisfies ReleaseRecord)
+    : withTrafficMoved(record, pending, input.now);
 });
+
+export interface ConfirmInput extends Omit<SettleInput, "expectedGeneration"> {
+  readonly releaseId: ReleaseId;
+}
+
+/**
+ * Record that an unverified release passed its checks: from now on it is the
+ * release to return to. The caller vouches for the checks; readback proves
+ * that the release still serves. A release that is confirmed already leaves
+ * the record as it is, so a write whose answer was lost is safe to repeat.
+ */
+export const confirmPromotion = Effect.fn("WorkspaceRelease.confirmPromotion")(
+  function* (record: ReleaseRecord, input: ConfirmInput) {
+    const pending = record.pendingApply;
+    if (pending === null && record.active?.releaseId === input.releaseId) {
+      yield* requireServesPendingApply(input, {
+        target: record.active,
+        trafficGeneration: record.trafficGeneration,
+      });
+      return record;
+    }
+    if (
+      pending === null ||
+      !isUnverifiedPromotion(pending) ||
+      pending.target.releaseId !== input.releaseId
+    ) {
+      return yield* new ReleaseNotUnverified({ releaseId: input.releaseId });
+    }
+    yield* requireServesPendingApply(input, pending);
+    return withTrafficMoved(record, pending, input.now);
+  }
+);
 
 export interface RefreshTemplateInput extends TemplateInput {
   readonly expectedGeneration: number;

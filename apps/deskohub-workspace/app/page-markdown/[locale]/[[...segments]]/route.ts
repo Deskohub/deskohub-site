@@ -83,11 +83,9 @@ export const GET = defineWorkspaceRoute(
 
       const markdown = yield* Effect.tryPromise(async () => {
         const [passesOpen, unlimitedAutoRenewalEnabled] = await Promise.all([
-          page.pathname === "/pricing"
-            ? loadGlobalRelease(CoworkPassesReleaseGate.flag).then(
-                (release) => release === "on"
-              )
-            : Promise.resolve(false),
+          loadGlobalRelease(CoworkPassesReleaseGate.flag).then(
+            (release) => release === "on"
+          ),
           loadGlobalRelease(CoworkUnlimitedAutoRenewalReleaseGate.flag).then(
             (release) => release === "on"
           ),
@@ -96,7 +94,7 @@ export const GET = defineWorkspaceRoute(
           ...releases,
           unlimitedAutoRenewalEnabled,
           ...(passesOpen && {
-            pricingPasses: {
+            passes: {
               offersAutoRenewal: offersUnlimitedAutoRenewal(
                 page.locale,
                 unlimitedAutoRenewalEnabled

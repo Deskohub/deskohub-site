@@ -442,7 +442,6 @@ test("switching to one-time purchase on Pay downgrades a 100%-discounted auto-re
     fingerprint: "fp-free-100",
   };
   const beginRequests: { orderId: OrderId }[] = [];
-  const repriceRequests: unknown[] = [];
   const payRequests: unknown[] = [];
   const view = render(
     <QueryProvider>
@@ -468,14 +467,6 @@ test("switching to one-time purchase on Pay downgrades a 100%-discounted auto-re
               ...readyCheckout,
               status: "ready",
               disclosure: { documents: [] },
-            },
-          };
-        }}
-        repriceCheckout={async (input) => {
-          repriceRequests.push(input);
-          return {
-            data: {
-              status: "ready",
               price: freePrice,
             },
           };
@@ -503,18 +494,14 @@ test("switching to one-time purchase on Pay downgrades a 100%-discounted auto-re
   expect(beginRequests[0]).toMatchObject({
     supersedeOrderId: originalOrderId,
     supersedeOrderIds: [originalOrderId],
+    discountCodeOrderId: originalOrderId,
     buyerEmail,
   });
   expect(beginRequests[0]).not.toHaveProperty("autoRenew");
 
-  await waitFor(() => expect(repriceRequests).toHaveLength(1));
   const switchedOrderId = beginRequests[0]?.orderId;
   expect(switchedOrderId).toBeDefined();
   expect(switchedOrderId).not.toBe(originalOrderId);
-  expect(repriceRequests[0]).toMatchObject({
-    orderId: switchedOrderId,
-    submittedCode: "FREE100",
-  });
 
   await waitFor(() =>
     expect(
@@ -544,6 +531,245 @@ test("switching to one-time purchase on Pay downgrades a 100%-discounted auto-re
     displayedPriceFingerprint: freePrice.fingerprint,
   });
   expect(payRequests[0]).not.toHaveProperty("renewalAuthorization");
+});
+
+type CheckoutProps = Parameters<typeof UnlimitedPassCheckout>[0];
+type BeginRequest = Parameters<CheckoutProps["beginCheckout"]>[0];
+
+/** A renewing order on Pay whose code brings its price to zero. */
+const renewalPay = {
+  orderId: orderIdSchema.make("5413f44e-80ef-430e-9663-ddd7242a2ee0"),
+  selection: { ...base.initialOptions, startDate: openSpaceStart },
+  state: {
+    ...readyCheckout,
+    autoRenew: true,
+    price: {
+      ...readyCheckout.price,
+      total: currencyCZK(0),
+      appliedDiscountCode: "FREE100",
+      fingerprint: "c".repeat(64),
+    },
+    disclosure: { documents: [], renewal: renewalDisclosure },
+    billing: { purpose: "personal", invoice: "none" },
+  },
+} as const;
+
+const withUnappliedCode = (reason: "not-checked" | "unavailable") => ({
+  ...readyCheckout,
+  price: {
+    ...readyCheckout.price,
+    unappliedDiscountCode: { code: "FREE100", reason },
+  },
+});
+
+const renderCheckout = (props: Partial<CheckoutProps>) =>
+  render(
+    <QueryProvider>
+      <UnlimitedPassCheckout
+        {...base}
+        autoRenewAvailable
+        discountCodeEntryEnabled
+        {...props}
+      />
+    </QueryProvider>
+  );
+
+const switchToOneTime = (view: ReturnType<typeof render>) =>
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.unlimitedPassCheckoutSwitchToOneTime({}, { locale }),
+    })
+  );
+
+const findCodeField = (view: ReturnType<typeof render>) =>
+  view.findByRole<HTMLInputElement>("textbox", {
+    name: m.checkoutDiscountCodeLabel({}, { locale }),
+  });
+
+const continueDetails = (view: ReturnType<typeof render>) =>
+  fireEvent.click(
+    view.getByRole("button", { name: m.checkoutContinueButton({}, { locale }) })
+  );
+
+test.each([
+  ["not-checked", m.checkoutDiscountCodeNotChecked],
+  ["unavailable", m.checkoutDiscountCodeUnavailable],
+] as const)(
+  "Pay keeps a replaced order's %s discount code for another try",
+  async (reason, message) => {
+    const requests: unknown[] = [];
+    const view = renderCheckout({
+      initialAutoRenew: true,
+      initialPayment: renewalPay,
+      beginCheckout: async () => ({ data: withUnappliedCode(reason) }),
+      repriceCheckout: async (input) => {
+        requests.push(input);
+        return {
+          data: {
+            status: "ready",
+            price: { ...readyCheckout.price, appliedDiscountCode: "FREE100" },
+          },
+        };
+      },
+    });
+    switchToOneTime(view);
+
+    const code = await findCodeField(view);
+    expect(view.getByRole("alert").textContent).toBe(message({}, { locale }));
+    expect(code.value).toBe("FREE100");
+    expect(requests).toEqual([]);
+
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.checkoutDiscountCodeApply({}, { locale }),
+      })
+    );
+    await view.findByText(
+      m.entryPackCheckoutCodeApplied({ code: "FREE100" }, { locale })
+    );
+    expect(requests).toEqual([
+      expect.objectContaining({
+        submittedCode: "FREE100",
+        displayedPriceFingerprint: readyCheckout.price.fingerprint,
+      }),
+    ]);
+    expect(view.getByRole("alert").textContent).toBe("");
+  }
+);
+
+test("a reloaded Pay shows the discount code its price doesn't include, except on a payment retry", async () => {
+  const state = {
+    ...withUnappliedCode("unavailable"),
+    billing: renewalPay.state.billing,
+  };
+  const view = renderCheckout({ initialPayment: { ...renewalPay, state } });
+  expect((await findCodeField(view)).value).toBe("FREE100");
+  expect(view.getByRole("alert").textContent).toBe(
+    m.checkoutDiscountCodeUnavailable({}, { locale })
+  );
+  cleanup();
+
+  const retry = renderCheckout({
+    initialPayment: {
+      ...renewalPay,
+      state: {
+        ...state,
+        priorPaymentAttemptId: paymentAttemptIdSchema.make("synthetic-attempt"),
+      },
+    },
+  });
+  expect(retry.getByRole("alert").textContent).toBe("");
+});
+
+test("a buyer who signs in while switching to one-time purchase keeps the order that holds the code", async () => {
+  const assign = spyOn(window.location, "assign").mockImplementation(() => {});
+  const begins: BeginRequest[] = [];
+  try {
+    const view = renderCheckout({
+      initialAutoRenew: true,
+      initialPayment: renewalPay,
+      beginCheckout: async (input) => {
+        begins.push(input);
+        return { data: { status: "signed_out" } };
+      },
+    });
+    switchToOneTime(view);
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    const returnTo = new URL(
+      String(assign.mock.calls[0]?.[0]),
+      "https://deskohub.example"
+    ).searchParams.get("returnTo");
+    assert(returnTo);
+    const link = new URL(returnTo, "https://deskohub.example").searchParams;
+    const [refused] = begins;
+    assert(refused);
+    expect(link.get("submittedOrder")).toBe(refused.orderId);
+    expect(link.get("codeOrder")).toBe(renewalPay.orderId);
+    cleanup();
+
+    // The page hands the link's orders back after sign-in.
+    const returned = renderCheckout({
+      initialDetails: renewalPay.selection,
+      initialDiscountCodeOrderId: renewalPay.orderId,
+      draft: {
+        kind: "submitted",
+        orderId: refused.orderId,
+        predecessorOrderIds: [],
+      },
+      beginCheckout: async (input) => {
+        begins.push(input);
+        return { data: withUnappliedCode("unavailable") };
+      },
+    });
+    continueDetails(returned);
+    expect((await findCodeField(returned)).value).toBe("FREE100");
+    expect(begins[1]).toMatchObject({
+      orderId: refused.orderId,
+      discountCodeOrderId: renewalPay.orderId,
+    });
+    // Pay now shows the new order, which holds the code itself.
+    expect(checkoutUrl().searchParams.has("codeOrder")).toBe(false);
+  } finally {
+    assign.mockRestore();
+  }
+});
+
+test("turning automatic renewal off on Choose names the order whose code the next one takes over", async () => {
+  const begins: BeginRequest[] = [];
+  const view = renderCheckout({
+    initialAutoRenew: true,
+    initialPayment: renewalPay,
+    draft: { kind: "resume", orderId: renewalPay.orderId, holderEmail: null },
+    beginCheckout: async (input) => {
+      begins.push(input);
+      return begins.length === 1
+        ? {
+            data: {
+              status: "capacity_unavailable",
+              blockingDates: [],
+              retiredPredecessorOrderIds: [renewalPay.orderId],
+            },
+          }
+        : { data: withUnappliedCode("not-checked") };
+    },
+  });
+  fireEvent.click(
+    view.getByRole("button", {
+      name: new RegExp(m.unlimitedPassCheckoutHolder({}, { locale }), "i"),
+    })
+  );
+  fireEvent.click(
+    view.getByRole("button", {
+      name: new RegExp(m.unlimitedPassCheckoutChoose({}, { locale }), "i"),
+    })
+  );
+  fireEvent.click(
+    await view.findByRole("radio", {
+      name: m.unlimitedPassCheckoutOneTime({}, { locale }),
+    })
+  );
+  const continueChoose = async () => {
+    const button = await waitFor(() => {
+      const found = view
+        .getAllByRole<HTMLButtonElement>("button", {
+          name: m.checkoutContinueButton({}, { locale }),
+        })
+        .find(({ disabled }) => !disabled);
+      assert(found);
+      return found;
+    });
+    fireEvent.click(button);
+  };
+  await continueChoose();
+  continueDetails(view);
+  await waitFor(() => expect(begins).toHaveLength(1));
+  expect(begins[0]).toMatchObject({ discountCodeOrderId: renewalPay.orderId });
+
+  // The refusal retired the order, so only the link still names it.
+  await waitFor(() =>
+    expect(checkoutUrl().searchParams.get("codeOrder")).toBe(renewalPay.orderId)
+  );
+  expect(checkoutUrl().searchParams.has("predecessorOrder")).toBe(false);
 });
 
 test("Continue uses the selected tier's full-window starts and discards irrelevant add-ons", async () => {
@@ -1690,6 +1916,37 @@ test("later calendar months load their own authoritative availability", async ()
   expect(
     view.getByRole<HTMLButtonElement>("button", { name: /continue/i }).disabled
   ).toBe(true);
+});
+
+test("a replaced purchase says so at Pay and can only start again", async () => {
+  const view = render(
+    <QueryProvider>
+      <UnlimitedPassCheckout
+        {...base}
+        initialDetails={{ ...base.initialOptions, startDate: openSpaceStart }}
+        beginCheckout={async () => ({ data: readyCheckout })}
+        payCheckout={async () => ({
+          data: {
+            status: "purchase_error",
+            reason: "holds-unavailable",
+            replacedByNewerPurchase: true,
+          },
+        })}
+      />
+    </QueryProvider>
+  );
+  fireEvent.click(view.getByRole("button", { name: /continue/i }));
+  const pay = await view.findByRole("button", { name: /pay/i });
+  fireEvent.click(view.getByRole("checkbox"));
+  fireEvent.click(pay);
+  await view.findByText(m.unlimitedPassCheckoutReplaced({}, { locale }));
+  expect(view.queryByRole("button", { name: /pay/i })).toBeNull();
+  fireEvent.click(
+    view.getByRole("button", {
+      name: m.entryPackCheckoutRefreshQuote({}, { locale }),
+    })
+  );
+  expect(view.getByRole("button", { name: /continue/i })).toBeDefined();
 });
 
 test("Refresh quote from first Pay carries the existing order into the next Continue", async () => {

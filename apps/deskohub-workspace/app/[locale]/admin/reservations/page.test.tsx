@@ -56,12 +56,15 @@ const defaultReservationPage: LoadedReservationPage = {
 };
 
 let reservationPage: LoadedReservationPage = defaultReservationPage;
+const noAttention = { attention: 0, refunds: 0 };
+let attentionCounts = noAttention;
 let reservationPageInput:
   | Promise<AdministrationReservationListInput>
   | undefined;
 
 mock.module("@/features/administration/page-data.server", () => ({
-  loadAdministrationRefundAttention: () => Promise.resolve(0),
+  loadAdministrationReservationAttention: () =>
+    Promise.resolve(attentionCounts),
   loadAdministrationReservationsPage: () => ({
     input: reservationPageInput ?? Promise.resolve(reservationPage.input),
     result: Promise.resolve(reservationPage.result),
@@ -95,6 +98,7 @@ describe("ReservationsAdministrationPage", () => {
   afterEach(() => {
     reservationPage = defaultReservationPage;
     reservationPageInput = undefined;
+    attentionCounts = noAttention;
     routeLocale = "en-US";
   });
   afterAll(async () => {
@@ -146,6 +150,54 @@ describe("ReservationsAdministrationPage", () => {
 
     expect(nowReadCount).toBeGreaterThan(0);
   });
+
+  test.each([
+    ["nothing", { attention: 0, refunds: 0 }, undefined, []],
+    ["refunds only", { attention: 2, refunds: 2 }, undefined, ["needs_refund"]],
+    [
+      "a payment to review",
+      { attention: 1, refunds: 0 },
+      undefined,
+      ["needs_attention"],
+    ],
+    [
+      "both",
+      { attention: 3, refunds: 2 },
+      undefined,
+      ["needs_attention", "needs_refund"],
+    ],
+    [
+      "both, on the attention list",
+      { attention: 3, refunds: 2 },
+      "needs_attention",
+      ["needs_refund"],
+    ],
+    [
+      "both, on the refund list",
+      { attention: 3, refunds: 2 },
+      "needs_refund",
+      ["needs_attention"],
+    ],
+  ] as const)(
+    "links the queues that hold reservations: %s",
+    async (_case, counts, status, queues) => {
+      attentionCounts = counts;
+      reservationPage = {
+        ...defaultReservationPage,
+        input: status ? { status } : {},
+      };
+      const { container } = await prerenderReservationsPage();
+      expect(
+        [
+          ...container.querySelectorAll(
+            'a[href$="/reservations?status=needs_attention"], a[href$="/reservations?status=needs_refund"]'
+          ),
+        ].map((link) => link.getAttribute("href"))
+      ).toEqual(
+        queues.map((queue) => `/en-US/admin/reservations?status=${queue}`)
+      );
+    }
+  );
 
   test("preserves server sorting while moving across reservation pages", async () => {
     reservationPage = {

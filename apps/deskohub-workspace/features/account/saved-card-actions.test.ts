@@ -91,7 +91,7 @@ Object.defineProperty(SavedCardService, "Live", {
  */
 const admission = {
   "signed out": m.accountSessionExpired({}, en),
-  unverified: m.accountProfileError({}, en),
+  unverified: m.accountUnavailableDescription({}, en),
   "awaiting deletion": m.accountDeletionPendingError({}, en),
   "awaiting deletion, review marker present": m.accountDeletionPendingError(
     {},
@@ -101,12 +101,12 @@ const admission = {
     {},
     en
   ),
-  "review account": m.accountProfileError({}, en),
-  unlinked: m.accountProfileError({}, en),
-  "unlinked, review marker unreadable": m.accountProfileError({}, en),
+  "review account": m.accountUnavailableDescription({}, en),
+  unlinked: m.accountUnavailableDescription({}, en),
+  "unlinked, review marker unreadable": m.accountUnavailableDescription({}, en),
   linked: "admitted",
-  "linked, review marker unreadable": m.accountProfileError({}, en),
-  "link unavailable": m.accountProfileError({}, en),
+  "linked, review marker unreadable": m.accountUnavailableDescription({}, en),
+  "link unavailable": m.accountUnavailableDescription({}, en),
 } satisfies Record<TestPeekedStandingLabel, string>;
 
 /** Defects the action boundary words as unexpected, never as a card failure. */

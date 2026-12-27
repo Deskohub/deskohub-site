@@ -119,7 +119,6 @@ export const createContractWithdrawalNoticePreviewProps = () =>
     refundAmount: { value: 200_000, exponent: 2, currency: "CZK" },
     refundBasis: { kind: "partial", unit: "day", unstarted: 2, total: 3 },
     adminUrl: "https://workspace.deskohub.cz/admin/reservations/reservation-3",
-    cancelledAt: null,
   }) satisfies ContractWithdrawalNoticeEmailProps;
 export const createReservationRestorationPreviewProps = () =>
   ({

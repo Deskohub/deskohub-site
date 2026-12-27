@@ -216,43 +216,16 @@ test("selects the fields a record value includes", async () => {
     kind: "customer",
     path: ["activity", "stats"],
   });
-  expect(
-    definition.queryByLabelText(m.emailsEditorValuesSortLabel({}, { locale }))
-  ).toBeNull();
 });
 
-test("sorts and limits a list value", async () => {
+test("leaves a list value's sorting and limit to the blocks that show it", async () => {
   const view = renderSection();
   await addCustomerValue(view, "activity.stats.revenue");
   const definition = definitionAt(0);
   await act(async () => {
     fireEvent.click(definition.getByRole("checkbox", { name: "value" }));
   });
-  const sort = byId(emailEditorFieldIds.valueSetting(0, "sort"));
-  await choose(view, sort, "value");
-  expect(values()?.[0]?.source?.sort).toEqual({
-    path: ["value"],
-    direction: "asc",
-  });
-  await choose(
-    view,
-    definition.getByLabelText(
-      m.emailsEditorValuesSortDirectionLabel({}, { locale })
-    ),
-    m.emailsEditorValuesSortDescending({}, { locale })
-  );
-  const limit = byId(emailEditorFieldIds.valueSetting(0, "limit"));
-  await type(limit, "3");
-  expect(values()?.[0]?.source).toEqual({
-    kind: "customer",
-    path: ["activity", "stats", "revenue"],
-    fields: [["value"]],
-    sort: { path: ["value"], direction: "desc" },
-    limit: 3,
-  });
-
-  await type(limit, "");
-  await choose(view, sort, m.emailsEditorValuesSortNone({}, { locale }));
+  expect(definition.queryByRole("spinbutton")).toBeNull();
   expect(values()?.[0]?.source).toEqual({
     kind: "customer",
     path: ["activity", "stats", "revenue"],
@@ -269,8 +242,6 @@ test("changing the field resets the settings that belonged to the old one", asyn
           kind: "customer",
           path: ["activity", "stats", "revenue"],
           fields: [["value"]],
-          sort: { path: ["value"], direction: "desc" },
-          limit: 2,
         },
         customerShape: {
           kind: "unsupported",
@@ -522,38 +493,6 @@ test("edits a moved value at its new place and follows a host reset", async () =
       HTMLInputElement
     ).value
   ).toBe("3");
-});
-
-test("drops a list's sort when its field is no longer included", async () => {
-  renderSection({
-    values: [
-      {
-        name: "revenue",
-        source: {
-          kind: "customer",
-          path: ["activity", "stats", "revenue"],
-          fields: [["value"], ["currency"]],
-          sort: { path: ["value"], direction: "desc" },
-        },
-      },
-    ],
-  });
-  await act(async () => {
-    fireEvent.click(
-      definitionAt(0).getByRole("checkbox", { name: "currency" })
-    );
-  });
-  expect(values()?.[0]?.source?.sort).toEqual({
-    path: ["value"],
-    direction: "desc",
-  });
-  await act(async () => {
-    fireEvent.click(definitionAt(0).getByRole("checkbox", { name: "value" }));
-  });
-  expect(values()?.[0]?.source).toEqual({
-    kind: "customer",
-    path: ["activity", "stats", "revenue"],
-  });
 });
 
 test("leaves a number setting unset rather than rounding a fraction", async () => {

@@ -145,6 +145,9 @@ describe("createStandaloneAccessCode action", () => {
     await expect(createStandaloneAccessCode(validInput)).resolves.toEqual({
       data: { status: "failed", outcome: { outcome: "rejected" } },
     });
+    expect(access.recordedActions().at(-1)?.end).toMatchObject({
+      outcome: "failed",
+    });
   });
 
   test("carries the reported cleanup target for an ambiguous outcome", async () => {

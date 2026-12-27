@@ -9,6 +9,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { AdministrationService } from "./administration.service";
 import type { AdministrationOrder } from "./payment-administration.service";
@@ -113,7 +114,29 @@ const order: AdministrationOrder = {
     providerOrderCreatedAtEstimated: true,
     updatedAt: "2026-11-01T09:05:00Z",
   },
+  passLink: null,
 };
+const passId = orderIdSchema.make("01980000-0000-7000-8000-0000000000bb");
+const passOrder = {
+  ...order,
+  link: null,
+  passLink: {
+    paymentAttemptId: paymentAttemptIdSchema.make("synthetic-pass-attempt"),
+    passId,
+    state: "paid",
+    refundState: "not_required",
+    statusLabel: "Paid",
+    failureCode: null,
+    amount: { value: 125_000, exponent: 2, currency: "CZK" },
+    refundTarget: null,
+    refundedAmount: null,
+    refundedAt: null,
+    attemptCreatedAt: "2026-11-01T09:00:00Z",
+    providerOrderCreatedAt: null,
+    providerOrderCreatedAtEstimated: true,
+    updatedAt: "2026-11-01T09:05:00Z",
+  },
+} satisfies AdministrationOrder;
 
 const localCalls: unknown[] = [];
 const local = Layer.mock(AdministrationService)({
@@ -182,7 +205,11 @@ describe("payment administration transport", () => {
   });
 
   test("reads operations from the backend", async () => {
-    const linked = { ...operation, linkedReservationId: reservationId };
+    const linked = {
+      ...operation,
+      linkedReservationId: reservationId,
+      linkedPassId: null,
+    };
     remoteResult = Effect.succeed({
       items: [linked],
       providerAvailable: false,
@@ -201,6 +228,7 @@ describe("payment administration transport", () => {
       providerAvailable: true,
       providerStatus: "not_found",
       linkedReservationId: null,
+      linkedPassId: null,
     };
     remoteResult = Effect.succeed(detail);
     expect(await run(loadPaymentOperation("en-US", operationId))).toEqual(
@@ -210,6 +238,32 @@ describe("payment administration transport", () => {
       { name: "listStaffOperations", payload: filters },
       { name: "loadStaffOperation", payload: { operationId } },
     ]);
+  });
+
+  test("reads pass orders, and an older backend's answer without them", async () => {
+    remoteResult = Effect.succeed(passOrder);
+    expect(await run(loadPaymentOrder("en-US", orderId))).toEqual(passOrder);
+
+    const { passLink: _, ...olderOrder } = passOrder;
+    remoteResult = Effect.succeed(olderOrder);
+    expect(await run(loadPaymentOrder("en-US", orderId))).toEqual({
+      ...olderOrder,
+      passLink: null,
+    });
+
+    const linked = {
+      ...operation,
+      linkedReservationId: null,
+      linkedPassId: passId,
+    };
+    const olderOperation = { ...operation, linkedReservationId: null };
+    remoteResult = Effect.succeed({
+      items: [linked, olderOperation],
+      providerAvailable: true,
+      truncated: false,
+    });
+    const { items } = await run(listPaymentOperations("en-US", {}));
+    expect(items).toEqual([linked, { ...olderOperation, linkedPassId: null }]);
   });
 
   test("sends an unfiltered window without the absent keys", async () => {

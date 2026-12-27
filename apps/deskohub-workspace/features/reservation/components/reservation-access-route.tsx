@@ -1,4 +1,7 @@
-import type { UnlimitedAccessState } from "@deskohub/workspace-rpc";
+import type {
+  ReservationAccessState,
+  UnlimitedAccessState,
+} from "@deskohub/workspace-rpc";
 import { Effect, Option, Schema } from "effect";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -47,6 +50,15 @@ type ReservationAccessRouteProps = {
 const decodeReservationAccessParams = Schema.decodeUnknownOption(
   Schema.Struct({ orderId: workspaceReservationIdSchema })
 );
+
+/** A failed read asks to try later, so an open page can keep what it shows. */
+const orReadFailure = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+  read.pipe(
+    Effect.tapError(() => Effect.logError("Reservation access read failed")),
+    Effect.orElseSucceed(
+      () => ({ state: "unavailable", reason: "lookup-failed" }) as const
+    )
+  );
 
 export function ReservationAccessRoute({
   params,
@@ -108,7 +120,7 @@ async function ReservationAccessContent({
         preview,
         (client) => client.reservationAccessState({ orderId }),
         "protected-reservation"
-      ).pipe(runWorkspaceEffect("reservation.access.load"));
+      ).pipe(orReadFailure, runWorkspaceEffect("reservation.access.load"));
       if (view.state === "pass-purchase") {
         return renderUnlimitedAccess(locale, orderId, (passOrderId) =>
           withWorkspaceRpcClient(
@@ -122,14 +134,7 @@ async function ReservationAccessContent({
           )
         );
       }
-      access =
-        view.state === "available"
-          ? {
-              ...view,
-              accessStartsAt: Temporal.Instant.from(view.accessStartsAt),
-              accessEndsAt: Temporal.Instant.from(view.accessEndsAt),
-            }
-          : view;
+      access = restoreReservationAccessView(view);
     }
 
     return (
@@ -141,6 +146,29 @@ async function ReservationAccessContent({
       />
     );
   });
+}
+
+function restoreReservationAccessView(
+  view: Exclude<typeof ReservationAccessState.Type, { state: "pass-purchase" }>
+): ReservationAccessViewModel {
+  if (view.state === "available") {
+    return {
+      ...view,
+      accessStartsAt: Temporal.Instant.from(view.accessStartsAt),
+      accessEndsAt: Temporal.Instant.from(view.accessEndsAt),
+    };
+  }
+  if (view.state !== "unavailable" || !view.upcoming) return view;
+  const { upcoming, viewer = "customer", teamTable } = view;
+  return {
+    ...upcoming,
+    state: "upcoming",
+    viewer,
+    ...(teamTable && { teamTable }),
+    codeShownFrom: Temporal.Instant.from(upcoming.codeShownFrom),
+    accessStartsAt: Temporal.Instant.from(upcoming.accessStartsAt),
+    accessEndsAt: Temporal.Instant.from(upcoming.accessEndsAt),
+  };
 }
 
 type UnlimitedPageState =
@@ -231,6 +259,7 @@ async function loadLocalReservationAccess({
     // Authorization reads the session from these headers, never from
     // Next's `headers()` behind the request context.
     withWorkspaceRequestContext(requestHeaders),
+    orReadFailure,
     runWorkspaceEffect("reservation.access.load")
   );
 }

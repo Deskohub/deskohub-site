@@ -79,6 +79,8 @@ type AuthorizationOptions = {
     | "unavailable"
     | "link-unavailable";
   readonly reservation?: AuthorizedReservation | null | "unreadable";
+  /** Whether the booking is paid, confirmed and not over. */
+  readonly running?: boolean;
   /** Whether the order is one of the signed-in review account's sandbox orders. */
   readonly sandboxOrder?: boolean | "unreadable";
   /** The reservation's invitee an invitation names, while it is invited. */
@@ -161,7 +163,10 @@ const prepareAuthorization = (options: AuthorizationOptions) => {
           findInvitedReservations: () =>
             Effect.succeed(options.invitedOrders ?? []),
         }),
-        Layer.mock(WorkspaceReservationRepository, { findById }),
+        Layer.mock(WorkspaceReservationRepository, {
+          findById,
+          isBookingRunning: () => Effect.succeed(options.running ?? false),
+        }),
         Layer.mock(ReviewSandbox, {
           isOrderOf: () =>
             options.sandboxOrder === "unreadable"

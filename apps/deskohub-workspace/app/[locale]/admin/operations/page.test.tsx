@@ -40,6 +40,7 @@ const listedResult: ListResult = {
     orderId,
     operationId,
     linkedReservationId: null,
+    linkedPassId: null,
   })),
   providerAvailable: true,
   truncated: false,

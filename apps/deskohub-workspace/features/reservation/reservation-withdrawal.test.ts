@@ -5,6 +5,7 @@ import type { Money } from "@/shared/money/money";
 import {
   assessReservationWithdrawal,
   getReservationServiceSchedule,
+  getReservationWithdrawalPeriodEnd,
   type ReservationServiceSchedule,
   type ReservationWithdrawalFacts,
 } from "./reservation-withdrawal";
@@ -21,7 +22,8 @@ const facts = (
   reservationState: "confirmed",
   paymentState: "paid",
   purpose: "personal",
-  contractAt: prague("2027-01-02T10:00"),
+  confirmationDeliveredAt: prague("2027-01-02T10:00"),
+  earlyPerformanceRequested: true,
   paidAmount: paid,
   schedule,
   ...overrides,
@@ -145,6 +147,72 @@ describe("assessReservationWithdrawal after the service starts", () => {
   });
 });
 
+describe("assessReservationWithdrawal without an early-start request", () => {
+  test("refunds the whole amount paid however much of the service started", () => {
+    for (const schedule of [
+      coworkDay,
+      office,
+      meetingRoom({ unit: "hour", amount: 4 }),
+      meetingRoom({ unit: "day", amount: 1 }),
+    ]) {
+      expect(
+        assessReservationWithdrawal(
+          facts(schedule, { earlyPerformanceRequested: false }),
+          prague("2027-01-14T12:00")
+        )
+      ).toMatchObject({
+        withdrawable: true,
+        refundAmount: paid,
+        refundBasis: { kind: "full" },
+      });
+    }
+  });
+
+  test("still closes a Team Table at its booked start", () => {
+    expect(
+      assessReservationWithdrawal(
+        facts(teamTable, { earlyPerformanceRequested: false }),
+        teamTable.startsAt
+      )
+    ).toEqual({ withdrawable: false, reason: "performance_started" });
+  });
+
+  test("still ends with the withdrawal period", () => {
+    expect(
+      assessReservationWithdrawal(
+        facts(office, { earlyPerformanceRequested: false }),
+        prague("2027-01-19T00:00")
+      )
+    ).toEqual({ withdrawable: false, reason: "period_ended" });
+  });
+});
+
+describe("getReservationWithdrawalPeriodEnd", () => {
+  const endOf = (delivered: string | null, now = "2027-06-01T12:00") =>
+    getReservationWithdrawalPeriodEnd(
+      { confirmationDeliveredAt: delivered ? prague(delivered) : null },
+      prague(now)
+    ).toString();
+
+  test("counts from the Prague date of the delivery around midnight", () => {
+    expect(endOf("2027-01-04T23:59:59")).toBe("2027-01-18T23:00:00Z");
+    expect(endOf("2027-01-05T00:00")).toBe("2027-01-19T23:00:00Z");
+  });
+
+  test("ends at Prague midnight across both clock changes", () => {
+    // Summer time starts on 28 March and ends on 31 October 2027.
+    expect(endOf("2027-03-23T23:30")).toBe("2027-04-06T22:00:00Z");
+    expect(endOf("2027-03-24T00:30")).toBe("2027-04-07T22:00:00Z");
+    expect(endOf("2027-10-26T23:30")).toBe("2027-11-09T23:00:00Z");
+    expect(endOf("2027-10-27T00:30")).toBe("2027-11-10T23:00:00Z");
+  });
+
+  test("hasn't begun while no delivery is recorded", () => {
+    expect(endOf(null, "2027-01-05T00:03")).toBe("2027-01-19T23:00:00Z");
+    expect(endOf(null, "2027-05-04T12:00")).toBe("2027-05-18T22:00:00Z");
+  });
+});
+
 describe("assessReservationWithdrawal eligibility", () => {
   const beforeStart = prague("2027-01-09T12:00");
 
@@ -196,7 +264,9 @@ describe("assessReservationWithdrawal eligibility", () => {
   test("keeps a contract concluded before 2027 withdrawable inside its period", () => {
     expect(
       assessReservationWithdrawal(
-        facts(office, { contractAt: prague("2026-12-28T18:00") }),
+        facts(office, {
+          confirmationDeliveredAt: prague("2026-12-28T18:00"),
+        }),
         prague("2027-01-01T09:00")
       )
     ).toMatchObject({

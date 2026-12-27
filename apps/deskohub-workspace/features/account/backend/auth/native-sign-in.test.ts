@@ -150,7 +150,7 @@ describe("magic-link App Link", () => {
     body: Record<string, string>,
     sentLinks: CapturedMagicLink[] = []
   ) => {
-    const { auth } = makeMemoryTestAuth({ sentLinks });
+    const { auth, store } = makeMemoryTestAuth({ sentLinks });
     const response = await callHandler(auth, "/sign-in/magic-link", {
       method: "POST",
       headers: {
@@ -160,7 +160,11 @@ describe("magic-link App Link", () => {
       body: JSON.stringify({ email: uniqueEmail("app-link"), ...body }),
     });
     expect(response.status).toBe(200);
-    return { auth, link: requireValue(sentLinks[0], "sent magic link") };
+    return {
+      auth,
+      store,
+      link: requireValue(sentLinks[0], "sent magic link"),
+    };
   };
 
   test("emails the App Link with only the token for the app callback", async () => {
@@ -197,8 +201,10 @@ describe("magic-link App Link", () => {
     }
   });
 
-  test("lets the app verify its App Link token for JSON and the session cookie", async () => {
-    const { auth, link } = await sendFor({ callbackURL: "/app/auth/callback" });
+  test("lets the app verify its App Link token for JSON that names the account, and the session cookie", async () => {
+    const { auth, link, store } = await sendFor({
+      callbackURL: "/app/auth/callback",
+    });
     const token = requireValue(
       new URL(link.url).searchParams.get("token"),
       "URL parameter"
@@ -211,6 +217,12 @@ describe("magic-link App Link", () => {
     expect(verified.status).toBe(200);
     expect(verified.headers.get("content-type")).toContain("application/json");
     expect(await sessionEmail(auth, verified)).toBeDefined();
+    // The app's account check reads both, also when it can't read the session.
+    const session = requireValue(store.session[0], "stored session");
+    expect(await verified.json()).toMatchObject({
+      user: { id: session.userId },
+      session: { id: session.id },
+    });
 
     const replayed = await callNativeHandler(
       auth,
@@ -349,6 +361,22 @@ describe("magic-link App Link", () => {
           cookieJar(requireValue(getSessionCookie(verified), "session cookie"))
         )
       ).toBe(current.toLowerCase());
+    });
+
+    // The app sends its session with the link. A session due for its daily
+    // refresh is renewed on the same answer, before the new one.
+    test("answers the session account's link with the new session last", async () => {
+      const app = appSignIns();
+      const current = uniqueEmail("app-current");
+      const cookie = await app.signedIn(current);
+      setSystemTime(new Date(Date.now() + 2 * 24 * 60 * 60_000));
+
+      const verified = await app.verify(await app.sendLink(current), cookie);
+      expect(verified.status).toBe(200);
+      const answered = verified.headers.getSetCookie().at(-1);
+      const newCookie = cookieJar(requireValue(answered, "session cookie"));
+      expect(newCookie).not.toBe(cookie);
+      expect(await app.signedInEmail(newCookie)).toBe(current.toLowerCase());
     });
 
     test("answers an unusable link as invalid without recording a refreshed session as a sign-in", async () => {

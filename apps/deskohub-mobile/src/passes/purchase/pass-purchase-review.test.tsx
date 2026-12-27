@@ -40,24 +40,24 @@ const price = {
   discounts: [],
 };
 
+const reviewTree = (quote: CustomerPassPurchase) =>
+  hostTree(
+    elementTree(PassPurchaseReview, {
+      quote,
+      showEarlyStart: true,
+      recipient: undefined,
+      buyer: "Test Buyer",
+      checked: false,
+      busy: false,
+      onToggle: () => undefined,
+      onChange: () => undefined,
+      onCode: () => undefined,
+      locale,
+    })
+  );
+
 const reviewText = (quote: CustomerPassPurchase) =>
-  findAll(
-    hostTree(
-      elementTree(PassPurchaseReview, {
-        quote,
-        showEarlyStart: true,
-        recipient: undefined,
-        buyer: "Test Buyer",
-        checked: false,
-        busy: false,
-        onToggle: () => undefined,
-        onChange: () => undefined,
-        onCode: () => undefined,
-        locale,
-      })
-    ),
-    "Text"
-  ).map(textOf);
+  findAll(reviewTree(quote), "Text").map(textOf);
 
 test("Membership Pay shows the purchase terms, monitor setup and daily door code", () => {
   const text = reviewText(
@@ -93,4 +93,21 @@ test("Unlimited Pay itemizes Coffee using the quote's exact add-on amount", () =
   expect(
     text.filter((line) => line === formatMoney(money(448000), locale))
   ).toHaveLength(1);
+});
+
+test("Pay opens the code field with a code the replaced order couldn't pass on", () => {
+  const fields = (
+    unappliedDiscountCode?: CustomerPassPurchase["price"]["unappliedDiscountCode"]
+  ) =>
+    findAll(
+      reviewTree(
+        createQuote(
+          { tier: "reserved-desk", startDate },
+          { ...price, ...(unappliedDiscountCode && { unappliedDiscountCode }) }
+        )
+      ),
+      "TextInput"
+    ).map(({ props }) => props.value);
+  expect(fields()).toEqual([]);
+  expect(fields({ code: "DEMO", reason: "unavailable" })).toEqual(["DEMO"]);
 });

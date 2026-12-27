@@ -32,6 +32,8 @@ test("seeds every fixture table with one statement in one transaction", async ()
     [],
     [],
     [],
+    // No unfinished payment reserves voucher credit.
+    [],
     // An earlier run still holds two active capacity-one uses.
     [[2]],
     // Earlier runs still hold part of the reuse voucher's credit.
@@ -50,6 +52,7 @@ test("seeds every fixture table with one statement in one transaction", async ()
     "insert into discounts",
     "delete from discount_targets",
     "insert into discount_targets",
+    "select from voucher_redemptions",
     "select from discount_code_redemptions",
     "select from voucher_redemptions",
     "insert into promotion_codes",
@@ -64,9 +67,8 @@ test("seeds every fixture table with one statement in one transaction", async ()
   const capacityOneOffset = discountCodeParams.indexOf(
     discountCodeFixtures.capacityOne.id
   );
-  // id, code, enabled, valid_from, valid_until, promotion_code_id,
-  // discount_id, max_uses
-  expect(discountCodeParams[capacityOneOffset + 7]).toBe(3);
+  // id, promotion_code_id, discount_id, max_uses
+  expect(discountCodeParams[capacityOneOffset + 3]).toBe(3);
 
   const voucherParams = statementParams(recording, "vouchers");
   const issuedValue = (id: string) =>

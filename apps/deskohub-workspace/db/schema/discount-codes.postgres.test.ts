@@ -26,17 +26,22 @@ const withDiscount = async (
   }
 };
 
-const insertCode = (
+const insertCode = async (
   client: PoolClient,
   code: string,
   serviceDateFrom: string | null,
   serviceDateUntil: string | null
-) =>
-  client.query(
-    `insert into discount_codes (code, enabled, discount_id, service_date_from, service_date_until)
-     values ($1, true, 'service-date-discount', $2, $3)`,
+) => {
+  await client.query(
+    "insert into promotion_codes (id, kind, code, enabled) values ($1, 'discount', $1, true)",
+    [code]
+  );
+  return client.query(
+    `insert into discount_codes (promotion_code_id, discount_id, service_date_from, service_date_until)
+     values ($1, 'service-date-discount', $2, $3)`,
     [code, serviceDateFrom, serviceDateUntil]
   );
+};
 
 describe.skipIf(!postgresDatabase)(
   "discount code service dates on Postgres",
@@ -48,10 +53,10 @@ describe.skipIf(!postgresDatabase)(
         await insertCode(client, "SERVICE_JULY", "2099-07-01", "2099-07-31");
 
         const rows = await client.query(
-          `select code, service_date_from::text as "from", service_date_until::text as "until"
+          `select promotion_code_id as code, service_date_from::text as "from", service_date_until::text as "until"
              from discount_codes
-            where code like 'SERVICE_%'
-            order by code`
+            where promotion_code_id like 'SERVICE_%'
+            order by promotion_code_id`
         );
         expect(rows.rows).toEqual([
           { code: "SERVICE_JULY", from: "2099-07-01", until: "2099-07-31" },

@@ -38,6 +38,7 @@ import { nativeSignInFailureMessage } from "./sign-in-failure-message";
 import { SignInLocale } from "./sign-in-locale";
 import { SignInMasthead } from "./sign-in-masthead";
 import { isSignInRetry } from "./sign-in-retry";
+import type { SignedInAs } from "./signed-in-as";
 import { useAuthSession } from "./use-auth-session";
 import { useAuthTask } from "./use-auth-task";
 
@@ -52,7 +53,7 @@ export interface PasskeyOptionProps {
    * web page, checks the account and hands the session to the app that asked
    * for it.
    */
-  readonly onSignedIn: () => void;
+  readonly onSignedIn: (answered: Option.Option<SignedInAs>) => void;
   /** Another sign-in method is running, so the option can't start. */
   readonly disabled: boolean;
   /**

@@ -28,6 +28,14 @@ export const CapabilityCookie = Schema.Struct({
   sameSite: Schema.Literal("lax"),
   secure: Schema.Literal(true),
   expiresAt: Schema.optionalKey(Schema.Int),
+  /**
+   * How long the browser keeps the cookie, when longer than `maxAge`. The
+   * backend decides on each request whether an older cookie still counts. A
+   * website from before the field keeps the cookie for `maxAge`.
+   */
+  keepForSeconds: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 34_560_000 }))
+  ),
 });
 
 export class CapabilityExchangeRejected extends Schema.TaggedError<CapabilityExchangeRejected>()(

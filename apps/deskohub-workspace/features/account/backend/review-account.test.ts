@@ -78,6 +78,9 @@ describe("a review account's Dotypos link", () => {
       hasPendingProvisioning: () => Effect.succeed(false),
       claimLink: () => Effect.die("claim must not be called"),
       reactivate: () => Effect.die("reactivate must not be called"),
+      settlePending: () => Effect.die("settlePending must not be called"),
+      cancelPending: () => Effect.die("cancelPending must not be called"),
+      withCustomerEmail: () => Effect.die("no customer lock is needed"),
     };
     const { withActiveAccount } = Effect.runSync(
       Effect.service(CustomerAccountSections).pipe(

@@ -1,17 +1,21 @@
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  nameChangedRecord,
+  reportChanged,
+} from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { revokeAdministrationAgentAccess } from "../../account/backend/auth/administration-agent-access";
+import { findActiveCustomerAccountByEmail } from "../../account/backend/customer-account-by-email";
 import { revokeAdministrationCliAccess } from "../../admin-cli/administration-cli-access";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import {
   type AccountRoleGrant,
   AccountRoleGrants,
 } from "./account-role-grants.service";
-import { findActiveCustomerAccountByEmail } from "./active-account-by-email";
 
 /** No active account signs in with the email, so it can't get the role. */
 export class AdministratorAccountNotFoundError extends Data.TaggedError(
@@ -110,6 +114,7 @@ export class AdministratorRoster extends Context.Service<
               })
             )
           );
+          yield* nameChangedRecord(account.accountId);
           const isReviewAccount = yield* Effect.flatMap(
             ReviewAccounts,
             (reviewAccounts) =>
@@ -128,6 +133,7 @@ export class AdministratorRoster extends Context.Service<
             role,
             grantedBy: actor.accountId,
           });
+          yield* reportChanged(changed);
           return { changed, email: account.email };
         }),
         revoke: Effect.fn("AdministratorRoster.revoke")(function* ({
@@ -147,11 +153,15 @@ export class AdministratorRoster extends Context.Service<
           return yield* transaction(
             Effect.gen(function* () {
               const revoked = yield* grants.revoke({ accountId, role });
-              yield* revokeAdministrationCliAccess(accountId).pipe(
+              const cli = yield* revokeAdministrationCliAccess(accountId).pipe(
                 Effect.provideService(WorkspaceDatabase, database)
               );
-              yield* revokeAdministrationAgentAccess(accountId).pipe(
-                Effect.provideService(WorkspaceDatabase, database)
+              const agents = yield* revokeAdministrationAgentAccess(
+                accountId
+              ).pipe(Effect.provideService(WorkspaceDatabase, database));
+              // Access can outlive its grant, and ending it is a change too.
+              yield* reportChanged(
+                revoked.changed || cli.ended || agents.ended
               );
               return revoked;
             })

@@ -61,8 +61,10 @@ import {
   type AccountPageLayers,
   accountPageCapabilities,
 } from "./account-page-capabilities.server";
+import { accountStateLoaders } from "./backend/account-state";
 import type { CustomerReservationSummary } from "./contracts";
-import { loadAccountPageState } from "./page-data.server";
+
+const { loadAccountStateWithHistory } = accountStateLoaders();
 
 const customerEmail = testEmailAddress("ada");
 
@@ -412,7 +414,7 @@ const pageLayer = () =>
     ...layerOverrides,
   });
 
-describe("loadAccountPageState", () => {
+describe("loadAccountStateWithHistory", () => {
   beforeEach(() => {
     reviewMarker = "absent";
     currentStanding = standing({ kind: "linked", customerId: "60111" });
@@ -455,7 +457,7 @@ describe("loadAccountPageState", () => {
   const loadPageState = (remembered?: string) => {
     rememberedReferralCode = remembered;
     return Effect.runPromise(
-      loadAccountPageState.pipe(
+      loadAccountStateWithHistory.pipe(
         Effect.provide(pageLayer()),
         Effect.provide(NextControlFlowPassthroughLive)
       )
@@ -1637,7 +1639,7 @@ describe("loadAccountPageState", () => {
         );
       const loadExit = () =>
         Effect.runPromiseExit(
-          loadAccountPageState.pipe(
+          loadAccountStateWithHistory.pipe(
             Effect.provide(pageLayer()),
             Effect.provide(NextControlFlowPassthroughLive)
           )

@@ -66,12 +66,7 @@ export const emailVersions = pgTable(
   ]
 );
 
-export type EmailPreparationState =
-  | "selected"
-  | "preparing"
-  | "ready"
-  | "skipped"
-  | "failed";
+export type EmailPreparationState = "selected" | "ready" | "skipped" | "failed";
 /**
  * Why a preparation sealed without values; recorded atomically with its
  * terminal state. Temporary source or issuance failures never seal, so a
@@ -171,6 +166,8 @@ export const emailPreparations = pgTable(
       ],
     }),
     index("email_preparations_version_idx").on(t.emailVersionId),
+    // The check and the guard triggers also allow "preparing", which nothing
+    // writes; dropping it takes a migration.
     check(
       "email_preparations_state_check",
       sql`${t.state} in ('selected', 'preparing', 'ready', 'skipped', 'failed')`

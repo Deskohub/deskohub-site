@@ -36,7 +36,6 @@ import {
 import { Effect, Layer, Match, Option } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { currentRequestHeaders } from "../../shared/backend/workspace-request-context";
 import { AccountDataExportService } from "../account/backend/account-data-export.service";
@@ -92,7 +91,7 @@ import { answerFileDownload } from "./customer-file-download";
  * The account group's handlers. Each endpoint builds its operation's Layers
  * from `CustomerAccountLayers` and answers every failure with the
  * contract's fixed public errors. An endpoint whose Layers carry a release
- * gate builds them with `providePerRequest`, so the gate decides for its
+ * gate provides them inside its own handler, so the gate decides for its
  * request alone; the others keep nothing for a request.
  */
 export const CustomerAccountApiHandlers = HttpApiBuilder.group(
@@ -250,7 +249,7 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
       handlers
         .handle("getAccount", ({ headers }) =>
           loadAccountState.pipe(
-            providePerRequest(
+            Effect.provide(
               accountStateCapabilitiesForRun(
                 { referralCode: headers[customerReferralCodeHeader] },
                 { ...services, authentication },
@@ -263,19 +262,19 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         )
         .handle("getSavedCards", () =>
           getSavedCards().pipe(
-            providePerRequest(savedCardReleaseServices),
+            Effect.provide(savedCardReleaseServices),
             answerCustomerApiFailure("customerApi.getSavedCards")
           )
         )
         .handle("startSavedCardEnrollment", ({ payload }) =>
           startSavedCardEnrollment(payload).pipe(
-            providePerRequest(savedCardOperationServices),
+            Effect.provide(savedCardOperationServices),
             answerCustomerApiFailure("customerApi.startSavedCardEnrollment")
           )
         )
         .handle("verifySavedCardEnrollment", ({ payload }) =>
           verifySavedCardEnrollment(payload).pipe(
-            providePerRequest(
+            Effect.provide(
               services.savedCards.pipe(
                 Layer.provideMerge(savedCardSessionServices)
               )
@@ -285,14 +284,14 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         )
         .handle("removeSavedCard", ({ payload }) =>
           removeSavedCard(payload).pipe(
-            providePerRequest(savedCardOperationServices),
+            Effect.provide(savedCardOperationServices),
             answerCustomerApiFailure("customerApi.removeSavedCard")
           )
         )
         .handle("updateProfile", ({ payload }) =>
           profileUpdateSaveOf(payload).pipe(
             Effect.flatMap(updateCurrentCustomerProfile),
-            providePerRequest(profileSaving),
+            Effect.provide(profileSaving),
             answerCustomerApiFailure("customerApi.updateProfile")
           )
         )
@@ -314,7 +313,7 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         .handle("completeProfile", ({ headers, payload }) =>
           profileCompletionSaveOf(payload).pipe(
             Effect.flatMap(completeCurrentCustomerProfile),
-            providePerRequest(
+            Effect.provide(
               profileCompletion(headers[customerReferralCodeHeader])
             ),
             answerCustomerApiFailure("customerApi.completeProfile")
@@ -323,7 +322,7 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         .handle("uploadAvatar", yield* customerAvatarUploadHandler)
         .handle("removeAvatar", () =>
           removeCurrentCustomerAvatar().pipe(
-            providePerRequest(
+            Effect.provide(
               Layer.mergeAll(
                 authentication,
                 currentAccount,
@@ -349,7 +348,7 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         )
         .handle("listPasskeys", () =>
           listCurrentCustomerPasskeys.pipe(
-            providePerRequest(
+            Effect.provide(
               Layer.mergeAll(
                 authentication,
                 services.passkeys,
@@ -448,7 +447,7 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         .handle("getReferrals", () =>
           currentReferralSummary().pipe(
             Effect.flatMap(referralOverview),
-            providePerRequest(
+            Effect.provide(
               Layer.mergeAll(
                 authentication,
                 currentAccount,
@@ -460,7 +459,7 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
         )
         .handle("acknowledgeSignupReferral", () =>
           acknowledgeCurrentSignupReferral().pipe(
-            providePerRequest(
+            Effect.provide(
               Layer.mergeAll(
                 authentication,
                 currentAccount,

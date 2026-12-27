@@ -80,7 +80,7 @@ export const checkAvailabilityTool = defineAgentTool({
   name: discoveryTools.availability,
   title: "Check Deskohub Workspace availability",
   description:
-    "Checks whether a Deskohub Workspace product looks free. For a Team Table, pass the date and an offered seat count to see available starts and ends, or include both times to check an exact interval. Answers are advisory; availability is confirmed when the customer books.",
+    "Checks whether a Deskohub Workspace product looks free. For a Team Table, pass the date and the number of people as seats, not a table size, to see available starts and ends, or include both times to check an exact interval. When no table fits the group, available is false; try another date or time, or a smaller group. Answers are advisory; availability is confirmed when the customer books.",
   access: "public",
   readOnly: true,
   unavailableCode: "availability_unavailable",

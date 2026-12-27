@@ -104,4 +104,9 @@ export interface AdmittingOrderPaymentHandler<Details>
     readonly securityToken: string;
     readonly providerRedirectUrl: string | null;
   }) => Effect.Effect<PaymentAttempt, PaymentLifecycleRepositoryError>;
+  /** Stores why the provider session of a still `created` attempt failed. */
+  readonly recordSessionFailure: (input: {
+    readonly id: PaymentAttemptId;
+    readonly providerStatus: string;
+  }) => Effect.Effect<void, PaymentLifecycleRepositoryError>;
 }

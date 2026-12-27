@@ -12,7 +12,6 @@ import {
   emptyProfileDraft,
   type ProfileDraft,
   profileDraftOf,
-  sameDraft,
   validateCompletionDraft,
   validateProfileDraft,
 } from "./profile-draft";
@@ -115,21 +114,6 @@ describe("profileDraftOf", () => {
       ).toBe(stored);
     }
   );
-
-  test("counts the stored number as unchanged however it was typed", () => {
-    const stored = Option.getOrThrow(parsePhoneNumber("600 000 001", "CZ"));
-    const saved = profileDraftOf(
-      { ...sampleProfile, phone: stored },
-      phoneRegion,
-      "CZ"
-    );
-    expect(
-      sameDraft({ ...saved, phone: "600000001" }, saved, phoneRegion)
-    ).toBe(true);
-    expect(sameDraft({ ...saved, phone: stored }, saved, phoneRegion)).toBe(
-      true
-    );
-  });
 });
 
 describe("validateProfileDraft", () => {
@@ -335,53 +319,9 @@ describe("an account with a saved language", () => {
     ).toBe(true);
     expect(invalidFields(draft)?.fields).toEqual({ phone: "invalid-phone" });
   });
-
-  test("counts its stored number as unchanged as typed in that region", () => {
-    const saved = profileDraftOf(
-      { ...sampleProfile, phone: "+4915123456789" },
-      german,
-      "CZ"
-    );
-    expect(sameDraft({ ...saved, phone: nationalNumber }, saved, german)).toBe(
-      true
-    );
-  });
 });
 
 describe("drafts", () => {
-  test("compares by value", () => {
-    expect(sameDraft(validDraft(), validDraft(), phoneRegion)).toBe(true);
-    expect(
-      sameDraft(validDraft(), validDraft({ zip: "111 11" }), phoneRegion)
-    ).toBe(false);
-  });
-
-  test("a phone counts as the number the Workspace stores for it", () => {
-    const stored = validDraft({ phone: "+420600000000" });
-    expect(
-      sameDraft(validDraft({ phone: "600 000 000" }), stored, phoneRegion)
-    ).toBe(true);
-    expect(
-      sameDraft(validDraft({ phone: "+420 600 000 000" }), stored, phoneRegion)
-    ).toBe(true);
-    expect(
-      sameDraft(validDraft({ phone: "600 000 001" }), stored, phoneRegion)
-    ).toBe(false);
-    expect(sameDraft(validDraft({ phone: "" }), stored, phoneRegion)).toBe(
-      false
-    );
-  });
-
-  test("a phone without a number compares as entered", () => {
-    const stored = validDraft({ phone: "legacy" });
-    expect(
-      sameDraft(validDraft({ phone: "legacy" }), stored, phoneRegion)
-    ).toBe(true);
-    expect(sameDraft(validDraft({ phone: "other" }), stored, phoneRegion)).toBe(
-      false
-    );
-  });
-
   test("each billing choice shows its own fields", () => {
     expect(billingFieldsOf("none")).toEqual([]);
     expect(billingFieldsOf("personal")).not.toContain("companyName");

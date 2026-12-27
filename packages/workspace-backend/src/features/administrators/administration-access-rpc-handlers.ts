@@ -3,6 +3,7 @@ import {
   AdministrationAccessUnavailable,
 } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
+import { answerUnavailable } from "../../shared/answer-unavailable";
 import { callerSession } from "../account/auth/rpc-session";
 import { administratorAccessFor } from "./backend/current-administrator";
 
@@ -30,13 +31,14 @@ export const AdministrationAccessRpcHandlers = AdministrationAccessRpcs.toLayer(
         Effect.catchTag("CallerEmailUnverified", () => Effect.succeed(null)),
         Effect.flatMap(administratorAccessFor),
         Effect.map(({ kind }) => kind),
-        Effect.tapError(() =>
-          Effect.logWarning(
-            "The administration page access could not be read.",
-            { code: "administrator.request-access" }
-          )
-        ),
-        Effect.mapError(() => new AdministrationAccessUnavailable())
+        answerUnavailable(
+          () => new AdministrationAccessUnavailable(),
+          // The caller context logged why it couldn't read the session.
+          (failure) =>
+            failure._tag === "CallerAuthenticationUnavailable"
+              ? new AdministrationAccessUnavailable()
+              : undefined
+        )
       ),
   })
 );

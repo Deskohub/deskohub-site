@@ -1,12 +1,18 @@
 import { getOfficeSeatAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import {
+  getOfficeReservationDayCount,
   getOfficeReservationDefaultValues,
   getOfficeReservationEndsOn,
   type OfficeReservationInput,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import { matchesHeldOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { getOfficePageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { Effect, Schema } from "effect";
+import {
+  getOfficeEditPriceSummary,
+  type HeldOfficePrice,
+} from "@/features/checkout/checkout-summary-office";
 import { loadOfficeReservationSeatCapacity } from "@/features/office/backend/office-reservation-capacity.server";
 import { createReservationPage } from "@/features/reservation/components/create-reservation-page.server";
 import { officeReservationPath } from "@/features/reservation/routes";
@@ -51,6 +57,22 @@ export const officeReservationPage = createReservationPage({
         today,
       })
     ),
+  // Verified attendees sent back by the email check keep the price only while
+  // they and the dates still name the held booking.
+  holdPrice: (
+    { payState: { quote, reservation }, selection },
+    { contactEmail, draft, values }
+  ): HeldOfficePrice | undefined => {
+    const { startsOn, endsOn, seats } = reservation;
+    const namesHeldBooking =
+      !draft ||
+      (values.startsOn === startsOn &&
+        values.dayCount === getOfficeReservationDayCount(reservation) &&
+        matchesHeldOfficeSelection(selection, draft, { seats, contactEmail }));
+    return namesHeldBooking
+      ? { startsOn, endsOn, seats, summary: getOfficeEditPriceSummary(quote) }
+      : undefined;
+  },
   preload: (
     values,
     { locale, pageData: seatCapacity, submittedCode, today }
@@ -80,7 +102,7 @@ export const officeReservationPage = createReservationPage({
       checkoutCustomer={form.checkoutCustomer}
       checkoutOfficeSelection={form.checkoutOfficeSelection}
       checkoutSessionId={form.checkoutSessionId}
-      heldOfficePrice={form.heldOfficePrice}
+      heldOfficePrice={form.heldPrice}
       initialAdvertisedPrices={form.initialAdvertisedPrices}
       initialAvailability={form.initialAvailability}
       initialValues={form.initialValues}

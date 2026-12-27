@@ -1,6 +1,8 @@
 import { Stack, useSegments } from "expo-router";
 import { StyleSheet, View } from "react-native";
 import { ReservationsRefreshRoot } from "../../src/account/reservations/reservations-refresh-root";
+import type { AuthSessionState } from "../../src/auth/auth-session-state";
+import { SessionUnconfirmedScreen } from "../../src/auth/session-unconfirmed-screen";
 import { useAuthSession } from "../../src/auth/use-auth-session";
 import { AccountConsentSyncRoot } from "../../src/consent/account-consent-sync-root";
 import { CustomerDataProvider } from "../../src/customer-api/customer-data-provider";
@@ -26,6 +28,21 @@ import { AvailableWidthContext, useViewport } from "../../src/ui/viewport";
  */
 export default function AccountLayout() {
   const session = useAuthSession();
+  if (session.status === "signed-in") {
+    return <SignedInLayout session={session} />;
+  }
+  // The root guard mounts this group only while signed in, or while a
+  // browser's first session read hasn't succeeded.
+  return session.status === "restoring" || session.status === "unconfirmed" ? (
+    <SessionUnconfirmedScreen />
+  ) : null;
+}
+
+function SignedInLayout({
+  session,
+}: {
+  readonly session: Extract<AuthSessionState, { status: "signed-in" }>;
+}) {
   const segments: readonly string[] = useSegments();
   const { availableWidth, isWide } = useViewport();
   const { foreground, observe } = useStatusBarForeground();
@@ -35,15 +52,12 @@ export default function AccountLayout() {
     group !== undefined &&
     group !== "index" &&
     group !== "onboarding";
-  // The root guard mounts this group only while signed in.
-  const accountId = session.status === "signed-in" ? session.user.id : "";
-  const sessionStartedAt =
-    session.status === "signed-in" ? session.signedInAt.getTime() : 0;
+  const accountId = session.user.id;
   return (
     <CustomerDataProvider
       accountId={accountId}
-      sessionStartedAt={sessionStartedAt}
-      sessionId={session.status === "signed-in" ? session.sessionId : undefined}
+      sessionStartedAt={session.signedInAt.getTime()}
+      sessionId={session.sessionId}
     >
       <AccountConsentSyncRoot accountId={accountId} />
       <ReservationsRefreshRoot />

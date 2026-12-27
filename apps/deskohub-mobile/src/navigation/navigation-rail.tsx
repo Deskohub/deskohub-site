@@ -1,22 +1,12 @@
-import { useAtomValue } from "@effect/atom-react";
-import { Option } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { type Href, useRouter } from "expo-router";
-import CalendarCheck from "lucide-react-native/icons/calendar-check";
-import CircleUser from "lucide-react-native/icons/circle-user";
-import House from "lucide-react-native/icons/house";
-import Search from "lucide-react-native/icons/search";
 import type { ComponentProps } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { bookHref } from "../booking/booking-routes";
-import { accountAtom } from "../customer-api/customer-data-runtime";
-import { useAppLocale } from "../i18n/locale-context";
-import { m } from "../i18n/messages";
 import { signedInDestination } from "../routing/signed-in-destination";
 import { Icon } from "../ui/icon";
 import { Text } from "../ui/text";
 import { color, radius, space, touchTarget } from "../ui/tokens";
+import { useAccountTabs } from "./account-tabs";
 
 export const navigationRailWidth = 112;
 const railIconHeight = 32;
@@ -26,13 +16,13 @@ function RailLink({
   icon,
   active,
   onPress,
-  dot = false,
+  dot,
 }: {
   readonly label: string;
   readonly icon: ComponentProps<typeof Icon>["icon"];
   readonly active: boolean;
-  readonly onPress?: () => void;
-  readonly dot?: boolean;
+  readonly onPress: () => void;
+  readonly dot: boolean;
 }) {
   const foreground = active ? color.action : color.ink2;
   return (
@@ -70,17 +60,11 @@ export function NavigationRail({
   readonly segments: readonly string[];
   readonly navyStatusBar: boolean;
 }) {
-  const locale = useAppLocale();
+  const tabs = useAccountTabs();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const account = useAtomValue(accountAtom);
-  const currentAccount = AsyncResult.value(account);
-  const profileMissing = Option.exists(
-    currentAccount,
-    ({ kind }) => kind === "completion-required"
-  );
   const group = segments[1];
-  const tab = signedInDestination(segments);
+  const selected = signedInDestination(segments);
   const open = (href: Href) => {
     if (group === "book" || group === "reservations" || group === "passes") {
       router.dismissTo(href);
@@ -103,31 +87,16 @@ export function NavigationRail({
           },
         ]}
       >
-        <RailLink
-          onPress={() => open("/today")}
-          icon={House}
-          active={tab === "today"}
-          label={m.passes_today({}, { locale })}
-        />
-        <RailLink
-          onPress={() => open(bookHref)}
-          icon={Search}
-          active={tab === "book"}
-          label={m.navigation_reserve({}, { locale })}
-        />
-        <RailLink
-          onPress={() => open("/reservations")}
-          icon={CalendarCheck}
-          active={tab === "reservations"}
-          label={m.account_tab_reservations({}, { locale })}
-        />
-        <RailLink
-          onPress={() => open("/account")}
-          icon={CircleUser}
-          active={tab === "account"}
-          label={m.account_tab_account({}, { locale })}
-          dot={profileMissing}
-        />
+        {tabs.map(({ name, href, icon, title, dot }) => (
+          <RailLink
+            key={name}
+            onPress={() => open(href)}
+            icon={icon}
+            active={name === selected}
+            label={title}
+            dot={dot}
+          />
+        ))}
       </ScrollView>
     </View>
   );

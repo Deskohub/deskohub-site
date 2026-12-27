@@ -24,6 +24,7 @@ type Job = {
   readonly environment?: unknown;
   readonly if?: string;
   readonly needs?: string | readonly string[];
+  readonly permissions?: Readonly<Record<string, string>>;
   readonly steps: readonly Step[];
 };
 
@@ -116,13 +117,63 @@ describe("mobile-release.yml release key", () => {
     }
   });
 
-  test("the release build runs after the tagged commit is checked against main", () => {
-    const mainCheck = stepNamed("Require the tagged commit on main");
-    expect(mainCheck.if).toBe(tagOnly);
-    expect(build.steps.indexOf(mainCheck)).toBeLessThan(
-      build.steps.indexOf(releaseBuild)
-    );
+  test("the release build never takes the dry run's key", () => {
     expect(releaseBuild.run).not.toContain("--signing");
+  });
+});
+
+describe("mobile-release.yml waits for the server release", () => {
+  const name = "Require the tagged commit's server to be live";
+  const publish = workflow.jobs.release;
+  const checkIn = (job: Job | undefined) =>
+    job?.steps.find((step) => step.name === name);
+
+  test("no other event starts a release, so nothing gets past the check", () => {
+    expect(Object.keys(workflow.on).toSorted()).toEqual([
+      "pull_request",
+      "push",
+    ]);
+  });
+
+  test("checks before the build reads a secret, by the rule app updates use", () => {
+    const check = stepNamed(name);
+    expect(check.if).toBe(tagOnly);
+    expect(check.run).toContain("mobile-ota-release.ts select");
+    expect(check.run).toContain('--commit "$GITHUB_SHA"');
+    expect(check.run).not.toContain("--skip-server-check");
+    const firstSecret = build.steps.findIndex((step) =>
+      JSON.stringify(step).includes("secrets.")
+    );
+    expect(build.steps.indexOf(check)).toBeLessThan(firstSecret);
+    expect(build.permissions).toEqual({ actions: "read", contents: "read" });
+  });
+
+  // The build takes most of an hour, and "Re-run failed jobs" can start the
+  // publishing job alone, days after the build.
+  test("checks again right before publishing", () => {
+    const check = checkIn(publish);
+    expect(check?.run).toBe(stepNamed(name).run);
+    expect(check?.env).toEqual(stepNamed(name).env);
+    const steps = publish?.steps ?? [];
+    const index = steps.findIndex((step) => step.name === name);
+    const attest = steps.findIndex((step) =>
+      step.uses?.startsWith("actions/attest-build-provenance@")
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(index).toBeLessThan(attest);
+    expect(publish?.permissions?.actions).toBe("read");
+  });
+
+  test("reads main's whole history wherever it checks", () => {
+    for (const [job, depth] of [
+      [build, `\${{ ${tagOnly} && '0' || '1' }}`],
+      [publish, 0],
+    ] as const) {
+      const checkout = job?.steps.find((step) =>
+        step.uses?.startsWith("actions/checkout@")
+      );
+      expect(checkout?.with?.["fetch-depth"]).toBe(depth);
+    }
   });
 });
 

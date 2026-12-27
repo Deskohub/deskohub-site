@@ -1,16 +1,20 @@
 "use server";
 
 import { Layer, Schema } from "effect";
+import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
 import { passActionInputSchema } from "./pass-action-input";
 import { PassChangeRefused } from "./pass-change-records";
+import { describePassChangeRefusal } from "./pass-change-refusal";
 import { changeAdministrationPass } from "./pass-change-transport.server";
 
 const action = defineAdministrationAction(
   {
     operation: "administration.change-pass",
+    change: (input, { locale }) =>
+      administrationRpcChange("AdminPasses.changePass", { ...input, locale }),
     schema: Schema.toStandardSchemaV1(passActionInputSchema),
     logInput: false,
     failureCopy: {
@@ -24,30 +28,10 @@ const action = defineAdministrationAction(
         passId: change._tag === "grant" ? requestId : change.passId,
       }),
     ],
-    publicFailure: (cause, locale) => {
-      if (!(cause instanceof PassChangeRefused))
-        return m.passActionsUnavailable({}, { locale });
-      switch (cause.reason) {
-        case "invalid-validity":
-          return m.passActionsInvalidValidity({}, { locale });
-        case "refund-limit":
-          return m.passActionsRefundLimit({}, { locale });
-        case "first-use":
-          return m.passActionsFirstUse({}, { locale });
-        case "pending-claims":
-          return m.passActionsPendingClaims({}, { locale });
-        case "pending-change":
-          return m.passActionsPendingChange({}, { locale });
-        case "holder-unavailable":
-          return m.passActionsHolderUnavailable({}, { locale });
-        case "capacity":
-          return m.passActionsCapacity({}, { locale });
-        case "successor-present":
-          return m.passActionsSuccessorPresent({}, { locale });
-        default:
-          return m.passActionsChanged({}, { locale });
-      }
-    },
+    publicFailure: (cause, locale) =>
+      cause instanceof PassChangeRefused
+        ? describePassChangeRefusal(cause.reason, locale)
+        : m.passActionsUnavailable({}, { locale }),
   },
   (input, { locale }) => changeAdministrationPass(locale, input)
 );

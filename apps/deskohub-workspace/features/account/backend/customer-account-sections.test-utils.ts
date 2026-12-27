@@ -37,6 +37,8 @@ export type CustomerAccountSectionsFixture = {
   readonly lockUnavailable?: boolean;
   /** Mutated by the fake advisory lock so tests can sample lock state mid-section. */
   readonly lockProbe?: { held: boolean };
+  /** The same for the customer-email lock, which records no event. */
+  readonly customerEmailLockProbe?: { held: boolean };
 };
 
 /**
@@ -121,6 +123,19 @@ export const makeCustomerAccountSections = (
             }).pipe(Effect.andThen(record("account-lock-released")))
         );
 
+  const setCustomerEmailHeld = (held: boolean) =>
+    Effect.sync(() => {
+      if (fixture.customerEmailLockProbe) {
+        fixture.customerEmailLockProbe.held = held;
+      }
+    });
+  const holdCustomerEmail = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      setCustomerEmailHeld(true),
+      () => effect,
+      () => setCustomerEmailHeld(false)
+    );
+
   return {
     events,
     layer: CustomerAccountSections.Default.pipe(
@@ -135,7 +150,10 @@ export const makeCustomerAccountSections = (
           }),
           Layer.succeed(WorkspaceDatabaseAdvisoryLock, {
             withTransactionPermit: (effect) => effect,
-            withLock: (_key, effect) => holdLock(effect),
+            withLock: ([namespace], effect) =>
+              namespace === "customer-email"
+                ? holdCustomerEmail(effect)
+                : holdLock(effect),
             withLocks: (_keys, effect) => holdLock(effect),
           })
         )

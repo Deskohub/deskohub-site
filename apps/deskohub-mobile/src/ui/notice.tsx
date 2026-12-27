@@ -3,6 +3,7 @@ import CircleCheck from "lucide-react-native/icons/circle-check";
 import Info from "lucide-react-native/icons/info";
 import TriangleAlert from "lucide-react-native/icons/triangle-alert";
 import { Pressable, StyleSheet, View } from "react-native";
+import { type EmailLink, useEmailLinkText } from "./email-link";
 import { Icon, type IconComponent } from "./icon";
 import { useLiveRegionAnnouncement } from "./live-announcement";
 import {
@@ -55,6 +56,7 @@ export function Notice({
   title,
   action,
   icon,
+  email,
 }: {
   readonly tone: NoticeTone;
   readonly message: string | undefined;
@@ -63,6 +65,8 @@ export function Notice({
   readonly action?: { readonly label: string; readonly onPress: () => void };
   /** A Lucide icon in place of the tone's own. */
   readonly icon?: IconComponent;
+  /** The address in the message to show as a link. */
+  readonly email?: EmailLink;
 }) {
   const { shown, role, live, announcement } = noticePresentation(
     tone,
@@ -70,6 +74,7 @@ export function Notice({
     title
   );
   useLiveRegionAnnouncement(announcement, live);
+  const content = useEmailLinkText(message ?? "", email);
   const { background, ink, icon: toneIcon } = noticeTones[tone];
   return (
     <View
@@ -87,6 +92,7 @@ export function Notice({
           // Text doesn't map `aria-live` to Android's live region; View does.
           accessibilityLiveRegion={live}
           variant="bodySmall"
+          selectable={content.selectable}
           style={{ color: ink }}
         >
           {shown && title !== undefined && (
@@ -94,7 +100,7 @@ export function Notice({
               {`${title}\n`}
             </Text>
           )}
-          {message ?? ""}
+          {content.children}
         </Text>
         {shown && action !== undefined && (
           <Pressable

@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Data, Effect, Layer, Match, Option } from "effect";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
@@ -26,8 +26,11 @@ import {
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
-import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
-import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
+import {
+  getPublicReservationPaymentAccount,
+  publicReservationPaymentAccountServices,
+} from "@/features/checkout/backend/checkout/public-reservation-payment-account";
+import { getReservationStatusPath } from "@/features/checkout/backend/checkout/reservation-status-url";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import {
   checkoutReferralAppliedQueryParam,
@@ -37,6 +40,7 @@ import { CheckoutDiscountCodeForm } from "@/features/checkout/components/checkou
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
 import { CheckoutPayPage } from "@/features/checkout/components/checkout-pay-page";
 import { CheckoutPayPageSkeleton } from "@/features/checkout/components/checkout-pay-page-skeleton";
+import { CheckoutPayUnconfirmed } from "@/features/checkout/components/checkout-pay-unconfirmed";
 import { parseDiscountCodeRejection } from "@/features/checkout/discount-code-rejection";
 import { getDiscountCodeEntryEnabled } from "@/features/discounts/discount-code-entry.server";
 import { type Locale, m } from "@/features/i18n";
@@ -45,6 +49,10 @@ import {
   getEarlyPerformanceRequestRequiredAt,
   isEarlyPerformanceRequestRequired,
 } from "@/features/legal/early-performance";
+import {
+  readShownPaymentDocuments,
+  type ShownPaymentDocuments,
+} from "@/features/legal/published-payment-documents.server";
 import { createNoindexedPageMetadata } from "@/features/public-pages/page-metadata";
 import { submitReservation } from "@/features/reservation/actions/submit-reservation";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
@@ -53,13 +61,17 @@ import {
   getReservationStartPath,
 } from "@/features/reservation/routes";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import {
+  runWorkspaceEffect,
+  runWorkspaceEffectOrElse,
+} from "@/shared/backend/workspace-effect";
 import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
 import { Button } from "@/shared/components/ui/button";
 import { CardContent } from "@/shared/components/ui/card";
 import { PanelCard } from "@/shared/components/ui/panel-card";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { getSearchParam, type SearchParamsRecord } from "@/shared/utils";
+import { toURLSearchParams } from "@/shared/utils/search-params";
 
 type SignedPayState = Effect.Success<ReturnType<typeof PayState.open>>;
 
@@ -110,6 +122,14 @@ const getRestartKind = (cause: unknown, payStateToken: string) =>
         Effect.orElseSucceed(() => undefined)
       );
 
+/**
+ * The link that accepts a changed price could not be signed, on an order
+ * just confirmed payable.
+ */
+class PriceReviewLinkUnavailable extends Data.TaggedError(
+  "PriceReviewLinkUnavailable"
+)<{ readonly cause: unknown }> {}
+
 type PayableCheckoutPage = Extract<
   Awaited<ReturnType<typeof loadPayableCheckout>>,
   { readonly status: "payable" }
@@ -117,10 +137,9 @@ type PayableCheckoutPage = Extract<
 
 /**
  * The opened checkout whose held reservation the Pay state still pays for,
- * with what the page needs alongside it, or the reservation kind to restart
- * with once the state can't be paid on this page.
+ * with what the page needs alongside it.
  */
-const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
+const openPayableCheckout = (payStateToken: string, locale: Locale) =>
   Effect.Do.pipe(
     Effect.bind("payableCheckout", () => PayableCheckout),
     Effect.bind(
@@ -156,7 +175,8 @@ const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
     Effect.bind("freshPayUrl", ({ checkout }) =>
       reissueReviewedPayState(payStateToken, checkout.state, locale).pipe(
         Effect.when(Effect.succeed(checkout.state.changedKeys !== undefined)),
-        Effect.map(Option.getOrUndefined)
+        Effect.map(Option.getOrUndefined),
+        Effect.mapError((cause) => new PriceReviewLinkUnavailable({ cause }))
       )
     ),
     Effect.map(
@@ -168,20 +188,56 @@ const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
         officePeople: Option.getOrUndefined(officePeople),
       })
     ),
-    // A key ring or provider configuration that can't be read leaves the
-    // checkout unpayable, like any other failure to open it.
-    Effect.provide(Layer.merge(localPayableCheckout, SealedStateKeys.Default)),
-    Effect.catch((cause) =>
-      Effect.logWarning("Checkout pay state could not be loaded", {
-        cause,
-        reason: "payStateUnavailable",
-      }).pipe(
-        Effect.andThen(getRestartKind(cause, payStateToken)),
-        Effect.map((restartKind) => ({
+    // A key ring that can't be read leaves the checkout unpayable, like a
+    // token that doesn't open.
+    Effect.provide(Layer.merge(localPayableCheckout, SealedStateKeys.Default))
+  );
+
+/**
+ * Whether the page failed to load without learning if its order can still be
+ * paid. A refused order or token, or a reservation Dotypos no longer has, is
+ * an answer; an outage is not.
+ */
+const isOrderUnconfirmed = Match.type<
+  Effect.Error<ReturnType<typeof openPayableCheckout>>
+>().pipe(
+  Match.tagsExhaustive({
+    CheckoutUnavailableError: () => false,
+    PayStateTokenError: () => false,
+    PayStateRejected: () => false,
+    SealedStateTokenError: () => false,
+    SchemaError: () => false,
+    DotyposRejected: ({ reason }) => reason !== "not-found",
+    DotyposUnavailable: () => true,
+    EffectDrizzleQueryError: () => true,
+    WorkspaceReservationDetailsMalformedError: () => true,
+    ConfigError: () => true,
+    BackendUnavailable: () => true,
+    PreviewBackendUnavailable: () => true,
+    PriceReviewLinkUnavailable: () => true,
+  })
+);
+
+/**
+ * The checkout the page shows: payable; `unconfirmed` while an outage hides
+ * whether it can still be paid, so the same link can be tried again; or the
+ * reservation kind to restart with once the state can't be paid on this page.
+ */
+const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
+  openPayableCheckout(payStateToken, locale).pipe(
+    Effect.catch(
+      Effect.fnUntraced(function* (cause) {
+        const unconfirmed = isOrderUnconfirmed(cause);
+        yield* Effect.logWarning("Checkout pay state could not be loaded", {
+          cause,
+          reason: unconfirmed ? "payStateUnconfirmed" : "payStateUnavailable",
+        });
+        if (unconfirmed) return { status: "unconfirmed" as const };
+        return {
           status: "unavailable" as const,
-          restartKind,
-        }))
-      )
+          restartKind: yield* getRestartKind(cause, payStateToken),
+        };
+      })
     ),
     runWorkspaceEffect("checkout.pay.load")
   );
@@ -197,6 +253,10 @@ const getPayRestartPath = (
     ),
     Option.getOrElse(() => getCoworkReservationPath(locale))
   );
+
+/** The same Pay URL, with the code error it opened with. */
+const getPayRetryPath = (locale: Locale, searchParams: SearchParamsRecord) =>
+  `/${locale}/checkout/pay?${toURLSearchParams(searchParams)}`;
 
 async function CheckoutPayContent({
   locale,
@@ -222,6 +282,12 @@ async function CheckoutPayContent({
   }
 
   const payableCheckout = await loadPayableCheckout(payStateToken, locale);
+  if (payableCheckout.status === "unconfirmed") {
+    const retryPath = getPayRetryPath(locale, resolvedSearchParams);
+    return runWithRequestLocale(() => (
+      <CheckoutPayUnconfirmed locale={locale} retryPath={retryPath} />
+    ));
+  }
   if (payableCheckout.status === "unavailable") {
     const restartPath = getPayRestartPath(locale, payableCheckout.restartKind);
     return runWithRequestLocale(() => (
@@ -250,8 +316,11 @@ async function CheckoutPayContent({
             )
           : Effect.succeed(false)
       ),
-      Effect.provide(FioAccounts.Default),
-      runWorkspaceEffect("checkout.pay.payment-methods")
+      Effect.provide(publicReservationPaymentAccountServices),
+      runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
+        failureCode: "reservation_payment_methods_unavailable",
+        orElse: () => false,
+      })
     ));
 
   const savedCards =
@@ -268,8 +337,13 @@ async function CheckoutPayContent({
       ? await loadCheckoutCards(reservation.authorAccountId)
       : [];
 
+  const documents = await readShownPaymentDocuments(locale).pipe(
+    runWorkspaceEffect("checkout.pay.documents")
+  );
+
   return runWithRequestLocale(() =>
     renderCheckoutPay({
+      documents,
       savedCards,
       locale,
       offersQrPayment,
@@ -283,6 +357,7 @@ async function CheckoutPayContent({
 }
 
 type CheckoutPayRenderInput = {
+  readonly documents: ShownPaymentDocuments;
   readonly savedCards: Awaited<ReturnType<typeof loadCheckoutCards>>;
   readonly locale: Locale;
   readonly offersQrPayment: boolean;
@@ -339,6 +414,7 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
         discountCodeForm={
           input.usesEntryPack ? undefined : renderDiscountCodeForm(input)
         }
+        documents={input.documents}
         freshPayUrl={payableCheckout.freshPayUrl}
         earlyPerformanceRequestRequired={earlyPerformanceRequestRequired}
         locale={locale}
@@ -355,6 +431,10 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
         }
         key={earlyPerformanceRequestRequired ? "early-performance" : "standard"}
         payStateToken={state.changedKeys ? undefined : payStateToken}
+        paymentStatusUrl={getReservationStatusPath({
+          locale,
+          orderId: payableCheckout.checkout.reservation.id,
+        })}
         people={
           officePeople && {
             ...officePeople,

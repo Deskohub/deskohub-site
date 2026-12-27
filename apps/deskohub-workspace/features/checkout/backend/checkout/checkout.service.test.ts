@@ -4,6 +4,7 @@ import {
   type Mock,
   mock,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 import {
@@ -14,11 +15,19 @@ import {
   DotyposUnavailable,
   dotyposApiTimeoutDefaultMilliseconds,
 } from "@deskohub/dotypos";
-import { ExternalAPIError, NetworkError, NexiService } from "@deskohub/nexi";
+import {
+  ExternalAPIError,
+  NetworkError,
+  NexiRuntimeConfig,
+  NexiService,
+} from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
 import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
+import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { PaymentLifecycleStateError } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle-state";
+import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type NormalizedCoworkReservationOrder,
@@ -83,6 +92,7 @@ import {
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import { getSlowestSuccessfulCalendarLoad } from "@/shared/backend/config/google-calendar.config.test-utils";
 import { getNexiRequestTimeoutMilliseconds } from "@/shared/backend/config/nexi.config";
+import { WorkspaceLoggerLive } from "@/shared/backend/logging/censorship";
 import { expectScalarLogAnnotations } from "@/shared/testing/log-annotations.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
@@ -623,6 +633,8 @@ type CheckoutHarnessOptions = {
   readonly locale?: Locale;
   readonly acceptedQuote?: CoworkReservationQuote;
   readonly coworkPassesEnabled?: boolean;
+  /** Whether the submission accepts the terms that cover automatic renewal. */
+  readonly renewalOffered?: boolean;
   readonly checkoutSessionId?: string;
   readonly submittedCode?: CanonicalPromotionCode;
   readonly requestedDiscountCode?: CanonicalPromotionCode;
@@ -766,7 +778,11 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
       state: "pending",
     })
   );
+  const recordSessionFailure = mock<
+    IPaymentLifecycleRepository["recordSessionFailure"]
+  >(() => Effect.void);
   const paymentLifecycle = {
+    recordSessionFailure,
     createPendingQrAttempt,
     createPendingProviderAttempt: (input) =>
       createPendingProviderAttempt(input).pipe(
@@ -916,6 +932,10 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
           changedKeys: options.changedKeys,
         }),
       legalConsent: options.legalConsent ?? true,
+      documents: getPublishedPaymentDocuments(
+        locale,
+        options.renewalOffered ?? false
+      ),
       earlyPerformanceConsent: options.earlyPerformanceConsent ?? true,
       ...(options.returnTarget && { returnTarget: options.returnTarget }),
       ...(options.savedCardId && { savedCardId: options.savedCardId }),
@@ -1053,6 +1073,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
       ? effect.pipe(Effect.provide(TestClock.layer()))
       : effect,
     observePaymentPage,
+    recordSessionFailure,
     accountEvents: accountAuthority.events,
     rereadUnderAccountLock,
     affirm,
@@ -1180,6 +1201,7 @@ describe("CheckoutService", () => {
       orderId,
       acceptedQuote: quote,
       activeAttempt,
+      resumeNow: testInstant("2026-06-01T10:01:00Z"),
       reservationOverrides: {
         activePaymentAttemptId: activeAttempt.id,
         paymentState: "pending",
@@ -1485,7 +1507,10 @@ describe("CheckoutService", () => {
     expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(0);
   });
 
-  test("a legacy signed submission can still reuse its windowless card session", async () => {
+  const createWindowlessResubmission = (input: {
+    readonly now: Temporal.Instant;
+    readonly observation: PaymentPageProviderObservation;
+  }) => {
     const orderId = workspaceReservationIdSchema.make(
       "0198c1a2-3bb6-7672-8bb9-798e2da0123f"
     );
@@ -1496,22 +1521,52 @@ describe("CheckoutService", () => {
       securityToken: "stored-card-token",
       providerRedirectUrl: "https://payments.example/windowless-card",
     });
-    const harness = await createCheckoutHarness({
+    return createCheckoutHarness({
       orderId,
       activeAttempt: attempt,
+      resumeNow: input.now,
+      observePaymentPage: () => Effect.succeed(input.observation),
       reservationOverrides: {
         paymentState: "pending",
         activePaymentAttemptId: attempt.id,
       },
+    });
+  };
+
+  test("paying again reuses the windowless card page while the bank shows no activity on it", async () => {
+    const harness = await createWindowlessResubmission({
+      now: testInstant("2026-06-01T10:08:00Z"),
+      observation: "no_activity",
     });
 
     expect(await Effect.runPromise(harness.effect)).toMatchObject({
       status: "redirect",
       redirectUrl: "https://payments.example/windowless-card",
     });
-    expect(harness.observePaymentPage).toHaveBeenCalledTimes(0);
+    expect(harness.observePaymentPage).toHaveBeenCalledTimes(1);
     expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(0);
   });
+
+  test.each([
+    ["the bank closed the page", "activity", "2026-06-01T10:08:00Z"],
+    ["the bank can't be asked", "unknown", "2026-06-01T10:08:00Z"],
+    ["the attempt was abandoned", "no_activity", "2026-06-01T10:30:00Z"],
+  ] as const)(
+    "paying again waits instead of handing out the windowless card page once %s",
+    async (_case, observation, now) => {
+      const harness = await createWindowlessResubmission({
+        now: testInstant(now),
+        observation,
+      });
+
+      expect(await Effect.runPromise(harness.effect)).toEqual({
+        status: "in_progress",
+      });
+      expect(harness.recordPaymentReturnTarget).toHaveBeenCalledTimes(0);
+      expect(harness.createPendingProviderAttempt).toHaveBeenCalledTimes(0);
+      expect(harness.createHostedPaymentPage).toHaveBeenCalledTimes(0);
+    }
+  );
 
   test("does not require an early-performance request after the withdrawal period", async () => {
     const harness = await createCheckoutHarness({
@@ -1633,6 +1688,22 @@ describe("CheckoutService", () => {
       expect(harness.recordLegalEvidence).not.toHaveBeenCalled();
       expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
     });
+  });
+
+  test("records the terms the submission accepted", async () => {
+    const harness = await createCheckoutHarness({
+      orderId: "0198c1a2-1bea-70b9-853e-2f1f2bd003ee",
+      renewalOffered: true,
+    });
+
+    await Effect.runPromise(harness.effect);
+
+    const recorded = harness.recordLegalEvidence.mock.calls[0]?.[0];
+    expect(recorded?.map(({ evidence }) => evidence.documentHash)).toEqual(
+      listPaymentSubmitDocuments(
+        getPublishedPaymentDocuments("en-US", true)
+      ).map(({ hash }) => hash)
+    );
   });
 
   test("records early-performance consent with the accepted terms of a near-term paid checkout", async () => {
@@ -2146,6 +2217,7 @@ describe("CheckoutService", () => {
     const harness = await createCheckoutHarness({
       orderId,
       activeAttempt,
+      resumeNow: testInstant("2026-06-01T10:01:00Z"),
       changedKeys: {
         sectionKeys: ["order", "total"],
         itemKeys: ["product:cowork:reserved-desk"],
@@ -2191,6 +2263,7 @@ describe("CheckoutService", () => {
     const harness = await createCheckoutHarness({
       orderId,
       activeAttempt,
+      resumeNow: testInstant("2026-06-01T10:01:00Z"),
       returnTarget: "native-app",
       reservationOverrides: {
         activePaymentAttemptId: activeAttempt.id,
@@ -2346,6 +2419,44 @@ describe("CheckoutService", () => {
   );
 
   test.each([
+    [
+      "Dotypos",
+      new DotyposUnavailable({
+        operation: "getReservationStatus",
+        request: "reservation.status",
+        reason: "transport",
+      }),
+    ],
+    [
+      "the database",
+      new EffectDrizzleQueryError({
+        query: "select synthetic",
+        params: [],
+        cause: new Error("synthetic connection refused"),
+      }),
+    ],
+  ])(
+    "starts no payment while %s can't confirm the reservation",
+    async (_case, failure) => {
+      const harness = await createCheckoutHarness({
+        orderId: "0198c1a2-7d11-7a52-9c36-51f0a9de4b10",
+        confirm: mock(() => Effect.fail(failure)),
+      });
+
+      const error = await Effect.runPromise(Effect.flip(harness.effect));
+
+      expect(error).toMatchObject({
+        _tag: "CheckoutError",
+        code: "checkout_failed",
+      });
+      expect(harness.affirm).not.toHaveBeenCalled();
+      expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
+      expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
+      expect(harness.completeInternalPayment).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each([
     { name: "a security token", securityToken: null },
     { name: "a provider redirect", providerRedirectUrl: null },
   ])(
@@ -2446,6 +2557,7 @@ describe("CheckoutService", () => {
     const harness = await createCheckoutHarness({
       orderId,
       activeAttempt: concurrentAttempt,
+      resumeNow: testInstant("2026-06-01T10:01:00Z"),
       lockedReservationOverrides: {
         activePaymentAttemptId: concurrentAttempt.id,
         paymentState: "pending",
@@ -3168,6 +3280,7 @@ describe("CheckoutService", () => {
           reservation: endedReservation,
         }),
         activeAttempt,
+        resumeNow: testInstant("2026-06-01T10:01:00Z"),
         reservationOverrides: {
           activePaymentAttemptId: activeAttempt.id,
           paymentState: "pending",
@@ -3377,6 +3490,7 @@ describe("CheckoutService", () => {
         quote,
       }),
       activeAttempt,
+      resumeNow: testInstant("2026-06-01T10:01:00Z"),
       reservationOverrides: {
         activePaymentAttemptId: activeAttempt.id,
         paymentState: "pending",
@@ -3831,6 +3945,63 @@ describe("CheckoutService", () => {
     expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
   });
 
+  // Only the real client builds the error Nexi's answer turns into, and only
+  // the real logger reads all of it.
+  test.each([
+    ["an empty body", ""],
+    ["an HTML page", "<html><body>Jana Synthetic</body></html>"],
+  ])(
+    "answers the customer and logs one line when Nexi fails with %s",
+    async (_case, body) => {
+      const nexiServer = Bun.serve({
+        port: 0,
+        fetch: () => new Response(body, { status: 503 }),
+      });
+      const lines: string[] = [];
+      const error = spyOn(console, "error").mockImplementation((line) => {
+        lines.push(String(line));
+      });
+      try {
+        const harness = await createCheckoutHarness({
+          orderId: "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54",
+          createHostedPaymentPage: mock<CreateHostedPage>((input) =>
+            NexiService.use((nexi) => nexi.createHostedPaymentPage(input)).pipe(
+              Effect.provide(
+                NexiService.Live.pipe(
+                  Layer.provide(
+                    Layer.succeed(NexiRuntimeConfig, {
+                      baseUrl: nexiServer.url.origin,
+                      apiKey: "synthetic-key",
+                      apiTimeout: 1000,
+                    })
+                  )
+                )
+              )
+            )
+          ),
+        });
+
+        expect(
+          await Effect.runPromise(
+            Effect.flip(harness.effect).pipe(
+              Effect.provide(WorkspaceLoggerLive)
+            )
+          )
+        ).toMatchObject({ _tag: "CheckoutError", code: "checkout_failed" });
+      } finally {
+        error.mockRestore();
+        await nexiServer.stop(true);
+      }
+
+      const failures = lines.filter((line) =>
+        line.includes("Nexi hosted payment page request failed")
+      );
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toContain('\\"statusCode\\":503');
+      expect(lines.join("\n")).not.toMatch(/Jana|<html>|synthetic-key/);
+    }
+  );
+
   test("marks HPP provider-create failures atomically for the reservation", async () => {
     const createHostedPaymentPage = mock(() =>
       Effect.fail(
@@ -3855,7 +4026,7 @@ describe("CheckoutService", () => {
       orderId: "0198c1a2-c6e4-72b6-8ecd-d55689fe8e54",
       state: "failed",
       failureCode: "nexi_hpp_create_failed",
-      providerStatus: "hpp_create_failed",
+      providerStatus: "hpp_create_http_400",
     });
     expect(harness.updateReservation).toHaveBeenCalledTimes(1);
   });
@@ -3895,35 +4066,89 @@ describe("CheckoutService", () => {
   );
 
   test.each([
-    new ExternalAPIError({
-      service: "Nexi",
-      operation: "createHostedPaymentPage",
-      statusCode: 503,
-      message: "provider outcome unknown",
-    }),
-    new NetworkError({ message: "provider timed out" }),
-    new ExternalAPIError({
-      service: "Nexi",
-      operation: "createHostedPaymentPage",
-      statusCode: 421,
-    }),
+    [
+      new ExternalAPIError({
+        service: "Nexi",
+        operation: "createHostedPaymentPage",
+        statusCode: 503,
+        message: `${testEmailAddress("guest")}: provider outcome unknown`,
+      }),
+      "hpp_create_http_503",
+    ],
+    [
+      new ExternalAPIError({
+        service: "Nexi",
+        operation: "createHostedPaymentPage",
+        statusCode: 421,
+        errorCode: "GW0001",
+      }),
+      "hpp_create_http_421_GW0001",
+    ],
+    [
+      new ExternalAPIError({
+        service: "Nexi",
+        operation: "createHostedPaymentPage",
+        message: "Nexi returned an invalid response.",
+      }),
+      "hpp_create_invalid_response",
+    ],
+    [
+      new NetworkError({ message: "provider timed out", timedOut: true }),
+      "hpp_create_timeout",
+    ],
+    [
+      new NetworkError({ message: "socket hang up" }),
+      "hpp_create_network_error",
+    ],
   ])(
-    "retains an ambiguous HPP creation attempt for reconciliation (%s)",
-    async (failure) => {
+    "retains an ambiguous HPP creation attempt with why it failed (%s)",
+    async (failure, providerStatus) => {
       const createHostedPaymentPage = mock(() => Effect.fail(failure));
+      const orderId = "0198c1a2-5a25-71ee-87c6-32d4704ae49f";
       const harness = await createCheckoutHarness({
-        orderId: "0198c1a2-5a25-71ee-87c6-32d4704ae49f",
+        orderId,
         createHostedPaymentPage,
         connectionFallback: true,
       });
 
       await Effect.runPromise(Effect.flip(harness.effect));
 
+      expect(harness.recordSessionFailure.mock.calls).toEqual([
+        [
+          {
+            id: paymentAttemptIdSchema.make(`attempt-${orderId}`),
+            providerStatus,
+          },
+        ],
+      ]);
       expect(harness.markTerminalForReservation).not.toHaveBeenCalled();
       expect(harness.createPendingProviderAttempt).toHaveBeenCalledTimes(1);
       expect(harness.updateReservation).toHaveBeenCalledTimes(1);
     }
   );
+
+  test("answers the session failure itself when recording it fails", async () => {
+    const harness = await createCheckoutHarness({
+      orderId: "0198c1a2-5a25-71ee-87c6-32d4704ae49f",
+      createHostedPaymentPage: mock(() =>
+        Effect.fail(new NetworkError({ message: "socket hang up" }))
+      ),
+    });
+    const failure = await Effect.runPromise(Effect.flip(harness.effect));
+    harness.recordSessionFailure.mockImplementation(() =>
+      Effect.fail(
+        new PaymentLifecycleStateError({
+          operation: "recordSessionFailure",
+          paymentReference: { type: "paymentAttemptId", id: "synthetic" },
+          message: "The attempt moved on.",
+        })
+      )
+    );
+
+    expect(await Effect.runPromise(Effect.flip(harness.effect))).toEqual(
+      failure
+    );
+  });
 
   test("returns refreshed pricing when code claim admission loses a race", async () => {
     const requestedCode = canonicalCode("CAMPAIGN10");

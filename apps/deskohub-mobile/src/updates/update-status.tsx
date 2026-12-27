@@ -81,6 +81,8 @@ export function UpdateFeedback({
       <Text
         role="status"
         aria-live="polite"
+        // Text doesn't map `aria-live` to Android's live region; View does.
+        accessibilityLiveRegion="polite"
         tone={inverse ? "inverse" : "default"}
       >
         {message}

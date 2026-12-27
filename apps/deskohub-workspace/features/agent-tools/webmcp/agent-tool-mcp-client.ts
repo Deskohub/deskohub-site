@@ -2,20 +2,44 @@ import {
   agentToolAccessMetaKey,
   registersAsSiteTool,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-metadata";
-import { Data, Effect, Exit, Schema } from "effect";
+import { workspaceApiRequestLimit } from "@deskohub/workspace-rpc/request-limit";
+import { Data, Duration, Effect, Exit, Schedule, Schema } from "effect";
 
 const agentToolEndpoint = "/api/mcp";
-const browserPassToolEndpoint = "/api/mcp/web";
-const browserPassToolNames = new Set([
-  "list_passes",
-  "start_pass_purchase",
-  "show_pass_access",
-]);
+/** Serves the tools of the browser's signed-in session. */
+const sessionToolEndpoint = "/api/mcp/web";
 
-/** A request to `/api/mcp` failed in transport, HTTP, or JSON-RPC. */
+// A listing only reads, so the page gives up on it early and asks again.
+const listingTimeout = Duration.seconds(45);
+
+// A call may take as long as the server lets it: an Unlimited purchase makes
+// its bookings inside the call. The page waits a little longer than the server
+// works, so it never gives up on a call that is still succeeding.
+const callTimeout = Duration.sum(
+  workspaceApiRequestLimit,
+  Duration.seconds(10)
+);
+
+/** A request to an agent tool endpoint failed in transport, HTTP, or JSON-RPC. */
 export class AgentToolRequestError extends Data.TaggedError(
   "AgentToolRequestError"
 )<{ readonly cause?: unknown; readonly status?: number }> {}
+
+/**
+ * Whether asking again can help: no answer, a rate limit, or a server failure
+ * may pass; a refusal or an answer the page can't read won't.
+ */
+const mayPass = ({ cause, status }: AgentToolRequestError) =>
+  !Schema.isSchemaError(cause) &&
+  (status === undefined || status === 429 || status >= 500);
+
+/**
+ * Whether the server refused the request before running the tool. After any
+ * other failure (no answer, a lost or unreadable one, a server error) the tool
+ * may have run.
+ */
+export const isRefusal = ({ status }: AgentToolRequestError) =>
+  status !== undefined && status >= 400 && status < 500;
 
 // JSON object members a schema doesn't name, kept as they arrive.
 const otherMembers = [Schema.Record(Schema.String, Schema.Json)] as const;
@@ -87,38 +111,52 @@ const toolCallResponseSchema = Schema.Struct({
   ]),
 });
 
+// Only a listing is ever repeated: a call may have changed something before
+// its answer was lost, so the agent decides whether to send it again.
+const listTools = (endpoint: string) =>
+  postAgentToolRequest(
+    toolsListResponseSchema,
+    "tools/list",
+    {},
+    endpoint,
+    listingTimeout
+  ).pipe(
+    Effect.retry({
+      schedule: Schedule.exponential("1 second"),
+      times: 2,
+      while: mayPass,
+    }),
+    Effect.map(({ result }) => result.tools)
+  );
+
 /**
  * A minimal same-origin client for the stateless `/api/mcp` endpoint. It sends
  * sessionless JSON-RPC requests, which the endpoint answers without
  * `initialize`, so the browser needs no MCP SDK for two methods.
  */
-export const listAgentTools = postAgentToolRequest(
-  toolsListResponseSchema,
-  "tools/list",
-  {}
-).pipe(Effect.map(({ result }) => result.tools));
+export const listAgentTools = listTools(agentToolEndpoint);
 
-export const listBrowserPassTools = postAgentToolRequest(
-  toolsListResponseSchema,
-  "tools/list",
-  {},
-  browserPassToolEndpoint
-).pipe(
-  Effect.map(({ result }) =>
-    result.tools.filter(({ name }) => browserPassToolNames.has(name))
-  ),
-  Effect.orElseSucceed(() => [])
+/** The tools of the signed-in session; none when signed out or closed. */
+export const listSessionTools = listTools(sessionToolEndpoint).pipe(
+  Effect.catchIf(
+    ({ status }) => status === 401 || status === 404,
+    () => Effect.succeed([])
+  )
 );
 
+/** Calls a public tool. Only the session can quote with a customer's pass. */
 export const callAgentTool = (name: string, input: Schema.JsonObject) =>
   callTool(
     name,
     input,
-    browserPassToolNames.has(name) ||
-      (name === "get_quote" && Object.hasOwn(input, "pass_id"))
-      ? browserPassToolEndpoint
+    name === "get_quote" && Object.hasOwn(input, "pass_id")
+      ? sessionToolEndpoint
       : agentToolEndpoint
   );
+
+/** Calls a tool `listSessionTools` listed. */
+export const callSessionTool = (name: string, input: Schema.JsonObject) =>
+  callTool(name, input, sessionToolEndpoint);
 
 const preparationQuoteResponse = Schema.Union([
   Schema.Struct({ quote: Schema.Unknown }),
@@ -129,8 +167,9 @@ const preparationQuoteResponse = Schema.Union([
 export const quotePassForPreparation = (input: Schema.JsonObject) =>
   postResponse(
     preparationQuoteResponse,
-    `${browserPassToolEndpoint}/prepare-quote`,
-    input
+    `${sessionToolEndpoint}/prepare-quote`,
+    input,
+    callTimeout
   ).pipe(
     Effect.map((result) =>
       "quote" in result
@@ -147,27 +186,30 @@ const callTool = (name: string, input: Schema.JsonObject, endpoint: string) =>
       name,
       arguments: input,
     },
-    endpoint
+    endpoint,
+    callTimeout
   ).pipe(Effect.map(({ result }) => result));
 
 function postAgentToolRequest<S extends Schema.Top>(
   responseSchema: S,
   method: string,
   params: Schema.JsonObject,
-  endpoint = agentToolEndpoint
+  endpoint: string,
+  timeout: Duration.Duration
 ) {
-  return postResponse(responseSchema, endpoint, {
-    jsonrpc: "2.0",
-    id: 1,
-    method,
-    params,
-  });
+  return postResponse(
+    responseSchema,
+    endpoint,
+    { jsonrpc: "2.0", id: 1, method, params },
+    timeout
+  );
 }
 
 function postResponse<S extends Schema.Top>(
   responseSchema: S,
   endpoint: string,
-  body: Schema.JsonObject
+  body: Schema.JsonObject,
+  timeout: Duration.Duration
 ) {
   // One controller spans the headers and the body, so an interruption or
   // failure before the body is read aborts the request.
@@ -203,6 +245,7 @@ function postResponse<S extends Schema.Top>(
       })
     ),
     Effect.scoped,
+    Effect.timeout(timeout),
     Effect.map(getJsonRpcMessage),
     Effect.flatMap((message) =>
       Schema.decodeUnknownEffect(Schema.fromJsonString(responseSchema))(message)

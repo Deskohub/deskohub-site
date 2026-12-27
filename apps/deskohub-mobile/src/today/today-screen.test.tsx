@@ -1,5 +1,8 @@
 import { expect, mock, spyOn, test } from "bun:test";
-import type { CustomerReservationHistory } from "@deskohub/workspace-customer-api";
+import {
+  type CustomerReservationHistory,
+  CustomerServiceUnavailable,
+} from "@deskohub/workspace-customer-api";
 import { RegistryContext } from "@effect/atom-react";
 import { DateTime, Schema } from "effect";
 import type { AtomRegistry } from "effect/reactivity";
@@ -11,9 +14,11 @@ import {
   reservationHistoryAtom,
   savedReservationsAtom,
 } from "../account/reservations/reservations-list-state";
+import { teamTableBookingHref } from "../booking/booking-preselection";
 import {
   bookingAvailabilityAtom,
   bookingOfferingsAtom,
+  teamTableOfferingsAtom,
 } from "../booking/data/booking-queries";
 import { bookingClockAtom } from "../booking/family/booking-clock";
 import { coworkDayQuery } from "../booking/selection/cowork-selection";
@@ -283,3 +288,49 @@ test("Today shows the desk description until availability confirms it is sold ou
     registry.dispose();
   }
 });
+
+test.each([
+  { screen: "Find space", element: () => <SpaceChooserScreen /> },
+  {
+    screen: "Today",
+    element: (today: ReturnType<typeof pragueToday>) => (
+      <TodaySpaces today={today} />
+    ),
+  },
+])(
+  "$screen still offers Team Table beside the retry when the other spaces can't load",
+  async ({ element }) => {
+    const workspace = FakeWorkspace.forKind("linked");
+    const { registry } = makeFakeCustomerData("linked", workspace);
+    fakeBooking(workspace).reject(
+      "listOfferings",
+      new CustomerServiceUnavailable(),
+      10
+    );
+    const today = pragueToday(registry.get(bookingClockAtom));
+    const release = registry.mount(accountAtom);
+    const links = () =>
+      findAll(renderScreen(registry, element(today)), "Pressable").filter(
+        ({ props }) => props.role === "link"
+      );
+    try {
+      await settle(registry, accountAtom);
+      await settle(registry, bookingOfferingsAtom("en-US"));
+      expect(links()).toHaveLength(0);
+
+      await settle(registry, teamTableOfferingsAtom("en-US"));
+      const [teamTable, ...others] = links();
+      expect(others).toHaveLength(0);
+      if (typeof teamTable?.props.onPress !== "function")
+        throw new Error("Missing Team Table card");
+      teamTable.props.onPress();
+      expect(push).toHaveBeenLastCalledWith(teamTableBookingHref(today));
+      expect(
+        findAll(renderScreen(registry, element(today)), "Text").map(textOf)
+      ).toContain(m.account_retry({}, { locale: "en-US" }));
+    } finally {
+      release();
+      registry.dispose();
+    }
+  }
+);

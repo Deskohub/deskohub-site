@@ -272,15 +272,23 @@ export function GiftPurchaseCard({
   });
   const send = async () => {
     const outcome = await resend({ passId: gift.passId, locale });
-    if (Exit.isSuccess(outcome) && outcome.value.status === "queued") {
+    const status = Exit.isSuccess(outcome)
+      ? outcome.value.status
+      : "unavailable";
+    if (status === "queued") {
       toast.show({
         message: m.passes_invitation_queued({}, { locale }),
         tone: "confirmation",
       });
       return;
     }
+    const failed = {
+      "not-resent": m.passes_invitation_not_resent,
+      unknown: m.passes_invitation_unknown,
+      unavailable: m.passes_invitation_unconfirmed,
+    }[status];
     toast.show({
-      message: m.passes_invitation_unconfirmed({}, { locale }),
+      message: failed({}, { locale }),
       tone: "neutral",
     });
   };

@@ -19,6 +19,7 @@ import type {
 } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import { AdministrationService } from "./administration.service";
@@ -35,6 +36,9 @@ const optionalOperationId = (id: string | undefined) =>
 
 const optionalReservationId = (id: string | null) =>
   id === null ? null : workspaceReservationIdSchema.make(id);
+
+const optionalPassId = (id: string | null | undefined) =>
+  id ? orderIdSchema.make(id) : null;
 
 const nexiOperationFromWire = (
   operation: typeof NexiStaffOperation.Type
@@ -69,6 +73,16 @@ export const orderFromWire = (
             order.link.reservationId
           ),
         },
+  // A backend that predates pass orders leaves the field out.
+  passLink: order.passLink
+    ? {
+        ...order.passLink,
+        paymentAttemptId: paymentAttemptIdSchema.make(
+          order.passLink.paymentAttemptId
+        ),
+        passId: orderIdSchema.make(order.passLink.passId),
+      }
+    : null,
 });
 
 const operationFromWire = (
@@ -76,6 +90,7 @@ const operationFromWire = (
 ): AdministrationOperation => ({
   ...nexiOperationFromWire(operation),
   linkedReservationId: optionalReservationId(operation.linkedReservationId),
+  linkedPassId: optionalPassId(operation.linkedPassId),
 });
 
 type PaymentListInput = {
@@ -183,6 +198,7 @@ export const loadPaymentOperation = (
           linkedReservationId: optionalReservationId(
             detail.linkedReservationId
           ),
+          linkedPassId: optionalPassId(detail.linkedPassId),
         }))
       )
   );

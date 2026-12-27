@@ -8,6 +8,15 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -22,6 +31,8 @@ import {
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { AdminEmailsRpcHandlersOver } from "./admin-emails-rpc-handlers";
 import { CampaignImageService } from "./backend/campaign-image.service";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const administrator = {
   id: Schema.decodeSync(customerAccountIdSchema)("synthetic-admin"),
@@ -66,9 +77,12 @@ const handlersAs = (
     ),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(session === "administrator"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(session === "administrator"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(
@@ -102,17 +116,21 @@ const handlersAs = (
 const callAs = <A, E>(
   session: Session,
   call: (client: Client) => Effect.Effect<A, E>,
-  library: LibraryStub = {}
+  library: LibraryStub = {},
+  sign = () => authorization
 ) => {
-  const signings = mock(() => authorization);
+  const signings = mock(sign);
+  const log = capturedCloudLog();
   const result = Effect.runPromise(
     makeClient().pipe(
       Effect.flatMap((client) => call(client).pipe(Effect.result)),
       Effect.scoped,
-      Effect.provide(handlersAs(session, signings, library))
+      Effect.provide(
+        Layer.merge(handlersAs(session, signings, library), log.layer)
+      )
     )
   );
-  return { result, signings };
+  return { result, signings, lines: log.lines };
 };
 
 const authorizeAs = (session: Session) =>
@@ -122,6 +140,25 @@ test("signs an upload for a granted administrator", async () => {
   const { result, signings } = authorizeAs("administrator");
   expect(await result).toMatchObject({ success: authorization });
   expect(signings).toHaveBeenCalledTimes(1);
+});
+
+test("answers a crash while signing as an unavailable upload", async () => {
+  const { result, lines } = callAs(
+    "administrator",
+    (client) => client["AdminEmails.authorizeImageUpload"](),
+    {},
+    () => {
+      throw crash();
+    }
+  );
+  expect(await result).toMatchObject({
+    failure: { _tag: "AdminEmailImageUploadUnavailable" },
+  });
+  expectFailureLogged(lines, {
+    rpc: "AdminEmails.authorizeImageUpload",
+    answer: "AdminEmailImageUploadUnavailable",
+    causes: crashCauses,
+  });
 });
 
 test("refuses a signed-out caller without signing anything", async () => {
@@ -222,13 +259,39 @@ test("answers a write to a missing email as not found", async () => {
 });
 
 test("answers a library read failure as unavailable", async () => {
-  const { result } = callAs(
+  const { result, lines } = callAs(
     "administrator",
     (client) => client["AdminEmails.listLibrary"](),
-    { list: () => Effect.die("synthetic database failure") }
+    { list: () => Effect.fail(databaseFailure()) }
   );
   expect(await result).toMatchObject({
     failure: { _tag: "AdminEmailsUnavailable" },
+  });
+  expectFailureLogged(lines, {
+    rpc: "AdminEmails.listLibrary",
+    answer: "AdminEmailsUnavailable",
+    causes: databaseFailureCauses,
+  });
+});
+
+test("answers a library write failure as unavailable", async () => {
+  const { result, lines } = callAs(
+    "administrator",
+    (client) =>
+      client["AdminEmails.writeReusableEmail"]({
+        emailId,
+        draft: {},
+        publish: false,
+      }),
+    { write: () => Effect.fail(databaseFailure()) }
+  );
+  expect(await result).toMatchObject({
+    failure: { _tag: "AdminEmailsUnavailable" },
+  });
+  expectFailureLogged(lines, {
+    rpc: "AdminEmails.writeReusableEmail",
+    answer: "AdminEmailsUnavailable",
+    causes: databaseFailureCauses,
   });
 });
 

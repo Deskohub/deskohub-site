@@ -2,8 +2,9 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import { CampaignDeliveryStatusService } from "@/features/email-campaigns/backend/campaign-delivery-status.service";
 import {
   deleteAutomatedCampaigns,
   seedAutomatedCampaign,
@@ -16,6 +17,10 @@ import type {
 } from "@/features/email-campaigns/campaign-identifiers";
 import type { CampaignRecipientStatus } from "@/features/email-campaigns/campaign-states";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
+import {
+  holdPostgresTransaction,
+  waitForPostgresLockWaiter,
+} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { AutomationRunSettlement } from "./automation-run-settlement.service";
 
@@ -26,6 +31,7 @@ const customerId = (name: string) =>
   DotyposCustomerIdSchema.make(`automation-settlement-${suite}-${name}`);
 
 const settledAt = Temporal.Instant.from("2026-10-19T12:00:00Z");
+const reportedAt = settledAt.add({ hours: 2 });
 
 /** Each recipient status with the run outcome and reason it settles to. */
 const recipients: readonly {
@@ -247,6 +253,176 @@ describe.skipIf(!testDatabase)(
       ).toMatchObject({
         outcome: "sent",
         timeline: [{ kind: "sent" }],
+      });
+    });
+
+    describe("a delivery report about a recipient", () => {
+      /** Records the provider's report about one recipient of the send. */
+      const report = (
+        sendId: CampaignSendId,
+        customer: ReturnType<typeof customerId>,
+        type: "email.delivered" | "email.bounced" | "email.complained"
+      ) =>
+        Effect.runPromise(
+          CampaignDeliveryStatusService.pipe(
+            Effect.flatMap((statuses) =>
+              statuses.record({
+                type: Option.some(type),
+                providerMessageId: `message-${customer}`,
+                recipient: Option.some({
+                  campaignSendId: sendId,
+                  dotyposCustomerId: customer,
+                }),
+                occurredAt: reportedAt,
+              })
+            ),
+            Effect.provide(
+              CampaignDeliveryStatusService.Default.pipe(
+                Layer.provide(testDatabase.layer)
+              )
+            )
+          )
+        );
+
+      const seedOne = async (name: string, status: CampaignRecipientStatus) => {
+        const seeded = await automation();
+        const { sendId, customers } = await seedSendingRuns({
+          ...seeded,
+          name,
+          recipients: [{ status }],
+        });
+        return { sendId, customer: requireValue(customers[0], "recipient") };
+      };
+
+      const waitForWaiterOn = (pid: number) =>
+        waitForPostgresLockWaiter(pool, {
+          condition: "$1 = any(pg_blocking_pids(pid))",
+          values: [pid],
+          description: "a waiter on the held transaction",
+        });
+
+      test("turns its unconfirmed run into a sent one, once, and keeps the customer's claim", async () => {
+        const seeded = await automation();
+        const reports = [
+          "email.delivered",
+          "email.bounced",
+          "email.complained",
+        ] as const;
+        const { sendId, customers } = await seedSendingRuns({
+          ...seeded,
+          name: "late",
+          recipients: [...reports, "none"].map(() => ({
+            status: "unconfirmed" as const,
+          })),
+        });
+        await pool.query(
+          `insert into email_campaign_automation_customer_claims (campaign_id, dotypos_customer_id, run_id)
+           select campaign_id, dotypos_customer_id, id from email_campaign_automation_runs where send_id = $1`,
+          [sendId]
+        );
+        await settle(sendId);
+
+        for (const _ of ["first", "repeated"]) {
+          for (const [index, type] of reports.entries()) {
+            await report(
+              sendId,
+              requireValue(customers[index], "reported recipient"),
+              type
+            );
+          }
+        }
+
+        const unconfirmed = { kind: "unconfirmed", step: "send", detail: {} };
+        const sent = { kind: "sent", step: "send", detail: {} };
+        const ended = {
+          status: "ended",
+          outcome_reason: null,
+          ended_at_settled: true,
+        };
+        expect(await runsOf(sendId)).toEqual(
+          Object.fromEntries(
+            customers.map((customer, index) => [
+              customer,
+              index < reports.length
+                ? { ...ended, outcome: "sent", timeline: [unconfirmed, sent] }
+                : {
+                    ...ended,
+                    outcome: "unconfirmed",
+                    timeline: [unconfirmed],
+                  },
+            ])
+          )
+        );
+        const { rows: claims } = await pool.query(
+          "select 1 from email_campaign_automation_customer_claims where campaign_id = $1",
+          [seeded.campaignId]
+        );
+        expect(claims).toHaveLength(customers.length);
+        await pool.query(
+          "delete from email_campaign_automation_customer_claims where campaign_id = $1",
+          [seeded.campaignId]
+        );
+      });
+
+      test("leaves a run that ended any other way as it ended", async () => {
+        const { sendId, customer } = await seedOne("refused", "failed");
+        await settle(sendId);
+
+        await report(sendId, customer, "email.delivered");
+
+        expect((await runsOf(sendId))[customer]).toMatchObject({
+          outcome: "failed",
+          timeline: [{ kind: "failed" }],
+        });
+      });
+
+      test("is seen by a settlement that runs while it is being recorded", async () => {
+        const { sendId, customer } = await seedOne(
+          "report-first",
+          "unconfirmed"
+        );
+        const recording = await holdPostgresTransaction(
+          pool,
+          "update email_campaign_recipients set status = 'delivered' where send_id = $1",
+          [sendId]
+        );
+
+        const settlement = settle(sendId);
+        await waitForWaiterOn(recording.pid).finally(recording.commit);
+        await settlement;
+
+        expect((await runsOf(sendId))[customer]).toMatchObject({
+          outcome: "sent",
+          timeline: [{ kind: "sent" }],
+        });
+      });
+
+      test("waits for a settlement in progress and then corrects its run", async () => {
+        const { sendId, customer } = await seedOne(
+          "settle-first",
+          "unconfirmed"
+        );
+        const settlement = await holdPostgresTransaction(
+          pool,
+          `with locked as (
+             select send_id, dotypos_customer_id from email_campaign_recipients
+             where send_id = $1 for update
+           )
+           update email_campaign_automation_runs r
+           set status = 'ended', outcome = 'unconfirmed', ended_at = $2
+           from locked where r.send_id = locked.send_id
+             and r.dotypos_customer_id = locked.dotypos_customer_id`,
+          [sendId, settledAt.toString()]
+        );
+
+        const reported = report(sendId, customer, "email.delivered");
+        await waitForWaiterOn(settlement.pid).finally(settlement.commit);
+        await reported;
+
+        expect((await runsOf(sendId))[customer]).toMatchObject({
+          outcome: "sent",
+          timeline: [{ kind: "sent" }],
+        });
       });
     });
   }

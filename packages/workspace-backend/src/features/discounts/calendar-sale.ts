@@ -151,10 +151,30 @@ export const normalizeCalendarSales = Effect.fn("CalendarSale.normalizeAll")(
     )
 );
 
-const normalizeCalendarSale = (input: {
+const normalizeCalendarSale = ({
+  bookingDate,
+  ...input
+}: {
   readonly calendarId: SalesCalendarId;
   readonly event: GoogleCalendarEvent;
   readonly bookingDate: string;
+}) =>
+  readCalendarSale(input).pipe(
+    Effect.map(
+      Option.filter((sale) =>
+        isCalendarSaleBookableAt(sale, toWorkspaceStartOfDay(bookingDate))
+      )
+    )
+  );
+
+/**
+ * The sale a Calendar event gives customers on its booking dates. None for a
+ * cancelled event or one that names no discount; an event customers can't get
+ * a sale from fails with the reason.
+ */
+export const readCalendarSale = (input: {
+  readonly calendarId: SalesCalendarId;
+  readonly event: GoogleCalendarEvent;
 }): Effect.Effect<
   Option.Option<CalendarSale>,
   CalendarSaleConfigurationError
@@ -169,17 +189,11 @@ const normalizeCalendarSale = (input: {
         Effect.succeed({ ...input, discountId }).pipe(
           Effect.bind("metadata", decodeCalendarSaleEventMetadata),
           Effect.bind("occurrence", getCalendarSaleOccurrence),
-          Effect.let("sale", toCalendarSale),
-          Effect.map(({ metadata, bookingDate, sale }) =>
-            isBookingDateCovered({ metadata, bookingDate })
-              ? Option.some(sale)
-              : Option.none()
-          )
+          Effect.map(toCalendarSale)
         )
       )
     ),
-    Effect.flatMap(Effect.transposeOption),
-    Effect.map(Option.flatten)
+    Effect.flatMap(Effect.transposeOption)
   );
 };
 
@@ -297,8 +311,7 @@ const toCalendarSale = (input: {
   };
 }): CalendarSale => {
   const startsAt = toWorkspaceStartOfDay(input.metadata.startDate);
-  const endDate = Temporal.PlainDate.from(input.metadata.endDate);
-  const expiresAt = toWorkspaceStartOfDay(endDate);
+  const expiresAt = toWorkspaceStartOfDay(input.metadata.endDate);
 
   return {
     calendarId: input.calendarId,
@@ -311,21 +324,18 @@ const toCalendarSale = (input: {
     countdownStartsAt: temporalInstantToIsoString(
       expiresAt.subtract({ hours: 24 })
     ),
-    lastDay: endDate.subtract({ days: 1 }).toString(),
+    lastDay: getAllDayEventLastDay(input.metadata.endDate),
   };
 };
 
-const toWorkspaceStartOfDay = (date: Temporal.PlainDate | string) =>
+/** The last day of an all-day event, whose Calendar end date is the day after. */
+export const getAllDayEventLastDay = (endDate: string) =>
+  Temporal.PlainDate.from(endDate).subtract({ days: 1 }).toString();
+
+const toWorkspaceStartOfDay = (date: string) =>
   Temporal.PlainDate.from(date)
     .toZonedDateTime({ timeZone: workspaceSiteConstants.location.timeZone })
     .toInstant();
-
-const isBookingDateCovered = (input: {
-  readonly metadata: Schema.Schema.Type<typeof calendarSaleEventMetadataSchema>;
-  readonly bookingDate: string;
-}) =>
-  input.metadata.startDate <= input.bookingDate &&
-  input.bookingDate < input.metadata.endDate;
 
 const decodeCalendarEventReference = Schema.decodeUnknownSync(
   calendarEventReferenceSchema

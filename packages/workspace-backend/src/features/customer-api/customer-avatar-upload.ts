@@ -8,7 +8,6 @@ import {
 } from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Match, Stream } from "effect";
 import { type HttpServerRequest, MultipartParser } from "effect/http";
-import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import {
   admitCurrentAvatarMutation,
@@ -63,7 +62,7 @@ export const customerAvatarUploadHandler = Effect.gen(function* () {
       return yield* answerAvatarUpload(outcome);
     },
     // The avatar release decides for this request alone.
-    providePerRequest(admission),
+    Effect.provide(admission),
     Effect.catchTags(
       {
         CustomerAvatarRejected: (rejection) => Effect.fail(rejection),

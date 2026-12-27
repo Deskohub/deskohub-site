@@ -12,6 +12,15 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { inMemoryAdministrationActionLog } from "../../../shared/testing/administration-action-log-fixtures";
+import {
+  capturedCloudLog,
+  crash,
+  crashCauses,
+  databaseFailure,
+  databaseFailureCauses,
+  expectFailureLogged,
+} from "../../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../../workspace-rpc-handlers";
 import {
   RequireAdministratorLive,
@@ -26,6 +35,8 @@ import {
   DiscountAdministration,
 } from "./discount-administration.service";
 import { DiscountAdminNotFoundError } from "./discount-administration-errors";
+
+const actionLog = inMemoryAdministrationActionLog();
 
 const discountId = storedDiscountIdSchema.make(
   "00000000-0000-4000-8000-000000000004"
@@ -52,7 +63,8 @@ const run = (
   administration: Partial<DiscountAdministration["Service"]>,
   call: (
     client: Effect.Success<ReturnType<typeof makeClient>>
-  ) => Effect.Effect<unknown, unknown>
+  ) => Effect.Effect<unknown, unknown>,
+  log = capturedCloudLog()
 ) => {
   const session = Layer.succeed(WorkspaceSessionAuthority, {
     getSession: async () => ({
@@ -73,9 +85,12 @@ const run = (
     ),
     RequireAdministratorLive.pipe(
       Layer.provide(
-        Layer.mock(AccountRoleGrants)({
-          has: () => Effect.succeed(caller === "administrator"),
-        })
+        Layer.merge(
+          Layer.mock(AccountRoleGrants)({
+            has: () => Effect.succeed(caller === "administrator"),
+          }),
+          actionLog.layer
+        )
       )
     ),
     CallerContextLive.pipe(
@@ -100,7 +115,7 @@ const run = (
     makeClient().pipe(
       Effect.flatMap((client) => Effect.result(call(client))),
       Effect.scoped,
-      Effect.provide(layer)
+      Effect.provide(Layer.merge(layer, log.layer))
     )
   );
 };
@@ -146,14 +161,43 @@ test("answers a missing code as absent", async () => {
 });
 
 test("reads failures as discounts being unavailable", async () => {
+  const log = capturedCloudLog();
   const result = await run(
     "administrator",
-    { loadDashboard: () => Effect.die(new Error("Synthetic outage")) },
-    (client) => client("AdminDiscounts.dashboard", {})
+    { loadDashboard: () => Effect.die(crash()) },
+    (client) => client("AdminDiscounts.dashboard", {}),
+    log
   );
   expect(result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "AdminDiscountsUnavailable" },
+  });
+  expectFailureLogged(log.lines, {
+    rpc: "AdminDiscounts.dashboard",
+    answer: "AdminDiscountsUnavailable",
+    causes: crashCauses,
+  });
+});
+
+test("reads a failed mutation as discounts being unavailable", async () => {
+  const log = capturedCloudLog();
+  const result = await run(
+    "administrator",
+    { deleteDiscount: () => Effect.fail(databaseFailure()) },
+    (client) =>
+      client("AdminDiscounts.mutate", {
+        mutation: { kind: "delete-discount", id: discountId },
+      }),
+    log
+  );
+  expect(result).toMatchObject({
+    _tag: "Failure",
+    failure: { _tag: "AdminDiscountsUnavailable" },
+  });
+  expectFailureLogged(log.lines, {
+    rpc: "AdminDiscounts.mutate",
+    answer: "AdminDiscountsUnavailable",
+    causes: databaseFailureCauses,
   });
 });
 

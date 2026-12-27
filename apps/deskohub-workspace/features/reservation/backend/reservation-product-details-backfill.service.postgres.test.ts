@@ -1,4 +1,8 @@
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
+import {
+  type RecordedEnd,
+  recordingEnd,
+} from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -125,14 +129,18 @@ describe.skipIf(!testDatabase)(
     });
 
     /** Runs every batch, as `dhw` does, and keeps this suite's rows only. */
-    const runBackfill = (dryRun: boolean) =>
+    const runBackfill = (dryRun: boolean, ends: RecordedEnd[] = []) =>
       Effect.gen(function* () {
         const backfill = yield* ReservationProductDetailsBackfill;
         const batches: ReservationProductDetailsBackfillBatch[] = [];
         let after: WorkspaceReservationId | null = null;
         do {
           const batch: ReservationProductDetailsBackfillBatch =
-            yield* backfill.runBatch({ after, dryRun });
+            yield* recordingEnd(
+              "administration.backfillReservationProductDetails",
+              backfill.runBatch({ after, dryRun }),
+              ends
+            );
           batches.push(batch);
           after = batch.nextCursor;
         } while (after !== null);
@@ -294,7 +302,9 @@ describe.skipIf(!testDatabase)(
       expect(sortById(dryRun.unresolved)).toEqual(sortById(expectedUnresolved));
       expect(await loadRows()).toEqual(before);
 
-      const run = await runBackfill(false);
+      const ends: RecordedEnd[] = [];
+      const run = await runBackfill(false, ends);
+      expect(ends).toEqual([{ outcome: "succeeded" }]);
       expect(run.updated).toBe(meetingRooms.length + 1);
       expect(sortById(run.unresolved)).toEqual(sortById(expectedUnresolved));
       // Complete rows aren't requested from Dotypos.
@@ -328,7 +338,11 @@ describe.skipIf(!testDatabase)(
         expect(row.updatedAt).toEqual(before.get(id)?.updatedAt);
       }
 
-      const rerun = await runBackfill(false);
+      ends.length = 0;
+      const rerun = await runBackfill(false, ends);
+      expect(ends).toEqual([
+        { outcome: "failed", failure: "ReservationProductDetailsUnresolved" },
+      ]);
       expect(rerun.updated).toBe(0);
       expect(sortById(rerun.unresolved)).toEqual(sortById(expectedUnresolved));
       expect(await loadRows()).toEqual(after);

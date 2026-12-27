@@ -12,6 +12,7 @@ import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   and,
@@ -29,6 +30,7 @@ import {
   WorkspaceDatabase,
   workspaceStatementConcurrency,
 } from "../../db/database.service";
+import { equalsAny } from "../../db/equals-any";
 import {
   accountingDocumentSnapshots,
   correctiveDocuments,
@@ -37,6 +39,7 @@ import {
   invoiceCancellations,
   invoices,
   manualInvoiceActors,
+  passPurchases,
 } from "../../db/schema";
 import { authUser } from "../../db/schema/auth";
 import {
@@ -52,6 +55,7 @@ import {
 } from "./invoice-document-schema";
 import type {
   Invoice,
+  InvoicedPass,
   InvoiceMetadata,
   ReservationInvoice,
   UnreadableInvoice,
@@ -366,6 +370,33 @@ export const makeInvoiceReads = Effect.gen(function* () {
       )
   );
 
+  /**
+   * The passes the invoices bill, by order. An invoice's document names no
+   * product, so its pass does.
+   */
+  const findInvoicedPasses = Effect.fn("InvoiceRepository.findInvoicedPasses")(
+    function* (stored: readonly Pick<Invoice, "document">[]) {
+      const orderIds = stored.flatMap(({ document }) =>
+        isEntryPackInvoiceDocument(document) ? [document.orderId] : []
+      );
+      const passes =
+        orderIds.length === 0
+          ? []
+          : yield* db
+              .select({
+                orderId: passPurchases.id,
+                product: passPurchases.product,
+                status: passPurchases.status,
+                validUntil: passPurchases.validUntil,
+              })
+              .from(passPurchases)
+              .where(equalsAny(passPurchases.id, orderIds));
+      return new Map<OrderId, InvoicedPass>(
+        passes.map(({ orderId, ...pass }) => [orderId, pass])
+      );
+    }
+  );
+
   const listManualInvoiceProvenance = Effect.fn(
     "InvoiceRepository.listManualInvoiceProvenance"
   )(function* () {
@@ -572,6 +603,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
   return {
     findById,
     findForCustomer,
+    findInvoicedPasses,
     findLatestByPaymentAttemptId,
     findLatestByReservationId,
     findLiveByPaymentAttemptId,

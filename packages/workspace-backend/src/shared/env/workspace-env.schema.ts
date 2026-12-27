@@ -375,9 +375,6 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     ),
     ...nexiEnvSchema.fields,
     FIO_RECEIVING_ACCOUNTS: toEnvSchema(Schema.optional(Schema.String)),
-    FIO_QR_PAYMENTS_ENABLED: toEnvSchema(
-      Schema.optional(Schema.Literals(["true", "false"]))
-    ),
     // The ChatGPT app directory's domain verification token, served at
     // `/.well-known/openai-apps-challenge`. Trimmed so a pasted line break
     // doesn't change the served token.

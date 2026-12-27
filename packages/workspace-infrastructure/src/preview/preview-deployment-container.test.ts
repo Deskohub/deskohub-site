@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { previewSandboxProject } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Redacted from "effect/Redacted";
+import { runOnRealClock } from "../real-clock.test-utils";
 import {
   type PreviewDeploymentContainerRequest,
   previewDeploymentContainerProvider,
@@ -21,6 +22,8 @@ import {
   syntheticGoogle,
   token,
 } from "./preview-deployment-container.test-utils";
+
+runOnRealClock();
 
 const inputOf = (
   request: PreviewDeploymentContainerRequest["request"],

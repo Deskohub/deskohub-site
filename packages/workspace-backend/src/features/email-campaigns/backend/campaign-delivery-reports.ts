@@ -16,7 +16,7 @@ import { CampaignDeliveryStatusService } from "./campaign-delivery-status.servic
 export const campaignDeliveryReports = deliveryReportHandlerOwningIgnores(
   campaignEmailKind,
   ["email.delivered", "email.bounced", "email.complained"],
-  "resendWebhook.processCampaignEvent",
+  "deliveryReport.processCampaignEvent",
   (report) =>
     Option.match(report.emailId, {
       onNone: () =>
@@ -37,9 +37,9 @@ export const campaignDeliveryReports = deliveryReportHandlerOwningIgnores(
             Effect.mapError(
               (cause) =>
                 new DeliveryReportError({
-                  errorCode: "resend_webhook_campaign_update_failed",
+                  errorCode: "delivery_report_campaign_update_failed",
                   message:
-                    "Resend webhook could not record the campaign delivery status.",
+                    "Delivery report could not record the campaign delivery status.",
                   cause,
                 })
             )

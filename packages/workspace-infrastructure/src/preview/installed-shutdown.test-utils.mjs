@@ -5,7 +5,7 @@ import { timedRecordWorld } from "../../../../.github/actions/workspace-backend-
 import { recordPreviewDrain } from "../../../../.github/actions/workspace-backend-preview/drain-controller.mjs";
 import { installedSandbox, publishedInstalledRun } from "./installed-preview.test-utils.mjs";
 import { createInstalledPreview } from "./create-requested-foundation.mjs";
-import { drainStorageFixture, waitForPreviewClosure } from "./preview-drain.test-utils.mjs";
+import { drainStorageFixture, passPreviewClosure } from "./preview-drain.test-utils.mjs";
 import { closingOptions } from "./preview-shutdown.test-utils.mjs";
 import { removingQueues } from "./preview-queue-removal.test-utils.mjs";
 import { closePreviewApi, withdrawPreviewFrontend } from "./stop-preview-admission.mjs";
@@ -34,7 +34,7 @@ export function installedShutdown() {
     };
     const remove = async (merged) => {
       current.close(merged);
-      await waitForPreviewClosure(pr);
+      passPreviewClosure(pr);
       return removingQueues(current, sandbox, journals);
     };
     return extendFixture(current, {

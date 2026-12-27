@@ -1,24 +1,20 @@
 import { Effect } from "effect";
 import { HttpClient } from "effect/http";
-import { openPage, waitForPageText, waitForPageUrl } from "../browser";
+import { openPage, waitForPageText } from "../browser";
 import type { OpenE2EBrowserSession } from "../browser-session";
 import { getWorkspaceE2EDateInterval } from "../capacity";
 import type { WorkspaceE2EStepRunner } from "../case-runner";
-import { completeHostedPayment } from "../checkout/hosted-payment";
-import {
-  prepareCheckoutPaymentAttempt,
-  submitPaymentWithConnectionFallback,
-} from "../checkout/payment";
+import { prepareCheckoutPaymentAttempt } from "../checkout/payment";
 import type { ReservationFormPreparation } from "../checkout/reservation-form-preparation";
 import type { DatasourceConfig, WorkspaceE2EConfig } from "../config";
-import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-payment-permit.service";
+import type { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-payment-permit.service";
 import type { WorkspaceE2EProviderVerificationPermitService } from "../coordination/provider-verification-permit.service";
 import { tryWorkspaceE2ESync, type WorkspaceE2EError } from "../errors";
+import { waitForAppDelivery } from "../integrations/app-delivery";
 import {
-  markPreviewFulfillmentDeliveredForE2E,
+  type HostedProviderSessionRow,
   releaseReservationForLatePaymentRecoveryE2E,
   replayPaymentWebhook,
-  requireProviderSessionRowAfterRedirect,
   validatePostgres,
   waitForLatePaymentRecoveryOutcome,
 } from "../integrations/database";
@@ -29,9 +25,15 @@ import {
   waitForCancelledDotyposReservations,
 } from "../integrations/dotypos";
 import { assert, log } from "../runtime";
-import type { CheckoutData, CheckoutFlowState } from "../types";
-import { isExpectedCheckoutStatusUrl, makeUrl, setSearchParams } from "../urls";
-import { assertFulfilledStatusPage } from "./checkout";
+import type { CheckoutData, CheckoutFlowState, CheckoutRow } from "../types";
+import { makeUrl, setSearchParams } from "../urls";
+import {
+  assertFulfilledStatusPage,
+  type CheckoutStepRunner,
+  completeHostedCheckoutPayment,
+  type HostedCheckoutPaymentSteps,
+  type WebhookReplayStepRunner,
+} from "./checkout";
 
 export const latePaymentRecoveryScenarios = [
   {
@@ -52,25 +54,35 @@ export const latePaymentRecoveryScenarios = [
 export type LatePaymentRecoveryScenario =
   (typeof latePaymentRecoveryScenarios)[number];
 
-export const executeLatePaymentRecovery = ({
-  config,
-  data,
-  datasourceConfig,
-  runStep,
-  scenario,
-  openSession,
-  state,
-  preparation,
-}: {
-  readonly config: WorkspaceE2EConfig;
-  readonly data: CheckoutData;
-  readonly datasourceConfig: DatasourceConfig;
-  readonly runStep: WorkspaceE2EStepRunner;
-  readonly scenario: LatePaymentRecoveryScenario;
-  readonly openSession: OpenE2EBrowserSession;
-  readonly state: CheckoutFlowState;
-  readonly preparation: ReservationFormPreparation;
-}): Effect.Effect<
+type LatePaymentRecoverySteps = {
+  readonly preparePayPage?: CheckoutStepRunner<CheckoutRow["reservation_id"]>;
+  readonly hostedPayment?: HostedCheckoutPaymentSteps;
+  readonly replayWebhook?: WebhookReplayStepRunner;
+  readonly recoveredRow?: CheckoutStepRunner<CheckoutRow>;
+};
+
+export const executeLatePaymentRecovery = (
+  {
+    config,
+    data,
+    datasourceConfig,
+    runStep,
+    scenario,
+    openSession,
+    state,
+    preparation,
+  }: {
+    readonly config: WorkspaceE2EConfig;
+    readonly data: CheckoutData;
+    readonly datasourceConfig: DatasourceConfig;
+    readonly runStep: WorkspaceE2EStepRunner;
+    readonly scenario: LatePaymentRecoveryScenario;
+    readonly openSession: OpenE2EBrowserSession;
+    readonly state: CheckoutFlowState;
+    readonly preparation: ReservationFormPreparation;
+  },
+  steps: LatePaymentRecoverySteps = {}
+): Effect.Effect<
   void,
   WorkspaceE2EError,
   | E2EDatabase
@@ -80,10 +92,9 @@ export const executeLatePaymentRecovery = ({
 > =>
   Effect.gen(function* () {
     const httpClient = yield* HttpClient.HttpClient;
-    const hostedPaymentPermit = yield* WorkspaceE2EHostedPaymentPermitService;
     state.startedAt = new Date();
 
-    const orderId = yield* runStep({
+    const orderId = yield* (steps.preparePayPage ?? runStep)({
       execute: Effect.gen(function* () {
         const browser = yield* openSession;
         return yield* prepareCheckoutPaymentAttempt({
@@ -101,111 +112,35 @@ export const executeLatePaymentRecovery = ({
     });
     state.orderId = orderId;
 
-    // The hosted session stays open while the original hold is released, so
-    // the hosted-payment permit spans submission through the status page.
-    const { originalDotyposReservationId, providerSessionRow } =
-      yield* hostedPaymentPermit.withPermit(
-        "late hosted payment recovery",
-        Effect.gen(function* () {
-          const hostedPaymentPage = yield* runStep({
-            execute: Effect.flatMap(openSession, (browser) =>
-              submitPaymentWithConnectionFallback(orderId, {
-                config,
-                session: browser,
-              })
-            ),
-            id: "start-late-payment",
-            timeoutMs: config.timeouts.providerTransition,
-          });
-          const providerSessionRow = yield* runStep({
-            execute: requireProviderSessionRowAfterRedirect(orderId, {
-              onRow: (row) => {
-                state.checkoutRow = row;
-              },
-              paymentProvider: hostedPaymentPage.provider,
-              timeoutMs: config.timeouts.browserAction,
-            }),
-            id: "read-late-payment-provider-session",
-            timeoutMs: config.timeouts.datasource,
-          });
-          const originalDotyposReservationId = yield* tryWorkspaceE2ESync(
-            "read original late-payment reservation",
-            () => {
-              assert(
-                providerSessionRow.dotypos_reservation_id,
-                "original Dotypos reservation missing"
-              );
-              return providerSessionRow.dotypos_reservation_id;
-            }
-          );
+    // The hold is released after Nexi accepted the card and just before Pay, so
+    // the payment is authorized late while a sandbox rejection before Pay can
+    // still restart on the held reservation.
+    const providerSessionRow = yield* completeHostedCheckoutPayment(
+      {
+        beforeAuthorization: (row) =>
+          releaseLatePaymentReservation({
+            data,
+            datasourceConfig,
+            orderId,
+            row,
+            runStep,
+            scenario,
+            state,
+          }),
+        config,
+        data,
+        openSession,
+        orderId,
+        realProviderOnly: true,
+        runStep,
+        state,
+      },
+      steps.hostedPayment
+    );
+    const originalDotyposReservationId =
+      yield* requireOriginalDotyposReservationId(providerSessionRow);
 
-          yield* runStep({
-            execute: cancelDotyposReservation(
-              datasourceConfig,
-              originalDotyposReservationId
-            ).pipe(
-              Effect.andThen(
-                waitForCancelledDotyposReservations(
-                  datasourceConfig,
-                  [originalDotyposReservationId],
-                  getWorkspaceE2EDateInterval({
-                    fromDate: data.date,
-                    toDate: data.date,
-                  })
-                )
-              ),
-              Effect.tap(() =>
-                Effect.sync(() => {
-                  state.cleanupComplete = true;
-                  state.completedDotyposReservationId =
-                    originalDotyposReservationId;
-                })
-              )
-            ),
-            id: "release-original-late-payment-reservation",
-            timeoutMs: config.timeouts.datasource,
-          });
-          const releasedRow = yield* runStep({
-            execute: releaseReservationForLatePaymentRecoveryE2E(
-              orderId,
-              providerSessionRow.payment_attempt_id,
-              {
-                removeAccountingSnapshot: scenario.removeAccountingSnapshot,
-              }
-            ),
-            id: "persist-released-late-payment-state",
-            timeoutMs: config.timeouts.datasource,
-          });
-          state.checkoutRow = releasedRow;
-
-          yield* runStep({
-            execute: Effect.flatMap(openSession, (browser) =>
-              completeHostedPayment({
-                config,
-                data,
-                hostedPaymentPage,
-                session: browser,
-              })
-            ),
-            id: "complete-late-hosted-payment",
-            timeoutMs: config.timeouts.hostedPayment,
-          });
-          yield* runStep({
-            execute: waitForPageUrl({
-              description: "late-payment checkout status page",
-              matches: (url) =>
-                isExpectedCheckoutStatusUrl(url, config.expectedHost),
-              session: openSession,
-              timeoutMs: config.timeouts.providerTransition,
-            }).pipe(Effect.asVoid),
-            id: "reach-late-payment-status-page",
-            timeoutMs: config.timeouts.providerTransition,
-          });
-          return { originalDotyposReservationId, providerSessionRow };
-        })
-      );
-
-    yield* runStep({
+    yield* (steps.replayWebhook ?? runStep)({
       permit: "provider-verification",
       execute: replayPaymentWebhook(config, providerSessionRow).pipe(
         Effect.provideService(HttpClient.HttpClient, httpClient)
@@ -217,7 +152,7 @@ export const executeLatePaymentRecovery = ({
       ...datasourceConfig,
       paymentProvider: providerSessionRow.provider,
     };
-    const recoveredRow = yield* runStep({
+    const recoveredRow = yield* (steps.recoveredRow ?? runStep)({
       execute: waitForLatePaymentRecoveryOutcome(
         paidDatasourceConfig,
         orderId,
@@ -269,9 +204,9 @@ export const executeLatePaymentRecovery = ({
     state.cleanupComplete = false;
     delete state.completedDotyposReservationId;
     yield* runStep({
-      execute: markPreviewFulfillmentDeliveredForE2E(datasourceConfig, orderId),
-      id: "complete-recovered-test-fulfillment",
-      timeoutMs: config.timeouts.datasource,
+      execute: waitForAppDelivery(datasourceConfig, orderId),
+      id: "wait-for-recovered-booking-delivery",
+      timeoutMs: config.timeouts.appDeliveryStep,
     });
     const checkoutRow = yield* runStep({
       execute: validatePostgres(paidDatasourceConfig, data, orderId, (row) => {
@@ -313,4 +248,67 @@ export const executeLatePaymentRecovery = ({
       timeoutMs: config.timeouts.uiTransition,
     });
     log("Late payment reservation recreation e2e passed");
+  });
+
+const requireOriginalDotyposReservationId = (row: CheckoutRow) =>
+  tryWorkspaceE2ESync("read original late-payment reservation", () => {
+    assert(row.dotypos_reservation_id, "original Dotypos reservation missing");
+    return row.dotypos_reservation_id;
+  });
+
+/** Ends the hold of the attempt about to be paid, in Dotypos and the app. */
+const releaseLatePaymentReservation = ({
+  data,
+  datasourceConfig,
+  orderId,
+  row,
+  runStep,
+  scenario,
+  state,
+}: {
+  readonly data: CheckoutData;
+  readonly datasourceConfig: DatasourceConfig;
+  readonly orderId: CheckoutRow["reservation_id"];
+  readonly row: HostedProviderSessionRow;
+  readonly runStep: WorkspaceE2EStepRunner;
+  readonly scenario: LatePaymentRecoveryScenario;
+  readonly state: CheckoutFlowState;
+}): Effect.Effect<void, WorkspaceE2EError, E2EDatabase> =>
+  Effect.gen(function* () {
+    const originalDotyposReservationId =
+      yield* requireOriginalDotyposReservationId(row);
+    yield* runStep({
+      execute: cancelDotyposReservation(
+        datasourceConfig,
+        originalDotyposReservationId
+      ).pipe(
+        Effect.andThen(
+          waitForCancelledDotyposReservations(
+            datasourceConfig,
+            [originalDotyposReservationId],
+            getWorkspaceE2EDateInterval({
+              fromDate: data.date,
+              toDate: data.date,
+            })
+          )
+        ),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            state.cleanupComplete = true;
+            state.completedDotyposReservationId = originalDotyposReservationId;
+          })
+        )
+      ),
+      id: "release-original-late-payment-reservation",
+      timeoutMs: datasourceConfig.timeouts.datasource,
+    });
+    state.checkoutRow = yield* runStep({
+      execute: releaseReservationForLatePaymentRecoveryE2E(
+        orderId,
+        row.payment_attempt_id,
+        { removeAccountingSnapshot: scenario.removeAccountingSnapshot }
+      ),
+      id: "persist-released-late-payment-state",
+      timeoutMs: datasourceConfig.timeouts.datasource,
+    });
   });

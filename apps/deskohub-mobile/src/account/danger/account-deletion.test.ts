@@ -305,22 +305,22 @@ describe("requestAccountDeletionAtom", () => {
     ]);
   });
 
-  test("a request that never reached the server fails retryably in the dialog", async () => {
+  // A step after the deletion can fail, or the answer can be lost on the way.
+  test("unconfirmed: an unavailable server refetches the account too", async () => {
     const { registry, workspace } = await openDangerZone("linked", (fake) => {
       fake.fail("requestDeletion", "service-unavailable");
     });
 
     const attempt = await deleteAccount(registry);
 
-    expect(attempt).toMatchObject({
-      kind: "request-failed",
-      error: { _tag: "Unavailable" },
-    });
-    expect(answered(attempt).dialog).toEqual({
-      step: "confirm",
-      signedInAgain: false,
-    });
-    expect(workspace.calls).toEqual(["getAccount", "requestDeletion"]);
+    expect(attempt).toEqual({ kind: "unconfirmed" });
+    expect(answered(attempt).dialog).toEqual({ step: "closed" });
+    expect(deletionOffer(await accountAfter(registry))).toBe("offered");
+    expect(workspace.calls).toEqual([
+      "getAccount",
+      "requestDeletion",
+      "getAccount",
+    ]);
     expect(workspace.signedIn).toBe(true);
   });
 

@@ -6,8 +6,10 @@ import { Button } from "@/shared/components/ui/button";
 
 /** The latest profile save's result, as `useWorkspaceAction` reports it. */
 type ProfileSaveResult = {
-  readonly data?: { readonly status: string };
-  readonly serverError?: string;
+  readonly data?: {
+    readonly status: string;
+    readonly reason?: string | undefined;
+  };
   readonly validationErrors?: object;
 };
 
@@ -16,26 +18,41 @@ type ProfileFormFooterProps = {
   readonly isComplete: boolean;
   readonly section: ProfileFormSection;
   readonly result: ProfileSaveResult;
-  readonly hasErrored: boolean;
   readonly isExecuting: boolean;
   readonly isRefreshPending: boolean;
 };
 
 /**
- * Why the latest save failed: the server's own message, a validation
- * failure, or any other error. At most one shows.
+ * Why the latest save isn't known to be stored: invalid fields, a profile
+ * read again without the details, or one that couldn't be read. At most one
+ * shows.
  */
 const profileSaveFailureMessage = (
-  result: ProfileSaveResult,
-  hasErrored: boolean,
+  { data, validationErrors }: ProfileSaveResult,
+  isComplete: boolean,
   locale: Locale
 ) => {
-  if (result.serverError) return result.serverError;
-  const { validationErrors } = result;
   if (validationErrors && Object.keys(validationErrors).length > 0) {
     return m.accountProfileValidationError({}, { locale });
   }
-  return hasErrored ? m.accountProfileError({}, { locale }) : undefined;
+  if (data?.status === "not-saved") {
+    return isComplete
+      ? m.accountCompletionNotSaved({}, { locale })
+      : m.accountProfileNotSaved({}, { locale });
+  }
+  if (data?.status === "unconfirmed") {
+    // A reason brings its own next step, so the copy after it adds none.
+    if (data.reason) {
+      const unconfirmed = isComplete
+        ? m.accountCompletionUnconfirmedAfterReason({}, { locale })
+        : m.accountProfileUnconfirmedAfterReason({}, { locale });
+      return `${data.reason} ${unconfirmed}`;
+    }
+    return isComplete
+      ? m.accountCompletionUnconfirmed({}, { locale })
+      : m.accountProfileUnconfirmed({}, { locale });
+  }
+  return undefined;
 };
 
 /** The save feedback region and the submit button below the form. */
@@ -44,11 +61,14 @@ export function ProfileFormFooter({
   isComplete,
   section,
   result,
-  hasErrored,
   isExecuting,
   isRefreshPending,
 }: ProfileFormFooterProps) {
-  const failureMessage = profileSaveFailureMessage(result, hasErrored, locale);
+  const failureMessage = profileSaveFailureMessage(result, isComplete, locale);
+  const isSaved =
+    result.data !== undefined &&
+    result.data.status !== "referral-code-unavailable" &&
+    failureMessage === undefined;
   return (
     <>
       <div
@@ -56,7 +76,7 @@ export function ProfileFormFooter({
         className="min-h-5 text-sm"
         id="account-profile-feedback"
       >
-        {result.data && result.data.status !== "referral-code-unavailable" && (
+        {isSaved && (
           <p className="text-success-ink">
             {isComplete
               ? m.accountCompletionSaved({}, { locale })
@@ -86,7 +106,7 @@ function ProfileFormSubmitButton({
   section,
   isExecuting,
   isRefreshPending,
-}: Omit<ProfileFormFooterProps, "result" | "hasErrored"> & {
+}: Omit<ProfileFormFooterProps, "result"> & {
   readonly loading?: boolean;
 }) {
   const { shape, size, label } = isComplete

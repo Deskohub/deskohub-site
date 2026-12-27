@@ -1,6 +1,7 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
+import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
 // The domain package stays outside the contract, so the identifiers it
@@ -105,6 +106,8 @@ export const AdminPassSummary = Schema.Struct({
   accessEndsOn: Schema.NullOr(PassDate),
   day: Schema.NullOr(Schema.Int),
   complimentary: Schema.Boolean,
+  /** Staff have to settle money of its payment. Absent when they don't. */
+  paymentNeedsReview: Schema.optionalKey(Schema.Boolean),
   claimed: Schema.NullOr(Schema.Boolean),
   holder: AdminPassParty,
   buyer: Schema.NullOr(AdminPassParty),
@@ -120,6 +123,101 @@ export const AdminPassPage = Schema.Struct({
 });
 
 export const AdminPassRequest = Schema.Struct({ passId: PassId });
+
+const PassWithdrawalProduct = { passId: PassId, product: PassProduct };
+
+/** A day whose booking is still in Dotypos, why, and where to find it there. */
+const UnreleasedPassDay = Schema.Struct({
+  date: PassDate,
+  reason: Schema.Literals([
+    "not-cancelled",
+    "moved-to-kept-day",
+    "two-bookings",
+    "booking-not-found",
+    "desk-move",
+  ]),
+  bookedOn: Schema.Array(PassDate),
+});
+
+/** A customer's withdrawal from a pass, how far it got and what holds it up. */
+export const AdminPassWithdrawal = Schema.Struct({
+  ...PassWithdrawalProduct,
+  submittedAt: Instant,
+  refundAmount: PassMoney,
+  settlement: Schema.Literals(["settled", "in_progress", "needs_attention"]),
+  steps: Schema.Array(
+    Schema.Struct({
+      step: Schema.Literals([
+        "receipt",
+        "operator_notice",
+        "contract_cancellation",
+      ]),
+      status: Schema.Literals(["done", "failed", "pending"]),
+      doneAt: Schema.NullOr(Instant),
+      attempts: Schema.Int,
+      failureCode: Schema.NullOr(Schema.String),
+      retryAt: Schema.NullOr(Instant),
+    })
+  ),
+  isHeldUp: Schema.Boolean,
+  blocker: Schema.NullOr(
+    Schema.Literals(["pass-change", "dotypos-unavailable"])
+  ),
+  days: Schema.Array(UnreleasedPassDay),
+  givenAwayDays: Schema.Array(
+    Schema.Struct({ date: PassDate, bookedOn: Schema.Array(PassDate) })
+  ),
+});
+
+/** The oldest held-up pass withdrawals; `total` counts all of them. */
+export const AdminHeldPassWithdrawals = Schema.Struct({
+  total: Schema.Int,
+  withdrawals: Schema.Array(
+    Schema.Struct({ ...PassWithdrawalProduct, submittedAt: Instant })
+  ),
+});
+
+/** The oldest held-up pass changes; `total` counts all of them. */
+export const AdminHeldPassChanges = Schema.Struct({
+  total: Schema.Int,
+  changes: Schema.Array(
+    Schema.Struct({
+      passId: PassId,
+      product: PassProduct,
+      change: Schema.Literals(["grant", "reassign", "validity", "cancel"]),
+      requestedAt: Instant,
+      lastAttemptAt: Schema.NullOr(Instant),
+      isBeingUndone: Schema.Boolean,
+      days: Schema.Array(PassDate),
+      undecidedBookings: Schema.Array(
+        Schema.Struct({ reservationId: PassReservationId, day: PassDate })
+      ),
+    })
+  ),
+});
+
+/** Ended passes that still have bookings; `total` counts all of them. */
+export const AdminUnreleasedPasses = Schema.Struct({
+  total: Schema.Int,
+  passes: Schema.Array(
+    Schema.Struct({
+      passId: PassId,
+      validFrom: PassDate,
+      days: Schema.Array(UnreleasedPassDay),
+    })
+  ),
+});
+
+/** What retrying a pass withdrawal did, and how it stands now. */
+export const AdminPassWithdrawalRetryResult = Schema.Struct({
+  outcome: Schema.Literals([
+    "settled",
+    "failed",
+    "already_settled",
+    "in_progress",
+  ]),
+  withdrawal: AdminPassWithdrawal,
+});
 
 /** One pass with its payments, consent, withdrawal, entries, days and desk moves. */
 export const AdminPassDetail = Schema.Struct({
@@ -171,6 +269,15 @@ export const AdminPassDetail = Schema.Struct({
       exponent: Schema.Int,
       currency: Schema.String,
       createdAt: Instant,
+      /**
+       * Why money Nexi reports of an unpaid payment needs staff, or null when
+       * it doesn't. Absent from a backend that predates it.
+       */
+      unsettledProblem: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.Literals(["not_captured", "mismatch", "partly_refunded"])
+        )
+      ),
     })
   ),
   consent: Schema.Array(
@@ -183,6 +290,7 @@ export const AdminPassDetail = Schema.Struct({
       acknowledgements: Schema.NullOr(
         Schema.Struct({
           earlyPerformanceConsent: Schema.optionalKey(Schema.Literal(true)),
+          /** The flags of one product are read by older websites only. */
           entryPackEarlyStartRequested: Schema.optionalKey(
             Schema.Literal(true)
           ),
@@ -244,6 +352,8 @@ export const AdminPassDetail = Schema.Struct({
   deskLabels: Schema.Array(
     Schema.Struct({ tableId: PassTableId, label: Schema.String })
   ),
+  /** Absent without a withdrawal, and from a backend that predates it. */
+  withdrawalProgress: Schema.optionalKey(AdminPassWithdrawal),
 });
 
 /** The pass, or none when no pass has that ID. */
@@ -360,6 +470,7 @@ export class AdminPassChangeRefused extends Schema.TaggedError<AdminPassChangeRe
       "changed",
       "pending-change",
       "successor-present",
+      "overlapping-pass",
       "invalid-validity",
       "refund-limit",
       "first-use",
@@ -371,6 +482,12 @@ export class AdminPassChangeRefused extends Schema.TaggedError<AdminPassChangeRe
   }
 ) {}
 
+/** The pass has no customer withdrawal to retry. */
+export class AdminPassWithdrawalNotFound extends Schema.TaggedError<AdminPassWithdrawalNotFound>()(
+  "AdminPassWithdrawalNotFound",
+  {}
+) {}
+
 /** The pass records or Dotypos couldn't be read. */
 export class AdminPassesUnavailable extends Schema.TaggedError<AdminPassesUnavailable>()(
   "AdminPassesUnavailable",
@@ -379,8 +496,9 @@ export class AdminPassesUnavailable extends Schema.TaggedError<AdminPassesUnavai
 
 /**
  * Pass administration: the pass list and search, one pass, a customer's
- * passes, the passes behind reservations, and pass changes. Every call needs
- * a current administrator grant.
+ * passes, the passes behind reservations, pass changes, and held-up pass changes and
+ * withdrawals with their retry. Every call needs a current administrator
+ * grant.
  */
 export class AdminPassesRpcs extends RpcGroup.make(
   Rpc.make("AdminPasses.listPasses", {
@@ -407,6 +525,23 @@ export class AdminPassesRpcs extends RpcGroup.make(
     payload: AdminPassChangeRequest,
     success: AdminPassChangeResult,
     error: Schema.Union([AdminPassChangeRefused, AdminPassesUnavailable]),
+  }),
+  Rpc.make("AdminPasses.listHeldChanges", {
+    success: AdminHeldPassChanges,
+    error: AdminPassesUnavailable,
+  }),
+  Rpc.make("AdminPasses.listUnreleased", {
+    success: AdminUnreleasedPasses,
+    error: AdminPassesUnavailable,
+  }),
+  Rpc.make("AdminPasses.listHeldWithdrawals", {
+    success: AdminHeldPassWithdrawals,
+    error: AdminPassesUnavailable,
+  }),
+  Rpc.make("AdminPasses.retryWithdrawal", {
+    payload: AdminPassRequest,
+    success: Mutation(AdminPassWithdrawalRetryResult),
+    error: Schema.Union([AdminPassWithdrawalNotFound, AdminPassesUnavailable]),
   })
 )
   .middleware(RequireAdministrator)

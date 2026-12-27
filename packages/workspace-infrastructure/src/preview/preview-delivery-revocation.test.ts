@@ -5,6 +5,7 @@ import {
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Redacted from "effect/Redacted";
+import { runOnRealClock } from "../real-clock.test-utils";
 import type { PreviewDeliveryTarget } from "./preview-delivery-revocation";
 import {
   type Answer,
@@ -34,6 +35,8 @@ import {
 import { previewFoundationPolicy } from "./preview-foundation-policy";
 import { revokePreviewDelivery } from "./preview-iam-revocation";
 import { previewInitialServicePolicy } from "./preview-initial-service-policy";
+
+runOnRealClock();
 
 const deploymentId = "dpl_Synthetic1878";
 const readHeaders = [

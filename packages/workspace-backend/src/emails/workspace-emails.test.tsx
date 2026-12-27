@@ -416,6 +416,21 @@ describe("reservation emails", () => {
     expect(withoutPhone).not.toContain(customer.phone);
   });
 
+  test.each(locales)(
+    "end the returned entry's sentence once, whatever the date ends with (%s)",
+    async (locale) => {
+      const text = await render(
+        <ReservationCancellationEmail
+          {...createReservationCancellationPreviewProps()}
+          entryLastDay={Temporal.PlainDate.from("2027-03-31")}
+          locale={locale}
+        />,
+        { plainText: true }
+      );
+      expect(text).not.toContain("..");
+    }
+  );
+
   test("write the cancellation in the customer's locale", async () => {
     const [czech, english] = await Promise.all(
       czechThenEnglish.map((locale) =>

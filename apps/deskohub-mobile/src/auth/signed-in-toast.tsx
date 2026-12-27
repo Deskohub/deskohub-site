@@ -21,9 +21,10 @@ export const followSettledSession = (
   session: AuthSessionState
 ): { readonly settled: SettledSession; readonly arrived: boolean } => {
   if (session.status === "restoring") return { settled: last, arrived: false };
+  const signedIn = session.status === "signed-in";
   return {
-    settled: session.status,
-    arrived: last === "signed-out" && session.status === "signed-in",
+    settled: signedIn ? "signed-in" : "signed-out",
+    arrived: last === "signed-out" && signedIn,
   };
 };
 

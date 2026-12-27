@@ -30,8 +30,7 @@
         "$TURBO_ROOT$/.github/actions/workspace-backend-preview/**",
         "$TURBO_ROOT$/.github/actions/workspace-e2e-flows/**",
         "$TURBO_ROOT$/.github/workflows/deploy-workspace-production.yml",
-        "$TURBO_ROOT$/.github/workflows/workspace-backend-preview.yml",
-        "$TURBO_ROOT$/.github/workflows/workspace-gcp-sandbox-smoke.yml"
+        "$TURBO_ROOT$/.github/workflows/workspace-backend-preview.yml"
       ]
     }
   }

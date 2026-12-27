@@ -27,6 +27,7 @@ import {
   CheckoutPaySubmitButton,
 } from "./checkout-pay-page-card";
 import {
+  type ShownDocuments,
   type StartCheckoutPaymentAction,
   useCheckoutPaySubmission,
 } from "./use-checkout-pay-submission";
@@ -34,12 +35,16 @@ import {
 type CheckoutPayPageProps = {
   readonly changedKeys?: CheckoutSummaryChangedKeys;
   readonly discountCodeForm?: ReactNode;
+  /** The terms and operating rules versions the customer accepts here. */
+  readonly documents: ShownDocuments;
   readonly earlyPerformanceRequestRequired?: boolean;
   readonly freshPayUrl?: string;
   readonly locale: Locale;
   /** An office order's first day, which its order line names. */
   readonly officeStartDateLabel?: string;
   readonly payStateToken?: string;
+  /** The order's status page, where a payment already in progress shows. */
+  readonly paymentStatusUrl?: string;
   /** Cards the signed-in owner may use for this reservation. */
   readonly savedCards?: readonly SavedCardView[];
   /** Who is coming to an office order with a people list. */
@@ -54,11 +59,13 @@ type CheckoutPayPageProps = {
 export function CheckoutPayPage({
   changedKeys,
   discountCodeForm,
+  documents,
   earlyPerformanceRequestRequired = true,
   freshPayUrl,
   locale,
   officeStartDateLabel,
   payStateToken,
+  paymentStatusUrl,
   people,
   retryOutcome,
   savedCards,
@@ -92,9 +99,11 @@ export function CheckoutPayPage({
     setLegalConsent,
     submit,
   } = useCheckoutPaySubmission({
+    documents,
     earlyPerformanceRequestRequired,
     locale,
     payStateToken,
+    paymentStatusUrl,
     savedCardId: activeSavedCardId,
     startPaymentAction: dualPaymentTotal ? startPaymentAction : undefined,
   });
