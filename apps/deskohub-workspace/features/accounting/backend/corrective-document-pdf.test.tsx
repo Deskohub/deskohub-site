@@ -67,17 +67,17 @@ const documents = supportedLocales.flatMap((locale) => [
       makeCoworkInvoiceDocument(locale, { businessBuyer: true }),
       "reservation_cancellation"
     ),
-    settlement: "refund_due",
+    settlement: "refund_due" as const,
   },
   {
     name: `${locale} manual, unpaid`,
     document: correct(makeTestManualInvoiceDocument(locale)),
-    settlement: "nothing_due",
+    settlement: "nothing_due" as const,
   },
   {
     name: `${locale} manual, paid`,
     document: correct(paidManual(locale)),
-    settlement: "refund_due",
+    settlement: "refund_due" as const,
   },
 ]);
 

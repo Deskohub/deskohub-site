@@ -37,6 +37,9 @@ describe("invoice PDF", () => {
       getInvoicePresentation(document).total.replaceAll(/\s+/g, " ")
     );
     expect(text).toContain(document.buyer.legalName.normalize("NFKC"));
+    // A reader may expand ligatures even if the embedded mapping is wrong.
+    const raw = await extractPdfText(buffer, { disableNormalization: true });
+    expect(raw.text).toContain(document.buyer.legalName);
     for (const other of cases) {
       if (other !== document) expect(text).not.toContain(other.invoiceNumber);
     }
@@ -61,7 +64,7 @@ describe("invoice PDF", () => {
       {
         ...english,
         invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 879 }),
-        buyer: { ...english.buyer, legalName: "Office \uFB01le" },
+        buyer: { ...english.buyer, legalName: "Case \uFB01le" },
       },
     ];
 
@@ -154,7 +157,7 @@ describe("invoice PDF", () => {
   test("renders a paid manual invoice without payment instructions", async () => {
     const document = makeTestManualInvoiceDocument("cs-CZ", "450", {
       status: "paid",
-      date: "2026-08-20",
+      date: plainDateStringSchema.make("2026-08-20"),
     });
     const { text } = await extractPdfText(
       await Effect.runPromise(renderInvoicePdf(document))
