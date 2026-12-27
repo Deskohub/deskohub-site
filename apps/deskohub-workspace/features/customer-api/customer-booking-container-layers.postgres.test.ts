@@ -12,6 +12,7 @@ import {
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
+import { decodeStandardSchema } from "@deskohub/standard-schema";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
 import { CurrentCustomerAccount } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
@@ -23,6 +24,7 @@ import { buildAdvertisedPrice } from "@deskohub/workspace-backend/features/check
 import { CheckoutService } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout.service";
 import { PayStateAuthorNotFoundError } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-author";
 import { PaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
+import { reservationHoldCleanupTopic } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-topic";
 import { workspaceCoworkOpenSpaceTableTag } from "@deskohub/workspace-backend/features/checkout/backend/reservation/workspace-table-selection";
 import { CustomerBookingContainerLayers } from "@deskohub/workspace-backend/features/customer-api/customer-booking-container-layers";
 import {
@@ -40,6 +42,7 @@ import { OvernightStayReleaseGate } from "@deskohub/workspace-backend/features/r
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { TeamTableReleaseGate } from "@deskohub/workspace-backend/features/team-table/backend/team-table-release-gate";
 import { previewTaskPublication } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
+import { decodeTask } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publisher.test-utils";
 import { collectCacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import {
   CalendarResourceConfig,
@@ -284,15 +287,10 @@ const makeBookingHost = async (
         ),
       };
 
-  const publishedTasks: Array<{ readonly url: string; readonly body: string }> =
-    [];
+  const publishedTasks: unknown[] = [];
   const transport: typeof globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      publishedTasks.push({
-        url: request.url,
-        body: await request.text(),
-      });
+      publishedTasks.push(await new Request(input, init).json());
       return new Response("{}", { status: 200 });
     },
     { preconnect: globalThis.fetch.preconnect }
@@ -607,12 +605,18 @@ describe.skipIf(!suiteDatabase)(
         workspaceCacheTag(workspaceCacheTags.reservationRecords)
       );
       expect(host.publishedTasks).toHaveLength(1);
-      const taskRequest = JSON.parse(host.publishedTasks[0]?.body ?? "{}");
-      const taskPayload = Buffer.from(
-        taskRequest.task?.httpRequest?.body ?? "",
-        "base64"
-      ).toString("utf8");
-      expect(taskPayload).toContain(orderId);
+      const { task } = decodeTask(host.publishedTasks[0]);
+      const cleanup = decodeStandardSchema(
+        reservationHoldCleanupTopic.message,
+        JSON.parse(
+          Buffer.from(task.httpRequest.body, "base64").toString("utf8")
+        )
+      );
+      expect(cleanup).toMatchObject({
+        orderId,
+        reservationHoldExpiresAtIso:
+          storedReservation?.reservationHoldExpiresAt?.toString(),
+      });
     }, 30_000);
 
     test("persists review-account sandbox holds in Postgres without touching Dotypos, reservations or the queue", async () => {
