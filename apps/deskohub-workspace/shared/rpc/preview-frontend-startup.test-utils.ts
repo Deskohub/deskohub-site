@@ -1,4 +1,7 @@
-import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
+import {
+  type PreviewApiRouteInput,
+  previewApiRoutes,
+} from "@deskohub/workspace-cloud-run/preview-api-routes";
 import { desiredPreviewEnvironment } from "@deskohub/workspace-cloud-run/preview-environment";
 import { encodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewBackendBranchTag } from "@deskohub/workspace-cloud-run/preview-generation";
@@ -100,7 +103,13 @@ const callerLayer = Layer.succeed(CallerContext)((effect, { headers }) =>
  * frontend invoker: it answers only the API's own invoker and audience, and
  * records every request it receives.
  */
-export const servePreviewApi = (expected: PreviewProofTarget) => {
+export const servePreviewApi = (
+  expected: PreviewProofTarget,
+  container: Pick<PreviewApiRouteInput, "env" | "databaseUrl"> = {
+    env: apiEnv(expected),
+    databaseUrl: Redacted.make(syntheticDatabaseUrl),
+  }
+) => {
   const unsubscribed: string[] = [];
   const handlers = EmailPreferencesRpcs.toLayer({
     "EmailPreferences.openPreferences": () =>
@@ -112,11 +121,7 @@ export const servePreviewApi = (expected: PreviewProofTarget) => {
       }),
   });
   const routes = previewApiRoutes(
-    {
-      expected,
-      env: apiEnv(expected),
-      databaseUrl: Redacted.make(syntheticDatabaseUrl),
-    },
+    { expected, env: container.env, databaseUrl: container.databaseUrl },
     (path) =>
       RpcServer.layerHttp({
         group: EmailPreferencesRpcs,

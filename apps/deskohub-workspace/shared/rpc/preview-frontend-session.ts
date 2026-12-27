@@ -5,6 +5,10 @@ import {
   snapshotPreviewStartup,
 } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import {
+  previewBackendBranchTag,
+  previewGenerationHeader,
+} from "@deskohub/workspace-cloud-run/preview-generation";
+import {
   PreviewProbeFailure,
   type PreviewProbeRequest,
   type PreviewProbeTransport,
@@ -28,6 +32,7 @@ import {
   type Scope,
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
+import { installedMockCheckout } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { PreviewCacheReceiverDependencies } from "./preview-cache-receiver";
 import {
   frontendIdentityDependencies,
@@ -35,6 +40,10 @@ import {
   type PreviewFrontendIdentityDependencies,
   previewFrontendIdentity,
 } from "./preview-frontend-identity";
+import {
+  readPreviewProbeAccess,
+  registerPreviewFrontendSession,
+} from "./preview-frontend-request-scope.server";
 import {
   type PreviewFrontendStartup,
   previewFrontendStartup,
@@ -116,7 +125,8 @@ const deploymentSnapshot = (
       env,
       databaseUrl,
     });
-    if (!binding || !target) return;
+    const generation = target?.requestHeaders[previewGenerationHeader];
+    if (!binding || !target || !generation) return;
     const deps = frontendSessionDependencies(dependencies);
     if (!deps) return;
     const {
@@ -130,6 +140,15 @@ const deploymentSnapshot = (
     return {
       input: { binding, env, databaseUrl },
       target,
+      request: Object.freeze({
+        publicOrigin: deployment.origin,
+        binding: Object.freeze({
+          installed: true as const,
+          commitSha: expected.commitSha,
+          branchTag: previewBackendBranchTag(expected.headRef),
+          generation,
+        }),
+      }),
       sendApi,
       receiver: { googleIdentityKeys, expireTag, expirePath },
       identity: { getSubjectToken, httpClient },
@@ -270,6 +289,14 @@ export const previewFrontendSession = (
             : Effect.fail(unavailable())
         ),
     };
-    return Object.freeze(session);
+    Object.freeze(session);
+    registerPreviewFrontendSession(session, {
+      probeAuthorized: yield* readPreviewProbeAccess,
+      mockCheckout: yield* installedMockCheckout,
+      isActive: () => active,
+      publicOrigin: deployment.request.publicOrigin,
+      binding: deployment.request.binding,
+    });
+    return session;
   });
 };

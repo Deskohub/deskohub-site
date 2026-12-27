@@ -1,4 +1,5 @@
 import { previewFrontendOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
+import { previewCacheHeaders } from "@deskohub/workspace-cloud-run/preview-probe-response";
 import { CacheInvalidationRequest } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Option, Schema } from "effect";
 import { revalidatePath, revalidateTag } from "next/cache";
@@ -9,9 +10,13 @@ import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,
 } from "@/shared/backend/workspace-route";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { previewTransport } from "@/shared/rpc/workspace-backend-preview.server";
 
 const decodeRequest = Schema.decodeUnknownOption(CacheInvalidationRequest);
+
+const scopedUnavailable = () =>
+  new Response(null, { status: 503, headers: previewCacheHeaders });
 
 const cacheCallbackAudience = Effect.gen(function* () {
   if (env.VERCEL_ENV === "preview") {
@@ -37,6 +42,14 @@ export const POST = defineWorkspaceRoute(
     cancellation: "continue-after-disconnect",
   },
   Effect.fn("cache.invalidateFrontend")(function* (request: Request) {
+    const scoped = currentPreviewFrontendRequest();
+    if (scoped !== undefined) {
+      if (!scoped.isActive()) {
+        return scopedUnavailable();
+      }
+      return yield* scoped.record.session.receive(request);
+    }
+
     const emails = new Set(
       env.WORKSPACE_CACHE_INVALIDATORS?.split(",")
         .map((email) => email.trim())
