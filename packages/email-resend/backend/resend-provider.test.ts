@@ -44,6 +44,7 @@ type SendResponse =
       readonly error: {
         readonly message: string;
         readonly statusCode?: number;
+        readonly name?: string;
       };
     }
   | { readonly data?: never; readonly error: UnclassifiedRefusal };
@@ -345,8 +346,14 @@ describe("single durable Resend attempt", () => {
 
 describe("ResendEmailProvider", () => {
   const refusal =
-    (statusCode: number, errorMessage = "Refused"): SendImplementation =>
-    async () => ({ error: { statusCode, message: errorMessage } });
+    (
+      statusCode: number,
+      errorMessage = "Refused",
+      name?: string
+    ): SendImplementation =>
+    async () => ({
+      error: { statusCode, message: errorMessage, ...(name && { name }) },
+    });
   const unclassifiedRefusal =
     (error: UnclassifiedRefusal): SendImplementation =>
     async () => ({ error });
@@ -401,6 +408,15 @@ describe("ResendEmailProvider", () => {
       failureKind: "unknown-outcome",
       code: "http-409",
       attempts: 4,
+      continuesChain: false,
+    },
+    {
+      name: "409 idempotency key reused with other content",
+      respond: refusal(409, "Refused", "invalid_idempotent_request"),
+      tag: "NetworkError",
+      failureKind: "unknown-outcome",
+      code: resendIdempotencyMismatchCode,
+      attempts: 1,
       continuesChain: false,
     },
     {

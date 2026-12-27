@@ -1,7 +1,5 @@
 import {
-  authGatewayPasskeyGateHeader,
   authGatewayScreeningHeader,
-  authGatewaySignInCodeGateHeader,
   type HttpExchangeMethod,
   type HttpExchangeRequest,
   type HttpExchangeResponse,
@@ -22,28 +20,31 @@ const routes: readonly ExchangeRoute[] = [
   ].map((pathname) => ({ pathname, methods: discoveryMethods })),
 ];
 
-const gatewayHeaders = new Set([
-  authGatewayPasskeyGateHeader,
-  authGatewayScreeningHeader,
-  authGatewaySignInCodeGateHeader,
-]);
+const gatewayHeaders = new Set([authGatewayScreeningHeader]);
 
 type PreviewSignInEmail = Awaited<
   ReturnType<typeof capturePreviewAuthDelivery>
 >["email"];
 
-interface BetterAuthForwarding {
+interface BetterAuthForwarding<R> {
   readonly publicOrigin: string;
   readonly clientAddress: Option.Option<string>;
   readonly userAgent: Option.Option<string>;
   readonly handler: (request: Request) => Promise<Response>;
+  /** The release decisions this process adds for `pathname`. */
+  readonly releaseHeaders: (
+    pathname: string
+  ) => Effect.Effect<readonly (readonly [string, string])[], never, R>;
 }
 
 export const forwardBetterAuth = Effect.fn("EdgeGateway.forwardBetterAuth")(
-  function* (
+  function* <R>(
     exchange: typeof HttpExchangeRequest.Type,
-    { handler, ...forwarding }: BetterAuthForwarding
+    { handler, releaseHeaders, ...forwarding }: BetterAuthForwarding<R>
   ) {
+    const releases = yield* releaseHeaders(
+      URL.parse(exchange.pathAndQuery, forwarding.publicOrigin)?.pathname ?? ""
+    );
     let previewSignInEmail: PreviewSignInEmail | undefined;
     const response: typeof HttpExchangeResponse.Type =
       yield* forwardAnonymisingExchange(exchange, {
@@ -52,6 +53,8 @@ export const forwardBetterAuth = Effect.fn("EdgeGateway.forwardBetterAuth")(
         routes,
         gatewayHeaders,
         handler: async (request) => {
+          for (const [name, value] of releases)
+            request.headers.set(name, value);
           const { result, email } = await capturePreviewAuthDelivery(() =>
             handler(request)
           );

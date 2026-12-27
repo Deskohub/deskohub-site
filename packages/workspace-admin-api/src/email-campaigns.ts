@@ -11,8 +11,8 @@ import {
 } from "./campaign-locale-and-purpose";
 import { DhwVersion } from "./dhw-version";
 import { EmailId } from "./email-identifiers";
+import { AdministrationDotyposCustomerId } from "./identifiers";
 import {
-  AdministrationDotyposCustomerId,
   CliInputInvalid,
   CliMutationInProgress,
   CliMutationRejected,

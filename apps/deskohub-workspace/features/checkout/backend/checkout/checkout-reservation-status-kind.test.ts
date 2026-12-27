@@ -145,6 +145,11 @@ describe("checkout reservation status kind", () => {
 
 describe("late payment status kind", () => {
   const activePaymentAttemptId = paymentAttemptIdSchema.make("active-attempt");
+  const heldReservation = {
+    activePaymentAttemptId,
+    cancellationCause: null,
+    reservationState: "held",
+  } as const;
   const recovery = (
     state: LatePaymentRecovery["state"],
     paymentAttemptId: string = activePaymentAttemptId
@@ -155,7 +160,7 @@ describe("late payment status kind", () => {
 
   test("takes over until recovery confirms the reservation", () => {
     const reservation = {
-      activePaymentAttemptId,
+      ...heldReservation,
       paymentState: "expired",
     } as const;
     expect(getLatePaymentStatusKind(reservation, null)).toBeUndefined();
@@ -179,19 +184,19 @@ describe("late payment status kind", () => {
   test("leaves a reservation its active attempt paid to an older attempt's refund", () => {
     expect(
       getLatePaymentStatusKind(
-        { activePaymentAttemptId, paymentState: "paid" },
+        { ...heldReservation, paymentState: "paid" },
         recovery("refund_required", "older-attempt")
       )
     ).toBeUndefined();
     expect(
       getLatePaymentStatusKind(
-        { activePaymentAttemptId, paymentState: "paid" },
+        { ...heldReservation, paymentState: "paid" },
         recovery("refund_required")
       )
     ).toBe("late_payment_refund");
     expect(
       getLatePaymentStatusKind(
-        { activePaymentAttemptId, paymentState: "failed" },
+        { ...heldReservation, paymentState: "failed" },
         recovery("refund_required", "older-attempt")
       )
     ).toBe("late_payment_refund");

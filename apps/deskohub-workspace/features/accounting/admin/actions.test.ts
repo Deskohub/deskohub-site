@@ -42,9 +42,8 @@ mock.module("@/features/i18n/server/revalidate-localized-path", () => ({
   },
 }));
 
-const { InvoiceAdministrationService } = await import(
-  "./invoice-administration.service"
-);
+const { InvoiceAdministrationService, InvoiceEmailAlreadyAcceptedError } =
+  await import("./invoice-administration.service");
 const { AdministrationService } = await import(
   "@/features/administration/administration.service"
 );
@@ -479,6 +478,24 @@ describe("retryAdministrationInvoice", () => {
         reservationId,
       }),
     ]);
+  });
+
+  test("says that the provider already accepted the email, in the administrator's language", async () => {
+    invoices = {
+      retry: () =>
+        Effect.fail(
+          new InvoiceEmailAlreadyAcceptedError({
+            invoiceId,
+            message: "English",
+          })
+        ),
+    };
+
+    const result = await retryAdministrationInvoice({ invoiceId });
+
+    expect(result.serverError).toBe(
+      m.accountingInvoiceRetryAlreadyAccepted({}, { locale })
+    );
   });
 
   test("revalidates only the invoice pages of an invoice without a reservation", async () => {

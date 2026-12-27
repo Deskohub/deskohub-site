@@ -8,6 +8,7 @@ import {
 } from "./calendar-resource-config";
 
 import { getGoogleCalendarRequestTimeout } from "./google-calendar-request-timeout";
+import { withPreviewExternalProvider } from "./preview-external-providers";
 
 const calendarRuntime = (stageAware: boolean) =>
   Layer.effect(
@@ -31,7 +32,7 @@ const calendarRuntime = (stageAware: boolean) =>
     })
   );
 
-export const ContainerCalendarResources = Layer.effect(
+const ordinaryCalendarResources = Layer.effect(
   CalendarResourceConfig,
   Effect.gen(function* () {
     const workspaceLimitationsCalendarId = yield* Config.String(
@@ -45,11 +46,27 @@ export const ContainerCalendarResources = Layer.effect(
   })
 );
 
-export const ContainerGoogleCalendar = GoogleCalendarService.Default.pipe(
+export const ContainerCalendarResources = withPreviewExternalProvider(
+  "calendarResources",
+  ordinaryCalendarResources
+);
+
+const ordinaryGoogleCalendar = GoogleCalendarService.Default.pipe(
   Layer.provide(calendarRuntime(false))
+);
+
+export const ContainerGoogleCalendar = withPreviewExternalProvider(
+  "calendar",
+  ordinaryGoogleCalendar
 );
 
 export const checkoutCalendarRuntime = calendarRuntime(true);
 
-export const ContainerCheckoutGoogleCalendar =
-  GoogleCalendarService.Default.pipe(Layer.provide(checkoutCalendarRuntime));
+const ordinaryCheckoutGoogleCalendar = GoogleCalendarService.Default.pipe(
+  Layer.provide(checkoutCalendarRuntime)
+);
+
+export const ContainerCheckoutGoogleCalendar = withPreviewExternalProvider(
+  "calendar",
+  ordinaryCheckoutGoogleCalendar
+);

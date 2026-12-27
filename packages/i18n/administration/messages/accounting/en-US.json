@@ -57,6 +57,7 @@
   "accountingInvoiceRetryDelivery": "Retry delivery",
   "accountingInvoiceRetryingDelivery": "Retrying…",
   "accountingInvoiceRetryDeliveryError": "Invoice delivery could not be retried.",
+  "accountingInvoiceRetryAlreadyAccepted": "The email provider already accepted this invoice email with earlier content, so it refused the changed repeat. The recipient most likely has it: check with them first. For 24 hours after the first attempt a retry is refused; later, it sends another copy.",
   "accountingInvoiceDetailEyebrow": "Invoice",
   "accountingInvoiceDetailDescription": "{customerName} · {total}",
   "accountingInvoiceDetailPdfTitle": "PDF for {invoiceNumber}",

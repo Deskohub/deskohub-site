@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   AdminInvoiceArchiveRejected,
   AdminInvoiceCustomerRejected,
+  AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceNotFound,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesUnavailable,
@@ -65,6 +66,7 @@ type InvoicesClient = Pick<
   | "getAdministrationInvoicePdf"
   | "getAdministrationInvoicePreviewPdf"
   | "previewAdministrationInvoiceCancellation"
+  | "resendAdministrationInvoice"
 >;
 
 type InvoicesPayload = Parameters<InvoicesClient[keyof InvoicesClient]>[0];
@@ -95,6 +97,7 @@ const remote = mock(
       previewAdministrationInvoiceCancellation: answer(
         "previewInvoiceCancellation"
       ),
+      resendAdministrationInvoice: answer("resendInvoice"),
     })
 );
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
@@ -107,6 +110,7 @@ const {
   cancelAdministrationInvoice,
   createAdministrationInvoice,
   previewAdministrationInvoiceCancellation,
+  retryAdministrationInvoice,
 } = await import("./actions");
 const { loadInvoiceAdministrationDetail, loadInvoiceAdministrationPdf } =
   await import("./page-data.server");
@@ -227,6 +231,42 @@ describe("invoice administration over the Workspace backend", () => {
     expect(localLayer).not.toHaveBeenCalled();
   });
 
+  test.each([
+    {
+      action: "resend",
+      send: () => retryAdministrationInvoice({ invoiceId }),
+      result: { changed: true, needsAttention: false },
+    },
+    {
+      action: "cancellation",
+      send: () =>
+        cancelAdministrationInvoice({
+          invoiceId,
+          confirmedCustomerNotice: true,
+          reservation: { sendCancellationEmail: false },
+        }),
+      result: {
+        invoiceId,
+        outcome: "cancelled",
+        cancellation: { correctiveDocumentNumber: "D2026000001" },
+        reservation: null,
+      },
+    },
+    {
+      action: "archive",
+      send: () => archiveAdministrationInvoice({ invoiceId }),
+      result: { changed: true },
+    },
+  ])("replays the cache tags of a remote $action", async ({ send, result }) => {
+    remoteResult = Effect.succeed({
+      result,
+      invalidated: ["reservations", "records"],
+    });
+
+    expect(await send()).toHaveProperty("data");
+    expect(updateTag.mock.calls).toEqual([["reservations"], ["records"]]);
+  });
+
   test("words a remote customer refusal like the local one", async () => {
     remoteResult = Effect.fail(
       new AdminInvoiceCustomerRejected({
@@ -318,6 +358,16 @@ describe("invoice administration over the Workspace backend", () => {
     remoteResult = Effect.fail(new AdminInvoiceNotFound());
     expect(await archiveAdministrationInvoice({ invoiceId })).toEqual({
       serverError: m.accountingInvoiceNotFound({}, { locale }),
+    });
+  });
+
+  test("words a remote refusal of an email the provider already accepted like the local one", async () => {
+    remoteResult = Effect.fail(
+      new AdminInvoiceEmailAlreadyAccepted({ message: "Synthetic refusal" })
+    );
+
+    expect(await retryAdministrationInvoice({ invoiceId })).toEqual({
+      serverError: m.accountingInvoiceRetryAlreadyAccepted({}, { locale }),
     });
   });
 

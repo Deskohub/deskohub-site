@@ -404,7 +404,7 @@ describe.skipIf(!testDatabase)(
           expect(Result.isFailure(result)).toBe(true);
           if (Result.isFailure(result)) {
             expect(result.failure.reason).toBe("unavailable");
-            expect("cause" in result.failure).toBe(false);
+            expect(result.failure).toHaveProperty("cause");
             expect(JSON.stringify(result.failure)).not.toContain(linkToken);
           }
 

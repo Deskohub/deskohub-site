@@ -1,4 +1,4 @@
-import { Data, Effect, Result } from "effect";
+import { Data, Result } from "effect";
 import type { DeploymentStage } from "./deployment-stage";
 
 export class WorkspaceUrlConfigError extends Data.TaggedError(
@@ -77,10 +77,3 @@ export const resolveWorkspaceCallbackOrigin = ({
       }),
   });
 };
-
-export const getWorkspaceCallbackOrigin = (
-  environment: WorkspaceCallbackEnvironment
-): Effect.Effect<URL, WorkspaceUrlConfigError> =>
-  Effect.suspend(() =>
-    Effect.fromResult(resolveWorkspaceCallbackOrigin(environment))
-  );

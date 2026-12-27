@@ -356,7 +356,7 @@ function PassResults({
                   {passPaidLabel(pass, locale)}
                 </td>
                 <td className="px-4 py-3">
-                  <PassStatusBadge status={pass.status} locale={locale} />
+                  <PassStatus pass={pass} locale={locale} />
                 </td>
               </tr>
             ))}
@@ -369,7 +369,7 @@ function PassResults({
             <li className="space-y-3 p-4 text-sm" key={pass.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <Holder pass={pass} locale={locale} />
-                <PassStatusBadge status={pass.status} locale={locale} />
+                <PassStatus pass={pass} locale={locale} />
               </div>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <Product pass={pass} locale={locale} />
@@ -386,6 +386,28 @@ function PassResults({
         </ul>
       }
     />
+  );
+}
+
+function PassStatus({
+  pass,
+  locale,
+}: {
+  readonly pass: AdminPassSummary;
+  readonly locale: Locale;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      <PassStatusBadge status={pass.status} locale={locale} />
+      {pass.paymentNeedsReview && (
+        <StatusBadge tone="attention">
+          {m.administrationReservationLifecyclePaymentNeedsReview(
+            {},
+            { locale }
+          )}
+        </StatusBadge>
+      )}
+    </div>
   );
 }
 

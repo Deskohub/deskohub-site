@@ -10,22 +10,21 @@ import {
   CliOnly,
   changeKeyPaths,
   destructiveOperation,
-  dryRunPreview,
   readOperation,
   readPreview,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
 import {
   administrationOperationTools,
+  administrationToolsByReference,
   deriveAdministrationOperationTools,
-  makeAdministrationAgentTools,
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
 import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
-const agentTools = makeAdministrationAgentTools(administrationOperationTools);
+const agentTools = Array.from(administrationToolsByReference.values());
 
 const inputJsonSchema = (name: string) => {
   const tool = agentTools.find((candidate) => candidate.name === name);
@@ -186,6 +185,7 @@ describe("administration agent tool for restoring a reservation", () => {
     expect([...restore.argumentNames].sort()).toEqual([
       "acknowledgeRefundedPayment",
       "confirm",
+      "declineOwedRestorationEmail",
       "reservationId",
       "sendRestorationEmail",
     ]);
@@ -336,24 +336,6 @@ describe("administration agent tool derivation", () => {
 
     expect(() => deriveAdministrationOperationTools(api)).toThrow(
       /can't preview/
-    );
-  });
-
-  test("refuses a dry-run preview for an operation without dryRun", () => {
-    const api = apiWith(
-      HttpApiGroup.make("administration").add(
-        HttpApiEndpoint.post("deleteThing", "/things/:id/delete", {
-          params: { id: Schema.String },
-          success: Schema.Struct({ id: Schema.String }),
-        }).annotate(
-          AdministrationOperationBehavior,
-          destructiveOperation({ idempotent: true, preview: dryRunPreview })
-        )
-      )
-    );
-
-    expect(() => deriveAdministrationOperationTools(api)).toThrow(
-      /without dryRun/
     );
   });
 

@@ -1,5 +1,8 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { getProviderOrderAbandonmentCutoff } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
+import {
+  getProviderOrderAbandonmentCutoff,
+  getUnfinishedBankStepCutoff,
+} from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
@@ -25,7 +28,11 @@ import type {
   PaymentOrder,
 } from "./order-payment-handler";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
-import { PaymentProviders, type PaymentVerification } from "./payment-provider";
+import {
+  findProviderOrder,
+  PaymentProviders,
+  type PaymentVerification,
+} from "./payment-provider";
 import { paymentVerificationLogFields } from "./payment-verification-log-fields";
 import {
   isVerifiableProviderPaymentAttempt,
@@ -42,8 +49,14 @@ export class ProviderPaymentDeferral extends Data.TaggedClass(
   readonly abandonmentCutoff: Temporal.Instant;
 }> {}
 
+/**
+ * `bank_step_unfinished`: the payment started, but a day later the bank has
+ * neither confirmed nor refused it and the provider rules out that any money is
+ * authorized or captured.
+ */
 export type ProviderPaymentFinalizationResult =
   | "abandoned"
+  | "bank_step_unfinished"
   | ProviderPaymentDeferral
   | "not_found"
   | "not_pending"
@@ -158,24 +171,17 @@ function makeProviderPaymentFinalizationServiceLayer(
         }
 
         const provider = providers.forAttempt(input.attempt.provider);
-        const providerOrder = yield* provider
-          .lookup({
-            providerOrderId: input.attempt.providerOrderId,
-            correlationId: input.order.correlationId,
-          })
-          .pipe(
-            Effect.catchIf(
-              (error) => error.notFound === true,
-              () => Effect.succeed(null)
-            ),
-            Effect.tapError((cause) =>
-              Effect.logError(
-                "Unattached provider session order lookup failed",
-                { cause }
-              )
-            ),
-            Effect.result
-          );
+        const providerOrder = yield* findProviderOrder(provider, {
+          providerOrderId: input.attempt.providerOrderId,
+          correlationId: input.order.correlationId,
+        }).pipe(
+          Effect.tapError((cause) =>
+            Effect.logError("Unattached provider session order lookup failed", {
+              cause,
+            })
+          ),
+          Effect.result
+        );
         if (Result.isFailure(providerOrder)) {
           return "provider_verification_failed";
         }
@@ -375,11 +381,12 @@ function makeProviderPaymentFinalizationServiceLayer(
               verifiedPaidAt: paidSuccess.timestamp,
             })
             .pipe(
-              Effect.mapError(() =>
+              Effect.mapError((cause) =>
                 lifecycleStateError(
                   "startRecovery",
                   { type: "paymentAttemptId", id: attempt.id },
-                  "Verified card payment recovery could not be scheduled."
+                  "Verified card payment recovery could not be scheduled.",
+                  cause
                 )
               )
             );
@@ -463,7 +470,7 @@ function makeProviderPaymentFinalizationServiceLayer(
       /** A verified provider order that is neither paid nor failed. */
       const resolvePendingProviderOrder = Effect.fnUntraced(function* (
         { input, attempt }: VerifiableAttemptFinalization,
-        { hasActivity }: PaymentVerification
+        { hasActivity, mayHoldMoney }: PaymentVerification
       ) {
         const checkedAt = input.abandonmentCheckedAt;
         const orderCreatedAt = attempt.providerOrderCreatedAt;
@@ -487,6 +494,19 @@ function makeProviderPaymentFinalizationServiceLayer(
           return abandoned
             ? ("abandoned" as const)
             : new ProviderPaymentDeferral({ abandonmentCutoff: cutoff });
+        }
+        if (
+          !mayHoldMoney &&
+          checkedAt &&
+          Temporal.Instant.compare(
+            checkedAt,
+            getUnfinishedBankStepCutoff(attempt)
+          ) >= 0
+        ) {
+          yield* Effect.logWarning(
+            "Payment finalization gave up on an unfinished bank step"
+          );
+          return "bank_step_unfinished" as const;
         }
         yield* Effect.logInfo("Payment finalization returned pending");
         return "pending" as const;
@@ -568,11 +588,12 @@ function makeProviderPaymentFinalizationServiceLayer(
                     requeue: true,
                   })
                   .pipe(
-                    Effect.mapError(() =>
+                    Effect.mapError((cause) =>
                       lifecycleStateError(
                         "resumeRecovery",
                         { type: "paymentAttemptId", id: paymentAttemptId },
-                        "Verified card payment recovery could not be rescheduled."
+                        "Verified card payment recovery could not be rescheduled.",
+                        cause
                       )
                     )
                   );

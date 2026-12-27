@@ -12,7 +12,6 @@ import {
   AdministrationInvoiceCreateInput,
   AdministrationInvoiceCreationDefaults,
   AdministrationInvoiceId,
-  AdministrationLegacyUsername,
   AdministrationOverview,
   AdministrationPassId,
   AdministrationReservationActivity,
@@ -30,7 +29,6 @@ import {
   type CliAccessTokenType,
   CliMutationRejected,
   CliMutationUncertain,
-  CliResourceNotFound,
   CliServiceUnavailable,
   CliSessionId,
   type CliSessionType,
@@ -557,6 +555,67 @@ describe("dhw mutation commands", () => {
     givenAwayDays: [{ date: "2026-12-12", bookedOn: ["2027-01-06"] }],
   } as const;
 
+  test("lists each held-up pass change with the days that hold it up", async () => {
+    const change = {
+      passId,
+      product: "unlimited",
+      change: "validity",
+      requestedAt: "2026-12-01T08:00:00Z",
+      lastAttemptAt: "2026-12-01T10:00:00Z",
+      isBeingUndone: true,
+      days: ["2026-12-10", "2026-12-11"],
+      undecidedBookings: [
+        { reservationId: "undecided-reservation", day: "2026-12-12" },
+      ],
+    } as const;
+    const unreleased = {
+      passId: AdministrationPassId.make("01980000-0000-7000-8000-0000000000c9"),
+      validFrom: "2026-12-05",
+      days: [
+        {
+          date: "2026-12-20",
+          reason: "two-bookings",
+          bookedOn: ["2026-12-20", "2026-12-22"],
+        },
+        {
+          date: "2026-12-24",
+          reason: "not-cancelled",
+          bookedOn: ["2026-12-28"],
+        },
+      ],
+    } as const;
+    const { layer, output } = makeCommandLayer({
+      listHeldPassChanges: () =>
+        Effect.succeed({
+          total: 7,
+          changes: [change],
+          unreleased: { total: 13, passes: [unreleased] },
+        }),
+    });
+
+    await runCommand(["passes", "held-changes"], layer).pipe(Effect.runPromise);
+
+    const lines = output.join("\n");
+    for (const shown of [
+      "7",
+      passId,
+      change.change,
+      change.requestedAt,
+      change.lastAttemptAt,
+      ...change.days,
+      "2026-12-12",
+      "dhw reservations cancel undecided-reservation --cancelled-in-time",
+      "13",
+      unreleased.passId,
+      "two-bookings",
+      "2026-12-20",
+      "2026-12-22",
+      "2026-12-24",
+      "2026-12-28",
+    ])
+      expect(lines).toContain(shown);
+  });
+
   test("lists each held-up pass withdrawal with the days that hold it up", async () => {
     const { layer, output } = makeCommandLayer({
       listHeldPassWithdrawals: () =>
@@ -819,6 +878,70 @@ describe("dhw mutation commands", () => {
     ]);
   });
 
+  describe("a restored reservation whose restore is unfinished", () => {
+    const finish = async (
+      owed: { readonly email: boolean; readonly invoice: boolean },
+      flags: readonly string[] = []
+    ) => {
+      const restorations: unknown[] = [];
+      const { errors, layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({ restoration: null, restorationOwed: owed } as never),
+        restoreReservation: (_accessToken, _id, input) =>
+          Effect.sync(() => {
+            restorations.push(input);
+            return {
+              outcome: "already_confirmed",
+              email: "not_requested",
+              access: "not_needed",
+              invoice: null,
+            } as const;
+          }),
+      });
+      await runCommand(
+        ["reservations", "restore", reservationId, "--yes", ...flags],
+        layer
+      ).pipe(Effect.runPromise);
+      return { confirmation: errors.join("\n").split("\n"), restorations };
+    };
+    const emailOwed = { email: true, invoice: false };
+
+    test("sends or declines the owed email only when told to", async () => {
+      const left = await finish(emailOwed);
+      const sent = await finish(emailOwed, ["--send-restoration-email"]);
+      const declined = await finish(emailOwed, ["--decline-restoration-email"]);
+
+      expect(
+        [left, sent, declined].map(({ restorations }) => restorations)
+      ).toEqual([
+        [{ acknowledgeRefundedPayment: false, sendRestorationEmail: false }],
+        [{ acknowledgeRefundedPayment: false, sendRestorationEmail: true }],
+        [
+          {
+            acknowledgeRefundedPayment: false,
+            sendRestorationEmail: false,
+            declineOwedRestorationEmail: true,
+          },
+        ],
+      ]);
+      // The confirmation tells the three apart.
+      expect(
+        new Set(
+          [left, sent, declined].map(({ confirmation }) =>
+            confirmation.join("\n")
+          )
+        ).size
+      ).toBe(3);
+    });
+
+    test("confirms each owed item on its own line", async () => {
+      const email = await finish(emailOwed);
+      const both = await finish({ email: true, invoice: true });
+
+      expect(both.confirmation).toHaveLength(email.confirmation.length + 1);
+    });
+  });
+
   test("requires explicit confirmation for non-interactive restoration", async () => {
     let restorations = 0;
     const { layer } = makeCommandLayer({
@@ -966,6 +1089,7 @@ describe("dhw mutation commands", () => {
         discounts: [],
         orders: [],
         paymentAttempts: [],
+        unsettledPayments: [],
         reservation: {
           id: reservationId,
           customerId: "booked-for-customer",
@@ -1030,6 +1154,7 @@ describe("dhw mutation commands", () => {
         discounts: [],
         orders: [],
         paymentAttempts: [],
+        unsettledPayments: [],
         reservation: {
           id: reservationId,
           customerId: "meeting-room-customer",
@@ -1058,36 +1183,7 @@ describe("dhw mutation commands", () => {
     ]);
   });
 
-  test("dry-runs the product-details backfill across every batch without confirmation", async () => {
-    const requests: unknown[] = [];
-    const nextReservationId = Schema.decodeUnknownSync(
-      AdministrationWorkspaceReservationId
-    )("reservation-next");
-    const { layer } = makeCommandLayer({
-      backfillReservationProductDetails: (_accessToken, input) =>
-        Effect.sync(() => {
-          requests.push(input);
-          return input.after === null
-            ? {
-                updated: 2,
-                alreadyComplete: 1,
-                unresolved: [
-                  {
-                    reservationId,
-                    family: "office" as const,
-                    reason: "dotypos_seats_invalid" as const,
-                  },
-                ],
-                nextCursor: nextReservationId,
-              }
-            : {
-                updated: 1,
-                alreadyComplete: 3,
-                unresolved: [],
-                nextCursor: null,
-              };
-        }),
-    });
+  test("names each payment staff have to settle in Nexi, with its own instruction", async () => {
     const output: string[] = [];
     const capturedOutput = Layer.succeed(Console.Console, {
       ...globalThis.console,
@@ -1095,226 +1191,59 @@ describe("dhw mutation commands", () => {
         output.push(args.join(" "));
       },
     } satisfies Console.Console);
-
-    await runCommand(
-      ["--json", "reservations", "backfill-product-details", "--dry-run"],
-      Layer.mergeAll(layer, capturedOutput)
-    ).pipe(Effect.runPromise);
-
-    expect(requests).toEqual([
-      { dryRun: true, after: null },
-      { dryRun: true, after: nextReservationId },
-    ]);
-    expect(output.map((line) => JSON.parse(line))).toEqual([
-      {
-        dryRun: true,
-        updated: 3,
-        alreadyComplete: 4,
-        unresolved: [
-          {
-            reservationId,
-            family: "office",
-            reason: "dotypos_seats_invalid",
-          },
-        ],
-      },
-    ]);
-  });
-
-  test("requires confirmation before the product-details backfill writes", async () => {
-    const requests: unknown[] = [];
-    const { layer } = makeCommandLayer({
-      backfillReservationProductDetails: (_accessToken, input) =>
-        Effect.sync(() => {
-          requests.push(input);
-          return {
-            updated: 0,
-            alreadyComplete: 0,
-            unresolved: [],
-            nextCursor: null,
-          };
-        }),
-    });
-
-    const error = await runCommand(
-      ["--json", "reservations", "backfill-product-details"],
-      layer
-    ).pipe(Effect.flip, Effect.runPromise);
-    expect(error).toMatchObject({ _tag: "ConfirmationRequiredError" });
-    expect(requests).toEqual([]);
-
-    await runCommand(
-      ["--json", "reservations", "backfill-product-details", "--yes"],
-      layer
-    ).pipe(Effect.runPromise);
-    expect(requests).toEqual([{ dryRun: false, after: null }]);
-  });
-
-  test("dry-runs a legacy administrator backfill and prints its JSON result", async () => {
-    const legacyUsername = AdministrationLegacyUsername.make("legacy-admin");
-    const email = testEmailAddress("legacy-admin");
-    const requests: unknown[] = [];
-    const result = {
-      dryRun: true,
-      administratorRole: "granted" as const,
-      cliSessions: { linked: 2, alreadyLinked: 1, linkedToOtherAccount: 3 },
-      manualInvoices: { linked: 4, alreadyLinked: 5, linkedToOtherAccount: 6 },
-      standaloneAccessCodeEvents: {
-        linked: 7,
-        alreadyLinked: 8,
-        linkedToOtherAccount: 9,
-      },
+    const paymentLines = async (
+      problem: "not_captured" | "mismatch" | "partly_refunded",
+      restorationOwed?: AdministrationReservationDetailType["restorationOwed"]
+    ) => {
+      output.length = 0;
+      const { layer } = makeCommandLayer({
+        getReservation: () =>
+          Effect.succeed({
+            author: null,
+            accessGrant: null,
+            discounts: [],
+            orders: [],
+            paymentAttempts: [
+              {
+                id: "synthetic-attempt",
+                providerOrderId: "synthetic-nexi-order",
+              },
+            ],
+            unsettledPayments: [
+              { paymentAttemptId: "synthetic-attempt", problem },
+            ],
+            ...(restorationOwed && { restorationOwed }),
+            reservation: {
+              id: reservationId,
+              customerId: "synthetic-customer",
+              customer: null,
+              date: "2026-08-10",
+              typeLabel: "Cowork",
+              status: { label: "Recovery review" },
+            },
+          } as unknown as AdministrationReservationDetailType),
+      });
+      await runCommand(
+        ["reservations", "get", reservationId],
+        Layer.mergeAll(layer, capturedOutput)
+      ).pipe(Effect.runPromise);
+      return output.filter((line) => line.includes("synthetic-attempt"));
     };
-    const { layer } = makeCommandLayer({
-      backfillLegacyAdministrator: (_accessToken, input) =>
-        Effect.sync(() => {
-          requests.push(input);
-          return result;
-        }),
-    });
-    const output: string[] = [];
-    const capturedOutput = Layer.succeed(Console.Console, {
-      ...globalThis.console,
-      log: (...args: ReadonlyArray<unknown>) => {
-        output.push(args.join(" "));
-      },
-    } satisfies Console.Console);
 
-    await runCommand(
-      [
-        "--json",
-        "administrators",
-        "backfill-legacy",
-        "--legacy-username",
-        legacyUsername,
-        "--email",
-        email,
-        "--dry-run",
-      ],
-      Layer.mergeAll(layer, capturedOutput)
-    ).pipe(Effect.runPromise);
-
-    expect(requests).toEqual([{ legacyUsername, email, dryRun: true }]);
-    expect(output.map((line) => JSON.parse(line))).toEqual([result]);
-  });
-
-  test("requires confirmation for a real legacy administrator backfill", async () => {
-    const legacyUsername = AdministrationLegacyUsername.make("legacy-admin");
-    const email = testEmailAddress("legacy-admin");
-    const requests: unknown[] = [];
-    const { layer } = makeCommandLayer({
-      backfillLegacyAdministrator: (_accessToken, input) =>
-        Effect.sync(() => {
-          requests.push(input);
-          return {
-            dryRun: false,
-            administratorRole: "granted" as const,
-            cliSessions: {
-              linked: 1,
-              alreadyLinked: 0,
-              linkedToOtherAccount: 0,
-            },
-            manualInvoices: {
-              linked: 1,
-              alreadyLinked: 0,
-              linkedToOtherAccount: 0,
-            },
-            standaloneAccessCodeEvents: {
-              linked: 1,
-              alreadyLinked: 0,
-              linkedToOtherAccount: 0,
-            },
-          };
-        }),
-    });
-    const args = [
-      "--json",
-      "administrators",
-      "backfill-legacy",
-      "--legacy-username",
-      legacyUsername,
-      "--email",
-      email,
-    ];
-
-    const error = await runCommand(args, layer).pipe(
-      Effect.flip,
-      Effect.runPromise
-    );
-    expect(error).toMatchObject({ _tag: "ConfirmationRequiredError" });
-    expect(requests).toEqual([]);
-
-    await runCommand([...args, "--yes"], layer).pipe(Effect.runPromise);
-    expect(requests).toEqual([{ legacyUsername, email, dryRun: false }]);
-  });
-
-  test("formats legacy administrator backfill counts for operators", async () => {
-    const result = {
-      dryRun: true,
-      administratorRole: "already_granted" as const,
-      cliSessions: { linked: 2, alreadyLinked: 1, linkedToOtherAccount: 3 },
-      manualInvoices: { linked: 4, alreadyLinked: 5, linkedToOtherAccount: 6 },
-      standaloneAccessCodeEvents: {
-        linked: 7,
-        alreadyLinked: 8,
-        linkedToOtherAccount: 9,
-      },
-    };
-    const { layer } = makeCommandLayer({
-      backfillLegacyAdministrator: () => Effect.succeed(result),
-    });
-    const output: string[] = [];
-    const capturedOutput = Layer.succeed(Console.Console, {
-      ...globalThis.console,
-      log: (...args: ReadonlyArray<unknown>) => {
-        output.push(args.join(" "));
-      },
-    } satisfies Console.Console);
-
-    await runCommand(
-      [
-        "administrators",
-        "backfill-legacy",
-        "--legacy-username",
-        "legacy-admin",
-        "--email",
-        testEmailAddress("legacy-admin"),
-        "--dry-run",
-      ],
-      Layer.mergeAll(layer, capturedOutput)
-    ).pipe(Effect.runPromise);
-
-    expect(output).toEqual([
-      "Administrator role: already granted",
-      "CLI sessions: would link 2, already linked 1, linked to another account 3",
-      "Manual invoices: would link 4, already linked 5, linked to another account 6",
-      "Standalone access-code events: would link 7, already linked 8, linked to another account 9",
-    ]);
-  });
-
-  test("propagates CliResourceNotFound from legacy administrator backfill", async () => {
-    const notFound = new CliResourceNotFound({
-      message: "No active account has that email.",
-    });
-    const { layer } = makeCommandLayer({
-      backfillLegacyAdministrator: () => Effect.fail(notFound),
-    });
-
-    const error = await runCommand(
-      [
-        "--json",
-        "administrators",
-        "backfill-legacy",
-        "--legacy-username",
-        "legacy-admin",
-        "--email",
-        testEmailAddress("legacy-admin"),
-        "--dry-run",
-      ],
-      layer
-    ).pipe(Effect.flip, Effect.runPromise);
-
-    expect(error).toBe(notFound);
+    const held = await paymentLines("not_captured");
+    const mismatched = await paymentLines("mismatch");
+    const partlyRefunded = await paymentLines("partly_refunded");
+    const linesWithoutOwed = output.length;
+    // What an unfinished restore owes is printed as well as the payment.
+    expect(
+      await paymentLines("partly_refunded", { email: true, invoice: true })
+    ).toEqual(partlyRefunded);
+    expect(output.length).toBeGreaterThan(linesWithoutOwed);
+    const lines = [held, mismatched, partlyRefunded].flat();
+    expect(lines).toHaveLength(3);
+    expect(new Set(lines).size).toBe(3);
+    expect(lines.join()).not.toContain("undefined");
+    expect(held[0]).toContain("synthetic-nexi-order");
   });
 
   test("clears the local credential after revoking its own session", async () => {
@@ -2446,8 +2375,6 @@ const runCommand = <R>(
   );
 
 const makeCommandLayer = ({
-  backfillLegacyAdministrator = () => Effect.die("not used"),
-  backfillReservationProductDetails = () => Effect.die("not used"),
   cancelReservation = () =>
     Effect.succeed({
       outcome: "already_cancelled",
@@ -2478,12 +2405,11 @@ const makeCommandLayer = ({
   authenticatedSession = session,
   revokeSession = () => Effect.succeed({ changed: false }),
   retryReservationWithdrawal = () => Effect.die("not used"),
+  listHeldPassChanges = () => Effect.die("not used"),
   listHeldPassWithdrawals = () => Effect.die("not used"),
   retryPassWithdrawal = () => Effect.die("not used"),
   stateDirectory = `/tmp/dhw-command-test-${crypto.randomUUID()}`,
 }: {
-  readonly backfillLegacyAdministrator?: WorkspaceAdminApiClient["Service"]["backfillLegacyAdministrator"];
-  readonly backfillReservationProductDetails?: WorkspaceAdminApiClient["Service"]["backfillReservationProductDetails"];
   readonly cancelReservation?: WorkspaceAdminApiClient["Service"]["cancelReservation"];
   readonly restoreReservation?: WorkspaceAdminApiClient["Service"]["restoreReservation"];
   readonly clear?: AuthenticationService["Service"]["clear"];
@@ -2506,6 +2432,7 @@ const makeCommandLayer = ({
   readonly authenticatedSession?: CliSessionType;
   readonly revokeSession?: WorkspaceAdminApiClient["Service"]["revokeSession"];
   readonly retryReservationWithdrawal?: WorkspaceAdminApiClient["Service"]["retryReservationWithdrawal"];
+  readonly listHeldPassChanges?: WorkspaceAdminApiClient["Service"]["listHeldPassChanges"];
   readonly listHeldPassWithdrawals?: WorkspaceAdminApiClient["Service"]["listHeldPassWithdrawals"];
   readonly retryPassWithdrawal?: WorkspaceAdminApiClient["Service"]["retryPassWithdrawal"];
   readonly stateDirectory?: string;
@@ -2521,10 +2448,9 @@ const makeCommandLayer = ({
   const output: string[] = [];
   const api = Layer.succeed(WorkspaceAdminApiClient, {
     ...({} as WorkspaceAdminApiClient["Service"]),
-    backfillLegacyAdministrator,
-    backfillReservationProductDetails,
     cancelReservation,
     retryReservationWithdrawal,
+    listHeldPassChanges,
     listHeldPassWithdrawals,
     retryPassWithdrawal,
     restoreReservation,

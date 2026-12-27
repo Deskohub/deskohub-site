@@ -66,9 +66,6 @@ export const CacheInvalidationRequest = Schema.Struct({
 
 export const workspaceCacheTag = Schema.decodeUnknownSync(WorkspaceCacheTag);
 
-export const cloudinaryImageTag = (publicId: string) =>
-  workspaceCacheTag(`workspace-cdn:img:${publicId}`);
-
 export const cloudinarySearchTag = <Tags>(tags?: Tags, limit?: number) =>
   workspaceCacheTag(
     `workspace-cdn:search${tags ? `:tags:${createStableHash(tags)}` : ""}${limit ? `:limit:${limit}` : ""}`

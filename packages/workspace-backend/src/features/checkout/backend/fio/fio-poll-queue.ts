@@ -19,6 +19,8 @@ export const fioPollJobSchema = Schema.Struct({
   advanceAfter: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))
   ),
+  /** Reads for transfers sent to QR payments whose window already closed. */
+  lateTransfers: Schema.optionalKey(Schema.Boolean),
 });
 
 export type FioPollJob = typeof fioPollJobSchema.Type;

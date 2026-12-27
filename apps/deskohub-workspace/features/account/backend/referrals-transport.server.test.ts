@@ -5,15 +5,22 @@ import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import {
   BackendUnavailable,
+  CallerAuthenticationUnavailable,
   CallerDeletionPending,
   CallerEmailUnverified,
+  CallerForbidden,
   CallerUnauthenticated,
   ReferralNoticeAccessRefused,
+  ReferralsUnavailable,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer } from "effect";
 import { accountActionError } from "@/features/account/account-action-guards";
-import { customerAccountIdSchema } from "@/features/account/customer-account";
+import {
+  CustomerAccountAccessError,
+  customerAccountIdSchema,
+  customerAccountUnavailable,
+} from "@/features/account/customer-account";
 import { m } from "@/features/i18n";
 import { ReferralService } from "@/features/referrals/referral.service";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
@@ -83,7 +90,7 @@ const remote = mock(
 );
 const revalidate = mock(() => undefined);
 const update = mock(() => undefined);
-const afterResponse: Array<() => void> = [];
+const afterResponse: Array<() => Promise<void>> = [];
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
   withWorkspaceRpcClient: remote,
@@ -97,7 +104,7 @@ mock.module("next/cache", () => ({
 const nextServer = await import("next/server");
 mock.module("next/server", () => ({
   ...nextServer,
-  after: (callback: () => void) => afterResponse.push(callback),
+  after: (callback: () => Promise<void>) => afterResponse.push(callback),
 }));
 
 const {
@@ -155,6 +162,68 @@ test.each([
       )
     );
     expect(refusal.message).toBe(message);
+  }
+);
+
+const sessionExpired = new CustomerAccountAccessError({
+  reason: "unauthenticated",
+});
+const deletionRequested = new CustomerAccountAccessError({
+  reason: "link-required",
+  linkReason: "deletion-requested",
+});
+const noticeUnavailable = customerAccountUnavailable(
+  "referral.signup-acknowledge"
+);
+
+test.each([
+  { error: new CallerUnauthenticated(), expected: sessionExpired },
+  { error: new CallerDeletionPending(), expected: deletionRequested },
+  {
+    error: new CallerEmailUnverified(),
+    expected: new CustomerAccountAccessError({ reason: "unverified-email" }),
+  },
+  {
+    error: new CallerForbidden(),
+    expected: customerAccountUnavailable("account.review"),
+  },
+  {
+    error: new CallerAuthenticationUnavailable(),
+    expected: customerAccountUnavailable("authentication.session"),
+  },
+  {
+    error: new ReferralNoticeAccessRefused({ reason: "unauthenticated" }),
+    expected: sessionExpired,
+  },
+  {
+    error: new ReferralNoticeAccessRefused({ reason: "deletion-pending" }),
+    expected: deletionRequested,
+  },
+  {
+    error: new ReferralNoticeAccessRefused({ reason: "profile-error" }),
+    expected: noticeUnavailable,
+  },
+  { error: new ReferralsUnavailable(), expected: noticeUnavailable },
+  {
+    error: new BackendUnavailable({ reason: "protocol" }),
+    expected: noticeUnavailable,
+  },
+])(
+  "reads $error._tag as the account's refusal",
+  async ({ error, expected }) => {
+    notice.mockImplementationOnce(() => Effect.fail(error));
+    const refusal = await Effect.runPromise(
+      Effect.flip(
+        withRpcRequest(acknowledgeReferralNoticeWithTransport("en-US"))
+      )
+    );
+    if (!(refusal instanceof CustomerAccountAccessError)) throw refusal;
+    const { reason, linkReason, cause } = refusal;
+    expect({ reason, linkReason, cause }).toEqual({
+      reason: expected.reason,
+      linkReason: expected.linkReason,
+      cause: expected.cause,
+    });
   }
 );
 
@@ -231,6 +300,6 @@ test("revalidates every page tag after rendering", async () => {
   expect(revalidate).not.toHaveBeenCalled();
   const callback = afterResponse.pop();
   if (!callback) throw new Error("Expected cache revalidation after rendering");
-  callback();
+  await callback();
   expect(revalidate.mock.calls).toEqual(invalidated.map((tag) => [tag, "max"]));
 });

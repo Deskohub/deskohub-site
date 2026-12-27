@@ -19,7 +19,10 @@ import { StandaloneAccessCodeAttemptLogRepository } from "./backend/standalone-a
  * caller provides. The acting administrator and source come from the gate,
  * never from the payload.
  */
-const handlersWith = <Provided = never, ProvisionError = never>(
+export const standaloneAccessCodeRpcHandlersWith = <
+  Provided = never,
+  ProvisionError = never,
+>(
   withAdministration: <A, E, R>(
     effect: Effect.Effect<A, E, R>
   ) => Effect.Effect<
@@ -78,15 +81,6 @@ const handlersWith = <Provided = never, ProvisionError = never>(
     })
   );
 
-/** The handlers over the access-code administration already in context. */
-export const StandaloneAccessCodeRpcHandlersOver = Layer.unwrap(
-  Effect.map(StandaloneAccessCodeAdministration, (service) =>
-    handlersWith((effect) =>
-      Effect.provideService(effect, StandaloneAccessCodeAdministration, service)
-    )
-  )
-);
-
 /**
  * The lock provider is configured per call, as reservation access does, so
  * a missing or broken igloohome setting refuses this RPC as unavailable
@@ -101,7 +95,8 @@ const administrationLive = StandaloneAccessCodeAdministration.Default.pipe(
   )
 );
 
-export const StandaloneAccessCodeRpcHandlers = handlersWith<
-  Layer.Services<typeof administrationLive>,
-  Layer.Error<typeof administrationLive>
->((effect) => Effect.provide(effect, administrationLive));
+export const StandaloneAccessCodeRpcHandlers =
+  standaloneAccessCodeRpcHandlersWith<
+    Layer.Services<typeof administrationLive>,
+    Layer.Error<typeof administrationLive>
+  >((effect) => Effect.provide(effect, administrationLive));

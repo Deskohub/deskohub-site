@@ -26,7 +26,14 @@ import {
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Option, Schema } from "effect";
+import { logUnavailableFailure } from "../../../shared/answer-unavailable";
+import { logAccountOutage } from "../../account/backend/account-outage";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
+import { PaymentProviderError } from "../../checkout/backend/payment/payment-provider";
+import {
+  isCheckoutRefusal,
+  logCheckoutRefusal,
+} from "../../checkout/checkout-refusal";
 import { findOrderKind } from "../../order/backend/order-kind";
 import {
   findOwnedPassPurchaseOrder,
@@ -37,6 +44,7 @@ import {
   beginEntryPackPurchase,
   displayPassPurchasePrice,
   EntryPackPurchaseError,
+  failPassPurchase,
   payForEntryPack,
   repriceEntryPackPurchase,
 } from "./entry-pack-purchase";
@@ -76,6 +84,8 @@ type CheckoutRefusal =
   | {
       readonly status: "purchase_error";
       readonly reason: EntryPackPurchaseError["reason"];
+      readonly replacedByNewerPurchase?: true;
+      readonly paymentPageUnavailable?: true;
     }
   | { readonly status: "signed_out" };
 
@@ -83,7 +93,13 @@ const checkoutOutcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.catch((error): Effect.Effect<CheckoutRefusal, E> => {
       if (error instanceof EntryPackPurchaseError) {
-        const { reason, locale, earlyStartRequired, renewal } = error;
+        const {
+          reason,
+          locale,
+          earlyStartRequired,
+          renewal,
+          replacedByNewerPurchase,
+        } = error;
         return Effect.succeed(
           reason === "terms-changed" && locale
             ? {
@@ -94,11 +110,17 @@ const checkoutOutcome = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
                   ...(renewal && { renewal }),
                 },
               }
-            : { status: "purchase_error", reason }
+            : {
+                status: "purchase_error",
+                reason,
+                ...(replacedByNewerPurchase && { replacedByNewerPurchase }),
+              }
         );
       }
       return error instanceof CustomerAccountAccessError
-        ? Effect.succeed({ status: "signed_out" })
+        ? Effect.as(logAccountOutage("signed_out", error), {
+            status: "signed_out",
+          })
         : Effect.fail(error);
     })
   );
@@ -230,9 +252,7 @@ export const beginEntryPackCheckout = Effect.fn(
         session.accountId,
         "entry-pack"
       );
-      if (!owned) {
-        return yield* new EntryPackPurchaseError({ reason: "unavailable" });
-      }
+      if (!owned) return yield* failPassPurchase("created-order-missing");
       if (hasPassPurchasePaymentStarted(owned.order)) {
         return {
           status: "status" as const,
@@ -327,7 +347,18 @@ export const payPassCheckout = Effect.fn("passes.payPassCheckout")(function* (
         };
       }
       return result;
-    })
+    }).pipe(
+      Effect.catchIf(
+        (error) =>
+          error instanceof PaymentProviderError && error.pageCanBeAskedForAgain,
+        (error) =>
+          Effect.as(logUnavailableFailure("purchase_error", error), {
+            status: "purchase_error" as const,
+            reason: "unavailable" as const,
+            paymentPageUnavailable: true as const,
+          })
+      )
+    )
   );
 });
 
@@ -459,9 +490,11 @@ export const beginUnlimitedCheckout = Effect.fn(
         Effect.catchIf(
           () => retiredPredecessorOrderIds.length > 0,
           (error) =>
-            Effect.logWarning(
-              "Unlimited pass Continue failed after retirement",
-              { error }
+            // The buyer's earlier orders are already retired, so the step
+            // answers instead of failing.
+            (isCheckoutRefusal(error)
+              ? logCheckoutRefusal(error)
+              : logUnavailableFailure("purchase_error", error)
             ).pipe(
               Effect.as({
                 status: "purchase_error" as const,

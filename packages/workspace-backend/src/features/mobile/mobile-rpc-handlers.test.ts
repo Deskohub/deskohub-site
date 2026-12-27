@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import { layerCallerContextClient } from "@deskohub/workspace-rpc";
 import { MobileRpcs } from "@deskohub/workspace-rpc/mobile";
-import { censorLoggerOptions } from "@deskohub/workspace-telemetry/censorship";
-import { ConfigProvider, Effect, Layer, Logger, Option, Result } from "effect";
+import { ConfigProvider, Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import {
+  capturedCloudLog,
+  expectFailureLogged,
+} from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { MobileRpcHandlersOver } from "./mobile-rpc-handlers";
 import { MobileUpdatePublications } from "./mobile-update-publications.service";
@@ -15,7 +18,7 @@ const call = async <A, E>(
   env: Record<string, string>,
   use: (client: MobileClient) => Effect.Effect<A, E>
 ) => {
-  const errors: unknown[] = [];
+  const { lines, layer: log } = capturedCloudLog();
   const handlers = MobileRpcHandlersOver.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -24,13 +27,7 @@ const call = async <A, E>(
           latest: () => Effect.succeedNone,
         }),
         ConfigProvider.layer(ConfigProvider.fromEnv({ env })),
-        Logger.layer([
-          Logger.make((options) => {
-            if (options.logLevel === "Error") {
-              errors.push(censorLoggerOptions(options).message);
-            }
-          }),
-        ])
+        log
       )
     )
   );
@@ -52,11 +49,11 @@ const call = async <A, E>(
       )
     )
   );
-  return { result, logged: JSON.stringify(errors) };
+  return { result, lines };
 };
 
 test("logs why a manifest cannot be signed before rejecting it", async () => {
-  const { result, logged } = await call({}, (client) =>
+  const { result, lines } = await call({}, (client) =>
     client("Mobile.manifest", {
       headers: {
         accept: "multipart/mixed",
@@ -73,14 +70,18 @@ test("logs why a manifest cannot be signed before rejecting it", async () => {
     statusCode: 503,
     code: "mobile_updates_signing_unavailable",
   });
-  expect(logged).toContain("Mobile update request failed");
-  expect(logged).toContain('"statusCode":503');
-  expect(logged).toContain('"code":"mobile_updates_signing_unavailable"');
-  expect(logged).toContain("ManifestSigningUnavailable");
+  expectFailureLogged(lines, {
+    rpc: "Mobile.manifest",
+    answer: "MobileUpdateRejected",
+    causes: [
+      "mobile_updates_signing_unavailable",
+      "ManifestSigningUnavailable",
+    ],
+  });
 });
 
-test("logs an unconfigured publish token without a cause", async () => {
-  const { result, logged } = await call({}, (client) =>
+test("logs an unconfigured publish token", async () => {
+  const { result, lines } = await call({}, (client) =>
     client("Mobile.publish", { authorization: "Bearer guess", body: "{}" })
   );
 
@@ -88,13 +89,16 @@ test("logs an unconfigured publish token without a cause", async () => {
     statusCode: 503,
     code: "mobile_updates_publishing_unconfigured",
   });
-  expect(logged).toContain('"code":"mobile_updates_publishing_unconfigured"');
-  expect(logged).not.toContain("cause");
+  expectFailureLogged(lines, {
+    rpc: "Mobile.publish",
+    answer: "MobileUpdateRejected",
+    causes: ["mobile_updates_publishing_unconfigured"],
+  });
 });
 
 test("does not log a rejected publisher", async () => {
   const token = "synthetic-publish-token-".padEnd(40, "x");
-  const { result, logged } = await call(
+  const { result, lines } = await call(
     { MOBILE_UPDATES_PUBLISH_TOKEN: token },
     (client) =>
       client("Mobile.publish", { authorization: "Bearer guess", body: "{}" })
@@ -103,5 +107,5 @@ test("does not log a rejected publisher", async () => {
   expect(Result.isFailure(result) && result.failure).toMatchObject({
     statusCode: 401,
   });
-  expect(logged).toBe("[]");
+  expect(lines).toEqual([]);
 });

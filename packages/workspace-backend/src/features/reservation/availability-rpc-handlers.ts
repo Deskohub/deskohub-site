@@ -5,20 +5,27 @@ import {
   ReservationAvailabilityRpcs,
   ReservationAvailabilityUnavailable,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer } from "effect";
+import { Data, Effect, Layer } from "effect";
+import {
+  answerFailure,
+  logUnavailableFailure,
+} from "../../shared/answer-unavailable";
 import {
   ContainerCalendarResources,
   ContainerCheckoutGoogleCalendar,
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { isRejectedToken } from "../../shared/sealed-state-error";
+import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { PayableCheckout } from "../checkout/backend/checkout/payable-checkout.service";
+import { PaymentAttemptRepository } from "../checkout/backend/repositories/payment-attempt.repository";
 import { readFaqOccupancyStats } from "../faq/backend/faq-occupancy";
 import { readOfficeReservationSeatCapacity } from "../office/backend/office-reservation-capacity";
 import { TeamTableInventory } from "../team-table/backend/team-table-inventory";
 import { AvailabilityClaims } from "./backend/availability-claims";
 import { AdvisoryAvailabilityInventory } from "./backend/availability-inventory";
 import { GoogleCalendarWorkspaceLimitationsService } from "./backend/google-calendar-workspace-limitations.service";
-import { resolveAvailabilityReplacement } from "./backend/replacement-availability";
 import { toReservationRecord } from "./backend/reservation-record";
 import {
   AvailabilityGates,
@@ -29,6 +36,7 @@ import {
   type WorkspaceAvailabilityOccupancyExclusion,
   WorkspaceAvailabilityService,
 } from "./backend/workspace-availability.service";
+import { verifyReplacementOccupancyExclusion } from "./backend/workspace-availability-loads";
 
 type AvailabilityQueryContext = {
   readonly replacementToken?: string;
@@ -37,22 +45,37 @@ type AvailabilityQueryContext = {
   readonly teamTable: boolean;
 };
 
-/**
- * Logs a failed read's tag, never its cause, which can carry provider
- * payloads, before the caller sees it as unavailable.
- */
-const unavailableAfterLogging =
-  (rpc: string) =>
-  <A, E extends { readonly _tag: string }, R>(read: Effect.Effect<A, E, R>) =>
-    read.pipe(
-      Effect.tapError((error) =>
-        Effect.logWarning("Reservation availability read failed", {
-          rpc,
-          errorTag: error._tag,
-        })
-      ),
-      Effect.mapError(() => new ReservationAvailabilityUnavailable())
-    );
+const orUnavailable = answerFailure(
+  () => new ReservationAvailabilityUnavailable()
+);
+
+/** The booking the caller replaces couldn't be looked up. */
+class ReplacementLookupFailed extends Data.TaggedError(
+  "ReplacementLookupFailed"
+)<{ readonly cause: unknown }> {}
+
+const orQueryRejected = answerFailure(
+  (error) => {
+    if (error instanceof AvailabilityQueryInvalid) {
+      return new ReservationAvailabilityQueryRejected({ reason: "invalid" });
+    }
+    if (error instanceof TeamTableAvailabilityClosed) {
+      return new ReservationAvailabilityQueryRejected({
+        reason: "team-table-closed",
+      });
+    }
+    if (error instanceof ReplacementLookupFailed) {
+      return new ReservationAvailabilityQueryRejected({
+        reason: "replacement-lookup-unavailable",
+      });
+    }
+    return new ReservationAvailabilityUnavailable();
+  },
+  (error) =>
+    error instanceof AvailabilityQueryInvalid ||
+    error instanceof TeamTableAvailabilityClosed ||
+    (error instanceof ReplacementLookupFailed && isRejectedToken(error.cause))
+);
 
 const calendarLimitations = (calendar: typeof ContainerGoogleCalendar) =>
   GoogleCalendarWorkspaceLimitationsService.Default.pipe(
@@ -92,6 +115,11 @@ export const checkoutReservationAvailabilityRuntime = availabilityRuntime(
   calendarLimitations(ContainerCheckoutGoogleCalendar)
 );
 
+const replacementServices = PayableCheckout.Default.pipe(
+  Layer.provide(PaymentAttemptRepository.Default),
+  Layer.provideMerge(SealedStateKeys.Default)
+);
+
 const queryAvailability = <A, E>(
   kind: WorkspaceReservationKind,
   input: AvailabilityQueryContext,
@@ -104,34 +132,28 @@ const queryAvailability = <A, E>(
   return Effect.gen(function* () {
     const service = yield* WorkspaceAvailabilityService;
     const replacement = input.replacementToken
-      ? resolveAvailabilityReplacement(kind, input.replacementToken)
+      ? verifyReplacementOccupancyExclusion({
+          kind,
+          replacementToken: input.replacementToken,
+        }).pipe(Effect.provide(replacementServices))
       : Effect.undefined;
     const exclusion = yield* input.requireReplacementLookup
       ? replacement.pipe(
-          Effect.mapError(
-            () =>
-              new ReservationAvailabilityQueryRejected({
-                reason: "replacement-lookup-unavailable",
-              })
-          )
+          Effect.mapError((cause) => new ReplacementLookupFailed({ cause }))
         )
-      : replacement.pipe(Effect.orElseSucceed(() => undefined));
+      : replacement.pipe(
+          // Without the booking to leave out, its own seats read as taken.
+          Effect.catch((error) =>
+            isRejectedToken(error)
+              ? Effect.undefined
+              : Effect.as(
+                  logUnavailableFailure("replacement-ignored", error),
+                  undefined
+                )
+          )
+        );
     return yield* run(service, exclusion);
-  }).pipe(
-    Effect.provide(availability),
-    Effect.mapError((error) => {
-      if (error instanceof ReservationAvailabilityQueryRejected) return error;
-      if (error instanceof AvailabilityQueryInvalid) {
-        return new ReservationAvailabilityQueryRejected({ reason: "invalid" });
-      }
-      if (error instanceof TeamTableAvailabilityClosed) {
-        return new ReservationAvailabilityQueryRejected({
-          reason: "team-table-closed",
-        });
-      }
-      return new ReservationAvailabilityUnavailable();
-    })
-  );
+  }).pipe(Effect.provide(availability), orQueryRejected);
 };
 
 export const ReservationAvailabilityRpcHandlers =
@@ -174,7 +196,7 @@ export const ReservationAvailabilityRpcHandlers =
       "ReservationAvailability.tables": () =>
         Effect.flatMap(DotyposService, (service) => service.getTables()).pipe(
           Effect.provide(ContainerDotypos),
-          Effect.mapError(() => new ReservationAvailabilityUnavailable())
+          orUnavailable
         ),
       "ReservationAvailability.activeReservations": ({ startsAt, endsAt }) =>
         Effect.flatMap(DotyposService, (service) =>
@@ -185,24 +207,21 @@ export const ReservationAvailabilityRpcHandlers =
         ).pipe(
           Effect.map((records) => records.map(toReservationRecord)),
           Effect.provide(ContainerDotypos),
-          Effect.mapError(() => new ReservationAvailabilityUnavailable())
+          orUnavailable
         ),
       "ReservationAvailability.calendarLimitations": (input) =>
         Effect.flatMap(GoogleCalendarWorkspaceLimitationsService, (calendar) =>
           calendar.listLimitations(input)
-        ).pipe(
-          Effect.provide(limitations),
-          Effect.mapError(() => new ReservationAvailabilityUnavailable())
-        ),
+        ).pipe(Effect.provide(limitations), orUnavailable),
       "ReservationAvailability.officeSeatCapacity": () =>
         readOfficeReservationSeatCapacity().pipe(
           Effect.provide(ContainerDotypos),
-          unavailableAfterLogging("ReservationAvailability.officeSeatCapacity")
+          orUnavailable
         ),
       "ReservationAvailability.faqOccupancy": () =>
         readFaqOccupancyStats().pipe(
           Effect.provide(ContainerDotypos),
-          unavailableAfterLogging("ReservationAvailability.faqOccupancy")
+          orUnavailable
         ),
     })
   );

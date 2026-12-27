@@ -154,7 +154,6 @@ test("refuses a signed-out profile save at the customer middleware", async () =>
   const failure = await signedOut((client) =>
     Effect.flip(
       client["Account.updateProfile"]({
-        released: true,
         phoneRegion: "CZ",
         profile: { firstName: "Fixture" },
       })

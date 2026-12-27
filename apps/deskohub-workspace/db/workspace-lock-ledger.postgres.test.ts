@@ -2,9 +2,9 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit } from "effect";
+import { makeDatabaseClient } from "@/shared/testing/workspace-database-pool.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { WorkspaceDatabase } from "./database.service";
-import { makeDatabaseClient } from "./database-client";
 import {
   type TransactionLockRequest,
   takeTransactionLock,

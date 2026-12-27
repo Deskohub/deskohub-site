@@ -6,11 +6,9 @@ import {
   type OfficeAdvertisedPriceRequest,
   type PreloadedAdvertisedPrice,
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { getOfficeSeatAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
-import {
-  type NormalizedOfficeReservationOrder,
-  normalizedOfficeReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type { NormalizedOfficeReservationOrder } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { Effect } from "effect";
 import { getOfficeCheckoutSummary } from "@/features/checkout/checkout-summary-office";
 import { getWorkspaceOfficeAccessPrice } from "@/features/checkout/product-catalog";

@@ -19,8 +19,8 @@ const decodeConsentRows = Schema.decodeUnknownEffect(
   Schema.Array(consentRowSchema)
 );
 
-const connectionsUnavailable = () =>
-  customerAccountUnavailable("authentication.agent-connections");
+const connectionsUnavailable = (cause: unknown) =>
+  customerAccountUnavailable("authentication.agent-connections", cause);
 
 /**
  * The Better Auth read behind the connections, injected so tests run without

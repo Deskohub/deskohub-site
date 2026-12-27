@@ -18,7 +18,6 @@ import {
   emailCampaignSends,
 } from "../../../db/schema/email-campaigns";
 import {
-  type EmailDeliveryOutcome,
   type EmailDiscountIssuanceRow,
   type EmailPreparationFailureReason,
   type EmailPreparationRow,
@@ -40,8 +39,7 @@ export class EmailPreparationConflict extends Data.TaggedError(
     | "not-found"
     | "snapshot-conflict"
     | "issuance-conflict"
-    | "invalid-snapshot"
-    | "delivery-conflict";
+    | "invalid-snapshot";
 }> {}
 
 type RecipientPersistenceFailure =
@@ -74,10 +72,6 @@ export type EmailPreparationOutcome =
 
 /** Fully resolved parameters, including absolute expiry, persisted before provider work. */
 export interface IEmailRecipientPersistence {
-  readonly freezeOneOffVersion: (
-    sendId: CampaignSendId,
-    versionId: EmailVersionId
-  ) => Effect.Effect<EmailVersionId | undefined, DatabaseQueryError>;
   /** The first selection wins; retries return it even if a newer version was requested. */
   readonly select: (
     input: Selection
@@ -102,7 +96,6 @@ export interface IEmailRecipientPersistence {
     preparationId: EmailPreparationId,
     outcome: EmailPreparationOutcome
   ) => Effect.Effect<EmailPreparationRow, RecipientPersistenceFailure>;
-  /** CAS plus the database transition guard fences cleanup from any later delivery. */
   /**
    * Records that a temporary failure outlasted an attempt's retries, on a
    * preparation that stays open for a later retry. A preparation another
@@ -114,11 +107,6 @@ export interface IEmailRecipientPersistence {
       readonly reason: EmailPreparationUnavailableReason;
       readonly valueName: EmailValueName;
     }
-  ) => Effect.Effect<EmailPreparationRow, RecipientPersistenceFailure>;
-  readonly recordDeliveryOutcome: (
-    preparationId: EmailPreparationId,
-    expected: EmailDeliveryOutcome,
-    outcome: EmailDeliveryOutcome
   ) => Effect.Effect<EmailPreparationRow, RecipientPersistenceFailure>;
   /** Reserves identity only; provider ownership/recovery must be claimed before a provider call. */
   readonly reserveIssuance: (
@@ -150,16 +138,6 @@ export class EmailRecipientPersistence extends Context.Service<
         return row;
       });
       return {
-        freezeOneOffVersion: Effect.fn(
-          "EmailRecipientPersistence.freezeOneOffVersion"
-        )(function* (sendId: CampaignSendId, versionId: EmailVersionId) {
-          const [send] = yield* db
-            .update(emailCampaignSends)
-            .set({ frozenEmailVersionId: versionId })
-            .where(eq(emailCampaignSends.id, sendId))
-            .returning();
-          return send?.frozenEmailVersionId ?? undefined;
-        }),
         select: Effect.fn("EmailRecipientPersistence.select")(function* (
           input: Selection
         ) {
@@ -380,30 +358,6 @@ export class EmailRecipientPersistence extends Context.Service<
               reason: "not-found",
             });
           return current;
-        }),
-        recordDeliveryOutcome: Effect.fn(
-          "EmailRecipientPersistence.recordDeliveryOutcome"
-        )(function* (
-          preparationId: EmailPreparationId,
-          expected: EmailDeliveryOutcome,
-          outcome: EmailDeliveryOutcome
-        ) {
-          const [row] = yield* db
-            .update(emailPreparations)
-            .set({ deliveryOutcome: outcome })
-            .where(
-              and(
-                eq(emailPreparations.id, preparationId),
-                eq(emailPreparations.deliveryOutcome, expected)
-              )
-            )
-            .returning();
-          if (!row)
-            return yield* new EmailPreparationConflict({
-              preparationId,
-              reason: "delivery-conflict",
-            });
-          return row;
         }),
         reserveIssuance: Effect.fn("EmailRecipientPersistence.reserveIssuance")(
           function* ({

@@ -10,12 +10,12 @@ import {
   getCoworkBookingPasses,
   noCoworkBookingPasses,
 } from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import type { NormalizedCoworkReservationOrder } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import {
-  type NormalizedCoworkReservationOrder,
   normalizedBasicCoworkReservationOrderSchema,
   normalizedOpenSpaceCoworkReservationOrderSchema,
   normalizedReservedDeskCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import type { CustomerLastReservationForKind } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { Effect, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";

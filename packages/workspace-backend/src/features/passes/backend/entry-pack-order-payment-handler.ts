@@ -34,6 +34,7 @@ import type {
   AdmittingOrderPaymentHandler,
   PaymentAdmission,
 } from "../../checkout/backend/payment/order-payment-handler";
+import { explainedEndingColumns } from "../../checkout/backend/payment/unpaid-outcome";
 import { toPaymentAttempt } from "../../checkout/backend/repositories/payment-attempt.repository";
 import {
   attachPaymentProviderSession,
@@ -459,7 +460,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       .set({
         state: "paid",
         refundState: refundRequired ? "required" : "not_required",
-        failureCode: null,
+        ...explainedEndingColumns(null),
         lastWebhookEventId: input.webhookEventId,
         lastProviderOperationId: input.providerOperationId,
         lastProviderStatus: input.providerStatus,
@@ -566,9 +567,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
           .set({ paidAt: newCapture.paidAt })
           .where(eq(orders.id, orderId));
       }
-      const refundAllowsRecovery =
-        attempt.refundState === "not_required" ||
-        isUnsolicitedPartialPassRefund(attempt);
+      const refundAllowsRecovery = attempt.refundState === "not_required";
       if (
         canRecover &&
         capturedAt &&
@@ -616,7 +615,9 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         !canRecover ||
         !capturedAt ||
         prep === "unavailable" ||
-        (prep === "ready" && refundAllowsRecovery)
+        (prep === "ready" && refundAllowsRecovery) ||
+        // Part of the money already went back, so staff return the rest.
+        isUnsolicitedPartialPassRefund(attempt)
       ) {
         yield* requireFullPassRefund(attempt, yield* currentInstant);
       }
@@ -777,9 +778,10 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
     fulfill,
     scheduleFulfillment: ({ orderId }) =>
       fulfill(orderId).pipe(
-        Effect.catch(() =>
+        Effect.catch((cause) =>
           Effect.logWarning("Entry pack fulfillment could not complete", {
             orderId,
+            cause,
           })
         )
       ),

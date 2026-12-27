@@ -4,7 +4,7 @@ import "@/shared/testing/workspace-test-env";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { getReviewSampleReservations } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sandbox-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import { reviewAccountHolds } from "@/db/schema";

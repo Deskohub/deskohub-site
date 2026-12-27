@@ -6,11 +6,21 @@ import {
   CustomerTeamTableSelection,
 } from "@deskohub/workspace-customer-api";
 import { Option, Schema } from "effect";
+import type { OpeningSelection } from "./selection/booking-selection";
+import { officeDayCount } from "./selection/office-selection";
 import type { PragueDate } from "./selection/prague-date";
 
 type RouteParams = Readonly<
   Record<string, string | ReadonlyArray<string> | undefined>
 >;
+
+/** What a family screen opens on, from its route. */
+export interface BookingPreselection {
+  readonly selection: OpeningSelection;
+  readonly earlySetup?: boolean;
+  /** The visit a dateless link opened, so the next one starts without a date. */
+  readonly visit?: string;
+}
 
 /**
  * The family screen's route opened on a booked selection ("Book again"):
@@ -21,6 +31,25 @@ export const bookAgainHref = ({
   selection: { family, ...fields },
   earlySetup,
 }: CustomerBookedSelection) => selectionHref(family, { ...fields, earlySetup });
+
+/**
+ * The family screen's route opened on what a finished booking chose, without
+ * its date or time. An office's people are added by email, so its seats, and
+ * with them the price, start from the customer alone.
+ */
+export const repeatChoicesHref = ({
+  selection,
+}: Pick<BookingPreselection, "selection">) => {
+  const { family, tier, stay, coffee, monitorOption, duration } = selection;
+  return selectionHref(
+    family,
+    {
+      cowork: { tier, stay, coffee, monitorOption },
+      "meeting-room": { duration },
+      office: { dayCount: officeDayCount(selection) },
+    }[family]
+  );
+};
 
 export const teamTableBookAgainHref = ({
   family,
@@ -47,7 +76,26 @@ const selectionHref = (
   return `/book/${family}?${query.toString()}` as const;
 };
 
-const decodeQuery = Schema.decodeUnknownOption(CustomerBookingSelectionQuery);
+const decodeQuery = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...CustomerBookingSelectionQuery.fields,
+    date: Schema.optionalKey(CustomerPlainDate),
+    dayCount: Schema.optionalKey(
+      Schema.FiniteFromString.pipe(
+        Schema.decodeTo(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)))
+      )
+    ),
+  }).check(
+    // Without a date, only a family's own choice makes it a selection.
+    Schema.makeFilter(
+      ({ date, tier, duration, dayCount }) =>
+        date !== undefined ||
+        tier !== undefined ||
+        duration !== undefined ||
+        dayCount !== undefined
+    )
+  )
+);
 
 const single = (value: string | ReadonlyArray<string> | undefined) =>
   typeof value === "string" ? value : undefined;
@@ -91,7 +139,7 @@ export const bookingDatePreselectionOf = (
 export const bookingPreselectionOf = (
   family: CustomerReservationFamily,
   params: RouteParams
-): Option.Option<CustomerBookedSelection> => {
+): Option.Option<BookingPreselection> => {
   const fields = Object.fromEntries(
     Object.entries(params).flatMap(([key, value]) => {
       const text = single(value);
@@ -103,7 +151,7 @@ export const bookingPreselectionOf = (
   const earlySetup = single(params.earlySetup);
   return Option.map(
     decodeQuery({ ...fields, family }),
-    ({ coffee, ...selection }): CustomerBookedSelection => ({
+    ({ coffee, ...selection }): BookingPreselection => ({
       selection: {
         ...selection,
         ...(coffee === undefined ? {} : { coffee: coffee === "true" }),
@@ -116,14 +164,14 @@ export const bookingPreselectionOf = (
 };
 
 /**
- * Tells preselections apart, early setup included; empty when the screen
- * opened without one.
+ * Tells preselections apart, early setup and visit included; empty when the
+ * screen opened without one.
  */
 export const bookingPreselectionKey = (
-  preselection: Option.Option<CustomerBookedSelection>
+  preselection: Option.Option<BookingPreselection>
 ) =>
   Option.match(preselection, {
     onNone: () => "",
-    onSome: ({ selection, earlySetup }) =>
-      JSON.stringify([selection, earlySetup ?? null]),
+    onSome: ({ selection, earlySetup, visit }) =>
+      JSON.stringify([selection, earlySetup ?? null, visit ?? null]),
   });

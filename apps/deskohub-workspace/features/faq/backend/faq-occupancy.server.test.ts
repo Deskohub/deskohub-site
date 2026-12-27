@@ -94,7 +94,7 @@ const makeTable = (input: Partial<DotyposTable> = {}): DotyposTable => ({
   id: coworkTableId,
   name: "Synthetic cowork table",
   seats: "4",
-  tags: ["cowork:basic"],
+  tags: ["cowork:open-space"],
   ...input,
 });
 

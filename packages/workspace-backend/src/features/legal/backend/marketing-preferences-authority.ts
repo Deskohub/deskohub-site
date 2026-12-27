@@ -54,6 +54,7 @@ export class MarketingPreferencesAuthorityError extends Data.TaggedError(
   readonly reason: MarketingPreferencesAuthorityFailureReason;
   /** Why the signed-in account, when it is the authority, can't be resolved. */
   readonly account?: CustomerAccountAccessError;
+  readonly cause?: unknown;
 }> {
   /**
    * A rejected link or session credential is an invalid link; any other
@@ -64,7 +65,10 @@ export class MarketingPreferencesAuthorityError extends Data.TaggedError(
   ): MarketingPreferencesAuthorityError =>
     isInvalidMarketingManagementCredential(failure)
       ? invalidLink()
-      : unavailable();
+      : new MarketingPreferencesAuthorityError({
+          reason: "unavailable",
+          cause: failure,
+        });
 }
 
 export interface MarketingPreferencesAuthorityDependencies {
@@ -216,6 +220,3 @@ export const isInvalidMarketingManagementCredential = (
 
 const invalidLink = (): MarketingPreferencesAuthorityError =>
   new MarketingPreferencesAuthorityError({ reason: "invalid-link" });
-
-const unavailable = (): MarketingPreferencesAuthorityError =>
-  new MarketingPreferencesAuthorityError({ reason: "unavailable" });

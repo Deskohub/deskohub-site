@@ -56,12 +56,13 @@ is_finding() {
 }
 
 checks=(
-  cardFailureEndsWindow:NoStrandedCapture:INVARIANT
+  retryWindowOrder:NoStrandedCapture:INVARIANT
   releaseWithoutLookup:HoldReleasedOnlyAfterLookup:INVARIANT
   skipEarlierPageRefund:OnePaymentKept:INVARIANT
   recoverForcedCancellation:ForcedCancellationStands:INVARIANT
   recoverOperatorCancellation:OperatorCancellationStands:INVARIANT
   reclaimKeepsReleaseCause:OperatorCancellationStands:INVARIANT
+  recoverUnfinishedBankStep:UnfinishedBankStepStaysEnded:PROPERTY
   cancelKeepsPendingRecovery:PendingRecoveryResolves:PROPERTY
   ackFailedRecoveryTask:PendingRecoveryResolves:PROPERTY
   eventProcessedBeforeQueued:PaidBookingFulfilled:PROPERTY

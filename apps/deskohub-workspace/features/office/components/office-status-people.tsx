@@ -22,7 +22,7 @@ type OfficeStatusPeople = {
   readonly invitees: ReadonlyArray<OfficeStatusInvitee>;
 };
 
-/** What sending an invitation again did. */
+/** What sending an invitation again did; a failed one may still have gone out. */
 type OfficeInvitationResend =
   | { readonly status: "sent"; readonly resendAvailableAt: string }
   | { readonly status: "cooldown"; readonly retryAt: string }
@@ -188,7 +188,10 @@ function OfficeStatusInviteeRow({
           className="basis-full text-sm font-medium text-burned-orange-ink"
           role="alert"
         >
-          {m.checkoutStatusPeopleResendFailed({}, { locale })}
+          {m.checkoutStatusPeopleResendUnconfirmed(
+            { email: invitee.email },
+            { locale }
+          )}
         </span>
       )}
     </li>

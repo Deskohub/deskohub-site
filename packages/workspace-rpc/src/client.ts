@@ -1,9 +1,12 @@
+import type { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api/customers";
+import type { AdministrationInvoiceCreateInput } from "@deskohub/workspace-admin-api/invoices";
 import {
   Cause,
   Context,
   Effect,
   Layer,
   Option,
+  Predicate,
   Redacted,
   Schema,
   Stream,
@@ -39,7 +42,6 @@ import type {
   AdminCustomerListRequest,
   AdminCustomerRequest,
   AdminCustomerReservationsRequest,
-  AdminCustomerSearchQuery,
 } from "./admin-customers";
 import type {
   AdminDiscountCodeRequest,
@@ -55,7 +57,6 @@ import type {
 } from "./admin-emails";
 import type {
   AdminInvoiceCancellationRequest,
-  AdminInvoiceCreateInput,
   AdminInvoiceListRequest,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
@@ -366,6 +367,12 @@ const mapClientError = (
   return new BackendUnavailable({ reason: "protocol" });
 };
 
+/** How Effect's RPC server answers a method it doesn't have. */
+const isUnknownMethod = (reason: Cause.Reason<unknown>) =>
+  Cause.isDieReason(reason) &&
+  Predicate.isString(reason.defect) &&
+  reason.defect.startsWith("Unknown request tag: ");
+
 const withBackendFailures = <A, E, R>(
   effect: Effect.Effect<
     A,
@@ -392,6 +399,9 @@ const withBackendFailures = <A, E, R>(
           })
         );
       }
+
+      if (cause.reasons.length > 0 && cause.reasons.every(isUnknownMethod))
+        return Effect.fail(new BackendUnavailable({ reason: "unsupported" }));
 
       // A remote defect can include tokens or other private data. Keep the
       // defect channel and retain any typed failures and interruptions.
@@ -577,7 +587,7 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminCustomerListRequest.Type
       ) => withBackendFailures(client("AdminCustomers.listCustomers", payload)),
       searchAdministrationCustomers: (
-        payload: typeof AdminCustomerSearchQuery.Type
+        payload: typeof AdministrationCustomerSearchQuery.Type
       ) =>
         withBackendFailures(client("AdminCustomers.searchCustomers", payload)),
       getAdministrationCustomer: (payload: typeof AdminCustomerRequest.Type) =>
@@ -705,6 +715,10 @@ export const makeWorkspaceRpcClient = () =>
         ),
       changeAdministrationPass: (payload: typeof AdminPassChangeRequest.Type) =>
         withBackendFailures(client("AdminPasses.changePass", payload)),
+      listAdministrationHeldPassChanges: () =>
+        withBackendFailures(client("AdminPasses.listHeldChanges", undefined)),
+      listAdministrationUnreleasedPasses: () =>
+        withBackendFailures(client("AdminPasses.listUnreleased", undefined)),
       listAdministrationHeldPassWithdrawals: () =>
         withBackendFailures(
           client("AdminPasses.listHeldWithdrawals", undefined)
@@ -774,13 +788,13 @@ export const makeWorkspaceRpcClient = () =>
           client("AdminInvoices.getInvoicePreviewPdf", payload)
         ),
       previewAdministrationInvoice: (
-        payload: typeof AdminInvoiceCreateInput.Type
+        payload: typeof AdministrationInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.previewInvoice", payload)),
       createAdministrationInvoice: (
-        payload: typeof AdminInvoiceCreateInput.Type
+        payload: typeof AdministrationInvoiceCreateInput.Type
       ) => withBackendFailures(client("AdminInvoices.createInvoice", payload)),
       searchAdministrationInvoiceCustomers: (
-        payload: typeof AdminCustomerSearchQuery.Type
+        payload: typeof AdministrationCustomerSearchQuery.Type
       ) =>
         withBackendFailures(
           client("AdminInvoices.searchInvoiceCustomers", payload)

@@ -1,4 +1,4 @@
-import { flushServerAnalytics } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
+import { flushServerAnalyticsAtEnd } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
 import {
   reportWebhookRefusal,
   type WebhookReceipt,
@@ -88,7 +88,7 @@ export const publicRoute = <E>(options: {
           const webRequest = yield* HttpServerRequest.toWeb(request);
           return yield* options.handle(webRequest);
         }).pipe(
-          Effect.ensuring(flushServerAnalytics),
+          flushServerAnalyticsAtEnd,
           Effect.provide(configuration),
           Effect.tapCause((cause) =>
             Cause.hasInterruptsOnly(cause)

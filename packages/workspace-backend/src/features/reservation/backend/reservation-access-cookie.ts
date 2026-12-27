@@ -264,18 +264,4 @@ export const issueReservationAccessCookie = Effect.fn(
   } as const;
 });
 
-export const writeReservationAccessCookie = Effect.fn(
-  "reservationAccessCookie.write"
-)(function* (
-  store: Pick<ReservationAccessCookieStore, "set">,
-  input: Parameters<typeof issueReservationAccessCookie>[0],
-  options: ReservationAccessCookieOptions = {}
-) {
-  const { name, value, ...attributes } = yield* issueReservationAccessCookie(
-    input,
-    options
-  );
-  store.set(name, value, attributes);
-});
-
 export type { ReservationAccessCookieClaims };

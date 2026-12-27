@@ -53,29 +53,20 @@ export const meetingRoomReservationOrderInputSchema = (
 
 import { normalizedMeetingRoomReservationOrderSchema } from "./normalized-reservation-order";
 
-export { normalizedMeetingRoomReservationOrderSchema } from "./normalized-reservation-order";
-
 export type MeetingRoomReservationOrderInput = ReturnType<
   typeof meetingRoomReservationOrderInputSchema
 >["Type"];
 export type NormalizedMeetingRoomReservationOrder =
   typeof normalizedMeetingRoomReservationOrderSchema.Type;
 
-export {
-  getMeetingRoomAdvertisedPriceReservation,
-  getMeetingRoomReservationDetails,
-  meetingRoomAdvertisedPriceReservationSchema,
-} from "./meeting-room-reservation-pricing";
+export { meetingRoomAdvertisedPriceReservationSchema } from "./meeting-room-reservation-pricing";
 
 export type MeetingRoomReservationProductInput = Pick<
   MeetingRoomReservationOrderInput,
   "kind" | "duration" | "earlySetup"
 >;
 
-export {
-  type StoredMeetingRoomReservationDetails,
-  storedMeetingRoomReservationDetailsSchema,
-} from "./meeting-room-reservation";
+export type { StoredMeetingRoomReservationDetails } from "./meeting-room-reservation";
 
 export const getStoredMeetingRoomReservationDetails = ({
   duration,

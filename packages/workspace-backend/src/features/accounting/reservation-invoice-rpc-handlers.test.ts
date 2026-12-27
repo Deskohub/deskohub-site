@@ -2,6 +2,11 @@ import { expect, test } from "bun:test";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Caller } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Result } from "effect";
+import {
+  capturedCloudLog,
+  crash,
+  expectNothingPersonal,
+} from "../../shared/testing/cloud-log-fixtures";
 import { getReservationAccessCookieName } from "../reservation/backend/reservation-access-cookie";
 import { ReservationInvoiceService } from "./backend/reservation-invoice.service";
 import { manageReservationInvoiceOver } from "./reservation-invoice-rpc-handlers";
@@ -16,7 +21,8 @@ const address = {
 
 const manage = (
   management: Layer.Layer<ReservationInvoiceService>,
-  request: Parameters<ReturnType<typeof manageReservationInvoiceOver>>[0]
+  request: Parameters<ReturnType<typeof manageReservationInvoiceOver>>[0],
+  log = capturedCloudLog()
 ) =>
   Effect.runPromise(
     Effect.result(manageReservationInvoiceOver(management)(request)).pipe(
@@ -26,7 +32,8 @@ const manage = (
         clientAddress: Option.none(),
         userAgent: Option.none(),
         cookie: `${getReservationAccessCookieName(orderId)}=synthetic-access`,
-      })
+      }),
+      Effect.provide(log.layer)
     )
   );
 
@@ -69,6 +76,7 @@ test("creates the invoice for a valid buyer address", async () => {
 
 test("refuses an invalid buyer address without creating an invoice", async () => {
   let created = false;
+  const log = capturedCloudLog();
   const result = await manage(
     Layer.mock(ReservationInvoiceService)({
       createPostOrderInvoice: () =>
@@ -77,25 +85,32 @@ test("refuses an invalid buyer address without creating an invoice", async () =>
           return { status: "created" as const, delivered: true };
         }),
     }),
-    { operation: "create", orderId, address: { ...address, country: "XX" } }
+    { operation: "create", orderId, address: { ...address, country: "XX" } },
+    log
   );
   expect(result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "ReservationInvoiceUnavailable" },
   });
   expect(created).toBe(false);
+  expect(log.lines).toEqual([]);
 });
 
-test("reads a management failure as the invoice being unavailable", async () => {
+test("reads a management failure as the invoice being unavailable and logs why", async () => {
+  const log = capturedCloudLog();
   const result = await manage(
     Layer.mock(ReservationInvoiceService)({
-      resendPostOrderInvoice: () =>
-        Effect.die(new Error("Synthetic Dotypos outage")),
+      resendPostOrderInvoice: () => Effect.die(crash()),
     }),
-    { operation: "resend", orderId }
+    { operation: "resend", orderId },
+    log
   );
   expect(result).toMatchObject({
     _tag: "Failure",
     failure: { _tag: "ReservationInvoiceUnavailable" },
   });
+  expect(log.lines).toHaveLength(1);
+  expect(log.lines[0]).toContain('"severity":"ERROR"');
+  expect(log.lines[0]).toContain('"errorType":"RangeError"');
+  expectNothingPersonal(log.lines);
 });

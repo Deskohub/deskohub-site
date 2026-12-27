@@ -1,13 +1,8 @@
+import { AdministrationAccountId } from "@deskohub/workspace-admin-api/identifiers";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "../cache-tags";
 import { CallerContext, RequireAdministrator } from "../caller";
-
-/** The Better Auth account identifier, branded as the domain brands it. */
-const AccountId = Schema.Trim.check(
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(255)
-).pipe(Schema.brand("CustomerAccountId"));
 
 const Instant = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/)
@@ -15,11 +10,11 @@ const Instant = Schema.String.check(
 
 /** One administrator grant with the login emails an operator recognizes. */
 export const AdministratorRosterEntry = Schema.Struct({
-  accountId: AccountId,
+  accountId: AdministrationAccountId,
   email: Schema.String,
   /** Null when a bootstrap granted the role or the granter was deleted. */
   grantedBy: Schema.NullOr(
-    Schema.Struct({ accountId: AccountId, email: Schema.String })
+    Schema.Struct({ accountId: AdministrationAccountId, email: Schema.String })
   ),
   grantedAt: Instant,
 });
@@ -29,7 +24,7 @@ export const GrantAdministratorRequest = Schema.Struct({
 });
 
 export const RevokeAdministratorRequest = Schema.Struct({
-  accountId: AccountId,
+  accountId: AdministrationAccountId,
 });
 
 /** No active account signs in with the email. */

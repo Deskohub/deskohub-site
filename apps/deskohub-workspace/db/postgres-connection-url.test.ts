@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { Effect, Exit } from "effect";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
-import { makeDatabaseClient } from "./database-client";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { normalizePostgresConnectionUrl } from "./postgres-connection-url";
 
 const sslModeOf = (url: string) =>

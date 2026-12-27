@@ -272,20 +272,6 @@ export const currentPlainDate = (timeZone: string): Effect.Effect<PlainDate> =>
     )
   );
 
-export const isFuturePlainDateTime = ({
-  dateTime,
-  timeZone,
-  now = Temporal.Now.instant(),
-}: {
-  readonly dateTime: Temporal.PlainDateTime;
-  readonly timeZone: string;
-  readonly now?: Temporal.Instant;
-}) =>
-  Temporal.PlainDateTime.compare(
-    dateTime,
-    now.toZonedDateTimeISO(timeZone).toPlainDateTime()
-  ) > 0;
-
 export const isMidnight = (
   value: Temporal.PlainDateTime | Temporal.ZonedDateTime
 ) =>

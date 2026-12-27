@@ -128,7 +128,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
   });
 
   const prepareSession = Effect.fn("mockPayment.prepareSession")(function* (
-    input: PaymentSessionInput
+    input: PaymentSessionInput & { readonly providerOrderId?: string }
   ) {
     const { email } = input.customer;
     if (
@@ -142,14 +142,15 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
       });
     }
 
-    const providerOrderId = `mock-${randomUUID()}`;
+    const providerOrderId = input.providerOrderId ?? `mock-${randomUUID()}`;
     const securityToken = randomBytes(32).toString("hex");
     const hostedPage = yield* Effect.try({
       try: () => new URL(mockHostedPaymentPath, input.resultUrl),
-      catch: () =>
+      catch: (cause) =>
         new CheckoutError({
           code: "checkout_failed",
           message: "The test payment page URL could not be created.",
+          cause,
         }),
     });
     hostedPage.searchParams.set("paymentId", providerOrderId);
@@ -214,6 +215,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
     const observation = {
       mismatches,
       hasActivity: hasPaymentActivity(session),
+      mayHoldMoney: session.outcome === "approved",
     };
     if (mismatches.length > 0)
       return {

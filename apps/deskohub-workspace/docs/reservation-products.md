@@ -72,6 +72,11 @@ Prague wall-clock time, so a night across a daylight-saving change lasts 23 or
   unaffected. Customers who don't choose a stay, including those on older app
   versions, book a day stay.
 
+A shared table has room for a booking when its seats cover the most people there
+at the same time during that booking. Guests who follow each other use one seat:
+when one overnight guest leaves at 12:00 and another arrives, they take one seat
+that day, not two.
+
 Historical entry tiers (basic, plus, profi) remain decodable for stored
 reservations and reporting but are no longer saleable. A whole-cowork discount
 applies to the base price of both current offers, and a discount may instead
@@ -152,7 +157,7 @@ Every change to a membership starts by reading the live Dotypos booking of each 
 
 Cancelling or shortening a membership then cancels the days booked in Dotypos on or after the date it ends. The date shown in Dotypos decides: a day staff moved past the end is cancelled, and a day staff moved to an earlier date the member keeps stays booked. Workspace keeps following a day that stays, so a later cancellation, shortening, withdrawal, or change of holder includes it, and extending the membership over its original date does not book that day again while its booking is held. When a membership ends before it starts, all its days are cancelled.
 
-An extension that cannot finish cancels every booking it made, wherever staff moved it, and leaves the bookings the member already had. If staff cancel one of the days an extension relies on before it finishes, the extension fails. When Workspace cannot tell which booking it made, or cannot finish releasing a day, the change stays pending and its history names the days staff must check in Dotypos until they are resolved.
+An extension that cannot finish cancels every booking it made, wherever staff moved it, and leaves the bookings the member already had. If staff cancel one of the days an extension relies on before it finishes, the extension fails. When Workspace cannot tell which booking it made, or cannot finish releasing a day, the change stays pending and its history names the days staff must check in Dotypos until they are resolved. A booking Dotypos never confirmed and that does not appear within a day counts as never made, so the change is then undone.
 
 ## Cross-family rules
 

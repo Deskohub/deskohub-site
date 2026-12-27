@@ -31,6 +31,7 @@ import {
   hasCandidateCapacity,
   isWorkspaceCoworkTableCandidate,
 } from "../../checkout/backend/reservation/workspace-table-selection";
+import { isActiveReservation } from "../../reservation/backend/booked-reservation";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
 import { movablePassDay } from "./movable-pass-day";
 import {
@@ -234,7 +235,7 @@ const makePassDayMoves = Effect.gen(function* () {
         yield* markAmbiguous(move);
         return false;
       }
-      if (record.status === "NEW" || record.status === "CONFIRMED") {
+      if (isActiveReservation(record)) {
         yield* setHoldStatus(id, hold, "CANCELLED");
         const released = yield* readRecord(id);
         if (released && released.status !== "CANCELLED") return false;
@@ -444,7 +445,7 @@ const makePassDayMoves = Effect.gen(function* () {
       yield* markSettled(bound);
       return false;
     }
-    if (target.status !== "NEW" && target.status !== "CONFIRMED") return false;
+    if (!isActiveReservation(target)) return false;
 
     const [current] = yield* readSource(
       key,

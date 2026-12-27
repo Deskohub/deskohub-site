@@ -44,6 +44,7 @@ import {
 } from "../reservation/order-dotypos-reservation";
 import { getWorkspaceReservationInterval } from "../reservation/workspace-table-assignment.service";
 import { CheckoutPricingService } from "./checkout-pricing.service";
+import { getOrderPaymentMethods } from "./order-payment-methods";
 import {
   type BuildSignedPayStateInput,
   buildSignedPayState,
@@ -64,18 +65,18 @@ import {
 import { PaymentRetryProviderCheck } from "./payment-retry-provider-check";
 import { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
 
-export { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
-
 /**
  * Why an order's payment can't be tried again in place; booking the same
  * selection again is the way on. The order is `paid`; its payment is still
  * open or under way (`payment_in_progress`); a `late_payment` of it is being
  * checked; another booking in its checkout `superseded` it; its reservation
- * was cancelled for another reason than its unpaid hold
- * (`reservation_cancelled`) or has ended (`reservation_ended`); its details
+ * was cancelled for another reason than its unpaid hold, such as an edit that
+ * booked nothing new (`reservation_cancelled`), or has ended
+ * (`reservation_ended`); its details
  * can't be rebuilt from the records that own them, it was payable by QR too,
- * whose one payment window admits no retry, or its Entry pack can't cover it
- * again (`details_unavailable`);
+ * whose one payment window admits no retry, its hold was given up after an
+ * unfinished bank step, or its Entry pack can't cover it again
+ * (`details_unavailable`);
  * or its records disagree in a way a person must look at (`needs_review`).
  */
 type PaymentRetryRefusalReason =
@@ -96,6 +97,8 @@ export interface PaymentRetryDetails {
   readonly bookingFor: "self" | "someone-else";
   readonly contact: { readonly name: string; readonly email: string };
   readonly billing: NonNullable<AccountingDocumentSnapshot["billing"]>;
+  /** The order takes only a card entered on the card page. */
+  readonly savedCardsUnavailable?: true;
 }
 
 export type PaymentRetryPreparation =
@@ -324,9 +327,7 @@ export const makeCheckoutPaymentRetry = <R>(
         ) {
           return undefined;
         }
-        return order.cancellationCause === "checkout_superseded"
-          ? "superseded"
-          : "reservation_cancelled";
+        return "reservation_cancelled";
       });
 
       /**
@@ -381,6 +382,11 @@ export const makeCheckoutPaymentRetry = <R>(
         const { order, attempt } = input;
         // The Pay page refuses it, so its hold is never booked again.
         if (yield* qrPayments.findPaymentWindow(order.id)) {
+          return refused("details_unavailable");
+        }
+        // Money that still arrives on it is only refunded, and the provider
+        // may show it open for good, so it is never asked.
+        if (attempt.unpaidOutcome === "bank_step_unfinished") {
           return refused("details_unavailable");
         }
         const snapshot = yield* snapshots
@@ -593,6 +599,11 @@ export const makeCheckoutPaymentRetry = <R>(
               bookingFor: booked.bookingFor,
               contact: { name: contact.name, email: contact.email },
               billing,
+              ...(!getOrderPaymentMethods({
+                reservation: order,
+                state: signed,
+                total: signed.acceptedTotal,
+              }).savedCard && { savedCardsUnavailable: true }),
             },
           } satisfies PaymentRetryPreparation;
         },

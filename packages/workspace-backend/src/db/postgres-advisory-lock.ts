@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Context, Effect, Layer, Scope, Semaphore } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
+import { inheritedLayerOr } from "../shared/backend/inherited-layer";
 import type { DatabasePool } from "./database-client";
 import { boundStatement, statementTimeoutOf } from "./statement-timeout";
 
@@ -133,21 +134,6 @@ const holdTransactionLocks = Effect.fnUntraced(function* (
   yield* takeLocks(run, keys);
   return frame;
 });
-
-/**
- * Holds a transaction-scoped PostgreSQL advisory lock inside one explicit
- * write-free transaction on one dedicated pool connection while `effect`
- * runs. The open transaction pins the pooled server session to this
- * connection, so the lock serializes a durable marker write and a provider
- * call together, and the rollback always ends the transaction, which releases
- * the lock.
- */
-export const withPostgresAdvisoryLock = <A, E, R>(
-  connections: PostgresAdvisoryLockConnections,
-  key: PostgresAdvisoryLockKey,
-  effect: Effect.Effect<A, E, R>
-): Effect.Effect<A, E | SqlError.SqlError, R> =>
-  withPostgresAdvisoryLocks(connections, [key], effect);
 
 /**
  * Acquires multiple transaction-scoped advisory locks on one pinned
@@ -285,13 +271,16 @@ export class WorkspaceDatabaseAdvisoryLock extends Context.Service<
       })
     );
 
-  /** Over the Workspace host's process-shared pool (`WorkspaceDatabase.Default`). */
-  static Default = Layer.unwrap(
-    Effect.promise(async () => {
-      const { workspaceDatabaseAdvisoryLockLayer } = await import(
-        "./database-provider"
-      );
-      return workspaceDatabaseAdvisoryLockLayer;
-    })
+  /** Keep the host's lock, with the same pool fallback as `WorkspaceDatabase.Default`. */
+  static Default = inheritedLayerOr(
+    this,
+    Layer.unwrap(
+      Effect.promise(async () => {
+        const { workspaceDatabaseAdvisoryLockLayer } = await import(
+          "./database-provider"
+        );
+        return workspaceDatabaseAdvisoryLockLayer;
+      })
+    )
   );
 }

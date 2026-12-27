@@ -44,6 +44,7 @@ export const preparePayStateResultSchema = Schema.Union([
     status: Schema.Literal("error"),
     message: Schema.String,
     reason: Schema.optionalKey(Schema.Literal("entry_pack_unavailable")),
+    earlierBookingReleased: Schema.optionalKey(Schema.Literal(true)),
   }),
 ]);
 
@@ -57,6 +58,12 @@ export const preparePayStateResponseSchema = Schema.Union([
       "undeliverable",
       "unauthenticated",
       "deletion_pending",
+      "not_booked",
     ]),
+    /**
+     * The customer's earlier booking was released. With `unavailable` the new
+     * selection is taken; `not_booked` is any other failure after a release.
+     */
+    earlierBookingReleased: Schema.optionalKey(Schema.Literal(true)),
   }),
 ]);

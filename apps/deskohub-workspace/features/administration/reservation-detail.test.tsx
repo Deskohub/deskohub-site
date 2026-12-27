@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { within } from "@testing-library/react";
 import { prerender } from "react-dom/static";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { Locale } from "@/features/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
@@ -84,6 +86,56 @@ describe("AdministrationReservationDetail", () => {
   afterAll(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await unregisterWorkspaceComponentTestEnv();
+  });
+
+  test("alerts staff to each payment Nexi still holds money of, with its Nexi order", async () => {
+    locale = "en-US";
+    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
+    const [attempt] = fixture?.paymentAttempts ?? [];
+    if (!fixture || !attempt) throw new Error("Missing fixture payment");
+    const paymentAttempts = (
+      ["held", "mismatched", "partly-refunded"] as const
+    ).map((order) => ({
+      ...attempt,
+      id: paymentAttemptIdSchema.make(`attempt-${order}`),
+      providerOrderId: NexiOrderIdSchema.make(`synthetic-${order}`),
+    }));
+    detail = {
+      ...fixture,
+      operatorNotice: null,
+      paymentAttempts,
+      unsettledPayments: [
+        {
+          paymentAttemptId: paymentAttemptIdSchema.make("attempt-held"),
+          problem: "not_captured",
+        },
+        {
+          paymentAttemptId: paymentAttemptIdSchema.make("attempt-mismatched"),
+          problem: "mismatch",
+        },
+        {
+          paymentAttemptId: paymentAttemptIdSchema.make(
+            "attempt-partly-refunded"
+          ),
+          problem: "partly_refunded",
+        },
+      ],
+    };
+
+    const view = await prerenderReservationDetail();
+
+    const alerts = view.getAllByRole("alert");
+    expect(alerts).toHaveLength(3);
+    expect(new Set(alerts.map(({ textContent }) => textContent)).size).toBe(3);
+    expect(
+      alerts.map((alert) =>
+        within(alert).getByRole("link").getAttribute("href")?.split("/").at(-1)
+      )
+    ).toEqual([
+      "synthetic-held",
+      "synthetic-mismatched",
+      "synthetic-partly-refunded",
+    ]);
   });
 
   test("renders the reservation detail in Czech on a Czech route", async () => {
@@ -210,6 +262,76 @@ describe("AdministrationReservationDetail", () => {
     expect(
       await offers({ canCancel: false, canRestore: false, restoration })
     ).toEqual({ cancel: false, restore: false });
+  });
+
+  test("offers to finish a restore exactly while it owes the customer something", async () => {
+    locale = "en-US";
+    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
+    if (!fixture) throw new Error("Missing reservation fixture");
+    const offersEmail = async (
+      restorationOwed: ReservationDetailData["restorationOwed"]
+    ) => {
+      detail = {
+        ...fixture,
+        restorationOwed,
+        unsettledPayments: fixture.paymentAttempts
+          .slice(0, 1)
+          .map(({ id }) => ({ paymentAttemptId: id, problem: "mismatch" })),
+      };
+      const view = await prerenderReservationDetail();
+      // Money staff have to settle in Nexi keeps its own alert beside it.
+      const mismatch = m.administrationReservationNoticePaymentMismatch(
+        {},
+        { locale }
+      );
+      expect(
+        view
+          .getAllByRole("alert")
+          .filter(({ textContent }) => textContent?.includes(mismatch))
+      ).toHaveLength(1);
+      return (
+        view.queryByRole("button", {
+          name: m.administrationReservationRestorationOwedEmailSend(
+            {},
+            { locale }
+          ),
+        }) !== null
+      );
+    };
+
+    expect(await offersEmail({ email: true, invoice: false })).toBe(true);
+    expect(await offersEmail(null)).toBe(false);
+  });
+
+  test("alerts to a booking only Dotypos holds confirmed in place of its refund notice", async () => {
+    locale = "en-US";
+    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
+    if (!fixture) throw new Error("Missing reservation fixture");
+    const alert = async (
+      restorationNoteCode?: ReservationDetailData["reservation"]["restorationNoteCode"]
+    ) => {
+      detail = {
+        ...fixture,
+        operatorNotice: {
+          kind: "late_payment_refund_required",
+          status: "error",
+        },
+        reservation: {
+          ...fixture.reservation,
+          ...(restorationNoteCode && { restorationNoteCode }),
+        },
+      };
+      const view = await prerenderReservationDetail();
+      return view.getByRole("alert").textContent;
+    };
+    const confirmed = m.administrationReservationNoticeConfirmedInDotypos(
+      {},
+      { locale }
+    );
+
+    expect(await alert("confirmed_in_dotypos")).toContain(confirmed);
+    expect(await alert("restoration_unfinished")).not.toContain(confirmed);
+    expect(await alert()).not.toContain(confirmed);
   });
 
   const authorEmail = testEmailAddress("ada.author");

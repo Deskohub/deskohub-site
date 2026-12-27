@@ -21,6 +21,7 @@ import {
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { recordCapturedAnalytics } from "@/shared/testing/captured-analytics.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { FulfillmentLedger } from "../fulfillment/fulfillment-ledger.repository";
@@ -58,12 +59,16 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
       }),
   });
 
+  const analytics = recordCapturedAnalytics();
+
   beforeEach(() => {
+    analytics.clear();
     queued.clear();
     queueAvailable = true;
   });
 
   afterAll(async () => {
+    analytics.restore();
     const attempts = await run(
       db
         .select({ id: paymentAttempts.id })
@@ -166,21 +171,17 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
                 "synthetic-preview-reservation-access-secret",
               ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_FOLLOW_UP:
                 "synthetic accounting key for payment follow-up",
-            })
+              // The settlement's analytics read the rest from here.
+            }).pipe(ConfigProvider.orElse(ConfigProvider.fromEnv()))
           )
         )
       );
       if (Exit.isSuccess(exit)) {
-        return {
-          status: exit.value.result.result.status,
-          completed: exit.value.result.analytics.filter(
-            ({ kind }) => kind === "completed"
-          ).length,
-        };
+        return exit.value.result.result.status;
       }
       const [reason] = exit.cause.reasons;
       assert(reason?._tag === "Fail", String(exit.cause));
-      return { status: "refused" as const, completed: 0 };
+      return "refused" as const;
     };
     const recordEvent = (state: WebhookEvent["state"]) =>
       run(
@@ -224,6 +225,13 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
       notify,
       recordEvent,
       read,
+      /** A late payment is recovered later, so its notification completes none. */
+      expectCompletionSentOnce: () =>
+        expect(
+          analytics.captured
+            .filter(({ event }) => event === "payment completed")
+            .map(({ properties }) => properties.payment_attempt_id)
+        ).toEqual(kind === "booking" ? [attemptId] : []),
       expectOneMessage: () =>
         expect([...queued.values()]).toEqual([topics[kind]]),
     };
@@ -236,20 +244,18 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
     async (kind) => {
       const payment = await capturedPayment(kind);
       queueAvailable = false;
-      expect((await payment.notify()).status).toBe("refused");
+      expect(await payment.notify()).toBe("refused");
       const saved = await payment.read();
       expect(saved).toMatchObject(
         kind === "booking"
           ? { payment: "paid", attempt: "paid", recovery: null }
           : { payment: "expired", attempt: "expired", recovery: "pending" }
       );
-      expect((await payment.notify()).status).toBe("refused");
+      expect(await payment.notify()).toBe("refused");
 
       queueAvailable = true;
-      expect(await payment.notify()).toEqual({
-        status: "accepted",
-        completed: 0,
-      });
+      expect(await payment.notify()).toBe("accepted");
+      payment.expectCompletionSentOnce();
       payment.expectOneMessage();
       expect(await payment.read()).toEqual(saved);
     }
@@ -266,12 +272,10 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
       await payment.recordEvent("processed");
       const saved = await payment.read();
 
-      expect((await payment.notify()).status).toBe("refused");
+      expect(await payment.notify()).toBe("refused");
       queueAvailable = true;
-      expect(await payment.notify()).toEqual({
-        status: "duplicate",
-        completed: 0,
-      });
+      expect(await payment.notify()).toBe("duplicate");
+      payment.expectCompletionSentOnce();
       payment.expectOneMessage();
       expect(await payment.read()).toEqual(saved);
     }
@@ -287,7 +291,7 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
       await payment.recordEvent("failed");
       const saved = await payment.read();
 
-      expect((await payment.notify()).status).toBe("accepted");
+      expect(await payment.notify()).toBe("accepted");
       payment.expectOneMessage();
       expect(await payment.read()).toEqual(saved);
     }
@@ -304,11 +308,9 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
         payment.notify(),
         payment.notify(later),
       ]);
-      for (const { status } of results)
+      for (const status of results)
         expect(["accepted", "duplicate"]).toContain(status);
-      expect(
-        results.reduce((total, { completed }) => total + completed, 0)
-      ).toBe(kind === "booking" ? 1 : 0);
+      payment.expectCompletionSentOnce();
       payment.expectOneMessage();
       expect(await payment.read()).toMatchObject({ refund: "not_required" });
     }
@@ -342,7 +344,7 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
     expect(claims.filter((claim) => claim !== null)).toHaveLength(1);
 
     queued.clear();
-    expect((await payment.notify()).status).toBe("duplicate");
+    expect(await payment.notify()).toBe("duplicate");
     expect([...queued]).toEqual([]);
   });
 
@@ -384,7 +386,7 @@ describe.skipIf(!testDatabase)("Payment notification follow-up", () => {
     });
 
     queued.clear();
-    expect((await payment.notify()).status).toBe("duplicate");
+    expect(await payment.notify()).toBe("duplicate");
     expect([...queued]).toEqual([]);
     expect(await payment.read()).toEqual(refunded);
   });

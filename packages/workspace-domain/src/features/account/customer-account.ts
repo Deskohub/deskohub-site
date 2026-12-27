@@ -47,6 +47,8 @@ export class CustomerAccountFailureCause extends Data.TaggedError(
   "CustomerAccountFailureCause"
 )<{
   readonly code: CustomerAccountFailureCode;
+  /** The failed read or write itself, for the log only. */
+  readonly cause?: unknown;
 }> {}
 
 /**
@@ -71,10 +73,16 @@ export class CustomerAccountAccessError extends Data.TaggedError(
   readonly diagnostic?: CustomerSessionReadDiagnostic;
 }> {}
 
-export const customerAccountUnavailable = (code: CustomerAccountFailureCode) =>
+export const customerAccountUnavailable = (
+  code: CustomerAccountFailureCode,
+  cause?: unknown
+) =>
   new CustomerAccountAccessError({
     reason: "unavailable",
-    cause: new CustomerAccountFailureCause({ code }),
+    cause: new CustomerAccountFailureCause({
+      code,
+      ...(cause !== undefined && { cause }),
+    }),
   });
 
 export const mapCustomerAccountFailure =
@@ -82,7 +90,7 @@ export const mapCustomerAccountFailure =
   <E>(error: E): CustomerAccountAccessError =>
     error instanceof CustomerAccountAccessError
       ? error
-      : customerAccountUnavailable(code);
+      : customerAccountUnavailable(code, error);
 
 /**
  * No Dotypos customer matches the verified email, so the account completes
@@ -99,6 +107,16 @@ export const isCustomerProfileMissing = (error: CustomerAccountAccessError) =>
 export const isCustomerAccountAccessDenial = (
   error: CustomerAccountAccessError
 ) => error.reason !== "unavailable" || error.cause?.code === "account.review";
+
+/**
+ * Whether `error` is the account's own refusal, such as a signed-out caller,
+ * rather than a failure to log. Sign-in without its configuration is a fault,
+ * although the caller is refused.
+ */
+export const isCustomerAccountRefusal = <E>(error: E) =>
+  error instanceof CustomerAccountAccessError &&
+  error.reason !== "not-configured" &&
+  isCustomerAccountAccessDenial(error);
 
 /** Why only support can link the account to its Dotypos customer. */
 export type CustomerAccountSupportReason = Extract<

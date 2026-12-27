@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import {
   getOfficeReservationDayCount,
-  getOfficeReservationIntervalInput,
   getOfficeReservationMaximumEndsOn,
   officeReservationDetailsSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";

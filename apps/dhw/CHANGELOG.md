@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.47.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.46.0...dhw-v1.47.0) (2026-12-27)
+
+
+### Features
+
+* **dhw:** check the dhw version for Team Table instead of a header ([3fae1b0](https://github.com/Deskohub/deskohub-site/commit/3fae1b00d7c4a211a9145fba9eb622e4b3c309fd))
+* **dhw:** remove the two one-time repair commands ([c58d01f](https://github.com/Deskohub/deskohub-site/commit/c58d01f495cfd74afac9502eb83845fe7a3b5fa0))
+* **dhw:** say when Nexi refunded only part of a payment ([29b2444](https://github.com/Deskohub/deskohub-site/commit/29b24442e7b725ae9cadb4388876409265164315))
+* **dhw:** show and finish what a restore still owes the customer ([3b7b4ac](https://github.com/Deskohub/deskohub-site/commit/3b7b4acd0754118df185d82a390beb7fd0609484))
+* **dhw:** show payments staff must settle in Nexi, with their Nexi order ([0c60330](https://github.com/Deskohub/deskohub-site/commit/0c603309679805fd829998477cbae3c278b5a048))
+* **dhw:** show staff the pass changes that are held up ([b2f9b12](https://github.com/Deskohub/deskohub-site/commit/b2f9b124dc72f28210aa85ed4856b93c9788d1c5))
+* **dhw:** show the preview line of each email in an automation dry run ([3d942d9](https://github.com/Deskohub/deskohub-site/commit/3d942d9db53092467aabe622f8aec5b0db67b437))
+
+
+### Bug Fixes
+
+* **dhw:** explain automation runs that wait for a shared email address ([a2dfbc4](https://github.com/Deskohub/deskohub-site/commit/a2dfbc419e7169ede2892594b818dbacf3c0e29b))
+* **workspace:** name the section that lists a pass change's bookings ([da5db1b](https://github.com/Deskohub/deskohub-site/commit/da5db1bf40e53c5b54a240536f0fed1f9f144534))
+
 ## [1.46.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.45.0...dhw-v1.46.0) (2026-12-23)
 
 

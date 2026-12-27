@@ -19,6 +19,7 @@ import {
 } from "@deskohub/dotypos";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import type {
   CreateWorkspaceReservationDraftInput,
   WorkspaceReservation,
@@ -29,16 +30,14 @@ import {
   type ReservationBillingSelectionInput,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import {
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
   normalizedOpenSpaceCoworkReservationOrderSchema,
   normalizedReservedDeskCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import {
-  normalizedOfficeReservationOrderSchema,
   type OfficeReservationOrderInput,
   officeAdvertisedPriceReservationSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
@@ -46,6 +45,8 @@ import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/cons
 import { eq } from "drizzle-orm";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
+  Config,
+  ConfigProvider,
   Duration,
   Effect,
   Exit,
@@ -78,6 +79,7 @@ import {
   CheckoutPricingServiceMock,
   customerQuotePricingFrom,
 } from "@/features/checkout/backend/checkout/checkout-pricing.service.mock";
+import { holdReleaseDotypos } from "@/features/checkout/backend/holds/hold-release-dotypos.test-utils";
 import { WorkspaceTableAssignmentServiceMock } from "@/features/checkout/backend/reservation/workspace-table-assignment.service.mock";
 import {
   checkoutAttemptIdSchema,
@@ -642,7 +644,7 @@ const loadReservationFormPreparation = async (
       return options.holds === "provided"
         ? yield* prepareOverProvidedHolds(input)
         : yield* prepareOverProvidedServices(input);
-    });
+    }).pipe(Effect.provide(makeRecordingAdvisoryLock().layer));
     return verifyReservationFormHuman(input.locale).pipe(
       Effect.andThen(
         booking.pipe(Effect.mapError(toReservationFormError(input)))
@@ -808,7 +810,8 @@ const runReusableReservationScenario = async (input: {
     input.findSupersedableByAgentClient ?? mock(() => Effect.succeed([]));
   const createDraft = input.createDraft ?? mock(() => Effect.die("unused"));
   const claimHoldCreation =
-    input.claimHoldCreation ?? mock(() => Effect.succeed(true));
+    input.claimHoldCreation ??
+    mock(() => Effect.succeed(Temporal.Now.instant()));
   const findById = input.findById ?? mock(() => Effect.succeed(null));
   const claimSupersessionCancellation =
     input.claimSupersessionCancellation ?? mock(() => Effect.succeed(null));
@@ -944,6 +947,7 @@ const runReusableReservationScenario = async (input: {
       findByAttemptKeys:
         input.findByAttemptKeys ?? mock(() => Effect.succeed(null)),
       findLatestByAgentSelectionKey,
+      findLatestByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findSupersedableByAgentClient,
       findCurrentByCheckoutSessionKey:
         input.findCurrentByCheckoutSessionKey ??
@@ -978,8 +982,7 @@ const runReusableReservationScenario = async (input: {
     recordCheckoutAnalytics().layer,
     Layer.mock(DotyposService, {
       findOrCreateCustomer,
-      getReservationStatus,
-      cancelReservation,
+      ...holdReleaseDotypos({ getReservationStatus, cancelReservation }),
       createReservation,
     })
   );
@@ -1026,7 +1029,7 @@ const runReusableReservationScenario = async (input: {
         return holdsProvided
           ? yield* prepareOverProvidedHolds(bookingInput)
           : yield* prepareOverProvidedServices(bookingInput);
-      });
+      }).pipe(Effect.provide(makeRecordingAdvisoryLock().layer));
       if (bookingAgent) {
         return yield* Effect.provideService(booking, BookingAgent, {
           clientId: customerAgentClientIdSchema.make(bookingAgent.clientId),
@@ -1266,7 +1269,7 @@ const runMeetingRoomNewHoldScenario = async (
       findCurrentByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findStoredCheckoutSessionKey: mock(() => Effect.succeed(null)),
       createDraft,
-      claimHoldCreation: mock(() => Effect.succeed(true)),
+      claimHoldCreation: mock(() => Effect.succeed(Temporal.Now.instant())),
       attachHold,
       findById: mock(() => Effect.succeed(null)),
       releaseHoldCreation: mock(() => Effect.void),
@@ -1340,6 +1343,18 @@ const requireHeldBooking = (
 };
 
 describe("prepareWorkspacePayState", () => {
+  test("a booking provider setup failure shows only the localized reservation error", async () => {
+    const { m } = await import("@/features/i18n");
+    const { toReservationFormError } = await import("./prepare-pay-state-form");
+    const setupFailure = new Config.ConfigError(
+      new ConfigProvider.SourceError({ message: "Synthetic provider detail" })
+    );
+    const input = { locale: "en-US" } as const;
+    const failure = toReservationFormError(input)(setupFailure);
+    expect(failure.message).toBe(m.reservationErrorMessage({}, input));
+    expect(failure.cause).toBe(setupFailure);
+  });
+
   describe.each([
     // Both Calendar loads (sales affirmation, then the availability check's
     // limitations) succeed only on their retry, and the customer, table, and
@@ -2104,6 +2119,52 @@ describe("prepareWorkspacePayState", () => {
 
     expect(scenario.error).toBeUndefined();
     expect(scenario.result?.status).toBe("error");
+  });
+
+  test("keeps the release of the earlier booking when no booking comes of it", async () => {
+    const released = { earlierBookingReleased: true } as const;
+    const contended = await runReusableReservationScenario({
+      holdForAttempt: mock(() =>
+        Effect.succeed({ kind: "contended", ...released })
+      ),
+    });
+    expect(contended.result).toMatchObject({ status: "error", ...released });
+  });
+
+  test("tells only the request that released a booking so when two share a failure", async () => {
+    const released = { earlierBookingReleased: true } as const;
+    // Requests that wait for one calendar lookup all fail with its error.
+    const shared = new DiscountAffirmationUnavailableError({
+      message: "Discount affirmation unavailable.",
+      discountIds: [],
+    });
+    const failRepricing = (release: Partial<typeof released>) =>
+      runReusableReservationScenario({
+        holdForAttempt: mock(() =>
+          Effect.succeed({
+            kind: "reused",
+            reservation: makeReusableReservation({
+              dotyposCustomerId: "conflict-customer-id",
+            }),
+            checkoutSessionId: "session-id",
+            pricedFor: "conflict-customer-id",
+            ...release,
+          })
+        ),
+        serverCaller: true,
+        quoteForCustomer: mock((quoteCall: CustomerQuoteCall) =>
+          quoteCall.dotyposCustomerId === "conflict-customer-id"
+            ? Effect.fail(shared)
+            : Effect.succeed(quoteAdvertisedDiscounts(quoteCall))
+        ),
+      });
+
+    const releasing = await failRepricing(released);
+    const other = await failRepricing({});
+
+    expect(releasing.error).toMatchObject({ _tag: shared._tag, ...released });
+    expect(other.error).toBe(shared);
+    expect(other.error).not.toHaveProperty("earlierBookingReleased");
   });
 
   test("records a form opt-in against the resolved customer as an initial grant from the reservation form", async () => {

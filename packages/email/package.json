@@ -13,7 +13,6 @@
     "./backend/email-delivery-observer": "./backend/email-delivery-observer.ts",
     "./backend/email-providers": "./backend/email-providers.ts",
     "./backend/email-routing": "./backend/email-routing.ts",
-    "./backend/escaping": "./backend/escaping.ts",
     "./backend/network-error": "./backend/network-error.ts",
     "./backend/recipient-domain.service": "./backend/recipient-domain.service.ts",
     "./backend/recipient-domain.service.mock": "./backend/recipient-domain.service.mock.ts",

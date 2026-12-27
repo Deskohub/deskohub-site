@@ -1,7 +1,7 @@
+import { customerAgentConsentPath } from "@deskohub/workspace-domain/features/account/customer-agent-sign-in-routes";
 import { administrationAgentScope } from "@/features/account/agent-scopes";
 import {
   type CustomerAgentConsentScope,
-  customerAgentConsentPath,
   customerMcpServerPath,
 } from "@/features/account/customer-agent-routes";
 import { customerAgentTestClientMetadata } from "@/features/account/customer-agent-test-client";

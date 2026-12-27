@@ -22,7 +22,10 @@ import {
 } from "effect";
 import { PersistedQueue } from "effect/persistence";
 import { SqlClient } from "effect/sql";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
   holdDatabaseConnection,
@@ -33,7 +36,7 @@ import {
   WorkspaceTransaction,
   workspaceStatementConcurrency,
 } from "./database.service";
-import { databaseClient, makeDatabaseClient } from "./database-client";
+import { databaseClient } from "./database-client";
 
 const suiteDatabase = await createWorkspacePostgresSuiteDatabase(
   "workspace_transaction"

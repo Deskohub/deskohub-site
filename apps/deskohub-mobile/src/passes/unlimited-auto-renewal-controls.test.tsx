@@ -315,7 +315,7 @@ test.each(unclearCancellations)(
   }
 );
 
-test.each(["other", "none"] as const)(
+test.each(["other", "none", "nothing readable"] as const)(
   "a stop with an unclear answer says so when the renewal is no longer listed (%s left)",
   async (left) => {
     const { registry, workspace } = makeFakeCustomerData("linked");
@@ -357,6 +357,7 @@ test.each(["other", "none"] as const)(
         );
       });
       await press(m.passes_renewal_cancel({}, options));
+      if (left === "nothing readable") workspace.autoRenewalsWithheld = true;
       workspace.autoRenewals = {
         ...workspace.autoRenewals,
         renewals: left === "other" ? [other] : [],
@@ -373,6 +374,9 @@ test.each(["other", "none"] as const)(
           eventually(() => container().textContent?.includes(message))
         );
       });
+      expect(
+        container().textContent?.includes(m.passes_renewal_scope({}, options))
+      ).toBe(left === "other");
     } finally {
       registry.dispose();
     }

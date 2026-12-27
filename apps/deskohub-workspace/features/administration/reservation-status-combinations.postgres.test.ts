@@ -11,6 +11,7 @@ import {
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import type { AdministrationReservationListStatusFilter } from "@deskohub/workspace-admin-api";
+import { holdOutcomeColumns } from "@deskohub/workspace-backend/features/reservation/backend/hold-outcome";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -25,6 +26,7 @@ import {
   type PaymentState,
   paymentAttempts,
   paymentStates,
+  type ReservationHoldOutcome,
   type ReservationState,
   reservationStates,
   workspaceReservations,
@@ -58,9 +60,15 @@ type Transfer = "winner" | "refund_required" | "review_required" | "refunded";
 type PaymentRecords = {
   readonly name: string;
   readonly failureCode?: string;
+  readonly holdOutcome?: ReservationHoldOutcome;
   readonly provider?: "nexi" | "fio";
   readonly refundState?: PaymentRefundState;
   readonly recoveryState?: LatePaymentRecoveryState;
+  /** The payment ended unpaid while its provider still holds money of it. */
+  readonly unsettled?:
+    | "workspace_money_not_captured"
+    | "workspace_payment_mismatch"
+    | "workspace_payment_partly_refunded";
   /** A QR transfer whose state its payment attempt doesn't carry. */
   readonly transfer?: Transfer;
   /** The customer withdrew; the amount owed until the booking is cancelled. */
@@ -92,7 +100,7 @@ const paymentRecords: readonly PaymentRecords[] = [
   ),
   {
     name: "review",
-    failureCode: "payment_outcome_unconfirmed_before_cleanup",
+    ...holdOutcomeColumns("payment_unconfirmed"),
   },
   {
     name: "unfinished-bank-step",
@@ -100,7 +108,7 @@ const paymentRecords: readonly PaymentRecords[] = [
   },
   {
     name: "abandoned",
-    failureCode: "payment_abandoned_after_provider_cutoff",
+    ...holdOutcomeColumns("payment_abandoned"),
   },
   { name: "qr-refund", provider: "fio", refundState: "required" },
   { name: "qr-surplus", provider: "fio", transfer: "refund_required" },
@@ -116,6 +124,21 @@ const paymentRecords: readonly PaymentRecords[] = [
     refundState: "refunded",
     recoveryState: "review_required",
     transfer: "refunded",
+  },
+  {
+    name: "money-not-captured",
+    provider: "nexi",
+    unsettled: "workspace_money_not_captured",
+  },
+  {
+    name: "payment-mismatch",
+    provider: "nexi",
+    unsettled: "workspace_payment_mismatch",
+  },
+  {
+    name: "payment-partly-refunded",
+    provider: "nexi",
+    unsettled: "workspace_payment_partly_refunded",
   },
   { name: "withdrawn", withdrawalRefund: 0 },
   { name: "withdrawn-owing", withdrawalRefund: 12_000 },
@@ -426,19 +449,28 @@ describe.skipIf(!testDatabase)(
               rows.map(({ booking, id }) => ({
                 ...bookingRow(booking, id, customerOf(records)),
                 failureCode: records.failureCode,
+                holdOutcome: records.holdOutcome,
               }))
             );
 
             const { provider, recoveryState } = records;
             const attemptId = (id: string) => `attempt-${id}`;
             if (provider) {
-              yield* db
-                .insert(paymentAttempts)
-                .values(
-                  rows.map(({ id }) =>
-                    attemptRow(attemptId(id), id, provider, records.refundState)
-                  )
-                );
+              yield* db.insert(paymentAttempts).values(
+                rows.map(({ id }) => ({
+                  ...attemptRow(
+                    attemptId(id),
+                    id,
+                    provider,
+                    records.refundState
+                  ),
+                  ...(records.unsettled && {
+                    state: "expired" as const,
+                    failureCode: "synthetic_expiry",
+                    lastProviderStatus: records.unsettled,
+                  }),
+                }))
+              );
             }
             if (recoveryState) {
               yield* db
@@ -679,6 +711,27 @@ describe.skipIf(!testDatabase)(
         );
         expect(reservations).toHaveLength(bookings.length);
         expect(problems).toEqual([]);
+      },
+      60_000
+    );
+
+    test.each([
+      "money-not-captured",
+      "payment-mismatch",
+      "payment-partly-refunded",
+    ])(
+      "staff see every booking with a payment of this kind: %s",
+      async (name) => {
+        const reservations = await run((administration) =>
+          administration.exportReservations({
+            customerId: customerOf({ name }),
+            status: "needs_attention",
+          })
+        );
+        expect(reservations).toHaveLength(bookings.length);
+        expect(
+          new Set(reservations.map(({ statusNoteCode }) => statusNoteCode))
+        ).toEqual(new Set(["payment_review"]));
       },
       60_000
     );

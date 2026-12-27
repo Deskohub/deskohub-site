@@ -290,6 +290,8 @@ export interface ReviewView {
   readonly invoice: ReviewInvoice;
   readonly price: ReviewPriceView;
   readonly priceChange: Option.Option<PriceChangeView>;
+  /** Whether the order takes one of the account's saved cards, if it has any. */
+  readonly offersSavedCards: boolean;
   readonly code: CodeFieldView;
   readonly consent: ConsentView;
   readonly canPay: boolean;
@@ -361,6 +363,12 @@ export const reviewView = (
         : Option.some(quotedTotal),
     },
     priceChange,
+    offersSavedCards:
+      total.value > 0 &&
+      ReviewKind.$match(review.kind, {
+        NewBooking: () => true,
+        PaymentRetry: ({ details }) => !details.savedCardsUnavailable,
+      }),
     code: codeFieldView(review, idle),
     consent: {
       legal,

@@ -762,6 +762,8 @@ const customerOrderStateFields = (
     fulfillmentStatus,
     reviewSandbox,
     paymentPageReopenable,
+    paymentRetryUnavailable,
+    paymentUnfinishedAtBankStep,
     summary,
     ...reservation
   }: Exclude<CheckoutStatusViewModel, { status: "not_found" }>,
@@ -776,6 +778,8 @@ const customerOrderStateFields = (
   }),
   ...(reviewSandbox && { reviewSandbox }),
   ...(paymentPageReopenable && { paymentPageReopenable }),
+  ...(paymentRetryUnavailable && { paymentRetryUnavailable }),
+  ...(paymentUnfinishedAtBankStep && { paymentUnfinishedAtBankStep }),
   ...(summary && {
     startsAt: summary.reservedFrom.toString(),
     endsAt: summary.reservedUntil.toString(),
@@ -849,6 +853,9 @@ const answerPaymentRetry = (preparation: PaymentRetryPreparation) =>
             bookingFor: details.bookingFor,
             contact: details.contact,
             billing: toPaymentRetryBilling(details.billing),
+            ...(details.savedCardsUnavailable && {
+              savedCardsUnavailable: true as const,
+            }),
           },
         }),
       not_found: () => Effect.fail(new CustomerReservationNotFound()),

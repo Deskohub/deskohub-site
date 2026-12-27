@@ -85,6 +85,7 @@ const localSources = Layer.effect(
         }),
       legalEvidenceEvents: legalEvidence.listForReservations,
       accessGrants: accessGrants.listForReservations,
+      issuedPins: accessGrants.listIssuedPinsForReservations,
       withdrawals: withdrawals.listRecordsForAccount,
       passkeys: authRecords.passkeys,
       connectedAssistants: authRecords.connectedAssistants,
@@ -178,22 +179,22 @@ const toArchiveFile = Effect.fn("AccountDataExportService.toArchiveFile")(
       nonAtomicityNote: accountDataExportNonAtomicityNote,
       completenessNote: accountDataExportCompletenessNote,
     };
-    const bytes = yield* Effect.try({
-      try: () =>
-        buildZipArchive([
-          {
-            path: accountDataExportManifestPath,
-            content: toJsonFile(manifest),
-          },
-          ...accountDataExportSections.map(({ path }) => ({
-            path,
-            content: toJsonFile(sections[path]),
-          })),
-          ...documents,
-        ]),
-      catch: () => "archive" as const,
-    }).pipe(
-      Effect.catch(() => failAccountDataExportLoad("archive", "unreadable"))
+    const bytes = yield* Effect.try(() =>
+      buildZipArchive([
+        {
+          path: accountDataExportManifestPath,
+          content: toJsonFile(manifest),
+        },
+        ...accountDataExportSections.map(({ path }) => ({
+          path,
+          content: toJsonFile(sections[path]),
+        })),
+        ...documents,
+      ])
+    ).pipe(
+      Effect.catch(({ cause }) =>
+        failAccountDataExportLoad("archive", "unreadable", cause)
+      )
     );
     const generatedOn = temporalInstantToPlainDate({
       instant: generatedAt,

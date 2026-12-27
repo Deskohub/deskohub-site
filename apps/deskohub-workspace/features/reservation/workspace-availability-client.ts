@@ -16,8 +16,6 @@ import {
   workspaceAvailabilityReplacementHeader,
 } from "@/features/reservation/workspace-availability-request";
 
-export { workspaceAvailabilityReplacementHeader };
-
 export const getWorkspaceAvailabilityUrl = (
   query: WorkspaceAvailabilityQuery
 ) => {

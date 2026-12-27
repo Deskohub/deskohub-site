@@ -37,6 +37,7 @@ import {
   workspaceE2ECheckoutJournalOwners,
 } from "./journal-owners";
 import { readWorkspaceE2ECaseJournals } from "./run-plan";
+import { unlimitedPassCleanupCommand } from "./unlimited-pass-cleanup-command";
 
 const execFileAsync = promisify(execFile);
 
@@ -88,23 +89,15 @@ test("reconcile workspace checkout reservations", async ({
   async function reconcileUnlimitedPass(signal: AbortSignal) {
     if (!(await readUnlimitedPassCleanupJournals())) return;
     try {
-      await execFileAsync(
-        "bun",
-        [
-          "--no-orphans",
-          "--no-env-file",
-          "--conditions=react-server",
-          "e2e/playwright-checkout/unlimited-pass-cleanup.ts",
-        ],
-        {
-          cwd: workspaceDir,
-          env: { NODE_ENV: "test", ...toPlaywrightEnvironment(environment) },
-          signal,
-          timeout:
-            workspaceE2ETimeouts.unlimitedPassCase +
-            workspaceE2ETimeouts.datasource,
-        }
-      );
+      const [executable, ...args] = unlimitedPassCleanupCommand;
+      await execFileAsync(executable, args, {
+        cwd: workspaceDir,
+        env: { NODE_ENV: "test", ...toPlaywrightEnvironment(environment) },
+        signal,
+        timeout:
+          workspaceE2ETimeouts.unlimitedPassCase +
+          workspaceE2ETimeouts.datasource,
+      });
     } catch (error) {
       // The child emits fixed diagnostics. Discard unexpected subprocess output.
       const diagnostic =

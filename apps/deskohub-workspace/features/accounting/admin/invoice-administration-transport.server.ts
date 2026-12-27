@@ -20,10 +20,10 @@ import {
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { AdminInvoiceDetail } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
-import { updateTag } from "next/cache";
 import { AdministrationService } from "@/features/administration/administration.service";
 import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import { ReservationAdministrationError } from "@/features/administration/reservation-administration.service";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
 import {
@@ -31,6 +31,7 @@ import {
   type InvoiceAdministrationDetail,
   InvoiceAdministrationInProgressError,
   InvoiceAdministrationService,
+  InvoiceEmailAlreadyAcceptedError,
 } from "./invoice-administration.service";
 import {
   readInvoiceCancellationPreview,
@@ -55,16 +56,6 @@ const localInvoices = <A, E, R>(
   Effect.flatMap(InvoiceAdministrationService, use).pipe(
     Effect.provide(localInvoiceAdministration)
   );
-
-/** Expires the cache tags the backend's mutation invalidated. */
-const expireInvalidated = <A>(mutation: {
-  readonly result: A;
-  readonly invalidated: readonly string[];
-}) =>
-  Effect.sync(() => {
-    for (const tag of mutation.invalidated) updateTag(tag);
-    return mutation.result;
-  });
 
 const notFound = (invoiceId: string) => () =>
   Effect.fail(new InvoiceAdministrationNotFoundError({ invoiceId }));
@@ -267,7 +258,7 @@ export const createAdministrationInvoice = (
     }).pipe(Effect.provide(localInvoiceAdministration)),
     (client) =>
       client.createAdministrationInvoice(input).pipe(
-        Effect.flatMap(expireInvalidated),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.catchTags({
           AdminInvoiceCustomerRejected: ({ reason, message }) =>
             Effect.fail(
@@ -307,8 +298,14 @@ export const retryAdministrationInvoice = (
       Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
         client.resendAdministrationInvoice({ invoiceId: id })
       ).pipe(
-        Effect.flatMap(expireInvalidated),
-        Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId))
+        Effect.flatMap(updateInvalidatedTags),
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(invoiceId),
+          AdminInvoiceEmailAlreadyAccepted: ({ message }) =>
+            Effect.fail(
+              new InvoiceEmailAlreadyAcceptedError({ invoiceId, message })
+            ),
+        })
       )
   );
 
@@ -394,7 +391,7 @@ export const cancelAdministrationInvoice = (
       Effect.flatMap(decodeInvoiceAdministrationId(input.invoiceId), (id) =>
         client.cancelAdministrationInvoice({ ...input, invoiceId: id })
       ).pipe(
-        Effect.flatMap(expireInvalidated),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.catchTags({
           AdminInvoiceNotFound: notFound(input.invoiceId),
           AdminInvoiceCancellationRejected: cancellationRejection(
@@ -431,7 +428,7 @@ export const archiveAdministrationInvoice = (
       Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
         client.archiveAdministrationInvoice({ invoiceId: id })
       ).pipe(
-        Effect.flatMap(expireInvalidated),
+        Effect.flatMap(updateInvalidatedTags),
         Effect.catchTags({
           AdminInvoiceNotFound: notFound(invoiceId),
           AdminInvoiceArchiveRejected: ({ code, message }) =>

@@ -10,11 +10,15 @@ const noRecordFacts = {
   latePaymentNeedsReview: false,
   latePaymentRefundOwed: false,
   latePaymentRefunded: false,
+  restorationEmailOwed: false,
+  restorationInvoiceOwed: false,
+  providerMoneyUnsettled: false,
 } satisfies Record<keyof ReservationRecordFacts, false>;
 
 export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
   [
     row.id,
+    row.passId,
     row.activePaymentAttemptId,
     row.dotyposCustomerId,
     row.dotyposReservationId,
@@ -32,6 +36,7 @@ export const reservationSummaryRowValues = (row: WorkspaceReservationRow) =>
     row.fulfilledAt?.toString() ?? null,
     row.fulfillmentFailedAt?.toString() ?? null,
     row.failureCode,
+    row.holdOutcome,
     row.createdAt.toString(),
     row.updatedAt.toString(),
     ...Object.values(noRecordFacts),
@@ -41,7 +46,6 @@ export const reservationDetailRowValues = (row: WorkspaceReservationRow) =>
   [
     ...reservationSummaryRowValues(row),
     row.authorAccountId ?? null,
-    row.passId,
     row.dotyposCancellationSeenAt?.toString() ?? null,
     row.cancellationEmailSentAt?.toString() ?? null,
     row.checkoutSessionKey,

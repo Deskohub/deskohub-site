@@ -5,7 +5,12 @@ import type {
   CustomerOffering,
 } from "@deskohub/workspace-customer-api";
 import { Data, Option } from "effect";
-import type { AvailabilityQuery, DateChoice } from "./booking-selection";
+import {
+  type AvailabilityQuery,
+  type DateChoice,
+  type OpeningSelection,
+  openingDate,
+} from "./booking-selection";
 import { type OfficePeople, officePeopleCount, youOnly } from "./office-people";
 import {
   addDays,
@@ -51,23 +56,30 @@ export const toOfficeSelection = (
     seats: officePeopleCount(draft.people),
   }));
 
+/** The days a booked office selection covers, its last day included. */
+export const officeDayCount = ({
+  date,
+  endDate = date,
+}: Pick<OpeningSelection, "date" | "endDate">) =>
+  date === undefined || endDate === undefined
+    ? 1
+    : Math.max(1, daysBetween(date, endDate) + 1);
+
 /**
  * The draft a booked office selection ("Book again") opens: its first day
  * while the calendar still offers it and its days, with You only on the
- * people list. The screen brings the days within what the office then allows.
+ * people list: one seat goes to each person by email, and a link never
+ * carries emails. The screen brings the days within what the office then
+ * allows.
  */
 export const officeDraftFromSelection = (
-  selection: CustomerBookingSelection,
-  { earliest, latest }: CustomerBookableDates
+  selection: OpeningSelection,
+  bookableDates: CustomerBookableDates
 ): Option.Option<OfficeDraft> => {
   if (selection.family !== "office") return Option.none();
-  const endDate = selection.endDate ?? selection.date;
   return Option.some({
-    date: Option.liftPredicate(
-      selection.date,
-      (date) => date >= earliest && date <= latest
-    ),
-    dayCount: Math.max(1, daysBetween(selection.date, endDate) + 1),
+    date: openingDate(selection, bookableDates),
+    dayCount: selection.dayCount ?? officeDayCount(selection),
     people: youOnly,
   });
 };

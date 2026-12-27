@@ -60,6 +60,30 @@ test("a desk rebooking preserves its options and rolls to the next Prague date",
   );
   expect(repeatHref(visit, "2026-12-31")).toBe("/book/meeting-room");
 });
+test("another space's rebooking keeps its choices without the old date", () => {
+  expect(
+    repeatHref(
+      {
+        ...visit,
+        bookedSelection: {
+          selection: {
+            family: "meeting-room",
+            date: "2026-11-18",
+            startTime: "14:00",
+            duration: "hour:4",
+          },
+        },
+      },
+      "2026-12-31"
+    )
+  ).toBe("/book/meeting-room?duration=hour%3A4");
+  expect(
+    repeatHref(
+      { ...visit, product: { kind: "other", family: "table" }, seats: 5 },
+      "2026-12-31"
+    )
+  ).toBe("/book/table?seats=5");
+});
 
 test("an outstanding payment keeps its own action alongside an active visit", () => {
   const orderId = CustomerReservationOrderId.make("order-pending");

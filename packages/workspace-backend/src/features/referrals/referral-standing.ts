@@ -5,7 +5,7 @@ import {
 } from "@deskohub/dotypos";
 import type { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import { formatReferrerDiscountPercentage } from "@deskohub/workspace-domain/features/referrals/referrer-discount";
-import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, not, sql } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import {
   WorkspaceDatabase,
@@ -20,7 +20,10 @@ import {
 } from "../../db/schema/referrals";
 import { workspaceReservations } from "../../db/schema/workspace-reservations";
 import { decodeBookedReservation } from "../reservation/backend/booked-reservation";
-import { isWithdrawnInFull } from "../withdrawal/backend/withdrawn-contracts";
+import {
+  isWithdrawnInFull,
+  passContractKinds,
+} from "../withdrawal/backend/withdrawn-contracts";
 import type { ReferralAccountSummary, ReferralOutage } from "./contracts";
 import {
   countEligibleReferralInvitees,
@@ -28,7 +31,7 @@ import {
   hasPriorConfirmedDotyposBooking,
   type ReferralHistoryEvidence,
 } from "./eligibility";
-import { isPaidBooking } from "./first-booking-history";
+import { isPaidBooking, isPaidPass } from "./first-booking-history";
 import { listReferralBenefitIds } from "./referral-pricing";
 import type { InvitationWindow } from "./referral-verdict";
 
@@ -64,7 +67,7 @@ export const makeReferralStandingReads = Effect.gen(function* () {
         paymentState: workspaceReservations.paymentState,
         isPaidBooking: sql<boolean>`${isPaidBooking}`.mapWith(Boolean),
         withdrawnInFull: sql<boolean>`${isWithdrawnInFull(
-          "reservation",
+          ["reservation"],
           workspaceReservations.id
         )}`.mapWith(Boolean),
       })
@@ -75,13 +78,7 @@ export const makeReferralStandingReads = Effect.gen(function* () {
     db
       .select({ id: orders.id })
       .from(orders)
-      .where(
-        and(
-          eq(orders.kind, "pass-purchase"),
-          eq(orders.dotyposCustomerId, dotyposCustomerId),
-          eq(orders.paymentState, "paid")
-        )
-      )
+      .where(and(eq(orders.dotyposCustomerId, dotyposCustomerId), isPaidPass))
       .limit(1);
 
   const listDotyposReservations = (dotyposCustomerId: DotyposCustomerId) =>
@@ -286,7 +283,8 @@ export const makeReferralStandingReads = Effect.gen(function* () {
 
   /**
    * Sums both referral benefits (the first-booking invitation and the
-   * referrer discount) on the customer's own successfully paid bookings.
+   * referrer discount) on the customer's own successfully paid bookings and
+   * passes, except those they withdrew from in full.
    * A refunded payment keeps only the unrefunded share of each discount,
    * rounded to the minor unit; a payment marked for refund keeps none.
    */
@@ -312,16 +310,16 @@ export const makeReferralStandingReads = Effect.gen(function* () {
           paymentAttempts,
           eq(paymentAttempts.id, discountApplications.paymentAttemptId)
         )
-        .innerJoin(
-          workspaceReservations,
-          eq(
-            workspaceReservations.id,
-            discountApplications.workspaceReservationId
-          )
-        )
+        .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
         .where(
           and(
-            eq(workspaceReservations.dotyposCustomerId, dotyposCustomerId),
+            eq(orders.dotyposCustomerId, dotyposCustomerId),
+            not(
+              isWithdrawnInFull(
+                ["reservation", ...passContractKinds],
+                orders.id
+              )
+            ),
             inArray(
               discountApplications.publicDiscountId,
               listReferralBenefitIds(dotyposCustomerId)

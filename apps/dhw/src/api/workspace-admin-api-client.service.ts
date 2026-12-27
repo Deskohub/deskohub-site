@@ -47,6 +47,7 @@ import {
   type AdministrationDiscountMutationType,
   type AdministrationDotyposCustomerIdType,
   type AdministrationDotyposReservationIdType,
+  type AdministrationHeldPassChangesType,
   type AdministrationHeldPassWithdrawalsType,
   type AdministrationInvoiceArchiveResultType,
   type AdministrationInvoiceCancellationInputType,
@@ -59,8 +60,6 @@ import {
   type AdministrationInvoicePageType,
   type AdministrationInvoiceQueryType,
   type AdministrationInvoiceRetryResultType,
-  type AdministrationLegacyAdministratorBackfillInputType,
-  type AdministrationLegacyAdministratorBackfillResultType,
   type AdministrationNexiOperationIdType,
   type AdministrationNexiOrderIdType,
   type AdministrationOperationDetailType,
@@ -82,8 +81,6 @@ import {
   type AdministrationReservationDetailType,
   type AdministrationReservationLookupResultType,
   type AdministrationReservationPageType,
-  type AdministrationReservationProductDetailsBackfillBatchType,
-  type AdministrationReservationProductDetailsBackfillInputType,
   type AdministrationReservationQueryType,
   type AdministrationReservationRestorationInputType,
   type AdministrationReservationRestorationResultType,
@@ -131,7 +128,6 @@ import {
   CliSessionUnauthorized,
   CliStandaloneAccessCodeCleanupRequired,
   CliStandaloneAccessCodeReconciled,
-  dhwTeamTableHeader,
   dhwVersionHeader,
   type ExchangeCliGrantType,
   type GrantedCliSessionType,
@@ -224,13 +220,6 @@ interface IWorkspaceAdminApiClient {
     | CliSessionUnauthorized
     | CliServiceUnavailable
   >;
-  readonly backfillReservationProductDetails: (
-    accessToken: Redacted.Redacted<CliAccessTokenType>,
-    input: AdministrationReservationProductDetailsBackfillInputType
-  ) => Effect.Effect<
-    AdministrationReservationProductDetailsBackfillBatchType,
-    CliApiRequestError | CliSessionUnauthorized | CliServiceUnavailable
-  >;
   readonly listAdministrators: (
     accessToken: Redacted.Redacted<CliAccessTokenType>
   ) => Effect.Effect<
@@ -258,16 +247,6 @@ interface IWorkspaceAdminApiClient {
     | CliSessionUnauthorized
     | CliServiceUnavailable
   >;
-  readonly backfillLegacyAdministrator: (
-    accessToken: Redacted.Redacted<CliAccessTokenType>,
-    input: AdministrationLegacyAdministratorBackfillInputType
-  ) => Effect.Effect<
-    AdministrationLegacyAdministratorBackfillResultType,
-    | CliApiRequestError
-    | CliResourceNotFound
-    | CliSessionUnauthorized
-    | CliServiceUnavailable
-  >;
   readonly cancelReservation: (
     accessToken: Redacted.Redacted<CliAccessTokenType>,
     reservationId: AdministrationWorkspaceReservationIdType,
@@ -289,6 +268,12 @@ interface IWorkspaceAdminApiClient {
     | CliResourceNotFound
     | CliSessionUnauthorized
     | CliServiceUnavailable
+  >;
+  readonly listHeldPassChanges: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>
+  ) => Effect.Effect<
+    AdministrationHeldPassChangesType,
+    CliApiRequestError | CliSessionUnauthorized | CliServiceUnavailable
   >;
   readonly listHeldPassWithdrawals: (
     accessToken: Redacted.Redacted<CliAccessTokenType>
@@ -834,7 +819,6 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
       transformClient: HttpClient.mapRequest(
         HttpClientRequest.setHeaders({
           ...requestHeaders,
-          [dhwTeamTableHeader]: "1",
           [dhwVersionHeader]: DHW_VERSION,
           ...(accessToken && {
             authorization: `Bearer ${Redacted.value(accessToken)}`,
@@ -903,7 +887,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.administration.listReservations({ query })
           ),
-          Effect.mapError(sanitizeSessionError)
+          Effect.mapError(sanitizeVersionedSessionError)
         )
     ),
     getReservation: Effect.fn("WorkspaceAdminApiClient.getReservation")(
@@ -1068,7 +1052,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.administration.getCustomer({ params: { customerId } })
           ),
-          Effect.mapError(sanitizeSessionError)
+          Effect.mapError(sanitizeVersionedSessionError)
         )
     ),
     getCustomerReservationActivity: Effect.fn(
@@ -1102,7 +1086,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
               query,
             })
           ),
-          Effect.mapError(sanitizeSessionError)
+          Effect.mapError(sanitizeVersionedSessionError)
         )
     ),
     getDiscountDashboard: Effect.fn(
@@ -1112,7 +1096,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
         Effect.flatMap((authorized) =>
           authorized.administration.getDiscountDashboard({})
         ),
-        Effect.mapError(sanitizeSessionError)
+        Effect.mapError(sanitizeVersionedSessionError)
       )
     ),
     listDiscountGroups: Effect.fn("WorkspaceAdminApiClient.listDiscountGroups")(
@@ -1120,22 +1104,6 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
         makeClient(accessToken).pipe(
           Effect.flatMap((authorized) =>
             authorized.administration.listDiscountGroups({})
-          ),
-          Effect.mapError(sanitizeSessionError)
-        )
-    ),
-    backfillReservationProductDetails: Effect.fn(
-      "WorkspaceAdminApiClient.backfillReservationProductDetails"
-    )(
-      (
-        accessToken: Redacted.Redacted<CliAccessTokenType>,
-        input: AdministrationReservationProductDetailsBackfillInputType
-      ) =>
-        makeClient(accessToken).pipe(
-          Effect.flatMap((authorized) =>
-            authorized.administration.backfillReservationProductDetails({
-              payload: input,
-            })
           ),
           Effect.mapError(sanitizeSessionError)
         )
@@ -1177,22 +1145,6 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.mapError(sanitizeRejectedError)
         )
     ),
-    backfillLegacyAdministrator: Effect.fn(
-      "WorkspaceAdminApiClient.backfillLegacyAdministrator"
-    )(
-      (
-        accessToken: Redacted.Redacted<CliAccessTokenType>,
-        input: AdministrationLegacyAdministratorBackfillInputType
-      ) =>
-        makeClient(accessToken).pipe(
-          Effect.flatMap((authorized) =>
-            authorized.administrators.backfillLegacyAdministrator({
-              payload: input,
-            })
-          ),
-          Effect.mapError(sanitizeResourceError)
-        )
-    ),
     cancelReservation: Effect.fn("WorkspaceAdminApiClient.cancelReservation")(
       (
         accessToken: Redacted.Redacted<CliAccessTokenType>,
@@ -1224,6 +1176,16 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           ),
           Effect.mapError(sanitizeResourceError)
         )
+    ),
+    listHeldPassChanges: Effect.fn(
+      "WorkspaceAdminApiClient.listHeldPassChanges"
+    )((accessToken: Redacted.Redacted<CliAccessTokenType>) =>
+      makeClient(accessToken).pipe(
+        Effect.flatMap((authorized) =>
+          authorized.administration.listHeldPassChanges({})
+        ),
+        Effect.mapError(sanitizeSessionError)
+      )
     ),
     listHeldPassWithdrawals: Effect.fn(
       "WorkspaceAdminApiClient.listHeldPassWithdrawals"
@@ -1300,7 +1262,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.administration.listInvoices({ query })
           ),
-          Effect.mapError(sanitizeInvoiceListError)
+          Effect.mapError(sanitizeVersionedSessionError)
         )
     ),
     getInvoice: Effect.fn("WorkspaceAdminApiClient.getInvoice")(
@@ -1459,7 +1421,7 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
             })
           ),
           retryLedgerMutation(20),
-          Effect.mapError(sanitizeMutationError)
+          Effect.mapError(sanitizeVersionedMutationError)
         )
     ),
     renameSession: Effect.fn("WorkspaceAdminApiClient.renameSession")(
@@ -2141,12 +2103,12 @@ const sanitizeResourceError = (
   cause instanceof CliResourceNotFound ? cause : sanitizeSessionError(cause);
 
 /**
- * Invoice reads and the reservation detail and cancellation require a
- * minimum `dhw`. The server refuses an older one with
+ * Some operations require a minimum `dhw`, such as invoice and reservation
+ * reads and discount changes. The server refuses an older one with
  * `CliServiceUnavailable`, which released binaries already decode; a
  * `CliInputInvalid` refusal keeps its message the same way.
  */
-const sanitizeInvoiceListError = (
+const sanitizeVersionedSessionError = (
   cause:
     | CliInputInvalid
     | CliServiceUnavailable
@@ -2203,6 +2165,21 @@ const sanitizeMutationError = (
   }
   return sanitizeResourceError(cause);
 };
+
+const sanitizeVersionedMutationError = (
+  cause:
+    | CliInputInvalid
+    | CliMutationInProgress
+    | CliMutationRejected
+    | CliResourceNotFound
+    | CliServiceUnavailable
+    | CliSessionUnauthorized
+    | HttpClientError.HttpClientError
+    | Schema.SchemaError
+) =>
+  cause instanceof CliInputInvalid
+    ? new CliApiRequestError({ message: cause.message })
+    : sanitizeMutationError(cause);
 
 const sanitizeRejectedError = (
   cause:

@@ -6,7 +6,9 @@ import type { CustomerAccountId } from "@deskohub/workspace-domain/features/acco
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { PassStatus } from "@deskohub/workspace-domain/features/passes/pass";
 import type { PassTier } from "@deskohub/workspace-domain/features/passes/pass-offer";
+import type { EarlierBookingRelease } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   type AnyColumn,
@@ -27,18 +29,18 @@ import {
   WorkspaceTransaction,
 } from "../../../db/database.service";
 import { customerAccounts } from "../../../db/schema/customer-accounts";
+import { passAdministrationChanges } from "../../../db/schema/pass-administration-changes";
 import { passEntryClaims } from "../../../db/schema/pass-entry-claims";
 import { passPurchases } from "../../../db/schema/pass-purchases";
 import { workspaceReservations } from "../../../db/schema/workspace-reservations";
 import { WorkspaceLocks } from "../../../db/workspace-locks";
 import { hasClaimablePassOrder } from "./entry-pack-payment-eligibility";
+import { pendingPassChange } from "./pending-pass-change";
 import { getUnlimitedPassCoverageTiers } from "./unlimited-pass-window";
 
 export class EntryPackUnavailableError extends Data.TaggedError(
   "EntryPackUnavailableError"
-)<Record<string, never>> {}
-
-export const entryPackUnavailableFailureCode = "entry_pack_unavailable";
+)<EarlierBookingRelease> {}
 
 export type EntryPackRedemption = {
   readonly passId: OrderId;
@@ -302,22 +304,42 @@ export const releaseReservedEntryPackClaim = Effect.fn(
 const takesEntriesBack = (status: PassStatus) =>
   status === "active" || status === "depleted";
 
-/** Whether cancelling the booking in time would give an entry back. */
+/**
+ * Whether cancelling the booking in time would give an entry back. The change
+ * that cancels a pack still gives back those of the days after its request.
+ */
 export const hasReturnableEntry = Effect.fn("hasReturnableEntry")(function* (
   db: WorkspaceDatabaseClient,
   reservationId: WorkspaceReservationId
 ) {
   const [claim] = yield* db
-    .select({ packStatus: passPurchases.status })
+    .select({
+      packStatus: passPurchases.status,
+      date: passEntryClaims.date,
+      endingSince: passAdministrationChanges.requestedAt,
+    })
     .from(passEntryClaims)
     .innerJoin(passPurchases, eq(passPurchases.id, passEntryClaims.passId))
+    .leftJoin(
+      passAdministrationChanges,
+      and(
+        eq(passAdministrationChanges.passId, passPurchases.id),
+        sql`${passAdministrationChanges.change}->>'_tag' = 'cancel'`,
+        pendingPassChange
+      )
+    )
     .where(
       and(
         eq(passEntryClaims.reservationId, reservationId),
         eq(passEntryClaims.status, "consumed")
       )
     );
-  return claim !== undefined && takesEntriesBack(claim.packStatus);
+  if (!claim) return false;
+  return (
+    takesEntriesBack(claim.packStatus) ||
+    (claim.endingSince !== null &&
+      claim.date > getWorkspaceDate(claim.endingSince).toString())
+  );
 });
 
 /** An entry given back to a pack the holder can still book with. */

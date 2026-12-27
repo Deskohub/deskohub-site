@@ -7,6 +7,7 @@ import type {
 } from "@deskohub/workspace-domain/features/order/order";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import type { Effect } from "effect";
+import type { PaymentAttemptUnpaidOutcome } from "../../../../db/schema";
 import type { PaymentAttempt } from "../repositories/payment-attempt.repository";
 import type { PaymentLifecycleRepositoryError } from "../repositories/payment-lifecycle.repository";
 import type {
@@ -58,6 +59,7 @@ export interface OrderPaymentHandler {
     input: PaymentOutcome & {
       readonly state: "failed" | "cancelled" | "expired";
       readonly failureCode: string;
+      readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome | null;
       readonly fromAttemptStates?: readonly NonTerminalPaymentAttemptState[];
       readonly requireTransition?: boolean;
     }

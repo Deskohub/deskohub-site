@@ -58,6 +58,7 @@
   "accountingInvoiceRetryDelivery": "Znovu odeslat",
   "accountingInvoiceRetryingDelivery": "Odesílám znovu…",
   "accountingInvoiceRetryDeliveryError": "Fakturu se nepodařilo znovu odeslat.",
+  "accountingInvoiceRetryAlreadyAccepted": "Poskytovatel e-mailů už tento e-mail s fakturou přijal s dřívějším obsahem, proto změněné opakování odmítl. Příjemce ho nejspíš má, nejdřív si to u něj ověřte. Do 24 hodin od prvního pokusu bude další odeslání odmítnuto, později odejde další kopie.",
   "accountingInvoiceDetailEyebrow": "Faktura",
   "accountingInvoiceDetailDescription": "{customerName} · {total}",
   "accountingInvoiceDetailPdfTitle": "PDF faktury {invoiceNumber}",

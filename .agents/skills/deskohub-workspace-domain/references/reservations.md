@@ -28,7 +28,7 @@ The [reservation product specification](../../../../apps/deskohub-workspace/docs
 
 ## Persistence
 
-Dotypos owns live reservation facts. `StoredOfficeReservationDetails` records the purchased office identity `{ kind: "office", seats, dayCount }`. The `seats` and `dayCount` fields are optional for older rows and rows the backfill could not resolve. Meeting-room details add the optional purchased `duration` and the optional `earlySetup` flag, which says how to read the Dotypos interval (see [Meeting rooms](#meeting-rooms)). Project live booked timing and seats from Dotypos. Transient signed checkout details carry duration and seats into pricing and hold creation.
+Dotypos owns live reservation facts. `StoredOfficeReservationDetails` records the purchased office identity `{ kind: "office", seats, dayCount }`. The `seats` and `dayCount` fields are optional because a few older rows never recorded them. Meeting-room details add the optional purchased `duration` and the optional `earlySetup` flag, which says how to read the Dotypos interval (see [Meeting rooms](#meeting-rooms)). Project live booked timing and seats from Dotypos. Transient signed checkout details carry duration and seats into pricing and hold creation.
 
 Keep historical and provider-owned projections structural, so current purchase limits never make older data undecodable. Historical cowork tiers stay decodable.
 
@@ -76,6 +76,13 @@ The [Team Table product specification](../../../../apps/deskohub-workspace/docs/
 ## Cowork Reserved Desk assignment
 
 `features/checkout/backend/reservation/workspace-table-assignment.service.ts` builds the ranking occupancy for current `reserved-desk` assignments. Rank each enabled, displayable, assignable `cowork:open-space` table at `max(actual occupancy, seat capacity)`, and never add the two. Ranking is the only use of this value: candidate capacity and public availability use actual occupancy. Don't apply it to Open Space, historical tiers, meeting rooms, or offices.
+
+## Counting seats at a table
+
+- Count seats only with `getTableBookingOccupancyById`, or `getPeakSeats` for bookings already chosen (`features/checkout/backend/reservation/workspace-table-occupancy.ts`). Availability, assignment, pass days, pass-day moves, the Team Table planner and its Open Space moves all share it.
+- The count is the most seats taken at once in the window, not the sum of the bookings that touch it. Never add or subtract a booking's seats from it: to ask what a table holds without a booking, count again without that booking. Subtracting can oversell the table.
+- `isActiveReservation` (`features/reservation/backend/booked-reservation.ts`) decides whether a Dotypos booking still holds its table.
+- An exclusive booking takes every seat, and a booking whose end doesn't follow its start counts for the whole window.
 
 ## Assigned-table checks
 

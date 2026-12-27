@@ -2,8 +2,8 @@ import type { DotyposService } from "@deskohub/dotypos";
 import type { EmailServiceTag } from "@deskohub/email";
 import { Layer } from "effect";
 import type { WorkspaceDatabase } from "@/db/database.service";
-import { CustomerValues } from "@/features/emails/values/customer/customer-values.service";
-import { syntheticEmailCustomer } from "@/features/emails/values/preparation/synthetic-email-customer";
+import type { CustomerValues } from "@/features/emails/values/customer/customer-values.service";
+import { syntheticCustomerValues } from "@/features/emails/values/preparation/synthetic-email-customer.test-utils";
 import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import { CampaignBatchDelivery } from "./campaign-batch-delivery.service";
 import { CampaignDeliveryService } from "./campaign-delivery.service";
@@ -30,9 +30,7 @@ export const campaignDeliveryTestLayer = <E, R>(
     never,
     WorkspaceDatabase
   > = AnalyticsConsentLedger.Default,
-  customers: Layer.Layer<CustomerValues> = CustomerValues.Synthetic(
-    syntheticEmailCustomer
-  )
+  customers: Layer.Layer<CustomerValues> = syntheticCustomerValues
 ) => {
   const batches = CampaignBatchDelivery.Default.pipe(
     Layer.provide(

@@ -1,14 +1,16 @@
 import type {
   CustomerAvailability,
   CustomerBookableDates,
-  CustomerBookedSelection,
   CustomerBookingSelection,
   CustomerMeetingRoomStartTimes,
   CustomerMeetingRoomUnavailableDates,
   CustomerOffering,
 } from "@deskohub/workspace-customer-api";
 import { Equal, Option, Result } from "effect";
-import { bookingPreselectionKey } from "../booking-preselection";
+import {
+  type BookingPreselection,
+  bookingPreselectionKey,
+} from "../booking-preselection";
 import type { AvailabilityQuery } from "../selection/booking-selection";
 import {
   emptyMeetingRoomDraft,
@@ -44,7 +46,7 @@ export const openingMeetingRoomDraft = ({
   bookableDates,
 }: {
   readonly kept: Option.Option<KeptMeetingRoomDraft>;
-  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly preselection: Option.Option<BookingPreselection>;
   readonly offerings: ReadonlyArray<CustomerOffering>;
   /** The dates the meeting-room offerings can be booked on. */
   readonly bookableDates: CustomerBookableDates;

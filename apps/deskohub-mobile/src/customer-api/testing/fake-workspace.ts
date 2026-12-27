@@ -280,6 +280,8 @@ export class FakeWorkspace {
     renewalEveryDays: 30,
     renewals: [],
   };
+  /** Whether the release withholds passes, and so the renewals too. */
+  autoRenewalsWithheld = false;
   /** Whether a simulated ambiguous cancellation reached the server state. */
   autoRenewalCancellationApplied = true;
   private readonly outcomes = new Map<EndpointName, FakeRequestOutcome[]>();
@@ -1246,7 +1248,9 @@ const serverLayer = (workspace: FakeWorkspace) => {
           )
         )
         .handle("getUnlimitedAutoRenewals", () =>
-          Effect.succeed(workspace.autoRenewals)
+          workspace.autoRenewalsWithheld
+            ? Effect.fail(new CustomerPassesUnavailable())
+            : Effect.succeed(workspace.autoRenewals)
         )
         .handle("cancelUnlimitedAutoRenewal", ({ params }) =>
           Effect.sync(() => {

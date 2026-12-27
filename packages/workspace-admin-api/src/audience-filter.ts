@@ -23,7 +23,7 @@ import {
   AdministrationCampaignLocale,
   AdministrationCampaignPurpose,
 } from "./campaign-locale-and-purpose";
-import { AdministrationReservationStatusFilter } from "./workspace-admin-api";
+import { AdministrationReservationStatusFilter } from "./reservations";
 
 /**
  * The customer attributes an audience can filter on. Each entry declares its

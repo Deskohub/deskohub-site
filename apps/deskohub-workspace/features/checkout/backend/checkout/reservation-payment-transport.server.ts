@@ -1,18 +1,17 @@
 import "server-only";
 
+import type { AcceptedPaymentDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import {
   checkoutSummaryChangedKeysSchema,
   checkoutSummarySchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
-import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { Effect, Layer, Schema } from "effect";
-import { updateTag } from "next/cache";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
 import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { Locale } from "@/features/i18n";
-import { getLegalDocumentVersion } from "@/features/legal/document-version";
+import { readPublishedPaymentDocuments } from "@/features/legal/published-payment-documents.server";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { clearReferralCodeCookie } from "@/features/referrals/referral-code-cookie";
@@ -23,6 +22,7 @@ import { checkoutSubmissionError } from "@/features/reservation/actions/submit-w
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -48,33 +48,36 @@ export const paymentRelease = checkoutRelease(
   )
 );
 
-const paymentInput = Effect.fnUntraced(function* (locale: Locale) {
+const paymentInput = Effect.fnUntraced(function* (
+  documents: AcceptedPaymentDocuments
+) {
   const [release, qrPayments] = yield* Effect.all([
     paymentRelease,
     QrPaymentsReleaseGate.isOpen,
   ]);
-  const document = (key: "terms-and-conditions" | "operating-rules") => ({
-    path: getLegalDocumentPath(locale, key),
-    hash: getLegalDocumentVersion(locale, key),
-  });
   return {
     provider: yield* checkoutPaymentProviderMode,
     release: { ...release, qrPayments },
     documents: {
-      termsAndConditions: document("terms-and-conditions"),
-      operatingRules: document("operating-rules"),
+      termsAndConditions: documents.termsAndConditions,
+      operatingRules: documents.operatingRules,
     },
   };
 });
 
 export const submitReservationRemotely = Effect.fnUntraced(function* (
-  { locale, ...input }: SubmitReservationInput,
+  {
+    locale,
+    acceptedDocuments: _acceptedDocuments,
+    ...input
+  }: SubmitReservationInput,
+  documents: AcceptedPaymentDocuments,
   preview: Preview
 ) {
   const headers = yield* currentRequestHeaders;
   const referralCode = yield* RememberedReferral.browserCode;
-  const context = yield* paymentInput(locale);
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const context = yield* paymentInput(documents);
+  const result = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(headers, locale),
     preview,
     (client) =>
@@ -85,8 +88,7 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
       }),
     "protected-reservation",
     checkoutSubmitDeadline
-  );
-  for (const tag of invalidated) updateTag(tag);
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
   yield* capturePaymentAnalytics(result.analytics);
   const checkout = result.checkout;
   if (checkout.status === "spot_unavailable") {
@@ -108,7 +110,8 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
       new CheckoutError({
         code: checkout.reason,
         message: "Checkout submission rejected.",
-      })
+      }),
+      checkout.paymentPageUnavailable
     );
   }
   if (result.forgetReferral) {
@@ -139,15 +142,16 @@ export const continueReservationPaymentRemotely = Effect.fnUntraced(function* (
   preview: Preview
 ) {
   const headers = yield* currentRequestHeaders;
-  const context = yield* paymentInput(locale);
-  const { result, invalidated } = yield* withWorkspaceRpcClient(
+  const context = yield* paymentInput(
+    yield* readPublishedPaymentDocuments(locale)
+  );
+  const result = yield* withWorkspaceRpcClient(
     RequestCaller.protectedReservation(headers, locale),
     preview,
     (client) => client.continueReservationPayment({ ...input, ...context }),
     "protected-reservation",
     checkoutSubmitDeadline
-  );
-  for (const tag of invalidated) updateTag(tag);
+  ).pipe(Effect.flatMap(updateInvalidatedTags));
   yield* capturePaymentAnalytics(result.analytics);
   return result.checkout;
 });

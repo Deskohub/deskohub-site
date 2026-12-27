@@ -8,17 +8,20 @@ import { space } from "../../ui/tokens";
 
 export function PassPurchaseCode({
   applied,
+  unapplied,
   busy,
   onUpdate,
   locale,
 }: {
   readonly applied: string | undefined;
+  /** A code kept from the replaced order, for the buyer to try again. */
+  readonly unapplied: string | undefined;
   readonly busy: boolean;
   readonly onUpdate: (code: string | undefined) => void;
   readonly locale: AppLocale;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [input, setInput] = useState("");
+  const [expanded, setExpanded] = useState(unapplied !== undefined);
+  const [input, setInput] = useState(unapplied ?? "");
   const code = input.trim();
   const submit = () => {
     if (!busy && code !== "") onUpdate(code);

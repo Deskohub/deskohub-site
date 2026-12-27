@@ -67,14 +67,13 @@ export const parseNexiBuildResponses = (
       status,
     }));
 
-const isNexiHost = ({ url }: { readonly url: URL }) =>
-  url.hostname.endsWith(".nexigroup.com");
+const isNexiHostUrl = (url: URL) => url.hostname.endsWith(".nexigroup.com");
 
-/** How many requests Nexi's own hosts answered with a 5xx. */
-export const countNexiServerErrors = (responseLog: string) =>
-  parseResponses(responseLog)
-    .filter(isNexiHost)
-    .filter(({ status }) => status >= 500).length;
+const isNexiHost = ({ url }: { readonly url: URL }) => isNexiHostUrl(url);
+
+/** Whether a single HTTP response is a 5xx from one of Nexi's own hosts. */
+export const isNexiServerErrorResponse = (url: URL, status: number) =>
+  isNexiHostUrl(url) && status >= 500;
 
 const isNexiHostedSessionDocument = ({
   method,
@@ -89,12 +88,37 @@ const isNexiHostedSessionDocument = ({
     url.pathname
   );
 
+const isNexiFieldSettingsPath = (pathname: string) =>
+  /^\/fe\/(?:v2\/)?build\/field_settings\//.test(pathname);
+
+// Build calls that run only after the card form is already ready; each is
+// handled by its own rule (card-data rejection, browser check, or Pay).
+const nexiPostReadyBuildEndpoints = new Set<NexiBuildEndpoint>([
+  "card-data",
+  "gdi-result",
+  "finalize-payment",
+  "validate-and-pay",
+]);
+
+const isNexiCardFormSetupUrl = (url: URL) =>
+  !isNexiFieldSettingsPath(url.pathname) &&
+  !nexiPostReadyBuildEndpoints.has(toNexiBuildEndpoint(url));
+
+export type NexiCardFormFaults = {
+  readonly browserCheckFailed: boolean;
+  readonly failedFields: readonly string[];
+  readonly formSetupFailed: boolean;
+};
+
 /**
- * The card fields Nexi's own server failed to set up, and whether its browser
- * check, which follows Continue, ended in a 5xx, scoped to the hosted payment
- * page opened last when the log records it.
+ * The card fields Nexi's own server failed to set up, whether any form-level
+ * build call needed before the card form is ready ended in a 5xx, and whether
+ * its browser check, which follows Continue, ended in a 5xx, scoped to the
+ * hosted payment page opened last when the log records it.
  */
-export const findNexiCardFormFaults = (responseLog: string) => {
+export const findNexiCardFormFaults = (
+  responseLog: string
+): NexiCardFormFaults => {
   const allResponses = parseResponses(responseLog);
   const opened = allResponses.findLastIndex(isNexiHostedSessionDocument);
   const sessionResponses =
@@ -102,14 +126,18 @@ export const findNexiCardFormFaults = (responseLog: string) => {
   const responses = sessionResponses.filter(({ url }) =>
     isNexiBuildApiUrl(url)
   );
-  const lastStatus = new Map(
-    responses.map(({ status, url }) => [url.pathname, status])
+  const lastResponses = new Map(
+    responses.map((response) => [response.url.pathname, response])
   );
-  const failed = (path: string) => (lastStatus.get(path) ?? 0) >= 500;
+  const failed = (path: string) =>
+    (lastResponses.get(path)?.status ?? 0) >= 500;
   return {
     browserCheckFailed: failed("/fe/build/check_gdi_result"),
     failedFields: [...nexiHostedFieldIds].filter((id) =>
       failed(`/fe/build/field_settings/${id}`)
+    ),
+    formSetupFailed: [...lastResponses.values()].some(
+      ({ status, url }) => status >= 500 && isNexiCardFormSetupUrl(url)
     ),
   };
 };

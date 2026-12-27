@@ -150,7 +150,7 @@ export const getAdministrationPaymentStatus = (
   attempt: Pick<
     AdministrationPaymentAttempt,
     | "amount"
-    | "failureCode"
+    | "abandoned"
     | "provider"
     | "refundState"
     | "refundedAmount"

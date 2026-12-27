@@ -1,13 +1,15 @@
-import type { DotyposWriteFailure } from "@deskohub/dotypos";
+import { DotyposService, type DotyposWriteFailure } from "@deskohub/dotypos";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import {
   findReservationOrderId,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Data, Effect, Layer, Match, Option, Predicate } from "effect";
+import { unconfirmedHoldCreationLifetime } from "@deskohub/workspace-domain/features/reservation/reservation-hold-deadline";
+import { Context, Data, Effect, Layer, Match, Predicate, Result } from "effect";
 import { toStoredInstant } from "../../../../db/instant";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
+import { holdOutcomeColumns } from "../../../reservation/backend/hold-outcome";
 import {
   type ExpectedReservationHold,
   reservationLogFields,
@@ -21,9 +23,14 @@ import {
   ProviderPaymentFinalizationService,
   providerPaymentFinalizationLogFields,
 } from "../payment/provider-payment-finalization.service";
+import { unpaidOutcomeColumns } from "../payment/unpaid-outcome";
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
-import { paymentAbandonedAfterProviderCutoffFailureCode } from "../repositories/payment-lifecycle-state";
+
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
+import {
+  findUnconfirmedHold,
+  isUnconfirmedHoldCreation,
+} from "./unconfirmed-hold-creation";
 import {
   HoldCancellationInProgress,
   UnpaidHoldRelease,
@@ -40,6 +47,19 @@ class ReservationHoldCleanupError extends Data.TaggedError(
       new ReservationHoldCleanupError({ message, cause });
   }
 }
+
+/**
+ * Dotypos shows no booking yet for a creation whose reply was lost. It may
+ * still arrive, so cleanup looks again at `recheckAt`.
+ */
+export class HoldCreationUnconfirmed extends Data.TaggedClass(
+  "HoldCreationUnconfirmed"
+)<{
+  readonly recheckAt: Temporal.Instant;
+}> {}
+
+/** The least a cleanup waits before it looks for a lost booking again. */
+const shortestRecheckMilliseconds = 60_000;
 
 /** A provider payment belongs to the order the reservation is mirrored into. */
 const requireReservationOrderId = (reservationId: WorkspaceReservationId) =>
@@ -80,6 +100,7 @@ const dueHold = (
     !reservation ||
     !dueReservationStates.has(reservation.reservationState) ||
     reservation.paymentState === "paid" ||
+    reservation.holdOutcome === "left_for_staff" ||
     !reservation.dotyposReservationId ||
     !reservation.reservationHoldExpiresAt ||
     !toStoredInstant(reservation.reservationHoldExpiresAt).equals(
@@ -100,11 +121,14 @@ const dueHold = (
  *   for, so it did nothing.
  * - `HoldCancellationInProgress`: another run's fresh claim is releasing the
  *   hold; cleanup comes back once that claim is stale.
+ * - `HoldCreationUnconfirmed`: the reply to the hold's creation was lost and
+ *   Dotypos shows no booking yet; cleanup looks again later.
  */
 export type ReservationHoldCleanupOutcome =
   | "cancelled"
   | ProviderPaymentDeferral
   | HoldCancellationInProgress
+  | HoldCreationUnconfirmed
   | "not_due"
   | "skipped";
 
@@ -120,6 +144,8 @@ export interface IReservationHoldCleanupService {
     readonly orderId: WorkspaceReservationId;
     readonly holdExpiresAt: Temporal.Instant;
     readonly checkedAt?: Temporal.Instant;
+    /** An earlier release failed, and staff may have taken the booking over. */
+    readonly retriesFailedRelease?: boolean;
   }) => Effect.Effect<
     ReservationHoldCleanupOutcome,
     ReservationHoldCleanupError
@@ -152,13 +178,12 @@ function makeReservationHoldCleanupServiceLayer(
     Effect.gen(function* () {
       const reservations = yield* WorkspaceReservationRepository;
       const paymentLifecycle = yield* PaymentLifecycleRepository;
-      const qrPayments = Option.getOrUndefined(
-        yield* Effect.serviceOption(QrPaymentRepository)
-      );
+      const qrPayments = yield* QrPaymentRepository;
       const finalization = yield* ProviderPaymentFinalizationService;
       const holdRelease = yield* UnpaidHoldRelease;
       const checkoutAnalytics = yield* CheckoutAnalytics;
       const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
+      const dotypos = yield* DotyposService;
 
       const loadOrder = (orderId: WorkspaceReservationId) =>
         reservations
@@ -180,7 +205,6 @@ function makeReservationHoldCleanupServiceLayer(
               .recordHoldCleanupSkipped({
                 id: input.orderId,
                 holdExpiredAt: input.checkedAt,
-                failureCode: "payment_outcome_unconfirmed_before_cleanup",
               })
               .pipe(
                 Effect.mapError(
@@ -191,25 +215,27 @@ function makeReservationHoldCleanupServiceLayer(
               )
           : Effect.void;
 
-      // Expires an attempt the provider verified abandoned; a skip when the
-      // attempt changed state meanwhile, nothing when the hold can go.
-      const expireAbandonedPaymentAttempt = Effect.fnUntraced(
+      // Expires an attempt the provider verified abandoned or left unfinished
+      // at the bank; a skip when the attempt changed state meanwhile, nothing
+      // when the hold can go.
+      const expireUnsettledPaymentAttempt = Effect.fnUntraced(
         function* (input: {
           readonly orderId: WorkspaceReservationId;
           readonly checkedAt?: Temporal.Instant;
           readonly paymentAttemptId: PaymentAttemptId;
+          readonly reason: "abandoned" | "bank_step_unfinished";
         }) {
-          const { orderId, paymentAttemptId } = input;
+          const { orderId, paymentAttemptId, reason } = input;
           yield* Effect.logInfo(
             "Reservation hold cancellation expiring payment attempt",
-            { reason: "abandoned" }
+            { reason }
           );
           const expired = yield* paymentLifecycle
             .markTerminal({
               id: paymentAttemptId,
               orderId: yield* requireReservationOrderId(orderId),
               state: "expired",
-              failureCode: paymentAbandonedAfterProviderCutoffFailureCode,
+              ...unpaidOutcomeColumns(reason),
             })
             .pipe(
               Effect.tapError((cause) =>
@@ -243,14 +269,16 @@ function makeReservationHoldCleanupServiceLayer(
           });
           yield* Effect.logInfo(
             "Reservation hold cancellation expired payment attempt",
-            { reason: "abandoned" }
+            { reason }
           );
           return undefined;
         }
       );
 
       // Settles a held order's pending provider payment first: the cleanup
-      // outcome when the payment keeps the hold, nothing when it can go.
+      // outcome when the payment keeps the hold, nothing when it can go. In a
+      // shared window the caller expires the payment, so an unfinished bank
+      // step is returned to it.
       const settlePendingProviderPayment = Effect.fnUntraced(function* (input: {
         readonly orderId: WorkspaceReservationId;
         readonly checkedAt?: Temporal.Instant;
@@ -302,16 +330,26 @@ function makeReservationHoldCleanupServiceLayer(
           );
           return result;
         }
-        if (result === "abandoned") {
+        if (result === "abandoned" || result === "bank_step_unfinished") {
           if (!input.sharedWindowCutoff)
-            return yield* expireAbandonedPaymentAttempt(input);
-          return undefined;
+            return yield* expireUnsettledPaymentAttempt({
+              ...input,
+              reason: result,
+            });
+          return result === "abandoned" ? undefined : result;
         }
         if (result !== "terminal") {
           yield* Effect.logWarning(
             "Reservation hold cancellation skipped: payment outcome unconfirmed"
           );
           yield* recordSkippedCleanupAttempt(input);
+          // The provider didn't answer, so the cleanup queue asks it again.
+          if (result === "provider_verification_failed") {
+            return yield* new ReservationHoldCleanupError({
+              message: "The payment provider could not be asked.",
+              cause: result,
+            });
+          }
           return "skipped" as const;
         }
         return undefined;
@@ -334,15 +372,19 @@ function makeReservationHoldCleanupServiceLayer(
       // Cleanup claims the hold, then cancels it only while Dotypos still
       // keeps it NEW. A hold Dotypos kept is left for an operator: the
       // release moved it to `cancellation_failed`, and the skip acknowledges
-      // the cleanup so nothing retries it.
+      // the queued cleanup. The nightly sweep tries it again from a day after
+      // the deadline, unless staff confirmed or changed the booking.
       const releaseExpiredHold = Effect.fnUntraced(function* (input: {
         readonly orderId: WorkspaceReservationId;
         readonly expectedHold: ExpectedReservationHold;
         readonly checkedAt?: Temporal.Instant;
+        readonly retriesFailedRelease?: boolean;
       }) {
         const outcome = yield* holdRelease
           .release({
-            reason: "hold_expired",
+            reason: input.retriesFailedRelease
+              ? "failed_release"
+              : "hold_expired",
             reservationId: input.orderId,
             expectedHold: input.expectedHold,
             holdExpiredAt: input.checkedAt,
@@ -424,6 +466,79 @@ function makeReservationHoldCleanupServiceLayer(
         return "cancelled" as const;
       });
 
+      // Settles a creation whose reply was lost. The booking Dotypos made is
+      // attached as the reservation's expired hold, so the ordinary release
+      // below decides about it: `NEW` is cancelled, a confirmed one is kept
+      // for staff. Nothing here cancels.
+      const settleUnconfirmedCreation = Effect.fnUntraced(
+        function* (
+          reservation: WorkspaceReservation,
+          holdExpiresAt: Temporal.Instant,
+          checkedAt: Temporal.Instant
+        ) {
+          const { id, updatedAt: attemptedAt } = reservation;
+          const hold = yield* findUnconfirmedHold(reservation).pipe(
+            Effect.provideService(DotyposService, dotypos)
+          );
+          if (hold.kind === "none") {
+            const lookupsEndAt = attemptedAt.add(
+              unconfirmedHoldCreationLifetime
+            );
+            if (Temporal.Instant.compare(checkedAt, lookupsEndAt) < 0) {
+              yield* Effect.logInfo(
+                "Unconfirmed reservation hold not found in Dotypos yet"
+              );
+              // Each wait doubles the time since the lost reply.
+              return new HoldCreationUnconfirmed({
+                recheckAt: checkedAt.add({
+                  milliseconds: Math.max(
+                    checkedAt.epochMilliseconds - attemptedAt.epochMilliseconds,
+                    shortestRecheckMilliseconds
+                  ),
+                }),
+              });
+            }
+            yield* reservations.expireHoldCreation({
+              id,
+              attemptedAt,
+              expiredAt: checkedAt,
+            });
+            yield* Effect.logInfo(
+              "Unconfirmed reservation hold never appeared"
+            );
+            return "skipped" as const;
+          }
+          if (hold.kind === "staff") {
+            yield* reservations.markAttachFailedCancellationRequired({
+              id,
+              claimedAt: attemptedAt,
+              dotyposReservationId: hold.record.id,
+              reservationCreatedAt: checkedAt,
+              ...holdOutcomeColumns("left_for_staff"),
+            });
+            return "skipped" as const;
+          }
+          yield* reservations.attachHold({
+            id,
+            claimedAt: attemptedAt,
+            dotyposReservationId: hold.record.id,
+            reservationCreatedAt: checkedAt,
+            reservationHoldExpiresAt: holdExpiresAt,
+          });
+          yield* Effect.logInfo("Unconfirmed reservation hold found");
+          return undefined;
+        },
+        // The customer's retry settled it first; the due check decides.
+        Effect.catchTag("WorkspaceReservationStateError", () =>
+          Effect.succeed(undefined)
+        ),
+        Effect.mapError(
+          ReservationHoldCleanupError.fromError(
+            "Unconfirmed reservation hold could not be settled."
+          )
+        )
+      );
+
       const cancelOrderHold = Effect.fn(
         "reservationHoldCleanup.cancelOrderHold"
       )(
@@ -431,27 +546,52 @@ function makeReservationHoldCleanupServiceLayer(
           readonly orderId: WorkspaceReservationId;
           readonly holdExpiresAt: Temporal.Instant;
           readonly checkedAt?: Temporal.Instant;
+          readonly retriesFailedRelease?: boolean;
         }) {
           yield* Effect.logInfo("Reservation hold cancellation started");
 
-          const active = yield* loadOrder(input.orderId);
+          const checkedAt = input.checkedAt ?? Temporal.Now.instant();
+          const loaded = yield* loadOrder(input.orderId);
+          const unconfirmed =
+            loaded &&
+            isUnconfirmedHoldCreation(loaded, checkedAt) &&
+            Temporal.Instant.compare(input.holdExpiresAt, checkedAt) <= 0;
+          if (unconfirmed) {
+            const outcome = yield* settleUnconfirmedCreation(
+              loaded,
+              input.holdExpiresAt,
+              checkedAt
+            );
+            if (outcome) return outcome;
+          }
+          const active = unconfirmed ? yield* loadOrder(input.orderId) : loaded;
+          // A try moved past the creation meanwhile, so nobody else takes it.
+          if (
+            unconfirmed &&
+            active &&
+            isUnconfirmedHoldCreation(active, checkedAt)
+          ) {
+            return new HoldCreationUnconfirmed({
+              recheckAt: checkedAt.add({
+                milliseconds: shortestRecheckMilliseconds,
+              }),
+            });
+          }
           yield* Effect.annotateLogsScoped(reservationLogFields(active));
           yield* Effect.logDebug(
             "Reservation hold cancellation active reservation loaded"
           );
-          const checkedAt = input.checkedAt ?? Temporal.Now.instant();
-          const window =
-            qrPayments && active
-              ? yield* qrPayments
-                  .findPaymentWindow(input.orderId)
-                  .pipe(
-                    Effect.mapError(
-                      ReservationHoldCleanupError.fromError(
-                        "Payment window could not be loaded."
-                      )
+          const window = active
+            ? yield* qrPayments
+                .findPaymentWindow(input.orderId)
+                .pipe(
+                  Effect.mapError(
+                    ReservationHoldCleanupError.fromError(
+                      "Payment window could not be loaded."
                     )
                   )
-              : undefined;
+                )
+            : undefined;
           const sharedHold =
             window &&
             active?.reservationHoldExpiresAt &&
@@ -481,17 +621,16 @@ function makeReservationHoldCleanupServiceLayer(
           }
 
           if (sharedHold) {
-            const card =
-              qrPayments &&
-              (yield* qrPayments
-                .findCardAttempt(input.orderId)
-                .pipe(
-                  Effect.mapError(
-                    ReservationHoldCleanupError.fromError(
-                      "Card attempt could not be loaded."
-                    )
+            let bankStepUnfinished = false;
+            const card = yield* qrPayments
+              .findCardAttempt(input.orderId)
+              .pipe(
+                Effect.mapError(
+                  ReservationHoldCleanupError.fromError(
+                    "Card attempt could not be loaded."
                   )
-                ));
+                )
+              );
             if (card) {
               const requeueRecovery =
                 active.paymentState === "expired" &&
@@ -508,7 +647,9 @@ function makeReservationHoldCleanupServiceLayer(
                   sharedWindowCutoff: window.expiresAt,
                   requeueRecovery,
                 });
-                if (outcome) return outcome;
+                bankStepUnfinished = outcome === "bank_step_unfinished";
+                if (outcome && outcome !== "bank_step_unfinished")
+                  return outcome;
               }
             }
 
@@ -516,6 +657,7 @@ function makeReservationHoldCleanupServiceLayer(
               .expirePublicPaymentWindow({
                 orderId: window.orderId,
                 checkedAt,
+                bankStepUnfinished,
               })
               .pipe(
                 Effect.mapError(
@@ -535,7 +677,7 @@ function makeReservationHoldCleanupServiceLayer(
               ...pendingPayment,
               checkedAt: input.checkedAt,
             });
-            if (settled) {
+            if (settled && settled !== "bank_step_unfinished") {
               return settled;
             }
           }
@@ -567,18 +709,46 @@ function makeReservationHoldCleanupServiceLayer(
           function* (input) {
             yield* Effect.logInfo("Expired reservation hold sweep started");
 
-            const orders = yield* reservations.selectExpiredHolds(input).pipe(
-              Effect.tapError((cause) =>
-                Effect.logError("Expired reservation hold selection failed", {
-                  cause,
-                })
-              ),
-              Effect.mapError(
-                ReservationHoldCleanupError.fromError(
-                  "Expired reservation holds could not be selected."
+            const expiredHolds = yield* reservations
+              .selectExpiredHolds(input)
+              .pipe(
+                Effect.tapError((cause) =>
+                  Effect.logError("Expired reservation hold selection failed", {
+                    cause,
+                  })
+                ),
+                Effect.mapError(
+                  ReservationHoldCleanupError.fromError(
+                    "Expired reservation holds could not be selected."
+                  )
                 )
-              )
-            );
+              );
+            // The expired holds still get their sweep when one of these fails.
+            const overdueCreations = yield* reservations
+              .selectOverdueHoldCreations(input)
+              .pipe(
+                Effect.tapError((cause) =>
+                  Effect.logError("Overdue hold creation selection failed", {
+                    cause,
+                  })
+                ),
+                Effect.orElseSucceed(() => [])
+              );
+            const failedReleases = yield* reservations
+              .selectFailedHoldReleases(input)
+              .pipe(
+                Effect.tapError((cause) =>
+                  Effect.logError("Failed hold release selection failed", {
+                    cause,
+                  })
+                ),
+                Effect.orElseSucceed(() => [])
+              );
+            const orders = [
+              ...expiredHolds,
+              ...overdueCreations,
+              ...failedReleases,
+            ];
             yield* Effect.annotateLogsScoped({ orderCount: orders.length });
             yield* Effect.logInfo(
               "Expired reservation hold sweep selection completed",
@@ -590,53 +760,72 @@ function makeReservationHoldCleanupServiceLayer(
             let skipped = 0;
             let failed = 0;
 
-            for (const order of orders) {
-              yield* Effect.logInfo(
-                "Expired reservation hold cleanup started",
-                {
-                  orderId: order.id,
+            // Each unconfirmed creation or failed release costs a lookup, so an
+            // unreachable Dotypos ends its list; the next sweep continues. A
+            // lookup that fails for its own reason keeps only its own
+            // reservation. One list's end never keeps the next from starting.
+            const lists = [
+              { holds: expiredHolds, endsWhenUnreachable: false },
+              { holds: overdueCreations, endsWhenUnreachable: true },
+              { holds: failedReleases, endsWhenUnreachable: true },
+            ];
+            for (const list of lists) {
+              for (const order of list.holds) {
+                yield* Effect.logInfo(
+                  "Expired reservation hold cleanup started",
+                  {
+                    orderId: order.id,
+                  }
+                );
+                // The selection only returns holds with a deadline.
+                if (!order.reservationHoldExpiresAt) {
+                  skipped += 1;
+                  continue;
                 }
-              );
-              // The selection only returns holds with a deadline.
-              if (!order.reservationHoldExpiresAt) {
-                skipped += 1;
-                continue;
+                const result = yield* cancelOrderHold({
+                  orderId: order.id,
+                  holdExpiresAt: order.reservationHoldExpiresAt,
+                  checkedAt: input.now,
+                  retriesFailedRelease: list.holds === failedReleases,
+                }).pipe(Effect.result);
+                yield* Match.value(result).pipe(
+                  Match.tag(
+                    "Success",
+                    Effect.fn(function* ({ success }) {
+                      if (success === "cancelled") cancelled += 1;
+                      else skipped += 1;
+                      yield* Effect.logInfo(
+                        "Expired reservation hold cleanup completed",
+                        {
+                          orderId: order.id,
+                          result: success,
+                        }
+                      );
+                    })
+                  ),
+                  Match.tag(
+                    "Failure",
+                    Effect.fn(function* ({ failure }) {
+                      failed += 1;
+                      yield* Effect.logError(
+                        "Expired reservation hold cleanup failed",
+                        {
+                          orderId: order.id,
+                          cause: failure,
+                        }
+                      );
+                    })
+                  ),
+                  Match.exhaustive
+                );
+                if (
+                  list.endsWhenUnreachable &&
+                  Result.isFailure(result) &&
+                  Predicate.isTagged(result.failure.cause, "DotyposUnavailable")
+                ) {
+                  break;
+                }
               }
-              const result = yield* cancelOrderHold({
-                orderId: order.id,
-                holdExpiresAt: order.reservationHoldExpiresAt,
-                checkedAt: input.now,
-              }).pipe(Effect.result);
-              yield* Match.value(result).pipe(
-                Match.tag(
-                  "Success",
-                  Effect.fn(function* ({ success }) {
-                    if (success === "cancelled") cancelled += 1;
-                    else skipped += 1;
-                    yield* Effect.logInfo(
-                      "Expired reservation hold cleanup completed",
-                      {
-                        orderId: order.id,
-                        result: success,
-                      }
-                    );
-                  })
-                ),
-                Match.tag(
-                  "Failure",
-                  Effect.fn(function* ({ failure }) {
-                    failed += 1;
-                    yield* Effect.logError(
-                      "Expired reservation hold cleanup failed",
-                      {
-                        orderId: order.id,
-                        cause: failure,
-                      }
-                    );
-                  })
-                ),
-                Match.exhaustive
-              );
             }
 
             const summary = { cancelled, skipped, failed };

@@ -1,8 +1,7 @@
+import type { WorkspaceEmailDetail } from "@deskohub/workspace-backend/emails/workspace-email-detail";
 import { Effect } from "effect";
 import { HttpClient } from "effect/http";
 import { meetingRoomEmailDetails } from "@/emails/_components/reservation-email-details";
-import { renderWorkspaceEmailDetailsText } from "@/emails/workspace-email-detail";
-import { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@/features/checkout/payment-fallback";
 import { isMeetingRoomWholeDayReservationDuration } from "@/features/reservation/meeting-room-reservation-duration";
 import {
   formatReservationDisplayDate,
@@ -65,11 +64,11 @@ import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-p
 import type { WorkspaceE2EProviderVerificationPermitService } from "../coordination/provider-verification-permit.service";
 import { type E2EPaymentProvider, initialE2EPaymentProvider } from "../e2e-env";
 import { tryWorkspaceE2ESync, type WorkspaceE2EError } from "../errors";
+import { waitForAppDelivery } from "../integrations/app-delivery";
 import {
   type ExpectedDiscountApplication,
   type HostedProviderSessionRow,
   markFulfillmentFailedForE2E,
-  markPreviewFulfillmentDeliveredForE2E,
   replayPaymentWebhook,
   requireProviderSessionRowAfterRedirect,
   validateDiscountApplications,
@@ -94,24 +93,35 @@ import type {
 } from "../types";
 import { isExpectedCheckoutStatusUrl, makeUrl, setSearchParams } from "../urls";
 
+/** The rows as the plain-text part of an email lists them. */
+const renderWorkspaceEmailDetailsText = (
+  details: readonly WorkspaceEmailDetail[]
+): readonly string[] =>
+  details.map(
+    ({ label, value, lines = [], note }) =>
+      `${label}: ${[value, ...lines].join(", ")}${note ? ` (${note})` : ""}`
+  );
+
 // A focused case test can supply a result only for a step with that result
 // type. The regular runner remains the default for every step.
 export type CheckoutStepRunner<A> = <R>(
   step: WorkspaceE2EStep<A, R>
 ) => Effect.Effect<A, WorkspaceE2EError, R>;
 
+export type WebhookReplayStepRunner = (
+  step: WorkspaceE2EStep<void, never, "provider-verification">
+) => Effect.Effect<
+  void,
+  WorkspaceE2EError,
+  WorkspaceE2EProviderVerificationPermitService
+>;
+
 type CheckoutFlowSteps = {
   readonly preparePayPage?: CheckoutStepRunner<CheckoutRow["reservation_id"]>;
   readonly checkoutRow?: CheckoutStepRunner<CheckoutRow>;
   readonly dotyposReservation?: CheckoutStepRunner<ValidatedDotyposReservation>;
   readonly check?: CheckoutStepRunner<unknown>;
-  readonly replayWebhook?: (
-    step: WorkspaceE2EStep<void, never, "provider-verification">
-  ) => Effect.Effect<
-    void,
-    WorkspaceE2EError,
-    WorkspaceE2EProviderVerificationPermitService
-  >;
+  readonly replayWebhook?: WebhookReplayStepRunner;
   readonly hostedPayment?: HostedCheckoutPaymentSteps;
 };
 
@@ -227,9 +237,9 @@ export const executeCheckoutFlow = (
       timeoutMs: config.timeouts.providerTransition,
     });
     yield* check({
-      execute: markPreviewFulfillmentDeliveredForE2E(datasourceConfig, orderId),
-      id: "complete-test-fulfillment",
-      timeoutMs: config.timeouts.datasource,
+      execute: waitForAppDelivery(datasourceConfig, orderId),
+      id: "wait-for-app-delivery",
+      timeoutMs: config.timeouts.appDeliveryStep,
     });
     const checkoutRow = yield* (steps.checkoutRow ?? runStep)({
       execute: validatePostgres(
@@ -571,11 +581,14 @@ const openHostedCheckout = (
   return Effect.flatMap(openSession, (browser) => {
     const launch =
       data.savedCard || options.realProviderOnly
-        ? submitPaymentAndWaitForHostedPage({
-            config,
-            paymentProvider,
-            session: browser,
-          })
+        ? explainFailedPaymentStart(
+            options.orderId,
+            submitPaymentAndWaitForHostedPage({
+              config,
+              paymentProvider,
+              session: browser,
+            })
+          )
         : submitPaymentWithConnectionFallback(options.orderId, {
             config,
             paymentProvider,
@@ -585,7 +598,6 @@ const openHostedCheckout = (
       ? observeNexiHostedNavigation(browser, launch)
       : launch;
   }).pipe(
-    (launch) => explainFailedPaymentStart(config, options.orderId, launch),
     Effect.map((hostedPaymentPage) => ({
       provider: hostedPaymentPage.provider,
       complete: (beforeAuthorization) =>
@@ -672,7 +684,7 @@ const restartSandboxRejectedPayment = (
       state.checkoutRow = yield* retireRejectedAttempt(
         orderId,
         paymentAttemptId,
-        NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE
+        { fallback: true }
       );
       yield* openPage(browser, config, statusPageUrl, {
         timeoutMs: config.timeouts.browserNavigation,

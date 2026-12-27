@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  Option,
+  Redacted,
+  Schema,
+  SchemaAST,
+} from "effect";
 import { Headers } from "effect/http";
 import { Rpc, RpcMessage, RpcSerialization } from "effect/rpc";
 import { readAccountBaseline } from "./fixtures/account-baseline";
@@ -1523,6 +1531,56 @@ const successValues = {
   "AdminPasses.changePass": [
     { passId: adminPassId, status: "completed" },
     { passId: adminPassId, status: "pending" },
+  ],
+  "AdminPasses.listHeldChanges": [
+    { total: 0, changes: [] },
+    {
+      total: 12,
+      changes: [
+        {
+          passId: adminPassId,
+          product: "unlimited",
+          change: "validity",
+          requestedAt: "2026-09-10T08:00:00Z",
+          lastAttemptAt: "2026-09-10T09:00:00Z",
+          isBeingUndone: true,
+          days: ["2026-09-12"],
+          undecidedBookings: [],
+        },
+        {
+          passId: adminPassId,
+          product: "entry-pack",
+          change: "cancel",
+          requestedAt: "2026-09-10T08:00:00Z",
+          lastAttemptAt: null,
+          isBeingUndone: false,
+          days: [],
+          undecidedBookings: [
+            { reservationId: "reservation-1", day: "2026-09-13" },
+          ],
+        },
+      ],
+    },
+  ],
+  "AdminPasses.listUnreleased": [
+    { total: 0, passes: [] },
+    {
+      total: 11,
+      passes: [
+        {
+          passId: adminPassId,
+          validFrom: "2026-09-08",
+          days: [
+            {
+              date: "2026-09-14",
+              reason: "two-bookings",
+              bookedOn: ["2026-09-14", "2026-09-17"],
+            },
+            { date: "2026-09-15", reason: "not-cancelled", bookedOn: [] },
+          ],
+        },
+      ],
+    },
   ],
   "AdminPasses.listHeldWithdrawals": [
     { total: 0, withdrawals: [] },
@@ -4117,6 +4175,8 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
+    case "AdminPasses.listHeldChanges":
+    case "AdminPasses.listUnreleased":
     case "AdminPasses.listHeldWithdrawals":
       return { request: undefined, rejected: new AdminPassesUnavailable() };
     case "AdminPasses.retryWithdrawal":
@@ -5296,6 +5356,213 @@ test("a booking cancelled in Dotypos is reported and finished, which older deplo
   ).toEqual(request);
 });
 
+describe("what a restore left unfinished, which older websites drop", () => {
+  const released = (tag: string) =>
+    tag.startsWith("AdminCustomers.")
+      ? readAdminCustomersBaseline
+      : readAdminReservationsBaseline;
+  const summary = { ...adminReservation, statusNote: "Restoration unfinished" };
+  const page = { items: [summary], page: 1, pageCount: 1, total: 1 };
+  const list = {
+    ...page,
+    dateFilterUnavailable: false,
+    dateSortUnavailable: false,
+  };
+  const detail = {
+    ...adminReservationDetail,
+    reservation: summary,
+    otherCustomerReservations: [summary],
+    sameDateReservations: [summary],
+  };
+  const restorationOwed = { email: true, invoice: true };
+
+  const codecOf = (tag: string, kind: "request-payload" | "success") => {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC ${tag}`);
+    const { codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    return codecFor(kind === "success" ? rpc.successSchema : rpc.payloadSchema);
+  };
+  const exchange = <Sent>(
+    tag: string,
+    kind: "request-payload" | "success",
+    sent: Sent
+  ) => {
+    const codec = codecOf(tag, kind);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(sent));
+    return {
+      current: Schema.decodeUnknownSync(codec)(bytes),
+      older: released(tag)(tag, kind, bytes),
+    };
+  };
+
+  test.each(["confirmed_in_dotypos", "restoration_unfinished"] as const)(
+    "%s leaves lists and details readable",
+    (restorationNoteCode) => {
+      const noted = { ...summary, restorationNoteCode };
+      for (const [tag, sent, older] of [
+        [
+          "AdminReservations.listReservations",
+          { ...list, items: [noted] },
+          list,
+        ],
+        [
+          "AdminReservations.getReservation",
+          {
+            ...detail,
+            restorationOwed,
+            reservation: noted,
+            otherCustomerReservations: [noted],
+            sameDateReservations: [noted],
+          },
+          detail,
+        ],
+        [
+          "AdminCustomers.listCustomerReservations",
+          { ...page, items: [noted] },
+          page,
+        ],
+      ] as const) {
+        expect<unknown>(exchange(tag, "success", sent)).toEqual({
+          current: sent,
+          older,
+        });
+      }
+    }
+  );
+
+  test("a declined restoration email is a field an older backend drops", () => {
+    const request = {
+      acknowledgeRefundedPayment: false,
+      reservationId: "synthetic-reservation",
+      sendRestorationEmail: false,
+    };
+    const declined = { ...request, declineOwedRestorationEmail: true };
+    expect<unknown>(
+      exchange(
+        "AdminReservations.restoreReservation",
+        "request-payload",
+        declined
+      )
+    ).toEqual({ current: declined, older: request });
+  });
+});
+
+test("a payment Nexi still holds money of is a field older websites drop", () => {
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  // What the backend sends for one: only codes released websites know.
+  const summary = {
+    ...adminReservation,
+    status: {
+      group: "attention",
+      code: "recovery_review",
+      label: "Recovery review",
+    },
+    statusNote: "Payment needs review",
+    statusNoteCode: "payment_review",
+  };
+  const list = {
+    items: [summary],
+    page: 1,
+    pageCount: 1,
+    total: 1,
+    dateFilterUnavailable: false,
+    dateSortUnavailable: false,
+  };
+  const older = {
+    ...adminReservationDetail,
+    operatorNotice: null,
+    reservation: summary,
+    otherCustomerReservations: [summary],
+    sameDateReservations: [summary],
+  };
+  const detail = {
+    ...older,
+    unsettledPayments: [
+      { paymentAttemptId: "attempt-authorized", problem: "not_captured" },
+      { paymentAttemptId: "attempt-mismatch", problem: "mismatch" },
+      { paymentAttemptId: "attempt-partly", problem: "partly_refunded" },
+    ],
+  };
+  for (const [tag, sent, read] of [
+    ["AdminReservations.listReservations", list, list],
+    ["AdminReservations.getReservation", detail, older],
+  ] as const) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC ${tag}`);
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(sent));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(sent);
+    expect<unknown>(
+      readAdminReservationsBaseline(tag, "success", bytes)
+    ).toEqual(read);
+  }
+});
+
+test("a pass payment whose money staff have to settle is a field older websites drop", () => {
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const [found] = successValues["AdminPasses.getPass"].filter(
+    ({ pass }) => pass !== undefined && pass.attempts.length > 0
+  );
+  const [listed] = successValues["AdminPasses.listPasses"].filter(
+    ({ passes }) => passes.length > 0
+  );
+  const foundPass = found?.pass;
+  if (!foundPass || !listed) {
+    throw new Error("Missing pass fixtures");
+  }
+  for (const [tag, older, sent] of [
+    [
+      "AdminPasses.listPasses",
+      listed,
+      {
+        ...listed,
+        passes: listed.passes.map((pass) => ({
+          ...pass,
+          paymentNeedsReview: true,
+        })),
+      },
+    ],
+    ...(["not_captured", "mismatch", "partly_refunded", null] as const).map(
+      (unsettledProblem) =>
+        [
+          "AdminPasses.getPass",
+          found,
+          {
+            ...found,
+            pass: {
+              ...foundPass,
+              attempts: foundPass.attempts.map((attempt) => ({
+                ...attempt,
+                unsettledProblem,
+              })),
+            },
+          },
+        ] as const
+    ),
+  ] as const) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC ${tag}`);
+    const codec = codecFor(rpc.successSchema);
+    const bytes = binary(Schema.encodeUnknownSync(codec)(sent));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(sent);
+    expect<unknown>(readAdminPassesBaseline(tag, "success", bytes)).toEqual(
+      older
+    );
+  }
+});
+
 test("a published campaign email carries its purpose, which older websites drop", () => {
   const tag = "AdminCampaigns.listPublishedEmails";
   const rpc = WorkspaceRpcs.requests.get(tag);
@@ -5529,3 +5796,39 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
     });
   }
 });
+
+/** The requests whose release switches the backend decides itself. */
+const withoutReleaseAnswers = {
+  "Account.completeProfile": "released",
+  "Account.updateProfile": "released",
+  "Avatar.commitUpload": "released",
+  "Avatar.prepareUpload": "released",
+  "Avatar.remove": "released",
+  "Checkout.applyDiscountCode": "release",
+  "Checkout.clearDiscountCode": "release",
+  "Checkout.continueReservationPayment": "release",
+  "Checkout.preparePayState": "release",
+  "Checkout.preparePaymentRetry": "release",
+  "Checkout.refreshReservationStatus": "release",
+  "Checkout.submitReservation": "release",
+  "PassesCheckout.beginEntryPack": "release",
+  "PassesCheckout.beginUnlimited": "release",
+  "PassesCheckout.pay": "release",
+  "PassesCheckout.reprice": "release",
+  "Referrals.accountSummary": "released",
+  "Referrals.acknowledgeSignupNotice": "released",
+  "WebMcp.prepareQuote": "release",
+} as const;
+
+test.each(Object.entries(withoutReleaseAnswers))(
+  "%s is readable without the caller's %s answer",
+  (tag, field) => {
+    const payload = WorkspaceRpcs.requests.get(tag)?.payloadSchema;
+    if (payload?.ast._tag !== "Objects")
+      throw new Error(`Missing request ${tag}`);
+    const answer = payload.ast.propertySignatures.find(
+      ({ name }) => name === field
+    );
+    expect(answer && SchemaAST.isOptional(answer.type)).toBe(true);
+  }
+);

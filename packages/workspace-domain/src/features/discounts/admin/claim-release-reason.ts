@@ -14,6 +14,8 @@ const claimReleaseReasonMessages: Partial<
   nexi_payment_failed: m.discountsClaimReleaseReasonPaymentFailed,
   payment_abandoned_after_provider_cutoff:
     m.discountsClaimReleaseReasonPaymentAbandoned,
+  payment_unfinished_at_bank_step:
+    m.discountsClaimReleaseReasonPaymentAbandoned,
 };
 
 /** Administration copy for why a discount claim was released. */

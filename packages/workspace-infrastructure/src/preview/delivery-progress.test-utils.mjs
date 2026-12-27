@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { sampleClosedDrain } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { removalHistory } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
-import { forgetSettingsValue } from "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
+import { forgetDatabaseValue, forgetSettingsValue } from "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { accessToken as fixtureToken } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
 import { installedRetirementProgress, retirementProgress } from "../../../../.github/actions/workspace-backend-preview/retirement-history.mjs";
 import { queueRemovalFixture } from "./preview-queue-removal.test-utils.mjs";
@@ -76,6 +76,7 @@ export const deliveryFixture = async (active = queueRemovalFixture(), number = 1
       assert.equal(url.searchParams.get("etag"),mock.resources.get(key).etag);
       // The sandbox keeps the secret under its project number and ID.
       const alias="projects/"+desired.resources.project+"/secrets/"+name.split("/secrets/")[1];
+      if (name.endsWith("-database")) forgetDatabaseValue(record);
       if (name.endsWith("-settings")) forgetSettingsValue(record);
       mock.sandbox.secrets.delete(key);
       mock.resources.delete(key);

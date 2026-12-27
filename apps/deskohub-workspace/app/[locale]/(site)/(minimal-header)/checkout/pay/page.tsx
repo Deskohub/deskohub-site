@@ -23,6 +23,8 @@ import {
 import { isOrderBoundPayState } from "@/features/checkout/backend/checkout/pay-state-contract";
 import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
+  getOrderPaymentMethods,
+  isEntryPackFunded,
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
@@ -49,6 +51,10 @@ import {
   getEarlyPerformanceRequestRequiredAt,
   isEarlyPerformanceRequestRequired,
 } from "@/features/legal/early-performance";
+import {
+  readShownPaymentDocuments,
+  type ShownPaymentDocuments,
+} from "@/features/legal/published-payment-documents.server";
 import { createNoindexedPageMetadata } from "@/features/public-pages/page-metadata";
 import { submitReservation } from "@/features/reservation/actions/submit-reservation";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
@@ -292,40 +298,30 @@ async function CheckoutPayContent({
   }
 
   const { state, reservation } = payableCheckout.checkout;
-  const { total } = PayState.summary(state);
-  const usesEntryPack =
-    "entryPack" in state.quote && state.quote.entryPack !== undefined;
-  const offersQrPayment =
-    getPayPageVariant(state) === "pay" &&
-    !usesEntryPack &&
-    !reservation.agentClientId &&
-    total.currency === "CZK" &&
-    total.value > 0 &&
-    (await getPublicReservationPaymentAccount().pipe(
-      Effect.flatMap((account) =>
-        account
-          ? readPublicPayStatePayment({ payStateToken, locale }, account).pipe(
-              Effect.provide(publicPayStateAuthorServices),
-              Effect.map((payment) => payment?.kind === "account"),
-              Effect.option,
-              Effect.map(Option.getOrElse(() => false))
-            )
-          : Effect.succeed(false)
-      ),
-      Effect.provide(publicReservationPaymentAccountServices),
-      runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
-        failureCode: "reservation_payment_methods_unavailable",
-        orElse: () => false,
-      })
-    ));
+  const usesEntryPack = isEntryPackFunded(state);
+  const offersQrPayment = await getPublicReservationPaymentAccount().pipe(
+    Effect.flatMap((account) =>
+      account
+        ? readPublicPayStatePayment({ payStateToken, locale }, account).pipe(
+            Effect.provide(publicPayStateAuthorServices),
+            Effect.map((payment) => payment?.kind === "account"),
+            Effect.option,
+            Effect.map(Option.getOrElse(() => false))
+          )
+        : Effect.succeed(false)
+    ),
+    Effect.provide(publicReservationPaymentAccountServices),
+    runWorkspaceEffectOrElse("checkout.pay.payment-methods", {
+      failureCode: "reservation_payment_methods_unavailable",
+      orElse: () => false,
+    })
+  );
 
   const savedCards =
     reservation.authorAccountId &&
-    !reservation.agentClientId &&
     !state.changedKeys &&
-    total.value > 0 &&
-    (!reservation.activePaymentAttemptId ||
-      payableCheckout.checkout.retriedAttempt) &&
+    getOrderPaymentMethods({ reservation, state, total: state.acceptedTotal })
+      .savedCard &&
     (await checkoutPaymentProviderMode.pipe(
       runWorkspaceEffect("checkout.pay.provider")
     )) !== "mock" &&
@@ -333,8 +329,13 @@ async function CheckoutPayContent({
       ? await loadCheckoutCards(reservation.authorAccountId)
       : [];
 
+  const documents = await readShownPaymentDocuments(locale).pipe(
+    runWorkspaceEffect("checkout.pay.documents")
+  );
+
   return runWithRequestLocale(() =>
     renderCheckoutPay({
+      documents,
       savedCards,
       locale,
       offersQrPayment,
@@ -348,6 +349,7 @@ async function CheckoutPayContent({
 }
 
 type CheckoutPayRenderInput = {
+  readonly documents: ShownPaymentDocuments;
   readonly savedCards: Awaited<ReturnType<typeof loadCheckoutCards>>;
   readonly locale: Locale;
   readonly offersQrPayment: boolean;
@@ -404,6 +406,7 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
         discountCodeForm={
           input.usesEntryPack ? undefined : renderDiscountCodeForm(input)
         }
+        documents={input.documents}
         freshPayUrl={payableCheckout.freshPayUrl}
         earlyPerformanceRequestRequired={earlyPerformanceRequestRequired}
         locale={locale}

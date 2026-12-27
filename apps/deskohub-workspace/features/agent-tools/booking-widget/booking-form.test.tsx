@@ -614,6 +614,29 @@ describe("BookingForm", () => {
     ).toBeNull();
   });
 
+  test("says beside the reason that the earlier booking is gone", () => {
+    const failed = (released: boolean) => {
+      cleanup();
+      renderForm({
+        check: quotedCheck(),
+        reservation: AsyncResult.fromExit(
+          Exit.fail(
+            new BookingToolFailed({
+              error: {
+                code: "entry_pack_unavailable",
+                message: "",
+                ...(released && { earlier_booking_released: true }),
+              },
+            })
+          )
+        ),
+      });
+      return alert().textContent;
+    };
+
+    expect(failed(true)).not.toBe(failed(false));
+  });
+
   test("in reservation page mode, links the prefilled reservation page instead of Reserve", () => {
     renderForm({
       mode: "reservation_page",

@@ -21,6 +21,7 @@ import {
 import { emptyPassTransferProgress } from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
+import { explainedFailureColumns } from "../../reservation/backend/hold-outcome";
 import { getPassDesksToKeep } from "../backend/pass-desks";
 import {
   endLostPassDays,
@@ -41,6 +42,7 @@ import {
 import type { PassChangeRequest } from "./pass-change";
 import { hasPassSuccessor } from "./pass-change-availability";
 import {
+  admitNewHolder,
   insertPassChange,
   lockPassForChange,
   markPassRefund,
@@ -164,7 +166,7 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
           reservationConfirmedAt: null,
           paidAt: null,
           fulfilledAt: null,
-          failureCode: null,
+          ...explainedFailureColumns(null),
           updatedAt: now,
         })
         .where(
@@ -242,26 +244,34 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
   );
 });
 
+/** `newLoginEmail` is the address of a new holder who has no login yet. */
 export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
-  function* (input: Adjustment) {
-    const { passId, change } = input;
+  function* (input: Adjustment, newLoginEmail?: string) {
+    const { passId } = input;
     const { transaction } = yield* WorkspaceDatabase;
     const actor = yield* CurrentAdministrator;
     return yield* Effect.gen(function* () {
       const replay = yield* transaction(
-        readPassChangeReplay(input, actor.accountId)
+        readPassChangeReplay(input, actor.accountId, newLoginEmail)
       );
       if (replay) return replay;
       if (
-        change._tag === "validity" &&
-        passValidityEnd(change.lastDay) > change.expectedValidUntil
+        input.change._tag === "validity" &&
+        passValidityEnd(input.change.lastDay) > input.change.expectedValidUntil
       ) {
-        return yield* beginUnlimitedExtension({ ...input, change });
+        return yield* beginUnlimitedExtension({
+          ...input,
+          change: input.change,
+        });
       }
 
       return yield* transaction(
         Effect.gen(function* () {
           const { db } = yield* WorkspaceTransaction;
+          const change =
+            input.change._tag === "reassign"
+              ? yield* admitNewHolder(input.change, newLoginEmail)
+              : input.change;
           if (change._tag === "reassign") {
             // Renewal admission for the former holder uses this same row lock.
             yield* db
@@ -299,7 +309,12 @@ export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
               validUntil: purchase.validUntil,
             });
             yield* requireNoPassSuccessor(passId);
-            return yield* insertPassChange(input, actor, now, "pending");
+            return yield* insertPassChange(
+              { ...input, change },
+              actor,
+              now,
+              "pending"
+            );
           }
           if (change.expectedValidUntil !== purchase.validUntil)
             return yield* new PassChangeRefused({ reason: "changed" });

@@ -5,7 +5,7 @@ import type {
 } from "@deskohub/nexi";
 import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
-import { Context, Data, type Duration, type Effect } from "effect";
+import { Context, Data, type Duration, Effect } from "effect";
 import type { CheckoutError } from "../checkout/checkout-error";
 import type { PaymentAttempt } from "../repositories/payment-attempt.repository";
 
@@ -14,7 +14,7 @@ export type PaymentProviderMode = PaymentProvider | "fallback";
 export type ProviderPaymentFailureCode = `${PaymentProvider}_${string}`;
 export type RetriedPaymentAttempt = Pick<
   PaymentAttempt,
-  "id" | "provider" | "state" | "failureCode"
+  "id" | "provider" | "state" | "unpaidOutcome"
 >;
 
 export interface PaymentCustomer {
@@ -65,6 +65,8 @@ export interface VerifyPayment extends PaymentReference {
   readonly amount: Money;
   readonly securityToken: string;
   readonly deadline?: Duration.Input;
+  /** Outlasts a short provider outage. Only where no customer waits. */
+  readonly patient?: boolean;
 }
 
 interface PaymentProviderOrder {
@@ -89,6 +91,17 @@ interface PaymentVerificationDetails {
   readonly providerOrderStatus?: string;
   readonly mismatches: readonly string[];
   readonly hasActivity: boolean;
+  /**
+   * The provider reports money authorized or captured, or a payment state that
+   * doesn't rule it out.
+   */
+  readonly mayHoldMoney: boolean;
+  /**
+   * The payment's money went back to the customer. A payment whose money all
+   * went back is a `failure`, and one refunded in part stays `pending`: only
+   * staff can tell what it still pays for. Neither is ever a `success`.
+   */
+  readonly moneyReturned?: "fully" | "partly" | undefined;
   /** The provider confirms that this session ended and can no longer settle. */
   readonly closedWithoutPayment?: true;
 }
@@ -116,16 +129,33 @@ export class PaymentProviderError extends Data.TaggedError(
    * data.
    */
   readonly creationFailureStatus?: string;
+  /**
+   * The provider answered the creation with a fault of its own, so it can be
+   * asked at once whether it created the order all the same.
+   */
+  readonly creationFaulted?: boolean;
   /** The provider definitely created nothing, so the attempt ends. */
   readonly creationRejection?: {
     readonly failureCode: ProviderPaymentFailureCode;
+    readonly unpaidOutcome?: "request_not_sent";
   };
-}> {}
+}> {
+  /**
+   * The payment page wasn't created and its attempt stays open, so paying
+   * again asks the provider for the page once more. A refusal ends it.
+   */
+  get pageCanBeAskedForAgain() {
+    return this.creationRejection === undefined;
+  }
+}
 
 export interface PaymentProviderAdapter {
   readonly unconfirmedSessionFailureCode: ProviderPaymentFailureCode;
   readonly prepareSession: (
-    input: PaymentSessionInput
+    input: PaymentSessionInput & {
+      /** The order of an attempt whose page was never created; else a new one. */
+      readonly providerOrderId?: string;
+    }
   ) => Effect.Effect<PreparedPaymentSession, CheckoutError>;
   readonly lookup: (
     input: PaymentReference & { readonly expectedAmount?: Money }
@@ -134,6 +164,18 @@ export interface PaymentProviderAdapter {
     input: VerifyPayment
   ) => Effect.Effect<PaymentVerification, PaymentProviderError>;
 }
+
+/** The provider's order, or `null` when the provider says it holds none. */
+export const findProviderOrder = (
+  adapter: Pick<PaymentProviderAdapter, "lookup">,
+  reference: PaymentReference
+) =>
+  adapter.lookup(reference).pipe(
+    Effect.catchIf(
+      (error) => error.notFound === true,
+      () => Effect.succeed(null)
+    )
+  );
 
 export class PaymentProviders extends Context.Service<
   PaymentProviders,

@@ -19,7 +19,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `AdminDiscounts` | `codesPage`, `customerCodeCreation`, `customerSections`, `customerVoucherCreation`, `dashboard`, `getCode`, `getVoucher`, `mutate`, `salesPage`, `vouchersPage` |
 | `AdminEmails` | `authorizeImageUpload`, `createReusableEmail`, `getReusableEmail`, `listLibrary`, `previewDraft`, `writeReusableEmail` |
 | `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
-| `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `retryWithdrawal` |
+| `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listHeldChanges`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `listUnreleased`, `retryWithdrawal` |
 | `AdminPayments` | `listFioOrderMovements`, `listFioSettlementQueue`, `listOperations`, `listOrders`, `loadOperation`, `loadOrder`, `recordFioManualRefund` |
 | `AdminReservations` | `cancelReservation`, `countReservationsNeedingAttention`, `countReservationsNeedingRefund`, `exportReservations`, `findReservationId`, `getBooking`, `getBookingBreadcrumb`, `getOverview`, `getReservation`, `getReservationActivity`, `getReservationOverview`, `getReservationProduct`, `listBookings`, `listReservations`, `mutateAccess`, `restoreReservation`, `settleWithdrawal` |
 | `AnalyticsWarehouse` | `dotyposCustomers` |
@@ -170,8 +170,8 @@ The operation reference identifies the [shared administration contract](../../..
 | `administration.restoreReservation` | `POST /reservations/:reservationId/restoration` | `admin_restore_reservation` | `reservations restore` |
 | `administration.retryReservationWithdrawal` | `POST /reservations/:reservationId/withdrawal/retry` | `admin_retry_reservation_withdrawal` | `reservations retry-withdrawal` |
 | `administration.listHeldPassWithdrawals` | `GET /passes/held-withdrawals` | `admin_list_held_pass_withdrawals` | `passes held-withdrawals` |
+| `administration.listHeldPassChanges` | `GET /passes/held-changes` | `admin_list_held_pass_changes` | `passes held-changes` |
 | `administration.retryPassWithdrawal` | `POST /passes/:passId/withdrawal/retry` | `admin_retry_pass_withdrawal` | `passes retry-withdrawal` |
-| `administration.backfillReservationProductDetails` | `POST /reservations/product-details-backfill` | `admin_backfill_reservation_product_details` | `reservations backfill-product-details` |
 | `administration.mutateReservationAccess.retry-failed` | `POST /reservations/:reservationId/access` | `admin_reservation_access_retry_failed` | `reservations retry-access` |
 | `administration.mutateReservationAccess.reissue` | `POST /reservations/:reservationId/access` | `admin_reservation_access_reissue` | `reservations refresh-access` |
 | `administration.mutateReservationAccess.confirm-provider-credential-removed` | `POST /reservations/:reservationId/access` | `admin_reservation_access_confirm_provider_credential_removed` | `reservations reconcile-access` |
@@ -263,7 +263,6 @@ The operation reference identifies the [shared administration contract](../../..
 | `administrators.listAdministrators` | `GET /administrators` | `admin_list_administrators` | `administrators list` |
 | `administrators.grantAdministrator` | `POST /administrators` | `admin_grant_administrator` | `administrators grant` |
 | `administrators.revokeAdministrator` | `DELETE /administrators/:accountId` | `admin_revoke_administrator` | `administrators revoke` |
-| `administrators.backfillLegacyAdministrator` | `POST /administrators/legacy-backfill` | `admin_backfill_legacy_administrator` | `administrators backfill-legacy` |
 
 The CLI also has `version`, `update`, `api info` and `auth`. The CLI bootstrap operations below are outside the derived administration MCP catalog. Session management after sign-in appears above.
 

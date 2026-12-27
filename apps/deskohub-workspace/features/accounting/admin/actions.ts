@@ -131,6 +131,13 @@ const retryInvoiceAction = defineAdministrationAction(
     schema: invoiceIdInputSchema,
     fallback: m.accountingInvoiceRetryDeliveryError,
     capabilities: Layer.empty,
+    publicFailure: (cause, locale) =>
+      Match.value(cause).pipe(
+        Match.tag("InvoiceEmailAlreadyAcceptedError", () =>
+          m.accountingInvoiceRetryAlreadyAccepted({}, { locale })
+        ),
+        Match.orElse(() => undefined)
+      ),
     revalidates: (
       { invoiceId },
       { reservationId }: { readonly reservationId: string | null }

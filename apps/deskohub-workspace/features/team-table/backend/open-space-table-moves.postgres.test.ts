@@ -269,9 +269,9 @@ describe.skipIf(!database)("Open Space table moves", () => {
     const move = await f.source("CONFIRMED");
     await database.pool.query(
       `insert into reservation_access_grants
-       (workspace_reservation_id, device_id, state, reservation_starts_at,
-        access_starts_at, access_ends_at, issued_at)
-       values ($1, 'synthetic-device', 'expired', now(), now(), now() + interval '1 hour', now())`,
+       (workspace_reservation_id, device_id, state, access_starts_at,
+        access_ends_at, issued_at)
+       values ($1, 'synthetic-device', 'expired', now(), now() + interval '1 hour', now())`,
       [move.reservationId]
     );
     const before = await f.local(move.reservationId);

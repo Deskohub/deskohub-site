@@ -44,10 +44,14 @@ export interface WorkspaceFeatureFlagClassificationCache {
   ) => Promise<WorkspaceFeatureFlagClassification>;
 }
 
+/** A classifier over the workspace's committed definitions snapshot. */
+export const makeWorkspaceFeatureFlagClassifier = () =>
+  makeFeatureFlagClassifier({
+    snapshot: postHogFeatureFlagSnapshot,
+  });
+
 /** Remembers this process's last complete classification across refreshes. */
-const classifyFeatureFlags = makeFeatureFlagClassifier({
-  snapshot: postHogFeatureFlagSnapshot,
-});
+const classifyFeatureFlags = makeWorkspaceFeatureFlagClassifier();
 
 const loadDefinitions = (connection: PostHogManagementConnection) =>
   Effect.suspend(() => loadPostHogFeatureFlagDefinitions(connection));
@@ -55,13 +59,14 @@ const loadDefinitions = (connection: PostHogManagementConnection) =>
 /** Classifies the workspace's flags through the runtime's cache. */
 export function classifyWorkspaceFeatureFlags(
   cache: WorkspaceFeatureFlagClassificationCache,
-  { management, overrides }: WorkspaceFeatureFlagSettings
+  { management, overrides }: WorkspaceFeatureFlagSettings,
+  classify = classifyFeatureFlags
 ): Promise<WorkspaceFeatureFlagClassification> {
   if (Option.isNone(management))
     return cache.unconfigured({ classified: true, values: overrides });
 
   return cache.configured(
-    classifyFeatureFlags({
+    classify({
       definitions: loadDefinitions(management.value),
       overrides,
     }).pipe(
