@@ -7,26 +7,37 @@ import {
   type InvoiceNumber,
 } from "@deskohub/workspace-domain/features/accounting/invoice";
 import {
+  InvoicePaymentError,
+  type RecordedInvoicePayment,
+} from "@deskohub/workspace-domain/features/accounting/invoice-payment";
+import {
   type InvoiceId,
   invoiceIdSchema,
   type ManualInvoiceProvenance,
 } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
+import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import {
+  currentPlainDate,
+  type PlainDate,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, exists } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Data, Effect, Layer, Schema } from "effect";
+import { Context, Data, Effect, Layer, Match, Schema } from "effect";
 import type { SqlError } from "effect/sql/SqlError";
 import { WorkspaceDatabase } from "../../db/database.service";
 import {
   invoiceCancellations,
   invoiceNumberCounters,
+  invoicePayments,
   invoices,
   manualInvoiceActors,
   orders,
@@ -63,6 +74,7 @@ import type {
   ReservationInvoice,
   UnreadableInvoice,
 } from "./invoice-record";
+import { getInvoiceSettlement } from "./invoice-settlement";
 import {
   isInvoiceCurrencyPayable,
   type ManualInvoiceInput,
@@ -116,6 +128,12 @@ export interface ManualInvoiceIssuance extends InvoiceIssuance {
     readonly paymentAttemptId: null;
     readonly document: ManualInvoiceDocument;
   };
+}
+
+export interface InvoicePaymentRecording {
+  readonly payment: RecordedInvoicePayment;
+  /** False when the same payment was already recorded; nothing changed. */
+  readonly changed: boolean;
 }
 
 export type InvoiceRepositoryError =
@@ -189,6 +207,23 @@ export interface IInvoiceRepository {
   readonly issueManual: (
     input: ManualInvoiceIssueInput
   ) => Effect.Effect<ManualInvoiceIssuance, InvoiceRepositoryError>;
+  /**
+   * Records that a manual invoice issued as unpaid was paid, and when. It
+   * takes the invoice row lock that cancelling takes, so an invoice is never
+   * recorded as paid after its cancellation. Repeating the recorded date
+   * changes nothing; another date is refused.
+   */
+  readonly recordPayment: (input: {
+    readonly invoiceId: InvoiceId;
+    readonly paidOn: PlainDate;
+    readonly actor: AdministrationActor;
+  }) => Effect.Effect<
+    InvoicePaymentRecording,
+    | AccountingRecordUnavailable
+    | EffectDrizzleQueryError
+    | InvoicePaymentError
+    | SqlError
+  >;
   /**
    * Finds one invoice of the Dotypos customer; another customer's invoice,
    * an unknown id, and text that is no invoice id all read as `null`.
@@ -777,6 +812,91 @@ export class InvoiceRepository extends Context.Service<
         };
       });
 
+      const recordPayment = Effect.fn("InvoiceRepository.recordPayment")(
+        function* ({
+          actor,
+          invoiceId,
+          paidOn,
+        }: Parameters<IInvoiceRepository["recordPayment"]>[0]) {
+          const refuse = (code: InvoicePaymentError["code"], message: string) =>
+            new InvoicePaymentError({ code, invoiceId, message });
+          const today = yield* currentPlainDate(
+            workspaceSiteConstants.location.timeZone
+          );
+          if (paidOn > today) {
+            return yield* refuse(
+              "payment_date_in_future",
+              "The payment date can't be in the future."
+            );
+          }
+
+          return yield* transaction(
+            Effect.gen(function* () {
+              yield* db
+                .select({ id: invoices.id })
+                .from(invoices)
+                .where(eq(invoices.id, invoiceId))
+                .for("no key update");
+              const invoice = yield* findById(invoiceId);
+              if (!invoice) {
+                return yield* refuse(
+                  "not_found",
+                  "The invoice does not exist."
+                );
+              }
+              if (invoice.cancellation) {
+                return yield* refuse(
+                  "cancelled",
+                  "A cancelled invoice can't be marked as paid."
+                );
+              }
+              const { document, recordedPayment } = invoice;
+              if (recordedPayment?.paidOn === paidOn) {
+                return {
+                  payment: recordedPayment,
+                  changed: false,
+                } satisfies InvoicePaymentRecording;
+              }
+
+              return yield* Match.value(
+                getInvoiceSettlement(document, recordedPayment)
+              ).pipe(
+                Match.tagsExhaustive({
+                  Paid: () =>
+                    Effect.fail(
+                      refuse("already_paid", "The invoice is already paid.")
+                    ),
+                  NothingDue: () =>
+                    Effect.fail(
+                      refuse(
+                        "payment_not_requested",
+                        "The invoice doesn't request a payment."
+                      )
+                    ),
+                  PaymentRequested: () =>
+                    db
+                      .insert(invoicePayments)
+                      .values({
+                        invoiceId,
+                        paidOn,
+                        recordedAt: Temporal.Now.instant(),
+                        actorAccountId: actor.administrator.accountId,
+                        actorAccountEmail: actor.administrator.email,
+                        source: actor.source,
+                      })
+                      .pipe(
+                        Effect.as({
+                          payment: { paidOn },
+                          changed: true,
+                        } satisfies InvoicePaymentRecording)
+                      ),
+                })
+              );
+            })
+          );
+        }
+      );
+
       const getSuggestedVariableSymbol = Effect.fn(
         "InvoiceRepository.getSuggestedVariableSymbol"
       )(function* () {
@@ -800,6 +920,7 @@ export class InvoiceRepository extends Context.Service<
         issue,
         issueEntryPack,
         issueManual,
+        recordPayment,
         getSuggestedVariableSymbol,
       } satisfies IInvoiceRepository;
     })

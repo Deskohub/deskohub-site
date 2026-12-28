@@ -1,3 +1,4 @@
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import { Data, Effect } from "effect";
 import type { InvoiceDocument } from "../invoice-document-schema";
 
@@ -24,9 +25,10 @@ export interface InvoicePdfFile {
 }
 
 export const renderInvoicePdfFile = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null
 ): Effect.Effect<InvoicePdfFile, InvoicePdfRenderingError> =>
-  renderInvoicePdf(document).pipe(
+  renderInvoicePdf(document, recordedPayment).pipe(
     Effect.map(
       (bytes): InvoicePdfFile => ({
         bytes,
@@ -36,8 +38,9 @@ export const renderInvoicePdfFile = (
   );
 
 export const renderInvoicePdf = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null
 ): Effect.Effect<Buffer, InvoicePdfRenderingError> =>
   Effect.flatMap(loadInvoicePdfDocument, ({ renderInvoicePdfDocument }) =>
-    renderInvoicePdfDocument(document)
+    renderInvoicePdfDocument(document, recordedPayment)
   );

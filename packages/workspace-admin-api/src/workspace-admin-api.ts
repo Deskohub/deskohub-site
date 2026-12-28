@@ -83,6 +83,8 @@ import {
   AdministrationInvoiceCustomerInput,
   AdministrationInvoiceDelivery,
   AdministrationInvoiceLine,
+  AdministrationInvoicePaymentInput,
+  AdministrationInvoicePaymentResult,
   AdministrationInvoicePaymentStatus,
   AdministrationInvoiceRetryResult,
   AdministrationInvoiceSort,
@@ -2035,6 +2037,29 @@ export const AdminCliAdministrationApi = HttpApiGroup.make("administration")
         preview: readPreview("administration.getInvoice"),
       })
     )
+  )
+  .add(
+    // Records that a manual invoice issued as unpaid was paid, which can't be
+    // undone. Repeating the same date changes nothing. Refusals carry a code:
+    // already_paid, cancelled, payment_not_requested, payment_date_in_future.
+    HttpApiEndpoint.post("markInvoicePaid", "/invoices/:invoiceId/payment", {
+      params: { invoiceId: AdministrationInvoiceId },
+      payload: AdministrationInvoicePaymentInput,
+      success: AdministrationInvoicePaymentResult,
+      error: [
+        CliMutationRejected.schema,
+        CliResourceNotFound.schema,
+        CliServiceUnavailable.schema,
+      ],
+    })
+      .annotate(HttpApi.PayloadParseOptions, administrationInputParseOptions)
+      .annotate(
+        AdministrationOperationBehavior,
+        destructiveOperation({
+          idempotent: true,
+          preview: readPreview("administration.getInvoice"),
+        })
+      )
   )
   .add(
     HttpApiEndpoint.get("listSessions", "/sessions", {

@@ -10,6 +10,7 @@ import {
   AdminInvoiceCustomerRejected,
   AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceNotFound,
+  AdminInvoicePaymentRejected,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesRpcs,
   AdminInvoicesUnavailable,
@@ -49,6 +50,7 @@ type WireRefusal =
   | AdminInvoiceCustomerRejected
   | AdminInvoiceEmailAlreadyAccepted
   | AdminInvoiceNotFound
+  | AdminInvoicePaymentRejected
   | AdminInvoiceReservationCancellationRejected;
 
 const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
@@ -58,6 +60,7 @@ const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
   error instanceof AdminInvoiceCustomerRejected ||
   error instanceof AdminInvoiceEmailAlreadyAccepted ||
   error instanceof AdminInvoiceNotFound ||
+  error instanceof AdminInvoicePaymentRejected ||
   error instanceof AdminInvoiceReservationCancellationRejected;
 
 /**
@@ -331,6 +334,32 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             InvoiceArchiveError: (error) =>
               Effect.fail(
                 new AdminInvoiceArchiveRejected({
+                  code: error.code,
+                  message: error.message,
+                })
+              ),
+          }),
+          refusedOrUnavailable
+        ),
+      "AdminInvoices.markInvoicePaid": ({ invoiceId, paidOn }) =>
+        collectCacheInvalidationQueuingFailures(
+          Effect.gen(function* () {
+            const { actor, source } = yield* currentAdministrationProvenance;
+            return yield* usingInvoices((invoices) =>
+              invoices.markPaid({
+                invoiceId,
+                paidOn,
+                actor: { source, administrator: actor },
+              })
+            );
+          })
+        ).pipe(
+          Effect.provide(sources),
+          Effect.catchTags({
+            InvoiceAdministrationNotFoundError: notFound,
+            InvoicePaymentError: (error) =>
+              Effect.fail(
+                new AdminInvoicePaymentRejected({
                   code: error.code,
                   message: error.message,
                 })

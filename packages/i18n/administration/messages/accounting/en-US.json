@@ -228,5 +228,16 @@
   "accountingInvoiceHideDescription": "Cancelled invoice {invoiceNumber} will disappear from the invoice list and from its page in this administration. It stays in the records and remains available through the Workspace administration API and dhw. It cannot be shown here again.",
   "accountingInvoiceHideConfirm": "Hide invoice",
   "accountingInvoiceHideFailed": "The invoice could not be hidden.",
-  "accountingInvoiceHideErrorNotCancelled": "Only a cancelled invoice can be hidden."
+  "accountingInvoiceHideErrorNotCancelled": "Only a cancelled invoice can be hidden.",
+  "accountingInvoiceMarkPaid": "Mark as paid",
+  "accountingInvoiceMarkPaidTitle": "Mark invoice {invoiceNumber} as paid?",
+  "accountingInvoiceMarkPaidDescription": "The invoice will show as paid on this date here, in the customer's account and in its PDF. The customer isn't notified. This cannot be undone.",
+  "accountingInvoiceMarkPaidSubmitting": "Saving…",
+  "accountingInvoiceMarkPaidSucceeded": "The invoice is marked as paid.",
+  "accountingInvoiceMarkPaidFailed": "The invoice could not be marked as paid.",
+  "accountingInvoiceMarkPaidInterrupted": "The response was interrupted. Refresh before trying again.",
+  "accountingInvoiceMarkPaidErrorCancelled": "A cancelled invoice cannot be marked as paid.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "The invoice is already paid. Refresh the page.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "This invoice does not request a payment.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "The payment date cannot be in the future."
 }

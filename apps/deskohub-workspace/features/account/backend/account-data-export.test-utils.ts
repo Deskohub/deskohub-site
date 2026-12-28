@@ -198,6 +198,7 @@ export const exportInvoice: Invoice = (() => {
     invoiceNumber: document.invoiceNumber,
     issuedAt: at("2026-08-01T08:07:00Z"),
     document,
+    recordedPayment: null,
     cancellation: {
       cancelledAt: at("2026-08-25T09:00:00Z"),
       cause: "invoice_cancellation",

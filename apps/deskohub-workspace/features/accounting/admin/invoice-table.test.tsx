@@ -23,6 +23,7 @@ mock.module("./actions", () => ({
   previewAdministrationInvoiceCancellation: async () => ({}),
   cancelAdministrationInvoice: async () => ({}),
   archiveAdministrationInvoice: async () => ({}),
+  markAdministrationInvoicePaid: async () => ({}),
 }));
 
 let InvoiceAdministrationTable: typeof import("./invoice-table").InvoiceAdministrationTable;

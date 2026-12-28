@@ -23,6 +23,7 @@ import {
   makeTestManualInvoiceDocument,
 } from "./invoice.test-utils";
 import type { InvoiceCancellationFact } from "./invoice-cancellation";
+import type { RecordedInvoicePayment } from "./invoice-payment";
 import { getInvoiceTotal } from "./invoice-settlement";
 import { invoiceIdSchema } from "./manual-invoice";
 
@@ -39,6 +40,7 @@ const summarize = (
   today = date("2026-08-25"),
   invoice: {
     readonly workspaceReservationId?: string | null;
+    readonly recordedPayment?: RecordedInvoicePayment | null;
     readonly cancellation?: InvoiceCancellationFact | null;
   } = {}
 ) =>
@@ -48,6 +50,7 @@ const summarize = (
       workspaceReservationId: invoice.workspaceReservationId ?? null,
       issuedAt,
       document,
+      recordedPayment: invoice.recordedPayment ?? null,
       cancellation: invoice.cancellation ?? null,
     },
     today
@@ -98,6 +101,17 @@ describe("customer invoice summary", () => {
     );
     expect(getCustomerInvoiceStatus(summary)).toBe("cancelled");
     expect(getCustomerInvoiceStatus(summarize(dueManual))).toBe("issued");
+  });
+
+  test("reads an overdue invoice as paid once its payment is recorded", () => {
+    const afterDueDate = date("2026-09-02");
+    const summary = summarize(dueManual, afterDueDate, {
+      recordedPayment: { paidOn: date("2026-09-02") },
+    });
+
+    expect(summarize(dueManual, afterDueDate).paymentStatus).toBe("overdue");
+    expect(getCustomerInvoiceStatus(summary)).toBe("paid");
+    expect(summary.dueDate).toBeNull();
   });
 
   test("keeps the exact total of a manual invoice, which invoices no reservation", () => {

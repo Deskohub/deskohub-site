@@ -2,6 +2,7 @@ import type { InvoiceBuyer } from "@deskohub/workspace-domain/features/accountin
 import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounting/invoice";
 import type { InvoiceCancellationCause } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { Context, Layer } from "effect";
@@ -46,6 +47,7 @@ export class CorrectiveDocuments extends Context.Service<
       readonly invoice: {
         readonly id: InvoiceId;
         readonly document: InvoiceDocument;
+        readonly recordedPayment: RecordedInvoicePayment | null;
       };
       readonly cause: InvoiceCancellationCause;
       readonly actor: AdministrationActor;

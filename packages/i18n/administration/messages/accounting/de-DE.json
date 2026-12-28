@@ -228,5 +228,16 @@
   "accountingInvoiceHideDescription": "Die stornierte Rechnung {invoiceNumber} verschwindet aus der Rechnungsliste und von ihrer Seite in dieser Administration. Sie bleibt erhalten und ist weiterhin über die API der Workspace-Administration und dhw verfügbar. Hier kann sie nicht wieder eingeblendet werden.",
   "accountingInvoiceHideConfirm": "Rechnung ausblenden",
   "accountingInvoiceHideFailed": "Die Rechnung konnte nicht ausgeblendet werden.",
-  "accountingInvoiceHideErrorNotCancelled": "Nur eine stornierte Rechnung kann ausgeblendet werden."
+  "accountingInvoiceHideErrorNotCancelled": "Nur eine stornierte Rechnung kann ausgeblendet werden.",
+  "accountingInvoiceMarkPaid": "Als bezahlt markieren",
+  "accountingInvoiceMarkPaidTitle": "Rechnung {invoiceNumber} als bezahlt markieren?",
+  "accountingInvoiceMarkPaidDescription": "Die Rechnung wird mit diesem Zahlungsdatum hier, im Kundenkonto und in der PDF-Datei als bezahlt angezeigt. Der Kunde wird nicht benachrichtigt. Diese Aktion kann nicht rückgängig gemacht werden.",
+  "accountingInvoiceMarkPaidSubmitting": "Wird gespeichert …",
+  "accountingInvoiceMarkPaidSucceeded": "Die Rechnung ist als bezahlt markiert.",
+  "accountingInvoiceMarkPaidFailed": "Die Rechnung konnte nicht als bezahlt markiert werden.",
+  "accountingInvoiceMarkPaidInterrupted": "Die Antwort wurde unterbrochen. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Eine stornierte Rechnung kann nicht als bezahlt markiert werden.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Die Rechnung ist bereits bezahlt. Laden Sie die Seite neu.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Diese Rechnung fordert keine Zahlung an.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Das Zahlungsdatum darf nicht in der Zukunft liegen."
 }

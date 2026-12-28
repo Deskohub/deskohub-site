@@ -171,6 +171,20 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
   },
   {
     args: [
+      "invoices",
+      "mark-paid",
+      "01980000-0000-7000-8000-000000000003",
+      "--paid-on",
+      "2026-11-15",
+    ],
+    operation: "administration.markInvoicePaid",
+    reads: {
+      getInvoice: () =>
+        Effect.succeed({ invoiceNumber: "WS-FV-2026-000003" } as never),
+    },
+  },
+  {
+    args: [
       "access-codes",
       "create",
       "Confirmation test",

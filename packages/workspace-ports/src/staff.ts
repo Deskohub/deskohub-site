@@ -204,6 +204,7 @@ export const staffHandoffs = {
     "AdminInvoices.getInvoicePdf": workflows.invoices,
     "AdminInvoices.getInvoicePreviewPdf": workflows.invoices,
     "AdminInvoices.listInvoices": workflows.invoices,
+    "AdminInvoices.markInvoicePaid": workflows.invoices,
     "AdminInvoices.previewInvoice": workflows.invoices,
     "AdminInvoices.previewInvoiceCancellation": workflows.invoices,
     "AdminInvoices.resendInvoice": workflows.invoices,
@@ -218,6 +219,7 @@ export const staffHandoffs = {
     "administration.resendInvoice": workflows.invoices,
     "administration.cancelInvoice": workflows.invoices,
     "administration.archiveInvoice": workflows.invoices,
+    "administration.markInvoicePaid": workflows.invoices,
   },
   operations: {
     "AdminPayments.listOperations": workflows.operations,
@@ -338,6 +340,7 @@ const staffOperationAliases = {
   "AdminDiscounts.getCode": "administration.getDiscountCode",
   "AdminDiscounts.getVoucher": "administration.getVoucher",
   "AdminInvoices.archiveInvoice": "administration.archiveInvoice",
+  "AdminInvoices.markInvoicePaid": "administration.markInvoicePaid",
   "AdminInvoices.cancelInvoice": "administration.cancelInvoice",
   "AdminInvoices.createInvoice": "administration.createInvoice",
   "AdminInvoices.getInvoice": "administration.getInvoice",

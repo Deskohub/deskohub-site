@@ -149,10 +149,20 @@ export const makeInvoiceCancellationTestKit = (
     ),
   });
 
-  /** Issues a manual invoice, sealed under `keys`' active key when given. */
+  /**
+   * Issues a manual invoice, paid unless `terms` say otherwise, sealed under
+   * `keys`' active key when given.
+   */
   const issueManualInvoice = async (
     actor: AdministrationActor,
-    keys?: IAccountingSnapshotKeyService
+    keys?: IAccountingSnapshotKeyService,
+    terms: {
+      readonly payment?: { readonly status: "due"; readonly date: string };
+      readonly lines?: readonly {
+        readonly description: string;
+        readonly price: string;
+      }[];
+    } = {}
   ) => {
     const input = Schema.decodeUnknownSync(manualInvoiceInputSchema)({
       invoiceId: randomUUID(),
@@ -176,6 +186,7 @@ export const makeInvoiceCancellationTestKit = (
         { description: "Synthetic rental", price: "1200.00" },
         { description: "Synthetic discount", price: "-200" },
       ],
+      ...terms,
       provenance: { source: "admin-ui", actor: actor.administrator.email },
     });
     const { invoice } = await run(

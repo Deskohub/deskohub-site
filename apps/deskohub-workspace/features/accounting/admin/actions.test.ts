@@ -56,6 +56,10 @@ const { InvoiceCancellationError } = await import(
 const { InvoiceArchiveError } = await import(
   "@/features/accounting/invoice-archive"
 );
+const { plainDateStringSchema } = await import("@/shared/utils/temporal");
+const { InvoicePaymentError } = await import(
+  "@/features/accounting/invoice-payment"
+);
 const { ReservationAdministrationError } = await import(
   "@/features/administration/reservation-administration.service"
 );
@@ -90,6 +94,7 @@ InvoiceAdministrationService.Live = Layer.mock(InvoiceAdministrationService, {
   get: (...args) => recordCall("get", invoices.get)(...args),
   cancel: (...args) => recordCall("cancel", invoices.cancel)(...args),
   archive: (...args) => recordCall("archive", invoices.archive)(...args),
+  markPaid: (...args) => recordCall("markPaid", invoices.markPaid)(...args),
   retry: (...args) => recordCall("retry", invoices.retry)(...args),
   create: (...args) => recordCall("create", invoices.create)(...args),
   preview: (...args) => recordCall("preview", invoices.preview)(...args),
@@ -104,6 +109,7 @@ const {
   archiveAdministrationInvoice,
   cancelAdministrationInvoice,
   createAdministrationInvoice,
+  markAdministrationInvoicePaid,
   previewAdministrationInvoice,
   previewAdministrationInvoiceCancellation,
   retryAdministrationInvoice,
@@ -452,6 +458,60 @@ describe("archiveAdministrationInvoice", () => {
     expect(result.serverError).toBe(
       m.accountingInvoiceHideErrorNotCancelled({}, { locale })
     );
+  });
+});
+
+describe("markAdministrationInvoicePaid", () => {
+  const paidOn = "2026-10-02";
+
+  test("records the payment as the verified administrator and revalidates the list and detail", async () => {
+    invoices = {
+      markPaid: () =>
+        Effect.succeed({
+          invoiceId,
+          paidOn: plainDateStringSchema.make(paidOn),
+          changed: true,
+        }),
+    };
+
+    const result = await markAdministrationInvoicePaid({ invoiceId, paidOn });
+
+    expect(calls[0]?.args[0]).toEqual({
+      invoiceId,
+      paidOn,
+      actor: { source: "admin-ui", administrator: access.administrator },
+    });
+    expect(result.data).toMatchObject({ changed: true });
+    expect(revalidatedPaths).toEqual(invoicePaths);
+  });
+
+  test("words a refusal in the operator's language", async () => {
+    invoices = {
+      markPaid: () =>
+        Effect.fail(
+          new InvoicePaymentError({
+            code: "already_paid",
+            invoiceId: invoiceIdSchema.make(invoiceId),
+            message: "English",
+          })
+        ),
+    };
+
+    const result = await markAdministrationInvoicePaid({ invoiceId, paidOn });
+
+    expect(result.serverError).toBe(
+      m.accountingInvoiceMarkPaidErrorAlreadyPaid({}, { locale })
+    );
+  });
+
+  test("refuses an impossible date before calling the service", async () => {
+    const result = await markAdministrationInvoicePaid({
+      invoiceId,
+      paidOn: "2026-02-30",
+    });
+
+    expect(result.validationErrors).toBeDefined();
+    expect(calls).toHaveLength(0);
   });
 });
 

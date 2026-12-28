@@ -106,7 +106,10 @@ export class ReservationInvoicePdfService extends Context.Service<
                 });
           }
 
-          return yield* renderInvoicePdfFile(invoice.document);
+          return yield* renderInvoicePdfFile(
+            invoice.document,
+            invoice.recordedPayment
+          );
         }
       );
 

@@ -18,6 +18,7 @@ import type {
 } from "./invoice-administration.service";
 import { InvoiceArchive } from "./invoice-archive";
 import { InvoiceCancellation } from "./invoice-cancellation-dialog";
+import { InvoicePayment } from "./invoice-payment-dialog";
 
 function InvoicePaymentStatusBadge({
   status,
@@ -103,6 +104,14 @@ export function InvoiceDetailActions({
               : m.accountingInvoiceRetryDelivery({}, { locale })}
           </Button>
         )}
+        {!invoice.cancellation &&
+          invoice.settlement._tag === "PaymentRequested" && (
+            <InvoicePayment
+              invoiceId={invoice.id}
+              invoiceNumber={invoice.invoiceNumber}
+              onPaid={setNotice}
+            />
+          )}
         {!invoice.cancellation && (
           <InvoiceCancellation
             invoiceId={invoice.id}

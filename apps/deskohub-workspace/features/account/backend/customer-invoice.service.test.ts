@@ -74,6 +74,7 @@ const dueInvoice: Invoice = {
   issuedAt: Temporal.Instant.from("2026-08-20T10:00:00Z"),
   // Due 2026-09-01.
   document: makeTestManualInvoiceDocument("en-US", "450.50"),
+  recordedPayment: null,
   cancellation: null,
   archivedAt: null,
   replacesInvoiceId: null,
@@ -88,6 +89,7 @@ const paidInvoice: Invoice = {
   invoiceNumber: coworkDocument.invoiceNumber,
   issuedAt: Temporal.Instant.from("2026-08-10T10:00:00Z"),
   document: coworkDocument,
+  recordedPayment: null,
   cancellation: null,
   archivedAt: null,
   replacesInvoiceId: null,

@@ -59,6 +59,7 @@ export const changedRecordSources = {
   "administration.resendInvoice": ["invoiceId"],
   "administration.cancelInvoice": ["invoiceId"],
   "administration.archiveInvoice": ["invoiceId"],
+  "administration.markInvoicePaid": ["invoiceId"],
 
   "administration.createStandaloneAccessCode": ["attemptId"],
 
@@ -181,6 +182,7 @@ export const changeAnswers = {
   "administration.resendInvoice": "reports-its-verdict",
   "administration.cancelInvoice": "reports-its-verdict",
   "administration.archiveInvoice": "reports-its-verdict",
+  "administration.markInvoicePaid": "reports-its-verdict",
   "administration.createStandaloneAccessCode": "reports-its-verdict",
   "administration.renameSession": "reports-its-verdict",
   "administration.revokeSession": "reports-its-verdict",
@@ -444,6 +446,7 @@ export const administrationRpcs = {
   "AdminInvoices.archiveInvoice": "change",
   "AdminInvoices.cancelInvoice": "change",
   "AdminInvoices.createInvoice": "change",
+  "AdminInvoices.markInvoicePaid": "change",
   "AdminInvoices.resendInvoice": "change",
 
   "AdminPasses.getPass": "read",

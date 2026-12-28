@@ -1,5 +1,6 @@
 import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceCancellationCause } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import {
@@ -23,19 +24,20 @@ export const makeCorrectiveDocument = (input: {
   readonly invoice: {
     readonly id: InvoiceId;
     readonly document: InvoiceDocument;
+    readonly recordedPayment: RecordedInvoicePayment | null;
   };
   readonly cause: InvoiceCancellationCause;
   readonly actor: AdministrationActor;
   readonly documentNumber: CorrectiveDocumentNumber;
   readonly issuedAt: Temporal.Instant;
 }): CorrectiveDocument => {
-  const { document } = input.invoice;
+  const { document, recordedPayment } = input.invoice;
   const total = getInvoiceTotal(document);
   const issuedAt = instantStringSchema.make(
     temporalInstantToIsoString(input.issuedAt)
   );
   const refunded =
-    getInvoiceSettlement(document)._tag === "Paid" &&
+    getInvoiceSettlement(document, recordedPayment)._tag === "Paid" &&
     BigDecimal.isPositive(BigDecimal.fromStringUnsafe(total.amount));
 
   return {

@@ -48,6 +48,7 @@ mock.module("./actions", () => ({
   previewAdministrationInvoiceCancellation: mock(),
   cancelAdministrationInvoice: mock(),
   archiveAdministrationInvoice: mock(),
+  markAdministrationInvoicePaid: mock(),
 }));
 const invoicePageData = await import("./page-data.server");
 mock.module("./page-data.server", () => ({

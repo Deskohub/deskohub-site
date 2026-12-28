@@ -132,14 +132,38 @@ describe("invoice settlement", () => {
     "settles a %s invoice",
     (_name, { document, total, settlement, status }) => {
       expect(getInvoiceTotal(document)).toEqual(total);
-      expect(getInvoiceSettlement(document)).toEqual(settlement);
+      expect(getInvoiceSettlement(document, null)).toEqual(settlement);
       expect(
         ["2026-08-31", "2026-09-01", "2026-09-02"].map((today) =>
-          getInvoicePaymentStatus(document, date(today))
+          getInvoicePaymentStatus(document, null, date(today))
         )
       ).toEqual(status);
     }
   );
+});
+
+describe("a recorded payment", () => {
+  const recorded = { paidOn: date("2026-09-10") };
+
+  test("settles an invoice issued as unpaid, also once it was overdue", () => {
+    expect(getInvoicePaymentStatus(due, null, date("2026-09-15"))).toBe(
+      "overdue"
+    );
+    expect(getInvoicePaymentStatus(due, recorded, date("2026-09-15"))).toBe(
+      "paid"
+    );
+    expect(getInvoiceSettlement(due, recorded)).toEqual(
+      InvoiceSettlement.Paid({ paidOn: recorded.paidOn, variableSymbol })
+    );
+  });
+
+  test("never replaces the date an invoice was issued as paid with", () => {
+    const paid = makeTestManualInvoiceDocument("en-US", "450", paidOn);
+
+    expect(getInvoiceSettlement(paid, recorded)).toMatchObject({
+      paidOn: paidOn.date,
+    });
+  });
 });
 
 describe("invoice total format", () => {

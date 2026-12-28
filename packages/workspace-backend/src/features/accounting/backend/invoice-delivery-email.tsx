@@ -16,7 +16,7 @@ export const renderInvoiceDeliveryEmail = (input: {
   readonly invoice: Invoice;
   readonly audience: InvoiceEmailDeliveryAudience;
 }) => {
-  const { document } = input.invoice;
+  const { document, recordedPayment } = input.invoice;
   const reference = getInvoiceEmailReference(document);
   const props: InvoiceDeliveryEmailProps = {
     invoiceNumber: input.invoice.invoiceNumber,
@@ -25,7 +25,7 @@ export const renderInvoiceDeliveryEmail = (input: {
         ? {
             ...reference,
             requestsPayment: InvoiceSettlement.$is("PaymentRequested")(
-              getInvoiceSettlement(document)
+              getInvoiceSettlement(document, recordedPayment)
             ),
           }
         : reference,

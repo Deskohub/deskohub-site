@@ -24,6 +24,7 @@ import {
 import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
 import type { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
 import type { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type { InvoicePaymentError } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import {
   makeServiceUnavailable,
   mapAdministrationApiFailure,
@@ -695,6 +696,19 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
             .pipe(mapAdministrationApiFailure(mapInvoiceArchiveFailure));
         })
       )
+      .handle(
+        "markInvoicePaid",
+        Effect.fn(function* ({ params, payload }) {
+          const { actor, source } = yield* currentAdministrationProvenance;
+          return yield* invoices
+            .markPaid({
+              invoiceId: params.invoiceId,
+              paidOn: payload.paidOn,
+              actor: { source, administrator: actor },
+            })
+            .pipe(mapAdministrationApiFailure(mapInvoicePaymentFailure));
+        })
+      )
       .handle("listSessions", listAdministrationSessions(authentication))
       .handle(
         "mutateDiscounts",
@@ -890,6 +904,21 @@ const mapInvoiceArchiveFailure = (
         code === "not_cancelled"
           ? new CliMutationRejected({ code, message })
           : invoiceNotFound()
+    ),
+    Match.orElse(makeServiceUnavailable)
+  );
+
+const mapInvoicePaymentFailure = (
+  cause: Effect.Error<ReturnType<InvoiceAdministration["markPaid"]>>
+) =>
+  Match.value(cause).pipe(
+    Match.tag("InvoiceAdministrationNotFoundError", invoiceNotFound),
+    Match.tag(
+      "InvoicePaymentError",
+      ({ code, message }: InvoicePaymentError) =>
+        code === "not_found"
+          ? invoiceNotFound()
+          : new CliMutationRejected({ code, message })
     ),
     Match.orElse(makeServiceUnavailable)
   );
