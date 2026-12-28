@@ -196,6 +196,7 @@ describe("Alchemy beta.87 surface", () => {
       schedulerWorkerRuntime,
       webhooksRuntime,
     } = sandboxConfig.serviceAccounts;
+    const production = await enqueuers(productionConfig);
     const dormant = await enqueuers(sandboxConfig);
     expect(
       Object.fromEntries(
@@ -231,14 +232,17 @@ describe("Alchemy beta.87 surface", () => {
       cacheInvalidationFrontendOrigin: "https://frontend.workspace.test",
     });
     for (const [workload, account] of [
-      ["Api", apiRuntime],
-      ["TasksWorker", tasksWorkerRuntime],
-      ["SchedulerWorker", schedulerWorkerRuntime],
-      ["Webhooks", webhooksRuntime],
-    ]) {
+      ["Api", "apiRuntime"],
+      ["TasksWorker", "tasksWorkerRuntime"],
+      ["SchedulerWorker", "schedulerWorkerRuntime"],
+      ["Webhooks", "webhooksRuntime"],
+    ] as const) {
+      expect(
+        production[`WorkspaceRecoveryWakeEnqueuer${workload}`]?.Props.member
+      ).toBe(`serviceAccount:${productionConfig.serviceAccounts[account]}`);
       expect(
         enabled[`WorkspaceCacheInvalidationEnqueuer${workload}`]?.Props.member
-      ).toBe(`serviceAccount:${account}`);
+      ).toBe(`serviceAccount:${sandboxConfig.serviceAccounts[account]}`);
     }
     expect(Object.keys(enabled)).toHaveLength(Object.keys(dormant).length + 4);
   });
@@ -301,7 +305,7 @@ describe("Alchemy beta.87 surface", () => {
       // Mobile updates grants, one enqueuer grant per queue producer and one
       // tasks invoker actAs grant per queue publisher.
       "GCP.IAM.Member": 25,
-      "GCP.CloudTasks.Queue": 7,
+      "GCP.CloudTasks.Queue": 8,
       "GCP.CloudScheduler.Job": 11,
       "GCP.Monitoring.AlertPolicy": 4,
     });
@@ -957,7 +961,7 @@ describe("Alchemy beta.87 surface", () => {
       ],
       template: {
         serviceAccount: sandboxConfig.serviceAccounts.tasksWorkerRuntime,
-        timeout: "300s",
+        timeout: "1800s",
         scaling: { minInstanceCount: 0, maxInstanceCount: 1 },
       },
     });

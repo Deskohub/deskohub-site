@@ -1,6 +1,6 @@
 import { WorkerPostHogEmailDeliveryPolling } from "@deskohub/workspace-backend/workers/posthog-email-delivery-polling";
 import { Effect, type Layer } from "effect";
-import { schedulerCronRoute } from "./worker-routes";
+import { defineSweep, schedulerCronRoute } from "./worker-routes";
 
 /**
  * The safety net for PostHog email statuses, invoked by the
@@ -9,18 +9,23 @@ import { schedulerCronRoute } from "./worker-routes";
  * signalled a change. The polling layer, and with it the PostHog, database,
  * and fulfillment config, is built per run.
  */
-export const postHogEmailDeliveriesRoute = (
+export const postHogEmailDeliveriesSweep = (
   polling: Layer.Layer<
     WorkerPostHogEmailDeliveryPolling,
     unknown
-  > = WorkerPostHogEmailDeliveryPolling.Live
+  > = WorkerPostHogEmailDeliveryPolling.Live,
+  trigger: "schedule" | "wake" = "schedule"
 ) =>
-  schedulerCronRoute({
+  defineSweep({
     path: "/api/cron/workspace/posthog-email-deliveries",
     failureMessage: "PostHog email delivery polling failed",
-    input: () => ({ trigger: "schedule" as const }),
+    input: () => ({ trigger }),
     run: (input) =>
       Effect.flatMap(WorkerPostHogEmailDeliveryPolling, (service) =>
         service.poll(input.trigger)
       ).pipe(Effect.provide(polling)),
   });
+
+export const postHogEmailDeliveriesRoute = (
+  ...args: Parameters<typeof postHogEmailDeliveriesSweep>
+) => schedulerCronRoute(postHogEmailDeliveriesSweep(...args));

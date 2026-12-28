@@ -42,6 +42,14 @@ Define each Workspace queue topic once with `defineQueueTopic({ topic, label, me
 - Both adapters select the mode with `queueDeliveryModeForStage(env.VERCEL_ENV)`, the stage `env.ts` resolves from `WORKSPACE_DEPLOYMENT_STAGE` or `VERCEL_ENV`: preview mode only for `preview`.
 - The Vercel adapter runs delivery through `defineWorkspaceTask`, bounds scheduled retries to 1 s through 1 h, and translates the action to the SDK retry directive. The SDK prints rethrown errors outside the censored logger. Only the sanitized `QueueDeliveryFailure` reaches it after the delivery function logs the original cause.
 
+## Recovery wake
+
+Production writers use the dedicated `workspace-recovery-wake` queue directly, outside the after-response collector. A future UTC minute names the task. Generation is for tracing only. No preview or sandbox publisher may send to this queue. Keep the current scheduler jobs running during rollout.
+
+To add a job, register a `RecoveryJob` in the API's `recovery-wake-route.ts`. Share its run Effect with its scheduler route. Beside its selection predicate, compute the uncapped earliest deadline without taking locks. Recheck all jobs after the final sweep because one may create work for another. Overdue rows ask for a retry in 15 minutes. Payment work still pending after a day stays selectable by the sweeps and logs an error with the job and count. It stops extending the chain. Retention, unsolicited ended-card checks and ordinary refund discovery wait for scheduled runs.
+
+The consumer runs serially on one queue dispatch at a time. Review aggregate deadlines against 30 minutes and the eight-connection pool whenever adding a job. A failed job still gets a deadline read. Unknown deadlines or a failed successor publication request redelivery. Inspect `Recovery wake completed` for counts, failures, the requesting job and the next bucket before changing schedules.
+
 ## Shared runtime
 
 `NextEffect.make({ layer })` builds its Layer once per process, on the first run, and all server boundaries share it. Each run forks the runtime's memo map. Providing a Layer the runtime already built reuses its shared instance; any other Layer a handler provides with `Effect.provide` builds per run and never leaks between concurrent requests.

@@ -81,6 +81,16 @@ export const holdCleanupRetryDuration = Duration.hours(1);
 /** Workspace Cloud Tasks queues. */
 export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   {
+    topic: "workspace-recovery-wake",
+    producers: ["api", "tasks-worker", "scheduler-worker", "webhooks"],
+    queueId: "workspace-recovery-wake",
+    handlerPath: "/api/queues/workspace/recovery-wake",
+    transportLifetime: bounded(Duration.hours(24)),
+    maxScheduleDelay: cloudTasksLimits.scheduleHorizon,
+    dispatchDeadline: cloudTasksLimits.httpAttemptDeadline,
+    deliveryKey: "future minute bucket",
+  },
+  {
     topic: "workspace-email-campaign-send",
     // The API sends and retries a campaign for an administrator.
     producers: ["scheduler-worker", "api"],

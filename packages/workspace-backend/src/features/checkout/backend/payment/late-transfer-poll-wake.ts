@@ -1,9 +1,10 @@
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import { FioPollWake } from "../fio/fio-poll-wake.service";
-import { QrPaymentRepository } from "../repositories/qr-payment.repository";
-
-const lateTransferReadSpacing = { hours: 1 } as const;
+import {
+  lateTransferReadSpacing,
+  QrPaymentRepository,
+} from "../repositories/qr-payment.repository";
 
 /**
  * Has the bank statement read for QR payments whose window closed. Polling

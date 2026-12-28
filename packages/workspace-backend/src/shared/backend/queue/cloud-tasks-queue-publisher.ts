@@ -15,6 +15,7 @@ import {
   QueuePublisher,
   type QueuePublishOutcome,
 } from "./queue-publisher";
+import { wakeDispatchSeconds } from "./recovery-wake";
 import {
   isWorkspaceQueueTopic,
   type WorkspaceQueueTopic,
@@ -88,6 +89,7 @@ const requestTimeout = Duration.seconds(10);
 /** The Cloud Tasks `Task` resource fields a publication sets. */
 type HttpTask = {
   readonly name: string;
+  readonly dispatchDeadline: string | undefined;
   /** Omitted from the JSON when undefined: deliver now. */
   readonly scheduleTime: string | undefined;
   readonly httpRequest: {
@@ -296,6 +298,10 @@ const httpTask = ({
       ({ url, body }): HttpTask => ({
         name: `${queuePath(settings, topic)}/tasks/${taskId(idempotencyKey)}`,
         scheduleTime,
+        dispatchDeadline:
+          topic === "workspace-recovery-wake"
+            ? `${wakeDispatchSeconds}s`
+            : undefined,
         httpRequest: {
           url,
           httpMethod: "POST",

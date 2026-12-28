@@ -16,6 +16,7 @@ import {
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
+import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
 import {
   type PostHogEmailDeliveryStatus,
   postHogEmailDeliveries,
@@ -150,9 +151,9 @@ export class PostHogEmailDeliveryRepository extends Context.Service<
             .from(postHogEmailDeliveries)
             .where(
               and(
-                isNull(postHogEmailDeliveries.settledAt),
+                unsettledDelivery,
                 notReadRecently,
-                trigger === "schedule"
+                trigger !== "signal"
                   ? lte(postHogEmailDeliveries.nextPollAt, now)
                   : undefined
               )
@@ -227,7 +228,7 @@ export class PostHogEmailDeliveryRepository extends Context.Service<
           })
           .where(
             and(
-              isNull(postHogEmailDeliveries.settledAt),
+              unsettledDelivery,
               lte(postHogEmailDeliveries.sentAt, now.subtract(retention))
             )
           )
@@ -295,7 +296,20 @@ export class PostHogEmailDeliveryRepository extends Context.Service<
 }
 
 const unsettled = (messageId: EmailDeliveryId): SQL | undefined =>
-  and(
-    eq(postHogEmailDeliveries.messageId, messageId),
-    isNull(postHogEmailDeliveries.settledAt)
-  );
+  and(eq(postHogEmailDeliveries.messageId, messageId), unsettledDelivery);
+
+const unsettledDelivery = isNull(postHogEmailDeliveries.settledAt);
+
+export const nextPostHogDeliveries = Effect.fn("nextPostHogDeliveries")(
+  function* (now: Temporal.Instant) {
+    const { db } = yield* WorkspaceDatabase;
+    const due = sql`least(${postHogEmailDeliveries.sentAt} + make_interval(hours => ${retention.hours}),
+    greatest(${postHogEmailDeliveries.nextPollAt}, ${postHogEmailDeliveries.lastPolledAt} + make_interval(secs => ${rereadGuard.seconds})))`;
+    return yield* readNeeds(
+      db
+        .select(recoveryNeed(now, due))
+        .from(postHogEmailDeliveries)
+        .where(unsettledDelivery)
+    );
+  }
+);

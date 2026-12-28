@@ -35,6 +35,7 @@ import {
 import { passPurchasesRoute } from "./pass-purchases-route";
 import { paymentRefundsRoute } from "./payment-refunds-route";
 import { postHogEmailDeliveriesRoute } from "./posthog-email-deliveries-route";
+import { recoveryWakeRoute } from "./recovery-wake-route";
 import {
   reservationHoldCleanupRoute,
   reservationHoldsRoute,
@@ -178,6 +179,7 @@ export const workspaceRoutes = <E, R>(
       const healthRoutes = Layer.mergeAll(
         role === "tasks-worker"
           ? Layer.mergeAll(
+              recoveryWakeRoute(stage === "preview"),
               cacheInvalidationRoute(stage === "preview"),
               emailAutomationUnitRoute(stage === "preview"),
               emailCampaignSendRoute(stage === "preview"),

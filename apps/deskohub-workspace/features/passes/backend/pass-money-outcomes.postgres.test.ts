@@ -499,6 +499,16 @@ describe.skipIf(!testDatabase)(
           expect(job.fulfilled).toEqual([]);
         });
 
+        test("an ended card without a notification gets a single follow-up after a day", async () => {
+          const pass = await insertPass(product, "failed");
+          const job = makeJob(pass);
+          await job.at(pass.now.add({ hours: 23 }), "declined");
+          expect(job.timesAsked(pass.attemptId)).toBe(0);
+          await job.at(pass.now.add({ hours: 25 }), "declined");
+          await job.at(pass.now.add({ hours: 49 }), "declined");
+          expect(job.timesAsked(pass.attemptId)).toBe(1);
+        });
+
         test("Nexi is asked once about a payment it answers as unpaid, and again after a newer notification", async () => {
           const pass = await insertPass(product, "failed");
           await insertUnsettledNotification(
@@ -528,6 +538,10 @@ describe.skipIf(!testDatabase)(
           await job.at(pass.now.add({ minutes: 6 }), "partly refunded");
           expect(await readOutcome(pass)).toBe("partly_refunded");
           await job.at(pass.now.add({ minutes: 70 }), "refunded");
+          expect(job.timesAsked(pass.attemptId)).toBe(1);
+          await job.at(pass.now.add({ hours: 25 }), "refunded");
+          await job.at(pass.now.add({ hours: 49 }), "refunded");
+          expect(job.timesAsked(pass.attemptId)).toBe(2);
           expect(await readOutcome(pass)).toBe("ended");
         });
       });

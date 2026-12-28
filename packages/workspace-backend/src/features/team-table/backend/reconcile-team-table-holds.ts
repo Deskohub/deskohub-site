@@ -6,6 +6,7 @@ import { getPlainDatesBetween } from "@deskohub/workspace-domain/shared/utils/te
 import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
+import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
 import { teamTableHoldClaims, workspaceReservations } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
@@ -37,46 +38,7 @@ export const reconcileTeamTableHolds = Effect.fn("reconcileTeamTableHolds")(
         teamTableHoldClaims,
         eq(workspaceReservations.id, teamTableHoldClaims.reservationId)
       )
-      .where(
-        or(
-          and(
-            lte(workspaceReservations.reservationHoldExpiresAt, now),
-            isNull(workspaceReservations.dotyposReservationId),
-            or(
-              and(
-                eq(workspaceReservations.reservationState, "creating_hold"),
-                sql`${workspaceReservations.reservationDetails}->>'kind' = 'table'`
-              ),
-              and(
-                eq(workspaceReservations.reservationState, "hold_expired"),
-                eq(teamTableHoldClaims.purpose, "checkout")
-              )
-            )
-          ),
-          and(
-            isNull(teamTableHoldClaims.retiredAt),
-            isNotNull(teamTableHoldClaims.cancelRequestedAt)
-          ),
-          and(
-            inArray(teamTableHoldClaims.purpose, [
-              "payment_retry",
-              "late_payment",
-            ]),
-            isNull(teamTableHoldClaims.attachedAt),
-            isNull(teamTableHoldClaims.retiredAt),
-            or(
-              lte(teamTableHoldClaims.endsAt, now),
-              and(
-                eq(teamTableHoldClaims.purpose, "payment_retry"),
-                or(
-                  isNull(teamTableHoldClaims.retryExpiresAt),
-                  lte(teamTableHoldClaims.retryExpiresAt, now)
-                )
-              )
-            )
-          )
-        )
-      )
+      .where(lte(teamHoldDue, now))
       .orderBy(
         sql`${teamTableHoldClaims.checkedAt} asc nulls first`,
         workspaceReservations.id
@@ -173,3 +135,48 @@ export const reconcileTeamTableHolds = Effect.fn("reconcileTeamTableHolds")(
     }
   }
 );
+
+const checkoutHold = and(
+  isNull(workspaceReservations.dotyposReservationId),
+  or(
+    and(
+      eq(workspaceReservations.reservationState, "creating_hold"),
+      sql`${workspaceReservations.reservationDetails}->>'kind' = 'table'`
+    ),
+    and(
+      eq(workspaceReservations.reservationState, "hold_expired"),
+      eq(teamTableHoldClaims.purpose, "checkout")
+    )
+  )
+);
+const cancelHold = and(
+  isNull(teamTableHoldClaims.retiredAt),
+  isNotNull(teamTableHoldClaims.cancelRequestedAt)
+);
+const replacementHold = and(
+  inArray(teamTableHoldClaims.purpose, ["payment_retry", "late_payment"]),
+  isNull(teamTableHoldClaims.attachedAt),
+  isNull(teamTableHoldClaims.retiredAt)
+);
+const teamHoldDue = sql`least(
+  case when ${checkoutHold} then ${workspaceReservations.reservationHoldExpiresAt} end,
+  case when ${cancelHold} then ${teamTableHoldClaims.cancelRequestedAt} end,
+  case when ${replacementHold} then least(${teamTableHoldClaims.endsAt},
+    case when ${teamTableHoldClaims.purpose} = 'payment_retry' then coalesce(${teamTableHoldClaims.retryExpiresAt}, ${workspaceReservations.createdAt}) end) end
+)`;
+
+export const nextTeamHolds = Effect.fn("nextTeamHolds")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  return yield* readNeeds(
+    db
+      .select(recoveryNeed(now, teamHoldDue, teamHoldDue))
+      .from(workspaceReservations)
+      .leftJoin(
+        teamTableHoldClaims,
+        eq(workspaceReservations.id, teamTableHoldClaims.reservationId)
+      )
+      .where(isNotNull(teamHoldDue))
+  );
+});

@@ -13,6 +13,7 @@ import {
   WorkspaceDatabase,
   WorkspaceTransaction,
 } from "../../../db/database.service";
+import { withoutRecoveryWake } from "../../../db/recovery-wake";
 import { requestBudgetSpends as spends } from "../../../db/schema";
 import { WorkspaceLocks } from "../../../db/workspace-locks";
 
@@ -68,6 +69,7 @@ export class RequestBudget extends Context.Service<
         (policy: RequestBudgetPolicy) =>
           currentInstant.pipe(
             Effect.flatMap((now) => transaction(spendBudget(policy, now))),
+            withoutRecoveryWake,
             Effect.mapError(
               (cause) =>
                 new RequestBudgetUnavailable({ key: policy.key, cause })

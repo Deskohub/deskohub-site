@@ -64,6 +64,7 @@ const attempt = (
   refundedAmountValue: null,
   refundedAt: null,
   refundCheckedAt: null,
+  endedCheckedAt: null,
   createdAt,
   updatedAt: createdAt,
 });

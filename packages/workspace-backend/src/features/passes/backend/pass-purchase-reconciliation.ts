@@ -1,3 +1,4 @@
+import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import { providerOrderAbandonmentTimeoutMinutes } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import { endedUnpaidPaymentStates } from "@deskohub/workspace-domain/features/order/order";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -6,6 +7,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -15,10 +17,20 @@ import {
   sql,
 } from "drizzle-orm";
 import { Effect, Exit } from "effect";
-import { WorkspaceDatabase } from "../../../db/database.service";
 import {
+  WorkspaceDatabase,
+  type WorkspaceDatabaseClient,
+} from "../../../db/database.service";
+import {
+  paymentRetryDue,
+  readNeeds,
+  recoveryNeed,
+} from "../../../db/recovery-need";
+import {
+  contractWithdrawals,
   entryPackGiftInvitations,
   orders,
+  passAdministrationChanges,
   passPurchases,
   paymentAttempts,
   unlimitedAutoRenewalAuthorizations,
@@ -34,7 +46,10 @@ import {
   isProviderPaymentAttempt,
   toPaymentAttempt,
 } from "../../checkout/backend/repositories/payment-attempt.repository";
-import { hasUnsettledNotification } from "../../checkout/backend/repositories/unsettled-payment-notification";
+import {
+  endedCheckDue,
+  notificationDue,
+} from "../../checkout/backend/repositories/unsettled-payment-notification";
 import { OpenSpaceTableMoves } from "../../team-table/backend/open-space-table-moves";
 import { reconcileTeamTableHolds } from "../../team-table/backend/reconcile-team-table-holds";
 import { reconcilePassChanges } from "../admin/complete-pass-change";
@@ -43,7 +58,7 @@ import {
   requireFullPassRefund,
   settlePassPurchase,
 } from "./entry-pack-settlement";
-import { checkPassPayment, isEndedPaymentCheckDue } from "./pass-payment-check";
+import { checkPassPayment, endedPassCard } from "./pass-payment-check";
 import { unfinishedPassFulfillmentStates } from "./unfinished-pass-purchase";
 import { PassDayMoves } from "./unlimited-pass-day-moves";
 import { releaseUnlimitedPassDays } from "./unlimited-pass-holds";
@@ -67,7 +82,7 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
         recoveriesRetried: 0,
       };
 
-    const retryBefore = input.now.subtract({ minutes: 5 });
+    const retryBefore = input.now.subtract(passRetry);
     const providerCreatedBefore = input.now.subtract({
       minutes: providerOrderAbandonmentTimeoutMinutes,
     });
@@ -95,29 +110,9 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
           )
           .where(
             and(
-              eq(orders.kind, "pass-purchase"),
-              eq(orders.paymentState, "pending"),
-              // Hosted-session abandonment cannot decide an ambiguous MIT.
-              notExists(
-                db
-                  .select({
-                    id: unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-                  })
-                  .from(unlimitedAutoRenewalAuthorizations)
-                  .where(
-                    eq(
-                      unlimitedAutoRenewalAuthorizations.scheduledOrderId,
-                      orders.id
-                    )
-                  )
-              ),
-              inArray(paymentAttempts.provider, providers.activeProviders),
-              inArray(paymentAttempts.state, ["created", "pending"]),
+              pendingPassPayment(db, providers.activeProviders),
               lte(orders.updatedAt, retryBefore),
-              or(
-                hasUnsettledNotification(db, { now: input.now }),
-                pageIsOverdue
-              )
+              or(lte(notificationDue(db), input.now), pageIsOverdue)
             )
           )
           .orderBy(asc(orders.updatedAt), asc(orders.id))
@@ -135,10 +130,13 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
               eq(orders.kind, "pass-purchase"),
               inArray(paymentAttempts.provider, providers.activeProviders),
               lte(orders.updatedAt, retryBefore),
-              isEndedPaymentCheckDue(db, input.now)
+              endedPassCard,
+              lte(endedCheckDue(db, true), input.now)
             )
           )
           .orderBy(
+            // Failed notifications take precedence over a historical backlog.
+            sql`(${endedCheckDue(db, false)} is null)`,
             asc(orders.updatedAt),
             asc(orders.id),
             asc(paymentAttempts.id)
@@ -156,20 +154,8 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             and(
               eq(orders.kind, "pass-purchase"),
               or(
-                and(
-                  eq(orders.paymentState, "paid"),
-                  or(
-                    inArray(
-                      orders.fulfillmentState,
-                      unfinishedPassFulfillmentStates
-                    ),
-                    entryPackGiftInvitationDue(input.now)
-                  )
-                ),
-                and(
-                  eq(orders.paymentState, "complimentary"),
-                  entryPackGiftInvitationDue(input.now)
-                )
+                buyerDue,
+                and(giftOrder, entryPackGiftInvitationDue(input.now))
               ),
               lte(orders.updatedAt, retryBefore)
             )
@@ -177,65 +163,12 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
           .orderBy(asc(orders.updatedAt), asc(orders.id))
           .limit(input.limit)
           .for("no key update", { of: orders, skipLocked: true });
-        const winningAttempt = eq(
-          orders.activePaymentAttemptId,
-          paymentAttempts.id
-        );
-        const supersededAttempt = sql`${orders.activePaymentAttemptId} is distinct from ${paymentAttempts.id}`;
-        const unpaidOrder = inArray(
-          orders.paymentState,
-          endedUnpaidPaymentStates
-        );
-        const refundedPartially = and(
-          eq(paymentAttempts.refundState, "refunded"),
-          lt(paymentAttempts.refundedAmountValue, paymentAttempts.amountValue)
-        );
         const recoveries = yield* db
           .select({ orderId: orders.id, paymentAttemptId: paymentAttempts.id })
           .from(paymentAttempts)
           .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
           .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
-          .where(
-            and(
-              eq(passPurchases.product, "unlimited"),
-              eq(paymentAttempts.state, "paid"),
-              ne(paymentAttempts.provider, "internal"),
-              lte(orders.updatedAt, retryBefore),
-              or(
-                and(
-                  supersededAttempt,
-                  or(
-                    eq(paymentAttempts.refundState, "not_required"),
-                    refundedPartially,
-                    and(
-                      eq(paymentAttempts.refundState, "required"),
-                      lt(
-                        paymentAttempts.refundTargetValue,
-                        paymentAttempts.amountValue
-                      )
-                    )
-                  )
-                ),
-                and(
-                  winningAttempt,
-                  unpaidOrder,
-                  or(
-                    eq(paymentAttempts.refundState, "not_required"),
-                    and(
-                      refundedPartially,
-                      isNull(paymentAttempts.refundTargetValue)
-                    ),
-                    and(
-                      isNull(orders.paidAt),
-                      eq(paymentAttempts.refundState, "required"),
-                      isNull(paymentAttempts.refundTargetValue)
-                    ),
-                    eq(passPurchases.status, "pending_payment")
-                  )
-                )
-              )
-            )
-          )
+          .where(and(interruptedRecovery, lte(orders.updatedAt, retryBefore)))
           .orderBy(
             asc(orders.updatedAt),
             asc(orders.id),
@@ -431,30 +364,7 @@ export const reconcileUnlimitedPassReleases = Effect.fn(
   readonly limit: number;
 }) {
   const { db, transaction } = yield* WorkspaceDatabase;
-  const expiryDue = and(
-    eq(passPurchases.status, "pending_payment"),
-    or(
-      and(
-        eq(orders.paymentState, "not_started"),
-        lte(passPurchases.holdsExpireAt, input.now)
-      ),
-      and(
-        inArray(orders.paymentState, endedUnpaidPaymentStates),
-        notExists(
-          db
-            .select({ id: paymentAttempts.id })
-            .from(paymentAttempts)
-            .where(
-              and(
-                eq(paymentAttempts.id, orders.activePaymentAttemptId),
-                eq(paymentAttempts.state, "paid")
-              )
-            )
-        )
-      )
-    )
-  );
-  const due = or(expiryDue, isUnlimitedPassReleaseDue(db));
+  const due = releaseDue(db, input.now);
   const batch = yield* db
     .select({ id: passPurchases.id })
     .from(passPurchases)
@@ -508,4 +418,198 @@ export const reconcileUnlimitedPassReleases = Effect.fn(
     );
   }
   return batch.length;
+});
+
+const passRetry = { minutes: 5 };
+const pendingPassPayment = (
+  db: WorkspaceDatabaseClient,
+  activeProviders: readonly PaymentProvider[]
+) =>
+  and(
+    eq(orders.kind, "pass-purchase"),
+    eq(orders.paymentState, "pending"),
+    // Hosted-session abandonment cannot decide an ambiguous MIT.
+    notExists(
+      db
+        .select({
+          id: unlimitedAutoRenewalAuthorizations.paymentAttemptId,
+        })
+        .from(unlimitedAutoRenewalAuthorizations)
+        .where(
+          eq(unlimitedAutoRenewalAuthorizations.scheduledOrderId, orders.id)
+        )
+    ),
+    inArray(paymentAttempts.provider, activeProviders),
+    inArray(paymentAttempts.state, ["created", "pending"])
+  );
+
+const buyerDue = and(
+  eq(orders.paymentState, "paid"),
+  inArray(orders.fulfillmentState, unfinishedPassFulfillmentStates)
+);
+const giftOrder = inArray(orders.paymentState, ["paid", "complimentary"]);
+const winningAttempt = eq(orders.activePaymentAttemptId, paymentAttempts.id);
+const supersededAttempt = sql`${orders.activePaymentAttemptId} is distinct from ${paymentAttempts.id}`;
+const unpaidOrder = inArray(orders.paymentState, endedUnpaidPaymentStates);
+const refundedPartially = and(
+  eq(paymentAttempts.refundState, "refunded"),
+  lt(paymentAttempts.refundedAmountValue, paymentAttempts.amountValue)
+);
+
+const interruptedRecovery = and(
+  eq(passPurchases.product, "unlimited"),
+  eq(paymentAttempts.state, "paid"),
+  ne(paymentAttempts.provider, "internal"),
+
+  or(
+    and(
+      supersededAttempt,
+      or(
+        eq(paymentAttempts.refundState, "not_required"),
+        refundedPartially,
+        and(
+          eq(paymentAttempts.refundState, "required"),
+          lt(paymentAttempts.refundTargetValue, paymentAttempts.amountValue)
+        )
+      )
+    ),
+    and(
+      winningAttempt,
+      unpaidOrder,
+      or(
+        eq(paymentAttempts.refundState, "not_required"),
+        and(refundedPartially, isNull(paymentAttempts.refundTargetValue)),
+        and(
+          isNull(orders.paidAt),
+          eq(paymentAttempts.refundState, "required"),
+          isNull(paymentAttempts.refundTargetValue)
+        ),
+        eq(passPurchases.status, "pending_payment")
+      )
+    )
+  )
+);
+
+const releaseDue = (db: WorkspaceDatabaseClient, now?: Temporal.Instant) => {
+  const expiryDue = and(
+    eq(passPurchases.status, "pending_payment"),
+    or(
+      and(
+        eq(orders.paymentState, "not_started"),
+        now
+          ? lte(passPurchases.holdsExpireAt, now)
+          : isNotNull(passPurchases.holdsExpireAt)
+      ),
+      and(
+        inArray(orders.paymentState, endedUnpaidPaymentStates),
+        notExists(
+          db
+            .select({ id: paymentAttempts.id })
+            .from(paymentAttempts)
+            .where(
+              and(
+                eq(paymentAttempts.id, orders.activePaymentAttemptId),
+                eq(paymentAttempts.state, "paid")
+              )
+            )
+        )
+      )
+    )
+  );
+  return or(expiryDue, isUnlimitedPassReleaseDue(db));
+};
+
+export const nextPassPurchases = Effect.fn("nextPassPurchases")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  const { activeProviders } = yield* PaymentProviders;
+  const retry = (origin: Parameters<typeof paymentRetryDue>[1]) =>
+    paymentRetryDue(orders.updatedAt, origin, passRetry.minutes);
+  const overdue = sql`coalesce(${paymentAttempts.providerOrderCreatedAt}, ${paymentAttempts.createdAt}) + make_interval(mins => ${providerOrderAbandonmentTimeoutMinutes})`;
+  const notification = endedCheckDue(db, false);
+  const gift = entryPackGiftInvitations.nextAttemptAt;
+  // The job rotates orders.updatedAt even on failure. Use the event that
+  // caused a release, including a withdrawal or change on an old pass.
+  const expiry = sql`case when ${passPurchases.status} = 'pending_payment' and ${orders.paymentState} = 'not_started'
+    then ${passPurchases.holdsExpireAt}
+    else greatest(${orders.createdAt},
+      (select max(${contractWithdrawals.submittedAt}) from ${contractWithdrawals}
+        where ${contractWithdrawals.contractKind} = 'unlimited-pass' and ${contractWithdrawals.contractId} = ${orders.id}),
+      (select max(${passAdministrationChanges.requestedAt}) from ${passAdministrationChanges}
+        where ${passAdministrationChanges.passId} = ${orders.id}),
+      (select max(${paymentAttempts.updatedAt}) from ${paymentAttempts}
+        where ${paymentAttempts.orderId} = ${orders.id})) end`;
+  return yield* readNeeds(
+    db
+      .select(
+        recoveryNeed(
+          now,
+          sql`greatest(${retry(paymentAttempts.createdAt)}, least(${overdue}, ${notificationDue(db)}))`,
+          paymentAttempts.createdAt
+        )
+      )
+      .from(orders)
+      .innerJoin(
+        paymentAttempts,
+        and(
+          eq(paymentAttempts.id, orders.activePaymentAttemptId),
+          eq(paymentAttempts.orderId, orders.id)
+        )
+      )
+      .where(pendingPassPayment(db, activeProviders)),
+    db
+      .select(
+        recoveryNeed(
+          now,
+          sql`greatest(${retry(notification)}, ${notification})`,
+          notification
+        )
+      )
+      .from(paymentAttempts)
+      .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
+      .where(
+        and(
+          eq(orders.kind, "pass-purchase"),
+          inArray(paymentAttempts.provider, activeProviders),
+          endedPassCard,
+          isNotNull(notification)
+        )
+      ),
+    db
+      .select(recoveryNeed(now, retry(orders.paidAt), orders.paidAt))
+      .from(orders)
+      .where(and(eq(orders.kind, "pass-purchase"), buyerDue)),
+    db
+      .select(
+        recoveryNeed(
+          now,
+          sql`greatest(${retry(entryPackGiftInvitations.requestedAt)}, ${gift})`,
+          entryPackGiftInvitations.requestedAt
+        )
+      )
+      .from(orders)
+      .innerJoin(
+        entryPackGiftInvitations,
+        eq(entryPackGiftInvitations.orderId, orders.id)
+      )
+      .where(and(eq(orders.kind, "pass-purchase"), giftOrder, isNotNull(gift))),
+    db
+      .select(
+        recoveryNeed(
+          now,
+          retry(paymentAttempts.updatedAt),
+          paymentAttempts.updatedAt
+        )
+      )
+      .from(paymentAttempts)
+      .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
+      .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
+      .where(interruptedRecovery),
+    db
+      .select(recoveryNeed(now, expiry, expiry))
+      .from(passPurchases)
+      .innerJoin(orders, eq(orders.id, passPurchases.id))
+      .where(and(eq(passPurchases.product, "unlimited"), releaseDue(db)))
+  );
 });

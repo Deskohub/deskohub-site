@@ -3,6 +3,7 @@ import { temporalInstantToIsoString } from "@deskohub/workspace-domain/shared/ut
 import { sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 import { WorkspaceTransaction } from "../../db/database.service";
+import { withoutRecoveryWake } from "../../db/recovery-wake";
 import type { AnnualNumberCounter } from "../../db/schema";
 
 class DocumentNumberAllocationError extends Data.TaggedError(
@@ -36,7 +37,8 @@ export const allocateAnnualNumber = Effect.fn("allocateAnnualNumber")(
         target: counter.numberingYear,
         set: { lastSequence: sql`${counter.lastSequence} + 1` },
       })
-      .returning({ sequence: counter.lastSequence });
+      .returning({ sequence: counter.lastSequence })
+      .pipe(withoutRecoveryWake);
 
     if (!allocated) {
       return yield* new DocumentNumberAllocationError({

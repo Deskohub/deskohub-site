@@ -1,41 +1,36 @@
-import { and, eq, exists, gt, lte, ne } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
 import type { WorkspaceDatabaseClient } from "../../../../db/database.service";
 import { paymentAttempts, webhookEvents } from "../../../../db/schema";
 
-/** Leaves a notification to its own delivery, which may still be running. */
-const notificationSettlesWithin = { minutes: 2 } as const;
-
-/**
- * A row condition on `payment_attempts`: its provider reported on the payment,
- * but the notification never settled, for example because the provider didn't
- * answer our lookup. The provider may not send it again.
- */
-export const hasUnsettledNotification = (
+/** Give the notification two minutes to settle. A new failed notification
+ * remains independent of the one unsolicited follow-up for an ended card. */
+export const notificationDue = (
   db: WorkspaceDatabaseClient,
-  { now, sinceLastCheck = false }: UnsettledNotificationInput
+  since?: typeof paymentAttempts.endedCheckedAt
 ) =>
-  exists(
-    db
-      .select({ id: webhookEvents.id })
-      .from(webhookEvents)
-      .where(
-        and(
-          eq(webhookEvents.provider, paymentAttempts.provider),
-          eq(webhookEvents.providerOrderId, paymentAttempts.providerOrderId),
-          ne(webhookEvents.state, "processed"),
-          lte(
-            webhookEvents.receivedAt,
-            now.subtract(notificationSettlesWithin)
-          ),
-          ...(sinceLastCheck
-            ? [gt(webhookEvents.receivedAt, paymentAttempts.refundCheckedAt)]
-            : [])
-        )
+  sql`(${db
+    .select({
+      due: sql`min(${webhookEvents.receivedAt}) + interval '2 minutes'`,
+    })
+    .from(webhookEvents)
+    .where(
+      and(
+        eq(webhookEvents.provider, paymentAttempts.provider),
+        eq(webhookEvents.providerOrderId, paymentAttempts.providerOrderId),
+        ne(webhookEvents.state, "processed"),
+        since && or(isNull(since), gt(webhookEvents.receivedAt, since))
       )
-  );
+    )})`;
 
-interface UnsettledNotificationInput {
-  readonly now: Temporal.Instant;
-  /** Only a notification newer than the last provider check counts. */
-  readonly sinceLastCheck?: boolean;
-}
+/** Only the sweep selects the one-day follow-up. Never include it in a
+ * successor. An interrupted or failed lookup has no successful check stamp. */
+export const endedCheckDue = (
+  db: WorkspaceDatabaseClient,
+  includeFollowUp: boolean
+) => {
+  const notification = notificationDue(db, paymentAttempts.endedCheckedAt);
+  if (!includeFollowUp) return notification;
+  const followUp = sql`${paymentAttempts.updatedAt} + interval '24 hours'`;
+  return sql`least(${notification}, case when ${paymentAttempts.endedCheckedAt} is null
+    or ${paymentAttempts.endedCheckedAt} < ${followUp} then ${followUp} end)`;
+};

@@ -2,6 +2,7 @@ import {
   authenticateGoogleInvoker,
   GoogleIdentityKeys,
 } from "@deskohub/google-oidc";
+import { withoutRecoveryWake } from "@deskohub/workspace-backend/db/recovery-wake";
 import { deliverCloudTask } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-delivery";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
 import type { WorkspaceQueueTopic } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
@@ -81,12 +82,20 @@ const authenticatedWorkerRoute = <E>(
  * the input `input` builds at request time and answers with the run's JSON
  * result.
  */
-export const schedulerCronRoute = <I, A, E>(options: {
+interface CronOptions<I, A, E> {
   readonly path: `/api/cron/${string}`;
   readonly failureMessage: string;
   readonly input: () => I;
   readonly run: (input: I) => Effect.Effect<A, E>;
-}) =>
+}
+
+/** The cron and recovery wake run the same operation, with fresh input. */
+export const defineSweep = <I, A, E>(options: CronOptions<I, A, E>) => ({
+  ...options,
+  runSweep: Effect.suspend(() => options.run(options.input())),
+});
+
+export const schedulerCronRoute = <I, A, E>(options: CronOptions<I, A, E>) =>
   authenticatedWorkerRoute(
     "GET",
     options.path,
@@ -98,7 +107,7 @@ export const schedulerCronRoute = <I, A, E>(options: {
         yield* Effect.logInfo("Cron job started").pipe(
           Effect.annotateLogs({ input })
         );
-        const result = yield* options.run(input);
+        const result = yield* options.run(input).pipe(withoutRecoveryWake);
         yield* Effect.logInfo("Cron job completed").pipe(
           Effect.annotateLogs({ input, result })
         );

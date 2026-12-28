@@ -24,9 +24,9 @@ import {
 
 /**
  * What asked for a poll: the PostHog webhook's signal that some email's
- * status changed, or the scheduled safety-net sweep.
+ * status changed, a recovery wake or the scheduled safety-net sweep.
  */
-export type PostHogEmailDeliveryPollTrigger = "signal" | "schedule";
+export type PostHogEmailDeliveryPollTrigger = "signal" | "schedule" | "wake";
 
 /** Why a poll stopped before reading every message it claimed. */
 export type PostHogEmailDeliveryPollStop = "rate-limited" | "unauthorized";
@@ -65,7 +65,7 @@ type PostHogFinalStatusReport = (delivery: {
 
 /** Status reads one poll keeps in flight. */
 const readConcurrency = 10;
-/** Minutes to a delivery's next read by its earlier reads; the last repeats. */
+/** Backoff during the first three hours. After that, wait six hours. */
 const backoffMinutes = [1, 2, 5, 15] as const;
 /** How long after sending a poll waits for PostHog to know an email. */
 const notFoundLimit = { hours: 24 } as const;
@@ -290,9 +290,11 @@ const reschedule = (
         pollCount: claim.pollCount + 1,
         nextPollAt: now.add({
           minutes:
-            backoffMinutes[
-              Math.min(claim.pollCount, backoffMinutes.length - 1)
-            ],
+            Temporal.Instant.compare(now, claim.sentAt.add({ hours: 3 })) >= 0
+              ? 360
+              : backoffMinutes[
+                  Math.min(claim.pollCount, backoffMinutes.length - 1)
+                ],
         }),
       })
     ),

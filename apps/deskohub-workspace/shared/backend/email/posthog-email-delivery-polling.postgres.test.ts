@@ -761,6 +761,17 @@ describe.skipIf(!database)("PostHog email delivery polling", () => {
       expect(await readDelivery(id)).toMatchObject({ pollCount: 5 });
     });
 
+    test("a wake respects the due time and backs off long pending deliveries to six hours", async () => {
+      const id = await insertDelivery({ sentAt: hoursBefore(3) });
+      await pollAt("wake", start);
+      expect(await readDelivery(id)).toMatchObject({
+        nextPollAt: minutesAfter(360),
+      });
+      expect(await pollAt("wake", minutesAfter(30))).toMatchObject({
+        polled: 0,
+      });
+    });
+
     test("a signal reads deliveries not due yet, at most every 30 seconds", async () => {
       const id = await insertDelivery({ nextPollAt: minutesAfter(10) });
 
@@ -832,6 +843,8 @@ describe.skipIf(!database)("PostHog email delivery polling", () => {
         settledAt: hoursBefore(29 * 24),
       });
 
+      await pollAt("wake", start);
+      expect(await readDelivery(old)).toBeDefined();
       await pollAt("signal", start);
       expect(await readDelivery(old)).toBeDefined();
 

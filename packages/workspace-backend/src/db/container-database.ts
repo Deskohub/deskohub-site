@@ -8,13 +8,15 @@ import {
 } from "./database-client";
 import { databasePoolTimeouts } from "./database-pool-timeouts";
 import { WorkspaceDatabaseAdvisoryLock } from "./postgres-advisory-lock";
+import { configuredWriteWake } from "./recovery-wake";
 
 const maxConnections = 8;
 
 const postgres = Layer.unwrap(
-  Config.Redacted("DATABASE_URL").pipe(
-    Effect.map((url) =>
+  Effect.all([Config.Redacted("DATABASE_URL"), configuredWriteWake]).pipe(
+    Effect.map(([url, writeWake]) =>
       databasePostgresLayer({
+        writeWake,
         connectionString: Redacted.value(url),
         maxConnections,
         applicationName: "deskohub-workspace-api",

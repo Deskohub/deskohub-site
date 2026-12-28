@@ -16,6 +16,7 @@ export const vercelQueueTopics = {
 
 export const workspaceQueueTopics = {
   ...vercelQueueTopics,
+  "workspace-recovery-wake": "/api/queues/workspace/recovery-wake",
   "workspace-cache-invalidation": "/api/queues/workspace/cache-invalidation",
 } as const;
 

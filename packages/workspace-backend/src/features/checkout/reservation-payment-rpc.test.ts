@@ -417,6 +417,7 @@ const storedAttempt: PaymentAttempt = {
   refundedAmountValue: null,
   refundedAt: null,
   refundCheckedAt: null,
+  endedCheckedAt: null,
   amount: attempt.amount,
   providerRedirectUrl: null,
   lastWebhookEventId: null,

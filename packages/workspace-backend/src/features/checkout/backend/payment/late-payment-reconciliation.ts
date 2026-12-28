@@ -2,7 +2,10 @@ import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/check
 import { currentPreciseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Duration, Effect } from "effect";
 import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
-import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
+import {
+  LatePaymentRecoveryRepository,
+  recoveryStalledAfter,
+} from "../repositories/late-payment-recovery.repository";
 import { paymentAttemptLogFields } from "../repositories/payment-attempt.repository";
 import {
   type UnreportedPaymentCheck,
@@ -16,17 +19,9 @@ import { PaymentProviders } from "./payment-provider";
 import { ProviderPaymentFinalizationService } from "./provider-payment-finalization.service";
 import { findUnsettledProblem } from "./unsettled-payment-problem";
 
-/** Leaves a new recovery to the message its payment just queued. */
-const recoveryStalledAfter = { minutes: 2 } as const;
 const recoveryBatchLimit = 50;
 
-/** Leaves an attempt that just ended to its own provider notification. */
-const unreportedAfter = { minutes: 10 } as const;
-const recentAttempt = { hours: 24 } as const;
 const recentRecheckAfter = { hours: 1 } as const;
-const recheckAfter = { hours: 6 } as const;
-/** How long after its creation a card payment may still turn out paid. */
-const unreportedLookback = { hours: 7 * 24 } as const;
 const unreportedBatchLimit = 10;
 const unreportedConcurrency = 5;
 const verificationDeadline = Duration.seconds(8);
@@ -220,11 +215,6 @@ const settleUnreportedPayments = Effect.fn(
     providers: activeProviders,
     limit: unreportedBatchLimit,
     checkedAt: now,
-    endedBefore: now.subtract(unreportedAfter),
-    createdAfter: now.subtract(unreportedLookback),
-    recentCreatedAfter: now.subtract(recentAttempt),
-    recentCheckedBefore: now.subtract(recentRecheckAfter),
-    checkedBefore: now.subtract(recheckAfter),
   });
   const [settled, failures] = yield* Effect.partition(
     checks,

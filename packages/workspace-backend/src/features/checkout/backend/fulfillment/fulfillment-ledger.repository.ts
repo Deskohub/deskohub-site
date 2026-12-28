@@ -22,7 +22,15 @@ import {
 } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer, Schema } from "effect";
-import { WorkspaceDatabase } from "../../../../db/database.service";
+import {
+  WorkspaceDatabase,
+  type WorkspaceDatabaseClient,
+} from "../../../../db/database.service";
+import {
+  paymentRetryDue,
+  readNeeds,
+  recoveryNeed,
+} from "../../../../db/recovery-need";
 import { retryDatabaseRead } from "../../../../db/retry-database-read";
 import {
   type FulfillmentState,
@@ -246,30 +254,6 @@ export class FulfillmentLedger extends Context.Service<
     Effect.gen(function* () {
       const { db } = yield* WorkspaceDatabase;
 
-      // A paid reservation whose active attempt is under late-payment
-      // recovery is fulfilled by that recovery, not by paid fulfillment.
-      const isFulfillmentBlockingLatePaymentRecovery = () =>
-        and(
-          eq(
-            latePaymentRecoveries.workspaceReservationId,
-            workspaceReservations.id
-          ),
-          eq(
-            latePaymentRecoveries.paymentAttemptId,
-            workspaceReservations.activePaymentAttemptId
-          ),
-          ne(latePaymentRecoveries.state, "recovered")
-        );
-      const isOutsideLatePaymentRecovery = () =>
-        notExists(
-          db
-            .select({
-              paymentAttemptId: latePaymentRecoveries.paymentAttemptId,
-            })
-            .from(latePaymentRecoveries)
-            .where(isFulfillmentBlockingLatePaymentRecovery())
-        );
-
       return {
         claimPaidFulfillment: Effect.fn(
           "workspaceReservations.claimPaidFulfillment"
@@ -289,7 +273,7 @@ export class FulfillmentLedger extends Context.Service<
                   "held",
                   "confirmed",
                 ]),
-                isOutsideLatePaymentRecovery(),
+                isOutsideLatePaymentRecovery(db),
                 not(isWithdrawnReservation),
                 or(
                   inArray(workspaceReservations.fulfillmentState, [
@@ -685,18 +669,8 @@ export class FulfillmentLedger extends Context.Service<
               .from(workspaceReservations)
               .where(
                 and(
-                  eq(workspaceReservations.paymentState, "paid"),
-                  inArray(workspaceReservations.reservationState, [
-                    "held",
-                    "confirmed",
-                  ]),
-                  inArray(workspaceReservations.fulfillmentState, [
-                    "not_started",
-                    "processing",
-                  ]),
-                  lte(workspaceReservations.updatedAt, input.updatedBefore),
-                  isOutsideLatePaymentRecovery(),
-                  not(isWithdrawnReservation)
+                  unfinishedPaidReservation(db),
+                  lte(workspaceReservations.updatedAt, input.updatedBefore)
                 )
               )
               .orderBy(
@@ -718,3 +692,60 @@ export class FulfillmentLedger extends Context.Service<
 
   static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }
+
+export const stalledAfter = { minutes: 5 };
+const unfinishedPaidReservation = (db: WorkspaceDatabaseClient) =>
+  and(
+    eq(workspaceReservations.paymentState, "paid"),
+    inArray(workspaceReservations.reservationState, ["held", "confirmed"]),
+    inArray(workspaceReservations.fulfillmentState, [
+      "not_started",
+      "processing",
+    ]),
+
+    isOutsideLatePaymentRecovery(db),
+    not(isWithdrawnReservation)
+  );
+
+export const nextPaidFulfillment = Effect.fn("nextPaidFulfillment")(function* (
+  now: Temporal.Instant
+) {
+  const { db } = yield* WorkspaceDatabase;
+  return yield* readNeeds(
+    db
+      .select(
+        recoveryNeed(
+          now,
+          paymentRetryDue(
+            workspaceReservations.updatedAt,
+            workspaceReservations.paidAt,
+            stalledAfter.minutes
+          ),
+          workspaceReservations.paidAt
+        )
+      )
+      .from(workspaceReservations)
+      .where(unfinishedPaidReservation(db))
+  );
+});
+
+// A paid reservation whose active attempt is under late-payment
+// recovery is fulfilled by that recovery, not by paid fulfillment.
+const isFulfillmentBlockingLatePaymentRecovery = () =>
+  and(
+    eq(latePaymentRecoveries.workspaceReservationId, workspaceReservations.id),
+    eq(
+      latePaymentRecoveries.paymentAttemptId,
+      workspaceReservations.activePaymentAttemptId
+    ),
+    ne(latePaymentRecoveries.state, "recovered")
+  );
+const isOutsideLatePaymentRecovery = (db: WorkspaceDatabaseClient) =>
+  notExists(
+    db
+      .select({
+        paymentAttemptId: latePaymentRecoveries.paymentAttemptId,
+      })
+      .from(latePaymentRecoveries)
+      .where(isFulfillmentBlockingLatePaymentRecovery())
+  );

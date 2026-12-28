@@ -55,10 +55,13 @@ message; transactional email stays on Resend. Delivery rules are in the `deskohu
   nothing of the setup and PostHog redelivers once the secret is set. A valid call is only a signal:
   the route ignores the payload, polls due rows (bounded), and answers 200.
 - `GET /api/cron/workspace/posthog-email-deliveries` runs every 15 minutes
-  (`*/15 * * * *` in `schedule-contracts.ts`) with the shared cron auth (`Bearer
-  CRON_SECRET`), as the safety net for lost or late webhook calls.
-- Polling backs off 1, 2, 5, and 15 minutes, then every 15 minutes, at most
-  100 rows a run and about 500 reads a minute (PostHog allows 600).
+  (`*/15 * * * *` in `schedule-contracts.ts`) on the private scheduler worker.
+  A production recovery wake also polls due rows. Only the scheduled run
+  deletes settled rows. A webhook signal can bypass the due time, subject
+  to the 30-second reread guard.
+- Polling backs off 1, 2, 5, and 15 minutes, then every 15 minutes until
+  three hours after sending. It then waits six hours between checks. Each run claims up to
+  100 rows and the rate limit is about 500 reads a minute (PostHog allows 600).
   `queued` and `sent` keep polling. `delivered`, `failed`, `bounced`, and
   `complained` go to the same delivery-report handlers as Resend reports
   (reservation and campaign status) and settle the row. A message that

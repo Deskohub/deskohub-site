@@ -111,6 +111,8 @@ export const paymentAttempts = pgTable(
      * first, so no attempt starves the others.
      */
     refundCheckedAt: instant("refund_checked_at"),
+    /** Successful verification after the attempt ended, never a claim. */
+    endedCheckedAt: instant("ended_checked_at"),
     amountValue: integer("amount_value").notNull(),
     amountExponent: integer("amount_exponent").notNull(),
     currency: text("currency").notNull(),
