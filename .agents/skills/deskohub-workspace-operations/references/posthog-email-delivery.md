@@ -60,7 +60,10 @@ message; transactional email stays on Resend. Delivery rules are in the `deskohu
   deletes settled rows. A webhook signal can bypass the due time, subject
   to the 30-second reread guard.
 - Polling backs off 1, 2, 5, and 15 minutes, then every 15 minutes until
-  three hours after sending. It then waits six hours between checks. Each run claims up to
+  three hours after sending. Only checks due within that window can request
+  a recovery wake. Afterward the next sweep may check a delivery once six
+  hours have elapsed. Neither these slow checks nor 30-day status expiry
+  schedule wakes. Each run claims up to
   100 rows and the rate limit is about 500 reads a minute (PostHog allows 600).
   `queued` and `sent` keep polling. `delivered`, `failed`, `bounced`, and
   `complained` go to the same delivery-report handlers as Resend reports

@@ -47,9 +47,10 @@ import {
   toPaymentAttempt,
 } from "../../checkout/backend/repositories/payment-attempt.repository";
 import {
-  endedCheckDue,
+  endedCardChecks,
   notificationDue,
 } from "../../checkout/backend/repositories/unsettled-payment-notification";
+import { holdsUnsettledProviderMoney } from "../../checkout/backend/repositories/unsettled-provider-money";
 import { OpenSpaceTableMoves } from "../../team-table/backend/open-space-table-moves";
 import { reconcileTeamTableHolds } from "../../team-table/backend/reconcile-team-table-holds";
 import { reconcilePassChanges } from "../admin/complete-pass-change";
@@ -118,6 +119,7 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
           .orderBy(asc(orders.updatedAt), asc(orders.id))
           .limit(input.limit)
           .for("no key update", { of: orders, skipLocked: true });
+        const checks = endedCardChecks(db, input.now);
         const ended = yield* db
           .select({
             orderId: orders.id,
@@ -131,18 +133,35 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
               inArray(paymentAttempts.provider, providers.activeProviders),
               lte(orders.updatedAt, retryBefore),
               endedPassCard,
-              lte(endedCheckDue(db, true), input.now)
+              lte(checks.sweep, input.now)
             )
           )
           .orderBy(
-            // Failed notifications take precedence over a historical backlog.
-            sql`(${endedCheckDue(db, false)} is null)`,
+            // Never let ordinary follow-ups crowd out held money or notifications.
+            sql`case when ${holdsUnsettledProviderMoney} or ${checks.notification} is not null then 0 else 1 end`,
             asc(orders.updatedAt),
             asc(orders.id),
             asc(paymentAttempts.id)
           )
           .limit(input.limit)
           .for("no key update", { of: orders, skipLocked: true });
+        // The order claim lasts five minutes. Reserve the full hour for held
+        // money even when a provider call fails or the worker dies.
+        if (ended.length > 0) {
+          yield* db
+            .update(paymentAttempts)
+            .set({ refundCheckedAt: input.now })
+            .where(
+              and(
+                inArray(
+                  paymentAttempts.id,
+                  ended.map(({ paymentAttemptId }) => paymentAttemptId)
+                ),
+                endedPassCard,
+                holdsUnsettledProviderMoney
+              )
+            );
+        }
         const unfulfilled = yield* db
           .select({ orderId: orders.id })
           .from(orders)
@@ -527,7 +546,7 @@ export const nextPassPurchases = Effect.fn("nextPassPurchases")(function* (
   const retry = (origin: Parameters<typeof paymentRetryDue>[1]) =>
     paymentRetryDue(orders.updatedAt, origin, passRetry.minutes);
   const overdue = sql`coalesce(${paymentAttempts.providerOrderCreatedAt}, ${paymentAttempts.createdAt}) + make_interval(mins => ${providerOrderAbandonmentTimeoutMinutes})`;
-  const notification = endedCheckDue(db, false);
+  const { notification } = endedCardChecks(db, now);
   const gift = entryPackGiftInvitations.nextAttemptAt;
   // The job rotates orders.updatedAt even on failure. Use the event that
   // caused a release, including a withdrawal or change on an old pass.

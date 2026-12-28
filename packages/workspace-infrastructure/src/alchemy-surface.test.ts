@@ -11,6 +11,7 @@ import * as Storage from "@alchemy.run/gcp/Storage";
 import { testEmailAddress } from "@deskohub/test-email";
 import { isOutput } from "alchemy/Output";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -1061,6 +1062,18 @@ describe("Alchemy beta.87 surface", () => {
         },
       ],
     });
+  });
+
+  test("the production tasks worker covers the longest Cloud Tasks dispatch deadline", () => {
+    const worker = workerServiceProps(productionConfig, "tasks-worker", digest);
+    const timeout = worker.template?.timeout;
+    expect(timeout).toMatch(/^\d+s$/);
+    const longest = Math.max(
+      ...workspaceQueueContracts.map(({ dispatchDeadline }) =>
+        Duration.toSeconds(dispatchDeadline)
+      )
+    );
+    expect(Number(timeout?.slice(0, -1))).toBeGreaterThanOrEqual(longest);
   });
 
   test("workers accept the invokers their queues and schedules sign as", () => {

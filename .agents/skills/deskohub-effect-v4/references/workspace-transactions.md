@@ -18,7 +18,7 @@ Open a Workspace transaction only with `transaction` from the database service: 
 
 The container pool wraps Drizzle's `unsafe` statements. The first write starts a Cloud Tasks publication on a separate fiber with no database access. The outer transaction joins it before COMMIT, including writes inside savepoints. A bare write uses an explicit transaction. A rollback may leave an empty wake. If the task is within 30 seconds of dispatch at the join, arm a later minute. Keep the one-second timeout, post-commit retry and scheduled fallback. A blocked COMMIT can still outlast that margin.
 
-Use `withoutRecoveryWake` narrowly for pure counters or caches such as RequestBudget. The cron and recovery consumers already apply it across their service calls. Read-only queries, including locking reads, stay silent. A new SQL execution path must exercise the pre-commit test in `db/recovery-wake.postgres.test.ts`. Better Auth has a separate pool and its own scheduled housekeeping.
+Use `withoutRecoveryWake` only around bookkeeping that cannot create work for a sweep. Examples include RequestBudget, CLI last-use and assistant provenance stamps, Fio poll cursors and PostHog claim stamps. Keep actual settlement, notification tracking and delivery-report handler writes outside these exclusions. The cron and recovery consumers already apply it across their service calls. Read-only queries, including locking reads, stay silent. A new SQL execution path must exercise the pre-commit test in `db/recovery-wake.postgres.test.ts`. Better Auth has a separate pool and its own scheduled housekeeping.
 
 ## Write with the caller
 

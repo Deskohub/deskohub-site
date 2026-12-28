@@ -595,21 +595,53 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       expect(cancelReservation).not.toHaveBeenCalled();
     });
 
-    test.each(["declined", "authorized", "wrong amount"] as const)(
-      "checks the ended card once after a day when the provider reports %s",
+    test("a declined card gets one successful check after a day", async () => {
+      const payment = await insertEndedCard({ reservation: "cancelled" });
+      answers.set(`order-${payment.attemptId}`, "declined");
+      const before = await read(payment);
+      await sweep(-5);
+      expect(lookups).toHaveLength(0);
+      await sweep();
+      await sweep(61);
+      await sweep(60 * 24);
+      expect(lookups).toHaveLength(1);
+      expect(await read(payment)).toEqual(before);
+      expect(queue.published()).toEqual([]);
+    });
+
+    test("an old attempt waits for fresh notification evidence and an unanswered notification ages out", async () => {
+      const payment = await insertEndedCard({ reservation: "cancelled" });
+      const order = `order-${payment.attemptId}`;
+      answers.set(order, "unreachable");
+      await sweep(7 * 24 * 60);
+      expect(lookups).toHaveLength(0);
+      await insertUnsettledNotification(
+        payment.attemptId,
+        "failed",
+        -7 * 24 * 60
+      );
+      await sweep(7 * 24 * 60 + 3);
+      // A single unsuccessful provider check makes transport retries.
+      const calls = lookups.length;
+      expect(calls).toBeGreaterThan(0);
+      await sweep(14 * 24 * 60 + 3);
+      expect(lookups).toHaveLength(calls);
+    });
+
+    test.each(["authorized", "wrong amount"] as const)(
+      "rechecks a %s payment hourly, then recovers a capture without a notification",
       async (answer) => {
         const payment = await insertEndedCard({ reservation: "cancelled" });
         answers.set(`order-${payment.attemptId}`, answer);
-        const before = await read(payment);
-
-        await sweep(-5);
-        expect(lookups).toHaveLength(0);
         await sweep();
-        await sweep(61);
-        await sweep(60 * 24);
+        await sweep(30);
         expect(lookups).toHaveLength(1);
-        expect(await read(payment)).toEqual(before);
-        expect(queue.published()).toEqual([]);
+        await sweep(61);
+        expect(lookups).toHaveLength(2);
+        reportPaid(payment.attemptId);
+        await sweep(122);
+        await deliverRecoveries();
+        expect(await read(payment)).toMatchObject(refunded);
       }
     );
 
@@ -634,17 +666,20 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         const item = { queued: true, group: "attention", problems: [problem] };
         expect(await readStaffItem(reservationId)).toEqual(item);
 
+        await pool.query(
+          "update payment_attempts set created_at = now() - interval '30 days' where id = $1",
+          [attemptId]
+        );
         await sweep(61);
-        expect(lookups).toHaveLength(1);
+        expect(lookups).toHaveLength(2);
         expect(await readStaffItem(reservationId)).toEqual(item);
-        await insertUnsettledNotification(attemptId, "failed", -90);
         answers.set(order, settledAnswer);
         await sweep(122);
         expect(await readStaffItem(reservationId)).toEqual(quiet);
 
         // Settled and out of the window, it is never asked about again.
         await sweep(60 * 24);
-        expect(lookups).toHaveLength(2);
+        expect(lookups).toHaveLength(3);
         // The reason its hold was released still refuses a retry in place.
         const { rows } = await pool.query(
           "select unpaid_outcome from payment_attempts where id = $1",
@@ -660,7 +695,6 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       await sweep();
 
       reportPaid(payment.attemptId);
-      await insertUnsettledNotification(payment.attemptId, "failed", -30);
       await sweep(61);
       await deliverRecoveries();
 
@@ -818,7 +852,6 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         [attemptId]
       );
 
-      await insertUnsettledNotification(attemptId, "failed", -30);
       answers.set(order, "unreachable");
       await sweep(61);
       expect(await readStaffItem(reservationId)).toMatchObject({
@@ -826,8 +859,12 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         problems: ["not_captured"],
       });
 
+      const calls = lookups.length;
+      expect(calls).toBeGreaterThan(1);
       answers.set(order, "voided");
       await sweep(66);
+      expect(lookups).toHaveLength(calls);
+      await sweep(122);
       expect(await readStaffItem(reservationId)).toMatchObject({
         queued: false,
         problems: [],

@@ -34,7 +34,7 @@ import {
 } from "../payment/verifiable-provider-payment-attempt";
 import { toPaymentAttempt } from "./payment-attempt.repository";
 import {
-  endedCheckDue,
+  endedCardChecks,
   notificationDue,
 } from "./unsettled-payment-notification";
 import {
@@ -65,6 +65,7 @@ export interface IUnreportedPaymentRepository {
    *
    * Open payments keep their existing lookback and check spacing. Ended
    * cards get a single follow-up after a day, plus failed notifications.
+   * Known held money remains eligible hourly without an age limit.
    * The claim stamp is a lease, never proof the provider answered.
    */
   readonly claimChecks: (input: {
@@ -151,8 +152,9 @@ export class UnreportedPaymentRepository extends Context.Service<
                     )
                   )
                   .orderBy(
-                    // Drain any historical one-day checks behind active work.
-                    sql`(${cardDue(db, input.checkedAt, false)} is null)`,
+                    // Keep active work and failed notifications ahead of routine follow-ups.
+                    sql`case when ${holdsUnsettledProviderMoney} or ${paymentAttempts.state} in ('created','pending')
+                      or ${endedCardChecks(db, input.checkedAt).notification} is not null then 0 else 1 end`,
                     sql`${paymentAttempts.refundCheckedAt} asc nulls first`,
                     asc(paymentAttempts.updatedAt),
                     asc(paymentAttempts.id)
@@ -197,7 +199,9 @@ export class UnreportedPaymentRepository extends Context.Service<
               .where(
                 and(
                   eq(paymentAttempts.id, input.paymentAttemptId),
-                  eq(paymentAttempts.refundCheckedAt, input.checkedAt)
+                  eq(paymentAttempts.refundCheckedAt, input.checkedAt),
+                  // Even an unanswered read of known held money uses its hour.
+                  sql`(${endedCard} and ${holdsUnsettledProviderMoney}) is not true`
                 )
               );
           }
@@ -227,17 +231,18 @@ const cardCandidate = (providers: readonly PaymentProvider[]) =>
     isNull(latePaymentRecoveries.paymentAttemptId)
   );
 
+const endedCard = inArray(paymentAttempts.state, [
+  "failed",
+  "cancelled",
+  "expired",
+]);
+
 const cardDue = (
   db: WorkspaceDatabaseClient,
   now: Temporal.Instant,
   includeFollowUp: boolean
 ) => {
   const open = inArray(paymentAttempts.state, ["created", "pending"]);
-  const ended = inArray(paymentAttempts.state, [
-    "failed",
-    "cancelled",
-    "expired",
-  ]);
   const displaced = and(
     open,
     isNotNull(reservationPaymentWindows.cardAttemptId),
@@ -252,9 +257,10 @@ const cardDue = (
     or ${holdsUnsettledProviderMoney} then interval '1 hour' else interval '6 hours' end`;
   // A five-minute claim prevents simultaneous cron and wake reads. An
   // unanswered lookup releases it; a dead claimant ages out on its own.
-  const endedDue = endedCheckDue(db, includeFollowUp);
+  const checks = endedCardChecks(db, now);
+  const endedDue = includeFollowUp ? checks.sweep : checks.notification;
   return sql`case
-    when ${ended} and ${endedDue} is not null then greatest(${endedDue}, ${check} + interval '5 minutes')
+    when ${endedCard} and ${endedDue} is not null then greatest(${endedDue}, ${check} + interval '5 minutes')
     when ${open} and (${workspaceReservations.paymentState} = 'pending' or (${displaced}))
       and (${paymentAttempts.createdAt} > ${now.subtract({ hours: 7 * 24 })}::timestamptz or ${holdsUnsettledProviderMoney})
       and ${trigger} is not null then greatest(${trigger}, least(${check} + ${spacing}, ${notificationDue(db, check)}))
@@ -267,7 +273,7 @@ export const nextUnreportedPayments = Effect.fn("nextUnreportedPayments")(
     const { activeProviders } = yield* PaymentProviders;
     const due = cardDue(db, now, false);
     // A failed notification can arrive days after a payment ended.
-    const since = sql`coalesce(${endedCheckDue(db, false)}, ${paymentAttempts.createdAt})`;
+    const since = sql`coalesce(${endedCardChecks(db, now).notification}, ${paymentAttempts.createdAt})`;
     return yield* readNeeds(
       db
         .select(recoveryNeed(now, due, since))

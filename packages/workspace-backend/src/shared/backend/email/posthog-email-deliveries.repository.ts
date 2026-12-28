@@ -8,6 +8,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   or,
   type SQL,
@@ -17,6 +18,7 @@ import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
+import { withoutRecoveryWake } from "../../../db/recovery-wake";
 import {
   type PostHogEmailDeliveryStatus,
   postHogEmailDeliveries,
@@ -116,6 +118,8 @@ const claimLimit = 100;
 /** Most status reads all polls together make in a minute. */
 const readsPerMinute = 500;
 const readBudgetWindow = { seconds: 60 } as const;
+/** Only deliveries this young request their own wake. */
+export const activeDeliveryWindow = { hours: 3 } as const;
 /**
  * A delivery read this recently stays unclaimed, so a poll never rereads
  * what a concurrent poll just claimed. Backoff is at least a minute, so it
@@ -186,6 +190,8 @@ export class PostHogEmailDeliveryRepository extends Context.Service<
                 now.subtract(readBudgetWindow)
               )
             );
+          // A signal also runs these statements with no matching deliveries.
+          // Only new work (tracking, rescheduling or a report handler) arms.
           const claimed = yield* db
             .update(postHogEmailDeliveries)
             .set({ lastPolledAt: now })
@@ -207,7 +213,8 @@ export class PostHogEmailDeliveryRepository extends Context.Service<
               sentAt: postHogEmailDeliveries.sentAt,
               nextPollAt: postHogEmailDeliveries.nextPollAt,
               pollCount: postHogEmailDeliveries.pollCount,
-            });
+            })
+            .pipe(withoutRecoveryWake);
           return claimed.toSorted(
             (left, right) =>
               Temporal.Instant.compare(left.nextPollAt, right.nextPollAt) ||
@@ -233,7 +240,10 @@ export class PostHogEmailDeliveryRepository extends Context.Service<
             )
           )
           .returning({ messageId: postHogEmailDeliveries.messageId })
-          .pipe(Effect.map((rows) => rows.length))
+          .pipe(
+            withoutRecoveryWake,
+            Effect.map((rows) => rows.length)
+          )
       );
 
       const recordPoll = Effect.fn("PostHogEmailDeliveryRepository.recordPoll")(
@@ -266,7 +276,7 @@ export class PostHogEmailDeliveryRepository extends Context.Service<
             .update(postHogEmailDeliveries)
             .set({ status, reason, statusAt, settledAt: now })
             .where(unsettled(messageId))
-            .pipe(Effect.asVoid)
+            .pipe(withoutRecoveryWake, Effect.asVoid)
       );
 
       const deleteSettled = Effect.fn(
@@ -281,7 +291,10 @@ export class PostHogEmailDeliveryRepository extends Context.Service<
             )
           )
           .returning({ messageId: postHogEmailDeliveries.messageId })
-          .pipe(Effect.map((rows) => rows.length))
+          .pipe(
+            withoutRecoveryWake,
+            Effect.map((rows) => rows.length)
+          )
       );
 
       return {
@@ -303,13 +316,24 @@ const unsettledDelivery = isNull(postHogEmailDeliveries.settledAt);
 export const nextPostHogDeliveries = Effect.fn("nextPostHogDeliveries")(
   function* (now: Temporal.Instant) {
     const { db } = yield* WorkspaceDatabase;
-    const due = sql`least(${postHogEmailDeliveries.sentAt} + make_interval(hours => ${retention.hours}),
-    greatest(${postHogEmailDeliveries.nextPollAt}, ${postHogEmailDeliveries.lastPolledAt} + make_interval(secs => ${rereadGuard.seconds})))`;
+    // Slow polls and status retention expiry wait for another sweep. Do not
+    // arm even the first slow poll when its due time crosses the boundary.
+    const due = sql`greatest(${postHogEmailDeliveries.nextPollAt}, ${postHogEmailDeliveries.lastPolledAt} + make_interval(secs => ${rereadGuard.seconds}))`;
+    const until = sql`${postHogEmailDeliveries.sentAt} + make_interval(hours => ${activeDeliveryWindow.hours})`;
     return yield* readNeeds(
       db
         .select(recoveryNeed(now, due))
         .from(postHogEmailDeliveries)
-        .where(unsettledDelivery)
+        .where(
+          and(
+            unsettledDelivery,
+            gt(
+              postHogEmailDeliveries.sentAt,
+              now.subtract(activeDeliveryWindow)
+            ),
+            lt(due, until)
+          )
+        )
     );
   }
 );

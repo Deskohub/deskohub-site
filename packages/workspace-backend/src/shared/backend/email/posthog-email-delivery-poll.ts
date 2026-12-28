@@ -6,6 +6,7 @@ import type {
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Data, Effect, Exit, Match, Option, Ref } from "effect";
+import { withoutRecoveryWake } from "../../../db/recovery-wake";
 import type {
   DeliveryReportError,
   DeliveryReportOutcome,
@@ -16,6 +17,7 @@ import {
   type PostHogEmailFinalStatus,
 } from "./posthog-delivery-report";
 import {
+  activeDeliveryWindow,
   type PostHogEmailDeliveryClaim,
   PostHogEmailDeliveryRepository,
   type PostHogEmailDeliverySettlement,
@@ -282,22 +284,28 @@ const reschedule = (
   }
 ) =>
   Effect.service(PostHogEmailDeliveryRepository).pipe(
-    Effect.flatMap((repository) =>
-      repository.recordPoll({
+    Effect.flatMap((repository) => {
+      const until = claim.sentAt.add(activeDeliveryWindow);
+      const nextPollAt = now.add({
+        minutes:
+          Temporal.Instant.compare(now, until) >= 0
+            ? 360
+            : backoffMinutes[
+                Math.min(claim.pollCount, backoffMinutes.length - 1)
+              ],
+      });
+      const record = repository.recordPoll({
         messageId: claim.messageId,
         polledAt: now,
         ...progress,
         pollCount: claim.pollCount + 1,
-        nextPollAt: now.add({
-          minutes:
-            Temporal.Instant.compare(now, claim.sentAt.add({ hours: 3 })) >= 0
-              ? 360
-              : backoffMinutes[
-                  Math.min(claim.pollCount, backoffMinutes.length - 1)
-                ],
-        }),
-      })
-    ),
+        nextPollAt,
+      });
+      // A late signal may still poll, but its slow retry belongs to the net.
+      return Temporal.Instant.compare(nextPollAt, until) < 0
+        ? record
+        : withoutRecoveryWake(record);
+    }),
     Effect.as<DeliveryPollOutcome>("pending")
   );
 

@@ -1,11 +1,24 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  CliSessionId,
+  digestCliAuthenticationSecret,
+  makeCliAuthenticationSecret,
+} from "@deskohub/workspace-admin-api";
 import { noRecoveryNeeded } from "@deskohub/workspace-backend/db/recovery-need";
 import {
   makeWriteWake,
   withoutRecoveryWake,
 } from "@deskohub/workspace-backend/db/recovery-wake";
-import { requestBudgetSpends } from "@deskohub/workspace-backend/db/schema";
+import {
+  cliSessions,
+  requestBudgetSpends,
+} from "@deskohub/workspace-backend/db/schema";
+import { CliAuthentication } from "@deskohub/workspace-backend/features/admin-cli/cli-authentication.service";
+import { AdministratorAssistantConnections } from "@deskohub/workspace-backend/features/administrators/backend/administrator-assistant-connections.service";
+import { FioAccountPollRepository } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-account-poll.repository";
+import { PostHogEmailDeliveryRepository } from "@deskohub/workspace-backend/shared/backend/email/posthog-email-deliveries.repository";
 import { consumeRecoveryWake } from "@deskohub/workspace-backend/workers/recovery-wake";
+import { NodeCrypto } from "@effect/platform-node";
 import { Duration, Effect, Layer, Stream } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { makeMemoryQueue } from "@/shared/backend/queue/memory-queue.test-utils";
@@ -18,6 +31,7 @@ import {
   makeDatabaseClient,
   openDatabasePool,
 } from "@/shared/testing/workspace-database-pool.test-utils";
+import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
 const database = await createWorkspacePostgresSuiteDatabase("wake_write");
@@ -184,6 +198,86 @@ describe.skipIf(!database)(
         expect(result._tag).toBe("Failure");
         expect(attempts).toHaveLength(1);
         expect(await visible()).toBe(0);
+      });
+    });
+    test("assistant and CLI provenance never arm a wake for an authenticated read", async () => {
+      const actor = await Effect.runPromise(
+        workspaceFixtures(database.db).account("wake-usage", {
+          roles: ["administrator"],
+        })
+      );
+      const token = await Effect.runPromise(
+        makeCliAuthenticationSecret().pipe(Effect.provide(NodeCrypto.layer))
+      );
+      const createdAt = Temporal.Now.instant().subtract({ minutes: 10 });
+      await Effect.runPromise(
+        database.db.insert(cliSessions).values({
+          id: CliSessionId.make(crypto.randomUUID()),
+          approvedByAccountId: actor.accountId,
+          approvedByAccountEmail: actor.email,
+          tokenHash: await Effect.runPromise(
+            digestCliAuthenticationSecret(token).pipe(
+              Effect.provide(NodeCrypto.layer)
+            )
+          ),
+          clientName: "Wake test",
+          cliVersion: "1.0.0",
+          buildTarget: "development",
+          createdAt,
+          lastUsedAt: createdAt,
+        })
+      );
+      await run(async ({ service, attempts, insert }) => {
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const assistants = yield* AdministratorAssistantConnections;
+            const cli = yield* CliAuthentication;
+            for (const clientName of ["Synthetic", "Same connection"]) {
+              yield* assistants.connect({
+                actor,
+                clientName,
+                oauthClientId: "https://assistant.example.test/client.json",
+              });
+              yield* cli.authenticateSession(`Bearer ${token}`);
+            }
+          }).pipe(
+            Effect.provide(
+              Layer.merge(
+                AdministratorAssistantConnections.Default,
+                CliAuthentication.WithDependencies
+              ).pipe(Layer.provide(Layer.succeed(WorkspaceDatabase, service)))
+            )
+          )
+        );
+        expect(attempts).toEqual([]);
+        await Effect.runPromise(insert);
+        expect(attempts).toHaveLength(1);
+      });
+    });
+    test("Fio poll metadata and empty PostHog signals are silent without suppressing a later write in the same transaction", async () => {
+      await run(async ({ service, attempts, insert }) => {
+        const now = Temporal.Now.instant();
+        const bookkeeping = Effect.gen(function* () {
+          const polls = yield* FioAccountPollRepository;
+          const deliveries = yield* PostHogEmailDeliveryRepository;
+          yield* polls.initialize("synthetic");
+          yield* polls.update("synthetic", { coveredThrough: "2026-01-01" });
+          yield* deliveries.expireRetentionEnded(now);
+          yield* deliveries.claim({ trigger: "signal", now });
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              FioAccountPollRepository.Default,
+              PostHogEmailDeliveryRepository.Default
+            ).pipe(Layer.provide(Layer.succeed(WorkspaceDatabase, service)))
+          )
+        );
+        await Effect.runPromise(service.transaction(bookkeeping));
+        expect(attempts).toEqual([]);
+        await Effect.runPromise(
+          service.transaction(bookkeeping.pipe(Effect.andThen(insert)))
+        );
+        expect(attempts).toHaveLength(1);
       });
     });
     test("locked reads, pure budgets and a sweep writing through a shared service stay silent", async () => {

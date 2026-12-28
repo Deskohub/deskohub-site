@@ -86,8 +86,17 @@ describe.skipIf(!database)("recovery deadlines", () => {
     expect((await read(nextLatePayments, now.add({ hours: 48 }))).due).toBe(
       at(48 * 60 + 2)
     );
+    expect(await read(nextLatePayments, now.add({ hours: 240 }))).toEqual(
+      noRecoveryNeeded
+    );
     await pool.query(
-      "update payment_attempts set ended_checked_at=$1 where id='open'",
+      "update payment_attempts set last_provider_status='workspace_money_not_captured' where id='open'"
+    );
+    expect(await read(nextLatePayments, now.add({ hours: 48 }))).toEqual(
+      noRecoveryNeeded
+    );
+    await pool.query(
+      "update payment_attempts set last_provider_status=null, ended_checked_at=$1 where id='open'",
       [now.add({ hours: 49 }).toString()]
     );
     expect(await read(nextLatePayments, now.add({ hours: 49 }))).toEqual(
@@ -153,6 +162,15 @@ describe.skipIf(!database)("recovery deadlines", () => {
     expect((await read(nextPostHogDeliveries)).due).toBe(
       now.epochMilliseconds + 30000
     );
+    for (const hours of [3, 5, 720]) {
+      expect(await read(nextPostHogDeliveries, now.add({ hours }))).toEqual(
+        noRecoveryNeeded
+      );
+    }
+    await pool.query(
+      "update posthog_email_deliveries set next_poll_at=sent_at+interval '3 hours'"
+    );
+    expect(await read(nextPostHogDeliveries)).toEqual(noRecoveryNeeded);
     await pool.query("update posthog_email_deliveries set settled_at=$1", [
       now.toString(),
     ]);
