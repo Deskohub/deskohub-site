@@ -6,6 +6,7 @@ import {
   AdminInvoiceCustomerRejected,
   AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceNotFound,
+  AdminInvoicePaymentRejected,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesUnavailable,
 } from "@deskohub/workspace-rpc";
@@ -16,6 +17,7 @@ import { mockAdministrationActionRequest } from "@/shared/testing/workspace-acti
 import {
   getInvoiceArchiveErrorMessage,
   getInvoiceCustomerErrorMessage,
+  getInvoicePaymentErrorMessage,
 } from "./invoice-display";
 
 const request = await mockAdministrationActionRequest({
@@ -65,6 +67,7 @@ type InvoicesClient = Pick<
   | "getAdministrationInvoiceBreadcrumb"
   | "getAdministrationInvoicePdf"
   | "getAdministrationInvoicePreviewPdf"
+  | "markAdministrationInvoicePaid"
   | "previewAdministrationInvoiceCancellation"
   | "resendAdministrationInvoice"
 >;
@@ -94,6 +97,7 @@ const remote = mock(
       getAdministrationInvoiceBreadcrumb: answer("getInvoiceBreadcrumb"),
       getAdministrationInvoicePdf: answer("getInvoicePdf"),
       getAdministrationInvoicePreviewPdf: answer("getInvoicePreviewPdf"),
+      markAdministrationInvoicePaid: answer("markInvoicePaid"),
       previewAdministrationInvoiceCancellation: answer(
         "previewInvoiceCancellation"
       ),
@@ -109,6 +113,7 @@ const {
   archiveAdministrationInvoice,
   cancelAdministrationInvoice,
   createAdministrationInvoice,
+  markAdministrationInvoicePaid,
   previewAdministrationInvoiceCancellation,
   retryAdministrationInvoice,
 } = await import("./actions");
@@ -357,6 +362,30 @@ describe("invoice administration over the Workspace backend", () => {
 
     remoteResult = Effect.fail(new AdminInvoiceNotFound());
     expect(await archiveAdministrationInvoice({ invoiceId })).toEqual({
+      serverError: m.accountingInvoiceNotFound({}, { locale }),
+    });
+  });
+
+  test("marks an invoice as paid remotely and words refusals like the local ones", async () => {
+    const payload = { invoiceId, paidOn: "2026-12-20" };
+    remoteResult = Effect.succeed({
+      result: { ...payload, changed: true },
+      invalidated: [],
+    });
+    expect(await markAdministrationInvoicePaid(payload)).toMatchObject({
+      data: { changed: true },
+    });
+    expect(remoteCalls).toEqual([{ name: "markInvoicePaid", payload }]);
+
+    remoteResult = Effect.fail(
+      new AdminInvoicePaymentRejected({ code: "cancelled", message: "English" })
+    );
+    expect(await markAdministrationInvoicePaid(payload)).toEqual({
+      serverError: getInvoicePaymentErrorMessage("cancelled", locale),
+    });
+
+    remoteResult = Effect.fail(new AdminInvoiceNotFound());
+    expect(await markAdministrationInvoicePaid(payload)).toEqual({
       serverError: m.accountingInvoiceNotFound({}, { locale }),
     });
   });

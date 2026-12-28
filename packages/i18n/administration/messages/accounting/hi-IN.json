@@ -228,5 +228,16 @@
   "accountingInvoiceHideDescription": "रद्द किया गया इनवॉइस {invoiceNumber} इस एडमिनिस्ट्रेशन में इनवॉइस सूची और अपने पेज से हट जाएगा। यह रिकॉर्ड में बना रहेगा और Workspace एडमिनिस्ट्रेशन API और dhw के ज़रिए उपलब्ध रहेगा। इसे यहाँ फिर से नहीं दिखाया जा सकेगा।",
   "accountingInvoiceHideConfirm": "इनवॉइस छिपाएँ",
   "accountingInvoiceHideFailed": "इनवॉइस छिपाया नहीं जा सका।",
-  "accountingInvoiceHideErrorNotCancelled": "केवल रद्द किया गया इनवॉइस छिपाया जा सकता है।"
+  "accountingInvoiceHideErrorNotCancelled": "केवल रद्द किया गया इनवॉइस छिपाया जा सकता है।",
+  "accountingInvoiceMarkPaid": "भुगतान किया गया चिह्नित करें",
+  "accountingInvoiceMarkPaidTitle": "इनवॉइस {invoiceNumber} को भुगतान किया गया चिह्नित करें?",
+  "accountingInvoiceMarkPaidDescription": "इनवॉइस इस भुगतान तिथि के साथ यहाँ, ग्राहक के खाते में और PDF में भुगतान किया गया दिखेगा। ग्राहक को सूचना नहीं भेजी जाएगी। इसे पूर्ववत नहीं किया जा सकता।",
+  "accountingInvoiceMarkPaidSubmitting": "सहेजा जा रहा है…",
+  "accountingInvoiceMarkPaidSucceeded": "इनवॉइस को भुगतान किया गया चिह्नित कर दिया गया है।",
+  "accountingInvoiceMarkPaidFailed": "इनवॉइस को भुगतान किया गया चिह्नित नहीं किया जा सका।",
+  "accountingInvoiceMarkPaidInterrupted": "जवाब बीच में रुक गया। अगली कोशिश से पहले पेज रीफ़्रेश करें।",
+  "accountingInvoiceMarkPaidErrorCancelled": "रद्द किए गए इनवॉइस को भुगतान किया गया चिह्नित नहीं किया जा सकता।",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "इस इनवॉइस का भुगतान पहले ही हो चुका है। पेज रीफ़्रेश करें।",
+  "accountingInvoiceMarkPaidErrorNotRequested": "इस इनवॉइस के लिए भुगतान देय नहीं है।",
+  "accountingInvoiceMarkPaidErrorFutureDate": "भुगतान की तिथि भविष्य में नहीं हो सकती।"
 }

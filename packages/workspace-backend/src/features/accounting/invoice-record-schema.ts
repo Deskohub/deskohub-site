@@ -2,8 +2,11 @@ import { correctiveDocumentNumberSchema } from "@deskohub/workspace-domain/featu
 import { invoiceNumberSchema } from "@deskohub/workspace-domain/features/accounting/invoice";
 import { invoiceCancellationCauses } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
-import { instantFromIsoStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Schema } from "effect";
+import {
+  instantFromIsoStringSchema,
+  plainDateStringSchema,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Effect, Schema } from "effect";
 import { invoiceDocumentSchema } from "./invoice-document-schema";
 import type { Invoice } from "./invoice-record";
 
@@ -16,6 +19,10 @@ export const invoiceRecordSchema = Schema.Struct({
   invoiceNumber: invoiceNumberSchema,
   issuedAt: instantFromIsoStringSchema,
   document: invoiceDocumentSchema,
+  // A backend deployed before recorded payments leaves it out.
+  recordedPayment: Schema.NullOr(
+    Schema.Struct({ paidOn: plainDateStringSchema })
+  ).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
   cancellation: Schema.NullOr(
     Schema.Struct({
       cancelledAt: instantFromIsoStringSchema,

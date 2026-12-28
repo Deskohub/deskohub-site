@@ -1,5 +1,6 @@
 import type { InvoiceArchiveError } from "@/features/accounting/invoice-archive";
 import type { InvoiceCancellationError } from "@/features/accounting/invoice-cancellation";
+import type { InvoicePaymentError } from "@/features/accounting/invoice-payment";
 import {
   type AdministrationCustomerName,
   isInactiveAdministrationCustomer,
@@ -81,6 +82,19 @@ export const getInvoiceArchiveErrorMessage = (
   ({
     not_found: m.accountingInvoiceNotFound,
     not_cancelled: m.accountingInvoiceHideErrorNotCancelled,
+  })[code]({}, { locale });
+
+/** The operator message for a refused payment. */
+export const getInvoicePaymentErrorMessage = (
+  code: InvoicePaymentError["code"],
+  locale: Locale
+) =>
+  ({
+    not_found: m.accountingInvoiceNotFound,
+    cancelled: m.accountingInvoiceMarkPaidErrorCancelled,
+    already_paid: m.accountingInvoiceMarkPaidErrorAlreadyPaid,
+    payment_not_requested: m.accountingInvoiceMarkPaidErrorNotRequested,
+    payment_date_in_future: m.accountingInvoiceMarkPaidErrorFutureDate,
   })[code]({}, { locale });
 
 /** Names a customer in the operator's language: the deleted or expired placeholder, the name, or "Unnamed customer". */

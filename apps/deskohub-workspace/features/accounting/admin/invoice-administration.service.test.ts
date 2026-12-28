@@ -1107,6 +1107,7 @@ describe("InvoiceAdministrationService cancellation", () => {
       invoiceNumber: document.invoiceNumber,
       issuedAt: Temporal.Instant.from("2026-11-10T10:00:00Z"),
       document,
+      recordedPayment: null,
       cancellation: null,
       archivedAt: null,
       replacesInvoiceId: null,
@@ -1200,6 +1201,7 @@ describe("InvoiceAdministrationService cancellation", () => {
       invoiceNumber: document.invoiceNumber,
       issuedAt: Temporal.Instant.from(document.issuedAt),
       document,
+      recordedPayment: null,
       cancellation: {
         cancelledAt: record.cancelledAt,
         cause: record.cause,

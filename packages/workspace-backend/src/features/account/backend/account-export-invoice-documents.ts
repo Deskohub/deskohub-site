@@ -69,7 +69,7 @@ export const listAccountExportInvoiceDocuments =
           : Effect.succeed(document);
       };
       const invoicePdfs = yield* Effect.forEach(issued, (invoice) =>
-        renderInvoicePdfFile(invoice.document).pipe(
+        renderInvoicePdfFile(invoice.document, invoice.recordedPayment).pipe(
           Effect.flatMap(({ fileName, bytes }) =>
             withinBudget({ kind: "invoice", fileName, bytes })
           )

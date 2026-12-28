@@ -74,6 +74,7 @@ const dueInvoice: Invoice = {
   issuedAt: Temporal.Instant.from("2026-08-20T10:00:00Z"),
   // Due 2026-09-01.
   document: makeTestManualInvoiceDocument("en-US", "450.50"),
+  recordedPayment: null,
   cancellation: null,
   archivedAt: null,
   replacesInvoiceId: null,
@@ -88,6 +89,7 @@ const paidInvoice: Invoice = {
   invoiceNumber: coworkDocument.invoiceNumber,
   issuedAt: Temporal.Instant.from("2026-08-10T10:00:00Z"),
   document: coworkDocument,
+  recordedPayment: null,
   cancellation: null,
   archivedAt: null,
   replacesInvoiceId: null,
@@ -661,6 +663,29 @@ describe("CustomerInvoiceService over transported records", () => {
       Effect.flatMap(Schema.decodeUnknownEffect(invoiceRecordSchema)),
       Effect.orDie
     );
+
+  test("carry a recorded payment, and read as unpaid when an older backend leaves it out", async () => {
+    const recorded: Invoice = {
+      ...dueInvoice,
+      recordedPayment: { paidOn: plainDateStringSchema.make("2026-09-05") },
+    };
+    const statusOf = (invoice: Invoice) =>
+      getCustomerInvoiceStatus(
+        getCustomerInvoiceSummary(
+          invoice,
+          plainDateStringSchema.make("2026-09-10")
+        )
+      );
+    const { recordedPayment: _, ...olderRecord } =
+      Schema.encodeSync(invoiceRecordSchema)(recorded);
+
+    expect(statusOf(await Effect.runPromise(transported(recorded)))).toBe(
+      "paid"
+    );
+    const older = Schema.decodeUnknownSync(invoiceRecordSchema)(olderRecord);
+    expect(older).toEqual(dueInvoice);
+    expect(statusOf(older)).toBe("overdue");
+  });
 
   const remoteLayer = CustomerInvoiceService.FromRecords.pipe(
     Layer.provide(

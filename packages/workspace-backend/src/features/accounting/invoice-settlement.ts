@@ -1,5 +1,6 @@
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { InvoiceVariableSymbol } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
 import {
@@ -17,8 +18,9 @@ import {
 export type InvoiceSettlement = Data.TaggedEnum<{
   Paid: {
     /**
-     * The payment date a manual invoice states. A reservation invoice records
-     * the payment instant (`paidAt`) on the document instead.
+     * The payment date a manual invoice states or was recorded with. A
+     * reservation invoice records the payment instant (`paidAt`) on the
+     * document instead.
      */
     readonly paidOn: PlainDate | null;
     /** The bank payment reference, printed only when money changed hands. */
@@ -81,8 +83,13 @@ export const formatInvoiceTotal = (total: InvoiceTotal, locale: Locale) =>
     fractionDigits: findWorkspaceCurrencyDefinition(total.currency)?.exponent,
   });
 
+/**
+ * `recordedPayment` is the invoice's own: the document of an invoice paid
+ * after it was issued still requests payment, so read the two together.
+ */
 export const getInvoiceSettlement = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null
 ): InvoiceSettlement => {
   const positiveTotal = BigDecimal.isPositive(
     BigDecimal.fromStringUnsafe(getInvoiceTotal(document).amount)
@@ -92,13 +99,15 @@ export const getInvoiceSettlement = (
       ? paidWithoutStatedDate()
       : settleNonPositiveTotal("reservation", null);
   }
-  // A paid manual invoice stores its payment; a due one only its `dueDate`.
-  if ("payment" in document) {
-    return InvoiceSettlement.Paid({
-      paidOn: document.payment.date,
+  // A manual invoice issued as paid stores its payment; a due one stores only
+  // its `dueDate`, and its payment is recorded beside it.
+  const paid = (paidOn: PlainDate) =>
+    InvoiceSettlement.Paid({
+      paidOn,
       variableSymbol: positiveTotal ? document.variableSymbol : null,
     });
-  }
+  if ("payment" in document) return paid(document.payment.date);
+  if (recordedPayment) return paid(recordedPayment.paidOn);
   return positiveTotal
     ? InvoiceSettlement.PaymentRequested({
         dueDate: document.dueDate,
@@ -110,9 +119,10 @@ export const getInvoiceSettlement = (
 /** The payment status operators see; `today` is the Prague calendar date. */
 export const getInvoicePaymentStatus = (
   document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null,
   today: PlainDate
 ): InvoicePaymentStatus =>
-  Match.value(getInvoiceSettlement(document)).pipe(
+  Match.value(getInvoiceSettlement(document, recordedPayment)).pipe(
     Match.tagsExhaustive({
       Paid: () => "paid" as const,
       NothingDue: () => "issued" as const,

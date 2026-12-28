@@ -2311,6 +2311,41 @@ describe("dhw invoices cancellation and archive", () => {
     expect(archives).toEqual([invoiceId]);
   });
 
+  test("marks an invoice as paid only with confirmation and a real date", async () => {
+    const payments: unknown[] = [];
+    const { layer } = makeCommandLayer({
+      getInvoice: () =>
+        Effect.succeed({ invoiceNumber: "WS-FV-2026-000009" } as never),
+      markInvoicePaid: (_accessToken, id, input) =>
+        Effect.sync(() => {
+          payments.push({ id, ...input });
+          return { invoiceId: id, ...input, changed: true };
+        }),
+    });
+    const markPaid = (...args: readonly string[]) =>
+      runCommand(
+        ["--json", "invoices", "mark-paid", invoiceId, ...args],
+        layer
+      );
+
+    const unconfirmed = await markPaid("--paid-on", "2026-11-15").pipe(
+      Effect.flip,
+      Effect.runPromise
+    );
+    await markPaid("--paid-on", "2026-02-30", "--yes").pipe(
+      Effect.flip,
+      Effect.runPromise
+    );
+    expect(payments).toEqual([]);
+    await markPaid("--paid-on", "2026-11-15", "--yes").pipe(Effect.runPromise);
+
+    expect(unconfirmed).toMatchObject({
+      _tag: "ConfirmationRequiredError",
+      operation: "administration.markInvoicePaid",
+    });
+    expect(payments).toEqual([{ id: invoiceId, paidOn: "2026-11-15" }]);
+  });
+
   test("lists archived invoices only with the flag", async () => {
     const queries: unknown[] = [];
     const { layer } = makeCommandLayer({
@@ -2392,6 +2427,7 @@ const makeCommandLayer = ({
   getInvoice = () => Effect.die("not used"),
   cancelInvoice = () => Effect.die("not used"),
   archiveInvoice = () => Effect.die("not used"),
+  markInvoicePaid = () => Effect.die("not used"),
   listInvoices = () => Effect.die("not used"),
   getInvoicePdf = () => Effect.die("not used"),
   getInvoiceCorrectiveDocumentPdf = () => Effect.die("not used"),
@@ -2422,6 +2458,7 @@ const makeCommandLayer = ({
   readonly getInvoice?: WorkspaceAdminApiClient["Service"]["getInvoice"];
   readonly cancelInvoice?: WorkspaceAdminApiClient["Service"]["cancelInvoice"];
   readonly archiveInvoice?: WorkspaceAdminApiClient["Service"]["archiveInvoice"];
+  readonly markInvoicePaid?: WorkspaceAdminApiClient["Service"]["markInvoicePaid"];
   readonly listInvoices?: WorkspaceAdminApiClient["Service"]["listInvoices"];
   readonly getInvoicePdf?: WorkspaceAdminApiClient["Service"]["getInvoicePdf"];
   readonly getInvoiceCorrectiveDocumentPdf?: WorkspaceAdminApiClient["Service"]["getInvoiceCorrectiveDocumentPdf"];
@@ -2482,6 +2519,7 @@ const makeCommandLayer = ({
     getInvoice,
     cancelInvoice,
     archiveInvoice,
+    markInvoicePaid,
     listInvoices,
     getInvoicePdf,
     getInvoiceCorrectiveDocumentPdf,

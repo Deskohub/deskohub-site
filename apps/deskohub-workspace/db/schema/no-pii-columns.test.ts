@@ -134,6 +134,10 @@ const allowedColumns = new Map([
     "administrator login-email snapshot",
   ],
   [
+    "public.invoice_payments.actor_account_email",
+    "administrator login-email snapshot",
+  ],
+  [
     "public.manual_invoice_actors.actor_account_email",
     "administrator login-email snapshot",
   ],

@@ -45,12 +45,17 @@ export const openNewInvoiceForm = async (
   });
 };
 
-/** Fills the form's one line as already paid, so the total is exactly `price`. */
-export const fillPaidInvoiceLine = async (
+/** Fills the form's one line, so the total is exactly `price`. */
+export const fillInvoiceLine = async (
   page: Page,
-  line: { readonly price: string; readonly currency: string }
+  line: {
+    readonly price: string;
+    readonly currency: string;
+    /** Whether to issue it as paid, or as due on the form's default date. */
+    readonly issuedAs: "paid" | "due";
+  }
 ) => {
-  await page.getByLabel("Already paid").check({
+  await page.getByLabel("Already paid").setChecked(line.issuedAs === "paid", {
     timeout: workspaceE2ETimeouts.browserAction,
   });
   await page.getByLabel("Description 1").fill("Synthetic desk", {
@@ -76,6 +81,26 @@ export const submitInvoiceIssuance = async (page: Page) => {
     .getByRole("dialog")
     .getByRole("button", { name: "Create and send invoice" })
     .click({ timeout: workspaceE2ETimeouts.uiTransition });
+};
+
+/** Marks the open invoice as paid today, the date the dialog starts with. */
+export const markInvoicePaid = async (page: Page) => {
+  await page.getByRole("button", { name: "Mark as paid" }).click({
+    timeout: workspaceE2ETimeouts.browserAction,
+  });
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("button", { name: "Mark as paid" })
+    .click({ timeout: workspaceE2ETimeouts.uiTransition });
+  await dialog.waitFor({
+    state: "hidden",
+    timeout: workspaceE2ETimeouts.providerTransition,
+  });
+  // The refreshed invoice no longer requests a payment.
+  await expect(page.getByRole("button", { name: "Mark as paid" })).toHaveCount(
+    0,
+    { timeout: workspaceE2ETimeouts.browserNavigation }
+  );
 };
 
 /** Waits for the issued invoice's page and reads the invoice's id from it. */

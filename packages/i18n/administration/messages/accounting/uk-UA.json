@@ -234,5 +234,16 @@
   "accountingInvoiceHideDescription": "Скасований рахунок-фактура {invoiceNumber} зникне зі списку рахунків-фактур і зі своєї сторінки в цій адміністрації. Він залишиться в обліку й буде доступний через API адміністрування Workspace та dhw. Тут його більше не можна буде показати.",
   "accountingInvoiceHideConfirm": "Приховати рахунок-фактуру",
   "accountingInvoiceHideFailed": "Не вдалося приховати рахунок-фактуру.",
-  "accountingInvoiceHideErrorNotCancelled": "Приховати можна лише скасований рахунок-фактуру."
+  "accountingInvoiceHideErrorNotCancelled": "Приховати можна лише скасований рахунок-фактуру.",
+  "accountingInvoiceMarkPaid": "Позначити як оплачений",
+  "accountingInvoiceMarkPaidTitle": "Позначити рахунок-фактуру {invoiceNumber} як оплачений?",
+  "accountingInvoiceMarkPaidDescription": "Рахунок-фактура з цією датою оплати відображатиметься як оплачений тут, в обліковому записі клієнта та в PDF. Клієнт не отримає сповіщення. Цю дію не можна скасувати.",
+  "accountingInvoiceMarkPaidSubmitting": "Збереження…",
+  "accountingInvoiceMarkPaidSucceeded": "Рахунок-фактуру позначено як оплачений.",
+  "accountingInvoiceMarkPaidFailed": "Не вдалося позначити рахунок-фактуру як оплачений.",
+  "accountingInvoiceMarkPaidInterrupted": "Відповідь перервано. Перш ніж спробувати ще раз, оновіть сторінку.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Скасований рахунок-фактуру не можна позначити як оплачений.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Рахунок-фактуру вже оплачено. Оновіть сторінку.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Цей рахунок-фактура не потребує оплати.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Дата оплати не може бути в майбутньому."
 }

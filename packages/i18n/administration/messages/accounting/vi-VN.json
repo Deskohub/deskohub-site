@@ -225,5 +225,16 @@
   "accountingInvoiceHideDescription": "Hóa đơn đã hủy {invoiceNumber} sẽ biến mất khỏi danh sách hóa đơn và khỏi trang của hóa đơn trong khu vực quản trị này. Hóa đơn vẫn được lưu trong hồ sơ và vẫn truy cập được qua API quản trị Workspace và dhw. Không thể hiển thị lại hóa đơn tại đây.",
   "accountingInvoiceHideConfirm": "Ẩn hóa đơn",
   "accountingInvoiceHideFailed": "Không thể ẩn hóa đơn.",
-  "accountingInvoiceHideErrorNotCancelled": "Chỉ có thể ẩn hóa đơn đã hủy."
+  "accountingInvoiceHideErrorNotCancelled": "Chỉ có thể ẩn hóa đơn đã hủy.",
+  "accountingInvoiceMarkPaid": "Đánh dấu đã thanh toán",
+  "accountingInvoiceMarkPaidTitle": "Đánh dấu hóa đơn {invoiceNumber} là đã thanh toán?",
+  "accountingInvoiceMarkPaidDescription": "Hóa đơn sẽ hiển thị là đã thanh toán vào ngày này tại đây, trong tài khoản của khách hàng và trong tệp PDF. Khách hàng không nhận được thông báo. Không thể hoàn tác bước này.",
+  "accountingInvoiceMarkPaidSubmitting": "Đang lưu…",
+  "accountingInvoiceMarkPaidSucceeded": "Đã đánh dấu hóa đơn là đã thanh toán.",
+  "accountingInvoiceMarkPaidFailed": "Không thể đánh dấu hóa đơn là đã thanh toán.",
+  "accountingInvoiceMarkPaidInterrupted": "Phản hồi đã bị gián đoạn. Vui lòng tải lại trang trước khi thử lại.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Không thể đánh dấu hóa đơn đã hủy là đã thanh toán.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Hóa đơn đã được thanh toán. Vui lòng tải lại trang.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Hóa đơn này không yêu cầu thanh toán.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Ngày thanh toán không được ở trong tương lai."
 }

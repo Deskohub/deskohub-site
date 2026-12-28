@@ -234,5 +234,16 @@
   "accountingInvoiceHideDescription": "Zrušená faktúra {invoiceNumber} zmizne zo zoznamu faktúr aj zo svojej stránky v tejto administrácii. Zostane v evidencii a bude naďalej dostupná cez API administrácie Workspace a dhw. Tu ju už nebude možné znova zobraziť.",
   "accountingInvoiceHideConfirm": "Skryť faktúru",
   "accountingInvoiceHideFailed": "Faktúru sa nepodarilo skryť.",
-  "accountingInvoiceHideErrorNotCancelled": "Skryť sa dá len zrušená faktúra."
+  "accountingInvoiceHideErrorNotCancelled": "Skryť sa dá len zrušená faktúra.",
+  "accountingInvoiceMarkPaid": "Označiť ako uhradenú",
+  "accountingInvoiceMarkPaidTitle": "Označiť faktúru {invoiceNumber} ako uhradenú?",
+  "accountingInvoiceMarkPaidDescription": "Faktúra sa bude s týmto dátumom úhrady zobrazovať ako uhradená tu, v účte zákazníka aj v PDF. Zákazník nedostane žiadne upozornenie. Túto akciu nie je možné vrátiť späť.",
+  "accountingInvoiceMarkPaidSubmitting": "Ukladá sa…",
+  "accountingInvoiceMarkPaidSucceeded": "Faktúra je označená ako uhradená.",
+  "accountingInvoiceMarkPaidFailed": "Faktúru sa nepodarilo označiť ako uhradenú.",
+  "accountingInvoiceMarkPaidInterrupted": "Odpoveď sa prerušila. Pred ďalším pokusom obnovte stránku.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Zrušenú faktúru nie je možné označiť ako uhradenú.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Faktúra je už uhradená. Obnovte stránku.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Táto faktúra nevyžaduje platbu.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Dátum úhrady nemôže byť v budúcnosti."
 }

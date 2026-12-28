@@ -27,7 +27,7 @@ An issued invoice is a separate immutable business record. It owns a unique invo
 
 ## Cancellation and corrective documents
 
-An issued invoice is never changed or deleted. Cancelling it issues a corrective document (credit note) that reverses the whole invoice; the invoice stays retained as it was issued. The supplier is not a VAT payer, so the corrective document is not a corrective tax document.
+An issued invoice is never changed or deleted. A payment recorded after an ad-hoc invoice was issued as unpaid is kept as a separate record beside it, and the rendered invoice shows it. Cancelling it issues a corrective document (credit note) that reverses the whole invoice; the invoice stays retained as it was issued. The supplier is not a VAT payer, so the corrective document is not a corrective tax document.
 
 - A corrective document has its own number in the annual `WS-OD-YYYY-NNNNNN` sequence in Prague time, its own issue date, and a reference to the number and issue date of the invoice it cancels. Committed numbers are never reused and a failed cancellation does not consume a number.
 - It copies the supplier, buyer, currency and items of the invoice with negated amounts, and states whether the paid amount is to be refunded. It is rendered only from its own record.

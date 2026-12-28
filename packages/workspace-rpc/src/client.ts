@@ -58,6 +58,7 @@ import type {
 import type {
   AdminInvoiceCancellationRequest,
   AdminInvoiceListRequest,
+  AdminInvoicePaymentRequest,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
 } from "./admin-invoices";
@@ -813,6 +814,10 @@ export const makeWorkspaceRpcClient = () =>
       archiveAdministrationInvoice: (
         payload: typeof AdminInvoiceRequest.Type
       ) => withBackendFailures(client("AdminInvoices.archiveInvoice", payload)),
+      markAdministrationInvoicePaid: (
+        payload: typeof AdminInvoicePaymentRequest.Type
+      ) =>
+        withBackendFailures(client("AdminInvoices.markInvoicePaid", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       accountSavedLocalePreference: () =>

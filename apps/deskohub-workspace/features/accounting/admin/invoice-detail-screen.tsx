@@ -83,8 +83,10 @@ async function InvoiceDetailContent({
       />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <section className="overflow-hidden rounded-2xl border border-navy-blue/10 bg-white">
+          {/* The PDF states whether the invoice is paid, so a new settlement loads it again. */}
           <iframe
             className="h-[75vh] min-h-160 w-full"
+            key={invoice.settlement._tag}
             src={localizeAdministrationHref(invoice.pdfUrl, locale)}
             title={m.accountingInvoiceDetailPdfTitle(
               { invoiceNumber: invoice.invoiceNumber },

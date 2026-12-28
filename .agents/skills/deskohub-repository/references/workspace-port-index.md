@@ -18,7 +18,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `AdminCustomers` | `exportCustomers`, `getCustomer`, `getCustomerActivity`, `getCustomerReservationActivity`, `listCustomerReservations`, `listCustomers`, `searchCustomers` |
 | `AdminDiscounts` | `codesPage`, `customerCodeCreation`, `customerSections`, `customerVoucherCreation`, `dashboard`, `getCode`, `getVoucher`, `mutate`, `salesPage`, `vouchersPage` |
 | `AdminEmails` | `authorizeImageUpload`, `createReusableEmail`, `getReusableEmail`, `listLibrary`, `previewDraft`, `writeReusableEmail` |
-| `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
+| `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `markInvoicePaid`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
 | `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listHeldChanges`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `listUnreleased`, `retryWithdrawal` |
 | `AdminPayments` | `listFioOrderMovements`, `listFioSettlementQueue`, `listOperations`, `listOrders`, `loadOperation`, `loadOrder`, `recordFioManualRefund` |
 | `AdminReservations` | `cancelReservation`, `countReservationsNeedingAttention`, `countReservationsNeedingRefund`, `exportReservations`, `findReservationId`, `getBooking`, `getBookingBreadcrumb`, `getOverview`, `getReservation`, `getReservationActivity`, `getReservationOverview`, `getReservationProduct`, `listBookings`, `listReservations`, `mutateAccess`, `restoreReservation`, `settleWithdrawal` |
@@ -202,6 +202,7 @@ The operation reference identifies the [shared administration contract](../../..
 | `administration.resendInvoice` | `POST /invoices/:invoiceId/resend` | `admin_resend_invoice` | `invoices resend` |
 | `administration.cancelInvoice` | `POST /invoices/:invoiceId/cancellation` | `admin_cancel_invoice` | `invoices cancel` |
 | `administration.archiveInvoice` | `POST /invoices/:invoiceId/archive` | `admin_archive_invoice` | `invoices archive` |
+| `administration.markInvoicePaid` | `POST /invoices/:invoiceId/payment` | `admin_mark_invoice_paid` | `invoices mark-paid` |
 | `administration.listSessions` | `GET /sessions` | `admin_list_sessions` | `sessions list` |
 | `administration.mutateDiscounts.create-discount` | `POST /discounts/mutations` | `admin_discounts_create_discount` | `discounts create percentage` / `discounts create fixed` |
 | `administration.mutateDiscounts.update-discount` | `POST /discounts/mutations` | `admin_discounts_update_discount` | `discounts update percentage` / `discounts update fixed` |

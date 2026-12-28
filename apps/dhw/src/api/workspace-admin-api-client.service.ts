@@ -58,6 +58,8 @@ import {
   type AdministrationInvoiceDetailType,
   type AdministrationInvoiceIdType,
   type AdministrationInvoicePageType,
+  type AdministrationInvoicePaymentInputType,
+  type AdministrationInvoicePaymentResultType,
   type AdministrationInvoiceQueryType,
   type AdministrationInvoiceRetryResultType,
   type AdministrationNexiOperationIdType,
@@ -529,6 +531,18 @@ interface IWorkspaceAdminApiClient {
     invoiceId: AdministrationInvoiceIdType
   ) => Effect.Effect<
     AdministrationInvoiceArchiveResultType,
+    | CliApiRequestError
+    | CliMutationRejected
+    | CliResourceNotFound
+    | CliSessionUnauthorized
+    | CliServiceUnavailable
+  >;
+  readonly markInvoicePaid: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>,
+    invoiceId: AdministrationInvoiceIdType,
+    input: AdministrationInvoicePaymentInputType
+  ) => Effect.Effect<
+    AdministrationInvoicePaymentResultType,
     | CliApiRequestError
     | CliMutationRejected
     | CliResourceNotFound
@@ -1369,6 +1383,22 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
           Effect.flatMap((authorized) =>
             authorized.administration.archiveInvoice({
               params: { invoiceId },
+            })
+          ),
+          Effect.mapError(sanitizeRejectedResourceError)
+        )
+    ),
+    markInvoicePaid: Effect.fn("WorkspaceAdminApiClient.markInvoicePaid")(
+      (
+        accessToken,
+        invoiceId: AdministrationInvoiceIdType,
+        input: AdministrationInvoicePaymentInputType
+      ) =>
+        makeClient(accessToken).pipe(
+          Effect.flatMap((authorized) =>
+            authorized.administration.markInvoicePaid({
+              params: { invoiceId },
+              payload: input,
             })
           ),
           Effect.mapError(sanitizeRejectedResourceError)

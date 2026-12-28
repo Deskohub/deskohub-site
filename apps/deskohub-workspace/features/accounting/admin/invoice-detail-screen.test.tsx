@@ -48,6 +48,7 @@ mock.module("./actions", () => ({
   previewAdministrationInvoiceCancellation: mock(),
   cancelAdministrationInvoice: mock(),
   archiveAdministrationInvoice: mock(),
+  markAdministrationInvoicePaid: mock(),
 }));
 const invoicePageData = await import("./page-data.server");
 mock.module("./page-data.server", () => ({
@@ -78,19 +79,22 @@ type DetailContentProps = {
 type DetailContent = (props: DetailContentProps) => Promise<ReactNode>;
 
 /** Resolves the screen's suspended content the way the server renders it. */
-const renderDetail = async (invoice: InvoiceAdministrationDetail) => {
+const detailElement = async (invoice: InvoiceAdministrationDetail) => {
   detail = invoice;
   const screen = await InvoiceAdministrationDetailScreen({
     params: Promise.resolve({ invoiceId: invoice.id }),
   });
   const content: ReactElement<DetailContentProps, DetailContent> =
     screen.props.children;
-  return render(
+  return (
     <RouteLocaleProvider locale={locale}>
       {await content.type(content.props)}
     </RouteLocaleProvider>
   );
 };
+
+const renderDetail = async (invoice: InvoiceAdministrationDetail) =>
+  render(await detailElement(invoice));
 
 const definition = (
   view: Awaited<ReturnType<typeof renderDetail>>,
@@ -162,6 +166,33 @@ describe("InvoiceAdministrationDetailScreen", () => {
     expect(
       definition(view, m.accountingInvoiceDetailPaidOn({}, { locale }))
     ).toBeUndefined();
+  });
+
+  test("loads the PDF again once the invoice is marked as paid", async () => {
+    const invoice = invoiceAdministrationDetail({
+      settlement: InvoiceSettlement.PaymentRequested({
+        dueDate: plainDateStringSchema.make("2026-09-01"),
+        variableSymbol: invoiceVariableSymbolSchema.make("2026000042"),
+      }),
+    });
+    const view = await renderDetail(invoice);
+    const pdf = () => view.container.querySelector("iframe");
+    const unpaidPdf = pdf();
+
+    view.rerender(await detailElement(invoice));
+    expect(pdf()).toBe(unpaidPdf);
+
+    view.rerender(
+      await detailElement({
+        ...invoice,
+        settlement: InvoiceSettlement.Paid({
+          paidOn: plainDateStringSchema.make("2026-08-20"),
+          variableSymbol: null,
+        }),
+      })
+    );
+    expect(pdf()).not.toBeNull();
+    expect(pdf()).not.toBe(unpaidPdf);
   });
 
   test("shows the payment date of a paid invoice and the legacy actor without one", async () => {

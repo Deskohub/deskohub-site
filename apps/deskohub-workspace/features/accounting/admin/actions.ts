@@ -4,6 +4,7 @@ import {
   AdministrationInvoiceCancellationInput,
   AdministrationInvoiceCreateInput,
   AdministrationInvoiceId,
+  AdministrationInvoicePaymentInput,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Match, Schema } from "effect";
 import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
@@ -18,6 +19,7 @@ import {
   archiveAdministrationInvoice as archiveInvoice,
   cancelAdministrationInvoice as cancelInvoice,
   createAdministrationInvoice as createInvoice,
+  markAdministrationInvoicePaid as markInvoicePaid,
   previewAdministrationInvoice as previewInvoice,
   previewAdministrationInvoiceCancellation as previewInvoiceCancellation,
   retryAdministrationInvoice as retryInvoice,
@@ -27,6 +29,7 @@ import {
   getInvoiceArchiveErrorMessage,
   getInvoiceCancellationErrorMessage,
   getInvoiceCustomerErrorMessage,
+  getInvoicePaymentErrorMessage,
 } from "./invoice-display";
 
 const strict = { errors: "all", onExcessProperty: "error" } as const;
@@ -43,6 +46,14 @@ const invoiceCreateInputSchema = Schema.toStandardSchemaV1(
 
 const invoiceIdInputSchema = Schema.toStandardSchemaV1(
   Schema.Struct({ invoiceId: AdministrationInvoiceId }),
+  { parseOptions: strict }
+);
+
+const invoicePaymentInputSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    invoiceId: AdministrationInvoiceId,
+    ...AdministrationInvoicePaymentInput.fields,
+  }),
   { parseOptions: strict }
 );
 
@@ -258,6 +269,30 @@ const archiveInvoiceAction = defineAdministrationAction(
   ({ invoiceId }, { locale }) => archiveInvoice(locale, invoiceId)
 );
 
+const markInvoicePaidAction = defineAdministrationAction(
+  {
+    operation: "invoice-administration.mark-paid",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.markInvoicePaid", input),
+    failureCopy,
+    schema: invoicePaymentInputSchema,
+    fallback: m.accountingInvoiceMarkPaidFailed,
+    capabilities: Layer.empty,
+    publicFailure: (cause, locale) =>
+      Match.value(cause).pipe(
+        Match.tag("InvoiceAdministrationNotFoundError", () =>
+          m.accountingInvoiceNotFound({}, { locale })
+        ),
+        Match.tag("InvoicePaymentError", ({ code }) =>
+          getInvoicePaymentErrorMessage(code, locale)
+        ),
+        Match.orElse(() => undefined)
+      ),
+    revalidates: ({ invoiceId }) => invoicePaths(invoiceId),
+  },
+  (input, { locale }) => markInvoicePaid(locale, input)
+);
+
 export const createAdministrationInvoice: typeof createInvoiceAction = async (
   ...args: Parameters<typeof createInvoiceAction>
 ) => {
@@ -304,3 +339,9 @@ export const archiveAdministrationInvoice: typeof archiveInvoiceAction = async (
   "use server";
   return await archiveInvoiceAction(...args);
 };
+
+export const markAdministrationInvoicePaid: typeof markInvoicePaidAction =
+  async (...args: Parameters<typeof markInvoicePaidAction>) => {
+    "use server";
+    return await markInvoicePaidAction(...args);
+  };

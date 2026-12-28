@@ -6,6 +6,7 @@ import type {
   AdministrationInvoiceCancellationType,
   AdministrationInvoiceListItemType,
   AdministrationInvoiceNoticesType,
+  AdministrationInvoicePaymentResultType,
   AdministrationInvoiceRetryResultType,
   AdministrationPassProductType,
   AdministrationReservationCancellationResultType,
@@ -250,6 +251,14 @@ export const formatInvoiceArchiveOutput = (
   result.changed
     ? `Archived invoice ${invoiceNumber}; it's hidden from the Admin UI and stays readable through dhw.`
     : `Invoice ${invoiceNumber} was already archived on ${result.archivedAt}.`;
+
+export const formatInvoicePaymentOutput = (
+  invoiceNumber: string,
+  result: AdministrationInvoicePaymentResultType
+) =>
+  result.changed
+    ? `Marked invoice ${invoiceNumber} as paid on ${result.paidOn}.`
+    : `Invoice ${invoiceNumber} was already marked as paid on ${result.paidOn}.`;
 
 export const formatInvoiceResendOutput = (
   result: AdministrationInvoiceRetryResultType

@@ -143,6 +143,8 @@ export {
   AdminInvoiceListRequest,
   AdminInvoiceNotFound,
   AdminInvoicePage,
+  AdminInvoicePaymentRejected,
+  AdminInvoicePaymentRequest,
   AdminInvoicePdf,
   AdminInvoicePrefillDetails,
   AdminInvoicePreviewRequest,
