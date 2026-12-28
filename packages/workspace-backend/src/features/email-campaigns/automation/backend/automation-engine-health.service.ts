@@ -36,7 +36,6 @@ import {
 import {
   emailCampaignAutomations as automations,
   customerEvents,
-  emailCampaignAutomationEngine as engine,
   emailCampaignAutomationScheduleFires as fires,
   emailCampaignAutomationWorkUnits as units,
   emailCampaignAutomationVersions as versions,
@@ -106,12 +105,7 @@ const readHealth = (db: WorkspaceDatabaseClient, now: Temporal.Instant) =>
   Effect.flatMap(workspaceStatementConcurrency, (concurrency) =>
     Effect.all(
       {
-        demand: plannerDemand(db, now, automationWorkUnitKinds),
-        lastPlannedAt: db
-          .select({ lastPlannedAt: engine.lastPlannedAt })
-          .from(engine)
-          .where(eq(engine.id, 1))
-          .pipe(Effect.map(([row]) => row?.lastPlannedAt ?? null)),
+        demand: plannerDemand(db, now, automationWorkUnitKinds, "health"),
         oldestUnprocessedEventAt: db
           .select({ recordedAt: min(customerEvents.recordedAt) })
           .from(customerEvents)
@@ -360,17 +354,13 @@ const engineWarningRules: ReadonlyArray<
 > = [
   [
     "planner-stale",
-    ({ now, reads }) =>
-      (waitedLongerThan(now, reads.demand.oldest, plannerGraceSeconds) &&
-        (reads.lastPlannedAt === null ||
-          waitedLongerThan(now, reads.lastPlannedAt, plannerGraceSeconds))) ||
-      (waitedLongerThan(
-        now,
-        reads.demand.visits?.since ?? null,
-        visitGraceSeconds
-      ) &&
-        (reads.lastPlannedAt === null ||
-          waitedLongerThan(now, reads.lastPlannedAt, visitGraceSeconds))),
+    ({ now, reads: { demand } }) =>
+      (waitedLongerThan(now, demand.oldest, plannerGraceSeconds) &&
+        (demand.lastPlannedAt === null ||
+          waitedLongerThan(now, demand.lastPlannedAt, plannerGraceSeconds))) ||
+      (waitedLongerThan(now, demand.visits?.since ?? null, visitGraceSeconds) &&
+        (demand.lastPlannedAt === null ||
+          waitedLongerThan(now, demand.lastPlannedAt, visitGraceSeconds))),
   ],
   ["sweep-lagging", (health) => visitSweepLate(health, "reservation-activity")],
   [
@@ -434,7 +424,7 @@ const healthReport = (
     schedules: reads.schedules.map((schedule) => scheduleHealth(now, schedule)),
   };
   return {
-    lastPlannedAt: instantText(reads.lastPlannedAt),
+    lastPlannedAt: instantText(reads.demand.lastPlannedAt),
     sweepLagSeconds: health.sweepLagSeconds,
     reconcileLagSeconds: health.reconcileLagSeconds,
     oldestUnprocessedEventAt: instantText(reads.oldestUnprocessedEventAt),

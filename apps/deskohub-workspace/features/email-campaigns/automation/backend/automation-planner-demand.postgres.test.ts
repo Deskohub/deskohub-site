@@ -11,6 +11,7 @@ import {
   AutomationPlanner,
   emailAutomationJob,
 } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-planner.service";
+import { plannedSweepPage } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/sweep-page";
 import {
   recoveryWake,
   wakeBucket,
@@ -33,12 +34,14 @@ import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-util
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { seedAutomationVersion } from "../../backend/email-campaigns.test-utils";
 import { seedAutomationUnit } from "./automation-engine.test-utils";
+import { AutomationEngineHealth } from "./automation-engine-health.service";
 import {
   automationScenarioLayer,
   makeEngineDotypos,
   makeEngineFixtures,
   runEngineAt,
 } from "./automation-engine-scenario.test-utils";
+import { automationFlowFixture } from "./automation-lifecycle.test-utils";
 import {
   automationFlowOf,
   conditionStep,
@@ -74,19 +77,28 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
   if (!database || !layer) return;
   const { db, pool } = database;
   const job = emailAutomationJob(layer);
-  const read = (at = now) => runEngineAt(job.nextNeed(at), layer, at);
+  const read = (at = now, gate = true) =>
+    runEngineAt(
+      job
+        .nextNeed(at)
+        .pipe(
+          Effect.provideService(PassReminderWritesOpen, Effect.succeed(gate))
+        ),
+      layer,
+      at
+    );
   const need = async (at = now) => {
     const { due } = await read(at);
     return due === null
       ? null
       : Temporal.Instant.fromEpochMilliseconds(due).toString();
   };
-  const plan = (at = now, scheduled = false) =>
+  const plan = (at = now, scheduled = false, gate = true) =>
     runEngineAt(
       Effect.flatMap(AutomationPlanner, (p) =>
         scheduled ? p.plan : p.planDue
       ).pipe(
-        Effect.provideService(PassReminderWritesOpen, Effect.succeed(true))
+        Effect.provideService(PassReminderWritesOpen, Effect.succeed(gate))
       ),
       layer,
       at
@@ -139,13 +151,16 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     dotypos.onRequest(undefined);
     dotypos.resetCalls();
     await pool.query(
-      "update email_campaign_automation_engine set visit_lookup_failed_at=null"
+      "update email_campaign_automation_engine set visit_lookup_failed_at=null,last_planned_at=null"
     );
 
     await pool.query(`delete from email_campaign_automation_work_units;
    delete from email_campaign_automation_runs;
    delete from customer_events;
+   delete from customer_marketing_consents;
    delete from workspace_reservations;
+   delete from auth."user" where id='frozen-account';
+   delete from customer_accounts where id='frozen-account';
    update email_campaigns set status='paused' where status='active';`);
     await pool.query(
       "update customer_event_sweeps set swept_until=$1,window_starts_at=null,window_ends_at=null,next_page=null",
@@ -220,6 +235,419 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       throw error;
     }
   };
+
+  test("recovery limit: a closed pass gate never schedules reminder pages", async () => {
+    await seed({ _tag: "EntryPackExpiring" });
+    for (const minutes of [0, 13, 26, 39]) {
+      const at = now.add({ minutes });
+      expect((await plan(at, false, false)).intake.unitsPlanned).toBe(0);
+      expect(await read(at, false)).toEqual(noRecoveryNeeded);
+    }
+  });
+
+  test("health does not call the reminder gate or assume that a reminder can run", async () => {
+    await seed({ _tag: "UnlimitedEnding" });
+    await pool.query(
+      "update email_campaign_automation_engine set last_planned_at=$1",
+      [now.toString()]
+    );
+    const report = await runEngineAt(
+      Effect.flatMap(AutomationEngineHealth, (health) => health.get).pipe(
+        Effect.provideService(
+          PassReminderWritesOpen,
+          Effect.die("unexpected live gate read")
+        )
+      ),
+      layer,
+      now.add({ hours: 1 })
+    );
+    expect(report.warnings).not.toContain("planner-stale");
+  });
+
+  for (const stepId of ["send", "condition"] as const) {
+    test(`recovery limit: a replacement ${stepId} unit inherits the failed step's age`, async () => {
+      const automation = await seedFlowAutomation(db, {
+        activatedAt,
+        flow: automationFlowOf(
+          conditionStep("condition", {
+            _tag: "Group",
+            operator: "and",
+            filters: [],
+          })
+        ),
+      });
+      await seedAutomationRun(db, {
+        ...automation,
+        customerId: customer,
+        stepId,
+        phase: "ready",
+        stepEnteredAt: now,
+        dueAt: now,
+      });
+      await plan();
+      await pool.query(
+        "update email_campaign_automation_runs set work_unit_id=null; update email_campaign_automation_work_units set status='failed', settled_at=created_at, failures=1"
+      );
+      const late = now.add({ hours: 25 });
+      const expired = { due: null, outstanding: 1, agedOut: 1 };
+      expect(await read(late)).toEqual(expired);
+      const summary = await plan(late);
+      expect(
+        (stepId === "send" ? summary.sends : summary.conditions).unitsPlanned
+      ).toBe(1);
+      expect(await read(late)).toEqual(expired);
+    });
+  }
+  test("recovery limit: an open page determines the retry for a blocked visit", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    await book(now, now.add({ minutes: 7 }));
+    await pool.query(
+      "update customer_event_sweeps set swept_until=$1 where source='reservation-activity'",
+      [now.subtract({ minutes: 5 }).toString()]
+    );
+    await plan(now, true);
+    queue.dropPending();
+    for (const minutes of [13, 14, 15]) {
+      const at = now.add({ minutes });
+      expect((await plan(at)).sweepPagesPlanned).toBe(0);
+      expect(await need(at)).toBe("2027-01-11T09:25:00.001Z");
+    }
+  });
+
+  test("recovery limit: a pending one-off email cannot defer forever", async () => {
+    const customerId = await fixtures.addCustomer("waiting");
+    const automation = await seedFlowAutomation(db, {
+      activatedAt,
+      flow: automationFlowFixture({
+        trigger: { _tag: "AccountCreated" },
+        steps: [{ _tag: "Send", id: "send", oneOffCampaignGap: { days: 14 } }],
+      }),
+    });
+    await fixtures.deliverOneOffCampaign({
+      customer: customerId,
+      status: "pending",
+      batched: false,
+      at: now.subtract({ minutes: 1 }),
+    });
+    await seedAutomationRun(db, {
+      ...automation,
+      customerId,
+      stepId: "send",
+      phase: "ready",
+      stepEnteredAt: now,
+      dueAt: now,
+    });
+    for (const hours of [0, 25, 48]) {
+      const at = now.add({ hours });
+      await plan(at);
+      await drain(at);
+      expect(await need(at)).toBe(hours ? null : "2027-01-11T09:15:00Z");
+    }
+  });
+
+  test("a long Wait and a scheduled Send each keep a day of recovery from eligibility", async () => {
+    const due = Temporal.Instant.from("2027-01-25T09:00:00Z");
+    const customerId = await fixtures.addCustomer("later");
+    const send = await seedFlowAutomation(db, {
+      activatedAt,
+      flow: automationFlowFixture({
+        trigger: { _tag: "AccountCreated" },
+        steps: [{ _tag: "Send", id: "send", oneOffCampaignGap: { days: 14 } }],
+      }),
+    });
+    await fixtures.deliverOneOffCampaign({
+      customer: customerId,
+      at: now.subtract({ minutes: 2 }),
+    });
+    await seedAutomationRun(db, {
+      ...send,
+      customerId,
+      stepId: "send",
+      phase: "ready",
+      stepEnteredAt: now,
+      dueAt: now,
+    });
+    await plan();
+    await drain(now);
+    expect(await need()).toBe(due.toString());
+    const wait = await seedFlowAutomation(db, {
+      activatedAt,
+      flow: automationFlowOf(
+        waitStep("wait", { _tag: "Duration", count: 14, unit: "day" })
+      ),
+    });
+    await seedAutomationRun(db, {
+      ...wait,
+      customerId,
+      stepId: "wait",
+      phase: "waiting",
+      stepEnteredAt: now,
+      dueAt: due,
+    });
+    expect(await read(now.add({ hours: 48 }))).toEqual({
+      due: due.epochMilliseconds,
+      outstanding: 2,
+      agedOut: 0,
+    });
+    // The timer moves both onto ready delivery units. The delivery that
+    // observed the gap must remember it even after returning to ready.
+    await plan(due);
+    expect(await read(due.add({ hours: 23 }))).toMatchObject({
+      outstanding: 2,
+      agedOut: 0,
+    });
+    expect(await read(due.add({ hours: 24 }))).toEqual({
+      due: null,
+      outstanding: 2,
+      agedOut: 2,
+    });
+  });
+
+  test("a repacked intake unit inherits the original event's eligibility", async () => {
+    await seed({ _tag: "ReservationBooked" });
+    const at = now.subtract({ minutes: 2 });
+    const id = await reservation(at);
+    await Effect.runPromise(
+      db.insert(customerEvents).values({
+        kind: "reservation-booked",
+        occurredAt: at,
+        recordedAt: at,
+        workspaceReservationId: id,
+        dotyposCustomerId: customer,
+      })
+    );
+    await plan();
+    await pool.query(
+      "update customer_events set automation_unit_id=null; update email_campaign_automation_work_units set status='failed', settled_at=created_at, failures=1"
+    );
+    const late = now.add({ hours: 25 });
+    expect((await plan(late)).intake.unitsPlanned).toBe(1);
+    expect(await read(late)).toEqual({ due: null, outstanding: 1, agedOut: 1 });
+  });
+
+  // Disable business progress and promotion, but run the real wake planner,
+  // reaper and deadline reads. Dropping every delivery exercises reclaims
+  // and rotating enqueue times without letting a handler settle the work.
+  const frozen = [
+    {
+      name: "schedule, wait, condition and send",
+      outstanding: 4,
+      seed: async () => {
+        const { campaignId } = await seed({
+          _tag: "Schedule",
+          calendar: { minutes: [0] },
+        });
+        await pool.query(
+          "update email_campaign_automations set next_fire_at=$1 where campaign_id=$2",
+          [now.toString(), campaignId]
+        );
+        const automation = await seedFlowAutomation(db, {
+          activatedAt,
+          flow: automationFlowOf(
+            waitStep("wait", { _tag: "Duration", count: 1, unit: "hour" }),
+            conditionStep("condition", {
+              _tag: "Group",
+              operator: "and",
+              filters: [],
+            })
+          ),
+        });
+        for (const stepId of ["wait", "condition", "send"]) {
+          await seedAutomationRun(db, {
+            ...automation,
+            customerId: testCustomerId("frozen")(stepId),
+            stepId,
+            phase: stepId === "wait" ? "waiting" : "ready",
+            stepEnteredAt: now,
+            dueAt: now.subtract({ minutes: 2 }),
+          });
+        }
+      },
+    },
+    {
+      name: "standing and restored cancellations",
+      outstanding: 2,
+      seed: async () => {
+        const automation = await seed({ _tag: "ReservationCancelled" });
+        for (const restored of [true, false]) {
+          const id = await reservation(activatedAt.subtract({ hours: 1000 }));
+          const run = await seedAutomationRun(db, {
+            ...automation,
+            customerId: testCustomerId("withdraw")(id),
+            stepId: "send",
+            phase: "ready",
+            stepEnteredAt: now,
+            dueAt: now,
+          });
+          await pool.query(
+            "update email_campaign_automation_runs set trigger_kind=$1,trigger_reservation_id=$2 where id=$3",
+            [restored ? "reservation-cancelled" : "reservation-booked", id, run]
+          );
+          await pool.query(
+            "update workspace_reservations set updated_at=$1,reservation_cancelled_at=$2 where id=$3",
+            [now.toString(), restored ? null : now.toString(), id]
+          );
+          if (!restored)
+            await Effect.runPromise(
+              db.insert(customerEvents).values({
+                kind: "reservation-cancelled",
+                workspaceReservationId: id,
+                dotyposCustomerId: customer,
+                occurredAt: now,
+                recordedAt: now,
+              })
+            );
+        }
+        await pool.query(
+          "update email_campaigns set status='paused' where id=$1",
+          [automation.campaignId]
+        );
+      },
+    },
+    {
+      name: "outbox and missing booking, cancellation and account events",
+      outstanding: 4,
+      seed: async () => {
+        await seed({ _tag: "ReservationBooked" });
+        await reservation(now);
+        const id = await reservation(activatedAt.subtract({ hours: 1000 }));
+        await pool.query(
+          "update workspace_reservations set reservation_cancelled_at=$1 where id=$2",
+          [now.toString(), id]
+        );
+        await Effect.runPromise(
+          db.insert(customerEvents).values({
+            kind: "reservation-finished",
+            workspaceReservationId: id,
+            dotyposCustomerId: customer,
+            occurredAt: now.subtract({ minutes: 2 }),
+            recordedAt: now,
+          })
+        );
+        await pool.query(
+          `with account as (
+          insert into customer_accounts(id,dotypos_customer_id,created_at) values ('frozen-account','frozen-customer',$1) returning id)
+          insert into auth."user"(id,name,email,email_verified) select id,'Test','frozen@example.test',true from account`,
+          [now.toString()]
+        );
+      },
+    },
+    {
+      name: "planned, claimed, enqueued and cancelled units",
+      outstanding: 4,
+      seed: async () => {
+        await unit({ kind: "preview", status: "planned" });
+        await unit({ kind: "deliver", status: "enqueued", enqueuedAt: now });
+        for (const cancelled of [true, false])
+          await unit({
+            kind: "preview",
+            status: "claimed",
+            claimId: crypto.randomUUID(),
+            claimExpiresAt: now.add({ minutes: 10 }),
+            ...(cancelled && { cancelRequestedAt: now }),
+          });
+      },
+    },
+    {
+      name: "open and failed sweep pages",
+      outstanding: 2,
+      seed: async () => {
+        await pool.query(
+          "update customer_event_sweeps set window_starts_at=$1,window_ends_at=$2,next_page=1,updated_at=$2",
+          [activatedAt.toString(), now.toString()]
+        );
+        await unit({
+          kind: "sweep-page",
+          status: "failed",
+          settledAt: now.subtract({ hours: 1 }),
+          key: plannedSweepPage({
+            source: "reservation-activity",
+            window: { startsAt: activatedAt, endsAt: now },
+            page: 1,
+          }).key,
+        });
+      },
+    },
+    {
+      name: "one eligible reminder date",
+      outstanding: 1,
+      seed: async () => {
+        const { campaignId } = await seed({ _tag: "EntryPackExpiring" });
+        // Tomorrow's real occurrence is new work. End this version today.
+        await seedAutomationVersion(db, {
+          campaignId,
+          versionNumber: 2,
+          activatedAt: now,
+          purpose: "marketing",
+          flow: automationFlowOf(),
+        });
+      },
+    },
+    {
+      name: "uncaptured visit start and finish",
+      outstanding: 2,
+      seed: async () => {
+        await seed({ _tag: "ReservationStarted" });
+        await seed({ _tag: "ReservationFinished" });
+        await book(now.subtract({ minutes: 30 }), now.subtract({ minutes: 2 }));
+        await pool.query("update customer_event_sweeps set swept_until=$1", [
+          activatedAt.toString(),
+        ]);
+      },
+    },
+    {
+      name: "unavailable visit provider",
+      outstanding: 1,
+      seed: async () => {
+        await seed({ _tag: "ReservationFinished" });
+        await reservation(activatedAt.subtract({ hours: 1000 }));
+        dotypos.fail(
+          new DotyposUnavailable({
+            operation: "listActiveReservationsPage",
+            reason: "timeout",
+          })
+        );
+      },
+    },
+  ];
+  for (const scenario of frozen) {
+    test(`48 hours without progress: ${scenario.name}`, async () => {
+      await scenario.seed();
+      const stalled = await automationScenarioLayer({
+        database,
+        queue,
+        dotypos,
+        planning: [],
+        limits: { total: 0, deliver: 0 },
+      });
+      const cycle = (at: Temporal.Instant) =>
+        runEngineAt(
+          Effect.flatMap(AutomationPlanner, (planner) =>
+            planner.planDue.pipe(Effect.andThen(planner.nextNeed(at)))
+          ).pipe(
+            Effect.provideService(PassReminderWritesOpen, Effect.succeed(true))
+          ),
+          stalled,
+          at
+        );
+      let at = now;
+      let attempts = 0;
+      while (Temporal.Instant.compare(at, now.add({ hours: 24 })) < 0) {
+        const { outstanding, due } = await cycle(at);
+        queue.dropPending();
+        if (!attempts) expect(outstanding).toBe(scenario.outstanding);
+        if (due === null) break;
+        expect(++attempts).toBeLessThanOrEqual(144);
+        expect(due - at.epochMilliseconds).toBeGreaterThanOrEqual(10 * 60_000);
+        at = Temporal.Instant.fromEpochMilliseconds(
+          wakeBucket(at.epochMilliseconds, due)
+        );
+      }
+      expect(attempts).toBeGreaterThan(0);
+      for (const hours of [24, 48])
+        expect((await cycle(now.add({ hours }))).due).toBeNull();
+    }, 120000);
+  }
 
   test("a full wake skips speculative windows and publishes only the end tick, then the unit commit arms real follow-up", async () => {
     await seed({ _tag: "ReservationFinished" });

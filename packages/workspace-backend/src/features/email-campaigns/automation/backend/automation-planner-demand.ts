@@ -18,6 +18,7 @@ import {
   customerEvents,
   emailCampaignAutomationEngine as engine,
   emailCampaignAutomationScheduleFires as fires,
+  emailCampaignAutomationRunEvents as progress,
   emailCampaignAutomationRuns as runs,
   emailCampaignAutomationWorkUnits as units,
   emailCampaignAutomationVersions as versions,
@@ -28,6 +29,7 @@ import type { ReservationVisits } from "../../../reservation/backend/reservation
 import { enteringRunFire, entryWait } from "./automation-fire-addresses";
 import {
   acceptingEvents,
+  atSendStep,
   cancellationRun,
   claimedUnit,
   conditionRun,
@@ -49,6 +51,7 @@ import {
 import { replanAt } from "./automation-unit-planning";
 import { nextVisitNeed, visitDemand } from "./automation-visit-demand";
 import { firstReminderPages } from "./pass-reminder-planning";
+import { PassReminderWritesOpen } from "./pass-reminder-write-policy";
 import { plannedSweepPage } from "./sweep-page";
 
 type PageDeadline = { readonly key: string; readonly due: Temporal.Instant };
@@ -57,7 +60,8 @@ type PageDeadline = { readonly key: string; readonly due: Temporal.Instant };
 export const plannerDemand = Effect.fn("AutomationPlanner.demand")(function* (
   db: WorkspaceDatabaseClient,
   at: Temporal.Instant,
-  kinds: readonly AutomationWorkUnitKind[]
+  kinds: readonly AutomationWorkUnitKind[],
+  source: "health" | "wake"
 ) {
   const visits = yield* visitDemand(db);
   const cursors = yield* db.select().from(customerEventSweeps);
@@ -77,11 +81,11 @@ export const plannerDemand = Effect.fn("AutomationPlanner.demand")(function* (
         : []
   );
   // A six-hour gap crossing 10:00 Prague always ends on that same date.
-  // Include tomorrow even after today's key is taken. A live gate check
-  // belongs to planning and delivery, never to this local health read.
+  // Include tomorrow even after today's key is taken. Local health can
+  // observe actual units, but cannot know whether the release gate is open.
   const today = getWorkspaceDate(at);
   const reminders = yield* Effect.forEach(
-    [today, today.add({ days: 1 })],
+    source === "wake" ? [today, today.add({ days: 1 })] : [],
     (date) => {
       const dueDate = plainDateStringSchema.make(date.toString());
       return firstReminderPages(db, dueDate).pipe(
@@ -91,20 +95,24 @@ export const plannerDemand = Effect.fn("AutomationPlanner.demand")(function* (
       );
     }
   );
+  if (reminders.some((group) => group.length > 0)) {
+    const open = yield* PassReminderWritesOpen;
+    if (yield* open) pages.push(...reminders.flat());
+  }
   const clock = cursors.find(
     (cursor) => cursor.source === "reservation-activity"
   );
-  const [work] = yield* outstandingWork(db, at, kinds, [
-    ...pages,
-    ...reminders.flat(),
-  ]);
+  const [work] = yield* outstandingWork(db, at, kinds, pages);
   return {
     visits,
-    covered: clock?.windowEndsAt ?? clock?.sweptUntil ?? at,
+    clock,
     cursors,
     lookupFailedAt: work?.lookupFailedAt ?? null,
+    lastPlannedAt: work?.lastPlannedAt ?? null,
     oldest: work?.oldest ?? null,
-    need: work ?? noRecoveryNeeded,
+    need: work
+      ? { due: work.due, outstanding: work.outstanding, agedOut: work.agedOut }
+      : noRecoveryNeeded,
   };
 });
 
@@ -115,14 +123,17 @@ export const nextPlannerNeed = Effect.fn("AutomationPlanner.nextPlannerNeed")(
     kinds: readonly AutomationWorkUnitKind[],
     visits: ReservationVisits["Service"]
   ) {
-    const local = yield* plannerDemand(db, at, kinds);
+    const local = yield* plannerDemand(db, at, kinds, "wake");
+    // Only the open page can advance the clock. Its existing unit, claim
+    // or backoff owns the next deadline, even when a later visit is due.
+    if (!local.clock || local.clock.nextPage !== null) return local.need;
     const visit = yield* nextVisitNeed(
       db,
       visits,
       local.visits,
-      local.covered,
+      local.clock.sweptUntil,
       at,
-      local.lookupFailedAt
+      local
     );
     return combineNeeds([local.need, visit]);
   }
@@ -155,6 +166,77 @@ const deadline = (due: SQLWrapper, since: SQLWrapper = due) => ({
   since: sql`${since}`.as("since"),
 });
 
+// A Wait's due time and a Send's first eligibility can be days after
+// entry. A deferred Send, however, rewrites dueAt each time it polls.
+// Only a hold beyond the next polling tick (e.g. a one-off email gap)
+// establishes a new eligibility time. The timeline survives a wake back
+// to ready and replacement deliveries. The (run_id, sequence) key
+// confines this lookup to the run whose deadline we are computing.
+const recheck = sql`(${progress.detail}->>'recheckAt')::timestamptz`;
+const holdUntil = sql`(select max(case
+    when ${recheck} > ${tick(sql`${progress.at} + interval '1 microsecond'`)}
+    then ${tick(recheck)} else ${runs.stepEnteredAt} end)
+  from ${progress}
+  where ${progress.runId} = ${runs.id}
+    and ${progress.stepId} = ${runs.stepId} and ${progress.kind} = 'deferred')`;
+const stepEligible = sql`greatest(${runs.stepEnteredAt}, ${holdUntil},
+  ${fires.createdAt} + ${entryWait.hours} * interval '1 hour')`;
+const runDue = sql`case when ${timerRun} then ${tick(runs.dueAt)}
+  when ${fires.createdAt} is not null and ${sendRun}
+    then greatest(${runs.stepEnteredAt}, ${fires.createdAt} + ${entryWait.hours} * interval '1 hour')
+  else ${runs.stepEnteredAt} end`;
+const eventDue = sql`greatest(${tick(customerEvents.occurredAt)},${customerEvents.recordedAt})`;
+
+// Intake, condition and deliver keys include the planning instant. A
+// replacement still owns the original subjects. Let the newest eligible
+// subject keep a mixed batch alive, without resetting older batches on
+// every repack. Other units retain their creation time through replans.
+const subjectIds = (field: "runIds" | "eventIds") =>
+  sql`select jsonb_array_elements_text(case when jsonb_typeof(${units.subject}->${field}::text) = 'array'
+    then ${units.subject}->${field}::text else '[]'::jsonb end)`;
+const unitOrigin = sql`coalesce(case
+  when ${units.kind} in ('condition', 'deliver') then (
+    select max(case when ${units.kind} = 'deliver' then ${stepEligible} else ${runs.stepEnteredAt} end)
+    from ${runs} left join ${fires} on ${enteringRunFire}
+    where ${runs.id} in (${subjectIds("runIds")}) and ${runs.workUnitId} = ${units.id})
+  when ${units.kind} = 'intake' then (
+    select max(${eventDue}) from ${customerEvents}
+    where ${customerEvents.id} in (${subjectIds("eventIds")}) and ${customerEvents.automationUnitId} = ${units.id})
+  end, ${units.createdAt})`;
+
+const unitWork = (
+  db: WorkspaceDatabaseClient,
+  kinds: readonly AutomationWorkUnitKind[]
+) => {
+  const deadlines = db
+    .select(
+      deadline(
+        sql`case when ${claimedUnit} then ${units.claimExpiresAt}
+            when ${enqueuedUnit} and (${markedForDrop}) then ${units.cancelRequestedAt}
+            when ${enqueuedUnit} then coalesce(${units.enqueuedAt}, ${units.createdAt})
+              + ${unclaimedResendAfter.minutes} * interval '1 minute' + interval '1 microsecond'
+            else ${units.createdAt} end`,
+        unitOrigin
+      )
+    )
+    .from(units)
+    .where(
+      or(
+        plannedUnit(kinds),
+        and(
+          supportedUnit(kinds),
+          or(claimedUnit, enqueuedUnit),
+          or(recoverable, markedForDrop)
+        )
+      )
+    );
+  // A claim expires on its boundary, while a lost enqueue can only be
+  // resent strictly after it. Use the last instant in each occupied
+  // millisecond so both are actionable in the same Cloud Tasks bucket.
+  return sql`select max(due) over (partition by date_trunc('milliseconds',due)), since
+    from (${deadlines}) unit_deadlines`;
+};
+
 /** One snapshot, no locks, no selection caps. Retry each overdue row before
  * taking the minimum so a stuck row never hides an earlier future deadline. */
 const outstandingWork = (
@@ -171,10 +253,10 @@ const outstandingWork = (
       .where(scheduleCanEnter(db)),
     db
       .select(
-        deadline(sql`case when ${timerRun} then ${tick(runs.dueAt)}
-          when ${fires.createdAt} is not null and ${sendRun}
-            then greatest(${runs.stepEnteredAt}, ${fires.createdAt} + ${entryWait.hours} * interval '1 hour')
-          else ${runs.stepEnteredAt} end`)
+        deadline(
+          runDue,
+          sql`case when ${atSendStep()} then ${stepEligible} else ${runDue} end`
+        )
       )
       .from(runs)
       .innerJoin(campaigns, eq(campaigns.id, runs.campaignId))
@@ -194,33 +276,16 @@ const outstandingWork = (
       .from(runs)
       .innerJoin(workspaceReservations, undoneCancellation)
       .where(cancellationRun),
-    db
-      .select(
-        deadline(
-          sql`case when ${claimedUnit} then ${units.claimExpiresAt}
-            when ${enqueuedUnit} and (${markedForDrop}) then ${units.cancelRequestedAt}
-            when ${enqueuedUnit} then coalesce(${units.enqueuedAt}, ${units.createdAt})
-              + ${unclaimedResendAfter.minutes} * interval '1 minute' + interval '1 microsecond'
-            else ${units.createdAt} end`,
-          units.createdAt
-        )
-      )
-      .from(units)
-      .where(
-        or(
-          plannedUnit(kinds),
-          and(
-            supportedUnit(kinds),
-            or(claimedUnit, enqueuedUnit),
-            or(recoverable, markedForDrop)
-          )
-        )
-      ),
+    unitWork(db, kinds),
     ...eventWork(db, at),
     ...pageWork(pages),
   ];
   return db
     .select({
+      lastPlannedAt:
+        sql`(select ${engine.lastPlannedAt} from ${engine} where ${engine.id}=1)`.mapWith(
+          engine.lastPlannedAt
+        ),
       lookupFailedAt:
         sql`(select ${engine.visitLookupFailedAt} from ${engine} where ${engine.id}=1)`.mapWith(
           engine.visitLookupFailedAt
@@ -236,11 +301,7 @@ const eventWork = (db: WorkspaceDatabaseClient, at: Temporal.Instant) => {
   const missing = missingCustomerEvents(db, at);
   return [
     db
-      .select(
-        deadline(
-          sql`greatest(${tick(customerEvents.occurredAt)},${customerEvents.recordedAt})`
-        )
-      )
+      .select(deadline(eventDue))
       .from(customerEvents)
       .where(and(accepting, unownedEvent)),
     ...Object.values(missing).map((selection) => {

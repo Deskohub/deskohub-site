@@ -189,7 +189,7 @@ const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
     demand: VisitDemand,
     covered: Temporal.Instant,
     at: Temporal.Instant,
-    mode: "capture" | "forecast"
+    mode: "capture" | { readonly lastPlannedAt: Temporal.Instant | null }
   ) {
     const horizon = mode === "capture" ? at : at.add({ hours: 7 });
     const window = {
@@ -210,6 +210,7 @@ const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
       const result: Effect.Success<ReturnType<typeof visits.activeDuring>> =
         yield* visits.activeDuring(window, page);
       const due: (SQL | undefined)[] = [];
+      const retrying: (SQL | undefined)[] = [];
       const stale: (SQL | undefined)[] = [];
       for (const visit of result.visits) {
         for (const { kind, at: boundary } of eligible(visit, demand)) {
@@ -222,20 +223,23 @@ const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
           if (Temporal.Instant.compare(tick, at) <= 0) {
             // Keep overdue visits selectable on a sweep, but stop asking
             // for successors after a day even if the cursor is stuck.
-            const missed =
-              mode === "forecast" && Temporal.Instant.compare(tick, cutoff) <= 0
-                ? stale
-                : due;
-            missed.push(
-              and(
-                eq(
-                  customerEvents.workspaceReservationId,
-                  visit.workspaceReservationId
-                ),
-                eq(customerEvents.kind, kind),
-                eq(customerEvents.occurredAt, boundary)
-              )
+            const occurrence = and(
+              eq(
+                customerEvents.workspaceReservationId,
+                visit.workspaceReservationId
+              ),
+              eq(customerEvents.kind, kind),
+              eq(customerEvents.occurredAt, boundary)
             );
+            if (mode === "capture") due.push(occurrence);
+            else if (Temporal.Instant.compare(tick, cutoff) <= 0)
+              stale.push(occurrence);
+            else if (
+              mode.lastPlannedAt &&
+              Temporal.Instant.compare(tick, mode.lastPlannedAt) <= 0
+            )
+              retrying.push(occurrence);
+            else due.push(occurrence);
             continue;
           }
           outstanding++;
@@ -247,8 +251,18 @@ const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
       const missing = yield* missingOccurrences(db, due);
       if (missing > 0) {
         outstanding += missing;
+        // First opportunity to capture, including a tick crossed while
+        // the other sweeps ran. An open page is handled by the caller.
         earliest = at;
         if (mode === "capture") break;
+      }
+      const retries = yield* missingOccurrences(db, retrying);
+      if (retries > 0) {
+        outstanding += retries;
+        // A sweep has already had its chance. Preserve earlier future ticks.
+        const retry = at.add({ minutes: recoveryRetryMinutes });
+        if (earliest === null || Temporal.Instant.compare(retry, earliest) < 0)
+          earliest = retry;
       }
       page = Option.getOrUndefined(result.nextPage);
     }
@@ -274,11 +288,15 @@ export const nextVisitNeed = Effect.fn("AutomationPlanner.nextVisitNeed")(
     demand: VisitDemand | null,
     covered: Temporal.Instant,
     at: Temporal.Instant,
-    failedAt: Temporal.Instant | null
+    planner: {
+      readonly lastPlannedAt: Temporal.Instant | null;
+      readonly lookupFailedAt: Temporal.Instant | null;
+    }
   ) {
+    const failedAt = planner.lookupFailedAt;
     // Leave headroom for database reads and failure bookkeeping inside the 20s deadline.
     const result = demand
-      ? yield* visitDeadline(db, visits, demand, covered, at, "forecast")
+      ? yield* visitDeadline(db, visits, demand, covered, at, planner)
       : noRecoveryNeeded;
     if (result) {
       if (failedAt)
