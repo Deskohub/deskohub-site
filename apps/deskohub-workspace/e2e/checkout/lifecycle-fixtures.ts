@@ -102,9 +102,17 @@ export const assertRetiredRejectedAttempt = (
       isRestartablePaymentState(row.payment_state),
     "rejected payment attempt was not retired"
   );
+  const cancelledBeforeDeadline =
+    row.reservation_cancelled_at !== null &&
+    row.reservation_hold_expires_at !== null &&
+    Temporal.Instant.compare(
+      row.reservation_cancelled_at,
+      row.reservation_hold_expires_at
+    ) < 0;
   const holdExpired =
     row.reservation_hold_expired_at !== null ||
-    (row.reservation_hold_expires_at !== null &&
+    (!cancelledBeforeDeadline &&
+      row.reservation_hold_expires_at !== null &&
       Temporal.Instant.compare(row.reservation_hold_expires_at, now) <= 0);
   assert(
     row.reservation_state === "held",

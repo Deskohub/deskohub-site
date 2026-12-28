@@ -70,19 +70,30 @@ describe("assertRetiredRejectedAttempt", () => {
   });
 
   test("distinguishes a hold dropped before its deadline from hold expiry", () => {
-    const row = {
-      ...retiredRow(),
-      reservation_hold_expired_at: null,
-      reservation_hold_expires_at: Temporal.Instant.from(
-        "2026-12-28T10:20:00Z"
-      ),
-      reservation_state: "cancelled" as const,
-    };
-
-    expect(() =>
-      assertRetiredRejectedAttempt(row, row.payment_attempt_id, { now })
-    ).toThrow(
-      "reservation hold ended before its deadline while restarting payment (reservation_state=cancelled)"
-    );
+    for (const row of [
+      {
+        ...retiredRow(),
+        reservation_hold_expired_at: null,
+        reservation_hold_expires_at: Temporal.Instant.from(
+          "2026-12-28T10:20:00Z"
+        ),
+        reservation_state: "cancelled" as const,
+      },
+      {
+        ...retiredRow(),
+        reservation_cancelled_at: Temporal.Instant.from("2026-12-28T10:12:00Z"),
+        reservation_hold_expired_at: null,
+        reservation_hold_expires_at: Temporal.Instant.from(
+          "2026-12-28T10:14:00Z"
+        ),
+        reservation_state: "cancelled" as const,
+      },
+    ]) {
+      expect(() =>
+        assertRetiredRejectedAttempt(row, row.payment_attempt_id, { now })
+      ).toThrow(
+        "reservation hold ended before its deadline while restarting payment (reservation_state=cancelled)"
+      );
+    }
   });
 });
