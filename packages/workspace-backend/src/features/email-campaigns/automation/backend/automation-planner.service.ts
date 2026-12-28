@@ -11,10 +11,11 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import type { Option } from "effect";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
+import type { RecoveryNeed } from "../../../../db/recovery-need";
+import { withoutRecoveryWake } from "../../../../db/recovery-wake";
 import {
   customerEvents,
   emailCampaignAutomationEngine,
@@ -23,6 +24,7 @@ import {
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos.config";
+import type { RecoveryJob } from "../../../../workers/recovery-wake";
 import { ReservationVisits } from "../../../reservation/backend/reservation-visits.service";
 import {
   type AutomationConditionPlan,
@@ -100,10 +102,9 @@ interface IAutomationPlanner {
   readonly plan: Effect.Effect<AutomationPlanSummary, DatabaseQueryError>;
   /** Write-armed runs leave speculative visit history capture to the cron. */
   readonly planDue: Effect.Effect<AutomationPlanSummary, DatabaseQueryError>;
-  readonly nextNeed: Effect.Effect<
-    Option.Option<Temporal.Instant>,
-    DatabaseQueryError
-  >;
+  readonly nextNeed: (
+    at: Temporal.Instant
+  ) => Effect.Effect<RecoveryNeed, DatabaseQueryError>;
 }
 
 const settledUnitRetention = { hours: 7 * 24 } as const;
@@ -135,7 +136,10 @@ export class AutomationPlanner extends Context.Service<
           .update(emailCampaignAutomationEngine)
           .set({ lastPlannedAt: at })
           .where(eq(emailCampaignAutomationEngine.id, 1))
-          .pipe(Effect.withSpan("automationPlanner.heartbeat"));
+          .pipe(
+            withoutRecoveryWake,
+            Effect.withSpan("automationPlanner.heartbeat")
+          );
 
       const droppable = (at: Temporal.Instant) =>
         and(
@@ -304,6 +308,7 @@ export class AutomationPlanner extends Context.Service<
             events: pruned.events.length,
             fireAddresses: pruned.fireAddresses.length,
           })),
+          withoutRecoveryWake,
           Effect.withSpan("automationPlanner.housekeeping")
         );
 
@@ -340,6 +345,7 @@ export class AutomationPlanner extends Context.Service<
           .set({ lastPlanSummary: summary })
           .where(eq(emailCampaignAutomationEngine.id, 1))
           .pipe(
+            withoutRecoveryWake,
             Effect.tap(() =>
               Effect.logInfo("Automation engine planned", { summary })
             )
@@ -352,7 +358,7 @@ export class AutomationPlanner extends Context.Service<
           Effect.bind("reaped", ({ at }) => reap(at)),
           Effect.bind("sweep", ({ at }) =>
             sweepPlanning
-              .plan(at, source)
+              .plan(at, source === "wake" ? visits : undefined)
               .pipe(Effect.withSpan("automationPlanner.sweep"))
           ),
           Effect.bind("intake", ({ at }) =>
@@ -423,12 +429,11 @@ export class AutomationPlanner extends Context.Service<
       return {
         plan: plan("scheduled"),
         planDue: plan("wake"),
-        nextNeed: currentInstant.pipe(
-          Effect.flatMap((at) =>
-            nextPlannerNeed(db, at, supportedKinds, visits)
+        nextNeed: (at: Temporal.Instant) =>
+          nextPlannerNeed(db, at, supportedKinds, visits).pipe(
+            withoutRecoveryWake,
+            Effect.withSpan("AutomationPlanner.nextNeed")
           ),
-          Effect.withSpan("AutomationPlanner.nextNeed")
-        ),
       };
     })
   );
@@ -457,10 +462,17 @@ export class AutomationPlanner extends Context.Service<
   );
 }
 
-/** Provide AutomationPlannerWorkerLive at the worker boundary. The scheduled
- * route continues to use plan so previews retain historical visit capture. */
-export const emailAutomationJob = {
+/** The cron also captures speculative history for previews. Only the
+ * recovery wake limits capture to due visits and resumes unfinished pages. */
+export const emailAutomationJob = (
+  layer: Layer.Layer<AutomationPlanner, unknown>
+): RecoveryJob => ({
   name: "workspace-email-automations",
-  run: Effect.flatMap(AutomationPlanner, (planner) => planner.planDue),
-  nextNeed: Effect.flatMap(AutomationPlanner, (planner) => planner.nextNeed),
-} as const;
+  run: Effect.flatMap(AutomationPlanner, (planner) => planner.planDue).pipe(
+    Effect.provide(layer)
+  ),
+  nextNeed: (at) =>
+    Effect.flatMap(AutomationPlanner, (planner) => planner.nextNeed(at)).pipe(
+      Effect.provide(layer)
+    ),
+});

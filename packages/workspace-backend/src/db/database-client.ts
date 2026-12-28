@@ -12,6 +12,7 @@ import {
 } from "./database-pool-timeouts";
 import { normalizePostgresConnectionUrl } from "./postgres-connection-url";
 import { drizzleRawTypeParsers } from "./postgres-type-parsers";
+import type { WriteWake } from "./recovery-wake";
 import { relations } from "./relations";
 import {
   onLiveClock,
@@ -57,6 +58,7 @@ export const makeDatabasePool = (
 };
 
 export interface DatabasePoolSettings {
+  readonly writeWake?: WriteWake | undefined;
   readonly connectionString: string;
   /** Connections the pool opens at most. */
   readonly maxConnections: number;
@@ -114,7 +116,8 @@ export const databasePostgresLayer = (settings: DatabasePoolSettings) => {
                 ),
         })
       ),
-      (client) => withStatementTimeout(client, statementTimeout)
+      (client) =>
+        withStatementTimeout(client, statementTimeout, settings.writeWake)
     )
   ).pipe(
     // With no minimum connections the pool opens none while it is built, so

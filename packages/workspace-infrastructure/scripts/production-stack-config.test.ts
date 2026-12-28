@@ -400,6 +400,18 @@ test("the production services carry exactly the settings declared as supplied", 
     decodeWorkspaceStackConfig(JSON.parse(result.stdout.toString()))
   );
   const digest = ImageDigest.make(`sha256:${"1".repeat(64)}`);
+  // The automation planner runs on both workers. Compare the configured
+  // values and pinned secret references, including optional settings.
+  const workerSettings = (worker: "tasks-worker" | "scheduler-worker") =>
+    containers(config, worker, digest).flatMap(({ env }) => env);
+  const plannerSettings = workerSettings("scheduler-worker").filter(
+    ({ name }) =>
+      name !== "WORKSPACE_SERVICE_ROLE" &&
+      !name.startsWith("WORKSPACE_SCHEDULER_")
+  );
+  expect(workerSettings("tasks-worker")).toEqual(
+    expect.arrayContaining(plannerSettings)
+  );
   const carried = (
     ["api", "tasks-worker", "scheduler-worker", "webhooks"] as const
   ).flatMap((workload) =>

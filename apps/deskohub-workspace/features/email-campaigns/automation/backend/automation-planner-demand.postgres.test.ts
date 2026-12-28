@@ -5,12 +5,30 @@ import {
   DotyposUnavailable,
 } from "@deskohub/dotypos";
 import type { AutomationTrigger } from "@deskohub/workspace-admin-api";
-import { emailAutomationJob } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-planner.service";
-import { Effect, Option } from "effect";
+import { noRecoveryNeeded } from "@deskohub/workspace-backend/db/recovery-need";
+import { makeWriteWake } from "@deskohub/workspace-backend/db/recovery-wake";
+import {
+  AutomationPlanner,
+  emailAutomationJob,
+} from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-planner.service";
+import {
+  recoveryWake,
+  wakeBucket,
+} from "@deskohub/workspace-backend/shared/backend/queue/recovery-wake";
+import { consumeRecoveryWake } from "@deskohub/workspace-backend/workers/recovery-wake";
+import { Deferred, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { WorkspaceDatabase } from "@/db/database.service";
 import {
   customerEvents,
   emailCampaignAutomationScheduleFires as fires,
 } from "@/db/schema";
+import { makeMemoryQueue } from "@/shared/backend/queue/memory-queue.test-utils";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { seedAutomationVersion } from "../../backend/email-campaigns.test-utils";
@@ -55,13 +73,19 @@ const layer =
 describe.skipIf(!database)("automation planner demand on Postgres", () => {
   if (!database || !layer) return;
   const { db, pool } = database;
-  const need = async (at = now) =>
-    Option.getOrNull(
-      await runEngineAt(emailAutomationJob.nextNeed, layer, at)
-    )?.toString() ?? null;
-  const plan = (at = now) =>
+  const job = emailAutomationJob(layer);
+  const read = (at = now) => runEngineAt(job.nextNeed(at), layer, at);
+  const need = async (at = now) => {
+    const { due } = await read(at);
+    return due === null
+      ? null
+      : Temporal.Instant.fromEpochMilliseconds(due).toString();
+  };
+  const plan = (at = now, scheduled = false) =>
     runEngineAt(
-      emailAutomationJob.run.pipe(
+      Effect.flatMap(AutomationPlanner, (p) =>
+        scheduled ? p.plan : p.planDue
+      ).pipe(
         Effect.provideService(PassReminderWritesOpen, Effect.succeed(true))
       ),
       layer,
@@ -127,6 +151,195 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       "update customer_event_sweeps set swept_until=$1,window_starts_at=null,window_ends_at=null,next_page=null",
       [now.toString()]
     );
+  });
+
+  const delivery = {
+    topic: recoveryWake.topic,
+    messageId: "visit-wake",
+    deliveryCount: 1,
+    payload: { version: 1, dueBucket: now.epochMilliseconds, generation: 3 },
+  };
+  const wakeWithHook = async () => {
+    const connectionString = pool.options.connectionString;
+    if (!connectionString) throw new Error("Missing scratch database");
+    const tasks = makeMemoryQueue();
+    const publisher = await Effect.runPromise(
+      Effect.provide(QueuePublisher, tasks.layer)
+    );
+    let writeTime = now;
+    const native = await openDatabasePool({
+      connectionString,
+      maxConnections: 4,
+      writeWake: makeWriteWake(
+        publisher,
+        Effect.sync(() => writeTime.epochMilliseconds)
+      ),
+    });
+    try {
+      const client = await Effect.runPromise(makeDatabaseClient(native));
+      const engine = await automationScenarioLayer({
+        database: {
+          ...database,
+          db: client,
+          databasePool: native,
+          layer: Layer.succeed(
+            WorkspaceDatabase,
+            WorkspaceDatabase.make(client)
+          ),
+        },
+        queue,
+        dotypos,
+        reconcile: true,
+      });
+      const calls: string[] = [];
+      const wake = consumeRecoveryWake([
+        emailAutomationJob(engine),
+        {
+          name: "other",
+          run: Effect.sync(() => calls.push("run")),
+          nextNeed: () =>
+            Effect.sync(() => {
+              calls.push("read");
+              return noRecoveryNeeded;
+            }),
+        },
+      ]);
+      const run = async (at = now) => {
+        writeTime = at;
+        const result = await runEngineAt(
+          wake(delivery, "durable").pipe(Effect.provide(tasks.layer)),
+          engine,
+          at
+        );
+        expect(result).toEqual({ _tag: "Handled" });
+        expect(calls.splice(0)).toEqual(["run", "read"]);
+      };
+      return { run, tasks, engine, close: native.close };
+    } catch (error) {
+      await native.close();
+      throw error;
+    }
+  };
+
+  test("a full wake skips speculative windows and publishes only the end tick, then the unit commit arms real follow-up", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    await pool.query("update customer_event_sweeps set swept_until=$1", [
+      now.subtract({ hours: 4 }).toString(),
+    ]);
+    await reservation(activatedAt.subtract({ hours: 1000 }));
+    const wake = await wakeWithHook();
+    try {
+      await wake.run();
+      expect(wake.tasks.published()).toEqual([]);
+      expect(queue.pending()).toEqual([]);
+      await book(now.subtract({ minutes: 10 }), now.add({ minutes: 40 }));
+      await wake.run();
+      const tick = Temporal.Instant.from("2027-01-11T09:45:00Z");
+      expect(wake.tasks.published().map((task) => task.message)).toEqual([
+        { version: 1, generation: 4, dueBucket: tick.epochMilliseconds },
+      ]);
+      await wake.run(tick);
+      expect(queue.pending().length).toBeGreaterThan(0);
+      await runEngineAt(drainAutomationUnitQueue(queue), wake.engine, tick);
+      expect(wake.tasks.published().map((task) => task.message)).toContainEqual(
+        {
+          version: 1,
+          generation: 0,
+          dueBucket: tick.add({ minutes: 2 }).epochMilliseconds,
+        }
+      );
+    } finally {
+      await wake.close();
+    }
+  });
+
+  test("an unavailable visit lookup keeps the other jobs running and only requests the quarter-hour retry", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    await reservation(activatedAt.subtract({ hours: 1000 }));
+    await pool.query("update customer_event_sweeps set swept_until=$1", [
+      now.subtract({ hours: 2 }).toString(),
+    ]);
+    dotypos.fail(
+      new DotyposUnavailable({
+        operation: "listActiveReservationsPage",
+        reason: "timeout",
+      })
+    );
+    const wake = await wakeWithHook();
+    try {
+      await wake.run();
+      expect(wake.tasks.published().map((task) => task.message)).toEqual([
+        {
+          version: 1,
+          generation: 4,
+          dueBucket: now.add({ minutes: 15 }).epochMilliseconds,
+        },
+      ]);
+      dotypos.onRequest(undefined);
+      await wake.run(now.add({ minutes: 15 }));
+      expect(wake.tasks.published()).toHaveLength(1);
+    } finally {
+      await wake.close();
+    }
+  });
+
+  test("failure stamps and their reset never arm a write wake outside the consumer", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    await reservation(activatedAt.subtract({ hours: 1000 }));
+    const wake = await wakeWithHook();
+    try {
+      const forecast = emailAutomationJob(wake.engine).nextNeed(now);
+      const restore = dotypos.fail(
+        new DotyposUnavailable({
+          operation: "listActiveReservationsPage",
+          reason: "timeout",
+        })
+      );
+      expect(await runEngineAt(forecast, wake.engine, now)).toEqual({
+        outstanding: 1,
+        agedOut: 0,
+        due: now.add({ minutes: 15 }).epochMilliseconds,
+      });
+      restore();
+      expect(await runEngineAt(forecast, wake.engine, now)).toEqual(
+        noRecoveryNeeded
+      );
+      expect(wake.tasks.published()).toEqual([]);
+    } finally {
+      await wake.close();
+    }
+  });
+
+  test("a hanging lookup times out inside the consumer's deadline and publishes its own retry", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    await reservation(activatedAt.subtract({ hours: 1000 }));
+    const tasks = makeMemoryQueue();
+    await runEngineAt(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        dotypos.onRequest(() =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never)
+          )
+        );
+        const fiber = yield* consumeRecoveryWake([job])(
+          delivery,
+          "durable"
+        ).pipe(Effect.provide(tasks.layer), Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("9 seconds");
+        expect(yield* Fiber.join(fiber)).toEqual({ _tag: "Handled" });
+      }),
+      layer,
+      now
+    );
+    expect(tasks.published().map((task) => task.message)).toEqual([
+      {
+        version: 1,
+        generation: 4,
+        dueBucket: now.add({ minutes: 15 }).epochMilliseconds,
+      },
+    ]);
   });
 
   test("an ordinary wake with no active campaigns neither opens a visit window nor re-arms", async () => {
@@ -208,6 +421,22 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       expect(await need(late)).toBeNull();
     });
   }
+
+  test("a lagging clock cursor never re-arms a visit already captured by reconciliation", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    const tick = Temporal.Instant.from("2027-01-11T09:15:00Z");
+    await book(now, tick);
+    await plan(tick);
+    await drain(tick);
+    await plan(tick);
+    await drain(tick);
+    await pool.query(
+      "update customer_event_sweeps set swept_until=$1 where source='reservation-activity'",
+      [now.toString()]
+    );
+    expect((await plan(tick)).sweepPagesPlanned).toBe(0);
+    expect(await read(tick)).toEqual(noRecoveryNeeded);
+  });
 
   test("a start exactly on the tick is visible in the sweep at that tick", async () => {
     await seed({ _tag: "ReservationStarted" });
@@ -291,11 +520,19 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       pending.delete(next.toString());
       runs.push(next.toString());
       expect(runs.length).toBeLessThan(96);
-      const summary = await plan(next);
+      const summary = await plan(next, net.includes(next.toString()));
       if (summary.sweepPagesPlanned > 0 && !net.includes(next.toString()))
         ticks.push(next.toString());
       const due = await need(next);
-      if (due) pending.add(due);
+      if (due)
+        pending.add(
+          Temporal.Instant.fromEpochMilliseconds(
+            wakeBucket(
+              next.epochMilliseconds,
+              Temporal.Instant.from(due).epochMilliseconds
+            )
+          ).toString()
+        );
       if (queue.pending().length) {
         await drain(next);
         pending.add(next.add({ minutes: 2 }).toString());
@@ -330,7 +567,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     expect(await need()).toBe(now.add({ minutes: 15 }).toString());
     await unit({ kind: "deliver", status: "enqueued", enqueuedAt: now });
     expect(await need()).toBe(
-      now.add({ minutes: 10, microseconds: 1 }).toString()
+      now.add({ minutes: 10, milliseconds: 1 }).toString()
     );
     const nextDay = now.add({ hours: 24 });
     await pool.query("delete from email_campaign_automation_work_units");
@@ -438,7 +675,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       expect((await plan(late)).intake.unitsPlanned).toBe(1);
       expect((await plan(late)).intake.unitsPlanned).toBe(0);
       expect(await need(late)).toBe(
-        late.add({ minutes: 10, microseconds: 1 }).toString()
+        late.add({ minutes: 10, milliseconds: 1 }).toString()
       );
       await runEngineAt(drainAutomationUnitQueue(queue), layer, late);
       expect(await need(late)).toBe(
@@ -502,12 +739,13 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       createdAt: now.subtract({ hours: 24 }),
       enqueuedAt: now,
     });
-    expect(await need()).toBeNull();
+    expect(await read()).toEqual({ due: null, outstanding: 1, agedOut: 1 });
     await unit({ kind: "preview", status: "planned" });
+    expect(await read()).toMatchObject({ outstanding: 2, agedOut: 1 });
     expect(await need()).toBe(now.add({ minutes: 15 }).toString());
     await unit({ kind: "deliver", status: "enqueued", enqueuedAt: now });
     expect(await need()).toBe(
-      now.add({ minutes: 10, microseconds: 1 }).toString()
+      now.add({ minutes: 10, milliseconds: 1 }).toString()
     );
     const expiry = now.add({ seconds: 330 });
     await unit({

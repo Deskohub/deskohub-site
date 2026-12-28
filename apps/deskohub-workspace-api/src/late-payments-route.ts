@@ -1,5 +1,5 @@
 import { runWorkerLatePaymentReconciliation } from "@deskohub/workspace-backend/workers/late-payment-reconciliation-live";
-import { schedulerCronRoute } from "./worker-routes";
+import { defineSweep, schedulerCronRoute } from "./worker-routes";
 
 /**
  * The late-payment fallback, invoked by the `workspace-late-payments` Cloud
@@ -8,12 +8,16 @@ import { schedulerCronRoute } from "./worker-routes";
  * read for QR payments whose window closed. Its layer, and with it every
  * provider config, is built per run.
  */
-export const latePaymentsRoute = (
+export const latePaymentsSweep = (
   run: typeof runWorkerLatePaymentReconciliation = runWorkerLatePaymentReconciliation
 ) =>
-  schedulerCronRoute({
+  defineSweep({
     path: "/api/cron/workspace/late-payments",
     failureMessage: "Late payment reconciliation failed",
     input: () => ({ now: Temporal.Now.instant() }),
     run,
   });
+
+export const latePaymentsRoute = (
+  ...args: Parameters<typeof latePaymentsSweep>
+) => schedulerCronRoute(latePaymentsSweep(...args));

@@ -4,8 +4,13 @@ import { getPassReminderDueAt } from "@deskohub/workspace-domain/features/passes
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq, exists, or, type SQLWrapper, sql } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import type { WorkspaceDatabaseClient } from "../../../../db/database.service";
+import {
+  combineNeeds,
+  noRecoveryNeeded,
+  recoveryNeed,
+} from "../../../../db/recovery-need";
 import {
   emailCampaignAutomations as automations,
   emailCampaigns as campaigns,
@@ -47,9 +52,6 @@ import { firstReminderPages } from "./pass-reminder-planning";
 import { plannedSweepPage } from "./sweep-page";
 
 type PageDeadline = { readonly key: string; readonly due: Temporal.Instant };
-
-const retry = { minutes: 15 } as const;
-const stale = { hours: 24 } as const;
 
 /** Keep the actual due time for health, even when a retry waits for the net. */
 export const plannerDemand = Effect.fn("AutomationPlanner.demand")(function* (
@@ -102,8 +104,7 @@ export const plannerDemand = Effect.fn("AutomationPlanner.demand")(function* (
     cursors,
     lookupFailedAt: work?.lookupFailedAt ?? null,
     oldest: work?.oldest ?? null,
-    next: work?.next ?? null,
-    stuck: work?.stuck ?? 0,
+    need: work ?? noRecoveryNeeded,
   };
 });
 
@@ -115,11 +116,6 @@ export const nextPlannerNeed = Effect.fn("AutomationPlanner.nextPlannerNeed")(
     visits: ReservationVisits["Service"]
   ) {
     const local = yield* plannerDemand(db, at, kinds);
-    if (local.stuck > 0)
-      yield* Effect.logError("Outstanding work left to scheduled recovery", {
-        job: "workspace-email-automations",
-        count: local.stuck,
-      });
     const visit = yield* nextVisitNeed(
       db,
       visits,
@@ -128,11 +124,7 @@ export const nextPlannerNeed = Effect.fn("AutomationPlanner.nextPlannerNeed")(
       at,
       local.lookupFailedAt
     );
-    return Option.fromNullishOr(
-      visit && (!local.next || Temporal.Instant.compare(visit, local.next) < 0)
-        ? visit
-        : local.next
-    );
+    return combineNeeds([local.need, visit]);
   }
 );
 
@@ -234,13 +226,7 @@ const outstandingWork = (
           engine.visitLookupFailedAt
         ),
       oldest: sql`min(due)`.mapWith(units.createdAt),
-      next: sql`min(case when due <= ${instant(at)} then ${instant(at.add(retry))} else due end) filter(where since > ${instant(at.subtract(stale))})`.mapWith(
-        units.createdAt
-      ),
-      stuck:
-        sql`count(*) filter(where since <= ${instant(at.subtract(stale))})::int`.mapWith(
-          Number
-        ),
+      ...recoveryNeed(at, sql`due`, sql`since`),
     })
     .from(sql`(${sql.join(work, sql` union all `)}) deadlines`);
 };

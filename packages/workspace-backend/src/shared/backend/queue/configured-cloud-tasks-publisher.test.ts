@@ -449,7 +449,11 @@ test("each dedicated queue setting leaves the other topics alone", async () => {
 const fioPoll = "workspace-fio-account-poll";
 const campaignSend = "workspace-email-campaign-send";
 /** Topics the manual preview has no sandbox queue for. */
-const manualPreviewRefusedTopics = [fioPoll, campaignSend] as const;
+const manualPreviewRefusedTopics = [
+  fioPoll,
+  campaignSend,
+  "workspace-recovery-wake",
+] as const;
 
 test.each<Record<string, string | undefined>>([
   manualPreview,
@@ -519,7 +523,7 @@ test("a manual preview still publishes its other topics while it refuses Fio pol
   }
 });
 
-test.each(manualPreviewRefusedTopics)(
+test.each([fioPoll, campaignSend])(
   "%s keeps its default queue for production, nightly and Vercel publishers",
   async (topic) => {
     const path = topic.replace(/^workspace-/, "");
@@ -825,6 +829,7 @@ test("lookalike names outside the sandbox PR namespace keep the default queues",
     for (const [topic, path] of Object.entries(workspaceQueueTopics)) {
       const production = {
         WORKSPACE_DEPLOYMENT_STAGE: "production",
+        WORKSPACE_TASKS_PROJECT_ID: "deskohub-workspace-production",
         ...config,
       };
       const { requests, result, tokenRequests } = await publish(
@@ -835,7 +840,7 @@ test("lookalike names outside the sandbox PR namespace keep the default queues",
       expect(tokenRequests).toBe(1);
       expect(requests).toEqual([
         {
-          endpoint: `https://cloudtasks.googleapis.com/v2/projects/test-project/locations/europe-west1/queues/${topic}/tasks`,
+          endpoint: `https://cloudtasks.googleapis.com/v2/projects/${production.WORKSPACE_TASKS_PROJECT_ID}/locations/europe-west1/queues/${topic}/tasks`,
           body: {
             task: expect.objectContaining({
               httpRequest: expect.objectContaining({
@@ -867,4 +872,24 @@ test("a worker setting that changes while selecting the nightly queue cannot red
   expect(result._tag).toBe("Failure");
   expect(tokenRequests).toBe(0);
   expect(requests).toEqual([]);
+});
+
+test("only the production project can publish recovery wakes", async () => {
+  const topic = "workspace-recovery-wake";
+  for (const stage of ["preview", "sandbox", "development", undefined]) {
+    const { requests, result } = await publish(topic, {
+      WORKSPACE_DEPLOYMENT_STAGE: stage,
+      WORKSPACE_TASKS_PROJECT_ID: "deskohub-workspace-production",
+    });
+    expect(result._tag).toBe("Failure");
+    expect(requests).toEqual([]);
+  }
+  const { requests, result } = await publish(topic, {
+    WORKSPACE_DEPLOYMENT_STAGE: "production",
+    WORKSPACE_TASKS_PROJECT_ID: "deskohub-workspace-production",
+  });
+  expect(result._tag).toBe("Success");
+  expect(requests[0]?.endpoint).toEndWith(
+    "/queues/workspace-recovery-wake/tasks"
+  );
 });

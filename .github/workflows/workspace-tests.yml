@@ -136,6 +136,10 @@ jobs:
         working-directory: apps/deskohub-workspace
         run: bun test scripts/test-shard.test.ts
 
+      # The workflows run these scripts straight from main.
+      - name: Test the repository scripts
+        run: bun test ./scripts
+
       # A *.repository-wide.test.ts reads files across the repository, so no
       # package task caches it and the shards never depend on it. Every one
       # runs here, uncached, on every pull request.

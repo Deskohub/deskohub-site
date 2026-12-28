@@ -38,6 +38,7 @@ export const reservationWriteTopics: ReadonlySet<WorkspaceQueueTopic> =
   new Set<WorkspaceQueueTopic>([
     "workspace-late-payment-recovery",
     "workspace-paid-fulfillment",
+    "workspace-recovery-wake",
     "workspace-reservation-hold-cleanup",
   ]);
 

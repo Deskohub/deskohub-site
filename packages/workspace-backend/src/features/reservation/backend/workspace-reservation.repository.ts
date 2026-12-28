@@ -43,6 +43,7 @@ import {
   type WorkspaceDatabaseClient,
   WorkspaceTransaction,
 } from "../../../db/database.service";
+import { readNeeds, recoveryNeed } from "../../../db/recovery-need";
 import { retryDatabaseRead } from "../../../db/retry-database-read";
 import {
   contractWithdrawals,
@@ -2744,18 +2745,7 @@ export class WorkspaceReservationRepository extends Context.Service<
               .from(workspaceReservations)
               .where(
                 and(
-                  isNull(workspaceReservations.passId),
-                  or(
-                    eq(workspaceReservations.reservationState, "held"),
-                    and(
-                      inArray(workspaceReservations.reservationState, [
-                        "cancellation_failed",
-                        "cancelling",
-                      ]),
-                      eq(workspaceReservations.holdOutcome, "cancellation_owed")
-                    )
-                  ),
-                  sql`${workspaceReservations.paymentState} <> 'paid'`,
+                  expiredHold(),
                   lte(workspaceReservations.reservationHoldExpiresAt, input.now)
                 )
               )
@@ -2781,9 +2771,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             .from(workspaceReservations)
             .where(
               and(
-                isNull(workspaceReservations.passId),
-                eq(workspaceReservations.reservationState, "creating_hold"),
-                ne(storedReservationKind, "table"),
+                interruptedHold(),
                 lte(workspaceReservations.reservationHoldExpiresAt, input.now)
               )
             )
@@ -2806,28 +2794,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             .from(workspaceReservations)
             .where(
               and(
-                isNull(workspaceReservations.passId),
-                inArray(workspaceReservations.reservationState, [
-                  "cancellation_failed",
-                  "cancelling",
-                ]),
-                // Every other outcome has its own rule or waits for staff.
-                isNull(workspaceReservations.holdOutcome),
-                // No cause: the failed attach of a new hold, or a cancellation
-                // from before causes were recorded.
-                or(
-                  isNull(workspaceReservations.cancellationCause),
-                  notInArray(workspaceReservations.cancellationCause, [
-                    "operator",
-                    "customer_withdrawal",
-                  ])
-                ),
-                isNull(workspaceReservations.reservationConfirmedAt),
-                inArray(workspaceReservations.paymentState, [
-                  "not_started",
-                  ...endedUnpaidPaymentStates,
-                ]),
-                hasNoOpenOrReceivedPayment(db),
+                failedRelease(db),
                 lte(
                   workspaceReservations.reservationHoldExpiresAt,
                   input.now.subtract(failedHoldReleaseRetryAfter)
@@ -2925,3 +2892,70 @@ export class WorkspaceReservationRepository extends Context.Service<
 
   static Live = this.Default.pipe(Layer.provide(WorkspaceDatabase.Default));
 }
+
+const expiredHold = () =>
+  and(
+    isNull(workspaceReservations.passId),
+    or(
+      eq(workspaceReservations.reservationState, "held"),
+      and(
+        inArray(workspaceReservations.reservationState, [
+          "cancellation_failed",
+          "cancelling",
+        ]),
+        eq(workspaceReservations.holdOutcome, "cancellation_owed")
+      )
+    ),
+    sql`${workspaceReservations.paymentState} <> 'paid'`
+  );
+
+const interruptedHold = () =>
+  and(
+    isNull(workspaceReservations.passId),
+    eq(workspaceReservations.reservationState, "creating_hold"),
+    ne(storedReservationKind, "table")
+  );
+
+const failedRelease = (db: WorkspaceDatabaseClient) =>
+  and(
+    isNull(workspaceReservations.passId),
+    inArray(workspaceReservations.reservationState, [
+      "cancellation_failed",
+      "cancelling",
+    ]),
+    // Every other outcome has its own rule or waits for staff.
+    isNull(workspaceReservations.holdOutcome),
+    // No cause: the failed attach of a new hold, or a cancellation
+    // from before causes were recorded.
+    or(
+      isNull(workspaceReservations.cancellationCause),
+      notInArray(workspaceReservations.cancellationCause, [
+        "operator",
+        "customer_withdrawal",
+      ])
+    ),
+    isNull(workspaceReservations.reservationConfirmedAt),
+    inArray(workspaceReservations.paymentState, [
+      "not_started",
+      ...endedUnpaidPaymentStates,
+    ]),
+    hasNoOpenOrReceivedPayment(db)
+  );
+
+export const nextReservationHolds = Effect.fn("nextReservationHolds")(
+  function* (now: Temporal.Instant) {
+    const { db } = yield* WorkspaceDatabase;
+    const expiry = workspaceReservations.reservationHoldExpiresAt;
+    const failedDue = sql`${expiry} + make_interval(hours => ${failedHoldReleaseRetryAfter.hours})`;
+    return yield* readNeeds(
+      db
+        .select(recoveryNeed(now, expiry, expiry))
+        .from(workspaceReservations)
+        .where(and(isNotNull(expiry), or(expiredHold(), interruptedHold()))),
+      db
+        .select(recoveryNeed(now, failedDue, failedDue))
+        .from(workspaceReservations)
+        .where(and(isNotNull(expiry), failedRelease(db)))
+    );
+  }
+);

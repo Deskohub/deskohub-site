@@ -14,6 +14,12 @@ Open a Workspace transaction only with `transaction` from the database service: 
 - A failed statement fails with `DatabaseQueryError` and rolls back. A failed COMMIT (for example a deferred constraint) is a defect: Effect SQL reports it as a failure, and `transaction` turns it into one.
 - Each statement on the transaction's connection, savepoints included, is bounded by the client's statement timeout (10 s) and fails with a retryable `StatementTimeoutError`. BEGIN and COMMIT are not: Effect SQL runs them uninterruptibly.
 
+## Production recovery after writes
+
+The container pool wraps Drizzle's `unsafe` statements. The first write starts a Cloud Tasks publication on a separate fiber with no database access. The outer transaction joins it before COMMIT, including writes inside savepoints. A bare write uses an explicit transaction. A rollback may leave an empty wake. If the task is within 30 seconds of dispatch at the join, arm a later minute. Keep the one-second timeout, post-commit retry and scheduled fallback. A blocked COMMIT can still outlast that margin.
+
+Use `withoutRecoveryWake` only around bookkeeping that cannot create work for a sweep. Examples include RequestBudget, CLI last-use and assistant provenance stamps, Fio poll cursors, PostHog claim stamps, automation heartbeat and retention, and visit lookup failure timestamps. Campaign activation, booking changes, preview creation and automation unit handler commits must still arm the wake. Keep actual settlement, notification tracking and delivery-report handler writes outside these exclusions. The cron and recovery consumers already apply it across their service calls. Read-only queries, including locking reads, stay silent. A new SQL execution path must exercise the pre-commit test in `db/recovery-wake.postgres.test.ts`. Better Auth has a separate pool and its own scheduled housekeeping.
+
 ## Write with the caller
 
 A writer whose writes must commit or roll back with its caller reads the client from the transaction: `const { db } = yield* WorkspaceTransaction`. That puts `WorkspaceTransaction` in its requirements, so it cannot run outside a transaction, and `transaction` discharges it. Lock takers do the same.

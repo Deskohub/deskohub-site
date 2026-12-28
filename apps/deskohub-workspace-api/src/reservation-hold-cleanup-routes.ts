@@ -13,7 +13,11 @@ import { containerPaymentChannel } from "@deskohub/workspace-backend/features/ch
 import { ContainerDotypos } from "@deskohub/workspace-backend/shared/container-dotypos";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import { Effect, Layer } from "effect";
-import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
+import {
+  defineSweep,
+  schedulerCronRoute,
+  tasksQueueRoute,
+} from "./worker-routes";
 
 /**
  * Hold cleanup over the deployment's database, Dotypos, payment providers and
@@ -55,13 +59,13 @@ const holdSweepBatchLimit = 25;
  * Scheduler job. Its dependencies, and with them the Dotypos, Nexi and
  * PostHog config, are built per run.
  */
-export const reservationHoldsRoute = (
+export const reservationHoldsSweep = (
   cleanup: Layer.Layer<
     ReservationHoldCleanupService,
     unknown
   > = ReservationHoldCleanupLive
 ) =>
-  schedulerCronRoute({
+  defineSweep({
     path: "/api/cron/workspace/reservation-holds",
     failureMessage: "Reservation hold cleanup failed",
     input: () => ({
@@ -91,3 +95,7 @@ export const reservationHoldCleanupRoute = (
     consume: reservationHoldCleanupConsumer(cleanup),
     preview,
   });
+
+export const reservationHoldsRoute = (
+  ...args: Parameters<typeof reservationHoldsSweep>
+) => schedulerCronRoute(reservationHoldsSweep(...args));

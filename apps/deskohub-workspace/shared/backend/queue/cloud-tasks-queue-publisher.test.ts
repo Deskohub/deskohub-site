@@ -138,6 +138,14 @@ describe("CloudTasksQueuePublisher", () => {
     expect(taskId("x".repeat(10_000))).toMatch(/^[A-Za-z0-9_-]{1,500}$/);
   });
 
+  test("the recovery wake requests the full dispatch budget", async () => {
+    const { requests } = await publish({
+      ...publication,
+      topic: "workspace-recovery-wake",
+    });
+    expect(requests[0]?.body.task).toMatchObject({ dispatchDeadline: "1800s" });
+  });
+
   test("schedules a delayed message from the current time", async () => {
     const { requests } = await publish({
       ...publication,

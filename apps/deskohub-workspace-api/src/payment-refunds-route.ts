@@ -9,7 +9,7 @@ import {
   workerPaymentLookupWorstCaseDuration,
 } from "@deskohub/workspace-backend/workers/payment-provider";
 import { Duration, Effect, Layer } from "effect";
-import { schedulerCronRoute } from "./worker-routes";
+import { defineSweep, schedulerCronRoute } from "./worker-routes";
 
 const RefundsLive = PaymentRefundService.Default.pipe(
   Layer.provide(
@@ -59,25 +59,25 @@ const refundBatchLimit = 150;
  * deployment stage, for the Nexi lookup worst case, is read at startup; the
  * provider and database layers are built per run.
  */
-export const paymentRefundsRoute = (
+export const paymentRefundsSweep = (
   refunds: Layer.Layer<PaymentRefundService, unknown> = RefundsLive
 ) =>
-  Layer.unwrap(
-    Effect.map(
-      workerPaymentLookupWorstCaseDuration,
-      (worstCaseLookupDuration) =>
-        schedulerCronRoute({
-          path: "/api/cron/workspace/payment-refunds",
-          failureMessage: "Payment refund reconciliation failed",
-          input: () => ({
-            limit: refundBatchLimit,
-            budget: lookupBudget,
-            worstCaseLookupDuration,
-          }),
-          run: (input) =>
-            Effect.flatMap(PaymentRefundService, (service) =>
-              service.reconcileRefunds(input)
-            ).pipe(Effect.provide(refunds)),
-        })
-    )
+  Effect.map(workerPaymentLookupWorstCaseDuration, (worstCaseLookupDuration) =>
+    defineSweep({
+      path: "/api/cron/workspace/payment-refunds",
+      failureMessage: "Payment refund reconciliation failed",
+      input: () => ({
+        limit: refundBatchLimit,
+        budget: lookupBudget,
+        worstCaseLookupDuration,
+      }),
+      run: (input) =>
+        Effect.flatMap(PaymentRefundService, (service) =>
+          service.reconcileRefunds(input)
+        ).pipe(Effect.provide(refunds)),
+    })
   );
+
+export const paymentRefundsRoute = (
+  ...args: Parameters<typeof paymentRefundsSweep>
+) => Layer.unwrap(Effect.map(paymentRefundsSweep(...args), schedulerCronRoute));

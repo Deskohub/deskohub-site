@@ -15,7 +15,7 @@ import { WorkspaceDotyposLayer } from "@deskohub/workspace-backend/shared/backen
 import { WorkspaceEmailLayer } from "@deskohub/workspace-backend/shared/backend/config/email.config";
 import { SealedStateKeys } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
 import { Effect, Layer } from "effect";
-import { schedulerCronRoute } from "./worker-routes";
+import { defineSweep, schedulerCronRoute } from "./worker-routes";
 
 const InviteesLive = ReservationInvitees.Live.pipe(
   Layer.provide(ReservationInviteeEmailKeys.Live),
@@ -68,13 +68,13 @@ const inviteeNoticeBatchLimit = 16;
  * `workspace-reservation-invitee-notices` Cloud Scheduler job. The worker
  * layer, and with it the Resend, Dotypos and PostHog config, is built per run.
  */
-export const reservationInviteeNoticesRoute = (
+export const reservationInviteeNoticesSweep = (
   worker: Layer.Layer<
     ReservationInviteeNoticeWorker,
     unknown
   > = NoticeWorkerLive
 ) =>
-  schedulerCronRoute({
+  defineSweep({
     path: "/api/cron/workspace/reservation-invitee-notices",
     failureMessage: "Reservation invitee notices could not be processed",
     input: () => ({
@@ -86,3 +86,7 @@ export const reservationInviteeNoticesRoute = (
         service.drain(input)
       ).pipe(Effect.provide(worker)),
   });
+
+export const reservationInviteeNoticesRoute = (
+  ...args: Parameters<typeof reservationInviteeNoticesSweep>
+) => schedulerCronRoute(reservationInviteeNoticesSweep(...args));

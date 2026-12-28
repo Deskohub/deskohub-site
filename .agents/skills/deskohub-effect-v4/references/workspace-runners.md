@@ -42,6 +42,18 @@ Define each Workspace queue topic once with `defineQueueTopic({ topic, label, me
 - Both adapters select the mode with `queueDeliveryModeForStage(env.VERCEL_ENV)`, the stage `env.ts` resolves from `WORKSPACE_DEPLOYMENT_STAGE` or `VERCEL_ENV`: preview mode only for `preview`.
 - The Vercel adapter runs delivery through `defineWorkspaceTask`, bounds scheduled retries to 1 s through 1 h, and translates the action to the SDK retry directive. The SDK prints rethrown errors outside the censored logger. Only the sanitized `QueueDeliveryFailure` reaches it after the delivery function logs the original cause.
 
+## Recovery wake
+
+Production writers use the dedicated `workspace-recovery-wake` queue directly, outside the after-response collector. A future UTC minute names the task. Generation is for tracing only. No preview or sandbox publisher may send to this queue. Keep the current scheduler jobs running during rollout.
+
+To add a job, register a `RecoveryJob` in the API's `recovery-wake-route.ts`. Share its run Effect with its scheduler route. Beside its selection predicate, compute the uncapped earliest deadline without taking locks. Recheck all jobs after the final sweep because one may create work for another. Overdue rows ask for a retry in 15 minutes. Payment work still pending after a day stays selectable by the sweeps and logs an error with the job and count. It stops extending the chain. Retention, unsolicited ended-card checks, hourly checks of money held at Nexi, ordinary refund discovery and slow PostHog polls wait for the next eligible sweep. None request their own wake.
+
+The consumer runs serially on one queue dispatch at a time. Review aggregate deadlines against 30 minutes and the eight-connection pool whenever adding a job. A failed job still gets a deadline read. Unknown deadlines or a failed successor publication request redelivery. Inspect `Recovery wake completed` for counts, failures, the requesting job and the next bucket before changing schedules.
+
+The tasks worker registers `emailAutomationJob(AutomationPlannerWorkerLive)`. Its `planDue` checks for an uncaptured visit before opening a window. The scheduler retains `plan` for preview history. Give the automation sweep 90 seconds. With seven other 165-second sweeps, the 280-second refund batch and nine 20-second deadline reads, the dispatch retains 95 seconds for cleanup and publication. Keep the tasks worker's planner settings and queue permissions aligned with the scheduler.
+
+Combine the email database deadlines and visit forecast with `combineNeeds`. Count aged-out work in both totals and leave its error log to the consumer. The visit forecast has eight seconds inside the deadline read. Provider failure requests a 15-minute retry for at most a day and preserves earlier deadlines. Keep the failure timestamp write under `withoutRecoveryWake`. See [email automation timing](../../deskohub-workspace-domain/references/email-campaigns.md).
+
 ## Shared runtime
 
 `NextEffect.make({ layer })` builds its Layer once per process, on the first run, and all server boundaries share it. Each run forks the runtime's memo map. Providing a Layer the runtime already built reuses its shared instance; any other Layer a handler provides with `Effect.provide` builds per run and never leaks between concurrent requests.

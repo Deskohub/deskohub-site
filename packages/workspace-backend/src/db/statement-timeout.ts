@@ -1,7 +1,17 @@
 import type * as PgClient from "@effect/sql-pg/PgClient";
-import { Clock, Context, Deferred, Duration, Effect, Option } from "effect";
+import {
+  Clock,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Effectable,
+  Option,
+  Stream,
+} from "effect";
 import { type SqlClient, SqlError } from "effect/sql";
 import { databaseTimeouts } from "./database-pool-timeouts";
+import { type WriteWake, writesRows } from "./recovery-wake";
 
 /**
  * Starts the timeout clock of the statement that checked the connection out.
@@ -84,13 +94,15 @@ const boundFromCheckout =
  * inside a transaction runs on the transaction's connection, which the
  * Workspace transaction's own view bounds (`database.service.ts`). The
  * statements Effect SQL runs itself (BEGIN, COMMIT, ROLLBACK) and tagged
- * template statements outside a transaction are not bounded here.
+ * template reads outside a transaction are not bounded here. Tagged and
+ * unsafe writes share the same commit boundary in production.
  */
 export const withStatementTimeout = <Client extends PgClient.PgClient>(
   client: Client,
-  timeout: Duration.Duration
+  timeout: Duration.Duration,
+  writeWake?: WriteWake
 ): Client => {
-  const bounded = boundStatements(client, timeout);
+  const bounded = boundStatements(client, timeout, writeWake);
   statementTimeouts.set(bounded, timeout);
   return bounded;
 };
@@ -128,7 +140,8 @@ const bindableParameter = (value: StatementParameter): StatementParameter =>
 
 const boundStatements = <Client extends PgClient.PgClient>(
   client: Client,
-  timeout: Duration.Duration
+  timeout: Duration.Duration,
+  writeWake?: WriteWake
 ): Client => {
   const bound = <A, E, R>(statement: Effect.Effect<A, E, R>) =>
     Effect.flatMap(Effect.serviceOption(client.transactionService), (open) =>
@@ -138,24 +151,58 @@ const boundStatements = <Client extends PgClient.PgClient>(
     "values",
     "withoutTransform",
     "raw",
+    "unprepared",
+    "valuesUnprepared",
   ]);
-  const unsafe = (sql: string, params?: ReadonlyArray<unknown>) =>
-    new Proxy(client.unsafe(sql, params?.map(bindableParameter)), {
+  const wrapStatement = (
+    sql: string,
+    statement: ReturnType<PgClient.PgClient["unsafe"]>
+  ) => {
+    const wake = writeWake && writesRows(sql) ? writeWake : undefined;
+    const execute = <A, E, R>(query: Effect.Effect<A, E, R>) =>
+      onLiveClock(
+        wake
+          ? wake.write(client, boundStatement(timeout)(query), bound(query))
+          : bound(query)
+      );
+    // Directly yielding unsafe() executes the statement itself. Drizzle
+    // uses its result accessors. Keep both paths behind the same boundary.
+    const direct =
+      wake &&
+      Effectable.Prototype<typeof statement>({
+        label: "WorkspaceWrite",
+        evaluate: () => execute(statement),
+      });
+    return new Proxy(statement, {
       get: (target, key, receiver) => {
+        if (direct && Object.hasOwn(direct, key))
+          return Reflect.get(direct, key, receiver);
+        // A caller can stop reading a stream at any time. Finish a write
+        // before exposing RETURNING rows. Ordinary read streams stay lazy.
+        if (wake && key === "stream")
+          return Stream.fromIterableEffect(
+            execute(Stream.runCollect(target.stream))
+          );
         const value = Reflect.get(target, key, receiver);
         return boundedResults.has(key) && Effect.isEffect(value)
-          ? onLiveClock(bound(value))
+          ? execute(value)
           : value;
       },
     });
+  };
+  const unsafe = (sql: string, params?: ReadonlyArray<unknown>) =>
+    wrapStatement(sql, client.unsafe(sql, params?.map(bindableParameter)));
+  const tagged = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const statement = client(strings, ...values);
+    return wrapStatement(statement.compile()[0], statement);
+  };
+  const transact = writeWake?.withTransaction(client) ?? client.withTransaction;
   // Waiting for a connection, BEGIN and COMMIT run on the live clock; the
   // transaction's body keeps the caller's.
   const withTransaction: PgClient.PgClient["withTransaction"] = (effect) =>
     Clock.clockWith((callerClock) =>
       onLiveClock(
-        client.withTransaction(
-          Effect.provideService(effect, Clock.Clock, callerClock)
-        )
+        transact(Effect.provideService(effect, Clock.Clock, callerClock))
       )
     );
   const reserve = onLiveClock(client.reserve);
@@ -165,6 +212,10 @@ const boundStatements = <Client extends PgClient.PgClient>(
     ["reserve", reserve],
   ]);
   return new Proxy(client, {
+    apply: (target, receiver, args) =>
+      writeWake && Array.isArray(args[0])
+        ? Reflect.apply(tagged, receiver, args)
+        : Reflect.apply(target, receiver, args),
     get: (target, key, receiver) =>
       overrides.has(key)
         ? overrides.get(key)

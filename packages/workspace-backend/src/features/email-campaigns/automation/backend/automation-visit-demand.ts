@@ -1,18 +1,28 @@
 import { automationTickAtOrAfter } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
-import { and, eq, exists, gt, inArray, min, sql } from "drizzle-orm";
+import { and, count, eq, exists, gt, inArray, min, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import type { WorkspaceDatabaseClient } from "../../../../db/database.service";
 import {
+  noRecoveryNeeded,
+  type RecoveryNeed,
+} from "../../../../db/recovery-need";
+import {
   emailCampaignAutomations as automations,
   emailCampaigns as campaigns,
   customerEventSweeps,
+  customerEvents,
   emailCampaignAutomationEngine as engine,
   emailCampaignAutomationVersions as versions,
   workspaceReservations,
 } from "../../../../db/schema";
 import {
+  dueReservationActivityWindow,
+  nextActivityCheck,
+} from "../../../reservation/backend/reservation-activity-sweep-window";
+import {
   countedReservationCondition,
+  type ReservationVisit,
   type ReservationVisits,
 } from "../../../reservation/backend/reservation-visits.service";
 import { acceptingEvents } from "./automation-planner-selection";
@@ -75,51 +85,157 @@ export const visitDemand = Effect.fn("AutomationPlanner.visitDemand")(
 
 type VisitDemand = NonNullable<Effect.Success<ReturnType<typeof visitDemand>>>;
 
-/** Read every page. Dotypos pages are not ordered by the boundary a
- * particular version needs. ReservationVisits joins only counted bookings. */
-const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(function* (
-  visits: ReservationVisits["Service"],
-  demand: VisitDemand,
-  covered: Temporal.Instant,
-  at: Temporal.Instant
-) {
-  const horizon = at.add({ hours: 7 });
-  const window = {
-    startsAt:
-      Temporal.Instant.compare(covered, demand.since) < 0
-        ? demand.since.subtract({ milliseconds: 1 })
-        : covered,
-    endsAt: horizon.add({ milliseconds: 1 }),
-  };
-  if (Temporal.Instant.compare(window.startsAt, window.endsAt) >= 0)
-    return null;
-  let earliest: Temporal.Instant | null = null;
-  let page: number | undefined = 1;
-  while (page !== undefined) {
-    const result: Effect.Success<ReturnType<typeof visits.activeDuring>> =
-      yield* visits.activeDuring(window, page);
-    for (const visit of result.visits) {
-      if (visit.status !== "active") continue;
-      for (const period of demand.periods) {
-        const boundary =
-          period.kind === "ReservationStarted" ? visit.startsAt : visit.endsAt;
+const boundaries = (visit: ReservationVisit) => {
+  if (visit.status !== "active") return [];
+  return [
+    {
+      trigger: "ReservationStarted",
+      kind: "reservation-started",
+      at: visit.startsAt,
+    },
+    {
+      trigger: "ReservationFinished",
+      kind: "reservation-finished",
+      at: visit.endsAt,
+    },
+  ] as const;
+};
+
+const eligible = (visit: ReservationVisit, demand: VisitDemand) =>
+  boundaries(visit).filter(({ trigger, at }) =>
+    demand.periods.some(
+      (period) =>
+        period.kind === trigger &&
+        Temporal.Instant.compare(at, period.since) >= 0 &&
+        (!period.until || Temporal.Instant.compare(at, period.until) < 0)
+    )
+  );
+
+/** A stale cursor alone must not start a queue delivery and its recovery
+ * timer. Check for an uncaptured occurrence before opening a fresh window.
+ * Include the hourly lookback for visits moved behind the clock cursor.
+ * Never hold a transaction over the provider call. Open pages still resume. */
+export const dueVisitCapture = Effect.fn("AutomationPlanner.dueVisitCapture")(
+  function* (
+    db: WorkspaceDatabaseClient,
+    visits: ReservationVisits["Service"],
+    at: Temporal.Instant
+  ) {
+    const demand = yield* visitDemand(db);
+    if (!demand) return null;
+    const cursors = yield* db.select().from(customerEventSweeps);
+    const starts = cursors
+      .flatMap((cursor) => {
         if (
-          Temporal.Instant.compare(boundary, covered) <= 0 ||
-          Temporal.Instant.compare(boundary, period.since) < 0 ||
-          (period.until &&
-            Temporal.Instant.compare(boundary, period.until) >= 0) ||
-          Temporal.Instant.compare(boundary, horizon) > 0
+          cursor.nextPage !== null ||
+          Temporal.Instant.compare(
+            nextActivityCheck(cursor.source, cursor.sweptUntil, demand.since),
+            at
+          ) > 0
         )
-          continue;
-        const tick = automationTickAtOrAfter(boundary);
-        if (earliest === null || Temporal.Instant.compare(tick, earliest) < 0)
-          earliest = tick;
-      }
-    }
-    page = Option.getOrUndefined(result.nextPage);
+          return [];
+        return Option.toArray(
+          dueReservationActivityWindow(cursor.source, cursor.sweptUntil, at)
+        ).map((window) => window.startsAt);
+      })
+      .sort(Temporal.Instant.compare);
+    const start = starts[0];
+    if (!start) return null;
+    // The forecast after the sweeps owns failure tracking and retries.
+    const result = yield* visitDeadline(
+      db,
+      visits,
+      demand,
+      start,
+      at,
+      "capture"
+    );
+    return result?.due === at.epochMilliseconds ? demand.since : null;
   }
-  return earliest && Temporal.Instant.compare(earliest, at) < 0 ? at : earliest;
-});
+);
+
+/** A capture check may stop at the first overdue occurrence. Forecasts
+ * read every page because provider order does not imply boundary order. */
+const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
+  function* (
+    db: WorkspaceDatabaseClient,
+    visits: ReservationVisits["Service"],
+    demand: VisitDemand,
+    covered: Temporal.Instant,
+    at: Temporal.Instant,
+    mode: "capture" | "forecast"
+  ) {
+    const horizon = mode === "capture" ? at : at.add({ hours: 7 });
+    const window = {
+      startsAt:
+        Temporal.Instant.compare(covered, demand.since) < 0
+          ? demand.since.subtract({ milliseconds: 1 })
+          : covered,
+      endsAt: horizon.add({ milliseconds: 1 }),
+    };
+    if (Temporal.Instant.compare(window.startsAt, window.endsAt) >= 0)
+      return noRecoveryNeeded;
+    let earliest: Temporal.Instant | null = null;
+    let outstanding = 0;
+    let page: number | undefined = 1;
+    while (page !== undefined) {
+      const result: Effect.Success<ReturnType<typeof visits.activeDuring>> =
+        yield* visits.activeDuring(window, page);
+      const due = [];
+      for (const visit of result.visits) {
+        for (const { kind, at: boundary } of eligible(visit, demand)) {
+          if (
+            Temporal.Instant.compare(boundary, covered) <= 0 ||
+            Temporal.Instant.compare(boundary, horizon) > 0
+          )
+            continue;
+          const tick = automationTickAtOrAfter(boundary);
+          if (Temporal.Instant.compare(tick, at) <= 0) {
+            due.push(
+              and(
+                eq(
+                  customerEvents.workspaceReservationId,
+                  visit.workspaceReservationId
+                ),
+                eq(customerEvents.kind, kind),
+                eq(customerEvents.occurredAt, boundary)
+              )
+            );
+            continue;
+          }
+          outstanding++;
+          if (earliest === null || Temporal.Instant.compare(tick, earliest) < 0)
+            earliest = tick;
+        }
+      }
+      // A reconcile window can record an occurrence ahead of the clock
+      // cursor. Only an uncaptured occurrence needs an immediate wake.
+      if (due.length) {
+        const [captured] = yield* db
+          .select({ n: count() })
+          .from(customerEvents)
+          .where(or(...due));
+        const missing = due.length - (captured?.n ?? 0);
+        if (missing > 0) {
+          outstanding += missing;
+          earliest = at;
+          if (mode === "capture") break;
+        }
+      }
+      page = Option.getOrUndefined(result.nextPage);
+    }
+    return {
+      outstanding,
+      agedOut: 0,
+      due: earliest?.epochMilliseconds ?? null,
+    } satisfies RecoveryNeed;
+  },
+  Effect.timeout("8 seconds"),
+  Effect.catchTags({
+    ReservationVisitsUnavailable: () => Effect.succeed(null),
+    TimeoutError: () => Effect.succeed(null),
+  })
+);
 
 /** A failed forecast must not mask a timer or restart its retry budget
  * when Cloud Run switches instances. Store no visit times or customer data. */
@@ -132,13 +248,11 @@ export const nextVisitNeed = Effect.fn("AutomationPlanner.nextVisitNeed")(
     at: Temporal.Instant,
     failedAt: Temporal.Instant | null
   ) {
+    // Leave headroom for database reads and failure bookkeeping inside the 20s deadline.
     const result = demand
-      ? yield* visitDeadline(visits, demand, covered, at).pipe(
-          Effect.timeout("2 minutes"),
-          Effect.option
-        )
-      : Option.some(null);
-    if (Option.isSome(result)) {
+      ? yield* visitDeadline(db, visits, demand, covered, at, "forecast")
+      : noRecoveryNeeded;
+    if (result) {
       if (failedAt)
         yield* db
           .update(engine)
@@ -146,7 +260,7 @@ export const nextVisitNeed = Effect.fn("AutomationPlanner.nextVisitNeed")(
           .where(
             and(eq(engine.id, 1), eq(engine.visitLookupFailedAt, failedAt))
           );
-      return result.value;
+      return result;
     }
     let since = failedAt;
     if (!since) {
@@ -161,12 +275,17 @@ export const nextVisitNeed = Effect.fn("AutomationPlanner.nextVisitNeed")(
     }
     const cutoff = since.add({ hours: 24 });
     const retry = Temporal.Instant.compare(at, cutoff) < 0;
-    yield* Effect.logError("Automation visit lookup failed", {
-      job: "workspace-email-automations",
-      retry,
-    });
-    if (!retry) return null;
+    if (retry)
+      yield* Effect.logWarning("Automation visit lookup failed", {
+        job: "workspace-email-automations",
+        retry,
+      });
+    if (!retry) return { outstanding: 1, agedOut: 1, due: null };
     const next = at.add({ minutes: 15 });
-    return Temporal.Instant.compare(next, cutoff) < 0 ? next : cutoff;
+    return {
+      outstanding: 1,
+      agedOut: 0,
+      due: Math.min(next.epochMilliseconds, cutoff.epochMilliseconds),
+    };
   }
 );

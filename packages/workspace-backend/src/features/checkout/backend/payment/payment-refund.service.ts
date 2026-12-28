@@ -20,6 +20,7 @@ import {
   PaymentRefundRepository,
   type RefundablePaymentAttempt,
   type ReservationRefundAttempt,
+  refundRecheckInterval,
 } from "../repositories/payment-refund.repository";
 import { PaymentProviders } from "./payment-provider";
 import { PaymentProvidersLive } from "./payment-providers";
@@ -103,12 +104,6 @@ export interface IPaymentRefundService {
 const unrequestedRefundCheckWindow = {
   hours: 30 * 24,
 } as const;
-
-/**
- * How long the batch waits before checking the same attempt again, so a
- * quiet period does not re-read every eligible order on every run.
- */
-const refundRecheckInterval = { hours: 6 } as const;
 
 const lookupConcurrency = 4;
 

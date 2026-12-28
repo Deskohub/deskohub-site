@@ -24,8 +24,10 @@ export const queueProducers = (
   config: WorkspaceStackConfig,
   contract: QueueContract
 ): ReadonlyArray<WorkspaceWorkload> =>
-  contract.topic === "workspace-cache-invalidation" &&
-  config.cacheInvalidationFrontendOrigin === undefined
+  (contract.topic === "workspace-recovery-wake" &&
+    config.stage !== "production") ||
+  (contract.topic === "workspace-cache-invalidation" &&
+    config.cacheInvalidationFrontendOrigin === undefined)
     ? []
     : contract.producers;
 
@@ -84,7 +86,10 @@ export const queueProps = (
           maxAttempts: contract.maxAttempts ?? queueRetryConfig.maxAttempts,
         },
   rateLimits: {
-    maxConcurrentDispatches: config.capacity.queueMaxConcurrentDispatches,
+    maxConcurrentDispatches:
+      contract.topic === "workspace-recovery-wake"
+        ? 1
+        : config.capacity.queueMaxConcurrentDispatches,
     maxDispatchesPerSecond: config.capacity.queueMaxDispatchesPerSecond,
   },
   // Log attempts without payloads: task bodies hold customer identifiers.

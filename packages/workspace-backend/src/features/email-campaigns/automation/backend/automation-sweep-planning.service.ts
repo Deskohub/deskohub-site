@@ -3,8 +3,9 @@ import { WorkspaceDatabase } from "../../../../db/database.service";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { CustomerEventReconciler } from "../../../../shared/backend/customer-events/customer-event-reconciler";
 import { ReservationActivitySweep } from "../../../reservation/backend/reservation-activity-sweep.service";
+import type { ReservationVisits } from "../../../reservation/backend/reservation-visits.service";
 import { planAutomationUnits } from "./automation-unit-planning";
-import { visitDemand } from "./automation-visit-demand";
+import { dueVisitCapture } from "./automation-visit-demand";
 import { plannedSweepPage } from "./sweep-page";
 
 /** What planner step 3 did, for the plan summary. */
@@ -24,7 +25,7 @@ interface IAutomationSweepPlanning {
    */
   readonly plan: (
     at: Temporal.Instant,
-    source?: "scheduled" | "wake"
+    visits?: ReservationVisits["Service"]
   ) => Effect.Effect<AutomationSweepPlan, DatabaseQueryError>;
 }
 
@@ -42,12 +43,11 @@ export class AutomationSweepPlanning extends Context.Service<
       return {
         plan: Effect.fn("AutomationSweepPlanning.plan")(function* (
           at: Temporal.Instant,
-          source?: "scheduled" | "wake"
+          visits?: ReservationVisits["Service"]
         ) {
-          const capture =
-            source === "wake"
-              ? ((yield* visitDemand(db))?.since ?? null)
-              : "history";
+          const capture = visits
+            ? yield* dueVisitCapture(db, visits, at)
+            : "history";
           const pages = yield* transaction(
             sweep
               .duePages(at, capture)

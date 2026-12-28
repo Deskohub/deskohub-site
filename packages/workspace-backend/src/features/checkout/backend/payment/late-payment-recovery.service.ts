@@ -65,13 +65,12 @@ import {
   type LatePaymentMoney,
   LatePaymentMoneyService,
 } from "./late-payment-money.service";
+import { recoveryClaimTimeout } from "./recovery-claim-timeout";
 
-export const latePaymentRecoveryMaxExecutionSeconds = 5 * 60;
-/** How long a run may hold a recovery before another run takes it over. */
-export const recoveryClaimTimeout = () =>
-  Temporal.Duration.from({
-    seconds: latePaymentRecoveryMaxExecutionSeconds + 60,
-  });
+export {
+  latePaymentRecoveryMaxExecutionSeconds,
+  recoveryClaimTimeout,
+} from "./recovery-claim-timeout";
 
 type TeamReplacement = {
   readonly claim: TeamTableHoldClaim;

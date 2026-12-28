@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "88c4f571-58e1-40ed-9a28-877fb80c305b",
+  "id": "67236afe-e349-44fa-b1b8-db9259fb6658",
   "prevIds": [
-    "db0dd61d-5d8a-4594-9c59-e31132f26a90"
+    "992b7ba7-4a3d-4d0f-b63a-29798f820b30"
   ],
   "ddl": [
     {
@@ -10002,6 +10002,19 @@
       "generated": null,
       "identity": null,
       "name": "refund_checked_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "payment_attempts"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "ended_checked_at",
       "entityType": "columns",
       "schema": "public",
       "table": "payment_attempts"

@@ -2,7 +2,7 @@ import { WithdrawalService } from "@deskohub/workspace-backend/features/withdraw
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import { WorkerWithdrawalServiceLive } from "@deskohub/workspace-backend/workers/withdrawal-settlement-live";
 import { Effect, Layer } from "effect";
-import { schedulerCronRoute } from "./worker-routes";
+import { defineSweep, schedulerCronRoute } from "./worker-routes";
 
 const withdrawalBatchLimit = 25;
 
@@ -13,13 +13,13 @@ const withdrawalBatchLimit = 25;
  * finish. The withdrawal layer, and with it every provider config, is built
  * per run.
  */
-export const contractWithdrawalsRoute = (
+export const contractWithdrawalsSweep = (
   withdrawals: Layer.Layer<
     WithdrawalService,
     unknown
   > = WorkerWithdrawalServiceLive
 ) =>
-  schedulerCronRoute({
+  defineSweep({
     path: "/api/cron/workspace/contract-withdrawals",
     failureMessage: "Contract withdrawal settlement failed",
     input: () => ({ limit: withdrawalBatchLimit }),
@@ -28,3 +28,7 @@ export const contractWithdrawalsRoute = (
         service.settleDue(input)
       ).pipe(Effect.provide(Layer.merge(withdrawals, WorkerCacheInvalidation))),
   });
+
+export const contractWithdrawalsRoute = (
+  ...args: Parameters<typeof contractWithdrawalsSweep>
+) => schedulerCronRoute(contractWithdrawalsSweep(...args));

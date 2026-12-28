@@ -23,6 +23,7 @@ import {
   WorkspaceTransaction,
 } from "../../../../db/database.service";
 import { equalsAny } from "../../../../db/equals-any";
+import { readNeeds, recoveryNeed } from "../../../../db/recovery-need";
 import type { PaymentAttemptUnpaidOutcome } from "../../../../db/schema";
 import {
   type LatePaymentRecovery,
@@ -51,6 +52,7 @@ import {
 } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
 import { explainedFailureColumns } from "../../../reservation/backend/hold-outcome";
+import { recoveryClaimTimeout } from "../payment/recovery-claim-timeout";
 import { explainedEndingColumns } from "../payment/unpaid-outcome";
 import { resolveFioRecoverySettlement } from "./fio-payment-settlement.repository";
 import { isCancelledOnRequest } from "./payment-lifecycle.repository";
@@ -443,11 +445,11 @@ export class LatePaymentRecoveryRepository extends Context.Service<
               .where(
                 or(
                   and(
-                    eq(latePaymentRecoveries.state, "pending"),
+                    pendingRecovery,
                     lte(latePaymentRecoveries.updatedAt, input.pendingBefore)
                   ),
                   and(
-                    eq(latePaymentRecoveries.state, "processing"),
+                    processingRecovery,
                     lte(
                       latePaymentRecoveries.claimedAt,
                       input.staleProcessingBefore
@@ -1102,3 +1104,22 @@ const recoveryStateError = (
     paymentAttemptId,
     message,
   });
+
+const pendingRecovery = eq(latePaymentRecoveries.state, "pending");
+const processingRecovery = eq(latePaymentRecoveries.state, "processing");
+/** Leaves a new recovery to the message its payment just queued. */
+export const recoveryStalledAfter = { minutes: 2 } as const;
+
+export const nextStalledRecoveries = Effect.fn("nextStalledRecoveries")(
+  function* (now: Temporal.Instant) {
+    const { db } = yield* WorkspaceDatabase;
+    const due = sql`case when ${pendingRecovery} then ${latePaymentRecoveries.updatedAt} + make_interval(mins => ${recoveryStalledAfter.minutes})
+    else ${latePaymentRecoveries.claimedAt} + make_interval(secs => ${recoveryClaimTimeout().seconds}) end`;
+    return yield* readNeeds(
+      db
+        .select(recoveryNeed(now, due, latePaymentRecoveries.createdAt))
+        .from(latePaymentRecoveries)
+        .where(or(pendingRecovery, processingRecovery))
+    );
+  }
+);

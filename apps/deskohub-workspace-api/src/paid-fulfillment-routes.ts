@@ -6,7 +6,11 @@ import {
   runStalledPaidFulfillmentReconciliation,
 } from "@deskohub/workspace-backend/workers/paid-fulfillment-triggers";
 import { Effect } from "effect";
-import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
+import {
+  defineSweep,
+  schedulerCronRoute,
+  tasksQueueRoute,
+} from "./worker-routes";
 
 const paidFulfillmentBatchLimit = 25;
 
@@ -16,12 +20,12 @@ const paidFulfillmentBatchLimit = 25;
  * job. Fulfillment's layer, and with it every provider config, is built per
  * run.
  */
-export const paidFulfillmentReconciliationRoute = (
+export const paidFulfillmentReconciliationSweep = (
   run: ReturnType<
     typeof runStalledPaidFulfillmentReconciliation
   > = runStalledPaidFulfillmentReconciliation()
 ) =>
-  schedulerCronRoute({
+  defineSweep({
     path: "/api/cron/workspace/paid-fulfillment",
     failureMessage: "Paid fulfillment reconciliation failed",
     input: () => ({
@@ -51,3 +55,7 @@ export const paidFulfillmentQueueRoute = (
     ),
     preview,
   });
+
+export const paidFulfillmentReconciliationRoute = (
+  ...args: Parameters<typeof paidFulfillmentReconciliationSweep>
+) => schedulerCronRoute(paidFulfillmentReconciliationSweep(...args));

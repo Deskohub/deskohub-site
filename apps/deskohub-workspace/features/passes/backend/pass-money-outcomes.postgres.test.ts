@@ -103,7 +103,7 @@ const staffStatuses: Partial<Record<string, Outcome>> = {
 };
 
 /** One Dotypos for every test, with a desk for each pass. */
-const desks = Array.from({ length: 90 }, (_, index) =>
+const desks = Array.from({ length: 100 }, (_, index) =>
   Schema.decodeUnknownSync(DotyposTableSchema)({
     id: String(100 + index),
     _cloudId: "1",
@@ -499,6 +499,16 @@ describe.skipIf(!testDatabase)(
           expect(job.fulfilled).toEqual([]);
         });
 
+        test("an ended card without a notification gets a single follow-up after a day", async () => {
+          const pass = await insertPass(product, "failed");
+          const job = makeJob(pass);
+          await job.at(pass.now.add({ hours: 23 }), "declined");
+          expect(job.timesAsked(pass.attemptId)).toBe(0);
+          await job.at(pass.now.add({ hours: 25 }), "declined");
+          await job.at(pass.now.add({ hours: 49 }), "declined");
+          expect(job.timesAsked(pass.attemptId)).toBe(1);
+        });
+
         test("Nexi is asked once about a payment it answers as unpaid, and again after a newer notification", async () => {
           const pass = await insertPass(product, "failed");
           await insertUnsettledNotification(
@@ -518,6 +528,31 @@ describe.skipIf(!testDatabase)(
           expect(await readOutcome(pass)).toBe("granted");
         });
 
+        test("after a week only fresh failed notifications trigger an ordinary ended-card check", async () => {
+          const pass = await insertPass(product, "failed");
+          const job = makeJob(pass);
+          await job.at(pass.now.add({ hours: 168 }), "declined");
+          expect(job.timesAsked(pass.attemptId)).toBe(0);
+          await insertUnsettledNotification(
+            pass.attemptId,
+            pass.now.add({ hours: 169 })
+          );
+          await job.at(pass.now.add({ hours: 170 }), "unavailable");
+          await job.at(pass.now.add({ hours: 338 }), "declined");
+          expect(job.timesAsked(pass.attemptId)).toBe(1);
+        });
+
+        test("held money on an old pass stays eligible hourly until captured", async () => {
+          const pass = await insertPass(product, "failed");
+          const job = makeJob(pass);
+          await job.at(pass.now.add({ hours: 25 }), "authorized");
+          await job.at(pass.now.add({ hours: 240 }), "unavailable");
+          await job.at(pass.now.add({ hours: 240, minutes: 30 }), "captured");
+          expect(job.timesAsked(pass.attemptId)).toBe(2);
+          await job.at(pass.now.add({ hours: 241 }), "captured");
+          expect(await readOutcome(pass)).toBe("granted");
+        });
+
         test("staff's notice goes away once Nexi returned the money", async () => {
           const pass = await insertPass(product, "failed");
           await insertUnsettledNotification(
@@ -527,7 +562,10 @@ describe.skipIf(!testDatabase)(
           const job = makeJob(pass);
           await job.at(pass.now.add({ minutes: 6 }), "partly refunded");
           expect(await readOutcome(pass)).toBe("partly_refunded");
+          await job.at(pass.now.add({ minutes: 60 }), "refunded");
+          expect(job.timesAsked(pass.attemptId)).toBe(1);
           await job.at(pass.now.add({ minutes: 70 }), "refunded");
+          expect(job.timesAsked(pass.attemptId)).toBe(2);
           expect(await readOutcome(pass)).toBe("ended");
         });
       });

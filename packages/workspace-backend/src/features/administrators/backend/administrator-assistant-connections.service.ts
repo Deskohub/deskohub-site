@@ -6,6 +6,7 @@ import { and, eq, lt } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
+import { withoutRecoveryWake } from "../../../db/recovery-wake";
 import { administratorAssistantConnections } from "../../../db/schema";
 
 type AssistantConnectionChannel = Extract<
@@ -64,6 +65,7 @@ export class AdministratorAssistantConnections extends Context.Service<
             oauthClientId: input.oauthClientId,
           });
 
+          // Connection provenance is independent of the action it authorizes.
           const [touched] = yield* db
             .update(administratorAssistantConnections)
             .set({ lastUsedAt: now, clientName: input.clientName })
@@ -76,7 +78,8 @@ export class AdministratorAssistantConnections extends Context.Service<
                 )
               )
             )
-            .returning({ id: administratorAssistantConnections.id });
+            .returning({ id: administratorAssistantConnections.id })
+            .pipe(withoutRecoveryWake);
           if (touched) return toChannel(touched);
 
           const [existing] = yield* findConnection(isConnection);
@@ -93,7 +96,8 @@ export class AdministratorAssistantConnections extends Context.Service<
               lastUsedAt: now,
             })
             .onConflictDoNothing()
-            .returning({ id: administratorAssistantConnections.id });
+            .returning({ id: administratorAssistantConnections.id })
+            .pipe(withoutRecoveryWake);
           if (created) return toChannel(created);
 
           // A concurrent first use created it; connections are never deleted.
