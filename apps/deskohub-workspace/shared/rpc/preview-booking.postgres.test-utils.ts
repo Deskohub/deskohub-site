@@ -425,24 +425,25 @@ const settleMockPayment = (input: {
       reservationDestination(input.booking, input.orderId)
     );
 
-    const webhook = yield* Effect.promise(() =>
-      routes.mockWebhook(
-        new Request(
-          new URL("/api/preview-payments/mock-payment", deploymentOrigin),
-          {
+    const url = new URL("/api/preview-payments/mock-payment", deploymentOrigin);
+    const body = JSON.stringify({ ...capability, eventId: input.eventId });
+    const notify = (status: "accepted" | "duplicate") =>
+      Effect.promise(async () => {
+        const response = await routes.mockWebhook(
+          new Request(url, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ...capability, eventId: input.eventId }),
-          }
-        )
-      )
-    );
-    expect(webhook.status).toBe(200);
-    expect(yield* Effect.promise(() => webhook.json())).toEqual({
-      message: "Webhook received",
-      status: "accepted",
-    });
-    return capability;
+            body,
+          })
+        );
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+          message: "Webhook received",
+          status,
+        });
+      });
+    yield* notify("accepted");
+    return { paymentId: capability.paymentId, replay: notify("duplicate") };
   });
 
 const assertReopenPaymentPageOpened = (
@@ -757,7 +758,7 @@ const retryDeclinedPayment = (
   firstRedirectUrl: string
 ) =>
   Effect.gen(function* () {
-    const firstCapability = yield* settleMockPayment({
+    const declined = yield* settleMockPayment({
       booking: input,
       orderId,
       redirectUrl: firstRedirectUrl,
@@ -770,6 +771,8 @@ const retryDeclinedPayment = (
     // Reusing the live hold must not schedule duplicate hold-cleanup tasks,
     // and the newly issued checkout must point to a fresh mock payment page.
     expect(retryRedirectUrl === firstRedirectUrl).toBe(false);
+    // A redelivery of the first decline must leave its replacement open.
+    yield* declined.replay;
     expect(input.tasks.submitted).toHaveLength(0);
     expect(input.tasks.duplicates).toEqual([]);
     expect(input.tasks.tokens).toEqual(["api"]);
@@ -779,7 +782,7 @@ const retryDeclinedPayment = (
 
     return {
       redirectUrl: retryRedirectUrl,
-      declinedPaymentId: firstCapability.paymentId,
+      declinedPaymentId: declined.paymentId,
     };
   });
 
@@ -845,7 +848,7 @@ export const runPreviewOpenSpaceBooking = (
       input.firstDecision === "declined"
         ? yield* retryDeclinedPayment(input, orderId, firstRedirectUrl)
         : undefined;
-    const capability = yield* settleMockPayment({
+    const approved = yield* settleMockPayment({
       booking: input,
       orderId,
       redirectUrl: retry?.redirectUrl ?? firstRedirectUrl,
@@ -853,7 +856,7 @@ export const runPreviewOpenSpaceBooking = (
       eventId: `preview-booking-${input.runId}`,
     });
     if (retry)
-      expect(capability.paymentId === retry.declinedPaymentId).toBe(false);
+      expect(approved.paymentId === retry.declinedPaymentId).toBe(false);
 
     yield* assertReopenPaymentPageClosed(input, orderId, "paid");
     yield* checkRetryUnavailable(input, orderId, "paid");
@@ -875,6 +878,12 @@ export const runPreviewOpenSpaceBooking = (
     expect(input.tasks.submitted).toHaveLength(0);
     expect(input.tasks.tokens).toEqual(["api", "api"]);
 
+    // The paid task has left the queue but the worker hasn't finished it.
+    // A duplicate notification may only retry that same named task.
+    yield* approved.replay;
+    expect(input.tasks.duplicates).toEqual([paidTaskName]);
+    expect(input.tasks.submitted).toHaveLength(0);
+
     return {
       orderId,
       expectedPrice: quote.payment.expectedPrice,
@@ -884,7 +893,7 @@ export const runPreviewOpenSpaceBooking = (
       paidFulfillmentTask,
       paidTaskName,
       runId: input.runId,
-      paymentId: capability.paymentId,
+      paymentId: approved.paymentId,
       ...(retry && { declinedPaymentId: retry.declinedPaymentId }),
     };
   });

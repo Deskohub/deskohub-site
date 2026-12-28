@@ -758,9 +758,10 @@ export const exerciseInstalledBooking = async (
                   phase
                 );
               yield* status("paid_waiting_fulfillment");
-              // A refresh while still awaiting delivery submits the exact
-              // same task. Cloud Tasks remembers that name after dispatch.
+              // The webhook replay and this refresh both encounter the
+              // original task name. Neither queues a second delivery.
               expect(application.tasks.duplicates).toEqual([
+                bookingResult.paidTaskName,
                 bookingResult.paidTaskName,
               ]);
               expect(application.tasks.submitted).toHaveLength(0);
@@ -819,6 +820,7 @@ export const exerciseInstalledBooking = async (
               yield* bystanderMcp.expectReservations(order);
               expect(toolCalls - beforeBystanderReads).toBe(2);
               expect(application.tasks.duplicates).toEqual([
+                bookingResult.paidTaskName,
                 bookingResult.paidTaskName,
               ]);
               expect(application.tasks.submitted).toHaveLength(0);
