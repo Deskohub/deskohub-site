@@ -559,12 +559,11 @@ describe("shard inputs outside the package", () => {
   });
 
   test("hash the outside API and infrastructure modules reached by preview tests without unrelated files", async () => {
+    // New RPC journeys can reach a worker or controller through their own
+    // fixtures. Include them without maintaining a separate list of tests.
+    const entries = new Bun.Glob("shared/rpc/**/*.test.{ts,tsx}");
     const outsideInputs = await collectOutsidePreviewInputs([
-      "shared/rpc/preview-task-publication.test.ts",
-      "shared/rpc/preview-frontend-application.test.ts",
-      "shared/rpc/preview-installed-frontend.test.ts",
-      "shared/rpc/preview-internal-routes.test.ts",
-      "shared/rpc/preview-frontend-request.server.test.ts",
+      ...entries.scanSync({ cwd: workspaceRoot }),
     ]);
     expect(outsideInputs).toContain("apps/deskohub-workspace-api/package.json");
     expect(outsideInputs).toContain(
@@ -587,6 +586,9 @@ describe("shard inputs outside the package", () => {
     );
     expect(outsideInputs).toContain(
       "apps/deskohub-workspace-api/src/preview-task-worker.test-utils.mjs"
+    );
+    expect(outsideInputs).toContain(
+      "apps/deskohub-workspace-api/src/preview-booking-worker.test-utils.ts"
     );
     expect(outsideInputs).toContain(
       "packages/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs"
