@@ -15,7 +15,10 @@ import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recor
 import { instantStringSchema } from "@/shared/utils/temporal";
 import type { E2EBrowserSession } from "../browser-session";
 import { makeCoworkCheckoutData } from "../checkout/data";
-import { decideNexiSandboxRetry } from "../checkout/nexi-sandbox-retry";
+import {
+  decideNexiSandboxRetry,
+  nexiSandboxMaxRestarts,
+} from "../checkout/nexi-sandbox-retry";
 import { preparedReservationForm } from "../checkout/reservation-form-preparation";
 import { getDatasourceConfig, type WorkspaceE2EConfig } from "../config";
 import { makeWorkspaceE2EHostedPaymentPermitRecorder } from "../coordination/hosted-payment-permit.service.mock";
@@ -26,6 +29,7 @@ import {
   workspaceE2EError,
   workspaceE2ETimeoutError,
 } from "../errors";
+import { formatWorkspaceE2EFailureAnnotation } from "../github-actions";
 import { E2EDatabase } from "../integrations/database.service";
 import { workspaceE2ETimeouts } from "../timeouts";
 import type { CheckoutData, CheckoutFlowState, CheckoutRow } from "../types";
@@ -307,6 +311,10 @@ test("runs the post-fulfillment paths only for an opted-in case, after every ful
 describe("Nexi sandbox payment restart", () => {
   const firstRow = hostedCheckoutRow("first-attempt", "first-nexi-order");
   const retryRow = hostedCheckoutRow("retry-attempt", "retry-nexi-order");
+  const secondRetryRow = hostedCheckoutRow(
+    "second-retry-attempt",
+    "second-retry-nexi-order"
+  );
   const mockRow = hostedCheckoutRow("mock-attempt", "mock-order", "mock");
   const sandboxRejection = () =>
     workspaceE2EError("Nexi rejected the card-data save", {
@@ -329,7 +337,7 @@ describe("Nexi sandbox payment restart", () => {
     readonly restarted?: boolean;
     readonly fellBack?: boolean;
     readonly savedCard?: boolean;
-    readonly reuseRejectedAttempt?: boolean;
+    readonly reuseRejectedAttempt?: boolean | "retry-2-reuses-first";
   }) => {
     const hostedPaymentPermit = makeWorkspaceE2EHostedPaymentPermitRecorder();
     const stepIds: string[] = [];
@@ -371,13 +379,21 @@ describe("Nexi sandbox payment restart", () => {
                 ? "mock"
                 : initialProvider,
               complete: () => Effect.void,
-              restart: (_, fallback) =>
-                Effect.succeed(fallback ? fellBack : restarted),
+              restart: (_, restartOptions) =>
+                Effect.succeed(restartOptions?.fallback ? fellBack : restarted),
             })
           ),
           read: paymentStep((id) => {
+            if (id.endsWith("-retry-2"))
+              return Effect.succeed(
+                reuseRejectedAttempt === "retry-2-reuses-first"
+                  ? firstRow
+                  : secondRetryRow
+              );
             if (id.endsWith("-retry"))
-              return Effect.succeed(reuseRejectedAttempt ? firstRow : retryRow);
+              return Effect.succeed(
+                reuseRejectedAttempt === true ? firstRow : retryRow
+              );
             if (id.endsWith("-mock-fallback")) return Effect.succeed(mockRow);
             return Effect.succeed(
               initialProvider === "mock" ? mockRow : firstRow
@@ -412,7 +428,7 @@ describe("Nexi sandbox payment restart", () => {
     expect(stepIds.at(-1)).toBe("complete-hosted-payment");
   });
 
-  test("restarts a card-data rejection once and continues with the fresh attempt", async () => {
+  test("restarts a card-data rejection and continues with the fresh attempt", async () => {
     const { result, stepIds, stepsOutsidePermit } = payWithSteps({
       hostedPaymentFailures: { "complete-hosted-payment": sandboxRejection() },
     });
@@ -432,6 +448,42 @@ describe("Nexi sandbox payment restart", () => {
     ]);
   });
 
+  test("restarts a second pre-authorization rejection within the same permit and keeps valid step IDs", async () => {
+    const { result, stepIds, stepsOutsidePermit } = payWithSteps({
+      hostedPaymentFailures: {
+        "complete-hosted-payment": sandboxRejection(),
+        "complete-hosted-payment-retry": sandboxRejection(),
+      },
+    });
+
+    expect(await result).toEqual(Exit.succeed(secondRetryRow));
+    expect(stepsOutsidePermit).toEqual([]);
+    expect(stepIds).toEqual([
+      "start-checkout-payment",
+      "read-provider-session-row",
+      "complete-hosted-payment",
+      "restart-sandbox-rejected-payment",
+      "start-checkout-payment-retry",
+      "read-provider-session-row-retry",
+      "complete-hosted-payment-retry",
+      "restart-sandbox-rejected-payment-2",
+      "start-checkout-payment-retry-2",
+      "read-provider-session-row-retry-2",
+      "complete-hosted-payment-retry-2",
+      "reach-checkout-status-page-retry-2",
+    ]);
+    for (const stepId of stepIds) {
+      expect(
+        formatWorkspaceE2EFailureAnnotation({
+          caseId: "checkout-cowork-basic",
+          failureKind: "error",
+          outcome: "failed",
+          stepId,
+        })
+      ).toContain(`step=${stepId}`);
+    }
+  });
+
   test("fails with the original rejection when the restart is declined", async () => {
     const rejection = sandboxRejection();
     const { result, stepIds } = payWithSteps({
@@ -443,28 +495,30 @@ describe("Nexi sandbox payment restart", () => {
     expect(stepIds.at(-1)).toBe("restart-sandbox-rejected-payment");
   });
 
-  test("never restarts the restarted attempt", async () => {
-    const retryRejection = sandboxRejection();
+  test("enforces the restart limit and never restarts past it", async () => {
+    const finalRejection = sandboxRejection();
     const { result, stepIds } = payWithSteps({
       hostedPaymentFailures: {
         "complete-hosted-payment": sandboxRejection(),
-        "complete-hosted-payment-retry": retryRejection,
+        "complete-hosted-payment-retry": sandboxRejection(),
+        "complete-hosted-payment-retry-2": finalRejection,
       },
     });
 
-    expect(failureOf(await result)).toEqual(Option.some(retryRejection));
+    expect(failureOf(await result)).toEqual(Option.some(finalRejection));
     expect(
-      stepIds.filter((id) => id === "restart-sandbox-rejected-payment")
-    ).toHaveLength(1);
-    expect(stepIds.at(-1)).toBe("complete-hosted-payment-retry");
+      stepIds.filter((id) => id.startsWith("restart-sandbox-rejected-payment"))
+    ).toHaveLength(nexiSandboxMaxRestarts);
+    expect(stepIds.at(-1)).toBe("complete-hosted-payment-retry-2");
   });
 
-  test("uses a single mock payment after the Nexi restart also rejects", async () => {
+  test("uses a single mock payment after all Nexi restarts also reject", async () => {
     const { result, stepIds, stepsOutsidePermit } = payWithSteps({
       mode: "fallback",
       hostedPaymentFailures: {
         "complete-hosted-payment": sandboxRejection(),
         "complete-hosted-payment-retry": sandboxRejection(),
+        "complete-hosted-payment-retry-2": sandboxRejection(),
       },
     });
     expect(await result).toEqual(Exit.succeed(mockRow));
@@ -474,6 +528,7 @@ describe("Nexi sandbox payment restart", () => {
     ).toEqual([
       "start-checkout-payment",
       "start-checkout-payment-retry",
+      "start-checkout-payment-retry-2",
       "start-checkout-payment-mock-fallback",
     ]);
     expect(stepIds.slice(-5)).toEqual([
@@ -496,14 +551,15 @@ describe("Nexi sandbox payment restart", () => {
     ).toEqual(["start-checkout-payment"]);
   });
 
-  test("stops at the second Nexi rejection when fallback is denied", async () => {
+  test("stops after the final Nexi rejection when fallback is denied", async () => {
     const rejection = sandboxRejection();
     const { result, stepIds } = payWithSteps({
       mode: "fallback",
       fellBack: false,
       hostedPaymentFailures: {
         "complete-hosted-payment": sandboxRejection(),
-        "complete-hosted-payment-retry": rejection,
+        "complete-hosted-payment-retry": sandboxRejection(),
+        "complete-hosted-payment-retry-2": rejection,
       },
     });
     expect(failureOf(await result)).toEqual(Option.some(rejection));
@@ -513,6 +569,7 @@ describe("Nexi sandbox payment restart", () => {
   test.each([
     "start-checkout-payment",
     "start-checkout-payment-retry",
+    "start-checkout-payment-retry-2",
     "start-checkout-payment-mock-fallback",
   ])("does not reissue ambiguous creation at %s", async (stepId) => {
     const failure = workspaceE2EError("creation response could not be decoded");
@@ -521,6 +578,7 @@ describe("Nexi sandbox payment restart", () => {
       hostedPaymentFailures: {
         "complete-hosted-payment": sandboxRejection(),
         "complete-hosted-payment-retry": sandboxRejection(),
+        "complete-hosted-payment-retry-2": sandboxRejection(),
         [stepId]: failure,
       },
     });
@@ -545,6 +603,18 @@ describe("Nexi sandbox payment restart", () => {
 
       expect(failureOf(await result)).toEqual(Option.some(failure));
       expect(stepIds).not.toContain("restart-sandbox-rejected-payment");
+
+      const retryRun = payWithSteps({
+        hostedPaymentFailures: {
+          "complete-hosted-payment": sandboxRejection(),
+          "complete-hosted-payment-retry": failure,
+        },
+      });
+      expect(failureOf(await retryRun.result)).toEqual(Option.some(failure));
+      expect(retryRun.stepIds).not.toContain(
+        "restart-sandbox-rejected-payment-2"
+      );
+      expect(retryRun.stepIds.at(-1)).toBe("complete-hosted-payment-retry");
     }
   });
 
@@ -622,7 +692,13 @@ describe("Nexi sandbox payment restart", () => {
           ),
           read: fixtureStep(
             () => undefined,
-            (id) => Effect.succeed(id.endsWith("-retry") ? retryRow : firstRow)
+            (id) => {
+              if (id.endsWith("-retry-2"))
+                return Effect.succeed(secondRetryRow);
+              return Effect.succeed(
+                id.endsWith("-retry") ? retryRow : firstRow
+              );
+            }
           ),
         }
       ).pipe(
@@ -638,10 +714,19 @@ describe("Nexi sandbox payment restart", () => {
   };
 
   test("restarts a late payment before its hold is released, then releases it for the fresh attempt", async () => {
-    const { events, result } = await payLate(["rejected-before-pay", "paid"]);
+    const { events, result } = await payLate([
+      "rejected-before-pay",
+      "rejected-before-pay",
+      "paid",
+    ]);
 
-    expect(result).toEqual(Exit.succeed(retryRow));
-    expect(events).toEqual(["restart", "release retry-nexi-order", "pay"]);
+    expect(result).toEqual(Exit.succeed(secondRetryRow));
+    expect(events).toEqual([
+      "restart",
+      "restart",
+      "release second-retry-nexi-order",
+      "pay",
+    ]);
   });
 
   test("never restarts a late payment once its hold is released", async () => {
@@ -652,6 +737,21 @@ describe("Nexi sandbox payment restart", () => {
     });
     expect(events).toEqual([
       "release first-nexi-order",
+      "pay",
+      "restart declined",
+    ]);
+
+    const afterOneRestart = await payLate([
+      "rejected-before-pay",
+      "rejected-after-pay",
+      "paid",
+    ]);
+    expect(failureOf(afterOneRestart.result)).toMatchObject({
+      value: { diagnosticCode: "nexi_hosted_pay_provider_error_page" },
+    });
+    expect(afterOneRestart.events).toEqual([
+      "restart",
+      "release retry-nexi-order",
       "pay",
       "restart declined",
     ]);
@@ -667,9 +767,14 @@ describe("Nexi sandbox payment restart", () => {
     expect(events).toEqual(["release first-nexi-order"]);
   });
 
-  test("restarts a late payment once and never moves it to mock", async () => {
+  test("enforces the restart limit on a late payment and never moves it to mock", async () => {
     const { events, result } = await payLate(
-      ["rejected-before-pay", "rejected-before-pay", "paid"],
+      [
+        "rejected-before-pay",
+        "rejected-before-pay",
+        "rejected-before-pay",
+        "paid",
+      ],
       { mode: "fallback" }
     );
 
@@ -678,14 +783,17 @@ describe("Nexi sandbox payment restart", () => {
         diagnosticCode: "nexi_hosted_continue_card_submission_rejected",
       },
     });
-    expect(events).toEqual(["restart"]);
+    expect(events).toEqual(["restart", "restart"]);
   });
 
   // The Pay page refuses the payment, and the stored attempt says that Nexi
   // never got the request. A launch with the connection fallback goes on from
   // there, to a status page this session can't open; one without it fails.
   const launchPayment = async (
-    launch: "start-checkout-payment" | "start-checkout-payment-retry",
+    launch:
+      | "start-checkout-payment"
+      | "start-checkout-payment-retry"
+      | "start-checkout-payment-retry-2",
     realProviderOnly: boolean
   ) => {
     const config = {
@@ -743,7 +851,13 @@ describe("Nexi sandbox payment restart", () => {
             step.id === launch
               ? step.execute
               : Effect.succeed({ complete, provider: "nexi", restart }),
-          read: () => Effect.succeed(firstRow),
+          read: (step) => {
+            if (step.id.endsWith("-retry-2"))
+              return Effect.succeed(secondRetryRow);
+            return Effect.succeed(
+              step.id.endsWith("-retry") ? retryRow : firstRow
+            );
+          },
         }
       ).pipe(
         Effect.provide(
@@ -760,6 +874,7 @@ describe("Nexi sandbox payment restart", () => {
   test.each([
     "start-checkout-payment",
     "start-checkout-payment-retry",
+    "start-checkout-payment-retry-2",
   ] as const)(
     "launches a real-provider-only payment without the mock connection fallback at %s",
     async (launch) => {
@@ -774,6 +889,14 @@ describe("Nexi sandbox payment restart", () => {
     expect(
       (await launchPayment("start-checkout-payment", false))?.operation
     ).toBe("open browser page");
+    expect(
+      (await launchPayment("start-checkout-payment-retry", false))?.operation
+    ).toBe("open browser page");
+    // Only the final Nexi restart observes top-level navigation for a possible
+    // mock fallback on its rejection.
+    expect(
+      (await launchPayment("start-checkout-payment-retry-2", false))?.operation
+    ).toBe("observe hosted payment navigation");
   });
 
   test("leaves a mock checkout failure outside the Nexi restart path", async () => {
@@ -809,5 +932,19 @@ describe("Nexi sandbox payment restart", () => {
       value: { operation: "assert fresh payment attempt" },
     });
     expect(stepIds.at(-1)).toBe("read-provider-session-row-retry");
+
+    const secondRestartReuse = payWithSteps({
+      hostedPaymentFailures: {
+        "complete-hosted-payment": sandboxRejection(),
+        "complete-hosted-payment-retry": sandboxRejection(),
+      },
+      reuseRejectedAttempt: "retry-2-reuses-first",
+    });
+    expect(failureOf(await secondRestartReuse.result)).toMatchObject({
+      value: { operation: "assert fresh payment attempt" },
+    });
+    expect(secondRestartReuse.stepIds.at(-1)).toBe(
+      "read-provider-session-row-retry-2"
+    );
   });
 });

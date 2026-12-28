@@ -73,7 +73,7 @@ export const workspaceE2ETimeouts = {
   // advertisedPricingSources cache (60-second revalidation) to converge.
   calendarSaleAdvertisement: 2 * MINUTE,
   calendarSaleAdvertisementAttempt: 10 * SECOND,
-  checkoutCase: 6 * MINUTE,
+  checkoutCase: 8 * MINUTE,
   // The pay page's consent and enabled pay button showing up, each.
   checkoutPayControl: 60 * SECOND,
   checkoutStart: 2 * MINUTE,

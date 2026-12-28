@@ -185,11 +185,12 @@ export const makeWorkspaceE2ECases = ({
               )
             ),
           id: scenario.id,
-          // A real hosted payment may take the sandbox restart.
+          // A real hosted payment failure runs two hosted payments, each with
+          // pre-authorization sandbox restarts.
           timeoutMs:
             scenario.trigger === "injected"
               ? config.timeouts.paymentTerminalCase
-              : config.timeouts.checkoutCase,
+              : config.timeouts.checkoutCase * 2,
         });
       }
 

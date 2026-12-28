@@ -38,24 +38,24 @@ For failed `/fe/build/` responses, the failure `network.har` keeps only provider
 
 ## Sandbox restart
 
-`completeHostedCheckoutPayment` in `e2e/cases/checkout.ts` restarts a sandbox-rejected payment once; `e2e/checkout/nexi-sandbox-retry.ts` decides. Only terminal provider pages qualify: `card_submission_rejected`, `provider_error_page`, or `provider_failure_page`. A step timeout, unknown or server-error state, or app assertion never qualifies. The step decides the rest:
+`completeHostedCheckoutPayment` in `e2e/cases/checkout.ts` restarts a sandbox-rejected payment up to `nexiSandboxMaxRestarts` times (2, so up to 3 Nexi tries per hosted payment, including each of the two payments of `payment-authentication-failed`); `e2e/checkout/nexi-sandbox-retry.ts` decides. Only terminal provider pages qualify: `card_submission_rejected`, `provider_error_page`, or `provider_failure_page`. A step timeout, unknown or server-error state, or app assertion never qualifies. The step decides the rest:
 
 - `card_entry` and `continue` come before any authorization request, so they always restart.
 - `pay` restarts only if the driver never activated Pay. Once Pay is activated, Nexi may have authorized even if `validateAndPay` returned 5xx, and retiring the local attempt wouldn't cancel that, so the case fails.
 - `challenge` and `return` follow authorization and never restart.
 
-The late-payment cases use the same restart. They release the hold through `beforeAuthorization`, which runs once Pay is ready and just before it is activated, for the attempt being paid. A rejection before Pay therefore restarts on a held reservation, and the payment is still authorized only after the hold is gone. Once the release starts, the attempt never restarts. These cases set `realProviderOnly`, so in `fallback` mode neither a failed connection to Nexi nor a second rejection moves them to mock; both fail the case.
+The late-payment cases use the same restarts. They release the hold through `beforeAuthorization`, which runs once Pay is ready and just before it is activated, for the attempt being paid. A rejection before Pay therefore restarts on a held reservation, and the payment is still authorized only after the hold is gone. Once the release starts, the attempt never restarts. These cases set `realProviderOnly`, so in `fallback` mode neither a failed connection to Nexi nor exhausting the Nexi restarts moves them to mock; both fail the case.
 
-The `restart-sandbox-rejected-payment` step:
+Each `restart-sandbox-rejected-payment` step (`restart-sandbox-rejected-payment` for the first restart, `restart-sandbox-rejected-payment-2` for the second):
 
 1. Logs the diagnostic code and the code-only Nexi failure lines.
 2. Retires the rejected attempt with `retireRejectedAttempt` (`e2e/checkout/lifecycle-fixtures.ts`), which runs the app's terminal transition, `PaymentTerminalTransitions.markTerminal`, with state `failed` and failure code `workspace_e2e_nexi_sandbox_rejected`. The attempt and reservation payment fail and the attempt's discount-code, voucher, and referral invitation claims are released; the hold stays, so cleanup is unchanged. When the app already cancelled or expired the attempt, the transition refuses with `PaymentLifecycleStateError` and the step accepts the checkout row if it shows the same attempt in an unpaid terminal state on a held reservation. Any other failure, such as a redeemed claim, fails the case.
 3. Closes the hosted popup within `browserAction`, activates the checkout page, and waits `nexiSandboxRetryDelayMs`.
 4. Reopens the saved checkout pay page URL, whose `payState` value is registered for redaction.
 
-Normal Pay then creates a new attempt and Nexi order, and the `-retry` steps assert both IDs changed. In `nexi` mode, a second rejection fails the case.
+Normal Pay then creates a new attempt and Nexi order, and each `-retry` / `-retry-2` step asserts both IDs changed from every earlier rejected attempt. In `nexi` mode, a rejection after exhausting `nexiSandboxMaxRestarts` fails the case.
 
-In `fallback` mode, a second classified rejection can qualify only if the
+In `fallback` mode, a classified rejection after all `nexiSandboxMaxRestarts` Nexi restarts can qualify for mock fallback only if the
 driver recorded `authorizationRequested === false`. The runner checks that the
 tracked page and session belong to the newest Nexi attempt and that its
 Playwright-owned case context has no second payable tab. It closes that popup

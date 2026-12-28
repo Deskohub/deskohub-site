@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test";
-import { Effect, Exit, Layer } from "effect";
+import { Cause, Effect, Exit, Layer, Option } from "effect";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { makeCoworkCheckoutData } from "../checkout/data";
+import {
+  decideNexiSandboxRetry,
+  nexiSandboxMaxRestarts,
+} from "../checkout/nexi-sandbox-retry";
 import { preparedReservationForm } from "../checkout/reservation-form-preparation";
 import { makeWorkspaceE2EHostedPaymentPermitRecorder } from "../coordination/hosted-payment-permit.service.mock";
-import { workspaceE2EError } from "../errors";
+import { type WorkspaceE2EError, workspaceE2EError } from "../errors";
 import type { CheckoutFlowState, PaymentTerminalScenario } from "../types";
 import {
   fixtureStep,
@@ -122,4 +126,198 @@ test("holds the hosted-payment permit through the real Nexi return of a failed a
     { permit: undefined, hosted: true, id: "reach-checkout-status-page" },
     { permit: undefined, hosted: false, id: "assert-failed-status-page" },
   ]);
+});
+
+test("gives both hosted payments of payment-authentication-failed their own pre-authorization restart budget", async () => {
+  const hostedPaymentPermit = makeWorkspaceE2EHostedPaymentPermitRecorder();
+  const orderId = workspaceReservationIdSchema.make(
+    "019f7082-1bec-7ab4-8fcd-2f0fdfd9dd71"
+  );
+  const config = makeTestE2EConfig("https://workspace.example.test");
+  const data = makeCoworkCheckoutData(config.baseUrl, "2099-09-01");
+  const state: CheckoutFlowState = { data };
+  const observedSteps: string[] = [];
+  const stopAfterSecondPayment = workspaceE2EError(
+    "stop before polling retried payment"
+  );
+  const sandboxRejection = () =>
+    workspaceE2EError("Nexi rejected the card-data save", {
+      diagnosticCode: "nexi_hosted_continue_provider_error_page",
+      operation: "Nexi control",
+    });
+
+  let attemptIndex = 0;
+  // Each of the two hosted payments rejects `nexiSandboxMaxRestarts` times
+  // before succeeding on its final allowed try.
+  const phaseOutcomes: Array<"reject" | "pass"> = [
+    ...Array.from({ length: nexiSandboxMaxRestarts }, () => "reject" as const),
+    "pass",
+    ...Array.from({ length: nexiSandboxMaxRestarts }, () => "reject" as const),
+    "pass",
+  ];
+  const observe = ({ id }: ObservedStep) => {
+    observedSteps.push(id);
+  };
+
+  const exit = await Effect.runPromiseExit(
+    assertPaymentTerminalPath(
+      {
+        config,
+        data,
+        openSession: Effect.fail(
+          workspaceE2EError("the step contract test opens no browser session")
+        ),
+        runStep: (step) => {
+          observedSteps.push(step.id);
+          if (step.id === "validate-retried-payment") {
+            return Effect.fail(stopAfterSecondPayment);
+          }
+          return step.execute;
+        },
+        scenario: hostedAuthenticationFailure,
+        state,
+        preparation: preparedReservationForm,
+      },
+      {
+        check: fixtureStep(observe, () => Effect.void),
+        preparePayPage: fixtureStep(observe, () => Effect.succeed(orderId)),
+        hostedPayment: {
+          check: fixtureStep(observe, (id) => {
+            if (!id.startsWith("complete-hosted-payment")) return Effect.void;
+            return phaseOutcomes.shift() === "reject"
+              ? Effect.fail(sandboxRejection())
+              : Effect.void;
+          }),
+          open: fixtureStep(observe, () =>
+            Effect.succeed({
+              provider: "nexi" as const,
+              complete: () => Effect.void,
+              restart: ({ authorizationRequested, error }) =>
+                Effect.sync(
+                  () =>
+                    decideNexiSandboxRetry({ authorizationRequested, error })
+                      .retry
+                ),
+            })
+          ),
+          read: fixtureStep(observe, () => {
+            attemptIndex += 1;
+            return Effect.succeed(
+              hostedCheckoutRow(
+                `attempt-${attemptIndex}`,
+                `nexi-order-${attemptIndex}`
+              )
+            );
+          }),
+        },
+      }
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(unopenedE2EDatabase, hostedPaymentPermit.layer)
+      )
+    )
+  );
+
+  expect(
+    Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined
+  ).toEqual(Option.some(stopAfterSecondPayment));
+  expect(hostedPaymentPermit.isHolding()).toBe(false);
+  expect(
+    observedSteps.filter((id) =>
+      id.startsWith("restart-sandbox-rejected-payment")
+    )
+  ).toEqual([
+    "restart-sandbox-rejected-payment",
+    "restart-sandbox-rejected-payment-2",
+    "restart-sandbox-rejected-payment",
+    "restart-sandbox-rejected-payment-2",
+  ]);
+});
+
+test("stops payment-authentication-failed on a post-authorization or non-Nexi failure in the retried payment without restarting", async () => {
+  const hostedPaymentPermit = makeWorkspaceE2EHostedPaymentPermitRecorder();
+  const orderId = workspaceReservationIdSchema.make(
+    "019f7082-1bec-7ab4-8fcd-2f0fdfd9dd71"
+  );
+  const config = makeTestE2EConfig("https://workspace.example.test");
+  const data = makeCoworkCheckoutData(config.baseUrl, "2099-09-01");
+  const state: CheckoutFlowState = { data };
+  const observedSteps: string[] = [];
+  const postAuthFailure: WorkspaceE2EError = workspaceE2EError(
+    "Nexi returned an error page after 3DS",
+    {
+      diagnosticCode: "nexi_hosted_return_provider_error_page",
+      operation: "Nexi return control",
+    }
+  );
+  let hostedCompletions = 0;
+  let attemptIndex = 0;
+  const observe = ({ id }: ObservedStep) => {
+    observedSteps.push(id);
+  };
+
+  const exit = await Effect.runPromiseExit(
+    assertPaymentTerminalPath(
+      {
+        config,
+        data,
+        openSession: Effect.fail(
+          workspaceE2EError("the step contract test opens no browser session")
+        ),
+        runStep: (step) => {
+          observedSteps.push(step.id);
+          return step.execute;
+        },
+        scenario: hostedAuthenticationFailure,
+        state,
+        preparation: preparedReservationForm,
+      },
+      {
+        check: fixtureStep(observe, () => Effect.void),
+        preparePayPage: fixtureStep(observe, () => Effect.succeed(orderId)),
+        hostedPayment: {
+          check: fixtureStep(observe, (id) => {
+            if (!id.startsWith("complete-hosted-payment")) return Effect.void;
+            hostedCompletions += 1;
+            return hostedCompletions === 1
+              ? Effect.void
+              : Effect.fail(postAuthFailure);
+          }),
+          open: fixtureStep(observe, () =>
+            Effect.succeed({
+              provider: "nexi" as const,
+              complete: () => Effect.void,
+              restart: ({ authorizationRequested, error }) =>
+                Effect.sync(
+                  () =>
+                    decideNexiSandboxRetry({ authorizationRequested, error })
+                      .retry
+                ),
+            })
+          ),
+          read: fixtureStep(observe, () => {
+            attemptIndex += 1;
+            return Effect.succeed(
+              hostedCheckoutRow(
+                `attempt-${attemptIndex}`,
+                `nexi-order-${attemptIndex}`
+              )
+            );
+          }),
+        },
+      }
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(unopenedE2EDatabase, hostedPaymentPermit.layer)
+      )
+    )
+  );
+
+  expect(
+    Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined
+  ).toEqual(Option.some(postAuthFailure));
+  expect(hostedPaymentPermit.isHolding()).toBe(false);
+  expect(
+    observedSteps.filter((id) => id.startsWith("start-checkout-payment"))
+  ).toEqual(["start-checkout-payment", "start-checkout-payment"]);
 });
