@@ -60,34 +60,34 @@ const orTimeout = (call: Promise<OrderAnswer>) =>
   });
 
 /**
- * Moves the order three hours into the past, so its deadlines have passed and
- * the scheduled jobs no longer leave it to a follow-up under way.
+ * Moves the order into the past, three hours by default, so its deadlines have
+ * passed and the scheduled jobs no longer leave it to a follow-up under way.
  */
-const letTimePass = async (orderId: string) => {
+const letTimePass = async (orderId: string, hours = 3) => {
   await database.query(
     `update workspace_reservations set
-       reservation_hold_expires_at = reservation_hold_expires_at - interval '3 hours',
-       reservation_created_at = reservation_created_at - interval '3 hours',
-       paid_at = paid_at - interval '3 hours',
-       created_at = created_at - interval '3 hours',
-       updated_at = updated_at - interval '3 hours'
+       reservation_hold_expires_at = reservation_hold_expires_at - make_interval(hours => $2),
+       reservation_created_at = reservation_created_at - make_interval(hours => $2),
+       paid_at = paid_at - make_interval(hours => $2),
+       created_at = created_at - make_interval(hours => $2),
+       updated_at = updated_at - make_interval(hours => $2)
      where id = $1`,
-    [orderId]
+    [orderId, hours]
   );
   await database.query(
     `update orders set
-       paid_at = paid_at - interval '3 hours',
-       created_at = created_at - interval '3 hours'
+       paid_at = paid_at - make_interval(hours => $2),
+       created_at = created_at - make_interval(hours => $2)
      where id = $1`,
-    [orderId]
+    [orderId, hours]
   );
   await database.query(
     `update payment_attempts set
-       created_at = created_at - interval '3 hours',
-       updated_at = updated_at - interval '3 hours',
-       provider_order_created_at = provider_order_created_at - interval '3 hours'
+       created_at = created_at - make_interval(hours => $2),
+       updated_at = updated_at - make_interval(hours => $2),
+       provider_order_created_at = provider_order_created_at - make_interval(hours => $2)
      where order_id = $1`,
-    [orderId]
+    [orderId, hours]
   );
 };
 
@@ -334,13 +334,27 @@ const scenarios: Readonly<Record<string, Scenario>> = {
       records: await booking.records(),
     };
   },
+  "paid after the hold ended, and the customer returns without Nexi's webhook":
+    async (surface) => {
+      const booking = await startBooking(surface);
+      await endHold(booking.orderId);
+      nexi.pay(booking.payment);
+      const returned = await booking.returns();
+      await queue.settled();
+      const later = await booking.returns();
+      return {
+        answers: { returned, later },
+        records: await booking.records(),
+      };
+    },
   "paid after the hold ended, and Nexi's webhook never arrives": async (
     surface
   ) => {
     const booking = await startBooking(surface);
     await endHold(booking.orderId);
     nexi.pay(booking.payment);
-    await letTimePass(booking.orderId);
+    // Nobody returned either, so the one follow-up a day later finds it.
+    await letTimePass(booking.orderId, 24);
     const sweep = await runScheduledJob("late-payments");
     await queue.settled();
     const records = await booking.records();
