@@ -175,6 +175,7 @@ describe("Better Auth route wrapper", () => {
 
   test.each([
     { cookie: "better-auth.session_token=synthetic" },
+    { cookie: "better-auth.session_token=" },
     { cookie: "locale=en; __Secure-better-auth.session_token=synthetic" },
     { cookie: "better-auth-session_token=synthetic" },
     { cookie: "better-auth.session_data=synthetic" },

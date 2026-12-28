@@ -1134,6 +1134,10 @@ describe("the reservation page recipe", () => {
     ["ExampleSpider", false],
     ["Mozilla/5.0", true],
     ["", true],
+    [
+      "Mozilla/5.0 (Linux; Android 11; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+      true,
+    ],
     ["ChatGPT-User", true],
     ["Playwright", true],
   ] as const)(
