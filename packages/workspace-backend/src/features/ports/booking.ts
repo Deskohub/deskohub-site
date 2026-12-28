@@ -30,7 +30,10 @@ export type BookingJourneys = {
   "customer.booking.refreshStatus": "Checkout.refreshReservationStatus";
   "customer.booking.calendarLimitations": "ReservationAvailability.calendarLimitations";
   "customer.booking.officeSeatCapacity": "ReservationAvailability.officeSeatCapacity";
-  "customer.booking.calendarDiscounts": "ReservationPricing.calendarDiscounts";
+  "customer.booking.calendarDiscounts":
+    | "ReservationPricing.calendarDiscounts"
+    | "ReservationPricing.calendarSales"
+    | "ReservationPricing.calendarDefinitions";
   "customer.booking.previewDiscountCode": "ReservationPricing.previewCode";
   "customer.booking.webQuote": "WebMcp.prepareQuote";
   "customer.teamTable.offerings": "teamTable.listOfferings";
