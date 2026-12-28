@@ -610,4 +610,73 @@ describe("statusRefreshes when the order settles", () => {
 
     expect(h.settled()).toBe(0);
   });
+
+  test.each([
+    ["normal", "pending", 10, 20],
+    ["normal", "payment_pending_delayed", 10, 20],
+    ["after-payment", "payment_pending_delayed", 3, 3],
+  ] as const)(
+    "keeps rechecking a declined card on a %s visit until a %s order settles",
+    async (visit, status, first, second) => {
+      const workspace = FakeWorkspace.forKind("linked");
+      const layer = Layer.mergeAll(
+        fakeCustomerDataLayer({ workspace, device: makeFakeDevice() }),
+        TestClock.layer()
+      );
+      const orderId = sampleOrderIds.pending;
+      let reads = 0;
+      let settled = 0;
+      const states: Array<StatusRefreshState> = [];
+      const last = () => states.at(-1);
+
+      await Effect.gen(function* () {
+        const fiber = yield* statusRefreshes({
+          read: Effect.sync(() => {
+            reads += 1;
+            return {
+              orderId,
+              kind: "cowork" as const,
+              status: reads < 3 ? status : ("fulfilled" as const),
+              paymentStatus:
+                reads < 3 ? ("pending" as const) : ("paid" as const),
+              fulfillmentStatus:
+                reads < 3 ? ("not_started" as const) : ("fulfilled" as const),
+              ...(reads < 3 && { cardDeclined: true as const }),
+            };
+          }),
+          remainingBudget: remainingReadBudget,
+          visit,
+          manualRequests: Stream.never,
+          resume: Option.none(),
+          previousStatus: Option.none(),
+          onSettled: Effect.sync(() => {
+            settled += 1;
+          }),
+        }).pipe(
+          Stream.runForEach((state) => Effect.sync(() => states.push(state))),
+          Effect.forkChild
+        );
+
+        yield* eventually(() => reads === 1 && last()?.reading === false);
+        expect(last()?.order.status).toBe(status);
+        expect(last()?.order.cardDeclined).toBe(true);
+        expect(last()?.automatic._tag).toBe("After");
+        expect(settled).toBe(0);
+
+        yield* TestClock.adjust(Duration.seconds(first));
+        yield* eventually(() => reads === 2 && last()?.reading === false);
+        expect(last()?.order.status).toBe(status);
+        expect(last()?.order.cardDeclined).toBe(true);
+        expect(settled).toBe(0);
+
+        yield* TestClock.adjust(Duration.seconds(second));
+        yield* eventually(() => reads === 3 && last()?.reading === false);
+        expect(last()?.order.status).toBe("fulfilled");
+        expect(stopped(last())).toBe("settled");
+        expect(settled).toBe(1);
+
+        yield* Fiber.interrupt(fiber);
+      }).pipe(Effect.provide(layer), Effect.runPromise);
+    }
+  );
 });

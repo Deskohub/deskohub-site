@@ -54,6 +54,7 @@ export type ContinueCheckoutPaymentAction = (
 export function CheckoutStatusPaymentMethods({
   cardAvailable,
   continuePaymentAction,
+  expiredHeadline,
   expiresAt,
   headline,
   locale,
@@ -62,11 +63,13 @@ export function CheckoutStatusPaymentMethods({
 }: {
   readonly cardAvailable: boolean;
   readonly continuePaymentAction: ContinueCheckoutPaymentAction;
+  readonly expiredHeadline?: ReactNode;
   readonly expiresAt: string;
   readonly headline: ReactNode;
   readonly locale: Locale;
   readonly orderId: WorkspaceReservationId;
   readonly qrWait?: {
+    readonly declineNotice?: string;
     readonly payment: CheckoutQrPayment;
     readonly supportHref: string;
   };
@@ -152,7 +155,7 @@ export function CheckoutStatusPaymentMethods({
     execute({ locale, method, orderId });
   };
 
-  if (expired) return headline;
+  if (expired) return expiredHeadline ?? headline;
   if (
     qrWait &&
     Number.isSafeInteger(startedAt) &&
@@ -160,14 +163,21 @@ export function CheckoutStatusPaymentMethods({
     startedAt < expiration
   ) {
     return (
-      <CheckoutQrPaymentWait
-        headingRef={waitHeadingRef}
-        key={waitKey}
-        locale={locale}
-        payment={qrWait.payment}
-        startedAt={startedAt}
-        supportHref={qrWait.supportHref}
-      />
+      <>
+        {qrWait.declineNotice && (
+          <div className="mb-6">
+            <CheckoutBanner live={false}>{qrWait.declineNotice}</CheckoutBanner>
+          </div>
+        )}
+        <CheckoutQrPaymentWait
+          headingRef={waitHeadingRef}
+          key={waitKey}
+          locale={locale}
+          payment={qrWait.payment}
+          startedAt={startedAt}
+          supportHref={qrWait.supportHref}
+        />
+      </>
     );
   }
 

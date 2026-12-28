@@ -25,6 +25,7 @@ import type {
   ProviderPaymentFinalizationService as ProviderPaymentFinalizationServiceType,
 } from "../payment/provider-payment-finalization.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
+import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   observePaymentPagesAs,
   testReservationPaymentWindow,
@@ -1875,6 +1876,307 @@ describe("CheckoutStatusService", () => {
     expect(status.summary).toBeUndefined();
   });
 });
+describe("CheckoutStatusService shared payment window", () => {
+  const orderId = makeReservation().id;
+  const card = makePaymentAttempt({
+    orderId,
+    state: "failed",
+    failureCode: "nexi_payment_failed",
+    lastProviderStatus: "DECLINED",
+  });
+  const pendingCard = makePaymentAttempt({ orderId, state: "pending" });
+  const transfer = makePaymentAttempt({
+    orderId,
+    id: "transfer-attempt",
+    provider: "fio",
+    state: "pending",
+  });
+  const window = {
+    orderId,
+    accountKey: "synthetic-account",
+    expiresAt: testInstant().add({ minutes: 30 }),
+    cardAttemptId: card.id,
+    qrAttemptId: null,
+  };
+  const statusOf = async ({
+    cardAttempt = card,
+    declineOnRefresh = false,
+    paymentWindow = window,
+    active = cardAttempt,
+    now = testInstant().add({ minutes: 1 }),
+    dotypos = makeDotypos(),
+    authorized = true,
+    reservation = {},
+  }: {
+    readonly cardAttempt?: ReturnType<typeof makePaymentAttempt>;
+    readonly declineOnRefresh?: boolean;
+    readonly paymentWindow?:
+      | (Omit<typeof window, "qrAttemptId"> & {
+          readonly qrAttemptId: string | null;
+        })
+      | null;
+    readonly active?: ReturnType<typeof makePaymentAttempt>;
+    readonly now?: Temporal.Instant;
+    readonly dotypos?: ReturnType<typeof makeDotypos>;
+    readonly authorized?: boolean;
+    readonly reservation?: Partial<WorkspaceReservation>;
+  } = {}) => {
+    const { CheckoutStatusService } = await import("./checkout-status.service");
+    const { loadCheckoutStatusPage } = await import(
+      "./checkout-status-page.server"
+    );
+    const { WorkspaceReservationRepository } = await import(
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
+    );
+    const { PaymentAttemptRepository } = await import(
+      "../repositories/payment-attempt.repository"
+    );
+    const { ProviderPaymentFinalizationService } = await import(
+      "../payment/provider-payment-finalization.service"
+    );
+    const provider = observePaymentPagesAs("no_activity");
+    let storedCard = cardAttempt;
+    const finalizePendingProviderPayment = mock(() =>
+      Effect.sync(() => {
+        if (declineOnRefresh) storedCard = card;
+        return storedCard.state === "pending"
+          ? ("awaiting_payment" as const)
+          : ("terminal" as const);
+      })
+    );
+    const findById = mock((id: string) =>
+      Effect.succeed(
+        [storedCard, active].find((item) => item.id === id) ?? null
+      )
+    );
+    const findPaymentWindow = mock(() => Effect.succeed(paymentWindow));
+    const findCardAttempt = mock(() =>
+      Effect.succeed(
+        paymentWindow?.cardAttemptId === storedCard.id ? storedCard : null
+      )
+    );
+    const state = await Effect.gen(function* () {
+      yield* TestClock.setTime(now.epochMilliseconds);
+      return yield* loadCheckoutStatusPage(
+        yield* CheckoutStatusService,
+        {
+          isAuthorized: ({ permission }) =>
+            Effect.succeed(permission === "view-status" && authorized),
+          authorizeViewer: () => Effect.die("unexpected access check"),
+        },
+        {
+          orderId: workspaceReservationIdSchema.make(orderId),
+          returnOutcome: "success",
+          locale: "en-US",
+          requestHeaders: new Headers(),
+        }
+      );
+    }).pipe(
+      Effect.provide(
+        CheckoutStatusService.Configured.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NoReservationInvitees,
+              reviewSandboxLayer,
+              noLatePaymentLayer(),
+              provider.layer,
+              dotyposLayer(dotypos),
+              SeatingMapReleaseGate.fromDecision(false),
+              Layer.mock(WorkspaceReservationRepository, {
+                isWithdrawn: () => Effect.succeed(false),
+                findById: () =>
+                  Effect.succeed(
+                    makeReservation({
+                      activePaymentAttemptId: active.id,
+                      ...reservation,
+                    })
+                  ),
+              }),
+              Layer.mock(QrPaymentRepository, {
+                findPaymentWindow,
+                findCardAttempt,
+              }),
+              Layer.mock(PaymentAttemptRepository, {
+                findById,
+                findDisplayableForReservation: () =>
+                  Effect.succeed(active.state === "pending" ? active : null),
+              }),
+              Layer.mock(ProviderPaymentFinalizationService, {
+                finalizePendingProviderPayment,
+              })
+            )
+          )
+        )
+      ),
+      Effect.provide(TestClock.layer()),
+      Effect.runPromise
+    );
+    expect(provider.observe).not.toHaveBeenCalled();
+    if (!authorized) {
+      expect(findById).not.toHaveBeenCalled();
+      expect(findCardAttempt).not.toHaveBeenCalled();
+      expect(finalizePendingProviderPayment).not.toHaveBeenCalled();
+    }
+    if (paymentWindow && authorized) {
+      expect(findPaymentWindow).toHaveBeenCalledTimes(1);
+      if (cardAttempt.state === "pending") {
+        expect(finalizePendingProviderPayment).toHaveBeenCalledTimes(1);
+        expect(finalizePendingProviderPayment).toHaveBeenCalledWith(
+          expect.objectContaining({ paymentAttemptId: cardAttempt.id })
+        );
+      } else {
+        expect(finalizePendingProviderPayment).not.toHaveBeenCalled();
+      }
+      const ids = findById.mock.calls.map(([id]) => id);
+      expect(new Set(ids).size).toBe(ids.length);
+    }
+    return state;
+  };
+
+  test.each([
+    ["card", pendingCard],
+    ["transfer", transfer],
+  ] as const)(
+    "shows a newly verified decline and the accepted price in the same refresh (%s first)",
+    async (_, active) => {
+      const status = await statusOf({
+        active,
+        cardAttempt: pendingCard,
+        paymentWindow: { ...window, qrAttemptId: transfer.id },
+        declineOnRefresh: true,
+      });
+      expect(status).toMatchObject({
+        status: "pending",
+        paymentStatus: "pending",
+        cardDeclined: true,
+        summary: { price: active.amount, kind: "cowork" },
+      });
+      expect(status).not.toHaveProperty("paymentPageReopenable");
+      expect(status).not.toHaveProperty("paymentRetryUnavailable");
+      expect(status).not.toHaveProperty("paymentUnfinishedAtBankStep");
+    }
+  );
+
+  test.each([
+    ["card only", card, window],
+    ["card then transfer", card, { ...window, qrAttemptId: transfer.id }],
+    ["transfer then card", transfer, { ...window, qrAttemptId: transfer.id }],
+  ] as const)(
+    "keeps the accepted summary and declined card separate from the pending order (%s)",
+    async (_, active, paymentWindow) => {
+      const status = await statusOf({ active, paymentWindow });
+      expect(status).toMatchObject({
+        status: "pending",
+        paymentStatus: "pending",
+        cardDeclined: true,
+        summary: { price: card.amount, kind: "cowork" },
+      });
+      expect(status.summary?.reservedFrom.toString()).toBe(
+        "2026-06-19T22:00:00Z"
+      );
+      expect(status.summary?.reservedUntil.toString()).toBe(
+        "2026-06-20T22:00:00Z"
+      );
+      expect(status).not.toHaveProperty("paymentPageReopenable");
+      expect(status).not.toHaveProperty("retrySelection");
+      expect(status).not.toHaveProperty("lastProviderStatus");
+      expect(status).not.toHaveProperty("providerOrderId");
+    }
+  );
+
+  test("keeps the late warning and summary until the pending order resolves", async () => {
+    const status = await statusOf({ now: window.expiresAt });
+    expect(status).toMatchObject({
+      status: "payment_pending_delayed",
+      cardDeclined: true,
+      summary: { price: card.amount },
+    });
+    expect(status).not.toHaveProperty("paymentPageReopenable");
+    expect(status).not.toHaveProperty("retrySelection");
+  });
+
+  test("keeps the verified decline when booking details cannot be read", async () => {
+    const status = await statusOf({
+      dotypos: makeDotypos({
+        getReservationWithoutCustomer: () => Effect.fail("down"),
+      }),
+    });
+    expect(status).toMatchObject({ status: "pending", cardDeclined: true });
+    expect(status.summary).toBeUndefined();
+  });
+
+  test.each([
+    ["different failure", { ...card, lastProviderStatus: "THREEDS_FAILED" }],
+    ["no outcome", { ...card, lastProviderStatus: null }],
+    ["cancelled", { ...card, state: "cancelled" }],
+    ["in progress despite an earlier decline", { ...card, state: "pending" }],
+  ] as const)(
+    "does not infer decline from a card being unavailable (%s)",
+    async (_, cardAttempt) => {
+      const status = await statusOf({ cardAttempt });
+      expect(status).not.toHaveProperty("cardDeclined");
+      expect(status.summary?.price).toEqual(card.amount);
+    }
+  );
+
+  test.each([
+    ["no shared window", null, card],
+    ["another card", { ...window, cardAttemptId: "another-card" }, card],
+    [
+      "another reservation",
+      window,
+      { ...card, workspaceReservationId: "another-reservation" },
+    ],
+    ["another order", window, { ...card, orderId: "another-order" }],
+    ["another provider", window, { ...card, provider: "mock" }],
+  ] as const)(
+    "rejects an unrelated failed attempt (%s)",
+    async (_, paymentWindow, cardAttempt) => {
+      const status = await statusOf({ cardAttempt, paymentWindow });
+      expect(status).not.toHaveProperty("cardDeclined");
+      expect(status.summary).toBeUndefined();
+    }
+  );
+
+  test.each([
+    ["unrelated transfer", { ...transfer, id: "another-transfer" }],
+    ["another payment method", { ...transfer, provider: "nexi" }],
+    [
+      "different amount",
+      { ...transfer, amount: { ...transfer.amount, value: 100 } },
+    ],
+  ] as const)(
+    "ignores the decline for a mismatched QR attempt (%s)",
+    async (_, active) => {
+      const status = await statusOf({
+        active,
+        paymentWindow: { ...window, qrAttemptId: transfer.id },
+      });
+      expect(status).not.toHaveProperty("cardDeclined");
+    }
+  );
+
+  test("an operator cancellation takes priority over a card decline", async () => {
+    const status = await statusOf({
+      reservation: {
+        reservationState: "cancelled",
+        cancellationCause: "operator",
+      },
+    });
+    expect(status.status).toBe("reservation_cancelled");
+    expect(status).not.toHaveProperty("cardDeclined");
+    expect(status).not.toHaveProperty("paymentPageReopenable");
+  });
+
+  test("reveals neither decline nor summary to an unauthorized visitor", async () => {
+    expect(await statusOf({ authorized: false })).toEqual({
+      orderId,
+      returnOutcome: "success",
+      status: "not_found",
+    });
+  });
+});
+
 describe("CheckoutStatusService summary reconstruction", () => {
   const loadReconstructedStatus = async (input: {
     readonly reservation: ReturnType<typeof makeReservation>;
@@ -2173,6 +2475,9 @@ describe("CheckoutStatusService retry selection", () => {
         status: "reservation_cancelled",
         paymentStatus: paymentState,
       });
+      expect(result).not.toHaveProperty("retrySelection");
+      expect(result).not.toHaveProperty("cardDeclined");
+      expect(result).not.toHaveProperty("paymentPageReopenable");
       expect(
         checkoutStatusTraits[result.status].offersPaymentRetryInPlace
       ).toBe(false);
@@ -2354,6 +2659,7 @@ describe("CheckoutStatusService retry selection", () => {
         newestAttempt: makePaymentAttempt({
           state: paymentState,
           ...unpaidOutcomeColumns("bank_step_unfinished"),
+          failureCode: "renamed_code",
         }),
       });
 
@@ -2363,9 +2669,15 @@ describe("CheckoutStatusService retry selection", () => {
         paymentUnfinishedAtBankStep: true,
       });
       expect(released).toHaveProperty("retrySelection");
-      expect(await getStatusFor({ reservation })).not.toHaveProperty(
-        "paymentUnfinishedAtBankStep"
-      );
+      const noBankOutcome = await getStatusFor({
+        reservation,
+        newestAttempt: makePaymentAttempt({
+          state: paymentState,
+          failureCode: unpaidOutcomeColumns("bank_step_unfinished").failureCode,
+        }),
+      });
+      expect(noBankOutcome).not.toHaveProperty("paymentUnfinishedAtBankStep");
+      expect(noBankOutcome).not.toHaveProperty("paymentRetryUnavailable");
     }
   );
 

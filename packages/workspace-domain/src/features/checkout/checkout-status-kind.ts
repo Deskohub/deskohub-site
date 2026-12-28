@@ -1,3 +1,5 @@
+import type { OrderPaymentState } from "../order/order";
+
 /** The statuses of an order that was found. */
 export const checkoutReservationStatusKinds = [
   "created",
@@ -24,6 +26,16 @@ export const checkoutStatusKinds = [
 ] as const;
 
 export type CheckoutStatusKind = (typeof checkoutStatusKinds)[number];
+
+/** A card attempt can end while the order still accepts a transfer. */
+export const hasPendingCardDecline = (order: {
+  readonly status: CheckoutStatusKind;
+  readonly paymentStatus?: OrderPaymentState;
+  readonly cardDeclined?: true;
+}) =>
+  order.cardDeclined === true &&
+  order.paymentStatus === "pending" &&
+  (order.status === "pending" || order.status === "payment_pending_delayed");
 
 type CheckoutStatusTraits = {
   /** Locally paid; a late payment counts only after recovery confirms it. */

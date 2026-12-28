@@ -640,6 +640,35 @@ describe("getReservationStatus", () => {
     });
   });
 
+  test("reports a declined card separately from the pending order and its accepted booking", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: statusServices(() =>
+        Effect.succeed({
+          ...fulfilledOrder,
+          status: "pending",
+          paymentStatus: "pending",
+          fulfillmentStatus: "not_started",
+          cardDeclined: true,
+        })
+      ),
+    });
+
+    const response = await api.handle(customerApiRequest(getReservationStatus));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      orderId,
+      kind: "meeting-room",
+      status: "pending",
+      paymentStatus: "pending",
+      fulfillmentStatus: "not_started",
+      cardDeclined: true,
+      startsAt: "2026-06-20T08:15:00Z",
+      endsAt: "2026-06-20T10:00:00Z",
+      setupStartsAt: "2026-06-20T08:00:00Z",
+      total: { value: 35_000, exponent: 2, currency: "CZK" },
+    });
+  });
+
   test("answers a reservation cancellation with its separate payment status", async () => {
     const api = makeCustomerApiTestServer({
       reservations: statusServices(() =>

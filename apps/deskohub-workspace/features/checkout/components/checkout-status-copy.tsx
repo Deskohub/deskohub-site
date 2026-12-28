@@ -15,7 +15,10 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CheckoutStatusViewModel } from "@/features/checkout/backend/checkout";
-import type { CheckoutStatusKind } from "@/features/checkout/checkout-status-kind";
+import {
+  type CheckoutStatusKind,
+  hasPendingCardDecline,
+} from "@/features/checkout/checkout-status-kind";
 import { type Locale, m } from "@/features/i18n";
 
 type CheckoutStatusTone =
@@ -191,11 +194,19 @@ const unfinishedBankStepCopy: StatusCopyEntry = {
   Icon: Clock3,
 };
 
+const declinedCardCopy: StatusCopyEntry = {
+  title: m.checkoutStatusCardDeclinedTitle,
+  lead: m.checkoutStatusCardDeclinedLead,
+  tone: "warning",
+  Icon: AlertTriangle,
+};
+
 const getStatusCopyEntry = (status: CheckoutStatusViewModel) => {
   const accessUpdate = getOrderAccessUpdate(status);
   if (accessUpdate) return accessUpdateCopy[accessUpdate];
   if (status.status === "not_found") return statusCopy.not_found;
   if (status.paymentUnfinishedAtBankStep) return unfinishedBankStepCopy;
+  if (hasPendingCardDecline(status)) return declinedCardCopy;
   return status.paymentRetryUnavailable
     ? {
         ...statusCopy[status.status],

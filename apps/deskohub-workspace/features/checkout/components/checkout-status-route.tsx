@@ -25,7 +25,10 @@ import {
   publicReservationPaymentStatusServices,
   readAuthorPaymentStatus,
 } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
-import { checkoutStatusTraits } from "@/features/checkout/checkout-status-kind";
+import {
+  checkoutStatusTraits,
+  hasPendingCardDecline,
+} from "@/features/checkout/checkout-status-kind";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
 import { CheckoutPaymentWindowCoordinator } from "@/features/checkout/components/checkout-payment-window";
 import { CheckoutStatusPage } from "@/features/checkout/components/checkout-status-page";
@@ -273,7 +276,7 @@ async function renderReservationStatus({
     );
   }
   const paymentMethods =
-    presentation === "page" &&
+    (presentation === "page" || hasPendingCardDecline(status)) &&
     (status.status === "pending" ||
       status.status === "payment_pending_delayed") &&
     status.paymentStatus === "pending" &&
@@ -298,6 +301,7 @@ async function renderReservationStatus({
       <RouteAutoRefresh
         enabled={
           Boolean(paymentMethods) ||
+          hasPendingCardDecline(status) ||
           checkoutStatusTraits[status.status].autoRefresh ||
           getOrderAccessUpdate(status) === "pending"
         }

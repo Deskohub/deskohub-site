@@ -762,6 +762,7 @@ const customerOrderStateFields = (
     fulfillmentStatus,
     reviewSandbox,
     paymentPageReopenable,
+    cardDeclined,
     paymentRetryUnavailable,
     paymentUnfinishedAtBankStep,
     summary,
@@ -778,6 +779,7 @@ const customerOrderStateFields = (
   }),
   ...(reviewSandbox && { reviewSandbox }),
   ...(paymentPageReopenable && { paymentPageReopenable }),
+  ...(cardDeclined && { cardDeclined }),
   ...(paymentRetryUnavailable && { paymentRetryUnavailable }),
   ...(paymentUnfinishedAtBankStep && { paymentUnfinishedAtBankStep }),
   ...(summary && {
