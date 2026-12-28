@@ -6,7 +6,6 @@ export {
   type SearchParamsRecord,
 } from "./search-params";
 export {
-  getDeskohubBarPageUrl,
   getWorkspaceCanonicalUrl,
   type VatStatus,
   workspaceSiteConstants,

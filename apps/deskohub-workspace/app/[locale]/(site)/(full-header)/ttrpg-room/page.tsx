@@ -7,7 +7,7 @@ import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { publicPageMetadata } from "@/features/public-pages/backend/public-page-route.server";
 import { MeetingRoomNote } from "@/features/ttrpg-room/components/meeting-room-note";
-import { getTtrpgRooms } from "@/features/ttrpg-room/ttrpg-rooms";
+import { getTtrpgRoom } from "@/features/ttrpg-room/ttrpg-room";
 import { Container } from "@/shared/components/container";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/ui/skeleton";
@@ -19,13 +19,13 @@ export const generateMetadata = publicPageMetadata("/ttrpg-room");
 
 export function TtrpgRoomPage({
   locale,
-  barCarousel,
-  workspaceCarousel,
+  carousel,
 }: {
   locale: Locale;
-  barCarousel: ReactNode;
-  workspaceCarousel: ReactNode;
+  carousel: ReactNode;
 }) {
+  const room = getTtrpgRoom(locale);
+
   return (
     <main className="min-h-[calc(100dvh-var(--site-header-height))] overflow-x-clip bg-page-warm pt-[calc(var(--site-header-height)+2.5rem)] text-navy-blue sm:pt-[calc(var(--site-header-height)+4rem)]">
       <Container className="pb-16 sm:pb-24">
@@ -36,25 +36,23 @@ export function TtrpgRoomPage({
           {m.ttrpgRoomHeroLead({}, { locale })}
         </p>
 
-        <section className="mt-14 grid border-y border-navy-blue/18 md:grid-cols-2 md:divide-x md:divide-navy-blue/18">
-          {getTtrpgRooms(locale).map((room) => (
-            <article key={room.title} className="py-10 md:px-10 first:md:pl-0">
-              {{ bar: barCarousel, workspace: workspaceCarousel }[room.venue]}
-              <p className="text-sm font-semibold tracking-[0.16em] text-burned-orange uppercase">
-                {room.eyebrow}
-              </p>
-              <h2 className="mt-4 text-4xl leading-tight text-balance sm:text-5xl">
-                {room.title}
-              </h2>
-              <p className="mt-5 text-2xl text-navy-blue/74">{room.seats}</p>
-              <p className="mt-4 max-w-xl leading-7 text-navy-blue/74">
-                {room.description}
-              </p>
-              <Button asChild size="lg" caps className="mt-8">
-                <Link href={room.href}>{room.cta}</Link>
-              </Button>
-            </article>
-          ))}
+        <section className="mt-14 grid items-center border-y border-navy-blue/18 py-10 md:grid-cols-2 md:gap-10 lg:gap-16">
+          <div className="min-w-0">{carousel}</div>
+          <div>
+            <p className="text-sm font-semibold tracking-[0.16em] text-burned-orange uppercase">
+              {room.eyebrow}
+            </p>
+            <h2 className="mt-4 text-4xl leading-tight text-balance sm:text-5xl">
+              {room.title}
+            </h2>
+            <p className="mt-5 text-2xl text-navy-blue/74">{room.seats}</p>
+            <p className="mt-4 max-w-xl leading-7 text-navy-blue/74">
+              {room.description}
+            </p>
+            <Button asChild size="lg" caps className="mt-8">
+              <Link href={room.href}>{room.cta}</Link>
+            </Button>
+          </div>
         </section>
 
         <section
@@ -88,39 +86,21 @@ export function TtrpgRoomPage({
 export default async function LocalizedTtrpgRoomPage() {
   return runWithRequestLocale((locale) => (
     <TtrpgRoomPage
-      barCarousel={
-        <RoomCarousel
-          locale={locale}
-          roomTitle={m.ttrpgRoomBarChoiceTitle({}, { locale })}
-          album="ttrpg-room-bar"
-        />
-      }
       locale={locale}
-      workspaceCarousel={
-        <RoomCarousel
-          locale={locale}
-          roomTitle={m.ttrpgRoomWorkspaceChoiceTitle({}, { locale })}
-          album="ttrpg-room-workspace"
-        />
-      }
+      carousel={<RoomCarousel locale={locale} />}
     />
   ));
 }
 
-function RoomCarousel({
-  locale,
-  roomTitle,
-  album,
-}: {
-  locale: Locale;
-  roomTitle: string;
-  album: "ttrpg-room-bar" | "ttrpg-room-workspace";
-}) {
-  const label = m.ttrpgRoomCarouselOpen({ roomTitle }, { locale });
+function RoomCarousel({ locale }: { locale: Locale }) {
+  const label = m.ttrpgRoomCarouselOpen(
+    { roomTitle: getTtrpgRoom(locale).title },
+    { locale }
+  );
 
   return (
     <Suspense fallback={<RoomCarouselFallback label={label} />}>
-      <RoomCarouselContent label={label} locale={locale} album={album} />
+      <RoomCarouselContent label={label} locale={locale} />
     </Suspense>
   );
 }
@@ -128,14 +108,12 @@ function RoomCarousel({
 async function RoomCarouselContent({
   label,
   locale,
-  album,
 }: {
   label: string;
   locale: Locale;
-  album: "ttrpg-room-bar" | "ttrpg-room-workspace";
 }) {
   await connection();
-  const images = await loadVenuePhotos(album, locale);
+  const images = await loadVenuePhotos("ttrpg-room-workspace", locale);
 
   return (
     <RoomImageCarousel

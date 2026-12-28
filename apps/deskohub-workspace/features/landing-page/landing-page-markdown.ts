@@ -28,10 +28,7 @@ import {
   markdownParagraph,
   markdownStrong,
 } from "@/shared/markdown/markdown";
-import {
-  getDeskohubBarPageUrl,
-  workspaceSiteConstants,
-} from "@/shared/utils/site-constants";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import {
   workspaceFormattedAddress,
   workspaceGoogleDirectionsUrl,
@@ -216,21 +213,8 @@ export const landingPageMarkdown = (
     ),
     markdownHeading(2, m.landingAmenitiesTitle({}, { locale })),
     markdownList(
-      getLandingPageAmenities(locale).map(({ id, title, text }) =>
-        markdownListItem(
-          markdownStrong(`${title}:`),
-          " ",
-          text,
-          ...(id === "bar"
-            ? [
-                " ",
-                markdownLink(
-                  getDeskohubBarPageUrl(),
-                  m.landingFooterBarCta({}, { locale })
-                ),
-              ]
-            : [])
-        )
+      getLandingPageAmenities(locale).map(({ title, text }) =>
+        markdownListItem(markdownStrong(`${title}:`), " ", text)
       )
     ),
     markdownHeading(2, m.landingFaqTeaserTitle({}, { locale })),
@@ -246,16 +230,8 @@ export const landingPageMarkdown = (
     markdownHeading(2, m.landingFooterContactTitle({}, { locale })),
     markdownParagraph(m.landingFooterContactLead({}, { locale })),
     markdownParagraph(markdownLink(`mailto:${infoEmail}`, infoEmail)),
-    markdownList([
-      markdownListItem(
-        markdownLink(contactUrl, m.landingFooterContactCta({}, { locale }))
-      ),
-      markdownListItem(
-        markdownLink(
-          getDeskohubBarPageUrl(),
-          m.landingFooterBarCta({}, { locale })
-        )
-      ),
-    ]),
+    markdownParagraph(
+      markdownLink(contactUrl, m.landingFooterContactCta({}, { locale }))
+    ),
   ]);
 };
