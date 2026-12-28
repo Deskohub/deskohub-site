@@ -11,12 +11,12 @@ import {
   type UnreportedPaymentCheck,
   UnreportedPaymentRepository,
 } from "../repositories/unreported-payment.repository";
-import { recoveryClaimTimeout } from "./late-payment-recovery.service";
 import { LatePaymentRecoveryQueueService } from "./late-payment-recovery-queue.service";
 import { wakeLateTransferPolls } from "./late-transfer-poll-wake";
 import { OrderPaymentHandlers } from "./order-payment-handlers.service";
 import { PaymentProviders } from "./payment-provider";
 import { ProviderPaymentFinalizationService } from "./provider-payment-finalization.service";
+import { recoveryClaimTimeout } from "./recovery-claim-timeout";
 import { findUnsettledProblem } from "./unsettled-payment-problem";
 
 const recoveryBatchLimit = 50;

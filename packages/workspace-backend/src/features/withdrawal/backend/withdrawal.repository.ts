@@ -654,7 +654,7 @@ export const nextWithdrawals = Effect.fn("nextWithdrawals")(function* (
   const due = sql`greatest(${contractWithdrawals.nextSettlementAt}, ${contractWithdrawals.settlementClaimedAt} + make_interval(mins => ${settlementClaimMinutes}))`;
   return yield* readNeeds(
     db
-      .select(recoveryNeed(now, due))
+      .select(recoveryNeed(now, due, contractWithdrawals.submittedAt))
       .from(contractWithdrawals)
       .where(unsettledWithdrawal)
   );

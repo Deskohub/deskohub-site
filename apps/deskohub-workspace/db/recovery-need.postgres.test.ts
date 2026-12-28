@@ -7,6 +7,7 @@ import { nextReservationHolds } from "@deskohub/workspace-backend/features/reser
 import { nextInviteeNotices } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-notice-worker";
 import { nextWithdrawals } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.repository";
 import { nextPostHogDeliveries } from "@deskohub/workspace-backend/shared/backend/email/posthog-email-deliveries.repository";
+import { wakeBucket } from "@deskohub/workspace-backend/shared/backend/queue/recovery-wake";
 import {
   nextLatePayments,
   nextPassWork,
@@ -44,6 +45,29 @@ describe.skipIf(!database)("recovery deadlines", () => {
   ];
   test("every job can stop, even with no provider calls", async () => {
     for (const job of jobs) expect(await read(job)).toEqual(noRecoveryNeeded);
+  });
+  test("an ended pass notification can bypass a completed claim but waits for a live one", async () => {
+    await pool.query(
+      `with purchased as (insert into orders (kind,dotypos_customer_id,payment_state,fulfillment_state,created_at,updated_at)
+      values ('pass-purchase','test','failed','not_started',$1,$1) returning id)
+      insert into payment_attempts (id,order_id,provider,provider_order_id,security_token,state,failure_code,last_provider_status,amount_value,amount_exponent,currency,created_at,updated_at,refund_checked_at,ended_checked_at)
+      select 'pass',id,'nexi','pass-order','test','failed','test','workspace_money_not_captured',500,2,'CZK',$1,$1,$1,$1 from purchased`,
+      [now.toString()]
+    );
+    await pool.query(
+      `insert into webhook_events (provider,provider_event_id,provider_order_id,state,received_at) values ('nexi','pass-retry','pass-order','received',$1)`,
+      [now.add({ minutes: 1 }).toString()]
+    );
+    expect((await read(nextPassWork)).due).toBe(at(3));
+    await pool.query(
+      "update payment_attempts set refund_checked_at=$1 where id='pass'",
+      [now.add({ minutes: 3 }).toString()]
+    );
+    expect((await read(nextPassWork, now.add({ minutes: 3 }))).due).toBe(at(8));
+    await pool.query(
+      "update payment_attempts set ended_checked_at=refund_checked_at where id='pass'"
+    );
+    expect(await read(nextPassWork)).toEqual(noRecoveryNeeded);
   });
   test("paid, held, late, refund, pass and email work survive the gap after commit", async () => {
     const fixtures = workspaceFixtures(db);
@@ -90,7 +114,8 @@ describe.skipIf(!database)("recovery deadlines", () => {
       noRecoveryNeeded
     );
     await pool.query(
-      "update payment_attempts set last_provider_status='workspace_money_not_captured' where id='open'"
+      "update payment_attempts set last_provider_status='workspace_money_not_captured',refund_checked_at=$1,ended_checked_at=$1 where id='open'",
+      [now.add({ hours: 47, minutes: 59 }).toString()]
     );
     // A failed notification may report that the held money was captured.
     expect((await read(nextLatePayments, now.add({ hours: 48 }))).due).toBe(
@@ -127,20 +152,29 @@ describe.skipIf(!database)("recovery deadlines", () => {
       [now.toString()]
     );
     expect((await read(nextPassWork)).due).toBe(at(5));
+    // Allow a minute for the sweep and the rest of the minute for bucketing.
+    const claimed = now.add({ minutes: 5, seconds: 1 });
     await pool.query(
       "update orders set updated_at=$1 where kind='pass-purchase'",
-      [now.add({ minutes: 5 }).toString()]
+      [claimed.toString()]
     );
-    expect((await read(nextPassWork, now.add({ minutes: 5 }))).due).toBe(
-      at(20)
-    );
+    const retry = (await read(nextPassWork, claimed)).due;
+    expect(
+      wakeBucket(claimed.epochMilliseconds, retry ?? Infinity)
+    ).toBeLessThanOrEqual(claimed.add({ minutes: 15 }).epochMilliseconds);
     for (const job of [
       nextPaidFulfillment,
       nextPassWork,
       nextLatePayments,
       nextPaymentRefunds,
     ]) {
-      expect((await read(job, now.add({ hours: 7 }))).due).toBe(at(435));
+      const start = now.add({ hours: 7, seconds: 1 });
+      const afterSweep = start.add({ minutes: 1 });
+      const due = (await read(job, afterSweep)).due;
+      expect(due).toBeGreaterThan(afterSweep.epochMilliseconds);
+      expect(
+        wakeBucket(afterSweep.epochMilliseconds, due ?? Infinity)
+      ).toBeLessThanOrEqual(start.add({ minutes: 15 }).epochMilliseconds);
       expect(await read(job, now.add({ hours: 25 }))).toMatchObject({
         due: null,
         agedOut: 1,
@@ -152,6 +186,11 @@ describe.skipIf(!database)("recovery deadlines", () => {
       [held.id, held.authorAccountId, now.toString()]
     );
     expect((await read(nextWithdrawals)).due).toBe(at(10));
+    expect(await read(nextWithdrawals, now.add({ hours: 24 }))).toEqual({
+      due: null,
+      outstanding: 1,
+      agedOut: 1,
+    });
     await pool.query(
       `with guest as (insert into reservation_invitees (workspace_reservation_id,position,customer_account_id,retain_until)
       values ($1,0,$2,$3) returning id)
@@ -159,6 +198,11 @@ describe.skipIf(!database)("recovery deadlines", () => {
       select guest.id,'invitation',$3::timestamptz+n*interval '1 second',$3::timestamptz+case when n=30 then interval '3 minutes' else interval '-1 minute' end from guest,generate_series(1,30) n`,
       [paid.id, paid.authorAccountId, now.toString()]
     );
+    expect(await read(nextInviteeNotices, now.add({ hours: 25 }))).toEqual({
+      due: null,
+      outstanding: 30,
+      agedOut: 30,
+    });
     expect(await read(nextInviteeNotices)).toMatchObject({
       outstanding: 30,
       due: at(3),

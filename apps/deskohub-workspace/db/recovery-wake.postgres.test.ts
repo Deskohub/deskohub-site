@@ -47,22 +47,24 @@ describe.skipIf(!database)(
     beforeEach(async () => {
       await pool.query("truncate request_budget_spends");
     });
+    type PublisherBehavior = "accept" | "reject" | "stall" | "stallAfterFirst";
     const run = async (
       testBody: (
         client: Awaited<ReturnType<typeof openClient>>
       ) => Promise<void>,
-      failures = 0
+      behavior: PublisherBehavior = "accept"
     ) => {
-      const client = await openClient(failures);
+      const client = await openClient(behavior);
       try {
         await testBody(client);
       } finally {
         await client.close();
       }
     };
-    const openClient = async (failures: number) => {
+    const openClient = async (behavior: PublisherBehavior) => {
       const attempts: QueuePublication[] = [];
       const atAcceptance: number[] = [];
+      const afterCommit = Promise.withResolvers<void>();
       let now = Date.now();
       const writeWake = makeWriteWake(
         {
@@ -70,8 +72,13 @@ describe.skipIf(!database)(
             Effect.gen(function* () {
               attempts.push(task);
               atAcceptance.push((yield* Effect.promise(visible)) ?? -1);
-              if (failures === Infinity) return yield* Effect.never;
-              if (attempts.length <= failures)
+              if (atAcceptance.at(-1) === 1) afterCommit.resolve();
+              if (
+                behavior === "stall" ||
+                (behavior === "stallAfterFirst" && attempts.length > 1)
+              )
+                return yield* Effect.never;
+              if (behavior === "reject")
                 return yield* new QueueMessageSendError({ topic: task.topic });
               return "published" as const;
             }),
@@ -92,6 +99,7 @@ describe.skipIf(!database)(
         .values({ budgetKey: "demo", spentAt: Temporal.Now.instant() });
       return {
         service,
+        retried: afterCommit.promise,
         advance: Effect.sync(() => {
           now += 180_000;
         }),
@@ -175,19 +183,44 @@ describe.skipIf(!database)(
       });
     });
     test("a failed publish retries after commit, even if the retry fails", async () => {
-      await run(async ({ insert, atAcceptance }) => {
+      await run(async ({ insert, atAcceptance, retried }) => {
         await Effect.runPromise(insert);
+        await retried;
         expect(atAcceptance).toEqual([0, 1]);
         expect(await visible()).toBe(1);
-      }, 2);
+      }, "reject");
     });
-    test("a stalled publisher times out on both sides of COMMIT and cannot prevent the write", async () => {
-      await run(async ({ insert, atAcceptance }) => {
-        await Effect.runPromise(insert);
-        expect(atAcceptance).toEqual([0, 1]);
-        expect(await visible()).toBe(1);
-      }, Infinity);
-    }, 10000);
+    test.each(["ordinary", "long"])(
+      "a stalled publisher gets only one foreground budget for a %s transaction",
+      async (duration) => {
+        const long = duration === "long";
+        await run(
+          async ({
+            service,
+            insert,
+            advance,
+            atAcceptance,
+            retried,
+            unsafe,
+          }) => {
+            // Exclude the initial PostgreSQL connection from the latency check.
+            await Effect.runPromise(unsafe("select 1"));
+            const started = performance.now();
+            await Effect.runPromise(
+              long
+                ? service.transaction(insert.pipe(Effect.andThen(advance)))
+                : insert
+            );
+            expect(performance.now() - started).toBeLessThan(950);
+            await retried;
+            expect(atAcceptance).toEqual(long ? [0, 0, 1] : [0, 1]);
+            expect(await visible()).toBe(1);
+          },
+          long ? "stallAfterFirst" : "stall"
+        );
+      },
+      10000
+    );
     test("rollback can leave only an empty wake", async () => {
       await run(async ({ service, insert, attempts }) => {
         const result = await Effect.runPromise(

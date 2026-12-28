@@ -528,6 +528,28 @@ describe.skipIf(!testDatabase)(
           expect(await readOutcome(pass)).toBe("granted");
         });
 
+        test("new evidence bypasses a completed claim but concurrent sweeps share the next claim", async () => {
+          const pass = await insertPass(product, "failed");
+          const job = makeJob(pass);
+          const checked = pass.now.add({ hours: 25 });
+          await job.at(checked, "authorized");
+          await insertUnsettledNotification(
+            pass.attemptId,
+            checked.add({ minutes: 1 })
+          );
+          await job.at(checked.add({ minutes: 2 }), "declined");
+          expect(job.timesAsked(pass.attemptId)).toBe(1);
+          await Promise.all([
+            job.at(checked.add({ minutes: 3 }), "unavailable"),
+            job.at(checked.add({ minutes: 3 }), "unavailable"),
+          ]);
+          expect(job.timesAsked(pass.attemptId)).toBe(2);
+          await job.at(checked.add({ minutes: 4 }), "captured");
+          expect(job.timesAsked(pass.attemptId)).toBe(2);
+          await job.at(checked.add({ minutes: 8 }), "captured");
+          expect(await readOutcome(pass)).toBe("granted");
+        });
+
         test("after a week only fresh failed notifications trigger an ordinary ended-card check", async () => {
           const pass = await insertPass(product, "failed");
           const job = makeJob(pass);

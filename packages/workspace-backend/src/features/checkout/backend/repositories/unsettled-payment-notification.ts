@@ -43,11 +43,17 @@ export const endedCardChecks = (
     paymentAttempts.endedCheckedAt,
     cutoff
   );
+  // A claim reserves five minutes until an answer stamps that same instant.
+  // Keep the notification's own clock for age-out, even on repeated failures.
+  const claim = paymentAttempts.refundCheckedAt;
+  const lease = sql`case when ${claim} is distinct from ${paymentAttempts.endedCheckedAt}
+    then ${claim} + interval '5 minutes' end`;
+  const notificationCheck = sql`case when ${notification} is not null then greatest(${notification}, ${lease}) end`;
   const followUp = sql`${paymentAttempts.updatedAt} + interval '24 hours'`;
-  const sweep = sql`least(${notification}, case when ${holdsUnsettledProviderMoney}
+  const sweep = sql`least(${notificationCheck}, case when ${holdsUnsettledProviderMoney}
     then coalesce(${paymentAttempts.refundCheckedAt} + interval '1 hour', ${paymentAttempts.updatedAt})
     when ${paymentAttempts.createdAt} > ${cutoff}::timestamptz and
-      (${paymentAttempts.endedCheckedAt} is null or ${paymentAttempts.endedCheckedAt} < ${followUp}) then ${followUp}
+      (${paymentAttempts.endedCheckedAt} is null or ${paymentAttempts.endedCheckedAt} < ${followUp}) then greatest(${followUp}, ${lease})
     end)`;
-  return { notification, sweep };
+  return { notification, notificationCheck, sweep };
 };
