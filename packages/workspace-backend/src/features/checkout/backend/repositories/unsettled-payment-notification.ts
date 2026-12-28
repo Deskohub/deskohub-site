@@ -3,16 +3,15 @@ import type { WorkspaceDatabaseClient } from "../../../../db/database.service";
 import { paymentAttempts, webhookEvents } from "../../../../db/schema";
 import { holdsUnsettledProviderMoney } from "./unsettled-provider-money";
 
-/** Give the notification two minutes to settle. A new failed notification
- * remains independent of the one unsolicited follow-up for an ended card. */
-export const notificationDue = (
+const unansweredNotification = (
   db: WorkspaceDatabaseClient,
+  pick: "min" | "max",
   since?: typeof paymentAttempts.endedCheckedAt,
   cutoff?: Temporal.Instant
 ) =>
   sql`(${db
     .select({
-      due: sql`min(${webhookEvents.receivedAt}) + interval '2 minutes'`,
+      due: sql`${sql.raw(pick)}(${webhookEvents.receivedAt}) + interval '2 minutes'`,
     })
     .from(webhookEvents)
     .where(
@@ -29,6 +28,13 @@ export const notificationDue = (
       )
     )})`;
 
+/** Give the notification two minutes to settle. A new failed notification
+ * remains independent of the one unsolicited follow-up for an ended card. */
+export const notificationDue = (
+  db: WorkspaceDatabaseClient,
+  since?: typeof paymentAttempts.endedCheckedAt
+) => unansweredNotification(db, "min", since);
+
 /** Only a failed notification can request a wake for an ended card, also when
  * its money is held: it may report the capture. Without one, held money stays
  * on the hourly sweep path regardless of age.
@@ -38,13 +44,18 @@ export const endedCardChecks = (
   now: Temporal.Instant
 ) => {
   const cutoff = now.subtract({ hours: 7 * 24 });
-  const notification = notificationDue(
+  const { endedCheckedAt } = paymentAttempts;
+  const notification = unansweredNotification(
     db,
-    paymentAttempts.endedCheckedAt,
+    "min",
+    endedCheckedAt,
     cutoff
   );
+  // The earliest notification decides when to check. The latest one decides
+  // when to give up, so an old one cannot age out newer evidence.
+  const latest = unansweredNotification(db, "max", endedCheckedAt, cutoff);
+  const evidence = sql`coalesce(${latest}, ${paymentAttempts.createdAt})`;
   // A claim reserves five minutes until an answer stamps that same instant.
-  // Keep the notification's own clock for age-out, even on repeated failures.
   const claim = paymentAttempts.refundCheckedAt;
   const lease = sql`case when ${claim} is distinct from ${paymentAttempts.endedCheckedAt}
     then ${claim} + interval '5 minutes' end`;
@@ -55,5 +66,5 @@ export const endedCardChecks = (
     when ${paymentAttempts.createdAt} > ${cutoff}::timestamptz and
       (${paymentAttempts.endedCheckedAt} is null or ${paymentAttempts.endedCheckedAt} < ${followUp}) then greatest(${followUp}, ${lease})
     end)`;
-  return { notification, notificationCheck, sweep };
+  return { notification, notificationCheck, evidence, sweep };
 };

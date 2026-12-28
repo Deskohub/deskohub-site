@@ -548,7 +548,10 @@ export const nextPassPurchases = Effect.fn("nextPassPurchases")(function* (
   const retry = (origin: Parameters<typeof paymentRetryDue>[1]) =>
     paymentRetryDue(orders.updatedAt, origin, passRetry.minutes);
   const overdue = sql`coalesce(${paymentAttempts.providerOrderCreatedAt}, ${paymentAttempts.createdAt}) + make_interval(mins => ${providerOrderAbandonmentTimeoutMinutes})`;
-  const { notification, notificationCheck } = endedCardChecks(db, now);
+  const { notification, notificationCheck, evidence } = endedCardChecks(
+    db,
+    now
+  );
   const gift = entryPackGiftInvitations.nextAttemptAt;
   // The job rotates orders.updatedAt even on failure. Use the event that
   // caused a release, including a withdrawal or change on an old pass.
@@ -567,7 +570,7 @@ export const nextPassPurchases = Effect.fn("nextPassPurchases")(function* (
         recoveryNeed(
           now,
           sql`greatest(${retry(paymentAttempts.createdAt)}, least(${overdue}, ${notificationDue(db)}))`,
-          paymentAttempts.createdAt
+          evidence
         )
       )
       .from(orders)
@@ -580,7 +583,7 @@ export const nextPassPurchases = Effect.fn("nextPassPurchases")(function* (
       )
       .where(pendingPassPayment(db, activeProviders)),
     db
-      .select(recoveryNeed(now, notificationCheck, notification))
+      .select(recoveryNeed(now, notificationCheck, evidence))
       .from(paymentAttempts)
       .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
       .where(
