@@ -66,8 +66,10 @@ import type {
   PreloadedWorkspaceAvailability,
   WorkspaceAvailabilityQuery,
 } from "@/features/reservation/workspace-availability";
+import { classifyAgentTraffic } from "@/shared/agent-traffic/agent-traffic";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { getSearchParam, type SearchParamsRecord } from "@/shared/utils";
 import { toURLSearchParams } from "@/shared/utils/search-params";
 import { ReservationPage, ReservationPageTitle } from "./reservation-page";
@@ -639,6 +641,21 @@ const loadReservationPageSelection = Effect.fnUntraced(function* <
   return { kind: "read", values } as const;
 });
 
+// A page has no action or route boundary to populate CurrentAgentTraffic.
+// Unrecognized requests and interactive agents keep the ordinary preload.
+const skipAvailabilityPreload = currentRequestHeaders.pipe(
+  Effect.map((headers) => {
+    const { category } = classifyAgentTraffic(headers);
+    return (
+      category === "search_crawler" ||
+      category === "ai_search_crawler" ||
+      category === "ai_training_crawler" ||
+      category === "other_bot"
+    );
+  }),
+  Effect.orElseSucceed(() => false)
+);
+
 /**
  * The reservation page recipe: the family's selection, restored or read from
  * the link, the contact-details step, both preloads side by side, and the
@@ -718,13 +735,16 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
     const replacementToken = restoredReservation?.replacementToken;
     const preload = definition.preload(initialValues, scope);
     const preloads = yield* ReservationPagePreloads;
+    const skipAvailability = yield* skipAvailabilityPreload;
     const [initialAdvertisedPrices, initialAvailability] = yield* Effect.all(
       [
         preloads.advertisedPrices(preload.advertisedPrices),
-        preloads.availability({
-          queries: preload.availability,
-          replacementToken,
-        }),
+        skipAvailability
+          ? Effect.succeed([])
+          : preloads.availability({
+              queries: preload.availability,
+              replacementToken,
+            }),
       ],
       { concurrency: "unbounded" }
     );
