@@ -190,7 +190,7 @@ export const makeWorkspaceE2ECases = ({
           timeoutMs:
             scenario.trigger === "injected"
               ? config.timeouts.paymentTerminalCase
-              : config.timeouts.checkoutCase * 2,
+              : config.timeouts.paymentAuthenticationFailedCase,
         });
       }
 
@@ -218,7 +218,9 @@ export const makeWorkspaceE2ECases = ({
               )
             ),
           id: scenario.id,
-          timeoutMs: config.timeouts.checkoutCase * 2,
+          timeoutMs:
+            config.timeouts.checkoutCase * 2 +
+            config.timeouts.nexiSandboxRestartBudget,
         });
       }
 
@@ -373,7 +375,7 @@ export const makeWorkspaceE2ECases = ({
               )
             ),
           id: `checkout-${flow.id}`,
-          timeoutMs: config.timeouts.checkoutCase,
+          timeoutMs: config.timeouts.paidCheckoutCase,
         });
       }
 

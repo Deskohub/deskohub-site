@@ -3,6 +3,7 @@ import "@/shared/polyfills/temporal";
 import { describe, expect, test } from "bun:test";
 import {
   DotyposCustomerIdSchema,
+  DotyposDiscountGroupIdSchema,
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import type { Customer } from "@deskohub/dotypos/generated";
@@ -13,6 +14,7 @@ import { FetchHttpClient } from "effect/http";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
+import { workspaceE2EFullDateAllocation } from "../allocation";
 import type { E2EBrowserSession } from "../browser-session";
 import { makeCoworkCheckoutData } from "../checkout/data";
 import {
@@ -31,7 +33,12 @@ import {
 } from "../errors";
 import { formatWorkspaceE2EFailureAnnotation } from "../github-actions";
 import { E2EDatabase } from "../integrations/database.service";
-import { workspaceE2ETimeouts } from "../timeouts";
+import { workspaceE2ENonPaymentCaseIds } from "../playwright-checkout/case-catalog";
+import { E2ETelemetryService } from "../services/telemetry";
+import {
+  workspaceE2ESavedPaymentCardCaseTimeout,
+  workspaceE2ETimeouts,
+} from "../timeouts";
 import type { CheckoutData, CheckoutFlowState, CheckoutRow } from "../types";
 import {
   assertFreshPaymentAttempt,
@@ -48,6 +55,8 @@ import {
   unopenedE2EDatabase,
   unreadableBrowserSession,
 } from "./e2e-fixtures.test-utils";
+import { makeWorkspaceE2ECases } from "./index";
+import { meetingRoomE2EDurations } from "./meeting-room";
 
 // The step contract tests fake every step, so no step may open a browser.
 const unopenedBrowserSession = Effect.fail(
@@ -945,6 +954,181 @@ describe("Nexi sandbox payment restart", () => {
     });
     expect(secondRestartReuse.stepIds.at(-1)).toBe(
       "read-provider-session-row-retry-2"
+    );
+  });
+});
+
+describe("Workspace E2E case watchdog budgets", () => {
+  test("widens watchdogs only for cases that can restart a Nexi payment and keeps base limits for non-payment cases", async () => {
+    const config = makeTestE2EConfig("https://workspace.example.test");
+    const datasourceConfig = getDatasourceConfig(makeTestE2EEnvironment());
+    const dateAt = (dayOffset: number) =>
+      Temporal.PlainDate.from("2099-05-01").add({ days: dayOffset }).toString();
+    const dates = Array.from({ length: 40 }, (_, index) => dateAt(index));
+    const meetingRoomSlots = meetingRoomE2EDurations.map((duration, index) => {
+      const date = dateAt(50 + index);
+      return {
+        date,
+        duration,
+        endsAt: instantStringSchema.make(`${date}T12:00:00Z`),
+        startDateTime: `${date}T10:00`,
+        startsAt: instantStringSchema.make(`${date}T10:00:00Z`),
+      };
+    });
+    const makeOfficeSlot = (dayOffset: number) => {
+      const startsOn = dateAt(dayOffset);
+      const endsOn = dateAt(dayOffset + 1);
+      return {
+        endsAt: instantStringSchema.make(`${endsOn}T18:00:00Z`),
+        endsOn,
+        seats: 2,
+        startsAt: instantStringSchema.make(`${startsOn}T08:00:00Z`),
+        startsOn,
+      };
+    };
+    const makeTableSlot = (dayOffset: number) => {
+      const date = dateAt(dayOffset);
+      return {
+        date,
+        endsAt: instantStringSchema.make(`${date}T12:00:00Z`),
+        endTime: "12:00",
+        seats: 4,
+        startsAt: instantStringSchema.make(`${date}T10:00:00Z`),
+        startTime: "10:00",
+      };
+    };
+    const httpClientLayer = FetchHttpClient.layer.pipe(
+      Layer.provide(
+        Layer.succeed(
+          FetchHttpClient.Fetch,
+          Object.assign(
+            () =>
+              Promise.reject(
+                new Error("HTTP must not execute during case planning")
+              ),
+            { preconnect: globalThis.fetch.preconnect }
+          )
+        )
+      )
+    );
+    const noopTelemetry = Layer.succeed(E2ETelemetryService, {
+      annotateFailure: () => Effect.void,
+      traceCase: ({ effect }) => effect,
+      tracePhase: ({ effect }) => effect,
+      traceRun: (effect) => effect,
+      traceStep: ({ effect }) => effect,
+    });
+
+    const planned = await Effect.runPromise(
+      makeWorkspaceE2ECases({
+        allocation: workspaceE2EFullDateAllocation,
+        config,
+        datasourceConfig,
+        flowStates: [],
+        preparation: {
+          customerDiscountGroup: {
+            basisPoints: 1000,
+            id: DotyposDiscountGroupIdSchema.make("discount-group-1"),
+          },
+          discounts: {
+            availableBasicDates: dates,
+            availablePlusDates: dates,
+            availableReservedDeskDates: dates,
+          },
+          meetingRoom: { slots: meetingRoomSlots },
+          office: {
+            slot: makeOfficeSlot(80),
+            urlStateSlot: makeOfficeSlot(85),
+          },
+          table: {
+            slot: makeTableSlot(90),
+            urlStateSlot: makeTableSlot(95),
+          },
+        },
+        traceConstruction: false,
+      }).pipe(Effect.provide(Layer.mergeAll(httpClientLayer, noopTelemetry)))
+    );
+
+    const byId = new Map(planned.map((testCase) => [testCase.id, testCase]));
+    const {
+      authDelivery,
+      checkoutCase,
+      customerMcpCase,
+      nexiSandboxRestartBudget,
+      paidCheckoutCase,
+      paymentAuthenticationFailedCase,
+      paymentTerminalCase,
+      zeroTotalCheckoutCase,
+    } = workspaceE2ETimeouts;
+
+    // Base checkout watchdog stays at 6 minutes; saved-card never restarts.
+    expect(checkoutCase).toBe(6 * 60_000);
+    expect(paidCheckoutCase).toBe(checkoutCase + nexiSandboxRestartBudget);
+    expect(paymentAuthenticationFailedCase).toBe(12 * 60_000);
+    expect(workspaceE2ESavedPaymentCardCaseTimeout()).toBe(23 * 60_000);
+
+    // Every planned non-payment case keeps its un-widened base limit.
+    const expectedNonPaymentBaseTimeouts: Partial<Record<string, number>> = {
+      "calendar-sale-pricing-changes": checkoutCase * 2,
+      "checkout-signed-out-verification": checkoutCase + authDelivery,
+      "customer-discount-changes-before-payment": checkoutCase,
+      "discount-code-already-redeemed": zeroTotalCheckoutCase + checkoutCase,
+      "discount-code-capacity-reached": zeroTotalCheckoutCase + checkoutCase,
+      "discount-code-customer-ineligible": checkoutCase,
+      "discount-code-expires-before-payment": checkoutCase,
+      "discount-code-unknown": checkoutCase,
+      "meeting-room-reservation-replacement": checkoutCase,
+      "referral-auto-linked-sign-in": checkoutCase,
+      "referral-checkout-code-entry": checkoutCase,
+      "referral-profile-completion-checkout": checkoutCase,
+      "referral-profile-completion-unusable-link": checkoutCase,
+      "referral-referrer-screen": checkoutCase,
+      "referral-share-link-checkout": checkoutCase,
+      "reservation-link-meeting-room-unknown-code-en-US": checkoutCase,
+      "reservation-link-meeting-room-zero-total-cs-CZ": checkoutCase,
+      "reservation-link-meeting-room-zero-total-en-US": checkoutCase,
+      "reservation-replacement": checkoutCase,
+      "voucher-reuse-and-exhaustion": checkoutCase * 2,
+    };
+    for (const caseId of workspaceE2ENonPaymentCaseIds) {
+      const expected = expectedNonPaymentBaseTimeouts[caseId];
+      if (expected !== undefined) {
+        expect(byId.get(caseId)?.timeoutMs).toBe(expected);
+      }
+    }
+
+    // Injected terminal cases do not restart Nexi and keep 4 minutes.
+    expect(byId.get("payment-cancelled")?.timeoutMs).toBe(paymentTerminalCase);
+    expect(byId.get("payment-meeting-room-cancelled")?.timeoutMs).toBe(
+      paymentTerminalCase
+    );
+
+    // Restart-eligible paid cases receive only the restart budget they need.
+    for (const singlePaymentCaseId of [
+      "checkout-all-discounts",
+      "checkout-calendar-sale",
+      "checkout-cowork-basic",
+      "checkout-discount-code",
+      "checkout-meeting-room-paid-one-hour",
+      "checkout-meeting-room-paid-whole-day",
+      "checkout-office-paid-multi-day",
+      "checkout-referral-someone-else",
+      "checkout-table-paid",
+      "checkout-voucher-full-usage",
+    ]) {
+      expect(byId.get(singlePaymentCaseId)?.timeoutMs).toBe(paidCheckoutCase);
+    }
+    expect(byId.get("checkout-agent-booking")?.timeoutMs).toBe(
+      paidCheckoutCase + customerMcpCase
+    );
+    expect(byId.get("payment-late-recovery-recreated")?.timeoutMs).toBe(
+      checkoutCase * 2 + nexiSandboxRestartBudget
+    );
+    expect(byId.get("payment-late-recovery-refund-required")?.timeoutMs).toBe(
+      checkoutCase * 2 + nexiSandboxRestartBudget
+    );
+    expect(byId.get("payment-authentication-failed")?.timeoutMs).toBe(
+      paymentAuthenticationFailedCase
     );
   });
 });
