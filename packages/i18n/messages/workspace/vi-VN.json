@@ -2267,5 +2267,8 @@
   "invoicePartialCreditNoticeManualBody": "Chúng tôi đã phát hành chứng từ điều chỉnh {documentNumber} cho hóa đơn {invoiceNumber}. Chứng từ được đính kèm trong email này.",
   "invoicePartialCreditNoticeInternalHeading": "Bản sao chứng từ điều chỉnh một phần",
   "invoicePartialCreditNoticeInternalBody": "Chứng từ điều chỉnh một phần {documentNumber} đã được phát hành cho hóa đơn {invoiceNumber} (đơn hàng {orderId}). Chứng từ được đính kèm.",
-  "invoicePartialCreditNoticeManualInternalBody": "Chứng từ điều chỉnh một phần {documentNumber} đã được phát hành cho hóa đơn {invoiceNumber}. Chứng từ được đính kèm."
+  "invoicePartialCreditNoticeManualInternalBody": "Chứng từ điều chỉnh một phần {documentNumber} đã được phát hành cho hóa đơn {invoiceNumber}. Chứng từ được đính kèm.",
+  "invoicePartialCreditDeduction": "Chứng từ điều chỉnh {documentNumber}",
+  "invoiceEmailPartialCreditDue": "Đã điều chỉnh ({creditNoteNumbers}): {creditedAmount}. Tổng cần thanh toán: {remainingAmount}.",
+  "invoiceEmailPartialCreditPaid": "Đã điều chỉnh ({creditNoteNumbers}): {creditedAmount}. Tổng đã thanh toán: {remainingAmount}."
 }

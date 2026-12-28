@@ -175,3 +175,48 @@ test.each([
 ])("offers no payment on $invoice", ({ overrides }) => {
   expect(openButton(renderActions({ ...overdue, ...overrides }))).toBeNull();
 });
+
+test("notes the remaining balance in the mark-as-paid dialog when partial credits exist", async () => {
+  const { correctiveDocumentIdSchema } = await import(
+    "@deskohub/workspace-domain/features/accounting/corrective-document"
+  );
+  const { testEmailAddress } = await import("@deskohub/test-email");
+  const partiallyCredited = invoiceAdministrationDetail({
+    total: "1000.00",
+    creditedAmount: "300.00",
+    remainingAmount: "700.00",
+    paymentStatus: "overdue",
+    settlement: InvoiceSettlement.PaymentRequested({
+      dueDate: plainDateStringSchema.make("2026-09-01"),
+      variableSymbol: invoiceVariableSymbolSchema.make("2026000001"),
+    }),
+    partialCredits: [
+      {
+        id: correctiveDocumentIdSchema.make(
+          "01980000-0000-7000-8000-000000000099"
+        ),
+        documentNumber: "WS-OD-2026-000001",
+        issuedAt: "2026-08-22T10:00:00.000Z",
+        creditedAmount: "300.00",
+        currency: "CZK",
+        cause: "partial_credit",
+        source: "admin-ui",
+        actor: testEmailAddress("invoice-payment-operator"),
+        pdfUrl:
+          "/admin/invoices/01980000-0000-7000-8000-000000000042/credit-notes/01980000-0000-7000-8000-000000000099/pdf",
+        notices: {
+          customer: "accepted",
+          internal: "accepted",
+          needsAttention: false,
+        },
+      },
+    ],
+  });
+  const view = renderActions(partiallyCredited);
+  openDialog(view);
+
+  expect(view.getByRole("dialog").textContent).toContain("700");
+  expect(view.getByRole("dialog").textContent).toContain(
+    "Remaining balance after partial credit notes"
+  );
+});

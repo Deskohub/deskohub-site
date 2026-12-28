@@ -18,12 +18,16 @@ import {
 } from "@deskohub/email/backend/service";
 import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
 import { testEmailAddress } from "@deskohub/test-email";
+import { correctiveDocumentIdSchema } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import { Effect, Layer, Schema } from "effect";
 import {
   type AccountingDocumentSnapshot,
   accountingDocumentSnapshotSchema,
 } from "@/features/accounting/accounting-document-snapshot";
-import { formatCorrectiveDocumentNumber } from "@/features/accounting/corrective-document";
+import {
+  correctiveDocumentNumberSchema,
+  formatCorrectiveDocumentNumber,
+} from "@/features/accounting/corrective-document";
 import { isLineItemInvoiceDocument } from "@/features/accounting/invoice";
 import {
   makeCoworkInvoiceDocument,
@@ -608,6 +612,96 @@ describe("invoice email delivery", () => {
     expect(renderedInvoiceEmails()[0]).toMatchObject({
       invoice: { source: "manual", requestsPayment: false },
       recipient: { audience: "customer", locale: "en-US" },
+    });
+  });
+
+  test("includes credited and remaining amounts when resending a partially credited manual invoice", async () => {
+    const creditNote = {
+      id: correctiveDocumentIdSchema.make(
+        "01980000-0000-7000-8000-0000000000bb"
+      ),
+      documentNumber: correctiveDocumentNumberSchema.make("WS-OD-2026-000021"),
+      issuedAt: Temporal.Instant.from("2026-08-21T10:00:00Z"),
+      creditedAmount: "150.00",
+      currency: "CZK",
+      cause: "partial_credit" as const,
+    };
+    const unpaidDoc = makeTestManualInvoiceDocument("en-US", "450.00");
+    const unpaidInvoice: Invoice = {
+      id: unpaidDoc.invoiceId,
+      workspaceReservationId: null,
+      paymentAttemptId: null,
+      dotyposCustomerId: unpaidDoc.dotyposCustomerId,
+      invoiceNumber: unpaidDoc.invoiceNumber,
+      issuedAt: Temporal.Instant.from(unpaidDoc.issuedAt),
+      document: unpaidDoc,
+      recordedPayment: null,
+      cancellation: null,
+      partialCredits: [creditNote],
+      archivedAt: null,
+      replacesInvoiceId: null,
+      replacedByInvoiceId: null,
+    };
+
+    await runDeliveryByInvoiceId(
+      makeHarness({ invoice: unpaidInvoice, sentMessages: [] }),
+      unpaidInvoice.id
+    );
+    expect(renderedInvoiceEmails()[0]).toMatchObject({
+      invoice: { source: "manual", requestsPayment: true },
+      creditSummary: {
+        creditNoteNumbers: ["WS-OD-2026-000021"],
+        paid: false,
+      },
+      recipient: { audience: "customer", locale: "en-US" },
+    });
+    expect(renderedInvoiceEmails()[0]?.creditSummary?.creditedAmount).toContain(
+      "150"
+    );
+    expect(
+      renderedInvoiceEmails()[0]?.creditSummary?.remainingAmount
+    ).toContain("300");
+    expect(renderInvoicePdf).toHaveBeenCalledWith(unpaidDoc, null, [
+      creditNote,
+    ]);
+
+    renderWorkspaceEmail.mockClear();
+    renderInvoicePdf.mockClear();
+
+    const paidInvoice: Invoice = {
+      ...unpaidInvoice,
+      recordedPayment: { paidOn: plainDateStringSchema.make("2026-08-22") },
+    };
+    await runDeliveryByInvoiceId(
+      makeHarness({ invoice: paidInvoice, sentMessages: [] }),
+      paidInvoice.id
+    );
+    expect(renderedInvoiceEmails()[0]).toMatchObject({
+      invoice: { source: "manual", requestsPayment: false },
+      creditSummary: {
+        creditNoteNumbers: ["WS-OD-2026-000021"],
+        paid: true,
+      },
+    });
+    expect(
+      renderedInvoiceEmails()[0]?.creditSummary?.remainingAmount
+    ).toContain("300");
+
+    renderWorkspaceEmail.mockClear();
+    const fullyCoveredInvoice: Invoice = {
+      ...unpaidInvoice,
+      partialCredits: [{ ...creditNote, creditedAmount: "450.00" }],
+    };
+    await runDeliveryByInvoiceId(
+      makeHarness({ invoice: fullyCoveredInvoice, sentMessages: [] }),
+      fullyCoveredInvoice.id
+    );
+    expect(renderedInvoiceEmails()[0]).toMatchObject({
+      invoice: { source: "manual", requestsPayment: false },
+      creditSummary: {
+        creditNoteNumbers: ["WS-OD-2026-000021"],
+        paid: false,
+      },
     });
   });
 });

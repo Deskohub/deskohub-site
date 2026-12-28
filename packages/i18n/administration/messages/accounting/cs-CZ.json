@@ -271,5 +271,6 @@
   "accountingInvoiceMarkPaidErrorCancelled": "Zrušenou fakturu nelze označit jako uhrazenou.",
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Faktura už je uhrazená. Obnovte stránku.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Tato faktura nevyžaduje platbu.",
-  "accountingInvoiceMarkPaidErrorFutureDate": "Datum úhrady nemůže být v budoucnosti."
+  "accountingInvoiceMarkPaidErrorFutureDate": "Datum úhrady nemůže být v budoucnosti.",
+  "accountingInvoiceMarkPaidRemainingNote": "Zbývající částka po částečných opravných dokladech: {remainingAmount}."
 }

@@ -268,5 +268,6 @@
   "accountingInvoiceMarkPaidErrorCancelled": "रद्द किए गए इनवॉइस को भुगतान किया गया चिह्नित नहीं किया जा सकता।",
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "इस इनवॉइस का भुगतान पहले ही हो चुका है। पेज रीफ़्रेश करें।",
   "accountingInvoiceMarkPaidErrorNotRequested": "इस इनवॉइस के लिए भुगतान देय नहीं है।",
-  "accountingInvoiceMarkPaidErrorFutureDate": "भुगतान की तिथि भविष्य में नहीं हो सकती।"
+  "accountingInvoiceMarkPaidErrorFutureDate": "भुगतान की तिथि भविष्य में नहीं हो सकती।",
+  "accountingInvoiceMarkPaidRemainingNote": "आंशिक क्रेडिट नोट के बाद शेष राशि: {remainingAmount}।"
 }

@@ -268,5 +268,6 @@
   "accountingInvoiceMarkPaidErrorCancelled": "Eine stornierte Rechnung kann nicht als bezahlt markiert werden.",
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Die Rechnung ist bereits bezahlt. Laden Sie die Seite neu.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Diese Rechnung fordert keine Zahlung an.",
-  "accountingInvoiceMarkPaidErrorFutureDate": "Das Zahlungsdatum darf nicht in der Zukunft liegen."
+  "accountingInvoiceMarkPaidErrorFutureDate": "Das Zahlungsdatum darf nicht in der Zukunft liegen.",
+  "accountingInvoiceMarkPaidRemainingNote": "Restbetrag nach Rechnungskorrekturen: {remainingAmount}."
 }

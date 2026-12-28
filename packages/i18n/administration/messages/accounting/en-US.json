@@ -268,5 +268,6 @@
   "accountingInvoiceMarkPaidErrorCancelled": "A cancelled invoice cannot be marked as paid.",
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "The invoice is already paid. Refresh the page.",
   "accountingInvoiceMarkPaidErrorNotRequested": "This invoice does not request a payment.",
-  "accountingInvoiceMarkPaidErrorFutureDate": "The payment date cannot be in the future."
+  "accountingInvoiceMarkPaidErrorFutureDate": "The payment date cannot be in the future.",
+  "accountingInvoiceMarkPaidRemainingNote": "Remaining balance after partial credit notes: {remainingAmount}."
 }

@@ -274,5 +274,6 @@
   "accountingInvoiceMarkPaidErrorCancelled": "Скасований рахунок-фактуру не можна позначити як оплачений.",
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Рахунок-фактуру вже оплачено. Оновіть сторінку.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Цей рахунок-фактура не потребує оплати.",
-  "accountingInvoiceMarkPaidErrorFutureDate": "Дата оплати не може бути в майбутньому."
+  "accountingInvoiceMarkPaidErrorFutureDate": "Дата оплати не може бути в майбутньому.",
+  "accountingInvoiceMarkPaidRemainingNote": "Залишок після часткових коригувальних документів: {remainingAmount}."
 }

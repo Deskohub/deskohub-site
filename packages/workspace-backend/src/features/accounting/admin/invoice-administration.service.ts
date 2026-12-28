@@ -681,7 +681,11 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     scope: InvoiceAdministrationReadScope
   ) {
     const stored = yield* findReadable(invoiceId, scope);
-    return yield* renderInvoicePdfFile(stored.document, stored.recordedPayment);
+    return yield* renderInvoicePdfFile(
+      stored.document,
+      stored.recordedPayment,
+      stored.partialCredits
+    );
   });
 
   /**
@@ -1616,7 +1620,8 @@ const toListItem = (
     paymentStatus: getInvoicePaymentStatus(
       document,
       invoice.recordedPayment,
-      today
+      today,
+      invoice.partialCredits
     ),
     source: isEntryPackInvoiceDocument(document)
       ? "pass-purchase"
@@ -1674,7 +1679,11 @@ const toDetail = (
     cancellationPlan,
   };
   const document = invoice.document;
-  const settlement = getInvoiceSettlement(document, invoice.recordedPayment);
+  const settlement = getInvoiceSettlement(
+    document,
+    invoice.recordedPayment,
+    invoice.partialCredits
+  );
   // The contract reports the due date a manual invoice states even when
   // nothing is due; the Admin UI shows it only when payment is requested.
   const terms = Match.value(settlement).pipe(
@@ -1703,7 +1712,8 @@ const toDetail = (
   }
   const presentation = getInvoicePresentation(
     document,
-    invoice.recordedPayment
+    invoice.recordedPayment,
+    invoice.partialCredits
   );
   return {
     ...summary,

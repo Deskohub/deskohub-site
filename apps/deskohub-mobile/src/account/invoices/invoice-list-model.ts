@@ -6,6 +6,7 @@ import type {
   CustomerInvoicedReservation,
   CustomerInvoiceId,
   CustomerInvoicePartialCredit,
+  CustomerInvoicePaymentStatus,
   CustomerInvoiceTotal,
 } from "@deskohub/workspace-customer-api";
 import { Data, Match, Option } from "effect";
@@ -68,6 +69,8 @@ export type InvoiceRow = Data.TaggedEnum<{
     readonly id: CustomerInvoiceId;
     readonly invoiceNumber: string;
     readonly total: CustomerInvoiceTotal;
+    readonly paymentStatus: CustomerInvoicePaymentStatus | undefined;
+    readonly dueDate: string | undefined;
     /** Present once a credit note cancelled it. */
     readonly cancellation: CustomerInvoiceCancellation | undefined;
     readonly partialCredits: ReadonlyArray<CustomerInvoicePartialCredit>;
@@ -78,6 +81,8 @@ export type InvoiceRow = Data.TaggedEnum<{
     readonly id: CustomerInvoiceId;
     readonly invoiceNumber: string;
     readonly total: CustomerInvoiceTotal;
+    readonly paymentStatus: CustomerInvoicePaymentStatus | undefined;
+    readonly dueDate: string | undefined;
     /** Present once a credit note cancelled it. */
     readonly cancellation: CustomerInvoiceCancellation | undefined;
     readonly partialCredits: ReadonlyArray<CustomerInvoicePartialCredit>;
@@ -94,6 +99,8 @@ export const invoiceRowOf = ({
   invoiceNumber,
   total,
   issuedOn,
+  paymentStatus,
+  dueDate,
   reservation,
   cancellation,
   partialCredits,
@@ -104,6 +111,8 @@ export const invoiceRowOf = ({
         id,
         invoiceNumber,
         total,
+        paymentStatus,
+        dueDate,
         cancellation,
         partialCredits: partialCredits ?? [],
         remainingTotal,
@@ -113,6 +122,8 @@ export const invoiceRowOf = ({
         id,
         invoiceNumber,
         total,
+        paymentStatus,
+        dueDate,
         cancellation,
         partialCredits: partialCredits ?? [],
         remainingTotal,

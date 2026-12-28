@@ -138,6 +138,7 @@ export {
   CustomerInvoiceList,
   CustomerInvoiceNotFound,
   CustomerInvoicePartialCredit,
+  CustomerInvoicePaymentStatus,
   CustomerInvoicesApi,
   CustomerInvoiceTotal,
 } from "./customer-invoices-api";

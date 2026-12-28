@@ -187,7 +187,11 @@ export class InvoiceEmailDeliveryService extends Context.Service<
             )
           ),
           renderPdf: yield* Effect.cached(
-            renderInvoicePdf(invoice.document, invoice.recordedPayment)
+            renderInvoicePdf(
+              invoice.document,
+              invoice.recordedPayment,
+              invoice.partialCredits
+            )
           ),
         };
       });

@@ -862,7 +862,11 @@ export class InvoiceRepository extends Context.Service<
               }
 
               return yield* Match.value(
-                getInvoiceSettlement(document, recordedPayment)
+                getInvoiceSettlement(
+                  document,
+                  recordedPayment,
+                  invoice.partialCredits
+                )
               ).pipe(
                 Match.tagsExhaustive({
                   Paid: () =>

@@ -2336,5 +2336,8 @@
   "invoicePartialCreditNoticeManualBody": "До рахунку-фактури {invoiceNumber} виставлено коригувальний документ {documentNumber}. Він у вкладенні.",
   "invoicePartialCreditNoticeInternalHeading": "Копія часткового коригувального документа",
   "invoicePartialCreditNoticeInternalBody": "До рахунку-фактури {invoiceNumber} за замовленням {orderId} виставлено частковий коригувальний документ {documentNumber}. Він у вкладенні.",
-  "invoicePartialCreditNoticeManualInternalBody": "До рахунку-фактури {invoiceNumber} виставлено частковий коригувальний документ {documentNumber}. Він у вкладенні."
+  "invoicePartialCreditNoticeManualInternalBody": "До рахунку-фактури {invoiceNumber} виставлено частковий коригувальний документ {documentNumber}. Він у вкладенні.",
+  "invoicePartialCreditDeduction": "Коригувальний документ {documentNumber}",
+  "invoiceEmailPartialCreditDue": "Скориговано ({creditNoteNumbers}): {creditedAmount}. Разом до сплати: {remainingAmount}.",
+  "invoiceEmailPartialCreditPaid": "Скориговано ({creditNoteNumbers}): {creditedAmount}. Разом оплачено: {remainingAmount}."
 }

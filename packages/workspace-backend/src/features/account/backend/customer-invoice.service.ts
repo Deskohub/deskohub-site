@@ -148,7 +148,8 @@ function makeCustomerInvoiceService(
     const invoice = yield* records.find(invoiceId);
     return yield* renderInvoicePdfFile(
       invoice.document,
-      invoice.recordedPayment
+      invoice.recordedPayment,
+      invoice.partialCredits
     ).pipe(
       Effect.catch((cause) => failCustomerInvoicesLoad("invoice.pdf", cause))
     );

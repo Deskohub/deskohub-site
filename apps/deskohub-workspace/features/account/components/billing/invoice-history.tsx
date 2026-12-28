@@ -176,6 +176,15 @@ function InvoiceRows({
               <div className="min-w-0 text-sm font-semibold text-navy-blue tabular-nums">
                 <span className={cellLabelClassName}>{labels.total}</span>
                 <span className="block">{display.total}</span>
+                {display.creditedTotal && (
+                  <span className="block text-xs font-normal text-secondary-foreground">
+                    {m.accountBillingInvoiceColumnCreditedAmount(
+                      {},
+                      { locale }
+                    )}
+                    : {display.creditedTotal}
+                  </span>
+                )}
                 {display.remainingTotal && (
                   <span className="block text-xs font-normal text-secondary-foreground">
                     {m.accountBillingInvoiceColumnRemainingAmount(
@@ -197,7 +206,6 @@ function InvoiceRows({
                           issued: "neutral",
                           due: "progress",
                           overdue: "attention",
-                          partially_credited: "progress",
                           cancelled: "neutral",
                         } as const satisfies Record<
                           CustomerInvoiceStatus,
@@ -208,6 +216,11 @@ function InvoiceRows({
                   >
                     {display.status}
                   </StatusBadge>
+                  {display.partiallyCredited && (
+                    <StatusBadge tone="progress">
+                      {display.partiallyCredited}
+                    </StatusBadge>
+                  )}
                   {display.dueDate !== null && (
                     <span className="text-xs text-secondary-foreground">
                       {m.accountBillingInvoiceDueOn(

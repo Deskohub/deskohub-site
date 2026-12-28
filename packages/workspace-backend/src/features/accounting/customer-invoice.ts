@@ -100,14 +100,12 @@ export interface CustomerInvoiceSummary {
 }
 
 /**
- * What the account shows as an invoice's status: `cancelled` replaces the
- * payment status, and a live invoice with partial credit notes reads
- * `partially_credited`.
+ * What the account shows as an invoice's primary status: `cancelled` replaces
+ * the payment status once cancelled; a live invoice always keeps its payment
+ * status (`paid`, `issued`, `due`, or `overdue`), with partial credit shown
+ * separately alongside it.
  */
-export type CustomerInvoiceStatus =
-  | InvoicePaymentStatus
-  | "partially_credited"
-  | "cancelled";
+export type CustomerInvoiceStatus = InvoicePaymentStatus | "cancelled";
 
 const workspaceDays = (startsOn: string, endsOn: string) => {
   const { startsAt, endsAt } = plainDateSpanToInstants({
@@ -216,13 +214,18 @@ export const getCustomerInvoiceSummary = (
     paymentStatus: getInvoicePaymentStatus(
       invoice.document,
       invoice.recordedPayment,
-      today
+      today,
+      invoice.partialCredits
     ),
-    // A cancelled invoice requests no payment any more.
+    // A cancelled invoice or one whose credits cover everything requests no payment.
     dueDate: invoice.cancellation
       ? null
       : Match.value(
-          getInvoiceSettlement(invoice.document, invoice.recordedPayment)
+          getInvoiceSettlement(
+            invoice.document,
+            invoice.recordedPayment,
+            invoice.partialCredits
+          )
         ).pipe(
           Match.tagsExhaustive({
             Paid: () => null,
@@ -249,14 +252,20 @@ export const getCustomerInvoiceSummary = (
 };
 
 export const getCustomerInvoiceStatus = (
-  invoice: Pick<CustomerInvoiceSummary, "paymentStatus" | "cancellation"> & {
+  invoice: Pick<CustomerInvoiceSummary, "paymentStatus" | "cancellation">
+): CustomerInvoiceStatus =>
+  invoice.cancellation !== null ? "cancelled" : invoice.paymentStatus;
+
+/** Whether a live invoice has one or more partial credit notes reducing it. */
+export const isCustomerInvoicePartiallyCredited = (
+  invoice: Pick<CustomerInvoiceSummary, "cancellation"> & {
     readonly partialCredits?: CustomerInvoiceSummary["partialCredits"];
   }
-): CustomerInvoiceStatus => {
-  if (invoice.cancellation !== null) return "cancelled";
-  if ((invoice.partialCredits?.length ?? 0) > 0) return "partially_credited";
-  return invoice.paymentStatus;
-};
+): boolean =>
+  invoice.cancellation === null && (invoice.partialCredits?.length ?? 0) > 0;
+
+export const getCustomerInvoicePartiallyCreditedLabel = (locale: Locale) =>
+  m.accountBillingInvoiceStatusPartiallyCredited({}, { locale });
 
 export const getCustomerInvoiceStatusLabel = (
   status: CustomerInvoiceStatus,
@@ -267,7 +276,6 @@ export const getCustomerInvoiceStatusLabel = (
     issued: m.accountBillingInvoiceStatusIssued,
     due: m.accountBillingInvoiceStatusDue,
     overdue: m.accountBillingInvoiceStatusOverdue,
-    partially_credited: m.accountBillingInvoiceStatusPartiallyCredited,
     cancelled: m.accountBillingInvoiceStatusCancelled,
   })[status]({}, { locale });
 

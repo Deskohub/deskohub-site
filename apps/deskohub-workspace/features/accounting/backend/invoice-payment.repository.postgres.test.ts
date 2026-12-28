@@ -284,18 +284,29 @@ describe.skipIf(!testDatabase)(
       expect(reloaded.recordedPayment).toEqual({ paidOn });
       expect(
         await Effect.runPromise(
-          getInvoicePaymentRequest(reloaded.document, reloaded.recordedPayment)
+          getInvoicePaymentRequest(
+            reloaded.document,
+            reloaded.recordedPayment,
+            reloaded.partialCredits
+          )
         )
       ).toBeNull();
       const invoicePdfText = (
         await extractPdfText(
           await Effect.runPromise(
-            renderInvoicePdf(reloaded.document, reloaded.recordedPayment)
+            renderInvoicePdf(
+              reloaded.document,
+              reloaded.recordedPayment,
+              reloaded.partialCredits
+            )
           )
         )
       ).text;
       expect(invoicePdfText).toContain("UHRAZENO");
-      expect(invoicePdfText).toContain("Celkem uhrazeno");
+      expect(invoicePdfText).toContain("1000.00 CZK");
+      expect(invoicePdfText).toContain(firstCredit.record.documentNumber);
+      expect(invoicePdfText).toContain(secondCredit.record.documentNumber);
+      expect(invoicePdfText).toContain("Celkem uhrazeno 500.00 CZK");
       expect(invoicePdfText).not.toContain("Platební údaje");
 
       const exported = await kit().run(
@@ -329,7 +340,7 @@ describe.skipIf(!testDatabase)(
         await extractPdfText(Buffer.from(exportedInvoice.bytes))
       ).text;
       expect(exportedInvoiceText).toContain("UHRAZENO");
-      expect(exportedInvoiceText).toContain("Celkem uhrazeno");
+      expect(exportedInvoiceText).toContain("Celkem uhrazeno 500.00 CZK");
       expect(exportedInvoiceText).not.toContain("Platební údaje");
     });
 
@@ -350,8 +361,66 @@ describe.skipIf(!testDatabase)(
         settlement: "nothing_due",
       });
 
+      const unpaidReloaded = await kit().run(
+        Effect.flatMap(InvoiceRepository, (repo) => repo.findById(invoice.id))
+      );
+      if (!unpaidReloaded) throw new Error("Expected unpaid invoice");
+      const paymentRequest = await Effect.runPromise(
+        getInvoicePaymentRequest(
+          unpaidReloaded.document,
+          unpaidReloaded.recordedPayment,
+          unpaidReloaded.partialCredits
+        )
+      );
+      expect(paymentRequest?.amount).toBe("700.00");
+      expect(paymentRequest?.qrPayload).toContain("*AM:700.00*");
+      const unpaidPdfText = (
+        await extractPdfText(
+          await Effect.runPromise(
+            renderInvoicePdf(
+              unpaidReloaded.document,
+              unpaidReloaded.recordedPayment,
+              unpaidReloaded.partialCredits
+            )
+          )
+        )
+      ).text;
+      expect(unpaidPdfText).toContain("1000.00 CZK");
+      expect(unpaidPdfText).toContain(beforePayment.record.documentNumber);
+      expect(unpaidPdfText).toContain("Celkem k úhradě 700.00 CZK");
+      expect(unpaidPdfText).toContain("Částka: 700.00 CZK");
+
       const marked = await kit().run(record(invoice.id, actor));
       expect(marked).toMatchObject({ changed: true, payment: { paidOn } });
+
+      const paidReloaded = await kit().run(
+        Effect.flatMap(InvoiceRepository, (repo) => repo.findById(invoice.id))
+      );
+      if (!paidReloaded) throw new Error("Expected paid invoice");
+      expect(
+        await Effect.runPromise(
+          getInvoicePaymentRequest(
+            paidReloaded.document,
+            paidReloaded.recordedPayment,
+            paidReloaded.partialCredits
+          )
+        )
+      ).toBeNull();
+      const paidPdfText = (
+        await extractPdfText(
+          await Effect.runPromise(
+            renderInvoicePdf(
+              paidReloaded.document,
+              paidReloaded.recordedPayment,
+              paidReloaded.partialCredits
+            )
+          )
+        )
+      ).text;
+      expect(paidPdfText).toContain("UHRAZENO");
+      expect(paidPdfText).toContain("Celkem uhrazeno 700.00 CZK");
+      expect(paidPdfText).not.toContain("Celkem uhrazeno 1000.00 CZK");
+      expect(paidPdfText).not.toContain("Platební údaje");
 
       const afterPayment = await kit().run(
         recordPartialCredit(invoice.id, "200.00", actor)

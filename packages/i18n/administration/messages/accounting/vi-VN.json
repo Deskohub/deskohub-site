@@ -265,5 +265,6 @@
   "accountingInvoiceMarkPaidErrorCancelled": "Không thể đánh dấu hóa đơn đã hủy là đã thanh toán.",
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Hóa đơn đã được thanh toán. Vui lòng tải lại trang.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Hóa đơn này không yêu cầu thanh toán.",
-  "accountingInvoiceMarkPaidErrorFutureDate": "Ngày thanh toán không được ở trong tương lai."
+  "accountingInvoiceMarkPaidErrorFutureDate": "Ngày thanh toán không được ở trong tương lai.",
+  "accountingInvoiceMarkPaidRemainingNote": "Số dư còn lại sau các chứng từ điều chỉnh một phần: {remainingAmount}."
 }

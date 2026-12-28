@@ -5,8 +5,10 @@ import { Effect, type Layer } from "effect";
 import { cache } from "react";
 import {
   type CustomerInvoiceSummary,
+  getCustomerInvoicePartiallyCreditedLabel,
   getCustomerInvoiceStatus,
   getCustomerInvoiceStatusLabel,
+  isCustomerInvoicePartiallyCredited,
 } from "@/features/accounting/customer-invoice";
 import { formatInvoiceTotal } from "@/features/accounting/invoice-settlement";
 import type { Locale } from "@/features/i18n";
@@ -90,6 +92,7 @@ const toHistoryItem = (
     creditedAmount: formatInvoiceTotal(credit.creditedAmount, locale),
     pdfPath: getAccountPartialCreditPdfPath(locale, invoice.id, credit.id),
   }));
+  const partiallyCredited = isCustomerInvoicePartiallyCredited(invoice);
   return {
     invoice,
     display: {
@@ -98,8 +101,11 @@ const toHistoryItem = (
         locale,
       }),
       total: formatInvoiceTotal(invoice.total, locale),
-      ...(partialCredits.length > 0 &&
-        invoice.cancellation === null &&
+      ...(partiallyCredited &&
+        invoice.creditedTotal && {
+          creditedTotal: formatInvoiceTotal(invoice.creditedTotal, locale),
+        }),
+      ...(partiallyCredited &&
         invoice.remainingTotal && {
           remainingTotal: formatInvoiceTotal(invoice.remainingTotal, locale),
         }),
@@ -107,6 +113,9 @@ const toHistoryItem = (
         getCustomerInvoiceStatus(invoice),
         locale
       ),
+      ...(partiallyCredited && {
+        partiallyCredited: getCustomerInvoicePartiallyCreditedLabel(locale),
+      }),
       dueDate:
         invoice.dueDate === null
           ? null

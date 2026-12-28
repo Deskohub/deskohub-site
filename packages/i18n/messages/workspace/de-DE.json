@@ -2290,5 +2290,8 @@
   "invoicePartialCreditNoticeManualBody": "Wir haben die Rechnungskorrektur {documentNumber} zur Rechnung {invoiceNumber} ausgestellt. Du findest sie im Anhang.",
   "invoicePartialCreditNoticeInternalHeading": "Kopie der Teilkorrektur",
   "invoicePartialCreditNoticeInternalBody": "Zur Rechnung {invoiceNumber} (Bestellung {orderId}) wurde die Teilkorrektur {documentNumber} ausgestellt. Sie ist im Anhang.",
-  "invoicePartialCreditNoticeManualInternalBody": "Zur Rechnung {invoiceNumber} wurde die Teilkorrektur {documentNumber} ausgestellt. Sie ist im Anhang."
+  "invoicePartialCreditNoticeManualInternalBody": "Zur Rechnung {invoiceNumber} wurde die Teilkorrektur {documentNumber} ausgestellt. Sie ist im Anhang.",
+  "invoicePartialCreditDeduction": "Rechnungskorrektur {documentNumber}",
+  "invoiceEmailPartialCreditDue": "Korrigiert ({creditNoteNumbers}): {creditedAmount}. Insgesamt zu zahlen: {remainingAmount}.",
+  "invoiceEmailPartialCreditPaid": "Korrigiert ({creditNoteNumbers}): {creditedAmount}. Insgesamt bezahlt: {remainingAmount}."
 }

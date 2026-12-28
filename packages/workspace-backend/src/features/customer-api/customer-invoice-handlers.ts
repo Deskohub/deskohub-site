@@ -126,6 +126,8 @@ const answerInvoice = ({
   workspaceReservationId,
   issuedOn,
   total: { amount, currency },
+  paymentStatus,
+  dueDate,
   cancellation,
   partialCredits,
   creditedTotal,
@@ -136,6 +138,8 @@ const answerInvoice = ({
   invoiceNumber,
   issuedOn,
   total: { amount, currency },
+  paymentStatus,
+  ...(dueDate !== null && { dueDate }),
   ...(workspaceReservationId && { orderId: workspaceReservationId }),
   ...(cancellation && {
     cancellation: {

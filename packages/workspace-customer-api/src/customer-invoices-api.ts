@@ -107,6 +107,16 @@ export const CustomerInvoicedReservation = Schema.Struct({
 export type CustomerInvoicedReservation =
   typeof CustomerInvoicedReservation.Type;
 
+/** The invoice's payment status as of the request date. */
+export const CustomerInvoicePaymentStatus = Schema.Literals([
+  "paid",
+  "issued",
+  "due",
+  "overdue",
+]).annotate({ identifier: "CustomerInvoicePaymentStatus" });
+export type CustomerInvoicePaymentStatus =
+  typeof CustomerInvoicePaymentStatus.Type;
+
 /**
  * One issued invoice. `orderId` names the order it invoices, the ID the
  * reservation history and order status go by, and `reservation` what that
@@ -120,6 +130,8 @@ export const CustomerInvoice = Schema.Struct({
   /** The Prague calendar date the invoice was issued on. */
   issuedOn: CustomerPlainDate,
   total: CustomerInvoiceTotal,
+  paymentStatus: Schema.optionalKey(CustomerInvoicePaymentStatus),
+  dueDate: Schema.optionalKey(CustomerPlainDate),
   orderId: Schema.optionalKey(CustomerReservationOrderId),
   cancellation: Schema.optionalKey(CustomerInvoiceCancellation),
   partialCredits: Schema.optionalKey(

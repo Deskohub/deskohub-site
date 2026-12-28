@@ -1,10 +1,12 @@
+import type { CustomerInvoicePaymentStatus } from "@deskohub/workspace-customer-api";
 import Check from "lucide-react-native/icons/check";
 import Download from "lucide-react-native/icons/download";
 import Receipt from "lucide-react-native/icons/receipt";
 import { StyleSheet, View } from "react-native";
+import { formatPragueDate } from "../../booking/ui/prague-date-format";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
-import { Badge } from "../../ui/badge";
+import { Badge, type BadgeTone } from "../../ui/badge";
 import { Button, ButtonRow } from "../../ui/controls";
 import { Icon } from "../../ui/icon";
 import { ListRow } from "../../ui/list";
@@ -50,21 +52,91 @@ export function InvoiceListRow({
   const partialCredits = downloadablePartialCredits(row);
   const hasPartialCredits =
     row.cancellation === undefined && row.partialCredits.length > 0;
-  let status: string | undefined;
+  const paymentStatusBadge = (
+    paymentStatus: CustomerInvoicePaymentStatus
+  ): { readonly label: string; readonly tone: BadgeTone } =>
+    ({
+      paid: {
+        label: m.invoices_status_paid({}, { locale }),
+        tone: "positive" as const,
+      },
+      issued: {
+        label: m.invoices_status_issued({}, { locale }),
+        tone: "neutral" as const,
+      },
+      due: {
+        label: m.invoices_status_due({}, { locale }),
+        tone: "warning" as const,
+      },
+      overdue: {
+        label: m.invoices_status_overdue({}, { locale }),
+        tone: "danger" as const,
+      },
+    })[paymentStatus];
+
+  const statusItems: Array<{
+    readonly key: string;
+    readonly label: string;
+    readonly tone: BadgeTone;
+    readonly icon?: typeof Check;
+  }> = [];
   if (row.cancellation !== undefined) {
-    status = m.invoices_status_credited({}, { locale });
-  } else if (hasPartialCredits) {
-    status = m.invoices_status_partially_credited({}, { locale });
+    statusItems.push({
+      key: "cancelled",
+      label: m.invoices_status_credited({}, { locale }),
+      tone: "positive",
+      icon: Check,
+    });
+  } else {
+    if (row.paymentStatus !== undefined) {
+      statusItems.push({
+        key: "payment",
+        ...paymentStatusBadge(row.paymentStatus),
+      });
+    }
+    if (hasPartialCredits) {
+      statusItems.push({
+        key: "partial-credit",
+        label: m.invoices_status_partially_credited({}, { locale }),
+        tone: "neutral",
+      });
+    }
   }
-  const badgeTone = row.cancellation !== undefined ? "positive" : "neutral";
-  const badge =
-    status === undefined || amountColumn ? undefined : (
-      <Badge
-        tone={badgeTone}
-        icon={row.cancellation !== undefined ? Check : undefined}
-        label={status}
-      />
+  const renderStatusBadges = () => {
+    const [only] = statusItems;
+    if (only === undefined) return undefined;
+    if (statusItems.length === 1) {
+      return <Badge tone={only.tone} icon={only.icon} label={only.label} />;
+    }
+    return (
+      <View style={styles.badges}>
+        {statusItems.map((item) => (
+          <Badge
+            key={item.key}
+            tone={item.tone}
+            icon={item.icon}
+            label={item.label}
+          />
+        ))}
+      </View>
     );
+  };
+  const statusSummary =
+    statusItems.length > 0
+      ? statusItems.map((item) => item.label).join(", ")
+      : undefined;
+  const badge = amountColumn ? undefined : renderStatusBadges();
+  const dueLine =
+    row.cancellation === undefined && row.dueDate !== undefined
+      ? m.invoices_row_due_on(
+          {
+            date: formatPragueDate(row.dueDate, locale, {
+              dateStyle: "medium",
+            }),
+          },
+          { locale }
+        )
+      : undefined;
   const remainingLine =
     hasPartialCredits && row.remainingTotal !== undefined
       ? m.invoices_row_remaining(
@@ -84,10 +156,10 @@ export function InvoiceListRow({
       ? m.invoices_row_number({ number: row.invoiceNumber }, { locale })
       : undefined;
   const description = amountColumn
-    ? [text.when, invoiceNumber, remainingLine]
+    ? [text.when, dueLine, invoiceNumber, remainingLine]
         .filter((line) => line !== undefined)
         .join("\n")
-    : [text.when, amountAndNumber, remainingLine]
+    : [text.when, dueLine, amountAndNumber, remainingLine]
         .filter((line) => line !== undefined)
         .join("\n");
   const amounts = amountColumn && (
@@ -97,14 +169,7 @@ export function InvoiceListRow({
       </Text>
     </View>
   );
-  const credited =
-    status === undefined ? undefined : (
-      <Badge
-        tone={badgeTone}
-        icon={row.cancellation !== undefined ? Check : undefined}
-        label={status}
-      />
-    );
+  const credited = renderStatusBadges();
   const invoice = InvoiceDownload.Invoice({
     id: row.id,
     invoiceNumber: row.invoiceNumber,
@@ -274,7 +339,13 @@ export function InvoiceListRow({
                 { number: row.invoiceNumber },
                 { locale }
               ),
-        description: [text.title, status, text.when, amountAndNumber]
+        description: [
+          text.title,
+          statusSummary,
+          text.when,
+          dueLine,
+          amountAndNumber,
+        ]
           .filter((part) => part !== undefined)
           .join(", "),
       })}
@@ -300,6 +371,7 @@ export function InvoiceListRow({
 const downloadIconWidth = 20;
 
 const styles = StyleSheet.create({
+  badges: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
   downloads: { marginTop: space.md },
   trailing: { alignItems: "center", flexDirection: "row", gap: space.md },
   amounts: { flexShrink: 1, minWidth: 0 },

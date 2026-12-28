@@ -2336,5 +2336,8 @@
   "invoicePartialCreditNoticeManualBody": "K faktúre {invoiceNumber} sme vystavili opravný doklad {documentNumber}. Nájdeš ho v prílohe.",
   "invoicePartialCreditNoticeInternalHeading": "Kópia čiastočného opravného dokladu",
   "invoicePartialCreditNoticeInternalBody": "K faktúre {invoiceNumber} k objednávke {orderId} bol vystavený čiastočný opravný doklad {documentNumber}. Je v prílohe.",
-  "invoicePartialCreditNoticeManualInternalBody": "K faktúre {invoiceNumber} bol vystavený čiastočný opravný doklad {documentNumber}. Je v prílohe."
+  "invoicePartialCreditNoticeManualInternalBody": "K faktúre {invoiceNumber} bol vystavený čiastočný opravný doklad {documentNumber}. Je v prílohe.",
+  "invoicePartialCreditDeduction": "Opravný doklad {documentNumber}",
+  "invoiceEmailPartialCreditDue": "Dobropisované ({creditNoteNumbers}): {creditedAmount}. Spolu na úhradu: {remainingAmount}.",
+  "invoiceEmailPartialCreditPaid": "Dobropisované ({creditNoteNumbers}): {creditedAmount}. Spolu uhradené: {remainingAmount}."
 }

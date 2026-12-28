@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { CustomerInvoice } from "@deskohub/workspace-customer-api";
+import {
+  CustomerCorrectiveDocumentId,
+  type CustomerInvoice,
+} from "@deskohub/workspace-customer-api";
+import { Schema } from "effect";
 import type { ReactElement } from "react";
 import { sampleInvoices } from "../../customer-api/testing/sample-fixtures";
 import { Badge } from "../../ui/badge";
@@ -259,5 +263,46 @@ describe("InvoiceListRow", () => {
         correctiveDocumentNumber: partialNumber,
       }),
     ]);
+  });
+
+  test("shows payment status alongside partially credited badge and due date when unpaid or paid", () => {
+    const base = inForce[0];
+    if (base === undefined) throw new Error("a sample invoice");
+    const creditNoteId = Schema.decodeUnknownSync(CustomerCorrectiveDocumentId)(
+      "01980000-0000-7000-8000-0000000000cd"
+    );
+    const partialCredit = {
+      id: creditNoteId,
+      documentNumber: "WS-OD-2026-000022",
+      issuedOn: "2026-11-15",
+      creditedAmount: { amount: "100.00", currency: base.total.currency },
+    };
+
+    const overdueRow = element({
+      ...base,
+      paymentStatus: "overdue",
+      dueDate: "2026-11-20",
+      partialCredits: [partialCredit],
+      remainingTotal: { amount: "158.80", currency: base.total.currency },
+    });
+    const overdueBadges = findAll(overdueRow.props.badge, Badge);
+    expect(overdueBadges.map((b) => [b.props.label, b.props.tone])).toEqual([
+      ["Overdue", "danger"],
+      ["Partially credited", "neutral"],
+    ]);
+    expect(overdueRow.props.description).toContain("Due");
+
+    const paidRow = element({
+      ...base,
+      paymentStatus: "paid",
+      partialCredits: [partialCredit],
+      remainingTotal: { amount: "158.80", currency: base.total.currency },
+    });
+    const paidBadges = findAll(paidRow.props.badge, Badge);
+    expect(paidBadges.map((b) => [b.props.label, b.props.tone])).toEqual([
+      ["Paid", "positive"],
+      ["Partially credited", "neutral"],
+    ]);
+    expect(paidRow.props.description).not.toContain("Due");
   });
 });

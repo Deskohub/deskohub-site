@@ -274,5 +274,6 @@
   "accountingInvoiceMarkPaidErrorCancelled": "Zrušenú faktúru nie je možné označiť ako uhradenú.",
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Faktúra je už uhradená. Obnovte stránku.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Táto faktúra nevyžaduje platbu.",
-  "accountingInvoiceMarkPaidErrorFutureDate": "Dátum úhrady nemôže byť v budúcnosti."
+  "accountingInvoiceMarkPaidErrorFutureDate": "Dátum úhrady nemôže byť v budúcnosti.",
+  "accountingInvoiceMarkPaidRemainingNote": "Zostávajúca suma po čiastočných opravných dokladoch: {remainingAmount}."
 }

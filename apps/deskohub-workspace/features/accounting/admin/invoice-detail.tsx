@@ -3,6 +3,7 @@
 import { Download, FileX, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { formatInvoiceTotal } from "@/features/accounting/invoice-settlement";
 import { localizeAdministrationHref } from "@/features/administration/administration-href";
 import { AdministrationAlert } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
@@ -118,6 +119,19 @@ export function InvoiceDetailActions({
               invoiceId={invoice.id}
               invoiceNumber={invoice.invoiceNumber}
               onPaid={setNotice}
+              remainingAmountLabel={
+                invoice.partialCredits &&
+                invoice.partialCredits.length > 0 &&
+                invoice.remainingAmount
+                  ? formatInvoiceTotal(
+                      {
+                        amount: invoice.remainingAmount,
+                        currency: invoice.currency,
+                      },
+                      locale
+                    )
+                  : undefined
+              }
             />
           )}
         {!invoice.cancellation && (

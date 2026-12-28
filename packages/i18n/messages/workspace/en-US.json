@@ -2290,5 +2290,8 @@
   "invoicePartialCreditNoticeManualBody": "We issued credit note {documentNumber} for invoice {invoiceNumber}. It is attached to this email.",
   "invoicePartialCreditNoticeInternalHeading": "Partial credit note copy",
   "invoicePartialCreditNoticeInternalBody": "Partial credit note {documentNumber} was issued for invoice {invoiceNumber} (order {orderId}). It is attached.",
-  "invoicePartialCreditNoticeManualInternalBody": "Partial credit note {documentNumber} was issued for invoice {invoiceNumber}. It is attached."
+  "invoicePartialCreditNoticeManualInternalBody": "Partial credit note {documentNumber} was issued for invoice {invoiceNumber}. It is attached.",
+  "invoicePartialCreditDeduction": "Credit note {documentNumber}",
+  "invoiceEmailPartialCreditDue": "Credited ({creditNoteNumbers}): {creditedAmount}. Amount due: {remainingAmount}.",
+  "invoiceEmailPartialCreditPaid": "Credited ({creditNoteNumbers}): {creditedAmount}. Total paid: {remainingAmount}."
 }

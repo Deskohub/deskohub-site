@@ -2290,5 +2290,8 @@
   "invoicePartialCreditNoticeManualBody": "हमने इनवॉइस {invoiceNumber} के लिए क्रेडिट नोट {documentNumber} जारी किया है। यह इस email के साथ संलग्न है।",
   "invoicePartialCreditNoticeInternalHeading": "आंशिक क्रेडिट नोट की प्रति",
   "invoicePartialCreditNoticeInternalBody": "इनवॉइस {invoiceNumber} (ऑर्डर {orderId}) के लिए आंशिक क्रेडिट नोट {documentNumber} जारी किया गया है। यह संलग्न है।",
-  "invoicePartialCreditNoticeManualInternalBody": "इनवॉइस {invoiceNumber} के लिए आंशिक क्रेडिट नोट {documentNumber} जारी किया गया है। यह संलग्न है।"
+  "invoicePartialCreditNoticeManualInternalBody": "इनवॉइस {invoiceNumber} के लिए आंशिक क्रेडिट नोट {documentNumber} जारी किया गया है। यह संलग्न है।",
+  "invoicePartialCreditDeduction": "क्रेडिट नोट {documentNumber}",
+  "invoiceEmailPartialCreditDue": "क्रेडिट की गई राशि ({creditNoteNumbers}): {creditedAmount}। कुल देय राशि: {remainingAmount}।",
+  "invoiceEmailPartialCreditPaid": "क्रेडिट की गई राशि ({creditNoteNumbers}): {creditedAmount}। कुल भुगतान की गई राशि: {remainingAmount}।"
 }

@@ -9385,6 +9385,12 @@
           "total": {
             "$ref": "#/components/schemas/CustomerInvoiceTotal"
           },
+          "paymentStatus": {
+            "$ref": "#/components/schemas/CustomerInvoicePaymentStatus"
+          },
+          "dueDate": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
           "orderId": {
             "$ref": "#/components/schemas/CustomerReservationOrderId"
           },
@@ -9482,6 +9488,10 @@
         },
         "required": ["correctiveDocumentNumber"],
         "additionalProperties": false
+      },
+      "CustomerInvoicePaymentStatus": {
+        "type": "string",
+        "enum": ["paid", "issued", "due", "overdue"]
       },
       "CustomerCheckoutNotFoundEncoded": {
         "type": "object",

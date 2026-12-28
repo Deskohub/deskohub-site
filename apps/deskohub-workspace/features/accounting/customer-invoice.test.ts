@@ -315,7 +315,7 @@ describe("customer invoice CSV", () => {
       getCustomerInvoiceStatusLabel("overdue", "cs-CZ")
     );
     expect(czechPartiallyCredited.slice(5, 7)).toEqual([
-      getCustomerInvoiceStatusLabel("partially_credited", "cs-CZ"),
+      getCustomerInvoiceStatusLabel("issued", "cs-CZ"),
       partialCreditDocumentNumber,
     ]);
     expect(czechCancelled.slice(5, 7)).toEqual([
@@ -362,20 +362,16 @@ describe("customer invoice CSV", () => {
       cancellation,
     });
 
-    // Unpaid invoice with partial credit keeps its due date until marked paid.
+    // Unpaid invoice with partial credit keeps its due date and overdue status until marked paid.
     expect(unpaidPartiallyCredited.paymentStatus).toBe("overdue");
-    expect(getCustomerInvoiceStatus(unpaidPartiallyCredited)).toBe(
-      "partially_credited"
-    );
+    expect(getCustomerInvoiceStatus(unpaidPartiallyCredited)).toBe("overdue");
     expect(unpaidPartiallyCredited.dueDate).toBe(date("2026-09-01"));
     expect(unpaidPartiallyCredited.creditedTotal.amount).toBe("150.50");
     expect(unpaidPartiallyCredited.remainingTotal.amount).toBe("300.00");
 
-    // Once marked paid, dueDate clears while credited and remaining stay accurate.
+    // Once marked paid, status is paid and dueDate clears while credited and remaining stay accurate.
     expect(paidPartiallyCredited.paymentStatus).toBe("paid");
-    expect(getCustomerInvoiceStatus(paidPartiallyCredited)).toBe(
-      "partially_credited"
-    );
+    expect(getCustomerInvoiceStatus(paidPartiallyCredited)).toBe("paid");
     expect(paidPartiallyCredited.dueDate).toBeNull();
     expect(paidPartiallyCredited.creditedTotal.amount).toBe("250.50");
     expect(paidPartiallyCredited.remainingTotal.amount).toBe("200.00");
@@ -399,18 +395,21 @@ describe("customer invoice CSV", () => {
       .filter((row) => row.length > 0)
       .map((row) => row.split(","));
     expect(csvRows[0]?.[2]).toBe("2026-09-01");
+    expect(csvRows[0]?.[5]).toBe("Overdue");
     expect(csvRows[0]?.slice(6)).toEqual([
       "WS-OD-2026-000011",
       "150.50",
       "300.00",
     ]);
     expect(csvRows[1]?.[2]).toBe("");
+    expect(csvRows[1]?.[5]).toBe("Paid");
     expect(csvRows[1]?.slice(6)).toEqual([
       "WS-OD-2026-000011; WS-OD-2026-000012",
       "250.50",
       "200.00",
     ]);
     expect(csvRows[2]?.[2]).toBe("");
+    expect(csvRows[2]?.[5]).toBe("Cancelled");
     expect(csvRows[2]?.slice(6)).toEqual([
       `WS-OD-2026-000011; WS-OD-2026-000012; ${correctiveDocumentNumber}`,
       "450.5",
