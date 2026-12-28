@@ -76,6 +76,11 @@ mock.module("next/root-params", () => ({
   locale: () => Promise.resolve("en-US"),
 }));
 const nextServer = await import("next/server");
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: async () => new Headers(),
+}));
 mock.module("next/server", () => ({
   ...nextServer,
   connection: () => Promise.resolve(),
