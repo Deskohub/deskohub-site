@@ -41,6 +41,7 @@ import {
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { PassReminderReads } from "@/features/passes/backend/pass-reminder-reads.service";
 import { ReservationActivitySweep } from "@/features/reservation/backend/reservation-activity-sweep.service";
+import { ReservationVisits } from "@/features/reservation/backend/reservation-visits.service";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
@@ -415,7 +416,7 @@ export const automationScenarioLayer = async (input: {
   const withFacts = Layer.merge(database, evaluationFacts);
   const engine = automationEngineTestLayer({
     database: input.database,
-    dotypos: input.dotypos.layer,
+    visits: ReservationVisits.Default.pipe(Layer.provide(base)),
     queue: input.queue,
     handlers,
     ...(input.limits && { limits: input.limits }),

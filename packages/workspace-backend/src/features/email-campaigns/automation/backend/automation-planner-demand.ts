@@ -63,8 +63,8 @@ export const plannerDemand = Effect.fn("AutomationPlanner.demand")(function* (
   kinds: readonly AutomationWorkUnitKind[],
   source: "health" | "wake"
 ) {
-  const visits = yield* visitDemand(db);
   const cursors = yield* db.select().from(customerEventSweeps);
+  const visits = yield* visitDemand(db, cursors, at);
   const pages = cursors.flatMap(
     ({ source, windowStartsAt, windowEndsAt, nextPage, updatedAt }) =>
       windowStartsAt && windowEndsAt && nextPage
@@ -99,13 +99,9 @@ export const plannerDemand = Effect.fn("AutomationPlanner.demand")(function* (
     const open = yield* PassReminderWritesOpen;
     if (yield* open) pages.push(...reminders.flat());
   }
-  const clock = cursors.find(
-    (cursor) => cursor.source === "reservation-activity"
-  );
   const [work] = yield* outstandingWork(db, at, kinds, pages);
   return {
     visits,
-    clock,
     cursors,
     lookupFailedAt: work?.lookupFailedAt ?? null,
     lastPlannedAt: work?.lastPlannedAt ?? null,
@@ -124,17 +120,7 @@ export const nextPlannerNeed = Effect.fn("AutomationPlanner.nextPlannerNeed")(
     visits: ReservationVisits["Service"]
   ) {
     const local = yield* plannerDemand(db, at, kinds, "wake");
-    // Only the open page can advance the clock. Its existing unit, claim
-    // or backoff owns the next deadline, even when a later visit is due.
-    if (!local.clock || local.clock.nextPage !== null) return local.need;
-    const visit = yield* nextVisitNeed(
-      db,
-      visits,
-      local.visits,
-      local.clock.sweptUntil,
-      at,
-      local
-    );
+    const visit = yield* nextVisitNeed(db, visits, local.visits, at, local);
     return combineNeeds([local.need, visit]);
   }
 );

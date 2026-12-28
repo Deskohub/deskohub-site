@@ -164,7 +164,9 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
    delete from customer_accounts where id='frozen-account';
    update email_campaigns set status='paused' where status='active';`);
     await pool.query(
-      "update customer_event_sweeps set swept_until=$1,window_starts_at=null,window_ends_at=null,next_page=null",
+      `insert into customer_event_sweeps(source,swept_until)
+        values ('reservation-activity',$1),('reservation-activity-reconcile',$1)
+        on conflict (source) do update set swept_until=$1,window_starts_at=null,window_ends_at=null,next_page=null`,
       [now.toString()]
     );
   });
@@ -299,6 +301,169 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       expect(await read(late)).toEqual(expired);
     });
   }
+  const checkAt = Temporal.Instant.from("2027-01-11T09:30:00Z");
+  const openCursor = async (
+    source: "reservation-activity" | "reservation-activity-reconcile",
+    at: Temporal.Instant,
+    failed = false
+  ) => {
+    const endsAt = failed
+      ? at.subtract({ hours: 25 })
+      : at.subtract({ minutes: 45 });
+    const startsAt = endsAt.subtract({ hours: 1 });
+    await pool.query(
+      "update customer_event_sweeps set swept_until=$2,window_starts_at=$2,window_ends_at=$3,next_page=1,updated_at=$3 where source=$1",
+      [source, startsAt.toString(), endsAt.toString()]
+    );
+    await unit({
+      kind: "sweep-page",
+      key: plannedSweepPage({ source, window: { startsAt, endsAt }, page: 1 })
+        .key,
+      createdAt: failed ? endsAt : at,
+      ...(failed
+        ? { status: "failed", settledAt: at }
+        : {
+            status: "claimed",
+            claimId: crypto.randomUUID(),
+            claimExpiresAt: at.add({ minutes: 45 }),
+          }),
+    });
+    if (failed)
+      await pool.query(
+        "update email_campaign_automation_work_units set failures=7 where status='failed'"
+      );
+  };
+
+  for (const clock of ["idle", "progressing", "aged out", "missing"] as const) {
+    for (const reconcile of [
+      "eligible",
+      "next hour",
+      "open",
+      "missing",
+    ] as const) {
+      for (const visit of [
+        "future",
+        "just due",
+        "overdue",
+        "captured",
+      ] as const) {
+        test(`visit windows: clock ${clock}, reconcile ${reconcile}, ${visit}`, async () => {
+          await seed({ _tag: "ReservationFinished" });
+          const finish = checkAt.add({
+            minutes: { future: 15, "just due": 0, overdue: -15, captured: -15 }[
+              visit
+            ],
+          });
+          const id = await book(now, finish);
+          if (visit === "captured") {
+            await Effect.runPromise(
+              db.insert(customerEvents).values({
+                kind: "reservation-finished",
+                occurredAt: finish,
+                recordedAt: finish,
+                automationProcessedAt: finish,
+                workspaceReservationId: id,
+                dotyposCustomerId: customer,
+              })
+            );
+          }
+          if (clock === "missing")
+            await pool.query(
+              "delete from customer_event_sweeps where source='reservation-activity'"
+            );
+          if (clock === "progressing" || clock === "aged out")
+            await openCursor(
+              "reservation-activity",
+              checkAt,
+              clock === "aged out"
+            );
+          if (reconcile === "missing")
+            await pool.query(
+              "delete from customer_event_sweeps where source='reservation-activity-reconcile'"
+            );
+          if (reconcile === "open")
+            await openCursor("reservation-activity-reconcile", checkAt);
+          if (reconcile === "eligible")
+            await pool.query(
+              "update customer_event_sweeps set swept_until=$1 where source='reservation-activity-reconcile'",
+              [now.subtract({ hours: 1 }).toString()]
+            );
+
+          // Both live claims last beyond the next hour. The aged page is
+          // backed off until 10:30 and has no recovery wake of its own.
+          const page =
+            clock === "progressing" || reconcile === "open"
+              ? checkAt.add({ minutes: 45 }).toString()
+              : null;
+          const tick = visit === "future" ? finish : checkAt;
+          let capture: Temporal.Instant | null = null;
+          if (visit !== "captured") {
+            if (clock === "idle" || reconcile === "eligible") capture = tick;
+            else if (reconcile === "next hour")
+              capture = checkAt.add({ minutes: 30 });
+          }
+          expect(await need(checkAt)).toBe(capture?.toString() ?? page);
+          const attempts =
+            capture && Temporal.Instant.compare(capture, tick) > 0
+              ? [tick, capture]
+              : [tick];
+          for (const at of attempts) {
+            const shouldCapture = capture === at;
+            const summary = await plan(at);
+            expect(summary.sweepPagesPlanned > 0).toBe(shouldCapture);
+            await drain(at);
+            const recorded = await pool.query(
+              "select 1 from customer_events where kind='reservation-finished' and workspace_reservation_id=$1",
+              [id]
+            );
+            expect(recorded.rows).toHaveLength(
+              visit === "captured" || shouldCapture ? 1 : 0
+            );
+            if (!shouldCapture)
+              expect(await need(at)).toBe(capture?.toString() ?? page);
+          }
+        });
+      }
+    }
+  }
+
+  test("an edit preserves a moved visit behind the clock until the hourly lookback can capture it", async () => {
+    const { campaignId } = await seed({ _tag: "ReservationFinished" });
+    const finish = checkAt.subtract({ minutes: 15 });
+    await book(now, finish);
+    const versionId = await seedAutomationVersion(db, {
+      campaignId,
+      versionNumber: 2,
+      activatedAt: finish.add({ minutes: 1 }),
+      purpose: "marketing",
+      flow: automationFlowOf(),
+    });
+    await pool.query(
+      "update email_campaign_automations set active_version_id=$1 where campaign_id=$2",
+      [versionId, campaignId]
+    );
+    await pool.query("update customer_event_sweeps set swept_until=$1", [
+      checkAt.toString(),
+    ]);
+    const hour = checkAt.add({ minutes: 30 });
+    expect(await need(checkAt)).toBe(hour.toString());
+    expect((await plan(checkAt)).sweepPagesPlanned).toBe(0);
+    expect((await plan(hour)).sweepPagesPlanned).toBe(2);
+    await drain(hour);
+    expect((await plan(hour)).intake.unitsPlanned).toBe(1);
+  });
+
+  test("reconciliation cannot recover a visit outside its next lookback", async () => {
+    const hour = checkAt.add({ minutes: 30 });
+    const old = hour.subtract({ hours: 24 });
+    await seed({ _tag: "ReservationFinished" }, old.subtract({ hours: 1 }));
+    await book(old.subtract({ minutes: 30 }), old);
+    await openCursor("reservation-activity", checkAt, true);
+    expect(await need(checkAt)).toBeNull();
+    expect((await plan(hour)).sweepPagesPlanned).toBe(0);
+    expect(await need(hour)).toBeNull();
+  });
+
   test("recovery limit: an open page determines the retry for a blocked visit", async () => {
     await seed({ _tag: "ReservationFinished" });
     await book(now, now.add({ minutes: 7 }));
@@ -594,6 +759,15 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
         await pool.query("update customer_event_sweeps set swept_until=$1", [
           activatedAt.toString(),
         ]);
+      },
+    },
+    {
+      name: "a failed clock page with an independent hourly lookback",
+      outstanding: 2,
+      seed: async () => {
+        await seed({ _tag: "ReservationFinished" });
+        await book(now.subtract({ minutes: 30 }), now.subtract({ minutes: 2 }));
+        await openCursor("reservation-activity", now, true);
       },
     },
     {
