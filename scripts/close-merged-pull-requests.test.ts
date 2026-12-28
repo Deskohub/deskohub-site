@@ -34,10 +34,10 @@ const git = (directory: string, ...args: string[]) => {
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_AUTHOR_NAME: "Test",
-      GIT_AUTHOR_EMAIL: "test@example.com",
+      GIT_AUTHOR_EMAIL: "test",
       GIT_AUTHOR_DATE: date,
       GIT_COMMITTER_NAME: "Test",
-      GIT_COMMITTER_EMAIL: "test@example.com",
+      GIT_COMMITTER_EMAIL: "test",
       GIT_COMMITTER_DATE: date,
     },
   });
