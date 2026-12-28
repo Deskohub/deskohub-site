@@ -23,7 +23,7 @@ export const requiredTemporalApis = {
   Duration: {
     static: ["from"],
     methods: ["toJSON", "toLocaleString", "toString", "total"],
-    getters: ["days"],
+    getters: ["days", "seconds"],
   },
   Instant: {
     static: [
