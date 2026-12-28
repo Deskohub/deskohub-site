@@ -4,6 +4,7 @@ import {
   DotyposReservationIdSchema,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { testEmailAddress } from "@deskohub/test-email";
 import type { AutomationTrigger } from "@deskohub/workspace-admin-api";
 import { noRecoveryNeeded } from "@deskohub/workspace-backend/db/recovery-need";
 import { makeWriteWake } from "@deskohub/workspace-backend/db/recovery-wake";
@@ -527,8 +528,8 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
         await pool.query(
           `with account as (
           insert into customer_accounts(id,dotypos_customer_id,created_at) values ('frozen-account','frozen-customer',$1) returning id)
-          insert into auth."user"(id,name,email,email_verified) select id,'Test','frozen@example.test',true from account`,
-          [now.toString()]
+          insert into auth."user"(id,name,email,email_verified) select id,'Test',$2,true from account`,
+          [now.toString(), testEmailAddress("frozen")]
         );
       },
     },
