@@ -131,9 +131,12 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             and(
               eq(orders.kind, "pass-purchase"),
               inArray(paymentAttempts.provider, providers.activeProviders),
-              lte(orders.updatedAt, retryBefore),
               endedPassCard,
-              lte(checks.sweep, input.now)
+              lte(checks.sweep, input.now),
+              or(
+                lte(orders.updatedAt, retryBefore),
+                lte(checks.notificationCheck, input.now)
+              )
             )
           )
           .orderBy(
@@ -144,21 +147,20 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             asc(paymentAttempts.id)
           )
           .limit(input.limit)
-          .for("no key update", { of: orders, skipLocked: true });
-        // The order claim lasts five minutes. Reserve the full hour for held
-        // money even when a provider call fails or the worker dies.
+          .for("no key update", {
+            of: [orders, paymentAttempts],
+            skipLocked: true,
+          });
+        // Claim each ended attempt before releasing the locks. A completed
+        // check can accept new evidence even while the order is cooling down.
         if (ended.length > 0) {
           yield* db
             .update(paymentAttempts)
             .set({ refundCheckedAt: input.now })
             .where(
-              and(
-                inArray(
-                  paymentAttempts.id,
-                  ended.map(({ paymentAttemptId }) => paymentAttemptId)
-                ),
-                endedPassCard,
-                holdsUnsettledProviderMoney
+              inArray(
+                paymentAttempts.id,
+                ended.map(({ paymentAttemptId }) => paymentAttemptId)
               )
             );
         }
@@ -546,7 +548,7 @@ export const nextPassPurchases = Effect.fn("nextPassPurchases")(function* (
   const retry = (origin: Parameters<typeof paymentRetryDue>[1]) =>
     paymentRetryDue(orders.updatedAt, origin, passRetry.minutes);
   const overdue = sql`coalesce(${paymentAttempts.providerOrderCreatedAt}, ${paymentAttempts.createdAt}) + make_interval(mins => ${providerOrderAbandonmentTimeoutMinutes})`;
-  const { notification } = endedCardChecks(db, now);
+  const { notification, notificationCheck } = endedCardChecks(db, now);
   const gift = entryPackGiftInvitations.nextAttemptAt;
   // The job rotates orders.updatedAt even on failure. Use the event that
   // caused a release, including a withdrawal or change on an old pass.
@@ -578,13 +580,7 @@ export const nextPassPurchases = Effect.fn("nextPassPurchases")(function* (
       )
       .where(pendingPassPayment(db, activeProviders)),
     db
-      .select(
-        recoveryNeed(
-          now,
-          sql`greatest(${retry(notification)}, ${notification})`,
-          notification
-        )
-      )
+      .select(recoveryNeed(now, notificationCheck, notification))
       .from(paymentAttempts)
       .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
       .where(

@@ -503,7 +503,13 @@ export const nextInviteeNotices = Effect.fn("nextInviteeNotices")(function* (
   const { db } = yield* WorkspaceDatabase;
   return yield* readNeeds(
     db
-      .select(recoveryNeed(now, reservationInviteeNotices.nextAttemptAt))
+      .select(
+        recoveryNeed(
+          now,
+          reservationInviteeNotices.nextAttemptAt,
+          reservationInviteeNotices.occurredAt
+        )
+      )
       .from(reservationInviteeNotices)
       .where(pending)
   );

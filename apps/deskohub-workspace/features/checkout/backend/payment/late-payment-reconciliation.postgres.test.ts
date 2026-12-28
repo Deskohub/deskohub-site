@@ -25,7 +25,10 @@ import {
   PaymentAttemptRepository,
 } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-attempt.repository";
 import { PaymentRefundRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-refund.repository";
-import { UnreportedPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/unreported-payment.repository";
+import {
+  nextUnreportedPayments,
+  UnreportedPaymentRepository,
+} from "@deskohub/workspace-backend/features/checkout/backend/repositories/unreported-payment.repository";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
@@ -689,13 +692,16 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       }
     );
 
-    test("a failed notification about held money is checked before the hour is up", async () => {
+    test("a fresh notification can reclaim a completed check after two minutes", async () => {
       const payment = await insertEndedCard({ reservation: "cancelled" });
       answers.set(`order-${payment.attemptId}`, "authorized");
       await sweep();
-      await insertUnsettledNotification(payment.attemptId, "failed", -10);
+      await insertUnsettledNotification(payment.attemptId, "failed", -1);
       reportPaid(payment.attemptId);
-      await sweep(15);
+      await sweep(2);
+      expect(lookups).toHaveLength(1);
+      await Promise.all([sweep(3), sweep(3)]);
+      expect(lookups).toHaveLength(2);
       await deliverRecoveries();
       expect(await read(payment)).toMatchObject(refunded);
     });
@@ -736,6 +742,37 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
         reservation: "confirmed",
         payment: "paid",
       });
+    });
+
+    test("a QR-displaced card holding money waits for an hourly sweep unless a notification fails", async () => {
+      const { attemptId } = await insertSharedWindow({
+        reservation: "confirmed",
+        paidByQr: true,
+        cardState: "pending",
+      });
+      answers.set(`order-${attemptId}`, "authorized");
+      const need = () =>
+        run(
+          nextUnreportedPayments(Temporal.Now.instant()).pipe(
+            Effect.provide(services())
+          )
+        );
+      await sweep();
+      expect((await need()).due).toBeNull();
+      await sweep(59);
+      expect(lookups).toHaveLength(1);
+      await sweep(60);
+      expect(lookups).toHaveLength(2);
+      const before = Temporal.Now.instant().add({
+        minutes: 63,
+      }).epochMilliseconds;
+      await insertUnsettledNotification(attemptId, "failed", -61);
+      const due = (await need()).due;
+      expect(due).toBeGreaterThanOrEqual(before);
+      expect(due).toBeLessThan(before + 5000);
+      await sweep(63);
+      expect(lookups).toHaveLength(3);
+      expect((await need()).due).toBeNull();
     });
 
     test("leaves a payment that is still open to its own checks", async () => {

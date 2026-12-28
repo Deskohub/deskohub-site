@@ -78,15 +78,17 @@ export const checkPassPayment = Effect.fn("passPurchase.checkPayment")(
         { orderId, paymentAttemptId, problem, mismatches, providerStatus }
       );
     }
-    yield* db
-      .update(paymentAttempts)
-      .set({ refundCheckedAt: checkedAt })
-      .where(
-        and(
-          eq(paymentAttempts.id, paymentAttemptId),
-          ne(paymentAttempts.state, "paid")
-        )
-      );
+    // Ended cards already own a claim. Never overwrite a newer claimant.
+    if (attempt.state === "created" || attempt.state === "pending")
+      yield* db
+        .update(paymentAttempts)
+        .set({ refundCheckedAt: checkedAt })
+        .where(
+          and(
+            eq(paymentAttempts.id, paymentAttemptId),
+            ne(paymentAttempts.state, "paid")
+          )
+        );
     yield* recordUnsettledProviderMoney(db, {
       paymentAttemptId,
       checkedAt,

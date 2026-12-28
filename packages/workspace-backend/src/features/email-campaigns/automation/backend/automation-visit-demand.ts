@@ -1,11 +1,23 @@
 import { automationTickAtOrAfter } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-ticks";
-import { and, count, eq, exists, gt, inArray, min, or, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  exists,
+  gt,
+  inArray,
+  min,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option } from "effect";
 import type { WorkspaceDatabaseClient } from "../../../../db/database.service";
 import {
   noRecoveryNeeded,
   type RecoveryNeed,
+  recoveryRetryMinutes,
 } from "../../../../db/recovery-need";
 import {
   emailCampaignAutomations as automations,
@@ -154,6 +166,20 @@ export const dueVisitCapture = Effect.fn("AutomationPlanner.dueVisitCapture")(
   }
 );
 
+// The hourly reconcile may already have recorded a visit ahead of the
+// clock cursor. Only count occurrences still missing from the outbox.
+const missingOccurrences = Effect.fnUntraced(function* (
+  db: WorkspaceDatabaseClient,
+  occurrences: readonly (SQL | undefined)[]
+) {
+  if (!occurrences.length) return 0;
+  const [captured] = yield* db
+    .select({ n: count() })
+    .from(customerEvents)
+    .where(or(...occurrences));
+  return occurrences.length - (captured?.n ?? 0);
+});
+
 /** A capture check may stop at the first overdue occurrence. Forecasts
  * read every page because provider order does not imply boundary order. */
 const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
@@ -177,11 +203,14 @@ const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
       return noRecoveryNeeded;
     let earliest: Temporal.Instant | null = null;
     let outstanding = 0;
+    let agedOut = 0;
+    const cutoff = at.subtract({ hours: 24 });
     let page: number | undefined = 1;
     while (page !== undefined) {
       const result: Effect.Success<ReturnType<typeof visits.activeDuring>> =
         yield* visits.activeDuring(window, page);
-      const due = [];
+      const due: (SQL | undefined)[] = [];
+      const stale: (SQL | undefined)[] = [];
       for (const visit of result.visits) {
         for (const { kind, at: boundary } of eligible(visit, demand)) {
           if (
@@ -191,7 +220,13 @@ const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
             continue;
           const tick = automationTickAtOrAfter(boundary);
           if (Temporal.Instant.compare(tick, at) <= 0) {
-            due.push(
+            // Keep overdue visits selectable on a sweep, but stop asking
+            // for successors after a day even if the cursor is stuck.
+            const missed =
+              mode === "forecast" && Temporal.Instant.compare(tick, cutoff) <= 0
+                ? stale
+                : due;
+            missed.push(
               and(
                 eq(
                   customerEvents.workspaceReservationId,
@@ -208,25 +243,18 @@ const visitDeadline = Effect.fn("AutomationPlanner.visitDeadline")(
             earliest = tick;
         }
       }
-      // A reconcile window can record an occurrence ahead of the clock
-      // cursor. Only an uncaptured occurrence needs an immediate wake.
-      if (due.length) {
-        const [captured] = yield* db
-          .select({ n: count() })
-          .from(customerEvents)
-          .where(or(...due));
-        const missing = due.length - (captured?.n ?? 0);
-        if (missing > 0) {
-          outstanding += missing;
-          earliest = at;
-          if (mode === "capture") break;
-        }
+      agedOut += yield* missingOccurrences(db, stale);
+      const missing = yield* missingOccurrences(db, due);
+      if (missing > 0) {
+        outstanding += missing;
+        earliest = at;
+        if (mode === "capture") break;
       }
       page = Option.getOrUndefined(result.nextPage);
     }
     return {
-      outstanding,
-      agedOut: 0,
+      outstanding: outstanding + agedOut,
+      agedOut,
       due: earliest?.epochMilliseconds ?? null,
     } satisfies RecoveryNeed;
   },
@@ -281,7 +309,7 @@ export const nextVisitNeed = Effect.fn("AutomationPlanner.nextVisitNeed")(
         retry,
       });
     if (!retry) return { outstanding: 1, agedOut: 1, due: null };
-    const next = at.add({ minutes: 15 });
+    const next = at.add({ minutes: recoveryRetryMinutes });
     return {
       outstanding: 1,
       agedOut: 0,

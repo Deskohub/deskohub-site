@@ -201,7 +201,7 @@ export class UnreportedPaymentRepository extends Context.Service<
                   eq(paymentAttempts.id, input.paymentAttemptId),
                   eq(paymentAttempts.refundCheckedAt, input.checkedAt),
                   // Even an unanswered read of known held money uses its hour.
-                  sql`(${endedCard} and ${holdsUnsettledProviderMoney}) is not true`
+                  sql`(${holdsUnsettledProviderMoney}) is not true`
                 )
               );
           }
@@ -255,12 +255,12 @@ const cardDue = (
     then ${workspaceReservations.reservationHoldExpiresAt} + interval '10 minutes' end) end`;
   const spacing = sql`case when ${paymentAttempts.createdAt} > ${now.subtract({ hours: 24 })}::timestamptz
     or ${holdsUnsettledProviderMoney} then interval '1 hour' else interval '6 hours' end`;
-  // A five-minute claim prevents simultaneous cron and wake reads. An
-  // unanswered lookup releases it; a dead claimant ages out on its own.
+  // A card displaced by a QR payment can still be open at Nexi. Once it
+  // holds money, use the same hourly sweep and notification rules.
   const checks = endedCardChecks(db, now);
-  const endedDue = includeFollowUp ? checks.sweep : checks.notification;
   return sql`case
-    when ${endedCard} and ${endedDue} is not null then greatest(${endedDue}, ${check} + interval '5 minutes')
+    when ${endedCard} or (${displaced} and ${holdsUnsettledProviderMoney})
+      then ${includeFollowUp ? checks.sweep : checks.notificationCheck}
     when ${open} and (${workspaceReservations.paymentState} = 'pending' or (${displaced}))
       and (${paymentAttempts.createdAt} > ${now.subtract({ hours: 7 * 24 })}::timestamptz or ${holdsUnsettledProviderMoney})
       and ${trigger} is not null then greatest(${trigger}, least(${check} + ${spacing}, ${notificationDue(db, check)}))

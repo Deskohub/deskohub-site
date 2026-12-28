@@ -56,8 +56,8 @@ export const recordUnsettledProviderMoney = (
   db
     .update(paymentAttempts)
     .set({
-      endedCheckedAt: sql`case when ${paymentAttempts.state} in ('failed','cancelled','expired')
-        then ${input.checkedAt}::timestamptz else ${paymentAttempts.endedCheckedAt} end`,
+      // Includes an open card displaced when QR settled its order.
+      endedCheckedAt: input.checkedAt,
       lastProviderStatus: input.problem
         ? unsettledProviderMoneyStatuses[input.problem]
         : sql`case when ${holdsUnsettledProviderMoney} then ${input.providerStatus ?? null} else ${paymentAttempts.lastProviderStatus} end`,

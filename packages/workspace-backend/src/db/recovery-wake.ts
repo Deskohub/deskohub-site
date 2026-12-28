@@ -46,7 +46,7 @@ export const makeWriteWake = (
           Effect.as(dueBucket)
         );
     }),
-    Effect.timeout(Duration.seconds(1)),
+    Effect.timeout(Duration.millis(500)),
     Effect.catchCause(() =>
       Effect.logWarning("Recovery wake publication failed").pipe(Effect.as(0))
     )
@@ -85,7 +85,15 @@ export const makeWriteWake = (
             Effect.tap(() => beforeCommit)
           )
         )
-        .pipe(Effect.tap(() => Effect.when(arm, Effect.succeed(retry))));
+        .pipe(
+          // Cloud Run may suspend CPU after the response. This second try is
+          // best effort. Scheduled sweeps cover it if it never runs.
+          Effect.tap(() =>
+            retry
+              ? Effect.forkDetach(arm, { startImmediately: true })
+              : Effect.void
+          )
+        );
     }, Effect.scoped);
 
   return {

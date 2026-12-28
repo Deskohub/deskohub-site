@@ -67,11 +67,6 @@ import {
 } from "./late-payment-money.service";
 import { recoveryClaimTimeout } from "./recovery-claim-timeout";
 
-export {
-  latePaymentRecoveryMaxExecutionSeconds,
-  recoveryClaimTimeout,
-} from "./recovery-claim-timeout";
-
 type TeamReplacement = {
   readonly claim: TeamTableHoldClaim;
   readonly record: DotyposReservation;

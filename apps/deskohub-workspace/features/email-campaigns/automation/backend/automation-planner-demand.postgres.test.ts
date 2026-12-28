@@ -253,7 +253,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     }
   });
 
-  test("an unavailable visit lookup keeps the other jobs running and only requests the quarter-hour retry", async () => {
+  test("an unavailable visit lookup lets other jobs finish and retries within 15 minutes after rounding", async () => {
     await seed({ _tag: "ReservationFinished" });
     await reservation(activatedAt.subtract({ hours: 1000 }));
     await pool.query("update customer_event_sweeps set swept_until=$1", [
@@ -267,7 +267,9 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     );
     const wake = await wakeWithHook();
     try {
-      await wake.run();
+      // Allow one minute for the sweep and exercise a fractional minute
+      // at publication so the successor rounds up to the next bucket.
+      await wake.run(now.add({ minutes: 1, milliseconds: 1 }));
       expect(wake.tasks.published().map((task) => task.message)).toEqual([
         {
           version: 1,
@@ -298,7 +300,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       expect(await runEngineAt(forecast, wake.engine, now)).toEqual({
         outstanding: 1,
         agedOut: 0,
-        due: now.add({ minutes: 15 }).epochMilliseconds,
+        due: now.add({ minutes: 13 }).epochMilliseconds,
       });
       restore();
       expect(await runEngineAt(forecast, wake.engine, now)).toEqual(
@@ -337,7 +339,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       {
         version: 1,
         generation: 4,
-        dueBucket: now.add({ minutes: 15 }).epochMilliseconds,
+        dueBucket: now.add({ minutes: 13 }).epochMilliseconds,
       },
     ]);
   });
@@ -421,6 +423,27 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       expect(await need(late)).toBeNull();
     });
   }
+
+  test("a stuck visit cursor ages out by the missed tick without hiding tomorrow's finish", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    const tick = Temporal.Instant.from("2027-01-11T09:15:00Z");
+    await book(now, tick);
+    const nextDay = tick.add({ hours: 24 });
+    expect(await need(nextDay.subtract({ seconds: 1 }))).toBe(
+      nextDay.subtract({ seconds: 1 }).toString()
+    );
+    expect(await read(nextDay)).toEqual({
+      due: null,
+      outstanding: 1,
+      agedOut: 1,
+    });
+    await book(nextDay, nextDay.add({ minutes: 8 }));
+    expect(await read(nextDay)).toEqual({
+      due: nextDay.add({ minutes: 15 }).epochMilliseconds,
+      outstanding: 2,
+      agedOut: 1,
+    });
+  });
 
   test("a lagging clock cursor never re-arms a visit already captured by reconciliation", async () => {
     await seed({ _tag: "ReservationFinished" });
@@ -564,7 +587,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
         })
       );
     const restore = fail();
-    expect(await need()).toBe(now.add({ minutes: 15 }).toString());
+    expect(await need()).toBe(now.add({ minutes: 13 }).toString());
     await unit({ kind: "deliver", status: "enqueued", enqueuedAt: now });
     expect(await need()).toBe(
       now.add({ minutes: 10, milliseconds: 1 }).toString()
@@ -578,7 +601,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     restore();
     expect(await need(nextDay)).toBeNull();
     fail();
-    expect(await need(nextDay)).toBe(nextDay.add({ minutes: 15 }).toString());
+    expect(await need(nextDay)).toBe(nextDay.add({ minutes: 13 }).toString());
   });
 
   test("a version edit still covers the last unswept visit before the edit", async () => {
@@ -608,7 +631,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
   test("missing captures trigger reconciliation even before there is an outbox event", async () => {
     await seed({ _tag: "ReservationBooked" });
     await reservation(now);
-    expect(await need()).toBe(now.add({ minutes: 15 }).toString());
+    expect(await need()).toBe(now.add({ minutes: 13 }).toString());
     expect((await plan()).eventsReconciled).toBe(1);
     expect(await need()).toBe("2027-01-11T09:15:00Z");
   });
@@ -635,7 +658,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     await pool.query("update email_campaigns set status='paused' where id=$1", [
       automation.campaignId,
     ]);
-    expect(await need()).toBe(now.add({ minutes: 15 }).toString());
+    expect(await need()).toBe(now.add({ minutes: 13 }).toString());
     expect((await plan()).intake.withdrawnRuns).toBe(1);
     expect(await need()).toBeNull();
   });
@@ -715,7 +738,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
         "update email_campaign_automation_runs set step_id=$1, phase='ready'",
         [step]
       );
-      expect(await need()).toBe(now.add({ minutes: 15 }).toString());
+      expect(await need()).toBe(now.add({ minutes: 13 }).toString());
     }
     await Effect.runPromise(
       db.insert(fires).values({
@@ -732,6 +755,31 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     expect(await need()).toBe(now.add({ hours: 1 }).toString());
   });
 
+  test("overdue run steps stop asking for retries after a day at the same step", async () => {
+    const automation = await seedFlowAutomation(db, {
+      activatedAt,
+      flow: automationFlowOf(),
+    });
+    await seedAutomationRun(db, {
+      ...automation,
+      customerId: customer,
+      stepId: "send",
+      phase: "ready",
+      stepEnteredAt: now,
+      dueAt: now,
+    });
+    expect(await read()).toEqual({
+      due: now.add({ minutes: 13 }).epochMilliseconds,
+      outstanding: 1,
+      agedOut: 0,
+    });
+    expect(await read(now.add({ hours: 24 }))).toEqual({
+      due: null,
+      outstanding: 1,
+      agedOut: 1,
+    });
+  });
+
   test("a lost enqueue, live claim and planned preview compete independently with stale work", async () => {
     await unit({
       kind: "deliver",
@@ -742,7 +790,7 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     expect(await read()).toEqual({ due: null, outstanding: 1, agedOut: 1 });
     await unit({ kind: "preview", status: "planned" });
     expect(await read()).toMatchObject({ outstanding: 2, agedOut: 1 });
-    expect(await need()).toBe(now.add({ minutes: 15 }).toString());
+    expect(await need()).toBe(now.add({ minutes: 13 }).toString());
     await unit({ kind: "deliver", status: "enqueued", enqueuedAt: now });
     expect(await need()).toBe(
       now.add({ minutes: 10, milliseconds: 1 }).toString()
@@ -763,13 +811,23 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       "update customer_event_sweeps set window_starts_at=$1,window_ends_at=$2,next_page=1,updated_at=$2 where source='reservation-activity'",
       [activatedAt.toString(), now.toString()]
     );
-    expect(await need()).toBe(now.add({ minutes: 15 }).toString());
+    expect(await need()).toBe(now.add({ minutes: 13 }).toString());
     await plan();
     await pool.query(
       "update email_campaign_automation_work_units set status='failed',settled_at=$1,failures=3,created_at=$1",
       [now.toString()]
     );
     expect(await need()).toBe(now.add({ minutes: 4 }).toString());
+    const nextDay = now.add({ hours: 24 });
+    await pool.query(
+      "update email_campaign_automation_work_units set settled_at=$1, failures=6",
+      [nextDay.toString()]
+    );
+    expect(await read(nextDay)).toEqual({
+      due: null,
+      outstanding: 1,
+      agedOut: 1,
+    });
     await pool.query(
       "update customer_event_sweeps set window_starts_at=null,window_ends_at=null,next_page=null"
     );

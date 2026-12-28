@@ -11,6 +11,7 @@ import {
 } from "@deskohub/dotypos";
 import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { latePaymentMoneyAnswering } from "@deskohub/workspace-backend/features/checkout/backend/payment/late-payment-money.test-utils";
+import { latePaymentRecoveryMaxExecutionSeconds } from "@deskohub/workspace-backend/features/checkout/backend/payment/recovery-claim-timeout";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Schema } from "effect";
 import type {
@@ -48,10 +49,7 @@ import {
   TableAssignmentUnavailableError,
   WorkspaceTableAssignmentService,
 } from "../reservation/workspace-table-assignment.service";
-import {
-  LatePaymentRecoveryService,
-  latePaymentRecoveryMaxExecutionSeconds,
-} from "./late-payment-recovery.service";
+import { LatePaymentRecoveryService } from "./late-payment-recovery.service";
 
 type OriginalHoldStatus = "NEW" | "CONFIRMED" | "CANCELLED";
 
