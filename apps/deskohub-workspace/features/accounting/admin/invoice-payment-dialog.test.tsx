@@ -34,7 +34,7 @@ const { act, cleanup, fireEvent, render } = await import(
   "@testing-library/react"
 );
 const { m } = await import("@/features/administration/i18n");
-const { InvoiceSettlement } = await import(
+const { formatInvoiceTotal, InvoiceSettlement } = await import(
   "@/features/accounting/invoice-settlement"
 );
 const { invoiceVariableSymbolSchema } = await import(
@@ -80,10 +80,13 @@ const overdue = invoiceAdministrationDetail({
     variableSymbol: invoiceVariableSymbolSchema.make("2026000001"),
   }),
 });
-const renderActions = (invoice = overdue) =>
+const renderActions = (invoice = overdue, remainingAmountLabel?: string) =>
   render(
     <RouteLocaleProvider locale={locale}>
-      <InvoiceDetailActions invoice={invoice} />
+      <InvoiceDetailActions
+        invoice={invoice}
+        remainingAmountLabel={remainingAmountLabel}
+      />
     </RouteLocaleProvider>
   );
 type View = ReturnType<typeof renderActions>;
@@ -212,11 +215,18 @@ test("notes the remaining balance in the mark-as-paid dialog when partial credit
       },
     ],
   });
-  const view = renderActions(partiallyCredited);
+  const remainingAmountLabel = formatInvoiceTotal(
+    { amount: "700.00", currency: "CZK" },
+    locale
+  );
+  const view = renderActions(partiallyCredited, remainingAmountLabel);
   openDialog(view);
 
-  expect(view.getByRole("dialog").textContent).toContain("700");
+  expect(view.getByRole("dialog").textContent).toContain(remainingAmountLabel);
   expect(view.getByRole("dialog").textContent).toContain(
-    "Remaining balance after partial credit notes"
+    m.accountingInvoiceMarkPaidRemainingNote(
+      { remainingAmount: remainingAmountLabel },
+      { locale }
+    )
   );
 });

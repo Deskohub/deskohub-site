@@ -63,8 +63,12 @@ mock.module("@/features/i18n/server/request-locale", () => ({
   getRequestLocale: () => Promise.resolve(locale),
 }));
 
-const { cleanup, render } = await import("@testing-library/react");
-const { InvoiceSettlement } = await import(
+// react-dom decides how to synthesize events while it is evaluated, so the
+// DOM environment must exist before @testing-library/react loads.
+registerWorkspaceComponentTestEnv();
+
+const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { formatInvoiceTotal, InvoiceSettlement } = await import(
   "@/features/accounting/invoice-settlement"
 );
 const { m } = await import("@/features/administration/i18n");
@@ -107,7 +111,6 @@ const definition = (
 
 describe("InvoiceAdministrationDetailScreen", () => {
   beforeAll(() => {
-    registerWorkspaceComponentTestEnv();
     workspaceUseAction.mockImplementation(() => ({
       execute: mock(),
       isExecuting: false,
@@ -230,15 +233,23 @@ describe("InvoiceAdministrationDetailScreen", () => {
       }),
     });
     const view = await renderDetail(unpaid);
-    expect(
-      button(view, m.accountingInvoiceMarkPaid({}, { locale }))
-    ).not.toBeNull();
+    const markPaidButton = button(
+      view,
+      m.accountingInvoiceMarkPaid({}, { locale })
+    );
+    expect(markPaidButton).not.toBeNull();
+    const expectedRemaining = formatInvoiceTotal(
+      { amount: "700.00", currency: "CZK" },
+      locale
+    );
     expect(
       definition(
         view,
         m.accountingInvoicePartialCreditRemaining({}, { locale })
       )
-    ).toContain("700");
+    ).toBe(expectedRemaining);
+    if (markPaidButton) fireEvent.click(markPaidButton);
+    expect(view.getByRole("dialog").textContent).toContain(expectedRemaining);
 
     view.rerender(
       await detailElement({
@@ -262,7 +273,101 @@ describe("InvoiceAdministrationDetailScreen", () => {
         view,
         m.accountingInvoicePartialCreditRemaining({}, { locale })
       )
-    ).toContain("700");
+    ).toBe(expectedRemaining);
+  });
+
+  test("passes the combined remaining balance to the payment dialog for a repeatedly credited invoice and omits it without partial credits", async () => {
+    const unpaidPlain = invoiceAdministrationDetail({
+      total: "1000.00",
+      paymentStatus: "overdue",
+      settlement: InvoiceSettlement.PaymentRequested({
+        dueDate: plainDateStringSchema.make("2026-09-01"),
+        variableSymbol: invoiceVariableSymbolSchema.make("2026000042"),
+      }),
+    });
+    const plainView = await renderDetail(unpaidPlain);
+    const plainMarkPaid = button(
+      plainView,
+      m.accountingInvoiceMarkPaid({}, { locale })
+    );
+    expect(plainMarkPaid).not.toBeNull();
+    if (plainMarkPaid) fireEvent.click(plainMarkPaid);
+    expect(plainView.getByRole("dialog").textContent).toContain(
+      m.accountingInvoiceMarkPaidDescription({}, { locale })
+    );
+    expect(plainView.getByRole("dialog").textContent).not.toContain("1,000");
+    cleanup();
+
+    const repeatedlyCredited = invoiceAdministrationDetail({
+      total: "1000.00",
+      creditedAmount: "450.50",
+      remainingAmount: "549.50",
+      paymentStatus: "due",
+      settlement: InvoiceSettlement.PaymentRequested({
+        dueDate: plainDateStringSchema.make("2026-09-01"),
+        variableSymbol: invoiceVariableSymbolSchema.make("2026000042"),
+      }),
+      partialCredits: [
+        {
+          id: correctiveDocumentIdSchema.make(
+            "01980000-0000-7000-8000-000000000098"
+          ),
+          documentNumber: "WS-OD-2026-000001",
+          issuedAt: "2026-08-22T10:00:00.000Z",
+          creditedAmount: "300.00",
+          currency: "CZK",
+          cause: "partial_credit",
+          source: "admin-ui",
+          actor: testEmailAddress("invoice-detail-operator"),
+          pdfUrl:
+            "/admin/invoices/01980000-0000-7000-8000-000000000042/credit-notes/01980000-0000-7000-8000-000000000098/pdf",
+          notices: {
+            customer: "accepted",
+            internal: "accepted",
+            needsAttention: false,
+          },
+        },
+        {
+          id: correctiveDocumentIdSchema.make(
+            "01980000-0000-7000-8000-000000000099"
+          ),
+          documentNumber: "WS-OD-2026-000002",
+          issuedAt: "2026-08-23T10:00:00.000Z",
+          creditedAmount: "150.50",
+          currency: "CZK",
+          cause: "partial_credit",
+          source: "admin-ui",
+          actor: testEmailAddress("invoice-detail-operator"),
+          pdfUrl:
+            "/admin/invoices/01980000-0000-7000-8000-000000000042/credit-notes/01980000-0000-7000-8000-000000000099/pdf",
+          notices: {
+            customer: "accepted",
+            internal: "accepted",
+            needsAttention: false,
+          },
+        },
+      ],
+    });
+    const repeatedView = await renderDetail(repeatedlyCredited);
+    const expectedRemaining = formatInvoiceTotal(
+      { amount: "549.50", currency: "CZK" },
+      locale
+    );
+    expect(
+      definition(
+        repeatedView,
+        m.accountingInvoicePartialCreditRemaining({}, { locale })
+      )
+    ).toBe(expectedRemaining);
+    const repeatedMarkPaid = button(
+      repeatedView,
+      m.accountingInvoiceMarkPaid({}, { locale })
+    );
+    expect(repeatedMarkPaid).not.toBeNull();
+    if (repeatedMarkPaid) fireEvent.click(repeatedMarkPaid);
+    expect(repeatedView.getByRole("dialog").textContent).toContain(
+      expectedRemaining
+    );
   });
 
   test("shows the payment date of a paid invoice and the legacy actor without one", async () => {

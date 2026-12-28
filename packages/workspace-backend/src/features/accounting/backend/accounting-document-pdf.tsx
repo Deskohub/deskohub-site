@@ -355,8 +355,8 @@ const styles = StyleSheet.create({
   },
   creditSummaryAmount: {
     fontSize: 9,
-    minWidth: 120,
     textAlign: "right",
+    width: 120,
   },
   totalLine: {
     alignItems: "center",

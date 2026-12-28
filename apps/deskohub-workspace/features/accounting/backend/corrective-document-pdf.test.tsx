@@ -37,6 +37,8 @@ const correct = (
   cause: CorrectiveDocument["cause"] = "invoice_cancellation",
   sequence = 7,
   options?: {
+    readonly actor?: Parameters<typeof makeCorrectiveDocument>[0]["actor"];
+    readonly eventAt?: Temporal.Instant;
     readonly recordedPayment?: {
       readonly paidOn: ReturnType<typeof plainDateStringSchema.make>;
     } | null;
@@ -56,7 +58,7 @@ const correct = (
       recordedPayment: options?.recordedPayment ?? null,
     },
     cause,
-    actor: {
+    actor: options?.actor ?? {
       source: "admin-ui",
       administrator: {
         accountId: customerAccountIdSchema.make("synthetic-administrator"),
@@ -65,6 +67,7 @@ const correct = (
     },
     documentNumber: formatCorrectiveDocumentNumber({ year: 2026, sequence }),
     issuedAt: Temporal.Instant.from("2026-11-15T10:00:00Z"),
+    ...(options?.eventAt !== undefined && { eventAt: options.eventAt }),
     ...(options?.partialCreditAmount !== undefined && {
       partialCreditAmount: options.partialCreditAmount,
     }),
@@ -234,6 +237,202 @@ describe("corrective document PDF", () => {
         getCorrectiveDocumentSettlementSentence(doc)
       );
     }
+  });
+
+  test.each(
+    supportedLocales.flatMap((locale) => [
+      {
+        name: `${locale} partial credit, unpaid manual`,
+        document: correct(
+          makeTestManualInvoiceDocument(locale, "1000.00"),
+          "partial_credit",
+          21,
+          { partialCreditAmount: "125.50" }
+        ),
+        expectedKind: "invoice-partial-credit" as const,
+        expectedTotal: "-125.5",
+        expectedSettlement: "nothing_due" as const,
+      },
+      {
+        name: `${locale} partial credit, paid manual`,
+        document: correct(paidManual(locale), "partial_credit", 22, {
+          partialCreditAmount: "125.50",
+        }),
+        expectedKind: "invoice-partial-credit" as const,
+        expectedTotal: "-125.5",
+        expectedSettlement: "refund_due" as const,
+      },
+      {
+        name: `${locale} partial credit, customer withdrawal`,
+        document: correct(
+          makeCoworkInvoiceDocument(locale, { businessBuyer: true }),
+          "customer_withdrawal",
+          23,
+          {
+            actor: { source: "customer-withdrawal" },
+            partialCreditAmount: "100.00",
+          }
+        ),
+        expectedKind: "invoice-partial-credit" as const,
+        expectedTotal: "-100",
+        expectedSettlement: "refund_due" as const,
+      },
+    ])
+  )(
+    "renders partial-credit variant ($name) with negated amount and matching settlement",
+    async ({ document, expectedKind, expectedSettlement, expectedTotal }) => {
+      const file = await render(document);
+      const { pageCount, text } = await extractPdfText(file.bytes);
+      const presentation = getCorrectiveDocumentPresentation(document);
+
+      expect(document.documentKind).toBe(expectedKind);
+      expect(document.total).toBe(expectedTotal);
+      expect(document.lines).toHaveLength(1);
+      expect(document.lines[0]?.amount).toBe(expectedTotal);
+      expect(document.settlement).toBe(expectedSettlement);
+      expect(presentation.total.startsWith("−")).toBe(true);
+      expect(presentation.lines[0]?.amount).toBe(presentation.total);
+      expect(file.fileName).toBe(`${document.documentNumber}.pdf`);
+      expect(Buffer.from(file.bytes.subarray(0, 5)).toString()).toBe("%PDF-");
+      expect(pageCount).toBe(1);
+      for (const shown of [
+        document.documentNumber,
+        document.correctedInvoice.invoiceNumber,
+        presentation.total,
+      ]) {
+        expect(text).toContain(shown);
+      }
+      if (getLocaleDefinition(document.locale).script !== "latin") return;
+      for (const shown of [
+        presentation.title,
+        presentation.status.toLocaleUpperCase(document.locale),
+        presentation.reference,
+        presentation.settlement,
+        ...presentation.lines.map((line) => line.description),
+        ...presentation.lines.map((line) => line.amount),
+        ...presentation.factColumns.flat().map((fact) => fact.value),
+      ]) {
+        expect(text).toContain(shown);
+      }
+    }
+  );
+
+  test("reverses only the uncredited balance after multiple prior partial credits for both paid and unpaid invoices", async () => {
+    const invoice = makeTestManualInvoiceDocument("en-US", "1000.00");
+    const prior1 = formatCorrectiveDocumentNumber({ year: 2026, sequence: 31 });
+    const prior2 = formatCorrectiveDocumentNumber({ year: 2026, sequence: 32 });
+    const priorPartialCredits = [
+      { documentNumber: prior1, creditedAmount: "300.25" },
+      { documentNumber: prior2, creditedAmount: "149.75" },
+    ] as const;
+
+    const unpaidRemaining = correct(invoice, "invoice_cancellation", 33, {
+      priorPartialCredits,
+    });
+    const paidRemaining = correct(invoice, "invoice_cancellation", 34, {
+      recordedPayment: { paidOn: plainDateStringSchema.make("2026-09-10") },
+      priorPartialCredits,
+    });
+    const plainCancel = correct(invoice, "invoice_cancellation", 35);
+
+    expect(unpaidRemaining.documentKind).toBe("invoice-cancellation");
+    expect(unpaidRemaining.settlement).toBe("nothing_due");
+    expect(unpaidRemaining.total).toBe("-550");
+    expect(unpaidRemaining.lines).toHaveLength(1);
+    expect(unpaidRemaining.lines[0]?.amount).toBe("-550");
+    expect(unpaidRemaining.priorCorrectiveDocumentNumbers).toEqual([
+      prior1,
+      prior2,
+    ]);
+
+    expect(paidRemaining.documentKind).toBe("invoice-cancellation");
+    expect(paidRemaining.settlement).toBe("refund_due");
+    expect(paidRemaining.total).toBe("-550");
+    expect(paidRemaining.lines).toHaveLength(1);
+    expect(paidRemaining.lines[0]?.amount).toBe("-550");
+    expect(paidRemaining.priorCorrectiveDocumentNumbers).toEqual([
+      prior1,
+      prior2,
+    ]);
+
+    const plainPresentation = getCorrectiveDocumentPresentation(plainCancel);
+    for (const doc of [unpaidRemaining, paidRemaining]) {
+      const presentation = getCorrectiveDocumentPresentation(doc);
+      expect(presentation.reference).not.toBe(plainPresentation.reference);
+      expect(presentation.reference).toContain(prior1);
+      expect(presentation.reference).toContain(prior2);
+
+      const { bytes } = await render(doc);
+      const { pageCount, text } = await extractPdfText(bytes);
+      expect(pageCount).toBe(1);
+      expect(text).toContain(doc.documentNumber);
+      expect(text).toContain(prior1);
+      expect(text).toContain(prior2);
+      expect(text).toContain(presentation.total);
+      expect(text).not.toContain(plainPresentation.total);
+      expect(text).toContain(presentation.settlement);
+    }
+  });
+
+  test("distinguishes partial-credit presentation, causes, VAT note, and distinct event date from full cancellation", async () => {
+    const invoice = makeCoworkInvoiceDocument("cs-CZ");
+    const fullCancel = correct(invoice, "invoice_cancellation", 41);
+    const adminPartial = correct(invoice, "partial_credit", 42, {
+      partialCreditAmount: "100.00",
+    });
+    const withdrawalSameDay = correct(invoice, "customer_withdrawal", 43, {
+      actor: { source: "customer-withdrawal" },
+      eventAt: Temporal.Instant.from("2026-11-15T06:00:00Z"),
+      partialCreditAmount: "100.00",
+    });
+    const withdrawalEarlierDay = correct(invoice, "customer_withdrawal", 44, {
+      actor: { source: "customer-withdrawal" },
+      eventAt: Temporal.Instant.from("2026-11-12T12:00:00Z"),
+      partialCreditAmount: "100.00",
+    });
+
+    const fullPresentation = getCorrectiveDocumentPresentation(fullCancel);
+    const adminPresentation = getCorrectiveDocumentPresentation(adminPartial);
+    const sameDayPresentation =
+      getCorrectiveDocumentPresentation(withdrawalSameDay);
+    const earlierDayPresentation =
+      getCorrectiveDocumentPresentation(withdrawalEarlierDay);
+
+    expect(adminPresentation.status).not.toBe(fullPresentation.status);
+    expect(adminPresentation.reference).not.toBe(fullPresentation.reference);
+    expect(adminPresentation.settlement).not.toBe(fullPresentation.settlement);
+    expect(sameDayPresentation.lines[0]?.description).not.toBe(
+      adminPresentation.lines[0]?.description
+    );
+    expect(sameDayPresentation.factColumns[1].at(-1)?.value).not.toBe(
+      adminPresentation.factColumns[1].at(-1)?.value
+    );
+
+    expect(sameDayPresentation.factColumns[1]).toHaveLength(2);
+    expect(earlierDayPresentation.factColumns[1]).toHaveLength(3);
+    const eventDateFact = earlierDayPresentation.factColumns[1][1];
+    expect(eventDateFact).toBeDefined();
+
+    const { bytes } = await render(withdrawalEarlierDay);
+    const parsed = await extractPdfText(bytes);
+    expect(parsed.pageCount).toBe(1);
+    expect(parsed.text).toContain(eventDateFact?.value ?? "");
+    expect(parsed.text).toContain(earlierDayPresentation.total);
+
+    const vatPayerPartial = correct(
+      { ...invoice, supplier: { ...invoice.supplier, vatStatus: "vat-payer" } },
+      "partial_credit",
+      45,
+      { partialCreditAmount: "100.00" }
+    );
+    expect(adminPresentation.vatStatement).toBeDefined();
+    expect(
+      getCorrectiveDocumentPresentation(vatPayerPartial).vatStatement
+    ).toBeUndefined();
+    const vatPayerText = (
+      await extractPdfText((await render(vatPayerPartial)).bytes)
+    ).text;
+    expect(vatPayerText).not.toContain(adminPresentation.vatStatement ?? "");
   });
 
   test("prints every amount negated", () => {

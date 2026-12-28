@@ -71,10 +71,28 @@ async function InvoiceDetailContent({
   const { invoiceId } = await params;
   const invoice = await loadInvoiceAdministrationDetail(invoiceId);
   const chain = await loadInvoiceAdministrationChainLinks(invoice);
+  const remainingAmountLabel =
+    invoice.cancellation === null &&
+    invoice.partialCredits &&
+    invoice.partialCredits.length > 0 &&
+    invoice.remainingAmount
+      ? formatInvoiceTotal(
+          {
+            amount: invoice.remainingAmount,
+            currency: invoice.currency,
+          },
+          locale
+        )
+      : undefined;
   return (
     <AdministrationPage>
       <AdministrationPageHeader
-        actions={<InvoiceDetailActions invoice={invoice} />}
+        actions={
+          <InvoiceDetailActions
+            invoice={invoice}
+            remainingAmountLabel={remainingAmountLabel}
+          />
+        }
         description={m.accountingInvoiceDetailDescription(
           {
             customerName: invoice.customerName,
@@ -128,28 +146,16 @@ async function InvoiceDetailContent({
                   <InvoiceStatusBadges invoice={invoice} />
                 </dd>
               </div>
-              {invoice.cancellation === null &&
-                invoice.partialCredits &&
-                invoice.partialCredits.length > 0 &&
-                invoice.remainingAmount && (
-                  <div>
-                    <dt className="text-navy-blue/60">
-                      {m.accountingInvoicePartialCreditRemaining(
-                        {},
-                        { locale }
-                      )}
-                    </dt>
-                    <dd className="font-mono font-semibold tabular-nums">
-                      {formatInvoiceTotal(
-                        {
-                          amount: invoice.remainingAmount,
-                          currency: invoice.currency,
-                        },
-                        locale
-                      )}
-                    </dd>
-                  </div>
-                )}
+              {remainingAmountLabel && (
+                <div>
+                  <dt className="text-navy-blue/60">
+                    {m.accountingInvoicePartialCreditRemaining({}, { locale })}
+                  </dt>
+                  <dd className="font-mono font-semibold tabular-nums">
+                    {remainingAmountLabel}
+                  </dd>
+                </div>
+              )}
               {InvoiceSettlement.$is("PaymentRequested")(
                 invoice.settlement
               ) && (
