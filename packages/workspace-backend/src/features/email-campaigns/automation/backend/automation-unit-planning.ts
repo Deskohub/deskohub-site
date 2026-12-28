@@ -2,7 +2,7 @@ import { AutomationRunId } from "@deskohub/workspace-admin-api";
 import type { AutomationWorkUnitId } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
 import { automationWorkUnitPriorities } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-work-units";
 import { customerEventIdSchema } from "@deskohub/workspace-domain/shared/backend/customer-events/customer-event";
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { WorkspaceTransaction } from "../../../../db/database.service";
 import {
@@ -15,10 +15,11 @@ import type { PlannedAutomationUnit } from "./automation-unit-handler";
 /**
  * How long a unit that failed n times waits before it is replanned: 1, 2,
  * 4, … minutes, then hourly. The exponent is capped so the interval never
- * overflows. Replanning runs on planner ticks, so a backoff shorter than the
- * cron interval waits for the next tick.
+ * overflows. Only sources that propose the same key can retry it.
  */
 const replanBackoff = sql`least(interval '1 minute' * power(2, least(${units.failures} - 1, 6)), interval '1 hour')`;
+
+export const replanAt = sql`(${units.settledAt} + ${replanBackoff})`;
 
 /** A failed unit that planning returned to `planned`. */
 type ReplannedAutomationUnit = {
@@ -56,6 +57,7 @@ export const planAutomationUnits = Effect.fn("automationUnits.plan")(function* (
           subject: unit.subject,
           requestCost: unit.requestCost,
           status: "planned" as const,
+          createdAt: at,
         }))
     )
     .onConflictDoUpdate({
@@ -72,10 +74,7 @@ export const planAutomationUnits = Effect.fn("automationUnits.plan")(function* (
       },
       setWhere: and(
         eq(units.status, "failed"),
-        lte(
-          units.settledAt,
-          sql`${sql.param(at, units.settledAt)}::timestamptz - ${replanBackoff}`
-        )
+        sql`${replanAt} <= ${sql.param(at, units.settledAt)}::timestamptz`
       ),
     })
     .returning({

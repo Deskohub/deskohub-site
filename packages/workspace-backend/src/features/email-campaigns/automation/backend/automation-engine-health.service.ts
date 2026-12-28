@@ -8,6 +8,7 @@ import {
   type AutomationVersionActivation,
   nextFireAfter,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-versions";
+import { automationWorkUnitKinds } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-work-units";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
 import type { CustomerEventSweepSource } from "@deskohub/workspace-domain/shared/backend/customer-events/customer-event";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -45,6 +46,10 @@ import {
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { countedReservationCondition } from "../../../reservation/backend/reservation-visits.service";
 import { soloUnitBookingThreshold } from "./automation-evaluation-facts.service";
+import {
+  acceptsCustomerEvents,
+  plannerDemand,
+} from "./automation-planner-demand";
 
 interface IAutomationEngineHealth {
   /**
@@ -56,11 +61,8 @@ interface IAutomationEngineHealth {
 
 const tickSeconds = emailAutomationTickMinutes * 60;
 
-/**
- * The planner runs every tick. Two ticks without a run is stale, so one
- * missed or late cron doesn't raise it.
- */
-const plannerStaleAfterSeconds = 2 * tickSeconds;
+/** Allow a missed wake and its retry, measured from actual pending work. */
+const plannerGraceSeconds = 2 * tickSeconds;
 /**
  * The sweep or an unprocessed event waiting longer than this is a backlog.
  * An event normally waits up to a tick for intake, so a backlog is one that
@@ -112,6 +114,7 @@ const readHealth = (db: WorkspaceDatabaseClient, now: Temporal.Instant) =>
   Effect.flatMap(workspaceStatementConcurrency, (concurrency) =>
     Effect.all(
       {
+        demand: plannerDemand(db, now, automationWorkUnitKinds),
         lastPlannedAt: db
           .select({ lastPlannedAt: engine.lastPlannedAt })
           .from(engine)
@@ -124,7 +127,15 @@ const readHealth = (db: WorkspaceDatabaseClient, now: Temporal.Instant) =>
         oldestUnprocessedEventAt: db
           .select({ recordedAt: min(customerEvents.recordedAt) })
           .from(customerEvents)
-          .where(isNull(customerEvents.automationProcessedAt))
+          .where(
+            and(
+              isNull(customerEvents.automationProcessedAt),
+              or(
+                isNotNull(customerEvents.automationUnitId),
+                acceptsCustomerEvents(db)
+              )
+            )
+          )
           .pipe(Effect.map(([row]) => row?.recordedAt ?? null)),
         schedules: readSchedules(db),
         unitDurations: db
@@ -356,20 +367,28 @@ const engineWarningRules: ReadonlyArray<
   [
     "planner-stale",
     ({ now, reads }) =>
-      reads.lastPlannedAt === null ||
-      waitedLongerThan(now, reads.lastPlannedAt, plannerStaleAfterSeconds),
+      waitedLongerThan(now, reads.demand.oldest, plannerGraceSeconds) &&
+      (reads.lastPlannedAt === null ||
+        waitedLongerThan(now, reads.lastPlannedAt, plannerGraceSeconds)),
   ],
   [
     "sweep-lagging",
-    ({ sweepLagSeconds }) =>
-      sweepLagSeconds !== null && sweepLagSeconds > backlogAfterSeconds,
+    ({ now, reads, sweepLagSeconds }) =>
+      waitedLongerThan(now, reads.demand.visits, backlogAfterSeconds) &&
+      (sweepLagSeconds === null || sweepLagSeconds > backlogAfterSeconds),
   ],
   [
     "reconcile-stalled",
     // Without its cursor row the reconcile never runs.
-    ({ reconcileLagSeconds }) =>
-      reconcileLagSeconds === null ||
-      reconcileLagSeconds > reconcileStalledAfterSeconds,
+    ({ now, reads, reconcileLagSeconds }) =>
+      reads.demand.visits !== null &&
+      (reconcileLagSeconds === null ||
+        (waitedLongerThan(
+          now,
+          reads.demand.visits,
+          reconcileStalledAfterSeconds
+        ) &&
+          reconcileLagSeconds > reconcileStalledAfterSeconds)),
   ],
   [
     "event-backlog",
@@ -415,8 +434,14 @@ const healthReport = (
   const health: HealthSnapshot = {
     now,
     reads,
-    sweepLagSeconds: lagSecondsSince(now, reads.sweptUntil),
-    reconcileLagSeconds: lagSecondsSince(now, reads.reconciledUntil),
+    sweepLagSeconds:
+      reads.demand.visits === null
+        ? null
+        : lagSecondsSince(now, reads.sweptUntil),
+    reconcileLagSeconds:
+      reads.demand.visits === null
+        ? null
+        : lagSecondsSince(now, reads.reconciledUntil),
     schedules: reads.schedules.map((schedule) => scheduleHealth(now, schedule)),
   };
   return {

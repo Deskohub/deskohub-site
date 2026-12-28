@@ -577,6 +577,29 @@ describe.skipIf(!testDatabase)(
       );
     });
 
+    test("the missed hourly lookbacks cover the oldest moved visit across the repeated Prague hour", async () => {
+      const dotypos = activityDotypos(100);
+      const now = at("2027-10-31T05:30:00Z");
+      const last = now.subtract({ hours: 6 });
+      await resetSweeps({ activity: last, reconcile: last });
+      const visit = {
+        label: "missed-reconcile",
+        startsAt: now.subtract({ hours: 29 }),
+        endsAt: now.subtract({ hours: 28 }),
+      };
+      await book(dotypos, visit);
+      await runEngine(dotypos, (tick) =>
+        tick(now).pipe(Effect.andThen(tick(now)))
+      );
+      expect(await visitEvents([visit.label])).toEqual([
+        visitEvent("reservation-started", visit.label, visit.startsAt),
+        visitEvent("reservation-finished", visit.label, visit.endsAt),
+      ]);
+      expect(
+        (await cursorOf("reservation-activity-reconcile")).sweptUntil
+      ).toBe("2027-10-31T05:30:00.000Z");
+    });
+
     test("records a visit seen by overlapping windows once", async () => {
       const dotypos = activityDotypos(100);
       const now = at("2027-01-13T09:03:00Z");
@@ -708,9 +731,7 @@ describe.skipIf(!testDatabase)(
       const movedEnd = now.subtract({ hours: 4 });
       const isReconcileWindow = (request: ActivityRequest) => {
         const [startsAt = "", endsAt = ""] = request.window.split("/");
-        return (
-          Date.parse(endsAt) - Date.parse(startsAt) === 24 * 60 * 60 * 1000
-        );
+        return Date.parse(endsAt) - Date.parse(startsAt) >= 24 * 60 * 60 * 1000;
       };
 
       await runEngine(dotypos, (tick) =>
@@ -734,7 +755,7 @@ describe.skipIf(!testDatabase)(
       ]);
       expect(
         dotypos.requests.filter(isReconcileWindow).map((r) => r.window)
-      ).toEqual(["2027-01-10T10:00:30.000Z/2027-01-11T10:00:30.000Z"]);
+      ).toEqual(["2027-01-10T10:00:00.000Z/2027-01-11T10:00:30.000Z"]);
       expect(await cursorOf("reservation-activity-reconcile")).toEqual({
         sweptUntil: "2027-01-11T10:00:30.000Z",
         windowOpen: false,

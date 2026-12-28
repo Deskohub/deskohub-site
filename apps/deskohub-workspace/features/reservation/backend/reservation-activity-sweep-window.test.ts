@@ -85,7 +85,7 @@ describe("dueReservationActivityWindow", () => {
           instant("2026-10-19T11:00:10Z")
         )
       )
-    ).toEqual(["2026-10-18T11:00:10Z", "2026-10-19T11:00:10Z"]);
+    ).toEqual(["2026-10-18T11:00:00Z", "2026-10-19T11:00:10Z"]);
   });
 });
 

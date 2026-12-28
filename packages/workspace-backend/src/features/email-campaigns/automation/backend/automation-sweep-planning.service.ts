@@ -3,6 +3,7 @@ import { WorkspaceDatabase } from "../../../../db/database.service";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { CustomerEventReconciler } from "../../../../shared/backend/customer-events/customer-event-reconciler";
 import { ReservationActivitySweep } from "../../../reservation/backend/reservation-activity-sweep.service";
+import { visitDemand } from "./automation-planner-demand";
 import { planAutomationUnits } from "./automation-unit-planning";
 import { plannedSweepPage } from "./sweep-page";
 
@@ -22,7 +23,8 @@ interface IAutomationSweepPlanning {
    * transactions, so overlapping planners are harmless.
    */
   readonly plan: (
-    at: Temporal.Instant
+    at: Temporal.Instant,
+    source?: "scheduled" | "wake"
   ) => Effect.Effect<AutomationSweepPlan, DatabaseQueryError>;
 }
 
@@ -33,41 +35,34 @@ export class AutomationSweepPlanning extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const { transaction } = yield* WorkspaceDatabase;
+      const { db, transaction } = yield* WorkspaceDatabase;
       const sweep = yield* ReservationActivitySweep;
       const reconciler = yield* CustomerEventReconciler;
 
       return {
-        plan: (at) =>
-          Effect.Do.pipe(
-            Effect.bind("pages", () =>
-              transaction(
-                sweep
-                  .duePages(at)
-                  .pipe(
-                    Effect.flatMap((pages) =>
-                      planAutomationUnits(pages.map(plannedSweepPage), at)
-                    )
-                  )
-              )
-            ),
-            Effect.bind("eventsReconciled", () =>
-              reconciler.reconcile.pipe(
-                Effect.map(
-                  ({ booked, cancelled, accountCreated }) =>
-                    booked + cancelled + accountCreated
+        plan: Effect.fn("AutomationSweepPlanning.plan")(function* (
+          at: Temporal.Instant,
+          source?: "scheduled" | "wake"
+        ) {
+          const capture =
+            source === "wake" ? yield* visitDemand(db) : "history";
+          const pages = yield* transaction(
+            sweep
+              .duePages(at, capture)
+              .pipe(
+                Effect.flatMap((pages) =>
+                  planAutomationUnits(pages.map(plannedSweepPage), at)
                 )
               )
-            ),
-            Effect.map(
-              ({ pages, eventsReconciled }): AutomationSweepPlan => ({
-                sweepPagesPlanned: pages.planned,
-                sweepPagesReplanned: pages.replanned.length,
-                eventsReconciled,
-              })
-            ),
-            Effect.withSpan("AutomationSweepPlanning.plan")
-          ),
+          );
+          const { booked, cancelled, accountCreated } =
+            yield* reconciler.reconcile;
+          return {
+            sweepPagesPlanned: pages.planned,
+            sweepPagesReplanned: pages.replanned.length,
+            eventsReconciled: booked + cancelled + accountCreated,
+          };
+        }),
       } satisfies IAutomationSweepPlanning;
     })
   );

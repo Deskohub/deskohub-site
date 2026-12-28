@@ -1,6 +1,6 @@
 import type { AutomationRunId } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
@@ -17,14 +17,12 @@ import {
 } from "./automation-condition-units";
 import { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
+import { conditionRun } from "./automation-planner-selection";
 import {
   automationRunTriggerColumns,
   withAutomationRunTrigger,
 } from "./automation-run-trigger";
-import {
-  automationRunStepKind,
-  loadAutomationVersionFlows,
-} from "./automation-version-flows";
+import { loadAutomationVersionFlows } from "./automation-version-flows";
 
 /** What planner step 6 did, for the plan summary. */
 export type AutomationConditionPlan = ConditionStepsPlan;
@@ -136,15 +134,7 @@ export class AutomationConditionPlanning extends Context.Service<
                 .from(runs)
                 .innerJoin(campaigns, eq(campaigns.id, runs.campaignId))
                 .innerJoin(versions, eq(versions.id, runs.versionId))
-                .where(
-                  and(
-                    eq(runs.status, "active"),
-                    eq(runs.phase, "ready"),
-                    isNull(runs.workUnitId),
-                    eq(campaigns.status, "active"),
-                    sql`${automationRunStepKind} = 'Condition'`
-                  )
-                )
+                .where(conditionRun)
                 .orderBy(asc(runs.campaignId), asc(runs.id))
                 .limit(maxUnplannedRuns)
             ),

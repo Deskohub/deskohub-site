@@ -713,6 +713,18 @@ const cases: AdapterContractCases<Registry> = {
   ],
   getAutomationEngineHealth: [
     {
+      title: "allows an idle planner to sleep without warnings",
+      input: () => ({}),
+      expect: {
+        _tag: "Success",
+        output: {
+          warnings: [],
+          sweepLagSeconds: null,
+          reconcileLagSeconds: null,
+        },
+      },
+    },
+    {
       title: "refuses a revoked administrator",
       revokeAdministrator: true,
       input: () => ({}),

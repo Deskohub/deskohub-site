@@ -17,7 +17,7 @@ import type {
   CustomerEventKind,
 } from "@deskohub/workspace-domain/shared/backend/customer-events/customer-event";
 import { canonicalJson } from "@deskohub/workspace-domain/shared/utils/canonical-json";
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { WorkspaceTransaction } from "../../../../db/database.service";
 import {
@@ -28,6 +28,7 @@ import {
 } from "../../../../db/schema";
 import { reservationPaymentCondition } from "../../backend/reservation-payment-condition";
 import { reservationProductCondition } from "../../backend/reservation-product-condition";
+import { acceptingEvents } from "./automation-planner-selection";
 import { takenReceiptKeys } from "./automation-run-entry";
 import {
   stayTierCondition,
@@ -184,12 +185,7 @@ const acceptingAutomations = () =>
       })
       .from(automations)
       .innerJoin(emailCampaigns, eq(emailCampaigns.id, automations.campaignId))
-      .where(
-        and(
-          eq(emailCampaigns.status, "active"),
-          isNotNull(automations.acceptingSince)
-        )
-      )
+      .where(acceptingEvents)
       .orderBy(asc(automations.campaignId))
       .pipe(
         Effect.flatMap((rows) =>

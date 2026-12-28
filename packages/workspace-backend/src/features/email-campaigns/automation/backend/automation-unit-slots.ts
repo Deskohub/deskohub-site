@@ -12,6 +12,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-
 import { emailCampaignAutomationWorkUnits as units } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { WorkspaceLocks } from "../../../../db/workspace-locks";
+import { plannedUnit } from "./automation-planner-selection";
 import { AutomationUnitHandlers } from "./automation-unit-handlers.service";
 import { AutomationUnitQueue } from "./automation-unit-queue.service";
 
@@ -196,8 +197,7 @@ const nextPlannedUnit = (input: {
       .from(units)
       .where(
         and(
-          eq(units.status, "planned"),
-          inArray(units.kind, input.supportedKinds),
+          plannedUnit(input.supportedKinds),
           input.deliverAllowed ? undefined : ne(units.kind, "deliver")
         )
       )

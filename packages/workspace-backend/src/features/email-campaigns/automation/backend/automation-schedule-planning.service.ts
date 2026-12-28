@@ -1,13 +1,13 @@
-import { and, asc, eq, lte, notExists } from "drizzle-orm";
+import { and, asc, eq, lte } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
 import {
   emailCampaignAutomations as automations,
   emailCampaigns,
-  emailCampaignAutomationScheduleFires as fires,
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
+import { scheduleCanEnter } from "./automation-planner-selection";
 import { planNextFire } from "./automation-schedule-fires";
 
 /** What planner step 8 did, for the plan summary. */
@@ -56,23 +56,7 @@ export class AutomationSchedulePlanning extends Context.Service<
               emailCampaigns,
               eq(emailCampaigns.id, automations.campaignId)
             )
-            .where(
-              and(
-                eq(emailCampaigns.status, "active"),
-                lte(automations.nextFireAt, at),
-                notExists(
-                  db
-                    .select({ campaignId: fires.campaignId })
-                    .from(fires)
-                    .where(
-                      and(
-                        eq(fires.campaignId, automations.campaignId),
-                        eq(fires.status, "entering")
-                      )
-                    )
-                )
-              )
-            )
+            .where(and(scheduleCanEnter(db), lte(automations.nextFireAt, at)))
             .orderBy(asc(automations.campaignId))
             .pipe(
               Effect.flatMap((due) =>

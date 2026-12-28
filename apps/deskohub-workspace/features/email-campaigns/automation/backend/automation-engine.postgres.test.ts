@@ -1131,16 +1131,18 @@ describe.skipIf(!database)("the automation engine's entry", async () => {
   });
 
   describe("unmatched events", () => {
-    test("intake marks an event no automation matches processed, and health then reports no event backlog", async () => {
+    test("unmatched history raises no idle backlog and is marked processed on the next sweep", async () => {
       const at = await begin(11);
       const customer = await fixtures.addCustomer("unmatched");
-      // Recorded 31 minutes ago: a backlog while unprocessed.
+      // No active automation needs this event, even after 31 minutes.
       const eventId = await fixtures.recordEvent({
         kind: "account-created",
         customer,
         occurredAt: at.subtract({ minutes: 31 }),
       });
-      expect((await scenario.health(at)).warnings).toContain("event-backlog");
+      expect((await scenario.health(at)).warnings).not.toContain(
+        "event-backlog"
+      );
 
       await scenario.tick(at);
 

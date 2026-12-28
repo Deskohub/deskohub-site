@@ -3,16 +3,7 @@ import type {
   AutomationVersionId,
 } from "@deskohub/workspace-domain/features/email-campaigns/automation/automation-identifiers";
 import type { CampaignId } from "@deskohub/workspace-domain/features/email-campaigns/campaign-identifiers";
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  isNull,
-  notExists,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, inArray, notExists, type SQL, sql } from "drizzle-orm";
 import { Array as Arr, Context, Effect, Layer } from "effect";
 import {
   WorkspaceDatabase,
@@ -28,6 +19,7 @@ import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { readsTriggeringVisit } from "../automation-trigger-verification";
 import { fireHoldsSends, holdingFire } from "./automation-fire-addresses";
 import { lockAutomationForEngine } from "./automation-lifecycle-lock";
+import { atSendStep, sendRun } from "./automation-planner-selection";
 import {
   type AutomationRunTrigger,
   automationRunTriggerColumns,
@@ -173,24 +165,11 @@ const planDeliverRuns = (
   );
 };
 
-/** The run's version's Send step, when the run is at it, matching `extra`. */
-const atSendStep = (extra?: SQL) => sql`exists (
-    select 1 from jsonb_array_elements(${versions.flow} -> 'steps') as step
-    where step ->> '_tag' = 'Send' and step ->> 'id' = ${runs.stepId}${extra ? sql` and ${extra}` : sql``}
-  )`;
-
 /** An unplanned `ready` run at its version's Send step no fire holds. */
 const readyToSend = (
   db: Pick<WorkspaceDatabaseClient, "select">,
   at: Temporal.Instant
-) =>
-  and(
-    eq(runs.status, "active"),
-    eq(runs.phase, "ready"),
-    isNull(runs.workUnitId),
-    atSendStep(),
-    notExists(holdingFire(db, at))
-  );
+) => and(sendRun, notExists(holdingFire(db, at)));
 
 /**
  * Send-ready runs in version and id order. Runs another planner holds are
