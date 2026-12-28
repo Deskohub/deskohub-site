@@ -565,8 +565,8 @@ describe.skipIf(!testDatabase)(
       await runEngine(dotypos, (tick) => tick(now));
 
       expect([...pagesByWindow(dotypos).keys()]).toEqual([
-        "2027-01-12T08:59:00.000Z/2027-01-12T15:01:00.000Z",
-        "2027-01-12T14:59:00.000Z/2027-01-12T15:31:00.000Z",
+        "2027-01-12T08:59:00.000Z/2027-01-12T15:01:00.001Z",
+        "2027-01-12T14:59:00.000Z/2027-01-12T15:31:00.001Z",
       ]);
       expect(await visitEvents([visit.label])).toEqual([
         visitEvent("reservation-started", visit.label, visit.startsAt),
@@ -755,7 +755,7 @@ describe.skipIf(!testDatabase)(
       ]);
       expect(
         dotypos.requests.filter(isReconcileWindow).map((r) => r.window)
-      ).toEqual(["2027-01-10T10:00:00.000Z/2027-01-11T10:00:30.000Z"]);
+      ).toEqual(["2027-01-10T10:00:00.000Z/2027-01-11T10:00:30.001Z"]);
       expect(await cursorOf("reservation-activity-reconcile")).toEqual({
         sweptUntil: "2027-01-11T10:00:30.000Z",
         windowOpen: false,

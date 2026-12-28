@@ -1,5 +1,9 @@
 import "@/shared/testing/workspace-test-env";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  DotyposReservationIdSchema,
+  DotyposUnavailable,
+} from "@deskohub/dotypos";
 import type { AutomationTrigger } from "@deskohub/workspace-admin-api";
 import { emailAutomationJob } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/automation-planner.service";
 import { Effect, Option } from "effect";
@@ -14,6 +18,7 @@ import { seedAutomationUnit } from "./automation-engine.test-utils";
 import {
   automationScenarioLayer,
   makeEngineDotypos,
+  makeEngineFixtures,
   runEngineAt,
 } from "./automation-engine-scenario.test-utils";
 import {
@@ -37,12 +42,13 @@ const now = Temporal.Instant.from("2027-01-11T09:02:00Z");
 const activatedAt = now.subtract({ hours: 10 });
 const customer = testCustomerId("demand")("customer");
 const queue = makeAutomationUnitQueueFake();
+const dotypos = makeEngineDotypos();
 const layer =
   database &&
   (await automationScenarioLayer({
     database,
     queue,
-    dotypos: makeEngineDotypos(),
+    dotypos,
     reconcile: true,
   }));
 
@@ -86,7 +92,32 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     return row.id;
   };
 
+  const fixtures = makeEngineFixtures(database, dotypos, "forecast");
+  const book = async (startsAt: Temporal.Instant, endsAt: Temporal.Instant) => {
+    const id = await fixtures.book({
+      label: crypto.randomUUID(),
+      customer,
+      startsAt,
+      endsAt,
+    });
+    // Isolate live visit boundaries from booked-event reconciliation.
+    await pool.query(
+      "update workspace_reservations set reservation_confirmed_at=$1 where id=$2",
+      [activatedAt.subtract({ hours: 1000 }).toString(), id]
+    );
+    return id;
+  };
+  const drain = (at: Temporal.Instant) =>
+    runEngineAt(drainAutomationUnitQueue(queue), layer, at);
   beforeEach(async () => {
+    queue.dropPending();
+    dotypos.setReservations([]);
+    dotypos.onRequest(undefined);
+    dotypos.resetCalls();
+    await pool.query(
+      "update email_campaign_automation_engine set visit_lookup_failed_at=null"
+    );
+
     await pool.query(`delete from email_campaign_automation_work_units;
    delete from email_campaign_automation_runs;
    delete from customer_events;
@@ -154,25 +185,169 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
       expect((await plan(late)).intake.unitsPlanned).toBe(0);
     });
   }
-  for (const tag of ["ReservationStarted", "ReservationFinished"] as const) {
-    test(`${tag} coalesces possible boundaries and does not reopen a just-swept window`, async () => {
+  for (const [tag, due] of [
+    ["ReservationStarted", "2027-01-11T09:15:00Z"],
+    ["ReservationFinished", "2027-01-11T10:30:00Z"],
+  ] as const) {
+    test(`${tag} asks only for its own boundary and catches it once after six hours`, async () => {
       await seed({ _tag: tag });
-      expect(await need()).toBeNull();
       await reservation(activatedAt.subtract({ hours: 1000 }));
-      expect(await need()).toBe("2027-01-11T09:15:00Z");
-      expect((await plan()).sweepPagesPlanned).toBe(0);
+      expect(await need()).toBeNull();
+      expect(await need(now.add({ hours: 6 }))).toBeNull();
+      const start = Temporal.Instant.from("2027-01-11T09:15:00Z");
+      await book(start, start.add({ hours: 1, minutes: 1 }));
+      expect(await need()).toBe(due);
       const late = now.add({ hours: 6 });
+      expect(await need(late)).toBe(late.toString());
       expect((await plan(late)).sweepPagesPlanned).toBe(2);
       expect((await plan(late)).sweepPagesPlanned).toBe(0);
-      await runEngineAt(drainAutomationUnitQueue(queue), layer, late);
-      expect(await need(late)).toBe("2027-01-11T15:15:00Z");
-      expect((await plan(late.add({ minutes: 2 }))).sweepPagesPlanned).toBe(0);
+      await drain(late);
+      expect((await plan(late)).intake.unitsPlanned).toBe(1);
+      expect((await plan(late)).intake.unitsPlanned).toBe(0);
+      await drain(late);
+      expect(await need(late)).toBeNull();
     });
   }
 
+  test("a start exactly on the tick is visible in the sweep at that tick", async () => {
+    await seed({ _tag: "ReservationStarted" });
+    const tick = Temporal.Instant.from("2027-01-11T09:15:00Z");
+    await book(tick, tick.add({ hours: 1 }));
+    await plan(tick);
+    await drain(tick);
+    expect((await plan(tick)).intake.unitsPlanned).toBe(1);
+  });
+
+  test("moves later and earlier are read afresh, even after a quiet window", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    const id = await book(now, now.add({ minutes: 10 }));
+    expect(await need()).toBe("2027-01-11T09:15:00Z");
+    fixtures.moveVisit(id, { startsAt: now, endsAt: now.add({ hours: 2 }) });
+    const old = Temporal.Instant.from("2027-01-11T09:15:00Z");
+    await plan(old);
+    await drain(old);
+    await plan(old);
+    expect(await need(old)).toBe("2027-01-11T11:15:00Z");
+    fixtures.moveVisit(id, { startsAt: now, endsAt: now.add({ minutes: 42 }) });
+    expect(await need(old)).toBe("2027-01-11T09:45:00Z");
+    const later = now.add({ hours: 1 });
+    expect(await need(later)).toBe(later.toString());
+    await plan(later);
+    await drain(later);
+    expect((await plan(later)).intake.unitsPlanned).toBe(1);
+  });
+
+  test("only linked counted reservations on any page can wake a finished trigger", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    await book(now, now.add({ hours: 8 }));
+    const [sample] = dotypos.reservations.values();
+    if (!sample) throw new Error("Missing visit");
+    for (let i = 0; i < 100; i++) {
+      const id = DotyposReservationIdSchema.make(`foreign-${i}`);
+      dotypos.reservations.set(id, {
+        ...sample,
+        id,
+        endDate: now.add({ minutes: 3 }).toString(),
+      });
+    }
+    const cancelled = await book(now, now.add({ minutes: 4 }));
+    await pool.query(
+      "update workspace_reservations set reservation_state='cancelled',reservation_cancelled_at=$1 where id=$2",
+      [activatedAt.subtract({ hours: 999 }).toString(), cancelled]
+    );
+    expect(await need()).toBeNull();
+    expect(dotypos.calls.listActiveReservationsPage).toBe(2);
+    await book(now.add({ minutes: 45 }), now.add({ hours: 1 }));
+    expect(await need()).toBe("2027-01-11T10:15:00Z");
+    expect(dotypos.calls.listActiveReservationsPage).toBe(4);
+  });
+
+  test("eight visits share six finish ticks in a day with six-hourly recovery", async () => {
+    const first = Temporal.Instant.from("2027-01-11T00:00:00Z");
+    await seed({ _tag: "ReservationFinished" }, first.subtract({ hours: 12 }));
+    await pool.query("update customer_event_sweeps set swept_until=$1", [
+      first.subtract({ hours: 6 }).toString(),
+    ]);
+    const finishes = [605, 611, 662, 789, 932, 939, 1049, 1165];
+    for (const minutes of finishes) {
+      const end = first.add({ minutes });
+      await book(end.subtract({ hours: 1 }), end);
+    }
+    // A six-hour net and one pending task per instant. Unit commits arm
+    // a two-minute follow-up. Count even superseded delivery checks.
+    const net = [0, 6, 12, 18].map((hours) => first.add({ hours }).toString());
+    const pending = new Set(net);
+    const runs: string[] = [];
+    const ticks: string[] = [];
+    while (pending.size) {
+      const next = [...pending]
+        .map((value) => Temporal.Instant.from(value))
+        .sort(Temporal.Instant.compare)[0];
+      if (
+        !next ||
+        Temporal.Instant.compare(next, first.add({ hours: 24 })) >= 0
+      )
+        break;
+      pending.delete(next.toString());
+      runs.push(next.toString());
+      expect(runs.length).toBeLessThan(96);
+      const summary = await plan(next);
+      if (summary.sweepPagesPlanned > 0 && !net.includes(next.toString()))
+        ticks.push(next.toString());
+      const due = await need(next);
+      if (due) pending.add(due);
+      if (queue.pending().length) {
+        await drain(next);
+        pending.add(next.add({ minutes: 2 }).toString());
+      }
+    }
+    expect(ticks).toEqual(
+      [615, 675, 795, 945, 1050, 1170].map((minutes) =>
+        first.add({ minutes }).toString()
+      )
+    );
+    expect(runs.length).toBe(42);
+    expect(
+      (
+        await pool.query(
+          "select count(*)::int as n from customer_events where kind='reservation-finished'"
+        )
+      ).rows[0].n
+    ).toBe(8);
+  }, 120000);
+
+  test("a failed visit read retries for one day without hiding an earlier deadline and resets on success", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    await reservation(activatedAt.subtract({ hours: 1000 }));
+    const fail = () =>
+      dotypos.fail(
+        new DotyposUnavailable({
+          operation: "listActiveReservationsPage",
+          reason: "timeout",
+        })
+      );
+    const restore = fail();
+    expect(await need()).toBe(now.add({ minutes: 15 }).toString());
+    await unit({ kind: "deliver", status: "enqueued", enqueuedAt: now });
+    expect(await need()).toBe(
+      now.add({ minutes: 10, microseconds: 1 }).toString()
+    );
+    const nextDay = now.add({ hours: 24 });
+    await pool.query("delete from email_campaign_automation_work_units");
+    expect(await need(nextDay.subtract({ minutes: 2 }))).toBe(
+      nextDay.toString()
+    );
+    expect(await need(nextDay)).toBeNull();
+    restore();
+    expect(await need(nextDay)).toBeNull();
+    fail();
+    expect(await need(nextDay)).toBe(nextDay.add({ minutes: 15 }).toString());
+  });
+
   test("a version edit still covers the last unswept visit before the edit", async () => {
     const { campaignId } = await seed({ _tag: "ReservationFinished" });
-    await reservation(activatedAt.subtract({ hours: 1000 }));
+    await book(now.subtract({ minutes: 10 }), now.add({ seconds: 30 }));
+    await book(now, now.add({ hours: 1 }));
     const versionId = await seedAutomationVersion(db, {
       campaignId,
       versionNumber: 2,
@@ -187,7 +362,9 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     expect(await need(now.add({ minutes: 2 }))).toBe("2027-01-11T09:15:00Z");
     const tick = Temporal.Instant.from("2027-01-11T09:15:00Z");
     expect((await plan(tick)).sweepPagesPlanned).toBe(1);
-    await runEngineAt(drainAutomationUnitQueue(queue), layer, tick);
+    await drain(tick);
+    await plan(tick);
+    await drain(tick);
     expect(await need(tick)).toBeNull();
   });
 

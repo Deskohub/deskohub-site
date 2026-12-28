@@ -22,6 +22,8 @@ import {
   emailCampaignAutomationWorkUnits as units,
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
+import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos.config";
+import { ReservationVisits } from "../../../reservation/backend/reservation-visits.service";
 import {
   type AutomationConditionPlan,
   AutomationConditionPlanning,
@@ -119,6 +121,7 @@ export class AutomationPlanner extends Context.Service<
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
       const { supportedKinds } = yield* AutomationUnitHandlers;
+      const visits = yield* ReservationVisits;
       const sweepPlanning = yield* AutomationSweepPlanning;
       const intakePlanning = yield* AutomationIntakePlanning;
       const timerPlanning = yield* AutomationTimerPlanning;
@@ -421,7 +424,9 @@ export class AutomationPlanner extends Context.Service<
         plan: plan("scheduled"),
         planDue: plan("wake"),
         nextNeed: currentInstant.pipe(
-          Effect.flatMap((at) => nextPlannerNeed(db, at, supportedKinds)),
+          Effect.flatMap((at) =>
+            nextPlannerNeed(db, at, supportedKinds, visits)
+          ),
           Effect.withSpan("AutomationPlanner.nextNeed")
         ),
       };
@@ -433,6 +438,11 @@ export class AutomationPlanner extends Context.Service<
     Layer.provide(
       Layer.mergeAll(
         WorkspaceDatabase.Default,
+        ReservationVisits.Default.pipe(
+          Layer.provide(
+            Layer.merge(WorkspaceDatabase.Default, WorkspaceDotyposLayer)
+          )
+        ),
         WorkspaceDatabaseAdvisoryLock.Default,
         AutomationUnitHandlers.Live,
         AutomationUnitQueue.Default,

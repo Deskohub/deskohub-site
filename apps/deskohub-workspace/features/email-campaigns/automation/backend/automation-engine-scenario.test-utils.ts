@@ -415,6 +415,7 @@ export const automationScenarioLayer = async (input: {
   const withFacts = Layer.merge(database, evaluationFacts);
   const engine = automationEngineTestLayer({
     database: input.database,
+    dotypos: input.dotypos.layer,
     queue: input.queue,
     handlers,
     ...(input.limits && { limits: input.limits }),

@@ -35,7 +35,6 @@ import {
 } from "../../../../db/database.service";
 import {
   emailCampaignAutomations as automations,
-  customerEventSweeps,
   customerEvents,
   emailCampaignAutomationEngine as engine,
   emailCampaignAutomationScheduleFires as fires,
@@ -69,16 +68,9 @@ const plannerGraceSeconds = 2 * tickSeconds;
  * outlasts the next tick too.
  */
 const backlogAfterSeconds = 2 * tickSeconds;
-/**
- * The reconcile re-pages the last 24 hours on the first tick of each
- * Workspace hour (`dueReservationActivityWindow`) and pages that window
- * within the tick, so its last completed window opened at most about an hour
- * ago on a healthy engine. It has stalled once a whole hour passes without
- * one and the next hour's hasn't completed within its first tick either. One
- * missed hour is tolerated, as one missed tick is for the planner.
- */
-const reconcileIntervalSeconds = 60 * 60;
-const reconcileStalledAfterSeconds = 2 * reconcileIntervalSeconds + tickSeconds;
+/** Local health reads cannot see future visits. Allow the scheduled net
+ * six hours plus the usual planner grace before declaring a missed sweep. */
+const visitGraceSeconds = 6 * 60 * 60 + plannerGraceSeconds;
 /**
  * A planned unit waiting longer than this is a backlog. Slots hand off as
  * units settle, between ticks too, so this doesn't scale with the tick.
@@ -120,10 +112,6 @@ const readHealth = (db: WorkspaceDatabaseClient, now: Temporal.Instant) =>
           .from(engine)
           .where(eq(engine.id, 1))
           .pipe(Effect.map(([row]) => row?.lastPlannedAt ?? null)),
-        // Only the clock sweep trails now: the hourly reconcile's cursor is
-        // the instant its last window opened, up to an hour old when healthy.
-        sweptUntil: sweptUntil(db, "reservation-activity"),
-        reconciledUntil: sweptUntil(db, "reservation-activity-reconcile"),
         oldestUnprocessedEventAt: db
           .select({ recordedAt: min(customerEvents.recordedAt) })
           .from(customerEvents)
@@ -189,17 +177,6 @@ const readHealth = (db: WorkspaceDatabaseClient, now: Temporal.Instant) =>
   );
 
 type HealthReads = Effect.Success<ReturnType<typeof readHealth>>;
-
-/** A sweep source's cursor, or null without its row. */
-const sweptUntil = (
-  db: WorkspaceDatabaseClient,
-  source: CustomerEventSweepSource
-) =>
-  db
-    .select({ sweptUntil: customerEventSweeps.sweptUntil })
-    .from(customerEventSweeps)
-    .where(eq(customerEventSweeps.source, source))
-    .pipe(Effect.map(([row]) => row?.sweptUntil ?? null));
 
 /** One claim's duration: from its first attempt to its settlement. */
 const unitSeconds = sql`extract(epoch from ${units.settledAt} - ${units.firstAttemptAt})`;
@@ -360,6 +337,23 @@ type HealthSnapshot = {
   readonly schedules: EngineHealthReport["automations"];
 };
 
+const visitSweepLate = (
+  { now, reads }: HealthSnapshot,
+  source: CustomerEventSweepSource
+) => {
+  const visits = reads.demand.visits;
+  if (!visits) return false;
+  const cursor = reads.demand.cursors.find((row) => row.source === source);
+  if (!cursor) return true;
+  // Catch-up may page an old window. Judge an open page by progress.
+  if (cursor.nextPage !== null)
+    return waitedLongerThan(now, cursor.updatedAt, backlogAfterSeconds);
+  return (
+    waitedLongerThan(now, visits.since, visitGraceSeconds) &&
+    waitedLongerThan(now, cursor.sweptUntil, visitGraceSeconds)
+  );
+};
+
 /** Each warning with the rule that raises it, in the order the report lists them. */
 const engineWarningRules: ReadonlyArray<
   readonly [AutomationEngineWarningType, (health: HealthSnapshot) => boolean]
@@ -367,28 +361,21 @@ const engineWarningRules: ReadonlyArray<
   [
     "planner-stale",
     ({ now, reads }) =>
-      waitedLongerThan(now, reads.demand.oldest, plannerGraceSeconds) &&
-      (reads.lastPlannedAt === null ||
-        waitedLongerThan(now, reads.lastPlannedAt, plannerGraceSeconds)),
+      (waitedLongerThan(now, reads.demand.oldest, plannerGraceSeconds) &&
+        (reads.lastPlannedAt === null ||
+          waitedLongerThan(now, reads.lastPlannedAt, plannerGraceSeconds))) ||
+      (waitedLongerThan(
+        now,
+        reads.demand.visits?.since ?? null,
+        visitGraceSeconds
+      ) &&
+        (reads.lastPlannedAt === null ||
+          waitedLongerThan(now, reads.lastPlannedAt, visitGraceSeconds))),
   ],
-  [
-    "sweep-lagging",
-    ({ now, reads, sweepLagSeconds }) =>
-      waitedLongerThan(now, reads.demand.visits, backlogAfterSeconds) &&
-      (sweepLagSeconds === null || sweepLagSeconds > backlogAfterSeconds),
-  ],
+  ["sweep-lagging", (health) => visitSweepLate(health, "reservation-activity")],
   [
     "reconcile-stalled",
-    // Without its cursor row the reconcile never runs.
-    ({ now, reads, reconcileLagSeconds }) =>
-      reads.demand.visits !== null &&
-      (reconcileLagSeconds === null ||
-        (waitedLongerThan(
-          now,
-          reads.demand.visits,
-          reconcileStalledAfterSeconds
-        ) &&
-          reconcileLagSeconds > reconcileStalledAfterSeconds)),
+    (health) => visitSweepLate(health, "reservation-activity-reconcile"),
   ],
   [
     "event-backlog",
@@ -431,17 +418,19 @@ const healthReport = (
   now: Temporal.Instant,
   reads: HealthReads
 ): EngineHealthReport => {
+  const lag = (source: CustomerEventSweepSource) =>
+    reads.demand.visits
+      ? lagSecondsSince(
+          now,
+          reads.demand.cursors.find((row) => row.source === source)
+            ?.sweptUntil ?? null
+        )
+      : null;
   const health: HealthSnapshot = {
     now,
     reads,
-    sweepLagSeconds:
-      reads.demand.visits === null
-        ? null
-        : lagSecondsSince(now, reads.sweptUntil),
-    reconcileLagSeconds:
-      reads.demand.visits === null
-        ? null
-        : lagSecondsSince(now, reads.reconciledUntil),
+    sweepLagSeconds: lag("reservation-activity"),
+    reconcileLagSeconds: lag("reservation-activity-reconcile"),
     schedules: reads.schedules.map((schedule) => scheduleHealth(now, schedule)),
   };
   return {

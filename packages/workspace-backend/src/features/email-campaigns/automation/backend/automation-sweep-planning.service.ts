@@ -3,8 +3,8 @@ import { WorkspaceDatabase } from "../../../../db/database.service";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import { CustomerEventReconciler } from "../../../../shared/backend/customer-events/customer-event-reconciler";
 import { ReservationActivitySweep } from "../../../reservation/backend/reservation-activity-sweep.service";
-import { visitDemand } from "./automation-planner-demand";
 import { planAutomationUnits } from "./automation-unit-planning";
+import { visitDemand } from "./automation-visit-demand";
 import { plannedSweepPage } from "./sweep-page";
 
 /** What planner step 3 did, for the plan summary. */
@@ -45,7 +45,9 @@ export class AutomationSweepPlanning extends Context.Service<
           source?: "scheduled" | "wake"
         ) {
           const capture =
-            source === "wake" ? yield* visitDemand(db) : "history";
+            source === "wake"
+              ? ((yield* visitDemand(db))?.since ?? null)
+              : "history";
           const pages = yield* transaction(
             sweep
               .duePages(at, capture)

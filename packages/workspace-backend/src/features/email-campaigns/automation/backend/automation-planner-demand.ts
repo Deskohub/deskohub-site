@@ -3,19 +3,7 @@ import type { AutomationWorkUnitKind } from "@deskohub/workspace-domain/features
 import { getPassReminderDueAt } from "@deskohub/workspace-domain/features/passes/pass-reminder-schedule";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import {
-  and,
-  eq,
-  exists,
-  gt,
-  inArray,
-  lte,
-  notExists,
-  or,
-  type SQLWrapper,
-  sql,
-} from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, exists, or, type SQLWrapper, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import type { WorkspaceDatabaseClient } from "../../../../db/database.service";
 import {
@@ -23,6 +11,7 @@ import {
   emailCampaigns as campaigns,
   customerEventSweeps,
   customerEvents,
+  emailCampaignAutomationEngine as engine,
   emailCampaignAutomationScheduleFires as fires,
   emailCampaignAutomationRuns as runs,
   emailCampaignAutomationWorkUnits as units,
@@ -30,8 +19,7 @@ import {
   workspaceReservations,
 } from "../../../../db/schema";
 import { missingCustomerEvents } from "../../../../shared/backend/customer-events/customer-event-reconciler";
-import { nextActivityCheck } from "../../../reservation/backend/reservation-activity-sweep-window";
-import { countedReservationCondition } from "../../../reservation/backend/reservation-visits.service";
+import type { ReservationVisits } from "../../../reservation/backend/reservation-visits.service";
 import { enteringRunFire, entryWait } from "./automation-fire-addresses";
 import {
   acceptingEvents,
@@ -54,6 +42,7 @@ import {
   withdrawableRuns,
 } from "./automation-planner-selection";
 import { replanAt } from "./automation-unit-planning";
+import { nextVisitNeed, visitDemand } from "./automation-visit-demand";
 import { firstReminderPages } from "./pass-reminder-planning";
 import { plannedSweepPage } from "./sweep-page";
 
@@ -100,99 +89,52 @@ export const plannerDemand = Effect.fn("AutomationPlanner.demand")(function* (
       );
     }
   );
-  const checks =
-    visits === null
-      ? []
-      : cursors.flatMap(({ source, sweptUntil, windowStartsAt }) =>
-          windowStartsAt === null
-            ? [nextActivityCheck(source, sweptUntil, visits)]
-            : []
-        );
-  const [work] = yield* outstandingWork(
-    db,
-    at,
-    kinds,
-    [...pages, ...reminders.flat()],
-    checks
+  const clock = cursors.find(
+    (cursor) => cursor.source === "reservation-activity"
   );
+  const [work] = yield* outstandingWork(db, at, kinds, [
+    ...pages,
+    ...reminders.flat(),
+  ]);
   return {
     visits,
+    covered: clock?.windowEndsAt ?? clock?.sweptUntil ?? at,
+    cursors,
+    lookupFailedAt: work?.lookupFailedAt ?? null,
     oldest: work?.oldest ?? null,
     next: work?.next ?? null,
     stuck: work?.stuck ?? 0,
   };
 });
 
-export const nextPlannerNeed = (
-  db: WorkspaceDatabaseClient,
-  at: Temporal.Instant,
-  kinds: readonly AutomationWorkUnitKind[]
-) =>
-  plannerDemand(db, at, kinds).pipe(
-    Effect.tap(({ stuck }) =>
-      Effect.logError("Outstanding work left to scheduled recovery", {
+export const nextPlannerNeed = Effect.fn("AutomationPlanner.nextPlannerNeed")(
+  function* (
+    db: WorkspaceDatabaseClient,
+    at: Temporal.Instant,
+    kinds: readonly AutomationWorkUnitKind[],
+    visits: ReservationVisits["Service"]
+  ) {
+    const local = yield* plannerDemand(db, at, kinds);
+    if (local.stuck > 0)
+      yield* Effect.logError("Outstanding work left to scheduled recovery", {
         job: "workspace-email-automations",
-        count: stuck,
-      }).pipe(Effect.when(Effect.succeed(stuck > 0)))
-    ),
-    Effect.map(({ next }) => Option.fromNullishOr(next))
-  );
-
-const newer = alias(versions, "newer_version");
-
-/**
- * Dotypos alone knows the live boundaries. A counted booking may move at
- * any time. Coalesce every possible boundary onto the first intake tick,
- * only while an accepting visit trigger and a counted booking coexist.
- */
-export const visitDemand = (db: WorkspaceDatabaseClient) =>
-  db
-    .select({
-      since:
-        sql`min(greatest(${automations.acceptingSince},${versions.activatedAt}))`.mapWith(
-          versions.activatedAt
-        ),
-    })
-    .from(automations)
-    .innerJoin(campaigns, eq(campaigns.id, automations.campaignId))
-    .innerJoin(versions, eq(versions.campaignId, automations.campaignId))
-    .leftJoin(
-      customerEventSweeps,
-      eq(customerEventSweeps.source, "reservation-activity")
-    )
-    .where(
-      and(
-        acceptingEvents,
-        inArray(versions.triggerKind, [
-          "ReservationStarted",
-          "ReservationFinished",
-        ]),
-        // An edit can replace a visit trigger before its last window is
-        // swept. Keep that version in scope through the first covering page.
-        notExists(
-          db
-            .select({ id: newer.id })
-            .from(newer)
-            .where(
-              and(
-                eq(newer.campaignId, versions.campaignId),
-                gt(newer.activatedAt, versions.activatedAt),
-                lte(
-                  newer.activatedAt,
-                  sql`greatest(${automations.acceptingSince},${customerEventSweeps.sweptUntil})`
-                )
-              )
-            )
-        ),
-        exists(
-          db
-            .select({ id: workspaceReservations.id })
-            .from(workspaceReservations)
-            .where(countedReservationCondition)
-        )
-      )
-    )
-    .pipe(Effect.map(([row]) => row?.since ?? null));
+        count: local.stuck,
+      });
+    const visit = yield* nextVisitNeed(
+      db,
+      visits,
+      local.visits,
+      local.covered,
+      at,
+      local.lookupFailedAt
+    );
+    return Option.fromNullishOr(
+      visit && (!local.next || Temporal.Instant.compare(visit, local.next) < 0)
+        ? visit
+        : local.next
+    );
+  }
+);
 
 const instant = (value: Temporal.Instant) =>
   sql`${sql.param(value, units.createdAt)}::timestamptz`;
@@ -227,8 +169,7 @@ const outstandingWork = (
   db: WorkspaceDatabaseClient,
   at: Temporal.Instant,
   kinds: readonly AutomationWorkUnitKind[],
-  pages: readonly PageDeadline[],
-  checks: readonly Temporal.Instant[]
+  pages: readonly PageDeadline[]
 ) => {
   const work = [
     db
@@ -285,10 +226,13 @@ const outstandingWork = (
       ),
     ...eventWork(db, at),
     ...pageWork(pages),
-    ...checks.map((due) => sql`select ${instant(due)},${instant(due)}`),
   ];
   return db
     .select({
+      lookupFailedAt:
+        sql`(select ${engine.visitLookupFailedAt} from ${engine} where ${engine.id}=1)`.mapWith(
+          engine.visitLookupFailedAt
+        ),
       oldest: sql`min(due)`.mapWith(units.createdAt),
       next: sql`min(case when due <= ${instant(at)} then ${instant(at.add(retry))} else due end) filter(where since > ${instant(at.subtract(stale))})`.mapWith(
         units.createdAt

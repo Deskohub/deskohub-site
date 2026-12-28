@@ -368,7 +368,7 @@ describe.skipIf(!testDatabase)(
           ...automationFlowOf(),
           trigger: { _tag: "ReservationStarted" },
         },
-        activatedAt: ago({ hours: 4 }),
+        activatedAt: ago({ hours: 12 }),
       });
       campaignIds.push(campaignId);
       await reservations(crypto.randomUUID(), ["confirmed"]);
@@ -397,7 +397,7 @@ describe.skipIf(!testDatabase)(
       await expectVisits();
       await setHeartbeats({
         lastPlannedAt: ago({ minutes: 3 }),
-        sweptUntil: ago({ minutes: 31 }),
+        sweptUntil: ago({ minutes: 391 }),
       });
       await pool.query(
         "update customer_event_sweeps set swept_until = $1 where source = 'reservation-activity-reconcile'",
@@ -406,8 +406,28 @@ describe.skipIf(!testDatabase)(
 
       const report = await health();
 
-      expect(report.sweepLagSeconds).toBe(31 * 60);
+      expect(report.sweepLagSeconds).toBe(391 * 60);
       expect(report.warnings).toContain("sweep-lagging");
+    });
+
+    test("a quiet visit automation can sleep until the net, then warns if it misses the net", async () => {
+      await expectVisits();
+      // Exclude missing booked and cancelled captures from other fixtures.
+      await pool.query(
+        "update workspace_reservations set reservation_confirmed_at=$1, reservation_cancelled_at=case when reservation_cancelled_at is not null then $1::timestamptz end",
+        [ago({ hours: 1000 }).toString()]
+      );
+      for (const minutes of [390, 391]) {
+        await setHeartbeats({
+          lastPlannedAt: ago({ minutes }),
+          sweptUntil: ago({ minutes }),
+        });
+        expect((await health()).warnings).toEqual(
+          minutes === 390
+            ? []
+            : ["planner-stale", "sweep-lagging", "reconcile-stalled"]
+        );
+      }
     });
 
     const setReconciledUntil = (reconciledUntil: Temporal.Instant) =>
@@ -439,7 +459,7 @@ describe.skipIf(!testDatabase)(
       await setReconciledUntil(ago({ minutes: 136 }));
       // The window that opened an hour later is stuck on its first page.
       await pool.query(
-        "update customer_event_sweeps set window_starts_at = $1, window_ends_at = $2, next_page = 1 where source = 'reservation-activity-reconcile'",
+        "update customer_event_sweeps set window_starts_at = $1, window_ends_at = $2, updated_at = $2, next_page = 1 where source = 'reservation-activity-reconcile'",
         [
           ago({ hours: 25, minutes: 16 }).toString(),
           ago({ minutes: 76 }).toString(),
@@ -543,7 +563,6 @@ describe.skipIf(!testDatabase)(
       });
       expect(report.warnings).toEqual([
         "planner-stale",
-        "sweep-lagging",
         "event-backlog",
         "unit-backlog",
         "schedule-lagging",

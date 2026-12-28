@@ -135,7 +135,15 @@ export class ReservationActivitySweep extends Context.Service<
       page: ReservationActivityPage
     ) {
       const visits = yield* ReservationVisits;
-      const fetched = yield* visits.activeDuring(page.window, page.page);
+      // Dotypos uses a strict start < end filter, while the cursor covers
+      // (start, end]. Include visits starting on the tick itself.
+      const fetched = yield* visits.activeDuring(
+        {
+          ...page.window,
+          endsAt: page.window.endsAt.add({ milliseconds: 1 }),
+        },
+        page.page
+      );
       return {
         visits: fetched.visits,
         hasNextPage: Option.isSome(fetched.nextPage),
