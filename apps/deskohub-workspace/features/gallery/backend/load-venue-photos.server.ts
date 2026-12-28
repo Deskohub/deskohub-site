@@ -12,7 +12,6 @@ export type VenueAlbum =
   | "coworking"
   | "meeting-room-hero"
   | "meeting-room-gallery"
-  | "ttrpg-room-bar"
   | "ttrpg-room-workspace";
 
 /** Unavailable albums and assets without usable dimensions produce no photos. */
@@ -30,7 +29,6 @@ export async function loadVenuePhotos(
       sortBy: "public_id",
       sortDirection: "asc",
     },
-    "ttrpg-room-bar": { tags: [["ttrpg-room", "ttrpg-room-bar"]] },
     "ttrpg-room-workspace": { tags: [["ttrpg-room", "ttrpg-room-workspace"]] },
   } as const;
   const assets = await getCloudinaryImages(albums[album]);
@@ -40,7 +38,6 @@ export async function loadVenuePhotos(
     coworking: m.coworkingPhotoAlt,
     "meeting-room-hero": m.meetingRoomHeroImageAlt,
     "meeting-room-gallery": m.meetingRoomGalleryImageAlt,
-    "ttrpg-room-bar": m.ttrpgRoomBarImageAlt,
     "ttrpg-room-workspace": m.ttrpgRoomWorkspaceImageAlt,
   }[album]({}, { locale });
 
