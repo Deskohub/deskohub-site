@@ -5,6 +5,7 @@ import type {
   AdministrationInvoiceCancellationInput,
   AdministrationInvoiceCreateInput,
   AdministrationInvoicePartialCreditInput,
+  AdministrationInvoicePaymentInput,
 } from "@deskohub/workspace-admin-api";
 import { AdministrationCorrectiveDocumentId } from "@deskohub/workspace-admin-api";
 import { InvoiceSettlement } from "@deskohub/workspace-backend/features/accounting/invoice-settlement";
@@ -15,6 +16,7 @@ import {
 import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
 import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import { InvoicePaymentError } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import {
   invoiceIdSchema,
   invoiceVariableSymbolSchema,
@@ -502,6 +504,43 @@ export const archiveAdministrationInvoice = (
               new InvoiceArchiveError({
                 code,
                 invoiceId: invoiceIdSchema.make(invoiceId),
+                message,
+              })
+            ),
+        })
+      )
+  );
+
+/** Records that an invoice issued as unpaid was paid, and when. */
+export const markAdministrationInvoicePaid = (
+  locale: SupportedLocale,
+  input: AdministrationInvoicePaymentInput & { readonly invoiceId: string }
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.gen(function* () {
+      const { actor, source } = yield* currentAdministrationProvenance;
+      const invoices = yield* InvoiceAdministrationService;
+      return yield* invoices.markPaid({
+        ...input,
+        actor: { source, administrator: actor },
+      });
+    }).pipe(Effect.provide(localInvoiceAdministration)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(input.invoiceId), (id) =>
+        client.markAdministrationInvoicePaid({
+          invoiceId: id,
+          paidOn: input.paidOn,
+        })
+      ).pipe(
+        Effect.flatMap(updateInvalidatedTags),
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(input.invoiceId),
+          AdminInvoicePaymentRejected: ({ code, message }) =>
+            Effect.fail(
+              new InvoicePaymentError({
+                code,
+                invoiceId: invoiceIdSchema.make(input.invoiceId),
                 message,
               })
             ),

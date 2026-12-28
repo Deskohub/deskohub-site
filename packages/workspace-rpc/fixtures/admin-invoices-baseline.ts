@@ -65,6 +65,16 @@ const archiveRejected = Schema.TaggedStruct("AdminInvoiceArchiveRejected", {
   code: Schema.Literals(["not_found", "not_cancelled"]),
   message: Schema.String,
 });
+const paymentRejected = Schema.TaggedStruct("AdminInvoicePaymentRejected", {
+  code: Schema.Literals([
+    "not_found",
+    "cancelled",
+    "already_paid",
+    "payment_not_requested",
+    "payment_date_in_future",
+  ]),
+  message: Schema.String,
+});
 
 const Mutation = <S extends Schema.Top>(result: S) =>
   Schema.Struct({ result, invalidated: Schema.Array(Schema.String) });
@@ -526,6 +536,25 @@ const schemasFor = (tag: string) => {
         error: Schema.Union([
           invoiceNotFound,
           archiveRejected,
+          invoicesUnavailable,
+        ]),
+      };
+    case "AdminInvoices.markInvoicePaid":
+      return {
+        request: Schema.Struct({
+          invoiceId: Schema.String,
+          paidOn: Schema.String,
+        }),
+        success: Mutation(
+          Schema.Struct({
+            invoiceId: Schema.String,
+            paidOn: Schema.String,
+            changed: Schema.Boolean,
+          })
+        ),
+        error: Schema.Union([
+          invoiceNotFound,
+          paymentRejected,
           invoicesUnavailable,
         ]),
       };

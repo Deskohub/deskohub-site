@@ -19705,6 +19705,181 @@
           }
         }
       },
+      "markInvoicePaid": {
+        "method": "POST",
+        "path": "/api/v1/cli/invoices/:invoiceId/payment",
+        "parseOptions": {
+          "headers": null,
+          "params": null,
+          "query": null,
+          "payload": {
+            "application/json": [
+              null
+            ]
+          }
+        },
+        "decodedParameters": {
+          "headers": null,
+          "params": {
+            "dialect": "draft-2020-12",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "invoiceId": {
+                  "$ref": "#/$defs/AdministrationInvoiceId"
+                }
+              },
+              "required": [
+                "invoiceId"
+              ],
+              "additionalProperties": true
+            },
+            "definitions": {
+              "AdministrationInvoiceId": {
+                "type": "string",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
+                "format": "uuid"
+              }
+            }
+          },
+          "query": null
+        },
+        "middleware": [
+          "@deskohub/workspace-admin-api/AdministrationActionRecord",
+          "@deskohub/workspace-admin-api/AdministrationAuthentication"
+        ],
+        "annotations": {
+          "@deskohub/workspace-admin-api/AdministrationOperationBehavior": {
+            "kind": "destructive",
+            "idempotent": true,
+            "preview": {
+              "_tag": "Read",
+              "operations": [
+                "administration.getInvoice"
+              ]
+            }
+          },
+          "effect/http-api/HttpApi/PayloadParseOptions": {
+            "errors": "all",
+            "onExcessProperty": "error"
+          }
+        },
+        "effectiveAnnotations": {
+          "minimumDhwVersion": {
+            "_tag": "None"
+          },
+          "outdatedDhwRefusal": "CliInputInvalid"
+        },
+        "operation": {
+          "tags": [
+            "administration"
+          ],
+          "operationId": "administration.markInvoicePaid",
+          "parameters": [
+            {
+              "name": "invoiceId",
+              "in": "path",
+              "schema": {
+                "$ref": "#/components/schemas/AdministrationInvoiceId"
+              },
+              "required": true
+            }
+          ],
+          "security": [
+            {
+              "bearer": []
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Success",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "invoiceId": {
+                        "$ref": "#/components/schemas/AdministrationInvoiceId"
+                      },
+                      "paidOn": {
+                        "type": "string"
+                      },
+                      "changed": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "invoiceId",
+                      "paidOn",
+                      "changed"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            },
+            "401": {
+              "description": "CliSessionUnauthorized",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliSessionUnauthorizedEncoded"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "CliResourceNotFound",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliResourceNotFoundEncoded"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "CliMutationRejected",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliMutationRejectedEncoded"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "CliServiceUnavailable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CliServiceUnavailableEncoded"
+                  }
+                }
+              }
+            }
+          },
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paidOn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "paidOn"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": true
+          }
+        }
+      },
       "listSessions": {
         "method": "GET",
         "path": "/api/v1/cli/sessions",

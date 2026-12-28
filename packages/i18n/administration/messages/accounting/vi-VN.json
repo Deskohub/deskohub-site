@@ -254,5 +254,16 @@
   "accountingInvoicePartialCreditCausePartial": "Điều chỉnh giảm một phần",
   "accountingInvoicePartialCreditCauseWithdrawal": "Khách hàng rút khỏi hợp đồng",
   "accountingInvoicePartialCreditNoticesRetry": "Gửi lại thông báo chứng từ điều chỉnh",
-  "accountingInvoicePartialCreditNoticesRetryError": "Không thể gửi lại thông báo chứng từ điều chỉnh."
+  "accountingInvoicePartialCreditNoticesRetryError": "Không thể gửi lại thông báo chứng từ điều chỉnh.",
+  "accountingInvoiceMarkPaid": "Đánh dấu đã thanh toán",
+  "accountingInvoiceMarkPaidTitle": "Đánh dấu hóa đơn {invoiceNumber} là đã thanh toán?",
+  "accountingInvoiceMarkPaidDescription": "Hóa đơn sẽ hiển thị là đã thanh toán vào ngày này tại đây, trong tài khoản của khách hàng và trong tệp PDF. Khách hàng không nhận được thông báo. Không thể hoàn tác bước này.",
+  "accountingInvoiceMarkPaidSubmitting": "Đang lưu…",
+  "accountingInvoiceMarkPaidSucceeded": "Đã đánh dấu hóa đơn là đã thanh toán.",
+  "accountingInvoiceMarkPaidFailed": "Không thể đánh dấu hóa đơn là đã thanh toán.",
+  "accountingInvoiceMarkPaidInterrupted": "Phản hồi đã bị gián đoạn. Vui lòng tải lại trang trước khi thử lại.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Không thể đánh dấu hóa đơn đã hủy là đã thanh toán.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Hóa đơn đã được thanh toán. Vui lòng tải lại trang.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Hóa đơn này không yêu cầu thanh toán.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Ngày thanh toán không được ở trong tương lai."
 }

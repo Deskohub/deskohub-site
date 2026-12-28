@@ -17,7 +17,7 @@ import { runAdministratorCase } from "./administrator-case";
 import { makeWorkspaceE2EAdministrationIdentities } from "./identities";
 import {
   expectPrivateAttachment,
-  fillPaidInvoiceLine,
+  fillInvoiceLine,
   openNewInvoiceForm,
   readIssuedInvoice,
   selectCustomer,
@@ -99,7 +99,11 @@ test("lets an administrator cancel a manual invoice with a credit note the custo
         });
         yield* step({
           execute: session.use("fill one paid invoice line", (page) =>
-            fillPaidInvoiceLine(page, { price: "990.00", currency: "CZK" })
+            fillInvoiceLine(page, {
+              price: "990.00",
+              currency: "CZK",
+              issuedAs: "paid",
+            })
           ),
           id: "fill-paid-invoice-line",
           timeoutMs: workspaceE2ETimeouts.uiTransition,

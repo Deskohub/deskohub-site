@@ -2,7 +2,7 @@
 
 Invoice policy (when an invoice is required, numbering, required billing fields, delivery, post-order requests) is in the [accounting specification](../../../../apps/deskohub-workspace/docs/accounting-document-snapshots.md). Invoice administration and manual invoices belong to the administration skill. This file covers the implementation rules.
 
-Code: `features/accounting/`; tables `accounting_document_snapshots`, `invoices`, `invoice_number_counters`, `invoice_email_deliveries`, `invoice_cancellations`, `corrective_documents`, `corrective_document_number_counters`, `invoice_cancellation_notice_deliveries`, `invoice_partial_credits`, `invoice_partial_credit_notice_deliveries`, and `invoice_archives` in `db/schema/`.
+Code: `features/accounting/`; tables `accounting_document_snapshots`, `invoices`, `invoice_number_counters`, `invoice_email_deliveries`, `invoice_cancellations`, `corrective_documents`, `corrective_document_number_counters`, `invoice_cancellation_notice_deliveries`, `invoice_partial_credits`, `invoice_partial_credit_notice_deliveries`, `invoice_archives`, and `invoice_payments` in `db/schema/`.
 
 ## Source snapshot
 
@@ -60,6 +60,15 @@ Render the PDF on demand from the issued JSON. Never persist the PDF or read cur
 - A customer resend is its own send. Its key holds the attempt number, which stays the same until the provider accepts it, so another click, a staff retry and a queue redelivery all finish that resend instead of repeating the original's key, which the provider would drop. After an acceptance the next click is a new resend. The number never goes down, or a new resend could reuse a key and be recorded as sent without being mailed. `failure_code` says which email an unsettled customer delivery owes, `original_` or `resend_`, from the claim on (`_unsettled`). A row without a mark, as older releases wrote it, owes a resend: a second copy is acceptable, an email recorded as sent but never mailed is not. `claimOwed` reads it, so take the key from the claim, never from the caller. A late acceptance settles the delivery only if it still owes that email.
 - For 24 hours the provider refuses a key it already accepted when the content changed (`resendIdempotencyMismatchCode`): the delivery stays failed, but staff are told that an earlier email was accepted (`email_already_accepted`, `InvoiceEmailAlreadyAcceptedError`) on the website, in `dhw` and in MCP. Never record it as sent.
 - Invoice emails and cancellation notices claim, retry and settle through one implementation, `makeInvoiceDeliveryLedger` (`packages/workspace-backend/src/features/accounting/invoice-delivery-ledger.ts`), over their two identical tables. Fix claim or lease behavior there, never in one repository. Each repository only decides first whether a delivery may be claimed: invoice emails while the invoice is live, notices once it is cancelled and the notice is owed.
+
+## Recorded payment
+
+A manual invoice issued as unpaid keeps that document forever, so its later payment is an `invoice_payments` row (`InvoiceRepository.recordPayment`), read as `Invoice.recordedPayment`.
+
+- The document alone doesn't say whether an invoice is paid. `getInvoiceSettlement` and `getInvoicePaymentStatus` take the recorded payment as a required argument, and so do the presentation, PDF and corrective-document builders. Pass the invoice's own; pass `null` only for a document that isn't issued yet, such as a preview.
+- `recordPayment` locks the invoice row (`FOR NO KEY UPDATE`) as cancellation and partial credit do, so an invoice is never marked paid after its cancellation and concurrent partial credits serialize with it. Repeating the date is a no-op (`changed: false`); another date is `already_paid`. There is no correction or removal.
+- Marking an unpaid invoice that already has partial credits as paid settles its remaining uncredited balance as of `paidOn`: prior partial credit notes keep their sealed `nothing_due` settlement, while any later partial credit or remaining-balance cancellation sees `Paid` and states `refund_due` for the newly reversed portion. The issued invoice PDF shows the recorded payment date and drops payment instructions and QR code while keeping the invoice's issued lines and total.
+- `invoiceRecordSchema` and `legacyInvoiceRecordSchema` both carry `recordedPayment` (defaulting to `null` when omitted) so older and newer deployments keep payment status across rollout.
 
 ## Cancellation and partial credit notes
 

@@ -257,5 +257,16 @@
   "accountingInvoicePartialCreditCausePartial": "Teilgutschrift",
   "accountingInvoicePartialCreditCauseWithdrawal": "Widerruf durch den Kunden",
   "accountingInvoicePartialCreditNoticesRetry": "Mitteilungen zu Gutschriften erneut senden",
-  "accountingInvoicePartialCreditNoticesRetryError": "Die Mitteilungen zu Gutschriften konnten nicht erneut gesendet werden."
+  "accountingInvoicePartialCreditNoticesRetryError": "Die Mitteilungen zu Gutschriften konnten nicht erneut gesendet werden.",
+  "accountingInvoiceMarkPaid": "Als bezahlt markieren",
+  "accountingInvoiceMarkPaidTitle": "Rechnung {invoiceNumber} als bezahlt markieren?",
+  "accountingInvoiceMarkPaidDescription": "Die Rechnung wird mit diesem Zahlungsdatum hier, im Kundenkonto und in der PDF-Datei als bezahlt angezeigt. Der Kunde wird nicht benachrichtigt. Diese Aktion kann nicht rückgängig gemacht werden.",
+  "accountingInvoiceMarkPaidSubmitting": "Wird gespeichert …",
+  "accountingInvoiceMarkPaidSucceeded": "Die Rechnung ist als bezahlt markiert.",
+  "accountingInvoiceMarkPaidFailed": "Die Rechnung konnte nicht als bezahlt markiert werden.",
+  "accountingInvoiceMarkPaidInterrupted": "Die Antwort wurde unterbrochen. Laden Sie die Seite neu, bevor Sie es erneut versuchen.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Eine stornierte Rechnung kann nicht als bezahlt markiert werden.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Die Rechnung ist bereits bezahlt. Laden Sie die Seite neu.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Diese Rechnung fordert keine Zahlung an.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Das Zahlungsdatum darf nicht in der Zukunft liegen."
 }

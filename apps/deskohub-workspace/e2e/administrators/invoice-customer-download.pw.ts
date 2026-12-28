@@ -19,7 +19,8 @@ import { runAdministratorCase } from "./administrator-case";
 import { makeWorkspaceE2EAdministrationIdentities } from "./identities";
 import {
   expectPrivateAttachment,
-  fillPaidInvoiceLine,
+  fillInvoiceLine,
+  markInvoicePaid,
   openNewInvoiceForm,
   readIssuedInvoice,
   selectCustomer,
@@ -30,6 +31,8 @@ import {
 
 const caseId = "administrator-invoice-customer-download";
 const locale = "en-US";
+// The new invoice form's default document language.
+const documentLocale = "cs-CZ";
 // One line, so the invoice total is exactly this price.
 const linePrice = "1234.50";
 const lineCurrency = "CZK";
@@ -38,7 +41,7 @@ const pdfPath = (invoiceId: string) =>
   `/${locale}/account/invoices/${invoiceId}/pdf`;
 const exportPath = `/${locale}/account/invoices/export`;
 
-test("lets a customer download the invoice an administrator issued them as a PDF and in the CSV export, and refuses both signed out", async ({
+test("lets a customer download the invoice an administrator issued them and later marked as paid, as a PDF and in the CSV export, and refuses both signed out", async ({
   baseURL,
   browser,
   environment,
@@ -97,13 +100,14 @@ test("lets a customer download the invoice an administrator issued them as a PDF
           timeoutMs: workspaceE2ETimeouts.providerTransition,
         });
         yield* step({
-          execute: session.use("fill one paid invoice line", (page) =>
-            fillPaidInvoiceLine(page, {
+          execute: session.use("fill one unpaid invoice line", (page) =>
+            fillInvoiceLine(page, {
               price: linePrice,
               currency: lineCurrency,
+              issuedAs: "due",
             })
           ),
-          id: "fill-paid-invoice-line",
+          id: "fill-unpaid-invoice-line",
           timeoutMs: workspaceE2ETimeouts.uiTransition,
         });
         // Creation is the one state-creating submission: it is sent once and
@@ -131,6 +135,11 @@ test("lets a customer download the invoice an administrator issued them as a PDF
           timeoutMs: workspaceE2ETimeouts.datasource,
         });
         yield* step({
+          execute: session.use("mark the invoice as paid", markInvoicePaid),
+          id: "mark-invoice-paid",
+          timeoutMs: workspaceE2ETimeouts.providerTransition,
+        });
+        yield* step({
           execute: identities.signIn(customer, { origin, session }),
           id: "sign-in-linked-customer",
           timeoutMs: workspaceE2ETimeouts.datasource,
@@ -150,6 +159,12 @@ test("lets a customer download the invoice an administrator issued them as a PDF
               ok(
                 text.includes(`${linePrice} ${lineCurrency}`),
                 "the PDF must show the exact total"
+              );
+              ok(
+                text.includes(
+                  m.invoiceTotalPaidLabel({}, { locale: documentLocale })
+                ),
+                "the PDF must show the invoice as paid"
               );
             })
           ),

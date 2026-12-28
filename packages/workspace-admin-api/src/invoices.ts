@@ -320,6 +320,22 @@ export const AdministrationInvoiceArchiveResult = Schema.Struct({
 export type AdministrationInvoiceArchiveResult =
   typeof AdministrationInvoiceArchiveResult.Type;
 
+/** The Prague calendar date the customer paid on; a future one is refused. */
+export const AdministrationInvoicePaymentInput = Schema.Struct({
+  paidOn: administrationCalendarDate,
+});
+export type AdministrationInvoicePaymentInput =
+  typeof AdministrationInvoicePaymentInput.Type;
+
+export const AdministrationInvoicePaymentResult = Schema.Struct({
+  invoiceId: AdministrationInvoiceId,
+  paidOn: administrationCalendarDate,
+  /** False when the same payment was already recorded. */
+  changed: Schema.Boolean,
+});
+export type AdministrationInvoicePaymentResult =
+  typeof AdministrationInvoicePaymentResult.Type;
+
 /** What a new invoice starts from: payable currencies, dates, and a symbol. */
 export const AdministrationInvoiceCreationDefaults = Schema.Struct({
   /** The currencies a receiving account is configured for. */

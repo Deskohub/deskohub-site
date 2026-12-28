@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "5fd5d669-45bd-4fbb-ac08-f7f5f78bf908",
+  "id": "f1d521cc-88ca-42c2-a8d0-686528ff6163",
   "prevIds": [
-    "09f56e66-dc27-4980-8855-def1b7b05549"
+    "db0dd61d-5d8a-4594-9c59-e31132f26a90"
   ],
   "ddl": [
     {
@@ -385,6 +385,12 @@
     {
       "isRlsEnabled": false,
       "name": "invoice_partial_credits",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "invoice_payments",
       "entityType": "tables",
       "schema": "public"
     },
@@ -8632,6 +8638,84 @@
       "entityType": "columns",
       "schema": "public",
       "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "invoice_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_payments"
+    },
+    {
+      "type": "date",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "paid_on",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_payments"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "recorded_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_payments"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "actor_account_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_payments"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "actor_account_email",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_payments"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "source",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_payments"
     },
     {
       "type": "text",
@@ -23102,6 +23186,40 @@
     {
       "nameExplicit": false,
       "columns": [
+        "invoice_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "invoices",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_payments_invoice_id_invoices_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_payments"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "actor_account_id"
+      ],
+      "schemaTo": "auth",
+      "tableTo": "user",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "invoice_payments_actor_account_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_payments"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
         "administrator_account_id"
       ],
       "schemaTo": "auth",
@@ -25034,6 +25152,16 @@
       "name": "invoice_partial_credits_pkey",
       "schema": "public",
       "table": "invoice_partial_credits",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "invoice_id"
+      ],
+      "nameExplicit": false,
+      "name": "invoice_payments_pkey",
+      "schema": "public",
+      "table": "invoice_payments",
       "entityType": "pks"
     },
     {
@@ -27052,6 +27180,20 @@
       "entityType": "checks",
       "schema": "public",
       "table": "invoice_partial_credits"
+    },
+    {
+      "value": "btrim(\"actor_account_email\") <> ''",
+      "name": "invoice_payments_email_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_payments"
+    },
+    {
+      "value": "\"source\" in ('admin-ui', 'dhw-cli', 'assistant')",
+      "name": "invoice_payments_source_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_payments"
     },
     {
       "value": "\"expires_at\" > \"created_at\"",

@@ -48,6 +48,7 @@ import type {
   InvoiceDeliveryStatus,
   InvoiceDeliverySummary,
 } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
+import { InvoicePaymentError } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import {
   type InvoiceId,
   invoiceIdSchema,
@@ -389,6 +390,13 @@ type InvoiceAdministrationArchiveResult = {
   readonly changed: boolean;
 };
 
+type InvoiceAdministrationPaymentResult = {
+  readonly invoiceId: AdministrationInvoiceIdType;
+  readonly paidOn: PlainDate;
+  /** False when the same payment was already recorded. */
+  readonly changed: boolean;
+};
+
 export type InvoiceAdministrationCustomerErrorReason =
   | "billing-details-invalid"
   | "currency-not-payable"
@@ -673,7 +681,7 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     scope: InvoiceAdministrationReadScope
   ) {
     const stored = yield* findReadable(invoiceId, scope);
-    return yield* renderInvoicePdfFile(stored.document);
+    return yield* renderInvoicePdfFile(stored.document, stored.recordedPayment);
   });
 
   /**
@@ -755,7 +763,8 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
         normalized,
         invoiceNumber: invoiceNumberSchema.make("PREVIEW-0000000000"),
         issuedAt: Temporal.Now.instant(),
-      })
+      }),
+      null
     );
   });
 
@@ -1150,6 +1159,48 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     }
   );
 
+  /**
+   * Records the date a manual invoice issued as unpaid was paid. The issued
+   * document stays as it is; every reader of its payment status reads the
+   * record. Nothing is sent to the customer.
+   */
+  const markPaid = Effect.fn("InvoiceAdministrationService.markPaid")(
+    function* (input: {
+      readonly invoiceId: string;
+      readonly paidOn: string;
+      readonly actor: AdministrationActor;
+    }) {
+      const id = invoiceIdSchema.make(
+        yield* decodeInvoiceAdministrationId(input.invoiceId)
+      );
+      const recorded = yield* invoices
+        .recordPayment({
+          invoiceId: id,
+          paidOn: plainDateStringSchema.make(input.paidOn),
+          actor: input.actor,
+        })
+        .pipe(
+          Effect.catchIf(
+            (cause) =>
+              cause instanceof InvoicePaymentError &&
+              cause.code === "not_found",
+            () =>
+              Effect.fail(
+                new InvoiceAdministrationNotFoundError({
+                  invoiceId: input.invoiceId,
+                })
+              )
+          )
+        );
+      yield* reportChanged(recorded.changed);
+      return {
+        invoiceId: AdministrationInvoiceId.make(id),
+        paidOn: recorded.payment.paidOn,
+        changed: recorded.changed,
+      } satisfies InvoiceAdministrationPaymentResult;
+    }
+  );
+
   const getCreationDefaults = Effect.fn(
     "InvoiceAdministrationService.getCreationDefaults"
   )(function* () {
@@ -1177,6 +1228,7 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     getPdf,
     list,
     listWithUnreadable,
+    markPaid,
     preview,
     retry,
     searchCustomers,
@@ -1561,7 +1613,11 @@ const toListItem = (
       : null,
     total: total.amount,
     currency: total.currency,
-    paymentStatus: getInvoicePaymentStatus(document, today),
+    paymentStatus: getInvoicePaymentStatus(
+      document,
+      invoice.recordedPayment,
+      today
+    ),
     source: isEntryPackInvoiceDocument(document)
       ? "pass-purchase"
       : (document.provenance?.source ?? "legacy"),
@@ -1618,7 +1674,7 @@ const toDetail = (
     cancellationPlan,
   };
   const document = invoice.document;
-  const settlement = getInvoiceSettlement(document);
+  const settlement = getInvoiceSettlement(document, invoice.recordedPayment);
   // The contract reports the due date a manual invoice states even when
   // nothing is due; the Admin UI shows it only when payment is requested.
   const terms = Match.value(settlement).pipe(
@@ -1645,7 +1701,10 @@ const toDetail = (
       settlement,
     };
   }
-  const presentation = getInvoicePresentation(document);
+  const presentation = getInvoicePresentation(
+    document,
+    invoice.recordedPayment
+  );
   return {
     ...summary,
     locale: document.locale,

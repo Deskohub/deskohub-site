@@ -263,5 +263,16 @@
   "accountingInvoicePartialCreditCausePartial": "Часткове коригування",
   "accountingInvoicePartialCreditCauseWithdrawal": "Відмова клієнта від договору",
   "accountingInvoicePartialCreditNoticesRetry": "Повторно надіслати повідомлення про коригування",
-  "accountingInvoicePartialCreditNoticesRetryError": "Не вдалося повторно надіслати повідомлення про коригування."
+  "accountingInvoicePartialCreditNoticesRetryError": "Не вдалося повторно надіслати повідомлення про коригування.",
+  "accountingInvoiceMarkPaid": "Позначити як оплачений",
+  "accountingInvoiceMarkPaidTitle": "Позначити рахунок-фактуру {invoiceNumber} як оплачений?",
+  "accountingInvoiceMarkPaidDescription": "Рахунок-фактура з цією датою оплати відображатиметься як оплачений тут, в обліковому записі клієнта та в PDF. Клієнт не отримає сповіщення. Цю дію не можна скасувати.",
+  "accountingInvoiceMarkPaidSubmitting": "Збереження…",
+  "accountingInvoiceMarkPaidSucceeded": "Рахунок-фактуру позначено як оплачений.",
+  "accountingInvoiceMarkPaidFailed": "Не вдалося позначити рахунок-фактуру як оплачений.",
+  "accountingInvoiceMarkPaidInterrupted": "Відповідь перервано. Перш ніж спробувати ще раз, оновіть сторінку.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Скасований рахунок-фактуру не можна позначити як оплачений.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Рахунок-фактуру вже оплачено. Оновіть сторінку.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Цей рахунок-фактура не потребує оплати.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Дата оплати не може бути в майбутньому."
 }

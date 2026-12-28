@@ -91,6 +91,7 @@ import { InvoiceCancellationService } from "@/features/accounting/backend/invoic
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { InvoiceArchiveError } from "@/features/accounting/invoice-archive";
 import { InvoiceCancellationError } from "@/features/accounting/invoice-cancellation";
+import { InvoicePaymentError } from "@/features/accounting/invoice-payment";
 import {
   invoiceIdSchema,
   ManualInvoiceValidationError,
@@ -2181,6 +2182,47 @@ describe("invoice cancellation and archive endpoints", () => {
       message: "Only a cancelled invoice can be archived.",
     });
     expect(errors[1]).toBeInstanceOf(CliResourceNotFound);
+  });
+
+  test("marks an invoice as paid as the caller and answers refusals with their code", async () => {
+    const payments: unknown[] = [];
+    const paidOn = plainDateStringSchema.make("2026-11-15");
+    const outcomes = [
+      Effect.succeed({ invoiceId, paidOn, changed: true }),
+      Effect.fail(
+        new InvoicePaymentError({
+          code: "already_paid",
+          invoiceId: invoiceIdSchema.make(invoiceId),
+          message: "The invoice is already paid.",
+        })
+      ),
+      Effect.fail(new InvoiceAdministrationNotFoundError({ invoiceId })),
+    ];
+    const invoices = invoicesWith({
+      markPaid: (input) => {
+        payments.push(input);
+        const outcome = outcomes[payments.length - 1];
+        if (!outcome) throw new Error("Unexpected invoice payment");
+        return outcome;
+      },
+    });
+    const request = { params: { invoiceId }, payload: { paidOn } };
+
+    const [paid, refused, missing] = await callAdministrationApi(
+      (client) =>
+        Effect.all([
+          client.markInvoicePaid(request),
+          client.markInvoicePaid(request).pipe(Effect.flip),
+          client.markInvoicePaid(request).pipe(Effect.flip),
+        ]),
+      { invoices }
+    );
+
+    expect(paid).toEqual({ invoiceId, paidOn, changed: true });
+    expect(payments[0]).toEqual({ invoiceId, paidOn, actor: dhwActor });
+    expect(refused).toBeInstanceOf(CliMutationRejected);
+    expect(refused).toMatchObject({ code: "already_paid" });
+    expect(missing).toBeInstanceOf(CliResourceNotFound);
   });
 
   test("downloads the corrective document of an archived invoice", async () => {

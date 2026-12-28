@@ -1,5 +1,6 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import { Effect } from "effect";
 import type { ReactElement } from "react";
@@ -25,9 +26,10 @@ import { InvoicePdfRenderingError } from "./invoice-pdf";
 
 /** Renders an invoice's PDF; loads the PDF renderer, so only the facade imports it. */
 export const renderInvoicePdfDocument = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null
 ): Effect.Effect<Buffer, InvoicePdfRenderingError> =>
-  getInvoicePaymentRequest(document).pipe(
+  getInvoicePaymentRequest(document, recordedPayment).pipe(
     Effect.mapError(
       () =>
         new InvoicePdfRenderingError({
@@ -36,7 +38,11 @@ export const renderInvoicePdfDocument = (
     ),
     Effect.flatMap((payment) =>
       renderAccountingDocumentPdf(
-        <InvoicePdfDocument document={document} payment={payment} />,
+        <InvoicePdfDocument
+          document={document}
+          payment={payment}
+          recordedPayment={recordedPayment}
+        />,
         () =>
           new InvoicePdfRenderingError({
             message: "Invoice PDF could not be rendered.",
@@ -49,11 +55,13 @@ export const renderInvoicePdfDocument = (
 const InvoicePdfDocument = ({
   document,
   payment,
+  recordedPayment,
 }: {
   readonly document: InvoiceDocument;
   readonly payment: InvoicePaymentRequest | null;
+  readonly recordedPayment: RecordedInvoicePayment | null;
 }): ReactElement => {
-  const presentation = getInvoicePresentation(document);
+  const presentation = getInvoicePresentation(document, recordedPayment);
   const issuedAt = new Date(document.issuedAt);
 
   return (

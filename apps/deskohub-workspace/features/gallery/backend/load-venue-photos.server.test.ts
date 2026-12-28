@@ -166,13 +166,19 @@ describe("loadVenuePhotos projection", () => {
       "Neutral alt"
     );
     resources = [resource({ alt: " ", "caption-cs-CZ": " Český titulek " })];
-    const [captionPhoto] = await loadVenuePhotos("ttrpg-room-bar", "cs-CZ");
+    const [captionPhoto] = await loadVenuePhotos(
+      "ttrpg-room-workspace",
+      "cs-CZ"
+    );
     expect(captionPhoto?.alt).toBe("Český titulek");
     expect(captionPhoto?.lightbox.description).toBe("Český titulek");
     resources = [resource({ alt: " ", caption: " ", "caption-cs-CZ": "" })];
-    const [fallbackPhoto] = await loadVenuePhotos("ttrpg-room-bar", "cs-CZ");
+    const [fallbackPhoto] = await loadVenuePhotos(
+      "ttrpg-room-workspace",
+      "cs-CZ"
+    );
     expect(fallbackPhoto?.alt).toBe(
-      m.ttrpgRoomBarImageAlt({}, { locale: "cs-CZ" })
+      m.ttrpgRoomWorkspaceImageAlt({}, { locale: "cs-CZ" })
     );
     expect(fallbackPhoto?.caption).toBeUndefined();
   });
@@ -200,7 +206,6 @@ describe("loadVenuePhotos projection", () => {
     ["coworking", ["landing-carousel"], 20],
     ["meeting-room-hero", ["meeting-room-hero"], 1],
     ["meeting-room-gallery", ["meeting-room-gallery"], 90],
-    ["ttrpg-room-bar", ["ttrpg-room", "ttrpg-room-bar"], 90],
     ["ttrpg-room-workspace", ["ttrpg-room", "ttrpg-room-workspace"], 90],
   ] as const)("preserves %s's tags and limit", async (album, tags, limit) => {
     tagListStatus = 200;

@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdministrationInvoiceId } from "@deskohub/workspace-admin-api";
+import { correctiveDocumentIdSchema } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { ReactElement, ReactNode } from "react";
 import { invoiceVariableSymbolSchema } from "@/features/accounting/manual-invoice";
 import { administrationHref } from "@/features/administration/administration-href";
@@ -48,6 +49,7 @@ mock.module("./actions", () => ({
   previewAdministrationInvoiceCancellation: mock(),
   cancelAdministrationInvoice: mock(),
   archiveAdministrationInvoice: mock(),
+  markAdministrationInvoicePaid: mock(),
 }));
 const invoicePageData = await import("./page-data.server");
 mock.module("./page-data.server", () => ({
@@ -78,19 +80,22 @@ type DetailContentProps = {
 type DetailContent = (props: DetailContentProps) => Promise<ReactNode>;
 
 /** Resolves the screen's suspended content the way the server renders it. */
-const renderDetail = async (invoice: InvoiceAdministrationDetail) => {
+const detailElement = async (invoice: InvoiceAdministrationDetail) => {
   detail = invoice;
   const screen = await InvoiceAdministrationDetailScreen({
     params: Promise.resolve({ invoiceId: invoice.id }),
   });
   const content: ReactElement<DetailContentProps, DetailContent> =
     screen.props.children;
-  return render(
+  return (
     <RouteLocaleProvider locale={locale}>
       {await content.type(content.props)}
     </RouteLocaleProvider>
   );
 };
+
+const renderDetail = async (invoice: InvoiceAdministrationDetail) =>
+  render(await detailElement(invoice));
 
 const definition = (
   view: Awaited<ReturnType<typeof renderDetail>>,
@@ -162,6 +167,102 @@ describe("InvoiceAdministrationDetailScreen", () => {
     expect(
       definition(view, m.accountingInvoiceDetailPaidOn({}, { locale }))
     ).toBeUndefined();
+  });
+
+  test("loads the PDF again once the invoice is marked as paid", async () => {
+    const invoice = invoiceAdministrationDetail({
+      settlement: InvoiceSettlement.PaymentRequested({
+        dueDate: plainDateStringSchema.make("2026-09-01"),
+        variableSymbol: invoiceVariableSymbolSchema.make("2026000042"),
+      }),
+    });
+    const view = await renderDetail(invoice);
+    const pdf = () => view.container.querySelector("iframe");
+    const unpaidPdf = pdf();
+
+    view.rerender(await detailElement(invoice));
+    expect(pdf()).toBe(unpaidPdf);
+
+    view.rerender(
+      await detailElement({
+        ...invoice,
+        settlement: InvoiceSettlement.Paid({
+          paidOn: plainDateStringSchema.make("2026-08-20"),
+          variableSymbol: null,
+        }),
+      })
+    );
+    expect(pdf()).not.toBeNull();
+    expect(pdf()).not.toBe(unpaidPdf);
+  });
+
+  test("shows remaining balance and payment controls together for a partially credited invoice before and after payment", async () => {
+    const partialCredits = [
+      {
+        id: correctiveDocumentIdSchema.make(
+          "01980000-0000-7000-8000-000000000099"
+        ),
+        documentNumber: "WS-OD-2026-000001",
+        issuedAt: "2026-08-22T10:00:00.000Z",
+        creditedAmount: "300.00",
+        currency: "CZK",
+        cause: "partial_credit" as const,
+        source: "admin-ui" as const,
+        actor: testEmailAddress("invoice-detail-operator"),
+        pdfUrl:
+          "/admin/invoices/01980000-0000-7000-8000-000000000042/credit-notes/01980000-0000-7000-8000-000000000099/pdf",
+        notices: {
+          customer: "accepted" as const,
+          internal: "accepted" as const,
+          needsAttention: false,
+        },
+      },
+    ];
+    const unpaid = invoiceAdministrationDetail({
+      total: "1000.00",
+      creditedAmount: "300.00",
+      remainingAmount: "700.00",
+      partialCredits,
+      paymentStatus: "overdue",
+      settlement: InvoiceSettlement.PaymentRequested({
+        dueDate: plainDateStringSchema.make("2026-09-01"),
+        variableSymbol: invoiceVariableSymbolSchema.make("2026000042"),
+      }),
+    });
+    const view = await renderDetail(unpaid);
+    expect(
+      button(view, m.accountingInvoiceMarkPaid({}, { locale }))
+    ).not.toBeNull();
+    expect(
+      definition(
+        view,
+        m.accountingInvoicePartialCreditRemaining({}, { locale })
+      )
+    ).toContain("700");
+
+    view.rerender(
+      await detailElement({
+        ...unpaid,
+        paidOn: "2026-09-05",
+        paymentStatus: "paid",
+        settlement: InvoiceSettlement.Paid({
+          paidOn: plainDateStringSchema.make("2026-09-05"),
+          variableSymbol: null,
+        }),
+      })
+    );
+    expect(
+      button(view, m.accountingInvoiceMarkPaid({}, { locale }))
+    ).toBeNull();
+    expect(
+      definition(view, m.accountingInvoiceDetailPaidOn({}, { locale }))
+    ).toBeDefined();
+    expect(
+      definition(
+        view,
+        m.accountingInvoicePartialCreditRemaining({}, { locale })
+      )
+    ).toContain("700");
   });
 
   test("shows the payment date of a paid invoice and the legacy actor without one", async () => {

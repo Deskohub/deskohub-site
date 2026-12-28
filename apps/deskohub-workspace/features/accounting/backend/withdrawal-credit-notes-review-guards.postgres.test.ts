@@ -127,6 +127,7 @@ const v042InvoiceRecordSchema = Schema.Struct({
   invoiceNumber: invoiceNumberSchema,
   issuedAt: instantFromIsoStringSchema,
   document: invoiceRecordSchema.fields.document,
+  recordedPayment: invoiceRecordSchema.fields.recordedPayment,
   cancellation: Schema.NullOr(
     Schema.Struct({
       cancelledAt: instantFromIsoStringSchema,

@@ -24,6 +24,7 @@ import {
   makeTestManualInvoiceDocument,
 } from "./invoice.test-utils";
 import type { InvoiceCancellationFact } from "./invoice-cancellation";
+import type { RecordedInvoicePayment } from "./invoice-payment";
 import { getInvoiceTotal } from "./invoice-settlement";
 import { invoiceIdSchema } from "./manual-invoice";
 
@@ -40,6 +41,7 @@ const summarize = (
   today = date("2026-08-25"),
   invoice: {
     readonly workspaceReservationId?: string | null;
+    readonly recordedPayment?: RecordedInvoicePayment | null;
     readonly cancellation?: InvoiceCancellationFact | null;
     readonly partialCredits?: readonly {
       readonly id: ReturnType<typeof correctiveDocumentIdSchema.make>;
@@ -59,6 +61,7 @@ const summarize = (
       workspaceReservationId: invoice.workspaceReservationId ?? null,
       issuedAt,
       document,
+      recordedPayment: invoice.recordedPayment ?? null,
       cancellation: invoice.cancellation ?? null,
       partialCredits: invoice.partialCredits,
     },
@@ -116,6 +119,17 @@ describe("customer invoice summary", () => {
     );
     expect(getCustomerInvoiceStatus(summary)).toBe("cancelled");
     expect(getCustomerInvoiceStatus(summarize(dueManual))).toBe("issued");
+  });
+
+  test("reads an overdue invoice as paid once its payment is recorded", () => {
+    const afterDueDate = date("2026-09-02");
+    const summary = summarize(dueManual, afterDueDate, {
+      recordedPayment: { paidOn: date("2026-09-02") },
+    });
+
+    expect(summarize(dueManual, afterDueDate).paymentStatus).toBe("overdue");
+    expect(getCustomerInvoiceStatus(summary)).toBe("paid");
+    expect(summary.dueDate).toBeNull();
   });
 
   test("keeps the exact total of a manual invoice, which invoices no reservation", () => {
@@ -311,6 +325,97 @@ describe("customer invoice CSV", () => {
     const withoutStatus = (rows: string[][]) =>
       rows.slice(1).map((row) => row.toSpliced(5, 1));
     expect(withoutStatus(czech)).toEqual(withoutStatus(english));
+  });
+
+  test("combines recorded payments with partial credits and remaining-balance cancellations in summary and CSV", () => {
+    const afterDue = date("2026-09-10");
+    const creditOne = {
+      id: correctiveDocumentIdSchema.make(
+        "018f47d2-8f7c-7c5e-9f9a-6ef21f90cb92"
+      ),
+      documentNumber: correctiveDocumentNumberSchema.make("WS-OD-2026-000011"),
+      issuedAt: Temporal.Instant.from("2026-08-24T10:00:00Z"),
+      creditedAmount: "150.50",
+      currency: "CZK",
+      cause: "partial_credit" as const,
+    };
+    const creditTwo = {
+      id: correctiveDocumentIdSchema.make(
+        "018f47d2-8f7c-7c5e-9f9a-6ef21f90cb93"
+      ),
+      documentNumber: correctiveDocumentNumberSchema.make("WS-OD-2026-000012"),
+      issuedAt: Temporal.Instant.from("2026-08-26T10:00:00Z"),
+      creditedAmount: "100.00",
+      currency: "CZK",
+      cause: "partial_credit" as const,
+    };
+    const unpaidPartiallyCredited = summarize(dueManual, afterDue, {
+      partialCredits: [creditOne],
+    });
+    const paidPartiallyCredited = summarize(dueManual, afterDue, {
+      recordedPayment: { paidOn: date("2026-09-05") },
+      partialCredits: [creditOne, creditTwo],
+    });
+    const paidThenCancelledAfterCredits = summarize(dueManual, afterDue, {
+      recordedPayment: { paidOn: date("2026-09-05") },
+      partialCredits: [creditOne, creditTwo],
+      cancellation,
+    });
+
+    // Unpaid invoice with partial credit keeps its due date until marked paid.
+    expect(unpaidPartiallyCredited.paymentStatus).toBe("overdue");
+    expect(getCustomerInvoiceStatus(unpaidPartiallyCredited)).toBe(
+      "partially_credited"
+    );
+    expect(unpaidPartiallyCredited.dueDate).toBe(date("2026-09-01"));
+    expect(unpaidPartiallyCredited.creditedTotal.amount).toBe("150.50");
+    expect(unpaidPartiallyCredited.remainingTotal.amount).toBe("300.00");
+
+    // Once marked paid, dueDate clears while credited and remaining stay accurate.
+    expect(paidPartiallyCredited.paymentStatus).toBe("paid");
+    expect(getCustomerInvoiceStatus(paidPartiallyCredited)).toBe(
+      "partially_credited"
+    );
+    expect(paidPartiallyCredited.dueDate).toBeNull();
+    expect(paidPartiallyCredited.creditedTotal.amount).toBe("250.50");
+    expect(paidPartiallyCredited.remainingTotal.amount).toBe("200.00");
+
+    // Cancelling the remaining balance after partial credits zeroes remainingTotal.
+    expect(paidThenCancelledAfterCredits.paymentStatus).toBe("paid");
+    expect(getCustomerInvoiceStatus(paidThenCancelledAfterCredits)).toBe(
+      "cancelled"
+    );
+    expect(paidThenCancelledAfterCredits.dueDate).toBeNull();
+    expect(paidThenCancelledAfterCredits.creditedTotal.amount).toBe("450.5");
+    expect(paidThenCancelledAfterCredits.remainingTotal.amount).toBe("0.00");
+
+    const csvRows = serializeCsv(getCustomerInvoiceCsvColumns("en-US"), [
+      unpaidPartiallyCredited,
+      paidPartiallyCredited,
+      paidThenCancelledAfterCredits,
+    ])
+      .split("\r\n")
+      .slice(1)
+      .filter((row) => row.length > 0)
+      .map((row) => row.split(","));
+    expect(csvRows[0]?.[2]).toBe("2026-09-01");
+    expect(csvRows[0]?.slice(6)).toEqual([
+      "WS-OD-2026-000011",
+      "150.50",
+      "300.00",
+    ]);
+    expect(csvRows[1]?.[2]).toBe("");
+    expect(csvRows[1]?.slice(6)).toEqual([
+      "WS-OD-2026-000011; WS-OD-2026-000012",
+      "250.50",
+      "200.00",
+    ]);
+    expect(csvRows[2]?.[2]).toBe("");
+    expect(csvRows[2]?.slice(6)).toEqual([
+      `WS-OD-2026-000011; WS-OD-2026-000012; ${correctiveDocumentNumber}`,
+      "450.5",
+      "0.00",
+    ]);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { WorkspaceCoworkProductTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import { getWorkspaceProductTierTitle } from "@deskohub/workspace-domain/features/checkout/product-catalog.i18n";
 import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
@@ -150,15 +151,16 @@ const getInvoiceCopy = (locale: Locale): InvoiceCopy => ({
 });
 
 export const getInvoicePresentation = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null
 ): InvoicePresentation => {
   if (isLineItemInvoiceDocument(document)) {
-    return getLineItemInvoicePresentation(document);
+    return getLineItemInvoicePresentation(document, recordedPayment);
   }
 
   const { locale } = document;
   const copy = getInvoiceCopy(locale);
-  const settlement = getSettlementPresentation(document, copy);
+  const settlement = getSettlementPresentation(document, recordedPayment, copy);
 
   return {
     locale,
@@ -214,10 +216,11 @@ export const getInvoicePresentation = (
 };
 
 const getLineItemInvoicePresentation = (
-  document: ManualInvoiceDocument | EntryPackInvoiceDocument
+  document: ManualInvoiceDocument | EntryPackInvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null
 ): InvoicePresentation => {
   const copy = getInvoiceCopy(document.locale);
-  const settlement = getSettlementPresentation(document, copy);
+  const settlement = getSettlementPresentation(document, recordedPayment, copy);
 
   return {
     locale: document.locale,
@@ -283,6 +286,7 @@ const getVatStatement = (document: InvoiceDocument) =>
 /** The status, total label, and payment facts an invoice's settlement prints. */
 const getSettlementPresentation = (
   document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null,
   copy: InvoiceCopy
 ): {
   readonly status: string;
@@ -296,7 +300,7 @@ const getSettlementPresentation = (
       ? { label: copy.variableSymbol, value: variableSymbol }
       : null;
 
-  return Match.value(getInvoiceSettlement(document)).pipe(
+  return Match.value(getInvoiceSettlement(document, recordedPayment)).pipe(
     Match.tagsExhaustive({
       Paid: ({ paidOn, variableSymbol }) => ({
         status: copy.paid,

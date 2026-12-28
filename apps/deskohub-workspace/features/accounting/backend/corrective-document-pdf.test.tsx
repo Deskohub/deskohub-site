@@ -35,12 +35,25 @@ import { renderCorrectiveDocumentPdfFile } from "./corrective-document-pdf";
 const correct = (
   document: InvoiceDocument,
   cause: CorrectiveDocument["cause"] = "invoice_cancellation",
-  sequence = 7
+  sequence = 7,
+  options?: {
+    readonly recordedPayment?: {
+      readonly paidOn: ReturnType<typeof plainDateStringSchema.make>;
+    } | null;
+    readonly partialCreditAmount?: string;
+    readonly priorPartialCredits?: readonly {
+      readonly documentNumber: ReturnType<
+        typeof formatCorrectiveDocumentNumber
+      >;
+      readonly creditedAmount: string;
+    }[];
+  }
 ) =>
   makeCorrectiveDocument({
     invoice: {
       id: invoiceIdSchema.make("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb99"),
       document,
+      recordedPayment: options?.recordedPayment ?? null,
     },
     cause,
     actor: {
@@ -52,6 +65,12 @@ const correct = (
     },
     documentNumber: formatCorrectiveDocumentNumber({ year: 2026, sequence }),
     issuedAt: Temporal.Instant.from("2026-11-15T10:00:00Z"),
+    ...(options?.partialCreditAmount !== undefined && {
+      partialCreditAmount: options.partialCreditAmount,
+    }),
+    ...(options?.priorPartialCredits !== undefined && {
+      priorPartialCredits: options.priorPartialCredits,
+    }),
   });
 
 const paidManual = (locale: Locale) =>
@@ -172,6 +191,49 @@ describe("corrective document PDF", () => {
     expect(getCorrectiveDocumentSettlementSentence(refund)).not.toBe(
       getCorrectiveDocumentSettlementSentence(nothingDue)
     );
+  });
+
+  test("owes a refund on partial credits and remaining-balance cancellations of an invoice marked paid by staff, and nothing due before payment", async () => {
+    const unpaidManual = makeTestManualInvoiceDocument("en-US", "1000.00");
+    const recordedPayment = {
+      paidOn: plainDateStringSchema.make("2026-09-10"),
+    };
+    const unpaidPartial = correct(unpaidManual, "partial_credit", 11, {
+      partialCreditAmount: "300.00",
+    });
+    const paidPartial = correct(unpaidManual, "partial_credit", 12, {
+      recordedPayment,
+      partialCreditAmount: "300.00",
+    });
+    const remainingCancel = correct(unpaidManual, "invoice_cancellation", 13, {
+      recordedPayment,
+      priorPartialCredits: [
+        {
+          documentNumber: formatCorrectiveDocumentNumber({
+            year: 2026,
+            sequence: 12,
+          }),
+          creditedAmount: "300.00",
+        },
+      ],
+    });
+
+    expect(unpaidPartial.settlement).toBe("nothing_due");
+    expect(unpaidPartial.total).toBe("-300");
+    expect(paidPartial.settlement).toBe("refund_due");
+    expect(paidPartial.total).toBe("-300");
+    expect(remainingCancel.settlement).toBe("refund_due");
+    expect(remainingCancel.total).toBe("-700");
+
+    for (const doc of [unpaidPartial, paidPartial, remainingCancel]) {
+      const { bytes } = await render(doc);
+      const parsed = await extractPdfText(bytes);
+      expect(parsed.pageCount).toBe(1);
+      expect(parsed.text).toContain(doc.documentNumber);
+      expect(parsed.text).toContain(
+        getCorrectiveDocumentSettlementSentence(doc)
+      );
+    }
   });
 
   test("prints every amount negated", () => {

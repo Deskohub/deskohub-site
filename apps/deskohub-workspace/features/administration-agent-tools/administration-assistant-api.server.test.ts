@@ -51,6 +51,8 @@ import {
 } from "@/features/account/customer-account";
 import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
 import { invoiceAdministrationDetail } from "@/features/accounting/admin/invoice-detail.test-utils";
+import { InvoicePaymentError } from "@/features/accounting/invoice-payment";
+import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { AdministrationActionLog } from "@/features/admin-cli/administration-action-log.service";
 import { AdministrationRequestLedger } from "@/features/admin-cli/administration-request-ledger.service";
 import {
@@ -905,7 +907,7 @@ describe("administration tools through the assistant API", () => {
   });
 });
 
-describe("invoice cancellation tools through the assistant API", () => {
+describe("invoice tools through the assistant API", () => {
   const caller: CustomerAgentCaller = {
     accessToken: assistantToken,
     grant: grantOf({}),
@@ -969,6 +971,7 @@ describe("invoice cancellation tools through the assistant API", () => {
       passStaysActive: "unlimited",
     },
   });
+  const refusedPaymentDate = "2026-11-02";
   const serveInvoices = () => {
     const changes: Array<{
       readonly operation: string;
@@ -995,6 +998,19 @@ describe("invoice cancellation tools through the assistant API", () => {
             changed: true,
           };
         }),
+      markPaid: (input) =>
+        input.paidOn === refusedPaymentDate
+          ? Effect.fail(
+              new InvoicePaymentError({
+                code: "already_paid",
+                invoiceId: invoiceIdSchema.make(invoiceId),
+                message: "The invoice is already paid.",
+              })
+            )
+          : Effect.sync(() => {
+              changes.push({ operation: "mark paid", input });
+              return { invoiceId, paidOn: input.paidOn, changed: true };
+            }),
       getCorrectiveDocumentPdf: (_id, scope) =>
         Effect.sync(() => {
           changes.push({ operation: "read corrective document", input: scope });
@@ -1084,6 +1100,49 @@ describe("invoice cancellation tools through the assistant API", () => {
       assistantChannel,
       assistantChannel,
     ]);
+  });
+
+  test("marks an invoice as paid only on confirm, and answers a refusal with its code", async () => {
+    const { changes, handler } = serveInvoices();
+    const markPaid = (input: { paidOn: string; confirm?: boolean }) =>
+      call(handler, "admin_mark_invoice_paid", { invoiceId, ...input });
+
+    const preview = await markPaid({ paidOn: "2026-11-03" });
+    expect(preview).toMatchObject({
+      result: {
+        outcome: "confirmation-required",
+        current: { "administration.getInvoice": { id: invoiceId } },
+      },
+    });
+    expect(changes).toEqual([]);
+
+    const applied = await markPaid({ paidOn: "2026-11-03", confirm: true });
+    expect(applied).toMatchObject({ result: { outcome: "applied" } });
+    expect(changes).toEqual([
+      {
+        operation: "mark paid",
+        input: {
+          invoiceId,
+          paidOn: "2026-11-03",
+          actor: { source: "assistant", administrator },
+        },
+      },
+    ]);
+
+    const refused = await markPaid({
+      paidOn: refusedPaymentDate,
+      confirm: true,
+    }).then(
+      () => null,
+      (cause: unknown) => cause
+    );
+    expect(refused).toMatchObject({
+      details: {
+        code: "administration_failed",
+        error: { code: "already_paid" },
+      },
+    });
+    expect(changes).toHaveLength(1);
   });
 
   test("reads an archived invoice's credit note as an attached document", async () => {

@@ -257,5 +257,16 @@
   "accountingInvoicePartialCreditCausePartial": "Partial credit",
   "accountingInvoicePartialCreditCauseWithdrawal": "Customer withdrawal",
   "accountingInvoicePartialCreditNoticesRetry": "Resend credit note notices",
-  "accountingInvoicePartialCreditNoticesRetryError": "The credit note notices could not be resent."
+  "accountingInvoicePartialCreditNoticesRetryError": "The credit note notices could not be resent.",
+  "accountingInvoiceMarkPaid": "Mark as paid",
+  "accountingInvoiceMarkPaidTitle": "Mark invoice {invoiceNumber} as paid?",
+  "accountingInvoiceMarkPaidDescription": "The invoice will show as paid on this date here, in the customer's account and in its PDF. The customer isn't notified. This cannot be undone.",
+  "accountingInvoiceMarkPaidSubmitting": "Saving…",
+  "accountingInvoiceMarkPaidSucceeded": "The invoice is marked as paid.",
+  "accountingInvoiceMarkPaidFailed": "The invoice could not be marked as paid.",
+  "accountingInvoiceMarkPaidInterrupted": "The response was interrupted. Refresh before trying again.",
+  "accountingInvoiceMarkPaidErrorCancelled": "A cancelled invoice cannot be marked as paid.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "The invoice is already paid. Refresh the page.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "This invoice does not request a payment.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "The payment date cannot be in the future."
 }

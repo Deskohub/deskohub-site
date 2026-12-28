@@ -56,6 +56,7 @@ import {
   holdDatabaseConnection,
   withHeldTransaction,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   authAccount,
   authOauthAccessToken,
@@ -86,6 +87,7 @@ import {
   invoiceArchives,
   invoiceCancellations,
   invoicePartialCredits,
+  invoicePayments,
   invoices,
   manualInvoiceActors,
   mockPaymentSessions,
@@ -452,6 +454,17 @@ const rowFixtures = new Map([
         return {
           invoiceId,
           archivedAt: Temporal.Instant.from("2026-06-03T12:00:00Z"),
+          source: "admin-ui" as const,
+        };
+      }),
+  }),
+  rowFixture(invoicePayments, {
+    row: (db) =>
+      Effect.gen(function* () {
+        return {
+          invoiceId: yield* syntheticInvoice(db),
+          paidOn: plainDateStringSchema.make("2026-06-02"),
+          recordedAt: Temporal.Instant.from("2026-06-03T12:00:00Z"),
           source: "admin-ui" as const,
         };
       }),

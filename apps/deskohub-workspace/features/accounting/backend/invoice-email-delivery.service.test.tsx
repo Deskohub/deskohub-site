@@ -34,6 +34,7 @@ import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import { workspaceDefaultFromAddress } from "@/shared/backend/config/email.config";
 import * as emailRendering from "@/shared/backend/email/render-react-email";
 import { requireElement } from "@/shared/testing/route-element.test-utils";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import {
   type IInvoiceRepository,
@@ -103,7 +104,9 @@ const invoice = {
   invoiceNumber: document.invoiceNumber,
   issuedAt: Temporal.Instant.from(document.issuedAt),
   document,
+  recordedPayment: null,
   cancellation: null,
+  partialCredits: [],
   archivedAt: null,
   replacesInvoiceId: null,
   replacedByInvoiceId: null,
@@ -485,6 +488,7 @@ describe("invoice email delivery", () => {
       invoiceNumber: manualDocument.invoiceNumber,
       issuedAt: Temporal.Instant.from(manualDocument.issuedAt),
       document: manualDocument,
+      recordedPayment: null,
       cancellation: null,
       archivedAt: null,
       replacesInvoiceId: null,
@@ -530,6 +534,7 @@ describe("invoice email delivery", () => {
       invoiceNumber: manualDocument.invoiceNumber,
       issuedAt: Temporal.Instant.from(manualDocument.issuedAt),
       document: manualDocument,
+      recordedPayment: null,
       cancellation: null,
       archivedAt: null,
       replacesInvoiceId: null,
@@ -558,7 +563,38 @@ describe("invoice email delivery", () => {
       invoiceNumber: manualDocument.invoiceNumber,
       issuedAt: Temporal.Instant.from(manualDocument.issuedAt),
       document: manualDocument,
+      recordedPayment: null,
       cancellation: null,
+      archivedAt: null,
+      replacesInvoiceId: null,
+      replacedByInvoiceId: null,
+    };
+
+    await runDeliveryByInvoiceId(
+      makeHarness({ invoice: manualInvoice, sentMessages }),
+      manualInvoice.id
+    );
+
+    expect(renderedInvoiceEmails()[0]).toMatchObject({
+      invoice: { source: "manual", requestsPayment: false },
+      recipient: { audience: "customer", locale: "en-US" },
+    });
+  });
+
+  test("does not request payment when resending a manual invoice marked paid by staff", async () => {
+    const sentMessages: EmailMessage[] = [];
+    const manualDocument = makeTestManualInvoiceDocument("en-US", "450");
+    const manualInvoice: Invoice = {
+      id: manualDocument.invoiceId,
+      workspaceReservationId: null,
+      paymentAttemptId: null,
+      dotyposCustomerId: manualDocument.dotyposCustomerId,
+      invoiceNumber: manualDocument.invoiceNumber,
+      issuedAt: Temporal.Instant.from(manualDocument.issuedAt),
+      document: manualDocument,
+      recordedPayment: { paidOn: plainDateStringSchema.make("2026-08-22") },
+      cancellation: null,
+      partialCredits: [],
       archivedAt: null,
       replacesInvoiceId: null,
       replacedByInvoiceId: null,

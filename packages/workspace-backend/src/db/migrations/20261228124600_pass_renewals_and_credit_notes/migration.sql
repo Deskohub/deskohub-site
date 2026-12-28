@@ -120,7 +120,8 @@ ALTER TABLE "unlimited_renewal_agreements" ADD CONSTRAINT "unlimited_renewal_agr
 ALTER TABLE "unlimited_renewal_agreements" ADD CONSTRAINT "unlimited_renewal_agreements_DuZExyvdtBX6_fkey" FOREIGN KEY ("accepted_attempt_id") REFERENCES "payment_attempts"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "unlimited_renewal_agreements" ADD CONSTRAINT "unlimited_renewal_agreements_CejRuEw0rHyb_fkey" FOREIGN KEY ("current_pass_id") REFERENCES "pass_purchases"("id");--> statement-breakpoint
 ALTER TABLE "unlimited_renewal_agreements" ADD CONSTRAINT "unlimited_renewal_agreements_renewal_order_id_orders_id_fkey" FOREIGN KEY ("renewal_order_id") REFERENCES "orders"("id");--> statement-breakpoint
-ALTER TABLE "unlimited_renewal_notices" ADD CONSTRAINT "unlimited_renewal_notices_faI302lHZlLk_fkey" FOREIGN KEY ("agreement_id") REFERENCES "unlimited_renewal_agreements"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "unlimited_renewal_notices" ADD CONSTRAINT "unlimited_renewal_notices_faI302lHZlLk_fkey" FOREIGN KEY ("agreement_id") REFERENCES "unlimited_renewal_agreements"("id") ON DELETE CASCADE;
+--> statement-breakpoint
 -- ============================================================================
 -- HAND-WRITTEN SQL BEGIN (keep verbatim when regenerating this migration)
 -- ============================================================================

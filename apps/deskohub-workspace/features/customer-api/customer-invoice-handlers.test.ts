@@ -61,6 +61,7 @@ const reservationInvoice: Invoice = {
   // 22:30 UTC is already the next day in Prague.
   issuedAt: Temporal.Instant.from("2026-08-09T22:30:00Z"),
   document: coworkDocument,
+  recordedPayment: null,
   cancellation: null,
   archivedAt: null,
   replacesInvoiceId: null,
@@ -75,6 +76,7 @@ const manualInvoice: Invoice = {
   invoiceNumber: manualDocument.invoiceNumber,
   issuedAt: Temporal.Instant.from("2026-08-01T10:00:00Z"),
   document: manualDocument,
+  recordedPayment: null,
   cancellation: null,
   archivedAt: null,
   replacesInvoiceId: null,

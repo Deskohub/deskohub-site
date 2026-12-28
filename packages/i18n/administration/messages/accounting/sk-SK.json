@@ -263,5 +263,16 @@
   "accountingInvoicePartialCreditCausePartial": "Čiastočný dobropis",
   "accountingInvoicePartialCreditCauseWithdrawal": "Odstúpenie zákazníka",
   "accountingInvoicePartialCreditNoticesRetry": "Znova odoslať oznámenia k opravným dokladom",
-  "accountingInvoicePartialCreditNoticesRetryError": "Oznámenia k opravným dokladom sa nepodarilo znova odoslať."
+  "accountingInvoicePartialCreditNoticesRetryError": "Oznámenia k opravným dokladom sa nepodarilo znova odoslať.",
+  "accountingInvoiceMarkPaid": "Označiť ako uhradenú",
+  "accountingInvoiceMarkPaidTitle": "Označiť faktúru {invoiceNumber} ako uhradenú?",
+  "accountingInvoiceMarkPaidDescription": "Faktúra sa bude s týmto dátumom úhrady zobrazovať ako uhradená tu, v účte zákazníka aj v PDF. Zákazník nedostane žiadne upozornenie. Túto akciu nie je možné vrátiť späť.",
+  "accountingInvoiceMarkPaidSubmitting": "Ukladá sa…",
+  "accountingInvoiceMarkPaidSucceeded": "Faktúra je označená ako uhradená.",
+  "accountingInvoiceMarkPaidFailed": "Faktúru sa nepodarilo označiť ako uhradenú.",
+  "accountingInvoiceMarkPaidInterrupted": "Odpoveď sa prerušila. Pred ďalším pokusom obnovte stránku.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Zrušenú faktúru nie je možné označiť ako uhradenú.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Faktúra je už uhradená. Obnovte stránku.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Táto faktúra nevyžaduje platbu.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Dátum úhrady nemôže byť v budúcnosti."
 }

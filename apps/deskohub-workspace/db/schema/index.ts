@@ -79,6 +79,7 @@ export {
   invoiceNumberCounters,
   invoicePartialCreditNoticeDeliveries,
   invoicePartialCredits,
+  invoicePayments,
   invoicePreviews,
   invoices,
   type LatePaymentRecovery,

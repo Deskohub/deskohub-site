@@ -23,6 +23,8 @@ import {
   AdministrationInvoicePartialCredit,
   AdministrationInvoicePartialCreditInput,
   AdministrationInvoicePartialCreditResult,
+  AdministrationInvoicePaymentInput,
+  AdministrationInvoicePaymentResult,
   AdministrationInvoicePaymentStatus,
   AdministrationInvoiceReservationCancellation,
   AdministrationInvoiceRetryResult,
@@ -441,10 +443,30 @@ export class AdminInvoiceArchiveRejected extends Schema.TaggedError<AdminInvoice
   }
 ) {}
 
+export const AdminInvoicePaymentRequest = Schema.Struct({
+  invoiceId: AdministrationInvoiceId,
+  ...AdministrationInvoicePaymentInput.fields,
+});
+
+/** The invoice can't be marked as paid on the given date. */
+export class AdminInvoicePaymentRejected extends Schema.TaggedError<AdminInvoicePaymentRejected>()(
+  "AdminInvoicePaymentRejected",
+  {
+    code: Schema.Literals([
+      "not_found",
+      "cancelled",
+      "already_paid",
+      "payment_not_requested",
+      "payment_date_in_future",
+    ]),
+    message: Schema.String,
+  }
+) {}
+
 /**
  * Invoice administration as the Admin UI reads and changes it: the list,
  * an invoice and its documents, kept previews, manual creation, delivery
- * retries, cancellation and hiding. Every call needs a current
+ * retries, cancellation, hiding and payments. Every call needs a current
  * administrator grant, and the caller's channel is the provenance recorded.
  */
 export class AdminInvoicesRpcs extends RpcGroup.make(
@@ -552,6 +574,15 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
     error: Schema.Union([
       AdminInvoiceNotFound,
       AdminInvoiceArchiveRejected,
+      AdminInvoicesUnavailable,
+    ]),
+  }),
+  Rpc.make("AdminInvoices.markInvoicePaid", {
+    payload: AdminInvoicePaymentRequest,
+    success: Mutation(AdministrationInvoicePaymentResult),
+    error: Schema.Union([
+      AdminInvoiceNotFound,
+      AdminInvoicePaymentRejected,
       AdminInvoicesUnavailable,
     ]),
   })

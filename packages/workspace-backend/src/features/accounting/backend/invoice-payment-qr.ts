@@ -1,4 +1,5 @@
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import {
   findWorkspaceCurrencyDefinition,
   type WorkspaceCurrencyCode,
@@ -32,8 +33,11 @@ class InvoicePaymentQrError extends Data.TaggedError("InvoicePaymentQrError")<{
 }> {}
 
 export const getInvoicePaymentRequest = Effect.fn("getInvoicePaymentRequest")(
-  function* (document: InvoiceDocument) {
-    const settlement = getInvoiceSettlement(document);
+  function* (
+    document: InvoiceDocument,
+    recordedPayment: RecordedInvoicePayment | null
+  ) {
+    const settlement = getInvoiceSettlement(document, recordedPayment);
     if (!InvoiceSettlement.$is("PaymentRequested")(settlement)) return null;
     const invoiceTotal = getInvoiceTotal(document);
     const total = BigDecimal.fromStringUnsafe(invoiceTotal.amount);

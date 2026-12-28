@@ -57,6 +57,7 @@ import {
   makeCliAuthenticationVerifier,
   WORKSPACE_SITE_TIME_ZONE,
 } from "@deskohub/workspace-admin-api";
+import { administrationCalendarDate } from "@deskohub/workspace-admin-api/calendar-date";
 import {
   BigDecimal,
   Clock,
@@ -124,6 +125,8 @@ import {
   formatInvoiceCancellationOutput,
   formatInvoicePartialCredit,
   formatInvoicePartialCreditOutput,
+  formatInvoicePaymentOutput,
+  formatInvoicePaymentPrompt,
   formatInvoiceResendOutput,
   formatReservationInvoiceOutput,
   formatRestorationInvoiceOutput,
@@ -1626,6 +1629,48 @@ const invoicesArchiveCommand = Command.make(
   )
 );
 
+const invoicesMarkPaidCommand = Command.make(
+  "mark-paid",
+  {
+    invoiceId: Argument.String("invoice-id").pipe(
+      Argument.withSchema(AdministrationInvoiceId)
+    ),
+    paidOn: Flag.String("paid-on").pipe(
+      Flag.withSchema(administrationCalendarDate),
+      Flag.withDescription("Date the customer paid (YYYY-MM-DD)")
+    ),
+    yes: confirmationFlag,
+  },
+  ({ invoiceId, paidOn, yes }) =>
+    runAuthenticatedCommand((api, accessToken, json) =>
+      Effect.gen(function* () {
+        const invoice = yield* api.getInvoice(accessToken, invoiceId);
+        const confirmed = yield* confirmChange(
+          "administration.markInvoicePaid",
+          yes,
+          json,
+          formatInvoicePaymentPrompt(invoice, paidOn)
+        );
+        if (!confirmed) {
+          yield* reportCancellation(json);
+          return;
+        }
+        const result = yield* api.markInvoicePaid(accessToken, invoiceId, {
+          paidOn,
+        });
+        yield* Console.log(
+          json
+            ? JSON.stringify(result)
+            : formatInvoicePaymentOutput(invoice.invoiceNumber, result)
+        );
+      })
+    )
+).pipe(
+  Command.withDescription(
+    "Mark a manual invoice issued as unpaid as paid on a date"
+  )
+);
+
 const invoicesOperationBindings = defineDhwOperationBindings({
   "administration.listInvoices": invoicesListCommand,
   "administration.getInvoice": invoicesGetCommand,
@@ -1639,6 +1684,7 @@ const invoicesOperationBindings = defineDhwOperationBindings({
   "administration.cancelInvoice": invoicesCancelCommand,
   "administration.creditInvoice": invoicesCreditCommand,
   "administration.archiveInvoice": invoicesArchiveCommand,
+  "administration.markInvoicePaid": invoicesMarkPaidCommand,
 });
 const invoicesCommand = commandGroup(
   "invoices",

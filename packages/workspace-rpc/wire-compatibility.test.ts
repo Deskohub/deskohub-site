@@ -187,6 +187,7 @@ import {
   AdminInvoiceCancellationRejected,
   AdminInvoiceCustomerRejected,
   AdminInvoiceNotFound,
+  AdminInvoicePaymentRejected,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesUnavailable,
   AdministrationAccessUnavailable,
@@ -1824,6 +1825,16 @@ const successValues = {
       result: {
         invoiceId: adminInvoiceId,
         archivedAt: "2026-09-13T09:00:00.000Z",
+        changed: true,
+      },
+      invalidated: [],
+    },
+  ],
+  "AdminInvoices.markInvoicePaid": [
+    {
+      result: {
+        invoiceId: adminInvoiceId,
+        paidOn: "2026-09-12",
         changed: true,
       },
       invalidated: [],
@@ -4491,6 +4502,14 @@ const getCallSample = (tag: string) => {
         request: { invoiceId: adminInvoiceId },
         rejected: new AdminInvoiceArchiveRejected({
           code: "not_cancelled",
+          message: "Synthetic rejection",
+        }),
+      };
+    case "AdminInvoices.markInvoicePaid":
+      return {
+        request: { invoiceId: adminInvoiceId, paidOn: "2026-09-12" },
+        rejected: new AdminInvoicePaymentRejected({
+          code: "already_paid",
           message: "Synthetic rejection",
         }),
       };

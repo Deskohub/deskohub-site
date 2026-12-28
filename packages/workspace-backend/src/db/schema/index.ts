@@ -118,6 +118,7 @@ export {
   invoiceEmailDeliveryAudiences,
   invoiceEmailDeliveryStates,
 } from "./invoice-email-deliveries";
+export { invoicePayments } from "./invoice-payments";
 export { invoicePreviews } from "./invoice-previews";
 export { invoices } from "./invoices";
 export {

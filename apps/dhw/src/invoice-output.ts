@@ -9,6 +9,7 @@ import type {
   AdministrationInvoicePartialCreditInputType,
   AdministrationInvoicePartialCreditResultType,
   AdministrationInvoicePartialCreditType,
+  AdministrationInvoicePaymentResultType,
   AdministrationInvoiceRetryResultType,
   AdministrationPassProductType,
   AdministrationReservationCancellationResultType,
@@ -319,6 +320,28 @@ export const formatInvoiceArchiveOutput = (
   result.changed
     ? `Archived invoice ${invoiceNumber}; it's hidden from the Admin UI and stays readable through dhw.`
     : `Invoice ${invoiceNumber} was already archived on ${result.archivedAt}.`;
+
+export const formatInvoicePaymentPrompt = (
+  invoice: Pick<
+    AdministrationInvoiceListItemType,
+    "invoiceNumber" | "currency" | "partialCredits" | "remainingAmount"
+  >,
+  paidOn: string
+) => {
+  const remainingNote =
+    invoice.remainingAmount && (invoice.partialCredits?.length ?? 0) > 0
+      ? ` Remaining balance after partial credit notes: ${invoice.remainingAmount} ${invoice.currency}.`
+      : "";
+  return `Mark invoice ${invoice.invoiceNumber} as paid on ${paidOn}?${remainingNote} The customer sees it as paid but isn't notified. This can't be undone.`;
+};
+
+export const formatInvoicePaymentOutput = (
+  invoiceNumber: string,
+  result: AdministrationInvoicePaymentResultType
+) =>
+  result.changed
+    ? `Marked invoice ${invoiceNumber} as paid on ${result.paidOn}.`
+    : `Invoice ${invoiceNumber} was already marked as paid on ${result.paidOn}.`;
 
 export const formatInvoiceResendOutput = (
   result: AdministrationInvoiceRetryResultType

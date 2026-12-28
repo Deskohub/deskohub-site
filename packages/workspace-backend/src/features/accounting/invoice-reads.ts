@@ -39,6 +39,7 @@ import {
   invoiceArchives,
   invoiceCancellations,
   invoicePartialCredits,
+  invoicePayments,
   invoices,
   manualInvoiceActors,
   passPurchases,
@@ -134,7 +135,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
           );
 
   /**
-   * The cancellation, archive and chain links of the first invoice the
+   * The cancellation, archive, payment and chain links of the first invoice the
    * selector matches, beside its unencrypted numbering. Decrypts nothing.
    */
   const readStanding = (where: SQL) =>
@@ -150,6 +151,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
         cancellationWithdrawalId: invoiceCancellations.withdrawalId,
         correctiveDocumentNumber: correctiveDocuments.documentNumber,
         archivedAt: invoiceArchives.archivedAt,
+        paidOn: invoicePayments.paidOn,
       })
       .from(invoices)
       .leftJoin(
@@ -161,6 +163,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
         eq(correctiveDocuments.cancelledInvoiceId, invoices.id)
       )
       .leftJoin(invoiceArchives, eq(invoiceArchives.invoiceId, invoices.id))
+      .leftJoin(invoicePayments, eq(invoicePayments.invoiceId, invoices.id))
       .leftJoin(successor, eq(successor.replacesInvoiceId, invoices.id))
       .where(where)
       .limit(1);
@@ -211,6 +214,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
       invoiceNumber: document.invoiceNumber,
       issuedAt: row.issuedAt,
       document,
+      recordedPayment: standing.paidOn ? { paidOn: standing.paidOn } : null,
       cancellation: yield* toCancellationFact(standing, input.reference),
       partialCredits,
       archivedAt: standing.archivedAt,

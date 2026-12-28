@@ -4,6 +4,7 @@ import type {
   InvoiceCorrectionActor,
   InvoicePartialCreditFact,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
   remainingInvoiceAmount,
@@ -29,6 +30,7 @@ export type MakeCorrectiveDocumentInput = {
   readonly invoice: {
     readonly id: InvoiceId;
     readonly document: InvoiceDocument;
+    readonly recordedPayment: RecordedInvoicePayment | null;
   };
   readonly cause: CorrectiveDocumentCause;
   readonly actor: InvoiceCorrectionActor;
@@ -58,7 +60,7 @@ export type MakeCorrectiveDocumentInput = {
 export const makeCorrectiveDocument = (
   input: MakeCorrectiveDocumentInput
 ): CorrectiveDocument => {
-  const { document } = input.invoice;
+  const { document, recordedPayment } = input.invoice;
   const total = getInvoiceTotal(document);
   const issuedAt = instantStringSchema.make(
     temporalInstantToIsoString(input.issuedAt)
@@ -66,7 +68,7 @@ export const makeCorrectiveDocument = (
   const eventAt = input.eventAt
     ? instantStringSchema.make(temporalInstantToIsoString(input.eventAt))
     : undefined;
-  const paid = getInvoiceSettlement(document)._tag === "Paid";
+  const paid = getInvoiceSettlement(document, recordedPayment)._tag === "Paid";
   const provenance: CorrectiveDocument["provenance"] =
     input.actor.source === "customer-withdrawal"
       ? {

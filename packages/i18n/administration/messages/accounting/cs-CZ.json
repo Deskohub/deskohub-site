@@ -260,5 +260,16 @@
   "accountingInvoicePartialCreditCausePartial": "Částečný dobropis",
   "accountingInvoicePartialCreditCauseWithdrawal": "Odstoupení zákazníka",
   "accountingInvoicePartialCreditNoticesRetry": "Znovu odeslat oznámení k opravným dokladům",
-  "accountingInvoicePartialCreditNoticesRetryError": "Oznámení k opravným dokladům se nepodařilo znovu odeslat."
+  "accountingInvoicePartialCreditNoticesRetryError": "Oznámení k opravným dokladům se nepodařilo znovu odeslat.",
+  "accountingInvoiceMarkPaid": "Označit jako uhrazenou",
+  "accountingInvoiceMarkPaidTitle": "Označit fakturu {invoiceNumber} jako uhrazenou?",
+  "accountingInvoiceMarkPaidDescription": "Faktura se bude s tímto datem úhrady zobrazovat jako uhrazená tady, v účtu zákazníka i v PDF. Zákazník nedostane žádné upozornění. Tuto akci nelze vrátit zpět.",
+  "accountingInvoiceMarkPaidSubmitting": "Ukládá se…",
+  "accountingInvoiceMarkPaidSucceeded": "Faktura je označená jako uhrazená.",
+  "accountingInvoiceMarkPaidFailed": "Fakturu se nepodařilo označit jako uhrazenou.",
+  "accountingInvoiceMarkPaidInterrupted": "Odpověď byla přerušena. Před dalším pokusem obnovte stránku.",
+  "accountingInvoiceMarkPaidErrorCancelled": "Zrušenou fakturu nelze označit jako uhrazenou.",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "Faktura už je uhrazená. Obnovte stránku.",
+  "accountingInvoiceMarkPaidErrorNotRequested": "Tato faktura nevyžaduje platbu.",
+  "accountingInvoiceMarkPaidErrorFutureDate": "Datum úhrady nemůže být v budoucnosti."
 }

@@ -163,7 +163,12 @@ export const getInvoicedReservation = (
 export const getCustomerInvoiceSummary = (
   invoice: Pick<
     Invoice,
-    "id" | "workspaceReservationId" | "issuedAt" | "document" | "cancellation"
+    | "id"
+    | "workspaceReservationId"
+    | "issuedAt"
+    | "document"
+    | "recordedPayment"
+    | "cancellation"
   > & { readonly partialCredits?: Invoice["partialCredits"] },
   today: PlainDate
 ): CustomerInvoiceSummary => {
@@ -208,16 +213,25 @@ export const getCustomerInvoiceSummary = (
       }).toString()
     ),
     total,
-    paymentStatus: getInvoicePaymentStatus(invoice.document, today),
+    paymentStatus: getInvoicePaymentStatus(
+      invoice.document,
+      invoice.recordedPayment,
+      today
+    ),
+    // A cancelled invoice requests no payment any more.
     dueDate: invoice.cancellation
       ? null
-      : Match.value(getInvoiceSettlement(invoice.document)).pipe(
+      : Match.value(
+          getInvoiceSettlement(invoice.document, invoice.recordedPayment)
+        ).pipe(
           Match.tagsExhaustive({
             Paid: () => null,
             NothingDue: () => null,
             PaymentRequested: ({ dueDate }) => dueDate,
           })
         ),
+    // Archiving hides an invoice from the administration UI only, so an
+    // archived invoice reads here like any other cancelled one.
     cancellation: invoice.cancellation && {
       correctiveDocumentNumber: invoice.cancellation.correctiveDocumentNumber,
     },

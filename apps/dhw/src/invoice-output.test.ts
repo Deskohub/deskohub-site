@@ -3,6 +3,7 @@ import type { AdministrationReservationDetailType } from "@deskohub/workspace-ad
 import {
   formatInvoiceCancellation,
   formatInvoicePartialCredit,
+  formatInvoicePaymentPrompt,
   getInvoiceSourceLabel,
   getInvoiceStateLabel,
   planInvoiceCancellation,
@@ -222,5 +223,24 @@ describe("partial credit notes and customer-withdrawal cancellations", () => {
         partialCredits: [partialCredit],
       })
     ).not.toBe("Live");
+
+    const plainPrompt = formatInvoicePaymentPrompt(
+      {
+        invoiceNumber: "WS-FV-2026-000010",
+        currency: "CZK",
+      },
+      "2026-11-22"
+    );
+    const creditedPrompt = formatInvoicePaymentPrompt(
+      {
+        invoiceNumber: "WS-FV-2026-000010",
+        currency: "CZK",
+        partialCredits: [partialCredit],
+        remainingAmount: "750.00",
+      },
+      "2026-11-22"
+    );
+    expect(plainPrompt).not.toContain("Remaining balance");
+    expect(creditedPrompt).toContain("750.00 CZK");
   });
 });

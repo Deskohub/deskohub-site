@@ -257,5 +257,16 @@
   "accountingInvoicePartialCreditCausePartial": "आंशिक क्रेडिट",
   "accountingInvoicePartialCreditCauseWithdrawal": "ग्राहक द्वारा अनुबंध वापस लेना",
   "accountingInvoicePartialCreditNoticesRetry": "क्रेडिट नोट सूचनाएँ फिर से भेजें",
-  "accountingInvoicePartialCreditNoticesRetryError": "क्रेडिट नोट सूचनाएँ फिर से नहीं भेजी जा सकीं।"
+  "accountingInvoicePartialCreditNoticesRetryError": "क्रेडिट नोट सूचनाएँ फिर से नहीं भेजी जा सकीं।",
+  "accountingInvoiceMarkPaid": "भुगतान किया गया चिह्नित करें",
+  "accountingInvoiceMarkPaidTitle": "इनवॉइस {invoiceNumber} को भुगतान किया गया चिह्नित करें?",
+  "accountingInvoiceMarkPaidDescription": "इनवॉइस इस भुगतान तिथि के साथ यहाँ, ग्राहक के खाते में और PDF में भुगतान किया गया दिखेगा। ग्राहक को सूचना नहीं भेजी जाएगी। इसे पूर्ववत नहीं किया जा सकता।",
+  "accountingInvoiceMarkPaidSubmitting": "सहेजा जा रहा है…",
+  "accountingInvoiceMarkPaidSucceeded": "इनवॉइस को भुगतान किया गया चिह्नित कर दिया गया है।",
+  "accountingInvoiceMarkPaidFailed": "इनवॉइस को भुगतान किया गया चिह्नित नहीं किया जा सका।",
+  "accountingInvoiceMarkPaidInterrupted": "जवाब बीच में रुक गया। अगली कोशिश से पहले पेज रीफ़्रेश करें।",
+  "accountingInvoiceMarkPaidErrorCancelled": "रद्द किए गए इनवॉइस को भुगतान किया गया चिह्नित नहीं किया जा सकता।",
+  "accountingInvoiceMarkPaidErrorAlreadyPaid": "इस इनवॉइस का भुगतान पहले ही हो चुका है। पेज रीफ़्रेश करें।",
+  "accountingInvoiceMarkPaidErrorNotRequested": "इस इनवॉइस के लिए भुगतान देय नहीं है।",
+  "accountingInvoiceMarkPaidErrorFutureDate": "भुगतान की तिथि भविष्य में नहीं हो सकती।"
 }

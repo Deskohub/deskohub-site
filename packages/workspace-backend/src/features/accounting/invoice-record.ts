@@ -3,6 +3,7 @@ import type {
   InvoiceCancellationFact,
   InvoicePartialCreditFact,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -20,6 +21,11 @@ export interface Invoice {
   readonly invoiceNumber: InvoiceNumber;
   readonly issuedAt: Temporal.Instant;
   readonly document: InvoiceDocument;
+  /**
+   * The payment recorded after a manual invoice was issued as unpaid, else
+   * `null`, also for an invoice whose document states it was paid.
+   */
+  readonly recordedPayment: RecordedInvoicePayment | null;
   /** `null` while the invoice is live. */
   readonly cancellation: InvoiceCancellationFact | null;
   /** Partial credit notes issued against this invoice, oldest first. */

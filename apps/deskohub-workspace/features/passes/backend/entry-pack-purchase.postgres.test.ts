@@ -3179,7 +3179,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           },
         });
         expect(
-          invoice && getInvoicePresentation(invoice.document).lines
+          invoice && getInvoicePresentation(invoice.document, null).lines
         ).toHaveLength(2);
       }
     );

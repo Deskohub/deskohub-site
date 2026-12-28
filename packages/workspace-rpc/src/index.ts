@@ -148,6 +148,8 @@ export {
   AdminInvoicePartialCreditRejected,
   AdminInvoicePartialCreditRequest,
   AdminInvoicePartialCreditResult,
+  AdminInvoicePaymentRejected,
+  AdminInvoicePaymentRequest,
   AdminInvoicePdf,
   AdminInvoicePrefillDetails,
   AdminInvoicePreviewRequest,

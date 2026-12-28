@@ -66,6 +66,7 @@ describe("AuthenticationService", () => {
       cancelInvoice: () => Effect.die("not used"),
       creditInvoice: () => Effect.die("not used"),
       archiveInvoice: () => Effect.die("not used"),
+      markInvoicePaid: () => Effect.die("not used"),
       getInvoiceCorrectiveDocumentPdf: () => Effect.die("not used"),
       getInvoicePartialCreditPdf: () => Effect.die("not used"),
       createStandaloneAccessCode: () => Effect.die("not used"),
