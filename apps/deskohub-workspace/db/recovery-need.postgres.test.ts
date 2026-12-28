@@ -69,6 +69,55 @@ describe.skipIf(!database)("recovery deadlines", () => {
     );
     expect(await read(nextPassWork)).toEqual(noRecoveryNeeded);
   });
+  test("an old unanswered notification cannot age out a new failed one", async () => {
+    const later = now.add({ hours: 26 });
+    const held = await Effect.runPromise(
+      workspaceFixtures(db).reservation({
+        stage: { reservation: "cancelled", payment: "failed" },
+        at: now,
+      })
+    );
+    await pool.query(
+      `with purchased as (insert into orders (kind,dotypos_customer_id,payment_state,fulfillment_state,created_at,updated_at)
+      values ('pass-purchase','test','failed','not_started',$2,$2) returning id),
+      ended as (select id order_id, null::uuid reservation_id, 'two-pass' name from purchased union all select null, $1::uuid, 'two-card')
+      insert into payment_attempts (id,order_id,workspace_reservation_id,provider,provider_order_id,security_token,state,failure_code,last_provider_status,amount_value,amount_exponent,currency,created_at,updated_at,refund_checked_at,ended_checked_at)
+      select name,order_id,reservation_id,'nexi',name,'test','failed','test','workspace_money_not_captured',500,2,'CZK',$2,$2,$3,$2 from ended`,
+      [held.id, now.toString(), later.toString()]
+    );
+    const notify = (received: Temporal.Instant) =>
+      pool.query(
+        `insert into webhook_events (provider,provider_event_id,provider_order_id,state,received_at)
+        select 'nexi',name||$1,name,'received',$1::timestamptz from unnest(array['two-pass','two-card']) name`,
+        [received.toString()]
+      );
+    await notify(now.add({ minutes: 1 }));
+    for (const job of [nextPassWork, nextLatePayments])
+      expect(await read(job, later)).toMatchObject({ due: null, agedOut: 1 });
+    await notify(later.subtract({ minutes: 3 }));
+    for (const job of [nextPassWork, nextLatePayments])
+      expect(await read(job, later)).toMatchObject({
+        due: later.add({ minutes: 5 }).epochMilliseconds,
+        agedOut: 0,
+      });
+    // A payment still open after a day gets the same second chance.
+    await pool.query(
+      `update orders set payment_state='pending', active_payment_attempt_id='two-pass', updated_at=$1
+      where id=(select order_id from payment_attempts where id='two-pass')`,
+      [later.toString()]
+    );
+    await pool.query(
+      "update payment_attempts set state='pending', failure_code=null, last_provider_status=null where id='two-pass'"
+    );
+    expect(await read(nextPassWork, later)).toMatchObject({ agedOut: 0 });
+    expect((await read(nextPassWork, later)).due).toBeGreaterThan(
+      later.epochMilliseconds
+    );
+    await pool.query(
+      "delete from webhook_events where provider_order_id like 'two-%'"
+    );
+    await pool.query("delete from payment_attempts where id like 'two-%'");
+  });
   test("paid, held, late, refund, pass and email work survive the gap after commit", async () => {
     const fixtures = workspaceFixtures(db);
     const paid = await Effect.runPromise(

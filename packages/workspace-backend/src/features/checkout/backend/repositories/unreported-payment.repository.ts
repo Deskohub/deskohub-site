@@ -273,10 +273,10 @@ export const nextUnreportedPayments = Effect.fn("nextUnreportedPayments")(
     const { activeProviders } = yield* PaymentProviders;
     const due = cardDue(db, now, false);
     // A failed notification can arrive days after a payment ended.
-    const since = sql`coalesce(${endedCardChecks(db, now).notification}, ${paymentAttempts.createdAt})`;
+    const { evidence } = endedCardChecks(db, now);
     return yield* readNeeds(
       db
-        .select(recoveryNeed(now, due, since))
+        .select(recoveryNeed(now, due, evidence))
         .from(paymentAttempts)
         .innerJoin(orders, eq(orders.id, paymentAttempts.orderId))
         .innerJoin(
