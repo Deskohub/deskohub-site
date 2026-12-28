@@ -11,6 +11,7 @@
  * runs code from a pull request. `DRY_RUN=1` reports without changing anything.
  */
 import { spawnSync } from "node:child_process";
+import { requireEnv } from "./require-env";
 
 const mainBranch = "main";
 const mainRef = `refs/remotes/origin/${mainBranch}`;
@@ -321,10 +322,18 @@ type OpenPullRequestsPage = {
   };
 };
 
-const connectGitHub = (slug: string, token: string): GitHub => {
+export const connectGitHub = ({
+  apiUrl,
+  repository: slug,
+  token,
+}: {
+  readonly apiUrl: string;
+  readonly repository: string;
+  readonly token: string;
+}): GitHub => {
   const [owner, name] = slug.split("/");
   const request = async (method: string, path: string, body?: unknown) => {
-    const response = await fetch(`https://api.github.com${path}`, {
+    const response = await fetch(`${apiUrl}${path}`, {
       method,
       headers: {
         accept: "application/vnd.github+json",
@@ -409,18 +418,13 @@ const connectGitHub = (slug: string, token: string): GitHub => {
   };
 };
 
-const requireEnv = (name: string) => {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is not set`);
-  return value;
-};
-
 if (import.meta.main) {
   const failures = await closeMergedPullRequests({
-    github: connectGitHub(
-      requireEnv("GITHUB_REPOSITORY"),
-      requireEnv("GH_TOKEN")
-    ),
+    github: connectGitHub({
+      apiUrl: process.env.GITHUB_API_URL ?? "https://api.github.com",
+      repository: requireEnv("GITHUB_REPOSITORY"),
+      token: requireEnv("GH_TOKEN"),
+    }),
     repository: openRepository(process.cwd()),
     report: (line) => process.stdout.write(`${line}\n`),
     dryRun: process.env.DRY_RUN === "1",

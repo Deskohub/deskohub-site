@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   closeMergedPullRequests,
+  connectGitHub,
   type GitHub,
   type OpenPullRequest,
   openRepository,
@@ -382,5 +383,114 @@ describe("closeMergedPullRequests", () => {
     expect(reports.join("\n")).toContain("#2");
     expect(github.open.size).toBe(2);
     expect(remoteBranches()).toEqual(["main", "one", "two"]);
+  });
+});
+
+describe("connectGitHub", () => {
+  /** Serves one merged pull request, `one`, with an unmerged one on top. */
+  const serveGitHub = (closeStatus = 200) => {
+    const writes: string[] = [];
+    const node = (number: number, headBranch: string, base: string) => ({
+      number,
+      headRefName: headBranch,
+      headRefOid: head(headBranch),
+      baseRefName: base,
+      isCrossRepository: false,
+      createdAt: "2026-11-01T00:00:00Z",
+      commits: { totalCount: 1 },
+      timelineItems: { nodes: [] },
+    });
+    const pages = [node(1, "one", "main"), node(2, "two", "one")];
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/graphql") {
+          // One pull request per page, so the client has to follow the cursor.
+          const { variables } = await request.json();
+          const index = Number(variables.cursor ?? 0);
+          return Response.json({
+            data: {
+              repository: {
+                pullRequests: {
+                  pageInfo: {
+                    hasNextPage: index + 1 < pages.length,
+                    endCursor: String(index + 1),
+                  },
+                  nodes: [pages[index]],
+                },
+              },
+            },
+          });
+        }
+        if (request.method === "GET") {
+          if (pathname === "/repos/owner/name/branches/one") {
+            return Response.json({ protected: false });
+          }
+          return Response.json([
+            { number: 8, merge_commit_sha: "other", merged_at: "2026-12-01" },
+            {
+              number: 9,
+              merge_commit_sha: head("main"),
+              merged_at: "2026-12-01",
+            },
+          ]);
+        }
+        const body = await request.json();
+        writes.push(
+          `${request.method} ${pathname} ${Object.keys(body)}=${Object.values(body)}`
+        );
+        return Response.json(
+          {},
+          { status: body.state === "closed" ? closeStatus : 200 }
+        );
+      },
+    });
+    return { server, writes };
+  };
+
+  const runAgainst = (url: URL) =>
+    run(
+      connectGitHub({
+        apiUrl: url.origin,
+        repository: "owner/name",
+        token: "token",
+      })
+    );
+
+  beforeEach(() => {
+    commit("one", "main");
+    commit("two", "one");
+    mergeToMain("one");
+  });
+
+  test("retargets, closes and comments, in that order", async () => {
+    const { server, writes } = serveGitHub();
+    try {
+      expect((await runAgainst(server.url)).failures).toBe(0);
+    } finally {
+      await server.stop(true);
+    }
+    expect(writes).toEqual([
+      "PATCH /repos/owner/name/pulls/2 base=main",
+      "PATCH /repos/owner/name/pulls/1 state=closed",
+      expect.stringMatching(
+        /^POST \/repos\/owner\/name\/issues\/1\/comments body=.*#9/
+      ),
+    ]);
+    expect(remoteBranches()).toEqual(["main", "two"]);
+  });
+
+  test("reports a failure to close after the branch is gone", async () => {
+    const { server, writes } = serveGitHub(500);
+    try {
+      const { failures, reports } = await runAgainst(server.url);
+      expect(failures).toBe(1);
+      expect(reports.join("\n")).toContain("failed with 500");
+    } finally {
+      await server.stop(true);
+    }
+    expect(writes).toHaveLength(2);
+    expect(remoteBranches()).toEqual(["main", "two"]);
   });
 });

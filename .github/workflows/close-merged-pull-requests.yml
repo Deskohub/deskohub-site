@@ -39,6 +39,7 @@ jobs:
           filter: blob:none
           sparse-checkout: |
             scripts/close-merged-pull-requests.ts
+            scripts/require-env.ts
           sparse-checkout-cone-mode: false
           persist-credentials: true
 
