@@ -101,7 +101,7 @@ export function InvoicePayment({
         <Form {...form}>
           <form
             aria-busy={isExecuting}
-            className="space-y-4"
+            className="mt-4 space-y-4"
             noValidate
             onSubmit={(event) => {
               void form.handleSubmit(({ paidOn }) => {

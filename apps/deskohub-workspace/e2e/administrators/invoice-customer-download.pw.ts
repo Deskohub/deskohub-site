@@ -1,6 +1,7 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { BigDecimal, Effect } from "effect";
 import { getCustomerInvoiceStatusLabel } from "@/features/accounting/customer-invoice";
+import { m } from "@/features/i18n";
 import { parseCsv } from "@/shared/testing/csv.test-utils";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
 import { resolveWorkspaceE2ESessionSigningSecret } from "../account/seeded-session";
@@ -27,6 +28,8 @@ import {
 
 const caseId = "administrator-invoice-customer-download";
 const locale = "en-US";
+// The new invoice form's default document language.
+const documentLocale = "cs-CZ";
 // One line, so the invoice total is exactly this price.
 const linePrice = "1234.50";
 const lineCurrency = "CZK";
@@ -155,7 +158,9 @@ test("lets a customer download the invoice an administrator issued them and late
                 "the PDF must show the exact total"
               );
               ok(
-                text.toLowerCase().includes("total paid"),
+                text.includes(
+                  m.invoiceTotalPaidLabel({}, { locale: documentLocale })
+                ),
                 "the PDF must show the invoice as paid"
               );
             })

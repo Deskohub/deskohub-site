@@ -664,6 +664,29 @@ describe("CustomerInvoiceService over transported records", () => {
       Effect.orDie
     );
 
+  test("carry a recorded payment, and read as unpaid when an older backend leaves it out", async () => {
+    const recorded: Invoice = {
+      ...dueInvoice,
+      recordedPayment: { paidOn: plainDateStringSchema.make("2026-09-05") },
+    };
+    const statusOf = (invoice: Invoice) =>
+      getCustomerInvoiceStatus(
+        getCustomerInvoiceSummary(
+          invoice,
+          plainDateStringSchema.make("2026-09-10")
+        )
+      );
+    const { recordedPayment: _, ...olderRecord } =
+      Schema.encodeSync(invoiceRecordSchema)(recorded);
+
+    expect(statusOf(await Effect.runPromise(transported(recorded)))).toBe(
+      "paid"
+    );
+    const older = Schema.decodeUnknownSync(invoiceRecordSchema)(olderRecord);
+    expect(older).toEqual(dueInvoice);
+    expect(statusOf(older)).toBe("overdue");
+  });
+
   const remoteLayer = CustomerInvoiceService.FromRecords.pipe(
     Layer.provide(
       Layer.mock(CustomerInvoiceRecords, {
