@@ -92,12 +92,20 @@ describe.skipIf(!database)("recovery deadlines", () => {
     await pool.query(
       "update payment_attempts set last_provider_status='workspace_money_not_captured' where id='open'"
     );
-    expect(await read(nextLatePayments, now.add({ hours: 48 }))).toEqual(
+    // A failed notification may report that the held money was captured.
+    expect((await read(nextLatePayments, now.add({ hours: 48 }))).due).toBe(
+      at(48 * 60 + 2)
+    );
+    await pool.query(
+      "update payment_attempts set ended_checked_at=$1 where id='open'",
+      [now.add({ hours: 49 }).toString()]
+    );
+    // Held money alone waits for a sweep.
+    expect(await read(nextLatePayments, now.add({ hours: 49 }))).toEqual(
       noRecoveryNeeded
     );
     await pool.query(
-      "update payment_attempts set last_provider_status=null, ended_checked_at=$1 where id='open'",
-      [now.add({ hours: 49 }).toString()]
+      "update payment_attempts set last_provider_status=null where id='open'"
     );
     expect(await read(nextLatePayments, now.add({ hours: 49 }))).toEqual(
       noRecoveryNeeded

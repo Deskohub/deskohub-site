@@ -689,6 +689,17 @@ describe.skipIf(!database)("Late payments on disposable Postgres", () => {
       }
     );
 
+    test("a failed notification about held money is checked before the hour is up", async () => {
+      const payment = await insertEndedCard({ reservation: "cancelled" });
+      answers.set(`order-${payment.attemptId}`, "authorized");
+      await sweep();
+      await insertUnsettledNotification(payment.attemptId, "failed", -10);
+      reportPaid(payment.attemptId);
+      await sweep(15);
+      await deliverRecoveries();
+      expect(await read(payment)).toMatchObject(refunded);
+    });
+
     test("hands a held payment to its recovery once the provider reports it paid", async () => {
       const payment = await insertEndedCard({ reservation: "cancelled" });
       answers.set(`order-${payment.attemptId}`, "authorized");

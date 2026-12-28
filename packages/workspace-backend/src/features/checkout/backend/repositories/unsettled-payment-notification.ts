@@ -29,21 +29,25 @@ export const notificationDue = (
       )
     )})`;
 
-/** Only a failed notification can request a wake for an ended card.
- * Known provider money stays on the hourly sweep path regardless of age.
+/** Only a failed notification can request a wake for an ended card, also when
+ * its money is held: it may report the capture. Without one, held money stays
+ * on the hourly sweep path regardless of age.
  * The unsolicited check is for recent cards without a successful follow-up. */
 export const endedCardChecks = (
   db: WorkspaceDatabaseClient,
   now: Temporal.Instant
 ) => {
   const cutoff = now.subtract({ hours: 7 * 24 });
-  const failed = notificationDue(db, paymentAttempts.endedCheckedAt, cutoff);
-  const notification = sql`case when ${holdsUnsettledProviderMoney} then null else ${failed} end`;
+  const notification = notificationDue(
+    db,
+    paymentAttempts.endedCheckedAt,
+    cutoff
+  );
   const followUp = sql`${paymentAttempts.updatedAt} + interval '24 hours'`;
-  const sweep = sql`case when ${holdsUnsettledProviderMoney}
+  const sweep = sql`least(${notification}, case when ${holdsUnsettledProviderMoney}
     then coalesce(${paymentAttempts.refundCheckedAt} + interval '1 hour', ${paymentAttempts.updatedAt})
-    else least(${failed}, case when ${paymentAttempts.createdAt} > ${cutoff}::timestamptz and
-      (${paymentAttempts.endedCheckedAt} is null or ${paymentAttempts.endedCheckedAt} < ${followUp}) then ${followUp} end)
-    end`;
+    when ${paymentAttempts.createdAt} > ${cutoff}::timestamptz and
+      (${paymentAttempts.endedCheckedAt} is null or ${paymentAttempts.endedCheckedAt} < ${followUp}) then ${followUp}
+    end)`;
   return { notification, sweep };
 };
