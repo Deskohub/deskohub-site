@@ -1,6 +1,5 @@
 import type { Locale } from "@/features/i18n";
 import { siteHeaderSectionIds } from "@/features/site-chrome/site-header-links";
-import { getDeskohubBarPageUrl } from "@/shared/utils";
 import { LandingPageAmenitiesSection } from "./landing-page-amenities-section";
 import { LandingPageContactSection } from "./landing-page-contact-section";
 import { LandingPageFaqTeaserSection } from "./landing-page-faq-teaser-section";
@@ -50,11 +49,7 @@ export function LandingPage({ locale }: LandingPageProps) {
 
       <LandingPageFaqTeaserSection locale={locale} />
 
-      <LandingPageContactSection
-        locale={locale}
-        contactHref={contactHref}
-        deskohubBarCtaHref={getDeskohubBarPageUrl({ locale })}
-      />
+      <LandingPageContactSection locale={locale} contactHref={contactHref} />
     </main>
   );
 }

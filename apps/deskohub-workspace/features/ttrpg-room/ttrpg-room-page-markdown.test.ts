@@ -24,21 +24,15 @@ const render = async (
 
 // Left out on purpose: the metadata title and description, which the page
 // sends as metadata, and the photo carousels (ttrpgRoomCarouselOpen,
-// ttrpgRoomPhotosComingSoon). The Bar's prefilled contact message
-// (ttrpgRoomBarPrefillMessage) only appears in its link.
+// ttrpgRoomPhotosComingSoon).
 describe.each(locales)("ttrpgRoomPageMarkdown in %s", (locale) => {
-  test("shows the lead, each room with its venue, capacity, description and call to action, then the session notes", async () => {
+  test("shows the lead, the room with its capacity, description and call to action, then the session notes", async () => {
     const markdown = await render(locale);
 
     expect(markdownPlainText(markdown)).toBe(
       [
         m.ttrpgRoomHeroTitle({}, { locale }),
         m.ttrpgRoomHeroLead({}, { locale }),
-        m.ttrpgRoomBarChoiceTitle({}, { locale }),
-        m.ttrpgRoomBarRoomLabel({}, { locale }),
-        m.ttrpgRoomBarCapacity({}, { locale }),
-        m.ttrpgRoomBarChoiceText({}, { locale }),
-        m.ttrpgRoomBarCta({}, { locale }),
         m.ttrpgRoomWorkspaceChoiceTitle({}, { locale }),
         m.ttrpgRoomWorkspaceRoomLabel({}, { locale }),
         m.ttrpgRoomWorkspaceCapacity({}, { locale }),
@@ -53,26 +47,12 @@ describe.each(locales)("ttrpgRoomPageMarkdown in %s", (locale) => {
     expect(markdown).toStartWith(`# ${m.ttrpgRoomHeroTitle({}, { locale })}`);
   });
 
-  test("links the Bar room to its prefilled contact form, the Workspace room to booking and the notes to contact and the meeting room", async () => {
-    const [barUrl, workspaceUrl, ...rest] = markdownLinkUrls(
-      await render(locale)
-    );
-    const barContact = new URL(barUrl ?? "");
-
-    expect(rest).toEqual([
+  test("links the room to booking and the notes to contact and the meeting room", async () => {
+    expect(markdownLinkUrls(await render(locale))).toEqual([
+      "https://workspace.deskohub.cz/reservation/meeting-room",
       "https://workspace.deskohub.cz/contact",
       "https://workspace.deskohub.cz/meeting-room",
     ]);
-    expect(`${barContact.origin}${barContact.pathname}`).toBe(
-      `https://bar.deskohub.cz/${locale}/contact`
-    );
-    expect(barContact.searchParams.get("message")).toBe(
-      m.ttrpgRoomBarPrefillMessage({}, { locale })
-    );
-    expect(barContact.hash).toBe("#contact-form");
-    expect(workspaceUrl).toBe(
-      "https://workspace.deskohub.cz/reservation/meeting-room"
-    );
   });
 
   test("leaves out the meeting room note while that page is unpublished", async () => {
