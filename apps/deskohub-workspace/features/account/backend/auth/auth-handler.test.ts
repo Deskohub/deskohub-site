@@ -69,6 +69,62 @@ import {
   workspaceLogs,
 } from "./auth-handler.test-utils";
 
+test("session and discovery reads leave the rate-limit store untouched", async () => {
+  const { auth, store } = makeMemoryTestAuth();
+  const response = await callHandler(auth, "/get-session");
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe("null");
+  await callNativeHandler(auth, "/get-session", {
+    headers: { cookie: "__Secure-better-auth.session_token=invalid" },
+  });
+  for (const path of [
+    "/.well-known/oauth-authorization-server/api/auth",
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/api/mcp",
+    "/api/auth/.well-known/oauth-authorization-server",
+  ]) {
+    const discovery = await auth.handler(new Request(`https://${HOST}${path}`));
+    expect(discovery.status).toBe(200);
+  }
+  expect(store.rateLimit).toHaveLength(0);
+});
+
+test.each([
+  ["/sign-in/email", 10],
+  ["/sign-in/email-otp", 10],
+  ["/sign-in/magic-link", 5],
+  ["/sign-in/social", 10],
+  ["/magic-link/verify", 5],
+  ["/callback/google", 10],
+  ["/native-handoff/mint", 10],
+  ["/native-handoff/exchange", 10],
+  ["/sign-in-attempt/status", 30],
+  ["/passkey/generate-authenticate-options", 30],
+  ["/passkey/verify-authentication", 10],
+  ["/passkey/generate-register-options", 10],
+  ["/passkey/verify-registration", 10],
+  ["/passkey/update-passkey", 20],
+  ["/passkey/delete-passkey", 20],
+  ["/oauth2/token", 20],
+  ["/oauth2/authorize", 30],
+  ["/oauth2/revoke", 30],
+  ["/oauth2/introspect", 100],
+  ["/sign-out", 100],
+  ["/list-sessions", 100],
+  ["/get-session/other", 100],
+  ["/.well-known/other", 100],
+] as const)("keeps the database limit on %s at %i", async (path, limit) => {
+  const { auth, store } = makeMemoryTestAuth();
+  // Even a refused request has to spend the caller's budget. Move the
+  // counter to the last allowed request without flooding each endpoint.
+  const send = () => callHandler(auth, path, { method: "POST" });
+  await send();
+  const bucket = requireValue(store.rateLimit[0], "rate-limit bucket");
+  bucket.count = limit - 1;
+  expect((await send()).status).not.toBe(429);
+  expect((await send()).status).toBe(429);
+});
+
 const database = () => requireTestDatabase(testDatabase);
 
 const SessionUser = Schema.Struct({ email: Schema.String });
