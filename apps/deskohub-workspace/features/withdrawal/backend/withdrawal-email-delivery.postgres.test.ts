@@ -14,6 +14,7 @@ import { makeEmailProviderFake } from "@deskohub/email/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdministrationWorkspaceReservationId } from "@deskohub/workspace-admin-api";
 import { retryReservationWithdrawal } from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalEmails } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-emails.service";
 import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
@@ -132,7 +133,6 @@ const setUp = async () => {
         Layer.succeed(WithdrawableContractFamilies, {
           get: () => ({
             kind: "reservation",
-            find: () => Effect.succeed(Option.none()),
             cancel: () =>
               Effect.suspend(() =>
                 contractCancels
@@ -195,6 +195,7 @@ const setUp = async () => {
         paidAmount: currencyCZK(300_000),
         refundAmount: currencyCZK(300_000),
         refundBasis: { kind: "full" },
+        prepareContract: prepareReservationWithdrawal(id),
       })
     )
   );

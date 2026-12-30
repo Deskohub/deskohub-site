@@ -6,7 +6,7 @@ import {
   type OfficeReservationInput,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
-import { matchesHeldOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import { matchesHeldPeopleSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { getOfficePageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { Effect, Schema } from "effect";
 import {
@@ -68,7 +68,7 @@ export const officeReservationPage = createReservationPage({
       !draft ||
       (values.startsOn === startsOn &&
         values.dayCount === getOfficeReservationDayCount(reservation) &&
-        matchesHeldOfficeSelection(selection, draft, { seats, contactEmail }));
+        matchesHeldPeopleSelection(selection, draft, { seats, contactEmail }));
     return namesHeldBooking
       ? { startsOn, endsOn, seats, summary: getOfficeEditPriceSummary(quote) }
       : undefined;
@@ -100,7 +100,7 @@ export const officeReservationPage = createReservationPage({
   renderForm: (form) => (
     <OfficeReservationForm
       checkoutCustomer={form.checkoutCustomer}
-      checkoutOfficeSelection={form.checkoutOfficeSelection}
+      checkoutPeopleSelection={form.checkoutPeopleSelection}
       checkoutSessionId={form.checkoutSessionId}
       heldOfficePrice={form.heldPrice}
       initialAdvertisedPrices={form.initialAdvertisedPrices}

@@ -36,6 +36,8 @@ export const invoiceAdministrationDetail = (
     customerNotice: "not_owed",
     reservation: "none",
     passStaysActive: null,
+    partialCreditAllowed: false,
+    suggestedCreditAmount: null,
   },
   locale: "en-US",
   serviceDate: "2026-08-18",

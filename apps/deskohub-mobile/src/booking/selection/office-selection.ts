@@ -11,13 +11,17 @@ import {
   type OpeningSelection,
   openingDate,
 } from "./booking-selection";
-import { type OfficePeople, officePeopleCount, youOnly } from "./office-people";
 import {
   addDays,
   daysBetween,
   hoursBetweenMidnights,
   type PragueDate,
 } from "./prague-date";
+import {
+  type ReservationPeople,
+  reservationPeopleCount,
+  youOnly,
+} from "./reservation-people";
 
 /** An office booking the customer is putting together. */
 export type OfficeDraft = {
@@ -26,7 +30,7 @@ export type OfficeDraft = {
   /** Days booked from `date`, inclusive. */
   readonly dayCount: number;
   /** Who is coming; each person takes one of the office's seats. */
-  readonly people: OfficePeople;
+  readonly people: ReservationPeople;
 };
 
 export type OfficeOffering = Extract<
@@ -53,7 +57,7 @@ export const toOfficeSelection = (
     family: "office",
     date,
     endDate: officeLastDate(date, draft.dayCount),
-    seats: officePeopleCount(draft.people),
+    seats: reservationPeopleCount(draft.people),
   }));
 
 /** The days a booked office selection covers, its last day included. */
@@ -211,7 +215,7 @@ export const officeEnablement = (
   } else if (!isCountWithin(draft.dayCount, Option.some(maximumDayCount))) {
     blockers.push(OfficeBlocker.DayCountUnavailable({ maximumDayCount }));
   }
-  if (!isCountWithin(officePeopleCount(draft.people), maximumSeats)) {
+  if (!isCountWithin(reservationPeopleCount(draft.people), maximumSeats)) {
     blockers.push(OfficeBlocker.SeatsUnavailable({ maximumSeats }));
   }
 

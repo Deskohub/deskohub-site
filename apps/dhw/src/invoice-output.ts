@@ -6,6 +6,9 @@ import type {
   AdministrationInvoiceCancellationType,
   AdministrationInvoiceListItemType,
   AdministrationInvoiceNoticesType,
+  AdministrationInvoicePartialCreditInputType,
+  AdministrationInvoicePartialCreditResultType,
+  AdministrationInvoicePartialCreditType,
   AdministrationInvoicePaymentResultType,
   AdministrationInvoiceRetryResultType,
   AdministrationPassProductType,
@@ -143,24 +146,90 @@ export const formatInvoiceNotices = (
 ) =>
   `Cancellation notices: customer ${noticeLabel(notices.customer)} · internal ${noticeLabel(notices.internal)}`;
 
-/** The invoice's standing for list rows: live, cancelled, or archived. */
+/** The invoice's standing for list rows: live, partially credited, cancelled, or archived. */
 export const getInvoiceStateLabel = (
   invoice: Pick<
     AdministrationInvoiceListItemType,
-    "archivedAt" | "cancellation"
+    "archivedAt" | "cancellation" | "partialCredits"
   >
 ) => {
   if (invoice.archivedAt !== null) return "Cancelled, archived";
-  return invoice.cancellation === null ? "Live" : "Cancelled";
+  if (invoice.cancellation !== null) return "Cancelled";
+  return (invoice.partialCredits?.length ?? 0) > 0
+    ? "Partially credited"
+    : "Live";
 };
 
 export const formatInvoiceCancellation = (
   cancellation: AdministrationInvoiceCancellationType
 ) =>
   [
-    `Cancelled ${cancellation.cancelledAt} by ${cancellation.actor} via ${cancellation.source} (${cancellation.cause}) · credit note ${cancellation.correctiveDocumentNumber}`,
+    cancellation.initiatedBy === "customer_withdrawal"
+      ? `Cancelled ${cancellation.cancelledAt} by customer withdrawal · credit note ${cancellation.correctiveDocumentNumber}`
+      : `Cancelled ${cancellation.cancelledAt} by ${cancellation.actor} via ${cancellation.source} (${cancellation.cause}) · credit note ${cancellation.correctiveDocumentNumber}`,
     formatInvoiceNotices(cancellation.notices),
   ].join("\n");
+
+export const formatInvoicePartialCredit = (
+  credit: AdministrationInvoicePartialCreditType
+) =>
+  [
+    credit.source === "customer-withdrawal"
+      ? `Partial credit ${credit.documentNumber} (${credit.id}) · -${credit.creditedAmount} ${credit.currency} · ${credit.issuedAt} by customer withdrawal`
+      : `Partial credit ${credit.documentNumber} (${credit.id}) · -${credit.creditedAmount} ${credit.currency} · ${credit.issuedAt} by ${credit.actor ?? "staff"} via ${credit.source} (${credit.cause})`,
+    `Credit note notices: customer ${noticeLabel(credit.notices.customer)} · internal ${noticeLabel(credit.notices.internal)}`,
+  ].join("\n");
+
+export const planInvoicePartialCredit = ({
+  invoiceNumber,
+  currency,
+  creditedAmount,
+  requestId,
+  plan,
+}: {
+  readonly invoiceNumber: string;
+  readonly currency: string;
+  readonly creditedAmount: string;
+  readonly requestId?: string;
+  readonly plan: AdministrationInvoiceCancellationPlanType;
+}): {
+  readonly input: AdministrationInvoicePartialCreditInputType;
+  readonly prompt: string;
+} => {
+  const customerNotice = plan.customerNotice === "owed";
+  return {
+    input: {
+      amount: creditedAmount,
+      confirmedCustomerNotice: customerNotice,
+      requestId: requestId ?? crypto.randomUUID(),
+    },
+    prompt: [
+      `Issue a partial credit note of ${creditedAmount} ${currency} against invoice ${invoiceNumber}? The invoice stays valid for its remaining balance, and Deskohub's accounting will be emailed a copy.`,
+      ...(plan.remainingAmount
+        ? [`Current remaining balance: ${plan.remainingAmount} ${currency}.`]
+        : []),
+      ...(customerNotice
+        ? [
+            "The invoice was sent to the customer, so they will be emailed the partial credit note.",
+          ]
+        : []),
+    ].join("\n"),
+  };
+};
+
+export const formatInvoicePartialCreditOutput = (
+  invoiceNumber: string,
+  result: AdministrationInvoicePartialCreditResultType
+) => {
+  const { partialCredit } = result;
+  return [
+    result.outcome === "credited"
+      ? `Issued partial credit note ${partialCredit.documentNumber} (${partialCredit.id}) for ${partialCredit.creditedAmount} ${partialCredit.currency} against invoice ${invoiceNumber}.`
+      : `Partial credit note ${partialCredit.documentNumber} (${partialCredit.id}) was already issued for invoice ${invoiceNumber}.`,
+    `Credit note notices: customer ${noticeLabel(partialCredit.notices.customer)} · internal ${noticeLabel(partialCredit.notices.internal)}`,
+    ...retryHint(result.invoiceId, partialCredit.notices),
+  ].join("\n");
+};
 
 const retryHint = (
   invoiceId: string,
@@ -251,6 +320,20 @@ export const formatInvoiceArchiveOutput = (
   result.changed
     ? `Archived invoice ${invoiceNumber}; it's hidden from the Admin UI and stays readable through dhw.`
     : `Invoice ${invoiceNumber} was already archived on ${result.archivedAt}.`;
+
+export const formatInvoicePaymentPrompt = (
+  invoice: Pick<
+    AdministrationInvoiceListItemType,
+    "invoiceNumber" | "currency" | "partialCredits" | "remainingAmount"
+  >,
+  paidOn: string
+) => {
+  const remainingNote =
+    invoice.remainingAmount && (invoice.partialCredits?.length ?? 0) > 0
+      ? ` Remaining balance after partial credit notes: ${invoice.remainingAmount} ${invoice.currency}.`
+      : "";
+  return `Mark invoice ${invoice.invoiceNumber} as paid on ${paidOn}?${remainingNote} The customer sees it as paid but isn't notified. This can't be undone.`;
+};
 
 export const formatInvoicePaymentOutput = (
   invoiceNumber: string,

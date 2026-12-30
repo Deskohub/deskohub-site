@@ -1,6 +1,6 @@
 import type {
+  CustomerCheckoutPeople,
   CustomerLegalDocument,
-  CustomerOfficePeople,
   CustomerPaymentRetryBilling,
   Money,
 } from "@deskohub/workspace-customer-api";
@@ -48,7 +48,7 @@ export interface ReviewPeople {
 
 /** The checkout's people with the details' contact; none for other spaces. */
 export const reviewPeople = (
-  people: Option.Option<CustomerOfficePeople>,
+  people: Option.Option<CustomerCheckoutPeople>,
   details: BookedParty,
   selection: ReviewState["flow"]["selection"]
 ): Option.Option<ReviewPeople> =>

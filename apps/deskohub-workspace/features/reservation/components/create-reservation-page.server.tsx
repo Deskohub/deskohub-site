@@ -6,7 +6,7 @@ import type {
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import {
-  type CheckoutOfficeSelection,
+  type CheckoutPeopleSelection,
   checkoutContactQueryParam,
   type ReservationCheckoutContact,
 } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
@@ -30,8 +30,8 @@ import { payStateTokenQueryParam } from "@/features/checkout/backend/checkout";
 import { restorePayState } from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
 import type { SignedPayState } from "@/features/checkout/backend/checkout/pay-state";
 import {
-  checkoutOfficeSelectionForVisitorServices,
-  findCheckoutOfficeSelectionForVisitor,
+  checkoutPeopleSelectionForVisitorServices,
+  findCheckoutPeopleSelectionForVisitor,
 } from "@/features/checkout/backend/checkout/pay-state-checkout-view";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
@@ -52,7 +52,7 @@ import { publicPageDefinitions } from "@/features/public-pages/public-page-defin
 import type { PublicPagePathname } from "@/features/public-pages/public-pages";
 import {
   checkoutContactReturnState,
-  loadCheckoutOfficeSelection,
+  loadCheckoutPeopleSelection,
 } from "@/features/reservation/backend/checkout-contact-return-state";
 import { loadReservationCheckoutAccount } from "@/features/reservation/backend/reservation-existing-customer.server";
 import { ReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service";
@@ -100,7 +100,7 @@ type ReservationPageRequest<Kind extends ReservationKind, PageData> = {
   readonly checkoutAccount: ReservationCheckoutAccount<Kind>;
   /** Contact details typed before an email verification that led here. */
   readonly checkoutContact?: ReservationCheckoutContact;
-  readonly checkoutOfficeSelection?: CheckoutOfficeSelection;
+  readonly checkoutPeopleSelection?: CheckoutPeopleSelection;
   readonly locale: Locale;
   /** Page data after the optional form-specific load. */
   readonly pageData: PageData;
@@ -116,7 +116,7 @@ type RestoredReservation<Kind extends ReservationKind> = {
     readonly reservationId: WorkspaceReservationId;
   };
   readonly checkoutSessionId?: CheckoutSessionId;
-  readonly officeSelection?: CheckoutOfficeSelection;
+  readonly officeSelection?: CheckoutPeopleSelection;
   readonly payState: PayStateForKind<Kind>;
   readonly reservation: ReservationForKind<Kind>;
   readonly replacementToken: string;
@@ -148,7 +148,7 @@ export type ReservationPageRestoration<Values> =
 /** The data a family's form opens with. */
 export type ReservationPageForm<PageData, Values, HeldPrice = undefined> = {
   readonly checkoutCustomer: ReservationCheckoutCustomerForm;
-  readonly checkoutOfficeSelection?: CheckoutOfficeSelection;
+  readonly checkoutPeopleSelection?: CheckoutPeopleSelection;
   readonly checkoutSessionId?: CheckoutSessionId;
   /** The price a reopened hold keeps, as its family's `holdPrice` gives it. */
   readonly heldPrice?: HeldPrice;
@@ -226,12 +226,12 @@ type ReservationPageDefinition<
    */
   readonly holdPrice?: (
     hold: Pick<RestoredReservation<Kind>, "payState"> & {
-      readonly selection: CheckoutOfficeSelection;
+      readonly selection: CheckoutPeopleSelection;
     },
     opened: {
       readonly contactEmail?: string;
       /** The attendees an email verification brought back, if one did. */
-      readonly draft?: CheckoutOfficeSelection;
+      readonly draft?: CheckoutPeopleSelection;
       readonly values: Values;
     }
   ) => HeldPrice | undefined;
@@ -305,11 +305,11 @@ export const loadRestoredReservation = Effect.fn(
     payState.reservation.kind === "table";
   const officeSelection = usesPeopleSelection
     ? Option.getOrUndefined(
-        yield* findCheckoutOfficeSelectionForVisitor({
+        yield* findCheckoutPeopleSelectionForVisitor({
           payStateToken: token,
           locale,
         }).pipe(
-          Effect.provide(checkoutOfficeSelectionForVisitorServices),
+          Effect.provide(checkoutPeopleSelectionForVisitorServices),
           Effect.orElseSucceed(() => Option.none())
         )
       )
@@ -505,10 +505,10 @@ async function ReservationPageRequestContent<
         checkoutContact.email.toLowerCase();
     const usesPeopleSelection =
       definition.kind === "office" || definition.kind === "table";
-    let checkoutOfficeSelection: CheckoutOfficeSelection | undefined;
+    let checkoutPeopleSelection: CheckoutPeopleSelection | undefined;
     if (checkoutContact?.officeSelectionId) {
       if (usesPeopleSelection && contactMatchesAccount) {
-        checkoutOfficeSelection = await loadCheckoutOfficeSelection(
+        checkoutPeopleSelection = await loadCheckoutPeopleSelection(
           checkoutContact.officeSelectionId
         ).pipe(
           Effect.provide(SealedStateKeys.Default),
@@ -517,7 +517,7 @@ async function ReservationPageRequestContent<
           )
         );
       }
-      if (!checkoutOfficeSelection) {
+      if (!checkoutPeopleSelection) {
         // An expired draft or another browser must choose its own attendees.
         redirect(
           getCheckoutSelectionPath(
@@ -561,7 +561,7 @@ async function ReservationPageRequestContent<
     const content = await loadReservationPageContent(definition, {
       checkoutAccount,
       checkoutContact,
-      checkoutOfficeSelection,
+      checkoutPeopleSelection,
       locale,
       pageData: formPageData,
       restoredReservation,
@@ -688,24 +688,24 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
     const checkoutCustomer =
       seededCustomer.status === "profile-missing" &&
       (definition.kind === "office" || definition.kind === "table") &&
-      !request.checkoutOfficeSelection
+      !request.checkoutPeopleSelection
         ? { ...seededCustomer, continuesCheckout: false }
         : seededCustomer;
 
     // A Team Table hold can still be replaced after its slot has ended.
     // Clearing the old time must keep the hold's verified attendees.
-    const restoredOfficeSelection =
+    const restoredPeopleSelection =
       selection.kind === "restored" || definition.kind === "table"
         ? restoredReservation?.officeSelection
         : undefined;
     // The verified draft carries attendance. Dates come from the restored form selection.
-    const draft = request.checkoutOfficeSelection;
+    const draft = request.checkoutPeopleSelection;
     const heldPrice =
-      restoredReservation && restoredOfficeSelection
+      restoredReservation && restoredPeopleSelection
         ? definition.holdPrice?.(
             {
               payState: restoredReservation.payState,
-              selection: restoredOfficeSelection,
+              selection: restoredPeopleSelection,
             },
             {
               contactEmail: request.checkoutContact?.email,
@@ -734,9 +734,9 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
       form: {
         checkoutCustomer,
         // A kept price belongs to the hold's own attendees.
-        checkoutOfficeSelection: heldPrice
-          ? restoredOfficeSelection
-          : (draft ?? restoredOfficeSelection),
+        checkoutPeopleSelection: heldPrice
+          ? restoredPeopleSelection
+          : (draft ?? restoredPeopleSelection),
         checkoutSessionId: restoredReservation?.checkoutSessionId,
         heldPrice,
         initialAdvertisedPrices,

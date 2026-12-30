@@ -1,0 +1,200 @@
+import { BigDecimal, Option } from "effect";
+import type { Money } from "../../shared/money/money";
+
+/**
+ * Single policy module for credit notes after a partial refund:
+ *
+ * A partial refund issues a corrective document for the refunded portion only,
+ * keeping the original invoice valid for the remaining balance. A full
+ * withdrawal (or cancelling the entire remaining balance) cancels the invoice.
+ */
+
+const decimalAmountPattern = /^[0-9]+(?:\.[0-9]{1,2})?$/;
+
+/** Converts minor-unit `Money` to an exact decimal string (e.g. `125000`, exp `2` -> `"1250.00"`). */
+export const moneyToDecimalString = (
+  money: Pick<Money, "value" | "exponent">
+): string => {
+  const negative = money.value < 0;
+  const digits = Math.abs(money.value)
+    .toString()
+    .padStart(money.exponent + 1, "0");
+  if (money.exponent === 0) return negative ? `-${digits}` : digits;
+  const whole = digits.slice(0, digits.length - money.exponent);
+  const fraction = digits.slice(digits.length - money.exponent);
+  return `${negative ? "-" : ""}${whole}.${fraction}`;
+};
+
+/** Exact sum of decimal amount strings, formatted with two fractional digits when non-integer or matching input precision. */
+export const sumDecimalAmounts = (amounts: readonly string[]): string => {
+  const total = amounts.reduce(
+    (sum, amount) => BigDecimal.sum(sum, BigDecimal.fromStringUnsafe(amount)),
+    BigDecimal.fromNumberUnsafe(0)
+  );
+  return formatExactDecimal(total);
+};
+
+/** Remaining uncredited balance of an invoice (`max(0, invoiceTotal - alreadyCredited)`). */
+export const remainingInvoiceAmount = (input: {
+  readonly invoiceTotal: string;
+  readonly alreadyCredited: string;
+}): string => {
+  const total = BigDecimal.fromStringUnsafe(input.invoiceTotal);
+  const credited = BigDecimal.fromStringUnsafe(input.alreadyCredited);
+  const remaining = BigDecimal.subtract(total, credited);
+  return BigDecimal.isLessThanOrEqualTo(
+    remaining,
+    BigDecimal.fromNumberUnsafe(0)
+  )
+    ? "0.00"
+    : formatExactDecimal(remaining);
+};
+
+export type CreditNoteScopeDecision =
+  | { readonly kind: "none" }
+  | { readonly kind: "full_cancellation"; readonly creditedAmount: string }
+  | { readonly kind: "partial_credit"; readonly creditedAmount: string };
+
+/**
+ * Decides what corrective document a customer withdrawal owes an issued
+ * invoice under `PARTIAL_REFUND_CREDIT_NOTE_RULE`.
+ *
+ * - Full withdrawal: always cancels the invoice for its remaining uncredited
+ *   balance (including a 0.00 fully-discounted invoice).
+ * - Partial withdrawal with 0 refunded (e.g. zero unstarted units): issues no
+ *   corrective document and leaves the invoice valid.
+ * - Partial withdrawal with a positive refund less than the remaining invoice
+ *   balance: issues a partial credit note for the refunded amount only.
+ * - Partial withdrawal whose refund equals or exceeds the remaining balance
+ *   (e.g. after earlier partial credits): cancels the invoice for the exact
+ *   remaining balance so total credited never exceeds the invoice total.
+ */
+export const resolveWithdrawalCreditNoteScope = (input: {
+  readonly invoiceTotal: string;
+  readonly alreadyCredited: string;
+  readonly refundAmount: Pick<Money, "value" | "exponent">;
+  readonly isFullWithdrawal: boolean;
+}): CreditNoteScopeDecision => {
+  const zero = BigDecimal.fromNumberUnsafe(0);
+  const total = BigDecimal.fromStringUnsafe(input.invoiceTotal);
+  const credited = BigDecimal.fromStringUnsafe(input.alreadyCredited);
+  const remaining = BigDecimal.subtract(total, credited);
+  const remainingClamped = BigDecimal.isLessThanOrEqualTo(remaining, zero)
+    ? zero
+    : remaining;
+
+  if (input.isFullWithdrawal) {
+    return {
+      kind: "full_cancellation",
+      creditedAmount: formatExactDecimal(remainingClamped),
+    };
+  }
+
+  const refund = BigDecimal.fromStringUnsafe(
+    moneyToDecimalString(input.refundAmount)
+  );
+  if (
+    BigDecimal.isLessThanOrEqualTo(refund, zero) ||
+    BigDecimal.isLessThanOrEqualTo(remainingClamped, zero)
+  ) {
+    return { kind: "none" };
+  }
+
+  if (BigDecimal.isGreaterThanOrEqualTo(refund, remainingClamped)) {
+    return {
+      kind: "full_cancellation",
+      creditedAmount: formatExactDecimal(remainingClamped),
+    };
+  }
+
+  return {
+    kind: "partial_credit",
+    creditedAmount: formatExactDecimal(refund),
+  };
+};
+
+/**
+ * Suggests a partial credit amount for an administrator when the invoice's
+ * payment attempt records a partial refund that has not yet been credited in
+ * full. Returns `null` when no partial refund applies or when the full
+ * remaining balance should be cancelled instead.
+ */
+export const resolveSuggestedPartialCreditAmount = (input: {
+  readonly invoiceTotal: string;
+  readonly alreadyCredited: string;
+  readonly refundedAmount: Pick<Money, "value" | "exponent"> | null;
+}): string | null => {
+  if (!input.refundedAmount || input.refundedAmount.value <= 0) return null;
+  const zero = BigDecimal.fromNumberUnsafe(0);
+  const total = BigDecimal.fromStringUnsafe(input.invoiceTotal);
+  const credited = BigDecimal.fromStringUnsafe(input.alreadyCredited);
+  const remaining = BigDecimal.subtract(total, credited);
+  if (BigDecimal.isLessThanOrEqualTo(remaining, zero)) return null;
+
+  const refunded = BigDecimal.fromStringUnsafe(
+    moneyToDecimalString(input.refundedAmount)
+  );
+  // Only suggest a partial credit when the refund itself is strictly less than
+  // the original invoice total; a full refund calls for full cancellation.
+  if (BigDecimal.isGreaterThanOrEqualTo(refunded, total)) return null;
+
+  const uncreditedRefund = BigDecimal.subtract(refunded, credited);
+  if (
+    BigDecimal.isLessThanOrEqualTo(uncreditedRefund, zero) ||
+    BigDecimal.isGreaterThanOrEqualTo(uncreditedRefund, remaining)
+  ) {
+    return null;
+  }
+  return formatExactDecimal(uncreditedRefund);
+};
+
+export type PartialCreditValidationResult =
+  | { readonly ok: true; readonly normalized: string }
+  | {
+      readonly ok: false;
+      readonly reason:
+        | "invalid_format"
+        | "not_positive"
+        | "must_be_less_than_remaining";
+    };
+
+/**
+ * Validates a staff-requested partial credit amount against an invoice's
+ * remaining uncredited balance. Partial credits must be strictly positive and
+ * strictly less than the remaining balance (crediting the entire remaining
+ * balance cancels the invoice instead).
+ */
+export const validatePartialCreditAmount = (input: {
+  readonly amount: string;
+  readonly invoiceTotal: string;
+  readonly alreadyCredited: string;
+}): PartialCreditValidationResult => {
+  const trimmed = input.amount.trim().replace(",", ".");
+  if (!decimalAmountPattern.test(trimmed)) {
+    return { ok: false, reason: "invalid_format" };
+  }
+  const parsed = BigDecimal.fromString(trimmed);
+  if (Option.isNone(parsed)) {
+    return { ok: false, reason: "invalid_format" };
+  }
+  const zero = BigDecimal.fromNumberUnsafe(0);
+  if (BigDecimal.isLessThanOrEqualTo(parsed.value, zero)) {
+    return { ok: false, reason: "not_positive" };
+  }
+  const remaining = BigDecimal.subtract(
+    BigDecimal.fromStringUnsafe(input.invoiceTotal),
+    BigDecimal.fromStringUnsafe(input.alreadyCredited)
+  );
+  if (BigDecimal.isGreaterThanOrEqualTo(parsed.value, remaining)) {
+    return { ok: false, reason: "must_be_less_than_remaining" };
+  }
+  return { ok: true, normalized: formatExactDecimal(parsed.value) };
+};
+
+/** Formats a non-negative `BigDecimal` to exact 2-decimal-place text (e.g. `"250.00"`). */
+export const formatExactDecimal = (value: BigDecimal.BigDecimal): string => {
+  const scaled = BigDecimal.round(value, { scale: 2, mode: "half-from-zero" });
+  const raw = BigDecimal.format(scaled);
+  const [whole, fraction = ""] = raw.split(".");
+  return `${whole}.${fraction.padEnd(2, "0")}`;
+};

@@ -1,8 +1,15 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
-import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
+import type {
+  CorrectiveDocumentId,
+  CorrectiveDocumentNumber,
+} from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounting/invoice";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import {
+  remainingInvoiceAmount,
+  sumDecimalAmounts,
+} from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import type { WorkspaceCoworkProductTier } from "@deskohub/workspace-domain/features/checkout/product-catalog";
 import {
   type WorkspaceReservationId,
@@ -52,6 +59,14 @@ export interface InvoicedReservation {
   readonly seats: number | null;
 }
 
+/** One partial credit note shown beside a customer's invoice. */
+export interface CustomerInvoicePartialCreditSummary {
+  readonly id: CorrectiveDocumentId;
+  readonly documentNumber: CorrectiveDocumentNumber;
+  readonly issuedOn: PlainDate;
+  readonly creditedAmount: InvoiceTotal;
+}
+
 /**
  * What a customer account shows of one issued invoice. Every fact comes from
  * the issued invoice; no current customer or catalog data joins it.
@@ -74,13 +89,21 @@ export interface CustomerInvoiceSummary {
   readonly cancellation: {
     readonly correctiveDocumentNumber: CorrectiveDocumentNumber;
   } | null;
+  /** Partial credit notes reducing this invoice, oldest first. */
+  readonly partialCredits: readonly CustomerInvoicePartialCreditSummary[];
+  /** Sum of partial credit notes issued against this invoice (`"0.00"` when none). */
+  readonly creditedTotal: InvoiceTotal;
+  /** Remaining valid invoice balance (`"0.00"` once cancelled). */
+  readonly remainingTotal: InvoiceTotal;
   /** What the invoiced reservation booked; `null` for a manual invoice. */
   readonly reservation: InvoicedReservation | null;
 }
 
 /**
- * What the account shows as an invoice's status: `cancelled` replaces the
- * payment status, which no longer asks the customer for anything.
+ * What the account shows as an invoice's primary status: `cancelled` replaces
+ * the payment status once cancelled; a live invoice always keeps its payment
+ * status (`paid`, `issued`, `due`, or `overdue`), with partial credit shown
+ * separately alongside it.
  */
 export type CustomerInvoiceStatus = InvoicePaymentStatus | "cancelled";
 
@@ -144,51 +167,105 @@ export const getCustomerInvoiceSummary = (
     | "document"
     | "recordedPayment"
     | "cancellation"
-  >,
+  > & { readonly partialCredits?: Invoice["partialCredits"] },
   today: PlainDate
-): CustomerInvoiceSummary => ({
-  id: invoice.id,
-  invoiceNumber: invoice.document.invoiceNumber,
-  workspaceReservationId:
-    invoice.workspaceReservationId === null
+): CustomerInvoiceSummary => {
+  const total = getInvoiceTotal(invoice.document);
+  const partialCredits: readonly CustomerInvoicePartialCreditSummary[] = (
+    invoice.partialCredits ?? []
+  ).map((credit) => ({
+    id: credit.id,
+    documentNumber: credit.documentNumber,
+    issuedOn: plainDateStringSchema.make(
+      temporalInstantToPlainDate({
+        instant: credit.issuedAt,
+        timeZone: workspaceSiteConstants.location.timeZone,
+      }).toString()
+    ),
+    creditedAmount: {
+      amount: credit.creditedAmount,
+      currency: credit.currency,
+    },
+  }));
+  const creditedAmount = sumDecimalAmounts(
+    partialCredits.map((credit) => credit.creditedAmount.amount)
+  );
+  const remainingAmount = invoice.cancellation
+    ? "0.00"
+    : remainingInvoiceAmount({
+        invoiceTotal: total.amount,
+        alreadyCredited: creditedAmount,
+      });
+
+  return {
+    id: invoice.id,
+    invoiceNumber: invoice.document.invoiceNumber,
+    workspaceReservationId:
+      invoice.workspaceReservationId === null
+        ? null
+        : workspaceReservationIdSchema.make(invoice.workspaceReservationId),
+    issuedOn: plainDateStringSchema.make(
+      temporalInstantToPlainDate({
+        instant: invoice.issuedAt,
+        timeZone: workspaceSiteConstants.location.timeZone,
+      }).toString()
+    ),
+    total,
+    paymentStatus: getInvoicePaymentStatus(
+      invoice.document,
+      invoice.recordedPayment,
+      today,
+      invoice.partialCredits
+    ),
+    // A cancelled invoice or one whose credits cover everything requests no payment.
+    dueDate: invoice.cancellation
       ? null
-      : workspaceReservationIdSchema.make(invoice.workspaceReservationId),
-  issuedOn: plainDateStringSchema.make(
-    temporalInstantToPlainDate({
-      instant: invoice.issuedAt,
-      timeZone: workspaceSiteConstants.location.timeZone,
-    }).toString()
-  ),
-  total: getInvoiceTotal(invoice.document),
-  paymentStatus: getInvoicePaymentStatus(
-    invoice.document,
-    invoice.recordedPayment,
-    today
-  ),
-  // A cancelled invoice requests no payment any more.
-  dueDate: invoice.cancellation
-    ? null
-    : Match.value(
-        getInvoiceSettlement(invoice.document, invoice.recordedPayment)
-      ).pipe(
-        Match.tagsExhaustive({
-          Paid: () => null,
-          NothingDue: () => null,
-          PaymentRequested: ({ dueDate }) => dueDate,
-        })
-      ),
-  // Archiving hides an invoice from the administration UI only, so an
-  // archived invoice reads here like any other cancelled one.
-  cancellation: invoice.cancellation && {
-    correctiveDocumentNumber: invoice.cancellation.correctiveDocumentNumber,
-  },
-  reservation: getInvoicedReservation(invoice.document),
-});
+      : Match.value(
+          getInvoiceSettlement(
+            invoice.document,
+            invoice.recordedPayment,
+            invoice.partialCredits
+          )
+        ).pipe(
+          Match.tagsExhaustive({
+            Paid: () => null,
+            NothingDue: () => null,
+            PaymentRequested: ({ dueDate }) => dueDate,
+          })
+        ),
+    // Archiving hides an invoice from the administration UI only, so an
+    // archived invoice reads here like any other cancelled one.
+    cancellation: invoice.cancellation && {
+      correctiveDocumentNumber: invoice.cancellation.correctiveDocumentNumber,
+    },
+    partialCredits,
+    creditedTotal: {
+      amount: invoice.cancellation ? total.amount : creditedAmount,
+      currency: total.currency,
+    },
+    remainingTotal: {
+      amount: remainingAmount,
+      currency: total.currency,
+    },
+    reservation: getInvoicedReservation(invoice.document),
+  };
+};
 
 export const getCustomerInvoiceStatus = (
   invoice: Pick<CustomerInvoiceSummary, "paymentStatus" | "cancellation">
 ): CustomerInvoiceStatus =>
-  invoice.cancellation === null ? invoice.paymentStatus : "cancelled";
+  invoice.cancellation !== null ? "cancelled" : invoice.paymentStatus;
+
+/** Whether a live invoice has one or more partial credit notes reducing it. */
+export const isCustomerInvoicePartiallyCredited = (
+  invoice: Pick<CustomerInvoiceSummary, "cancellation"> & {
+    readonly partialCredits?: CustomerInvoiceSummary["partialCredits"];
+  }
+): boolean =>
+  invoice.cancellation === null && (invoice.partialCredits?.length ?? 0) > 0;
+
+export const getCustomerInvoicePartiallyCreditedLabel = (locale: Locale) =>
+  m.accountBillingInvoiceStatusPartiallyCredited({}, { locale });
 
 export const getCustomerInvoiceStatusLabel = (
   status: CustomerInvoiceStatus,
@@ -201,6 +278,12 @@ export const getCustomerInvoiceStatusLabel = (
     overdue: m.accountBillingInvoiceStatusOverdue,
     cancelled: m.accountBillingInvoiceStatusCancelled,
   })[status]({}, { locale });
+
+const hasCreditAdjustment = (
+  invoice: Pick<CustomerInvoiceSummary, "cancellation"> & {
+    readonly partialCredits?: CustomerInvoiceSummary["partialCredits"];
+  }
+) => invoice.cancellation !== null || (invoice.partialCredits?.length ?? 0) > 0;
 
 /**
  * The customer's invoice export, one row per invoice. Dates stay ISO calendar
@@ -236,6 +319,32 @@ export const getCustomerInvoiceCsvColumns = (
   },
   {
     header: m.accountBillingInvoiceColumnCorrectiveDocument({}, { locale }),
-    value: (invoice) => invoice.cancellation?.correctiveDocumentNumber ?? null,
+    value: (invoice) => {
+      const numbers = [
+        ...(invoice.partialCredits ?? []).map(
+          (credit) => credit.documentNumber
+        ),
+        ...(invoice.cancellation
+          ? [invoice.cancellation.correctiveDocumentNumber]
+          : []),
+      ];
+      return numbers.length > 0 ? numbers.join("; ") : null;
+    },
+  },
+  {
+    header: m.accountBillingInvoiceColumnCreditedAmount({}, { locale }),
+    value: (invoice) =>
+      hasCreditAdjustment(invoice)
+        ? (invoice.creditedTotal?.amount ??
+          (invoice.cancellation ? invoice.total.amount : "0.00"))
+        : null,
+  },
+  {
+    header: m.accountBillingInvoiceColumnRemainingAmount({}, { locale }),
+    value: (invoice) =>
+      hasCreditAdjustment(invoice)
+        ? (invoice.remainingTotal?.amount ??
+          (invoice.cancellation ? "0.00" : invoice.total.amount))
+        : null,
   },
 ];

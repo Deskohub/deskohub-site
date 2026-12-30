@@ -255,6 +255,8 @@ export const encodeCallerHeaders = Effect.fnUntraced(
 export const layerCallerContextClient = (caller: AnonymousCaller) =>
   RpcMiddleware.layerClient(CallerContext, ({ next, request }) =>
     encodeCallerHeaders(caller).pipe(
-      Effect.flatMap((headers) => next({ ...request, headers }))
+      Effect.flatMap((headers) =>
+        next({ ...request, headers: Headers.merge(request.headers, headers) })
+      )
     )
   );

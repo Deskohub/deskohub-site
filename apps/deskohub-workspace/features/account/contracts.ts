@@ -64,7 +64,10 @@ export interface CustomerInvoiceHistoryItem {
   readonly display: {
     readonly issuedOn: string;
     readonly total: string;
+    readonly creditedTotal?: string;
+    readonly remainingTotal?: string;
     readonly status: string;
+    readonly partiallyCredited?: string;
     /** `null` while the invoice requests no payment. */
     readonly dueDate: string | null;
   };
@@ -74,6 +77,12 @@ export interface CustomerInvoiceHistoryItem {
     readonly documentNumber: CorrectiveDocumentNumber;
     readonly pdfPath: string;
   } | null;
+  /** Partial credit notes reducing this invoice, oldest first. */
+  readonly partialCredits?: readonly {
+    readonly documentNumber: CorrectiveDocumentNumber;
+    readonly creditedAmount: string;
+    readonly pdfPath: string;
+  }[];
 }
 
 /**

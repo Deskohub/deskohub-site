@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { InviteeEmail } from "@/features/office/office-people";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import { reservationInviteeIdSchema } from "./reservation-invitee";
 import { toReservationPeopleView } from "./reservation-people-view";
 

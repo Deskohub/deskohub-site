@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { AdministrationReservationDetailType } from "@deskohub/workspace-admin-api";
 import {
+  formatInvoiceCancellation,
+  formatInvoicePartialCredit,
+  formatInvoicePaymentPrompt,
   getInvoiceSourceLabel,
+  getInvoiceStateLabel,
   planInvoiceCancellation,
+  planInvoicePartialCredit,
   planReservationInvoiceConsequences,
 } from "./invoice-output";
 
@@ -143,5 +148,99 @@ describe("planReservationInvoiceConsequences", () => {
       { invoice: false, customerNotice: false },
     ]);
     expect(planned.map(({ lines }) => lines.length)).toEqual([2, 1, 0, 0]);
+  });
+});
+
+describe("partial credit notes and customer-withdrawal cancellations", () => {
+  test("planInvoicePartialCredit carries amount, requestId, and customerNotice confirmation", () => {
+    const planned = planInvoicePartialCredit({
+      invoiceNumber: "WS-FV-2026-000010",
+      currency: "CZK",
+      creditedAmount: "250.00",
+      requestId: "01980000-0000-7000-8000-0000000000aa",
+      plan: {
+        customerNotice: "owed",
+        reservation: "none",
+        passStaysActive: null,
+        remainingAmount: "750.00",
+      },
+    });
+
+    expect(planned.input).toEqual({
+      amount: "250.00",
+      confirmedCustomerNotice: true,
+      requestId: "01980000-0000-7000-8000-0000000000aa",
+    });
+    expect(planned.prompt).toContain("250.00 CZK");
+    expect(planned.prompt).toContain("750.00 CZK");
+  });
+
+  test("formats partial credit notes, customer-withdrawal cancellations, and partially credited state", () => {
+    const partialCredit = {
+      id: "01980000-0000-7000-8000-0000000000ab" as never,
+      documentNumber: "WS-OD-2026-000011",
+      issuedAt: "2026-11-20T10:00:00Z",
+      creditedAmount: "250.00",
+      currency: "CZK",
+      cause: "customer_withdrawal" as const,
+      source: "customer-withdrawal" as const,
+      actor: null,
+      pdfUrl:
+        "/admin/invoices/inv-1/credit-notes/01980000-0000-7000-8000-0000000000ab/pdf",
+      notices: {
+        customer: "accepted" as const,
+        internal: "accepted" as const,
+        needsAttention: false,
+      },
+    };
+    const formattedPartial = formatInvoicePartialCredit(partialCredit);
+    expect(formattedPartial).toContain("WS-OD-2026-000011");
+    expect(formattedPartial).toContain("-250.00 CZK");
+    expect(formattedPartial).not.toContain("null");
+
+    const formattedWithdrawalCancel = formatInvoiceCancellation({
+      cancelledAt: "2026-11-21T10:00:00Z",
+      cause: "invoice_cancellation",
+      source: "admin-ui",
+      actor: "",
+      initiatedBy: "customer_withdrawal",
+      correctiveDocumentNumber: "WS-OD-2026-000012",
+      correctiveDocumentIssuedAt: "2026-11-21T10:00:00Z",
+      correctiveDocumentPdfUrl: "/admin/invoices/inv-1/corrective-document",
+      notices: {
+        customer: "accepted",
+        internal: "accepted",
+        needsAttention: false,
+      },
+    });
+    expect(formattedWithdrawalCancel).toContain("WS-OD-2026-000012");
+    expect(formattedWithdrawalCancel).not.toContain("via admin-ui");
+
+    expect(
+      getInvoiceStateLabel({
+        archivedAt: null,
+        cancellation: null,
+        partialCredits: [partialCredit],
+      })
+    ).not.toBe("Live");
+
+    const plainPrompt = formatInvoicePaymentPrompt(
+      {
+        invoiceNumber: "WS-FV-2026-000010",
+        currency: "CZK",
+      },
+      "2026-11-22"
+    );
+    const creditedPrompt = formatInvoicePaymentPrompt(
+      {
+        invoiceNumber: "WS-FV-2026-000010",
+        currency: "CZK",
+        partialCredits: [partialCredit],
+        remainingAmount: "750.00",
+      },
+      "2026-11-22"
+    );
+    expect(plainPrompt).not.toContain("Remaining balance");
+    expect(creditedPrompt).toContain("750.00 CZK");
   });
 });

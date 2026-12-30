@@ -61,7 +61,7 @@ The response returns span attributes such as `e2e.timeout_ms` as strings; `durat
 
 ### Nexi hosted page rejects card data
 
-The hosted driver reports `nexi_hosted_<step>_card_submission_rejected` when Nexi's `POST /fe/build/text/` fails after Continue: the fields stay disabled and Pay never appears. This is sandbox instability (typically error `GW0027`, reproducible without Workspace). Never resubmit card data. The case restarts once as described in [Nexi sandbox](nexi-sandbox.md).
+The hosted driver reports `nexi_hosted_<step>_card_submission_rejected` when Nexi's `POST /fe/build/text/` fails after Continue: the fields stay disabled and Pay never appears. This is sandbox instability (typically error `GW0027`, reproducible without Workspace). Never resubmit card data. The case restarts up to `nexiSandboxMaxRestarts` times as described in [Nexi sandbox](nexi-sandbox.md).
 
 ### Nexi fails the authorization after 3-D Secure
 

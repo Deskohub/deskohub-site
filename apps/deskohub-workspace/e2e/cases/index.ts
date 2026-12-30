@@ -185,11 +185,12 @@ export const makeWorkspaceE2ECases = ({
               )
             ),
           id: scenario.id,
-          // A real hosted payment may take the sandbox restart.
+          // A real hosted payment failure runs two hosted payments, each with
+          // pre-authorization sandbox restarts.
           timeoutMs:
             scenario.trigger === "injected"
               ? config.timeouts.paymentTerminalCase
-              : config.timeouts.checkoutCase,
+              : config.timeouts.paymentAuthenticationFailedCase,
         });
       }
 
@@ -217,7 +218,9 @@ export const makeWorkspaceE2ECases = ({
               )
             ),
           id: scenario.id,
-          timeoutMs: config.timeouts.checkoutCase * 2,
+          timeoutMs:
+            config.timeouts.checkoutCase * 2 +
+            config.timeouts.nexiSandboxRestartBudget,
         });
       }
 
@@ -372,7 +375,7 @@ export const makeWorkspaceE2ECases = ({
               )
             ),
           id: `checkout-${flow.id}`,
-          timeoutMs: config.timeouts.checkoutCase,
+          timeoutMs: config.timeouts.paidCheckoutCase,
         });
       }
 

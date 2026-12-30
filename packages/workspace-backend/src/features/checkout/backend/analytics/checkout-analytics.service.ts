@@ -31,10 +31,14 @@ interface PaymentEventInput {
  * The checkout's analytics. Reservation and payment lifecycle events go out
  * regardless of consent: under the author's account person while the
  * author's current analytics consent decision is a grant, otherwise under
- * the reservation's ID with no person. The inputs take only the reservation
- * ID and the payment attempt fields they send. Request events go out only for
- * the request's consented visitor. Every operation is best effort and never
- * fails.
+ * the reservation's ID with no person. A pass purchase's payment, which has
+ * no reservation, goes out with its amount and Prague day, and no identifier.
+ * The inputs take only the reservation ID and the payment attempt
+ * fields. Request events go out only for the request's consented visitor.
+ *
+ * Each call sends an event, and PostHog doesn't merge repeats: capture a
+ * payment only when its stored state changed. Every operation is best effort
+ * and never fails.
  */
 export interface ICheckoutAnalytics {
   readonly reservationStarted: (

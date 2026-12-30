@@ -11,9 +11,9 @@ import { CurrentCustomerAccount } from "../account/backend/current-customer-acco
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
-import { findCheckoutOfficePeople } from "../checkout/backend/checkout/checkout-office-people";
 import type { CheckoutPricingService } from "../checkout/backend/checkout/checkout-pricing.service";
 import type { CheckoutReferralService } from "../checkout/backend/checkout/checkout-referral.service";
+import { findCheckoutReservationPeople } from "../checkout/backend/checkout/checkout-reservation-people";
 import { requirePayStateAuthor } from "../checkout/backend/checkout/pay-state-author";
 import { clearDiscountCodeFromPayState } from "../checkout/backend/checkout/pay-state-discount-code";
 import { openPayStateWithHoldExpiry } from "../checkout/backend/checkout/pay-state-hold";
@@ -88,8 +88,10 @@ interface ICustomerCheckoutOperations {
   readonly requireAuthor: Provided<typeof requirePayStateAuthor>;
   /** Opens a checkout state token the server issued, with its hold deadline. */
   readonly readPayState: Provided<typeof openPayStateWithHoldExpiry>;
-  /** `findCheckoutOfficePeople`: who is coming to an office checkout. */
-  readonly findOfficePeople: Provided<typeof findCheckoutOfficePeople>;
+  /** `findCheckoutReservationPeople`: who is coming to an office checkout. */
+  readonly findReservationPeople: Provided<
+    typeof findCheckoutReservationPeople
+  >;
   /**
    * `RememberedReferral.forgetIfSettled`: records that the client's code is
    * used once the booker's referral settles.
@@ -293,8 +295,8 @@ export const customerCheckoutOperationsLayer = (
           openPayStateWithHoldExpiry(token).pipe(
             Effect.provide(CheckoutServicesUnavailable.whenUnbuilt(payStates))
           ),
-        findOfficePeople: (orderId) =>
-          findCheckoutOfficePeople(orderId).pipe(
+        findReservationPeople: (orderId) =>
+          findCheckoutReservationPeople(orderId).pipe(
             Effect.provide(
               CheckoutServicesUnavailable.whenUnbuilt(
                 Layer.mergeAll(

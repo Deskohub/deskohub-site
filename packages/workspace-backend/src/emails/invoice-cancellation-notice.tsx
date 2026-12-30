@@ -12,6 +12,8 @@ import { WorkspaceEmailLayout } from "./_components/workspace-email-layout";
 import { invoiceCancellationNoticePreviewProps } from "./_fixtures/preview-props";
 
 export type InvoiceCancellationNoticeEmailProps = {
+  /** Defaults to `"invoice-cancellation"` for full-cancellation previews. */
+  readonly documentKind?: CorrectiveDocument["documentKind"];
   readonly invoiceNumber: string;
   /** The attached corrective document's number. */
   readonly documentNumber: string;
@@ -35,64 +37,98 @@ const recipientLocale = ({
 }: InvoiceCancellationNoticeEmailProps): Locale =>
   recipient.audience === "customer" ? recipient.locale : staffLocale;
 
-/** The cancelled invoice's number; the subject and inbox preview. */
+const isPartialCredit = (props: InvoiceCancellationNoticeEmailProps) =>
+  props.documentKind === "invoice-partial-credit";
+
+/** The corrected invoice's number; the subject and inbox preview. */
 export const invoiceCancellationNoticeEmailTitle = (
   props: InvoiceCancellationNoticeEmailProps
 ) =>
-  m.invoiceCancellationNoticeTitle(
-    { invoiceNumber: props.invoiceNumber },
-    { locale: recipientLocale(props) }
-  );
+  isPartialCredit(props)
+    ? m.invoicePartialCreditNoticeTitle(
+        { invoiceNumber: props.invoiceNumber },
+        { locale: recipientLocale(props) }
+      )
+    : m.invoiceCancellationNoticeTitle(
+        { invoiceNumber: props.invoiceNumber },
+        { locale: recipientLocale(props) }
+      );
 
 const invoiceCancellationNoticeCopy = (
   props: InvoiceCancellationNoticeEmailProps
 ) => {
   const { invoice, invoiceNumber, documentNumber } = props;
   const locale = recipientLocale(props);
+  const partial = isPartialCredit(props);
 
   return Match.value(props.recipient.audience).pipe(
     Match.when("customer", () => ({
-      heading: m.invoiceCancellationNoticeHeading({}, { locale }),
+      heading: partial
+        ? m.invoicePartialCreditNoticeHeading({}, { locale })
+        : m.invoiceCancellationNoticeHeading({}, { locale }),
       body: Match.value(invoice).pipe(
         Match.whenOr(
           { source: "reservation" },
           { source: "pass-purchase" },
           ({ orderId }) =>
-            m.invoiceCancellationNoticeBody(
-              { invoiceNumber, orderId, documentNumber },
-              { locale }
-            )
+            partial
+              ? m.invoicePartialCreditNoticeBody(
+                  { invoiceNumber, orderId, documentNumber },
+                  { locale }
+                )
+              : m.invoiceCancellationNoticeBody(
+                  { invoiceNumber, orderId, documentNumber },
+                  { locale }
+                )
         ),
         Match.when({ source: "manual" }, () =>
-          m.invoiceCancellationNoticeManualBody(
-            { invoiceNumber, documentNumber },
-            { locale }
-          )
+          partial
+            ? m.invoicePartialCreditNoticeManualBody(
+                { invoiceNumber, documentNumber },
+                { locale }
+              )
+            : m.invoiceCancellationNoticeManualBody(
+                { invoiceNumber, documentNumber },
+                { locale }
+              )
         ),
         Match.exhaustive
       ),
       settlement: getCorrectiveDocumentSettlementSentence({
         ...props.settlement,
+        documentKind: props.documentKind,
         locale,
       }),
     })),
     Match.when("internal", () => ({
-      heading: m.invoiceCancellationNoticeInternalHeading({}, { locale }),
+      heading: partial
+        ? m.invoicePartialCreditNoticeInternalHeading({}, { locale })
+        : m.invoiceCancellationNoticeInternalHeading({}, { locale }),
       body: Match.value(invoice).pipe(
         Match.whenOr(
           { source: "reservation" },
           { source: "pass-purchase" },
           ({ orderId }) =>
-            m.invoiceCancellationNoticeInternalBody(
-              { invoiceNumber, orderId, documentNumber },
-              { locale }
-            )
+            partial
+              ? m.invoicePartialCreditNoticeInternalBody(
+                  { invoiceNumber, orderId, documentNumber },
+                  { locale }
+                )
+              : m.invoiceCancellationNoticeInternalBody(
+                  { invoiceNumber, orderId, documentNumber },
+                  { locale }
+                )
         ),
         Match.when({ source: "manual" }, () =>
-          m.invoiceCancellationNoticeManualInternalBody(
-            { invoiceNumber, documentNumber },
-            { locale }
-          )
+          partial
+            ? m.invoicePartialCreditNoticeManualInternalBody(
+                { invoiceNumber, documentNumber },
+                { locale }
+              )
+            : m.invoiceCancellationNoticeManualInternalBody(
+                { invoiceNumber, documentNumber },
+                { locale }
+              )
         ),
         Match.exhaustive
       ),
@@ -103,8 +139,9 @@ const invoiceCancellationNoticeCopy = (
 };
 
 /**
- * Tells a recipient of an issued invoice that it was cancelled; the attached
- * corrective document cancels it in full. It never asks for payment.
+ * Tells a recipient of an issued invoice that it was cancelled or partially
+ * credited; the attached corrective document shows the reduction. It never
+ * asks for payment.
  */
 export function InvoiceCancellationNoticeEmail(
   props: InvoiceCancellationNoticeEmailProps

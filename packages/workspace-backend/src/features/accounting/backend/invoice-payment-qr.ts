@@ -7,8 +7,9 @@ import {
 import { BigDecimal, Data, Effect } from "effect";
 import type { InvoiceDocument } from "../invoice-document-schema";
 import {
+  getInvoiceEffectiveTotal,
   getInvoiceSettlement,
-  getInvoiceTotal,
+  type InvoicePartialCreditAdjustment,
   InvoiceSettlement,
 } from "../invoice-settlement";
 import { findInvoicePaymentAccount } from "../manual-invoice";
@@ -35,14 +36,20 @@ class InvoicePaymentQrError extends Data.TaggedError("InvoicePaymentQrError")<{
 export const getInvoicePaymentRequest = Effect.fn("getInvoicePaymentRequest")(
   function* (
     document: InvoiceDocument,
-    recordedPayment: RecordedInvoicePayment | null
+    recordedPayment: RecordedInvoicePayment | null,
+    partialCredits: readonly InvoicePartialCreditAdjustment[] = []
   ) {
-    const settlement = getInvoiceSettlement(document, recordedPayment);
+    const settlement = getInvoiceSettlement(
+      document,
+      recordedPayment,
+      partialCredits
+    );
     if (!InvoiceSettlement.$is("PaymentRequested")(settlement)) return null;
-    const invoiceTotal = getInvoiceTotal(document);
-    const total = BigDecimal.fromStringUnsafe(invoiceTotal.amount);
+    const payableTotal = getInvoiceEffectiveTotal(document, partialCredits);
+    const total = BigDecimal.fromStringUnsafe(payableTotal.amount);
+    if (!BigDecimal.isPositive(total)) return null;
 
-    const currency = findWorkspaceCurrencyDefinition(invoiceTotal.currency);
+    const currency = findWorkspaceCurrencyDefinition(payableTotal.currency);
     if (!currency) return null;
     const account = findInvoicePaymentAccount(currency.code);
     if (!account) return null;

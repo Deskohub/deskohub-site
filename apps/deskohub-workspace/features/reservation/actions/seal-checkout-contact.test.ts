@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import type {
-  CheckoutOfficeSelection,
+  CheckoutPeopleSelection,
   ReservationCheckoutContact,
 } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
@@ -32,7 +32,7 @@ mock.module("@/shared/backend/utils/request-cookies", () => ({
 }));
 
 type SealInput = ReservationCheckoutContact & {
-  readonly officeSelection?: CheckoutOfficeSelection;
+  readonly officeSelection?: CheckoutPeopleSelection;
 };
 type SealHandler = (
   input: SealInput,
@@ -60,8 +60,8 @@ mock.module("@/shared/backend/workspace-action", () => ({
 await import("./seal-checkout-contact");
 const {
   checkoutContactReturnState,
-  checkoutOfficeSelectionCookieName,
-  loadCheckoutOfficeSelection,
+  checkoutPeopleSelectionCookieName,
+  loadCheckoutPeopleSelection,
 } = await import(
   "@/features/reservation/backend/checkout-contact-return-state"
 );
@@ -150,12 +150,12 @@ describe("sealing a checkout contact", () => {
 
   test("keeps attendees in an isolated HTTP-only cookie, outside the return token", async () => {
     const contact = contactWithPhone("+420 777 123 456");
-    const first: CheckoutOfficeSelection = {
+    const first: CheckoutPeopleSelection = {
       kind: "people",
       people: { contactAttends: false, invitees: [testEmailAddress("guest")] },
     };
     const second = { kind: "seats", seats: 3 } as const;
-    const issue = async (officeSelection: CheckoutOfficeSelection) => {
+    const issue = async (officeSelection: CheckoutPeopleSelection) => {
       const parsed = await validate("en-US", { ...contact, officeSelection });
       if (parsed.issues) throw new Error("Expected valid checkout details");
       const { token } = await Effect.runPromise(
@@ -172,7 +172,7 @@ describe("sealing a checkout contact", () => {
     };
     const read = (id: string) =>
       Effect.runPromise(
-        loadCheckoutOfficeSelection(id).pipe(
+        loadCheckoutPeopleSelection(id).pipe(
           Effect.provide(TestSealedStateKeys)
         )
       );
@@ -187,9 +187,9 @@ describe("sealing a checkout contact", () => {
     expect(await read(firstId)).toEqual(first);
     expect(await read(secondId)).toEqual(second);
 
-    const firstName = checkoutOfficeSelectionCookieName(firstId);
+    const firstName = checkoutPeopleSelectionCookieName(firstId);
     const secondDraft = draftCookies.get(
-      checkoutOfficeSelectionCookieName(secondId)
+      checkoutPeopleSelectionCookieName(secondId)
     );
     if (!secondDraft) throw new Error("Missing second checkout draft");
     draftCookies.set(firstName, secondDraft);

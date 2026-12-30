@@ -1,8 +1,15 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
+import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { listAccountExportInvoiceDocuments } from "@deskohub/workspace-backend/features/account/backend/account-export-invoice-documents";
+import { getInvoicePaymentRequest } from "@deskohub/workspace-backend/features/accounting/backend/invoice-payment-qr";
+import { renderInvoicePdf } from "@deskohub/workspace-backend/features/accounting/backend/invoice-pdf";
+import { remainingInvoiceAmount } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import { Effect } from "effect";
+import { WorkspaceDatabase } from "@/db/database.service";
 import type { AdministrationActor } from "@/features/administrators/administration-source";
+import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
@@ -189,6 +196,293 @@ describe.skipIf(!testDatabase)(
           actor_account_email: actor.administrator.email,
         },
       ]);
+    });
+
+    const recordPartialCredit = (
+      invoiceId: InvoiceId,
+      creditedAmount: string,
+      actor: AdministrationActor
+    ) =>
+      Effect.gen(function* () {
+        const { transaction } = yield* WorkspaceDatabase;
+        const cancellations = yield* InvoiceCancellationRepository;
+        return yield* transaction(
+          cancellations.recordPartialCredit({
+            invoiceId,
+            creditedAmount,
+            cause: "partial_credit",
+            actor,
+            confirmedCustomerNotice: false,
+            requestId: crypto.randomUUID(),
+          })
+        );
+      });
+
+    test("credits an invoice marked paid in several steps, then cancels its remaining balance with refunds due and exports all PDFs", async () => {
+      const actor = await kit().makeActor("payment-then-credits");
+      const invoice = await kit().issueManualInvoice(actor, undefined, due);
+      await kit().run(record(invoice.id, actor));
+
+      const firstCredit = await kit().run(
+        recordPartialCredit(invoice.id, "300.00", actor)
+      );
+      const secondCredit = await kit().run(
+        recordPartialCredit(invoice.id, "200.00", actor)
+      );
+
+      const firstDoc = await kit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(firstCredit.record.id)
+        )
+      );
+      const secondDoc = await kit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(secondCredit.record.id)
+        )
+      );
+      expect(firstDoc).toMatchObject({
+        total: "-300",
+        settlement: "refund_due",
+      });
+      expect(secondDoc).toMatchObject({
+        total: "-200",
+        settlement: "refund_due",
+      });
+
+      const beforeCancel = await kit().run(
+        Effect.flatMap(InvoiceRepository, (repo) => repo.findById(invoice.id))
+      );
+      expect(beforeCancel?.partialCredits).toHaveLength(2);
+      expect(
+        remainingInvoiceAmount({
+          invoiceTotal: "1000.00",
+          alreadyCredited: "500.00",
+        })
+      ).toBe("500.00");
+
+      await kit().run(kit().cancel({ invoiceId: invoice.id, actor }));
+      const cancelDoc = await kit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadCorrectiveDocument(invoice.id)
+        )
+      );
+      expect(cancelDoc).toMatchObject({
+        total: "-500",
+        settlement: "refund_due",
+        priorCorrectiveDocumentNumbers: [
+          firstCredit.record.documentNumber,
+          secondCredit.record.documentNumber,
+        ],
+      });
+
+      const reloaded = await kit().run(
+        Effect.flatMap(InvoiceRepository, (repo) => repo.findById(invoice.id))
+      );
+      if (!(reloaded && cancelDoc)) {
+        throw new Error("Expected reloaded invoice and corrective document");
+      }
+      expect(reloaded.recordedPayment).toEqual({ paidOn });
+      expect(
+        await Effect.runPromise(
+          getInvoicePaymentRequest(
+            reloaded.document,
+            reloaded.recordedPayment,
+            reloaded.partialCredits
+          )
+        )
+      ).toBeNull();
+      const invoicePdfText = (
+        await extractPdfText(
+          await Effect.runPromise(
+            renderInvoicePdf(
+              reloaded.document,
+              reloaded.recordedPayment,
+              reloaded.partialCredits
+            )
+          )
+        )
+      ).text;
+      expect(invoicePdfText).toContain("UHRAZENO");
+      expect(invoicePdfText).toContain("1000.00 CZK");
+      expect(invoicePdfText).toContain(firstCredit.record.documentNumber);
+      expect(invoicePdfText).toContain(secondCredit.record.documentNumber);
+      expect(invoicePdfText).toContain("Celkem uhrazeno 500.00 CZK");
+      expect(invoicePdfText).not.toContain("Platební údaje");
+
+      const exported = await kit().run(
+        Effect.gen(function* () {
+          const invoices = yield* InvoiceRepository;
+          const cancellations = yield* InvoiceCancellationRepository;
+          return yield* listAccountExportInvoiceDocuments({
+            listInvoices: invoices.listBoundedForCustomer,
+            loadCorrectiveDocument: cancellations.loadCorrectiveDocument,
+            loadPartialCreditDocument: cancellations.loadPartialCreditDocument,
+          })({
+            dotyposCustomerId: DotyposCustomerIdSchema.make(
+              reloaded.dotyposCustomerId
+            ),
+            limit: 100,
+            maxBytes: 10 * 1024 * 1024,
+          });
+        })
+      );
+      expect(exported.map((doc) => doc.fileName)).toEqual([
+        `${reloaded.invoiceNumber}.pdf`,
+        `${firstCredit.record.documentNumber}.pdf`,
+        `${secondCredit.record.documentNumber}.pdf`,
+        `${cancelDoc.documentNumber}.pdf`,
+      ]);
+      const exportedInvoice = exported[0];
+      if (!exportedInvoice) {
+        throw new Error("Expected exported invoice PDF");
+      }
+      const exportedInvoiceText = (
+        await extractPdfText(Buffer.from(exportedInvoice.bytes))
+      ).text;
+      expect(exportedInvoiceText).toContain("UHRAZENO");
+      expect(exportedInvoiceText).toContain("Celkem uhrazeno 500.00 CZK");
+      expect(exportedInvoiceText).not.toContain("Platební údaje");
+    });
+
+    test("lets staff mark an unpaid partially credited invoice as paid, keeping earlier credit nothing_due and refunding later ones", async () => {
+      const actor = await kit().makeActor("credit-then-payment");
+      const invoice = await kit().issueManualInvoice(actor, undefined, due);
+
+      const beforePayment = await kit().run(
+        recordPartialCredit(invoice.id, "300.00", actor)
+      );
+      const beforeDoc = await kit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(beforePayment.record.id)
+        )
+      );
+      expect(beforeDoc).toMatchObject({
+        total: "-300",
+        settlement: "nothing_due",
+      });
+
+      const unpaidReloaded = await kit().run(
+        Effect.flatMap(InvoiceRepository, (repo) => repo.findById(invoice.id))
+      );
+      if (!unpaidReloaded) throw new Error("Expected unpaid invoice");
+      const paymentRequest = await Effect.runPromise(
+        getInvoicePaymentRequest(
+          unpaidReloaded.document,
+          unpaidReloaded.recordedPayment,
+          unpaidReloaded.partialCredits
+        )
+      );
+      expect(paymentRequest?.amount).toBe("700.00");
+      expect(paymentRequest?.qrPayload).toContain("*AM:700.00*");
+      const unpaidPdfText = (
+        await extractPdfText(
+          await Effect.runPromise(
+            renderInvoicePdf(
+              unpaidReloaded.document,
+              unpaidReloaded.recordedPayment,
+              unpaidReloaded.partialCredits
+            )
+          )
+        )
+      ).text;
+      expect(unpaidPdfText).toContain("1000.00 CZK");
+      expect(unpaidPdfText).toContain(beforePayment.record.documentNumber);
+      expect(unpaidPdfText).toContain("Celkem k úhradě 700.00 CZK");
+      expect(unpaidPdfText).toContain("Částka: 700.00 CZK");
+
+      const marked = await kit().run(record(invoice.id, actor));
+      expect(marked).toMatchObject({ changed: true, payment: { paidOn } });
+
+      const paidReloaded = await kit().run(
+        Effect.flatMap(InvoiceRepository, (repo) => repo.findById(invoice.id))
+      );
+      if (!paidReloaded) throw new Error("Expected paid invoice");
+      expect(
+        await Effect.runPromise(
+          getInvoicePaymentRequest(
+            paidReloaded.document,
+            paidReloaded.recordedPayment,
+            paidReloaded.partialCredits
+          )
+        )
+      ).toBeNull();
+      const paidPdfText = (
+        await extractPdfText(
+          await Effect.runPromise(
+            renderInvoicePdf(
+              paidReloaded.document,
+              paidReloaded.recordedPayment,
+              paidReloaded.partialCredits
+            )
+          )
+        )
+      ).text;
+      expect(paidPdfText).toContain("UHRAZENO");
+      expect(paidPdfText).toContain("Celkem uhrazeno 700.00 CZK");
+      expect(paidPdfText).not.toContain("Celkem uhrazeno 1000.00 CZK");
+      expect(paidPdfText).not.toContain("Platební údaje");
+
+      const afterPayment = await kit().run(
+        recordPartialCredit(invoice.id, "200.00", actor)
+      );
+      const afterDoc = await kit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(afterPayment.record.id)
+        )
+      );
+      expect(afterDoc).toMatchObject({
+        total: "-200",
+        settlement: "refund_due",
+      });
+
+      await kit().run(kit().cancel({ invoiceId: invoice.id, actor }));
+      const cancelDoc = await kit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadCorrectiveDocument(invoice.id)
+        )
+      );
+      expect(cancelDoc).toMatchObject({
+        total: "-500",
+        settlement: "refund_due",
+        priorCorrectiveDocumentNumbers: [
+          beforePayment.record.documentNumber,
+          afterPayment.record.documentNumber,
+        ],
+      });
+      // The partial credit issued before payment stays immutable as nothing_due.
+      const rereadBeforeDoc = await kit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(beforePayment.record.id)
+        )
+      );
+      expect(rereadBeforeDoc?.settlement).toBe("nothing_due");
+    });
+
+    test("serializes recordPayment with a concurrent partial credit on the invoice row lock", async () => {
+      const actor = await kit().makeActor("payment-partial-race");
+      const invoice = await kit().issueManualInvoice(actor, undefined, due);
+
+      const [paymentResult, creditResult] = await Promise.all([
+        kit().run(record(invoice.id, actor)),
+        kit().run(recordPartialCredit(invoice.id, "250.00", actor)),
+      ]);
+
+      expect(paymentResult).toMatchObject({
+        changed: true,
+        payment: { paidOn },
+      });
+      expect(creditResult.changed).toBe(true);
+      const doc = await kit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(creditResult.record.id)
+        )
+      );
+      expect(["refund_due", "nothing_due"]).toContain(doc?.settlement);
+      const reread = await kit().run(
+        Effect.flatMap(InvoiceRepository, (repo) => repo.findById(invoice.id))
+      );
+      expect(reread?.recordedPayment).toEqual({ paidOn });
+      expect(reread?.partialCredits).toHaveLength(1);
     });
   }
 );

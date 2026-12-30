@@ -6,7 +6,10 @@ import { cache, Suspense } from "react";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
-import { getAccountSignInPath } from "@/features/account/routes";
+import {
+  getAccountSectionPath,
+  getAccountSignInPath,
+} from "@/features/account/routes";
 import { getDiscountCodeEntryEnabled } from "@/features/discounts/discount-code-entry.server";
 import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
@@ -380,9 +383,13 @@ async function UnlimitedPassPageContent({
       ? await readRenewal(renewsPassId, !order && query.tier === undefined)
       : undefined;
   if (renewsPassId && (!resumesDraft || !draft) && !renewal) notFound();
-  if (renewal?.pendingOrderId) {
+  if (renewal?.kind === "in-progress") {
+    redirect(getAccountSectionPath(locale, "passes"));
+  }
+  const openRenewal = renewal?.kind === "open" ? renewal : undefined;
+  if (openRenewal?.pendingOrderId) {
     const pendingDraft = requestedAutoRenew
-      ? await readContinuation(renewal.pendingOrderId, "draft")
+      ? await readContinuation(openRenewal.pendingOrderId, "draft")
       : undefined;
     const replacePending =
       requestedAutoRenew &&
@@ -391,10 +398,10 @@ async function UnlimitedPassPageContent({
     redirect(
       getUnlimitedPassDetailsPath(
         locale,
-        renewal.selection,
+        openRenewal.selection,
         {
           kind: replacePending ? "replace" : "resume",
-          orderId: renewal.pendingOrderId,
+          orderId: openRenewal.pendingOrderId,
         },
         renewsPassId,
         requestedAutoRenew
@@ -402,9 +409,9 @@ async function UnlimitedPassPageContent({
     );
   }
 
-  const renewalSelection = renewal && {
-    ...(query.tier === undefined ? renewal.selection : options),
-    startDate: renewal.selection.startDate,
+  const renewalSelection = openRenewal && {
+    ...(query.tier === undefined ? openRenewal.selection : options),
+    startDate: openRenewal.selection.startDate,
   };
   const draftSelection = resumesDraft ? draft?.selection : undefined;
   const selection =

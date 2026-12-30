@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import { CustomerInvoiceRecords } from "@deskohub/workspace-backend/features/account/backend/customer-invoice-records";
-import { invoiceRecordSchema } from "@deskohub/workspace-backend/features/accounting/invoice-record-schema";
+import {
+  invoiceRecordSchema,
+  legacyInvoiceRecordSchema,
+  toLegacyInvoiceRecord,
+} from "@deskohub/workspace-backend/features/accounting/invoice-record-schema";
 import { Effect, Layer, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -76,6 +80,7 @@ const dueInvoice: Invoice = {
   document: makeTestManualInvoiceDocument("en-US", "450.50"),
   recordedPayment: null,
   cancellation: null,
+  partialCredits: [],
   archivedAt: null,
   replacesInvoiceId: null,
   replacedByInvoiceId: null,
@@ -91,6 +96,7 @@ const paidInvoice: Invoice = {
   document: coworkDocument,
   recordedPayment: null,
   cancellation: null,
+  partialCredits: [],
   archivedAt: null,
   replacesInvoiceId: null,
   replacedByInvoiceId: null,
@@ -685,6 +691,17 @@ describe("CustomerInvoiceService over transported records", () => {
     const older = Schema.decodeUnknownSync(invoiceRecordSchema)(olderRecord);
     expect(older).toEqual(dueInvoice);
     expect(statusOf(older)).toBe("overdue");
+
+    // A PR #2315 website calls without the extended header: legacy wire format
+    // must keep recordedPayment while omitting partialCredits.
+    const legacyEncoded = Schema.encodeSync(legacyInvoiceRecordSchema)(
+      toLegacyInvoiceRecord(recorded)
+    );
+    expect(legacyEncoded.recordedPayment).toEqual({ paidOn: "2026-09-05" });
+    expect("partialCredits" in legacyEncoded).toBe(false);
+    expect(
+      statusOf(Schema.decodeUnknownSync(invoiceRecordSchema)(legacyEncoded))
+    ).toBe("paid");
   });
 
   const remoteLayer = CustomerInvoiceService.FromRecords.pipe(
@@ -715,7 +732,7 @@ describe("CustomerInvoiceService over transported records", () => {
   test("round-trips an issued invoice through its wire record", async () => {
     const record = await Effect.runPromise(transported(cancelledInvoice));
 
-    expect(record).toEqual(cancelledInvoice);
+    expect(record).toEqual({ ...cancelledInvoice, partialCredits: [] });
   });
 
   test("renders a transported invoice here", async () => {

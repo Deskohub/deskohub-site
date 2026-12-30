@@ -17,19 +17,20 @@ This runbook covers the staff workflow for requests received at
 - Any unequivocal notice received before `00:00` Prague time on `nextRenewalOn`
   is timely for that renewal cycle.
 
-## 2. Identify the customer and active authorization
+## 2. Identify the customer and renewal agreement
 
 - Match the sender's email (or order reference, if provided) to the customer's
   account and active Unlimited pass purchase (`pass_purchases` where
-  `product = 'unlimited'` and `auto_renew = true`, joined with
-  `unlimited_auto_renewal_authorizations`).
+  `product = 'unlimited'`, joined with `unlimited_renewal_agreements` on
+  `renewal_agreement_id`). The agreement is open while `ended_at` is null. One
+  agreement covers every following pass, so there is only one to stop.
 - If the request is ambiguous or comes from an unverified address that cannot
   be matched to an account, reply promptly asking for the order reference or
   the account email address.
 
 ## 3. Stop renewal (or refund a late-processed timely notice)
 
-- **Before renewal charge initiates**: stop the open auto-renewal authorization
+- **Before renewal charge initiates**: end the open renewal agreement
   so no renewal charge is initiated on `nextRenewalOn`.
 - **Timely notice processed after a renewal charge already initiated**
   (VOP §16.6): cancel the renewed period and refund that renewal charge in full

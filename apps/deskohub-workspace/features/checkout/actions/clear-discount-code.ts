@@ -53,9 +53,7 @@ const clearDiscountCodeOnSite = Effect.fn("checkout.clearDiscountCodeOnSite")(
 
     const { transport, preview } = yield* checkoutBackend;
     if (transport !== "local") {
-      return yield* clearRemoteDiscountCode(input, preview).pipe(
-        Effect.provide(ReferralReleaseGateRequest)
-      );
+      return yield* clearRemoteDiscountCode(input, preview);
     }
 
     const result: ClearDiscountCodeActionResult =

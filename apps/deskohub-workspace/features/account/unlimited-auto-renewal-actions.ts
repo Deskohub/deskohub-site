@@ -1,6 +1,9 @@
 "use server";
 
-import type { UnlimitedAutoRenewalStopReason } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
+import type {
+  UnlimitedAutoRenewalFailure,
+  UnlimitedAutoRenewalStopReason,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import { Effect, Schema } from "effect";
 import { accountActionError } from "@/features/account/account-action-guards";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -39,6 +42,7 @@ type UnlimitedAutoRenewalRead =
   | {
       readonly status: "cancelled";
       readonly reason?: UnlimitedAutoRenewalStopReason;
+      readonly failure?: UnlimitedAutoRenewalFailure;
     };
 
 /**
@@ -73,6 +77,7 @@ const readAccountUnlimitedAutoRenewalAction = defineWorkspaceAction(
         return {
           status: "cancelled",
           ...(renewal.reason && { reason: renewal.reason }),
+          ...(renewal.failure && { failure: renewal.failure }),
         };
       }),
       Effect.provide(CurrentCustomerAccount.Live)

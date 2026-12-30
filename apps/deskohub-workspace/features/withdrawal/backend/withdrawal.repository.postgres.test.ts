@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Option } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
@@ -90,6 +91,7 @@ describe.skipIf(!testDatabase)(
           unstarted: 2,
           total: 3,
         },
+        prepareContract: prepareReservationWithdrawal(contractId),
       };
     };
 

@@ -308,7 +308,8 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.IAM.Member": 25,
       "GCP.CloudTasks.Queue": 8,
       "GCP.CloudScheduler.Job": 11,
-      "GCP.Monitoring.AlertPolicy": 4,
+      "GCP.Logging.Metric": 1,
+      "GCP.Monitoring.AlertPolicy": 6,
     });
     // The publisher and API reader grants name the declared bucket's output.
     for (const id of [
@@ -366,6 +367,17 @@ describe("Alchemy beta.87 surface", () => {
         },
       ],
     });
+    expect(resources.DotyposRequests?.Props.metricId).toBe(
+      "workspace_dotypos_requests"
+    );
+    expect(resources.DotyposRequests?.Props.filter).toContain(
+      'jsonPayload.event = "dotypos_http_request"'
+    );
+    expect(
+      isOutput(resources.DotyposRequestVolumeAlert?.Props.conditions)
+    ).toBe(true);
+    expect(resources.DotyposRequestVolumeAlert?.Props.severity).toBe("WARNING");
+    expect(resources.DotyposRateLimitedAlert?.Props.severity).toBe("ERROR");
   });
 
   test("fails closed for preview services until IAP exists", async () => {
@@ -1441,6 +1453,7 @@ describe("Alchemy beta.87 surface", () => {
       "QueueBacklogAlert",
       "ServerErrorRateAlert",
       "SchedulerFailureAlert",
+      "DotyposRateLimitedAlert",
     ]);
   });
 });

@@ -9,10 +9,11 @@ import {
   IgloohomePinIdSchema,
 } from "@deskohub/igloohome";
 import { testEmailAddress } from "@deskohub/test-email";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { reservationStatusCondition } from "@deskohub/workspace-backend/features/administration/reservation-status-condition";
 import { FulfillmentLedger } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/fulfillment-ledger.repository";
 import { ReservationCancellation } from "@deskohub/workspace-backend/features/reservation/backend/reservation-cancellation.service";
-import { ReservationWithdrawalContracts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawals";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.service";
@@ -142,9 +143,11 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
     ).pipe(
       Layer.provide(ReservationWithdrawals.Default),
       Layer.provide(
-        Layer.merge(
+        Layer.mergeAll(
           cancellation,
-          Layer.mock(ReservationWithdrawalContracts, {})
+          Layer.mock(InvoiceCancellationService, {
+            reconcileForWithdrawal: () => Effect.void,
+          })
         )
       )
     );
@@ -246,6 +249,7 @@ describe.skipIf(!database)("Settling a booking's withdrawal", () => {
               paidAmount: paid,
               refundAmount: paid,
               refundBasis: { kind: "full" },
+              prepareContract: prepareReservationWithdrawal(id),
             });
             yield* (yield* WithdrawalService).settleRecorded({
               contract,

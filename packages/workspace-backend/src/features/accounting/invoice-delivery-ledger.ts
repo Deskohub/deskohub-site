@@ -1,4 +1,5 @@
 import type { EmailDeliveryId } from "@deskohub/email";
+import type { CorrectiveDocumentId } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type {
   InvoiceEmailDeliveryAudience,
   InvoiceEmailDeliveryFailureCode,
@@ -17,11 +18,13 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { Effect } from "effect";
 import type { WorkspaceDatabaseClient } from "../../db/database.service";
 import type {
   invoiceCancellationNoticeDeliveries,
   invoiceEmailDeliveries,
+  invoicePartialCreditNoticeDeliveries,
 } from "../../db/schema";
 
 /** How long a claimed delivery stays processing before another worker may reclaim it. */
@@ -30,6 +33,12 @@ const deliveryProcessingLease = { minutes: 1 } as const;
 /** The email an invoice owes one audience. */
 interface InvoiceDelivery {
   readonly invoiceId: InvoiceId;
+  readonly audience: InvoiceEmailDeliveryAudience;
+}
+
+/** The email a partial credit note owes one audience. */
+interface PartialCreditDelivery {
+  readonly partialCreditId: CorrectiveDocumentId;
   readonly audience: InvoiceEmailDeliveryAudience;
 }
 
@@ -62,37 +71,89 @@ export interface FailedInvoiceDelivery extends ClaimedInvoiceDelivery {
   readonly failureCode: InvoiceEmailSendFailureCode;
 }
 
+export interface ClaimedPartialCreditDelivery extends PartialCreditDelivery {
+  readonly attemptNumber: number;
+}
+
+export interface AcceptedPartialCreditDelivery
+  extends ClaimedPartialCreditDelivery {
+  readonly providerDeliveryId: EmailDeliveryId;
+  readonly acceptedAt: Temporal.Instant;
+}
+
+export interface FailedPartialCreditDelivery
+  extends ClaimedPartialCreditDelivery {
+  readonly failureCode: InvoiceEmailSendFailureCode;
+}
+
 const unsettledOriginal: InvoiceEmailDeliveryFailureCode = "original_unsettled";
 const unsettledResend: InvoiceEmailDeliveryFailureCode = "resend_unsettled";
 
+interface LedgerDeliveryTable {
+  readonly table: PgTable;
+  readonly id: AnyPgColumn;
+  readonly targetId: AnyPgColumn;
+  readonly audience: AnyPgColumn;
+  readonly state: AnyPgColumn;
+  readonly attemptCount: AnyPgColumn;
+  readonly providerDeliveryId: AnyPgColumn;
+  readonly failureCode: AnyPgColumn;
+  readonly acceptedAt: AnyPgColumn;
+  readonly updatedAt: AnyPgColumn;
+}
+
+type LedgerTargetRow =
+  | { readonly invoiceId: InvoiceId }
+  | { readonly partialCreditId: CorrectiveDocumentId };
+
+interface CoreDelivery<Id extends string> {
+  readonly targetId: Id;
+  readonly audience: InvoiceEmailDeliveryAudience;
+}
+
+interface CoreClaimedDelivery<Id extends string> extends CoreDelivery<Id> {
+  readonly attemptNumber: number;
+  readonly resend?: boolean;
+}
+
+interface CoreAcceptedDelivery<Id extends string>
+  extends CoreClaimedDelivery<Id> {
+  readonly providerDeliveryId: EmailDeliveryId;
+  readonly acceptedAt: Temporal.Instant;
+}
+
+interface CoreFailedDelivery<Id extends string>
+  extends CoreClaimedDelivery<Id> {
+  readonly failureCode: InvoiceEmailSendFailureCode;
+}
+
 /**
- * Claims and settles the deliveries of one ledger table: the original invoice
- * emails or the cancellation notices. A delivery is sent only by the holder
- * of its claim. A claim ends when it is settled or its lease expires, and
- * only the latest attempt can settle it; a resend's attempts share one number,
- * so any of them can. Whether a delivery may be claimed at all, such as only
- * for a live invoice, is the caller's to decide first, in the same
- * transaction.
+ * Shared claim, lease, acceptance, and failure core for every invoice and
+ * corrective-notice delivery ledger table. Callers bind the table and its
+ * target foreign-key column so every table follows identical lease and
+ * idempotency rules.
  */
-export const makeInvoiceDeliveryLedger = (
-  db: WorkspaceDatabaseClient,
-  table:
-    | typeof invoiceEmailDeliveries
-    | typeof invoiceCancellationNoticeDeliveries
-) => {
+const makeDeliveryLedgerCore = <Id extends string>(input: {
+  readonly db: WorkspaceDatabaseClient;
+  readonly columns: LedgerDeliveryTable;
+  readonly insertTarget: (targetId: Id) => LedgerTargetRow;
+  readonly tracePrefix: string;
+}) => {
+  const { db, columns, insertTarget, tracePrefix } = input;
+
   /** Matches a processing delivery whose claim outlived its lease. */
   const isStaleClaim = (): SQL =>
-    sql`(${eq(table.state, "processing")} and ${lt(
-      table.updatedAt,
+    sql`(${eq(columns.state, "processing")} and ${lt(
+      columns.updatedAt,
       Temporal.Now.instant().subtract(deliveryProcessingLease)
     )})`;
 
-  const isDelivery = ({ audience, invoiceId }: InvoiceDelivery) =>
-    and(eq(table.invoiceId, invoiceId), eq(table.audience, audience));
+  const isDelivery = ({ audience, targetId }: CoreDelivery<Id>) =>
+    and(eq(columns.targetId, targetId), eq(columns.audience, audience));
 
   /** Whether the delivery's own code says which email it owes. */
   const isMarked = (owed: "original" | "resend"): SQL<boolean> =>
-    sql<boolean>`coalesce(starts_with(${table.failureCode}, ${`${owed}_`}), false)`;
+    sql<boolean>`coalesce(starts_with(${columns.failureCode}, ${`${owed}_`}), false)`;
 
   /**
    * Whether an unsettled delivery owes a resend, not the original email. A row
@@ -103,12 +164,12 @@ export const makeInvoiceDeliveryLedger = (
   const owesResend = (): SQL => sql`(not ${isMarked("original")})`;
 
   /** Whether the delivery failed, or its claim outlived its lease. */
-  const isRetryable = () => or(eq(table.state, "failed"), isStaleClaim());
+  const isRetryable = () => or(eq(columns.state, "failed"), isStaleClaim());
 
   /** Claims a delivery's first attempt, or, where allowed, another one. */
   const upsertClaim = (
-    delivery: InvoiceDelivery,
-    input: {
+    delivery: CoreDelivery<Id>,
+    options: {
       readonly firstFailureCode?: InvoiceEmailDeliveryFailureCode;
       readonly next: {
         readonly attemptCount: SQL;
@@ -120,22 +181,23 @@ export const makeInvoiceDeliveryLedger = (
   ) => {
     const now = Temporal.Now.instant();
     return db
-      .insert(table)
+      .insert(columns.table)
       .values({
-        ...delivery,
+        ...insertTarget(delivery.targetId),
+        audience: delivery.audience,
         state: "processing",
         attemptCount: 1,
-        failureCode: input.firstFailureCode,
+        failureCode: options.firstFailureCode,
         updatedAt: now,
       })
       .onConflictDoUpdate({
-        target: [table.invoiceId, table.audience],
+        target: [columns.targetId, columns.audience],
         // An earlier acceptance stays recorded: the email was sent.
-        set: { ...input.next, state: "processing", updatedAt: now },
-        setWhere: input.allowed,
+        set: { ...options.next, state: "processing", updatedAt: now },
+        setWhere: options.allowed,
       })
       .returning({
-        attemptNumber: table.attemptCount,
+        attemptNumber: columns.attemptCount,
         resend: isMarked("resend"),
       });
   };
@@ -144,11 +206,11 @@ export const makeInvoiceDeliveryLedger = (
    * Matches the delivery while the claimed attempt is still its latest. The
    * original and a resend that took over its expired claim share a number.
    */
-  const isHeldClaim = (claimed: ClaimedInvoiceDelivery) =>
+  const isHeldClaim = (claimed: CoreClaimedDelivery<Id>) =>
     and(
       isDelivery(claimed),
-      eq(table.state, "processing"),
-      eq(table.attemptCount, claimed.attemptNumber),
+      eq(columns.state, "processing"),
+      eq(columns.attemptCount, claimed.attemptNumber),
       claimed.resend ? undefined : not(isMarked("resend"))
     );
 
@@ -157,168 +219,302 @@ export const makeInvoiceDeliveryLedger = (
    * one resend sends the same email, so the first acceptance settles it, even
    * after another attempt at it failed.
    */
-  const isOpenFor = (claimed: ClaimedInvoiceDelivery) =>
+  const isOpenFor = (claimed: CoreClaimedDelivery<Id>) =>
     claimed.resend
       ? and(
           isDelivery(claimed),
-          ne(table.state, "accepted"),
-          eq(table.attemptCount, claimed.attemptNumber)
+          ne(columns.state, "accepted"),
+          eq(columns.attemptCount, claimed.attemptNumber)
         )
       : isHeldClaim(claimed);
 
+  const claimNew = Effect.fn(`${tracePrefix}.claimNew`)(function* (args: {
+    readonly targetId: Id;
+    readonly audiences: readonly InvoiceEmailDeliveryAudience[];
+    readonly claimedAt: Temporal.Instant;
+  }) {
+    const rows = yield* db
+      .insert(columns.table)
+      .values(
+        args.audiences.map((audience) => ({
+          ...insertTarget(args.targetId),
+          audience,
+          state: "processing",
+          attemptCount: 1,
+          updatedAt: args.claimedAt,
+        }))
+      )
+      .returning({
+        audience: columns.audience,
+        attemptNumber: columns.attemptCount,
+      });
+    return rows.map((row) => ({
+      audience: row.audience === "customer" ? "customer" : "internal",
+      attemptNumber: Number(row.attemptNumber),
+    })) satisfies Array<{
+      readonly audience: InvoiceEmailDeliveryAudience;
+      readonly attemptNumber: number;
+    }>;
+  });
+
+  const claim = Effect.fn(`${tracePrefix}.claim`)(function* (
+    delivery: CoreDelivery<Id>
+  ) {
+    const [claimed] = yield* upsertClaim(delivery, {
+      next: {
+        attemptCount: sql`${columns.attemptCount} + 1`,
+        providerDeliveryId: null,
+        failureCode: null,
+      },
+      allowed: isRetryable(),
+    });
+    return claimed ? { attemptNumber: Number(claimed.attemptNumber) } : null;
+  });
+
+  const markAccepted = Effect.fn(`${tracePrefix}.markAccepted`)(function* (
+    accepted: CoreAcceptedDelivery<Id>
+  ) {
+    const [settled] = yield* db
+      .update(columns.table)
+      .set({
+        state: "accepted",
+        providerDeliveryId: accepted.providerDeliveryId,
+        failureCode: null,
+        acceptedAt: accepted.acceptedAt,
+        updatedAt: accepted.acceptedAt,
+      })
+      .where(isOpenFor(accepted))
+      .returning({ id: columns.id });
+    if (settled) return;
+    if (!accepted.resend) {
+      const [owedOriginal] = yield* db
+        .update(columns.table)
+        .set({
+          state: sql`case when ${eq(columns.state, "failed")} then 'accepted' else ${columns.state} end`,
+          failureCode: sql`case when ${ne(columns.state, "failed")} then ${columns.failureCode} end`,
+          providerDeliveryId: accepted.providerDeliveryId,
+          acceptedAt: accepted.acceptedAt,
+        })
+        .where(and(isDelivery(accepted), isMarked("original")))
+        .returning({ id: columns.id });
+      if (owedOriginal) return;
+    }
+    yield* db
+      .update(columns.table)
+      .set({ acceptedAt: accepted.acceptedAt })
+      .where(and(isDelivery(accepted), isNull(columns.acceptedAt)));
+  });
+
+  const markFailed = Effect.fn(`${tracePrefix}.markFailed`)(function* (
+    failed: CoreFailedDelivery<Id>
+  ) {
+    const wasAccepted = sql`(${isMarked("original")} and ${isNotNull(columns.providerDeliveryId)})`;
+    yield* db
+      .update(columns.table)
+      .set({
+        state: sql`case when ${wasAccepted} then 'accepted' else 'failed' end`,
+        failureCode: sql`case
+          when ${wasAccepted} then null
+          when ${isMarked("resend")} then ${`resend_${failed.failureCode}`}
+          when ${isMarked("original")} then ${`original_${failed.failureCode}`}
+          else ${failed.failureCode}
+        end`,
+        updatedAt: Temporal.Now.instant(),
+      })
+      .where(isHeldClaim(failed));
+  });
+
   return {
     isStaleClaim,
+    isRetryable,
+    owesResend,
+    upsertClaim,
+    claimNew,
+    claim,
+    markAccepted,
+    markFailed,
+  };
+};
 
-    /** Claims deliveries the invoice has never had, all at `claimedAt`. */
-    claimNew: Effect.fn("InvoiceDeliveryLedger.claimNew")(function* (input: {
+/**
+ * Claims and settles the deliveries of one invoice-keyed ledger table: the
+ * original invoice emails or the full-cancellation notices. A delivery is sent
+ * only by the holder of its claim. A claim ends when it is settled or its lease
+ * expires, and only the latest attempt can settle it; a resend's attempts share
+ * one number, so any of them can. Whether a delivery may be claimed at all,
+ * such as only for a live invoice, is the caller's to decide first, in the same
+ * transaction.
+ */
+export const makeInvoiceDeliveryLedger = (
+  db: WorkspaceDatabaseClient,
+  table:
+    | typeof invoiceEmailDeliveries
+    | typeof invoiceCancellationNoticeDeliveries
+) => {
+  const core = makeDeliveryLedgerCore<InvoiceId>({
+    db,
+    columns: {
+      table,
+      id: table.id,
+      targetId: table.invoiceId,
+      audience: table.audience,
+      state: table.state,
+      attemptCount: table.attemptCount,
+      providerDeliveryId: table.providerDeliveryId,
+      failureCode: table.failureCode,
+      acceptedAt: table.acceptedAt,
+      updatedAt: table.updatedAt,
+    },
+    insertTarget: (invoiceId) => ({ invoiceId }),
+    tracePrefix: "InvoiceDeliveryLedger",
+  });
+
+  return {
+    isStaleClaim: core.isStaleClaim,
+
+    claimNew: (input: {
       readonly invoiceId: InvoiceId;
       readonly audiences: readonly InvoiceEmailDeliveryAudience[];
       readonly claimedAt: Temporal.Instant;
-    }) {
-      return yield* db
-        .insert(table)
-        .values(
-          input.audiences.map((audience) => ({
-            invoiceId: input.invoiceId,
-            audience,
-            state: "processing" as const,
-            attemptCount: 1,
-            updatedAt: input.claimedAt,
-          }))
-        )
-        .returning({
-          audience: table.audience,
-          attemptNumber: table.attemptCount,
-        });
-    }),
+    }) =>
+      core.claimNew({
+        targetId: input.invoiceId,
+        audiences: input.audiences,
+        claimedAt: input.claimedAt,
+      }),
 
-    /**
-     * Claims a delivery's first attempt, or another after a failure or an
-     * expired lease. `null` when it was accepted or another worker holds it.
-     */
-    claim: Effect.fn("InvoiceDeliveryLedger.claim")(function* (
-      delivery: InvoiceDelivery
-    ) {
-      const [claimed] = yield* upsertClaim(delivery, {
-        next: {
-          attemptCount: sql`${table.attemptCount} + 1`,
-          providerDeliveryId: null,
-          failureCode: null,
-        },
-        allowed: isRetryable(),
-      });
-      return claimed ? { attemptNumber: claimed.attemptNumber } : null;
-    }),
+    claim: (delivery: InvoiceDelivery) =>
+      core.claim({
+        targetId: delivery.invoiceId,
+        audience: delivery.audience,
+      }),
 
-    /**
-     * Claims the email the customer is still owed, as `claim` does, whether
-     * that is the original or a resend that failed or was abandoned.
-     */
     claimOwed: Effect.fn("InvoiceDeliveryLedger.claimOwed")(function* (
       invoiceId: InvoiceId
     ) {
-      const [claimed] = yield* upsertClaim(
-        { invoiceId, audience: "customer" },
+      const [claimed] = yield* core.upsertClaim(
+        { targetId: invoiceId, audience: "customer" },
         {
           firstFailureCode: unsettledOriginal,
           next: {
-            attemptCount: sql`case when ${owesResend()} then ${table.attemptCount} else ${table.attemptCount} + 1 end`,
-            failureCode: sql`case when ${owesResend()} then ${unsettledResend} else ${unsettledOriginal} end`,
+            attemptCount: sql`case when ${core.owesResend()} then ${table.attemptCount} else ${table.attemptCount} + 1 end`,
+            failureCode: sql`case when ${core.owesResend()} then ${unsettledResend} else ${unsettledOriginal} end`,
           },
-          allowed: isRetryable(),
+          allowed: core.isRetryable(),
         }
       );
-      return claimed ?? null;
+      return claimed
+        ? {
+            attemptNumber: Number(claimed.attemptNumber),
+            resend: claimed.resend,
+          }
+        : null;
     }),
 
-    /**
-     * Claims a resend the customer asks for, which an accepted delivery
-     * allows too. After an acceptance it is a new resend with the next
-     * number. Otherwise it is another attempt at the one already owed, or the
-     * first since the original failed, and keeps the number: the provider's
-     * idempotency key is derived from it. The number never goes down, or a new
-     * resend could get a key that was already used.
-     */
     claimResend: Effect.fn("InvoiceDeliveryLedger.claimResend")(function* (
       invoiceId: InvoiceId
     ) {
-      const [claimed] = yield* upsertClaim(
-        { invoiceId, audience: "customer" },
+      const [claimed] = yield* core.upsertClaim(
+        { targetId: invoiceId, audience: "customer" },
         {
           firstFailureCode: unsettledResend,
           next: {
             attemptCount: sql`case when ${eq(table.state, "accepted")} then ${table.attemptCount} + 1 else ${table.attemptCount} end`,
             failureCode: unsettledResend,
           },
-          allowed: or(eq(table.state, "accepted"), isRetryable()),
+          allowed: or(eq(table.state, "accepted"), core.isRetryable()),
         }
       );
-      return claimed ?? null;
+      return claimed
+        ? {
+            attemptNumber: Number(claimed.attemptNumber),
+            resend: claimed.resend,
+          }
+        : null;
     }),
 
-    /**
-     * Settles the claimed attempt as accepted. An attempt another claim has
-     * superseded leaves that claim alone and still records that the email was
-     * accepted. When the delivery still owes the original, that acceptance is
-     * the one it waits for: it settles a failed delivery at once, and a newer
-     * claim's failure later (`markFailed`).
-     */
-    markAccepted: Effect.fn("InvoiceDeliveryLedger.markAccepted")(function* (
-      accepted: AcceptedInvoiceDelivery
-    ) {
-      const [settled] = yield* db
-        .update(table)
-        .set({
-          state: "accepted",
-          providerDeliveryId: accepted.providerDeliveryId,
-          failureCode: null,
-          acceptedAt: accepted.acceptedAt,
-          updatedAt: accepted.acceptedAt,
-        })
-        .where(isOpenFor(accepted))
-        .returning({ id: table.id });
-      if (settled) return;
-      if (!accepted.resend) {
-        const [owedOriginal] = yield* db
-          .update(table)
-          .set({
-            state: sql`case when ${eq(table.state, "failed")} then 'accepted' else ${table.state} end`,
-            failureCode: sql`case when ${ne(table.state, "failed")} then ${table.failureCode} end`,
-            providerDeliveryId: accepted.providerDeliveryId,
-            acceptedAt: accepted.acceptedAt,
-          })
-          .where(and(isDelivery(accepted), isMarked("original")))
-          .returning({ id: table.id });
-        if (owedOriginal) return;
-      }
-      yield* db
-        .update(table)
-        .set({ acceptedAt: accepted.acceptedAt })
-        .where(and(isDelivery(accepted), isNull(table.acceptedAt)));
-    }),
+    markAccepted: (accepted: AcceptedInvoiceDelivery) =>
+      core.markAccepted({
+        targetId: accepted.invoiceId,
+        audience: accepted.audience,
+        attemptNumber: accepted.attemptNumber,
+        resend: accepted.resend,
+        providerDeliveryId: accepted.providerDeliveryId,
+        acceptedAt: accepted.acceptedAt,
+      }),
 
-    /**
-     * Settles the claimed attempt as failed, unless it was superseded. When
-     * the provider accepted an earlier attempt at the original meanwhile, the
-     * customer has the email, so the delivery is accepted instead.
-     */
-    markFailed: Effect.fn("InvoiceDeliveryLedger.markFailed")(function* (
-      failed: FailedInvoiceDelivery
-    ) {
-      const wasAccepted = sql`(${isMarked("original")} and ${isNotNull(table.providerDeliveryId)})`;
-      yield* db
-        .update(table)
-        .set({
-          state: sql`case when ${wasAccepted} then 'accepted' else 'failed' end`,
-          failureCode: sql`case
-            when ${wasAccepted} then null
-            when ${isMarked("resend")} then ${`resend_${failed.failureCode}`}
-            when ${isMarked("original")} then ${`original_${failed.failureCode}`}
-            else ${failed.failureCode}
-          end`,
-          updatedAt: Temporal.Now.instant(),
-        })
-        .where(isHeldClaim(failed));
-    }),
+    markFailed: (failed: FailedInvoiceDelivery) =>
+      core.markFailed({
+        targetId: failed.invoiceId,
+        audience: failed.audience,
+        attemptNumber: failed.attemptNumber,
+        resend: failed.resend,
+        failureCode: failed.failureCode,
+      }),
+  };
+};
+
+/**
+ * Claims and settles the deliveries of the partial-credit notice ledger table
+ * through the same shared delivery ledger core as `makeInvoiceDeliveryLedger`.
+ */
+export const makePartialCreditNoticeLedger = (
+  db: WorkspaceDatabaseClient,
+  table: typeof invoicePartialCreditNoticeDeliveries
+) => {
+  const core = makeDeliveryLedgerCore<CorrectiveDocumentId>({
+    db,
+    columns: {
+      table,
+      id: table.id,
+      targetId: table.partialCreditId,
+      audience: table.audience,
+      state: table.state,
+      attemptCount: table.attemptCount,
+      providerDeliveryId: table.providerDeliveryId,
+      failureCode: table.failureCode,
+      acceptedAt: table.acceptedAt,
+      updatedAt: table.updatedAt,
+    },
+    insertTarget: (partialCreditId) => ({ partialCreditId }),
+    tracePrefix: "PartialCreditNoticeLedger",
+  });
+
+  return {
+    isStaleClaim: core.isStaleClaim,
+
+    claimNew: (input: {
+      readonly partialCreditId: CorrectiveDocumentId;
+      readonly audiences: readonly InvoiceEmailDeliveryAudience[];
+      readonly claimedAt: Temporal.Instant;
+    }) =>
+      core.claimNew({
+        targetId: input.partialCreditId,
+        audiences: input.audiences,
+        claimedAt: input.claimedAt,
+      }),
+
+    claim: (delivery: PartialCreditDelivery) =>
+      core.claim({
+        targetId: delivery.partialCreditId,
+        audience: delivery.audience,
+      }),
+
+    markAccepted: (accepted: AcceptedPartialCreditDelivery) =>
+      core.markAccepted({
+        targetId: accepted.partialCreditId,
+        audience: accepted.audience,
+        attemptNumber: accepted.attemptNumber,
+        providerDeliveryId: accepted.providerDeliveryId,
+        acceptedAt: accepted.acceptedAt,
+      }),
+
+    markFailed: (failed: FailedPartialCreditDelivery) =>
+      core.markFailed({
+        targetId: failed.partialCreditId,
+        audience: failed.audience,
+        attemptNumber: failed.attemptNumber,
+        failureCode: failed.failureCode,
+      }),
   };
 };

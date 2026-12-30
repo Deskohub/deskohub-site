@@ -14,9 +14,13 @@ import {
 import { Context, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
-import { passPurchases, workspaceReservations } from "../../../db/schema";
+import {
+  contractWithdrawals,
+  passPurchases,
+  workspaceReservations,
+} from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
-import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
+import { InvoiceCancellationService } from "../../accounting/invoice-cancellation.service";
 import {
   ContractCancellationError,
   type WithdrawableContractFamily,
@@ -28,7 +32,6 @@ import {
   releaseUnlimitedPassDays,
   UnlimitedPassHoldsUnavailable,
 } from "./unlimited-pass-holds";
-import { UnlimitedPassWithdrawalContracts } from "./unlimited-pass-withdrawal-contracts";
 
 const kind = "unlimited-pass" as const;
 
@@ -69,12 +72,11 @@ export class UnlimitedPassWithdrawals extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const contracts = yield* UnlimitedPassWithdrawalContracts;
       const database = yield* WorkspaceDatabase;
       const { db } = database;
       const dotypos = yield* DotyposService;
       const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
-      const _snapshots = yield* AccountingDocumentSnapshots;
+      const invoiceCancellations = yield* InvoiceCancellationService;
       const pending = () =>
         new ContractCancellationError({
           kind,
@@ -84,9 +86,13 @@ export class UnlimitedPassWithdrawals extends Context.Service<
         });
       return {
         kind,
-        find: contracts.find,
         cancel: Effect.fn("UnlimitedPassWithdrawals.cancel")(function* ({
           contractId,
+          withdrawalId,
+          accountId,
+          submittedAt,
+          refundAmount,
+          refundBasis,
         }) {
           const id = decodePassWithdrawalOrderId(contractId);
           if (Option.isNone(id)) {
@@ -186,6 +192,61 @@ export class UnlimitedPassWithdrawals extends Context.Service<
             )
           );
           if (unresolved.length > 0) return yield* pending();
+
+          const resolvedFacts =
+            withdrawalId && accountId && submittedAt
+              ? { withdrawalId, accountId, submittedAt }
+              : yield* db
+                  .select({
+                    withdrawalId: contractWithdrawals.id,
+                    accountId: contractWithdrawals.customerAccountId,
+                    submittedAt: contractWithdrawals.submittedAt,
+                  })
+                  .from(contractWithdrawals)
+                  .where(
+                    and(
+                      eq(contractWithdrawals.contractKind, kind),
+                      eq(contractWithdrawals.contractId, id.value)
+                    )
+                  )
+                  .limit(1)
+                  .pipe(
+                    Effect.map((rows) => rows[0] ?? null),
+                    Effect.mapError(
+                      (cause) =>
+                        new ContractCancellationError({
+                          kind,
+                          code: "unlimited_pass_withdrawal_lookup_failed",
+                          transient: true,
+                          message:
+                            "The Unlimited pass withdrawal record could not be loaded.",
+                          cause,
+                        })
+                    )
+                  );
+          if (resolvedFacts) {
+            yield* invoiceCancellations
+              .reconcileForPassWithdrawal({
+                orderId: id.value,
+                withdrawalId: resolvedFacts.withdrawalId,
+                accountId: resolvedFacts.accountId,
+                refundAmount,
+                isFullWithdrawal: refundBasis.kind === "full",
+                submittedAt: resolvedFacts.submittedAt,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ContractCancellationError({
+                      kind,
+                      code: `unlimited_pass_invoice_${cause.code}`,
+                      transient: cause.code === "persistence_failed",
+                      message: cause.message,
+                      cause,
+                    })
+                )
+              );
+          }
         }),
       };
     })
