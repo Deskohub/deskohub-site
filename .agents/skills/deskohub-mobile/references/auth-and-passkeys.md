@@ -36,6 +36,14 @@ origins. App paths are relative to `apps/deskohub-mobile/src/auth`.
   Auth otherwise keeps the `fetch` it saw at creation, which is before
   `_layout.tsx` runs `initBotId`, and production then refuses every sign-in
   email and code as `BOT_DETECTED`. `web-auth-client.test.ts` pins this.
+  The same function ends a `GET /get-session` after 8 s
+  (`sessionReadTimeout`), so a stalled server leaves the first open
+  `unconfirmed` instead of on the launch screen. A throttled read's retry gets
+  8 s of its own after the wait the server asked for. No other request has a
+  deadline there.
+- A magic link opened in a browser whose account check needs a session read
+  stops when that read fails, before it spends the link, and signs nothing out
+  (`magicLinkExpectation`).
 - Every write to the stored session (sign-in, sign-out, passkey sign-in, web
   verification) runs under `withSessionWriteLock` (`session-write-lock.ts`), so
   concurrent flows can't interleave. A `/get-session` response already in flight can still race a

@@ -480,7 +480,7 @@ const reauthenticationUnavailable = () =>
  * link. Without one, a browser that is still signed in can only reach a link
  * through a reauthentication, so its current account is expected; a signed-out
  * browser without one holds no account to switch from. A session that can't
- * be read fails closed.
+ * be read fails before the single-use link is spent, and signs nothing out.
  */
 export const magicLinkExpectation = ({
   nativePending,
@@ -488,7 +488,7 @@ export const magicLinkExpectation = ({
 }: {
   readonly nativePending: boolean;
   readonly storedUserId: Option.Option<string>;
-}): Effect.Effect<WebAccountExpectation> => {
+}): Effect.Effect<WebAccountExpectation, WebSignInFailure> => {
   if (nativePending) return Effect.succeed({ kind: "none" });
   return Option.match(storedUserId, {
     onSome: (userId) => Effect.succeed({ kind: "account", userId }),
@@ -499,9 +499,6 @@ export const magicLinkExpectation = ({
             data === null
               ? { kind: "none" }
               : { kind: "account", userId: data.user.id }
-        ),
-        Effect.orElseSucceed(
-          (): WebAccountExpectation => ({ kind: "unrecoverable" })
         )
       ),
   });
