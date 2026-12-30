@@ -77,10 +77,11 @@ shows something none of them draws.
 - Launch motion lives in `src/ui/launch-motion.tsx`. Match the native
   splash at rest, finish the active quick flip before a restart or failure,
   and keep the error die still with only its center face in danger red.
-  The tumbling faces tear the navy overlay away from the mounted routes.
-  Reduced motion uses a short fade. Web skips the native launch overlay.
-  The native Lottie player interpolates the flight and one even-odd opening.
-  Keep the resting logo visible through composition loading.
+  Every reveal, including one after an update attempt, crossfades the resting
+  die into the mounted routes on the native driver, with a slight swell.
+  Reduced motion keeps the fade and drops the swell. The routes take no
+  touches until `onRevealed`, so keep the reveal and its fallback timer
+  within 250 ms. Web skips the native launch overlay.
 - To profile the reveal, open `deskohub://dev/reveal-benchmark` in the
   Android development client using the device panel. Let startup settle.
   From `apps/deskohub-mobile`, reset the app counters with
