@@ -1280,29 +1280,13 @@ describe("reauthentication", () => {
   test("doesn't spend a magic link when the current session can't be read", async () => {
     const server = makeFakeAuthServer(origin);
     const store = makeMemorySecureStore();
-    const adaCookie = await signedInAs(server, store, ada);
-    const verified = server.callsTo("/magic-link/verify").length;
     server.failSessionReads(100);
     const app = launchApp(server, store);
     const exit = await app.runtime.runPromiseExit(
       completeAuthCallback({ kind: "token", token: server.issueMagicLink(bob) })
     );
     expect(Exit.isFailure(exit)).toBe(true);
-    expect(server.callsTo("/magic-link/verify")).toHaveLength(verified);
-    expect(storedCookie(store)).toBe(adaCookie);
-  });
-
-  test("a signed-out app has no session to read before it spends a magic link", async () => {
-    const server = makeFakeAuthServer(origin);
-    const store = makeMemorySecureStore();
-    const app = launchApp(server, store);
-    const user = await app.runtime.runPromise(
-      completeAuthCallback({ kind: "token", token: server.issueMagicLink(bob) })
-    );
-
-    expect(user).toEqual(bob);
-    // The server is only asked about the new session, once it is stored.
-    expect(server.calls[0]?.path).toBe("/magic-link/verify");
+    expect(server.callsTo("/magic-link/verify")).toEqual([]);
   });
 
   test("needs a signed-in session", async () => {

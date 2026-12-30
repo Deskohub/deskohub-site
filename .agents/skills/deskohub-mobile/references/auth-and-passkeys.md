@@ -22,7 +22,8 @@ origins. App paths are relative to `apps/deskohub-mobile/src/auth`.
   decides below the Expo plugin, from the request the plugin prepared and the
   raw stored record. Anything unclear goes to the server: a session cookie of
   any age, an unreadable or half-written record, a failed second read, a
-  caller's own credentials.
+  caller's own credentials. Explicit sign-in checks use `cache: "no-store"`
+  to reach the server before spending a single-use link.
 - Keep `expo-network` installed. `@better-auth/expo` imports this optional peer
   when a client's session atom first mounts, which every `/get-session` read
   does. Metro fails a missing module synchronously, past the plugin's catch,

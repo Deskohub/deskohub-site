@@ -151,6 +151,7 @@ const answeringSignedOutReads =
   async (input, init) => {
     if (
       init === undefined ||
+      init.cache === "no-store" ||
       input instanceof Request ||
       !readsWithoutSession(input, init) ||
       !(await Effect.runPromise(confirmsNoSession(storage))) ||
