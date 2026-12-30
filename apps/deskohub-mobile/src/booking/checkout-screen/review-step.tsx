@@ -36,6 +36,7 @@ import { ListGroup } from "../../ui/list";
 import { LoadingIndicator } from "../../ui/loading-indicator";
 import { Notice } from "../../ui/notice";
 import { PersonRow } from "../../ui/person-row";
+import { ScreenShown } from "../../ui/screen-shown";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
@@ -58,7 +59,6 @@ import type {
   CoworkOvernightStay,
 } from "../selection/cowork-selection";
 import { BookingArtwork } from "../ui/booking-artwork";
-
 import { BookingBar, type BookingBarAction } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
 import { BookingSteps } from "../ui/booking-steps";
@@ -66,7 +66,6 @@ import { bookingSummaryParts } from "../ui/booking-summary";
 import { useHoldCountdown } from "../ui/hold-timer";
 import { describePriceLine } from "../ui/price-line-description";
 import { PriceLines } from "../ui/price-lines";
-
 import { productLabel, retryMessage } from "./checkout-copy";
 import { checkoutTrackStyles, useCheckoutLayout } from "./checkout-layout";
 import {
@@ -138,6 +137,7 @@ export function ReviewStep({
       keyboardVerticalOffset={keyboardOffset}
       style={styles.screen}
     >
+      <ScreenShown />
       <BookingSteps
         current="pay"
         raised={raised}

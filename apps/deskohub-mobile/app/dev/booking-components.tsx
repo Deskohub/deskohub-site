@@ -9,6 +9,7 @@ import { Button } from "../../src/ui/controls";
 import { FocusedStatusBar } from "../../src/ui/focused-status-bar";
 import { LongTextProvider } from "../../src/ui/gallery/gallery-kit";
 import { ListGroup, ListRow } from "../../src/ui/list";
+import { ScreenShown } from "../../src/ui/screen-shown";
 import { ScrollScreen } from "../../src/ui/scroll-screen";
 import { Text } from "../../src/ui/text";
 import { color } from "../../src/ui/tokens";
@@ -42,6 +43,7 @@ function BookingComponentsGallery() {
   if (shown) {
     return (
       <LongTextProvider value={longText}>
+        <ScreenShown />
         <shown.Screen onBack={() => router.setParams({ frame: undefined })} />
       </LongTextProvider>
     );
@@ -49,6 +51,7 @@ function BookingComponentsGallery() {
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <FocusedStatusBar style="dark" />
+      <ScreenShown />
       <AppBar
         title={open ? open.title : "Booking components"}
         onBack={galleryBack(open !== undefined)}

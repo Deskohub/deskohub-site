@@ -49,6 +49,13 @@ the prompt; a malformed or unreadable record, or one without a valid
 because an account decision stored with the account's instant must be sent
 back byte-identical.
 
+The prompt shows only while a screen is drawn (`useScreenShown`,
+`ui/screen-shown.ts`). The web export loads each route's code after the root
+layout mounts, and `/` or a closed guard only redirects, so without this the
+prompt shows alone first. Shared frames such as `ScrollScreen` render
+`<ScreenShown />`; a screen that draws its own frame must render it too, or
+the prompt never shows over it (`ui/screen-shown.test.tsx`).
+
 ### Account sync (native only)
 
 The privacy reference's ledger section covers the server side.

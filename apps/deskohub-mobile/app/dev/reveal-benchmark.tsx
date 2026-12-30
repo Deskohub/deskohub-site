@@ -3,6 +3,7 @@ import { Profiler, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { LaunchMotion } from "../../src/ui/launch-motion";
 import { useReducedMotion } from "../../src/ui/reduced-motion";
+import { ScreenShown } from "../../src/ui/screen-shown";
 import { Text } from "../../src/ui/text";
 import { color } from "../../src/ui/tokens";
 
@@ -45,6 +46,7 @@ function RevealBenchmark() {
   const button = running ? "Running…" : "Run five reveals";
   return (
     <View style={styles.screen}>
+      <ScreenShown />
       <Text>Reveal · elapsed / commits / React time</Text>
       {results.map(({ run, line }) => (
         <Text key={run}>{line}</Text>
