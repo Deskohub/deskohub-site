@@ -91,19 +91,24 @@ test("the cookie banner leaves an open booking calendar open on a first visit", 
   const session = Promise.withResolvers<void>();
   await page.route("**/api/auth/get-session*", async (route) => {
     await session.promise;
-    await route.continue();
+    // A page that was reloaded meanwhile no longer waits for its answer.
+    await route.continue().catch(() => undefined);
   });
-  await page.goto("/en-US/reservation/cowork");
   const banner = cookieBannerNecessaryOnlyButton(page, "en-US");
   const calendar = page
     .getByRole("dialog", { name: "Reservation date" })
     .getByRole("grid");
 
-  await page
-    .getByRole("button", { name: calendarButtonName("Reservation date") })
-    .click();
-  await expect(calendar).toBeVisible();
-  await expect(banner).toBeHidden();
+  // The banner stops waiting after five seconds. A page too slow to open its
+  // calendar by then starts over.
+  await expect(async () => {
+    await page.goto("/en-US/reservation/cowork");
+    await page
+      .getByRole("button", { name: calendarButtonName("Reservation date") })
+      .click();
+    await expect(calendar).toBeVisible();
+    expect(await banner.isVisible()).toBe(false);
+  }).toPass();
   session.resolve();
 
   await expect(banner).toBeVisible({
