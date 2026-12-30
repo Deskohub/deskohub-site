@@ -16,6 +16,13 @@ origins. App paths are relative to `apps/deskohub-mobile/src/auth`.
   `expo-origin` header, which the server trusts as `deskohub://`; native
   requests carry no `Origin`. The customer API transport reads the same
   SecureStore cookie.
+- With no session cookie stored, the native client answers `/get-session`
+  itself with the `null` the Workspace gateway would send, so a clean install
+  settles as signed out without the network (`native-auth-client.ts`). It
+  decides below the Expo plugin, from the request the plugin prepared and the
+  raw stored record. Anything unclear goes to the server: a session cookie of
+  any age, an unreadable or half-written record, a failed second read, a
+  caller's own credentials.
 - Keep `expo-network` installed. `@better-auth/expo` imports this optional peer
   when a client's session atom first mounts, which every `/get-session` read
   does. Metro fails a missing module synchronously, past the plugin's catch,
