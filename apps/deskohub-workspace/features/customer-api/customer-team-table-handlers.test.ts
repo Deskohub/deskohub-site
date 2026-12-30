@@ -754,7 +754,7 @@ describe("Team Table reservation management", () => {
     const stored = workspaceReservationFixture({
       id: orderId,
       reservationDetails: tableProduct,
-      officeContactAttends: true,
+      reservationContactAttends: true,
     });
     const api = makeCustomerApiTestServer({
       reservations: {

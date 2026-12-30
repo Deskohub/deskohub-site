@@ -243,7 +243,7 @@ export const makeDiscountE2ECases = ({
           )
         ),
       id: "checkout-discount-code",
-      timeoutMs: config.timeouts.checkoutCase,
+      timeoutMs: config.timeouts.paidCheckoutCase,
     });
 
     const expiringCodeData = makeCoworkCheckoutData(
@@ -306,7 +306,7 @@ export const makeDiscountE2ECases = ({
           )
         ),
       id: "checkout-calendar-sale",
-      timeoutMs: config.timeouts.checkoutCase,
+      timeoutMs: config.timeouts.paidCheckoutCase,
     });
 
     const quoteChangeData = makeCoworkCheckoutData(
@@ -408,7 +408,7 @@ export const makeDiscountE2ECases = ({
           )
         ),
         id: `checkout-${scenario.id}`,
-        timeoutMs: config.timeouts.checkoutCase,
+        timeoutMs: config.timeouts.paidCheckoutCase,
       });
     }
 
@@ -589,7 +589,7 @@ export const makeDiscountE2ECases = ({
           )
         ),
       id: "checkout-voucher-full-usage",
-      timeoutMs: config.timeouts.checkoutCase,
+      timeoutMs: config.timeouts.paidCheckoutCase,
     });
 
     const voucherOwnerData = makeCoworkCheckoutData(

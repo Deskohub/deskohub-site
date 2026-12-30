@@ -60,6 +60,7 @@ export interface OrderPaymentHandler {
       readonly state: "failed" | "cancelled" | "expired";
       readonly failureCode: string;
       readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome | null;
+      readonly unconfirmedRenewalCharge?: boolean;
       readonly fromAttemptStates?: readonly NonTerminalPaymentAttemptState[];
       readonly requireTransition?: boolean;
     }

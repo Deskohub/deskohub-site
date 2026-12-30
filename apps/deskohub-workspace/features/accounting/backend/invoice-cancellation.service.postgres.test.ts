@@ -184,10 +184,16 @@ describe.skipIf(!testDatabase)(
           invoiceNumber: invoice.invoiceNumber,
           reservationId: null,
           cancelled: false,
+          total: "1000",
+          currency: "CZK",
+          creditedAmount: "0.00",
+          remainingAmount: "1000.00",
         },
         customerNotice: "not_owed",
         reservation: "none",
         passStaysActive: null,
+        partialCreditAllowed: true,
+        suggestedCreditAmount: null,
       });
       expect(first.outcome).toBe("cancelled");
       expect(first.cancellation.correctiveDocumentNumber).toMatch(

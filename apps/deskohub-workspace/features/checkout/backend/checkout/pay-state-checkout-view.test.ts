@@ -18,7 +18,7 @@ import { instantStringSchema } from "@/shared/utils/temporal";
 import { makeOfficePayRouteFixture } from "./office-pay-route.test-utils";
 import { buildSignedPayState, PayState } from "./pay-state";
 import {
-  findCheckoutOfficeSelectionForVisitor,
+  findCheckoutPeopleSelectionForVisitor,
   getPayStateCheckoutView,
 } from "./pay-state-checkout-view";
 import { getSubmittedCodeMetadata } from "./pay-state-contract";
@@ -42,7 +42,7 @@ test("does not turn an unreadable office guest list into a seat-only hold", asyn
   const locale = "en-US";
   const payStateToken = await seal(locale);
   const result = await Effect.runPromise(
-    findCheckoutOfficeSelectionForVisitor({ payStateToken, locale }).pipe(
+    findCheckoutPeopleSelectionForVisitor({ payStateToken, locale }).pipe(
       Effect.provide(services)
     )
   );

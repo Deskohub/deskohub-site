@@ -175,7 +175,12 @@ export function UnlimitedAutoRenewalControls({
       <ConfirmDialog
         visible={target !== undefined}
         title={m.passes_renewal_cancel({}, { locale })}
-        body={m.passes_renewal_confirm_prompt({}, { locale })}
+        body={[
+          m.passes_renewal_confirm_prompt({}, { locale }),
+          ...(target?.inProgress
+            ? [m.passes_renewal_confirm_under_way({}, { locale })]
+            : []),
+        ].join(" ")}
         confirmLabel={m.passes_renewal_confirm({}, { locale })}
         cancelLabel={m.passes_renewal_keep({}, { locale })}
         onConfirm={() => {
@@ -320,10 +325,15 @@ function RenewalCard({
     renewal.nextRenewalOn !== undefined && renewal.amount !== undefined;
   const renewalStatus = () => {
     if (!pending) {
+      if (renewal.failure === "payment-failed")
+        return m.passes_renewal_payment_failed({}, { locale });
+      if (renewal.failure === "not-renewed")
+        return m.passes_renewal_not_renewed({}, { locale });
       return renewal.reason === "replaced"
         ? m.passes_renewal_replaced({}, { locale })
         : m.passes_renewal_stopped({}, { locale });
     }
+    if (renewal.inProgress) return m.passes_renewal_in_progress({}, { locale });
     if (!scheduleAvailable)
       return m.passes_renewal_schedule_unavailable({}, { locale });
     return m.passes_renewal_plan(
@@ -352,6 +362,11 @@ function RenewalCard({
         <Text role="status" variant="body">
           {renewalStatus()}
         </Text>
+        {!pending && renewal.inProgress && (
+          <Text variant="body">
+            {m.passes_renewal_stopped_under_way({}, { locale })}
+          </Text>
+        )}
         <Text variant="bodySmall" tone="muted">
           {m.passes_renewal_scope({}, { locale })}
         </Text>

@@ -143,6 +143,13 @@ export {
   AdminInvoiceListRequest,
   AdminInvoiceNotFound,
   AdminInvoicePage,
+  AdminInvoicePartialCredit,
+  AdminInvoicePartialCreditPdfRequest,
+  AdminInvoicePartialCreditRejected,
+  AdminInvoicePartialCreditRequest,
+  AdminInvoicePartialCreditResult,
+  AdminInvoicePaymentRejected,
+  AdminInvoicePaymentRequest,
   AdminInvoicePdf,
   AdminInvoicePrefillDetails,
   AdminInvoicePreviewRequest,
@@ -218,7 +225,6 @@ export {
 } from "./admin-reservations";
 export {
   AvatarCommitRequest,
-  AvatarReleaseRequest,
   AvatarRpcs,
   AvatarUnavailable,
 } from "./avatar";
@@ -288,11 +294,12 @@ export {
   CustomerInvoicesLoadFailed,
   CustomerInvoicesRpcs,
   CustomerInvoicesUnavailable,
+  CustomerPartialCreditRequest,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
 } from "./customer-invoices";
 export {
-  authGatewayPasskeyGateHeader,
   authGatewayScreeningHeader,
-  authGatewaySignInCodeGateHeader,
   EdgeGatewayRpcs,
   GatewaySurfaceRejected,
   gatewayRequestBodyLimit,

@@ -10,7 +10,10 @@ import {
   type ApplyDiscountCodeInput,
   DiscountService,
 } from "../../discounts/discount.service";
-import { findOwnedPassPurchaseOrder } from "./entry-pack-order";
+import {
+  canCustomerContinuePassPurchase,
+  findOwnedPassPurchaseOrder,
+} from "./entry-pack-order";
 
 /** Prices a pass with a code, as its quote stores the result. */
 export const quoteWithDiscountCode = Effect.fn("quoteWithDiscountCode")(
@@ -46,7 +49,8 @@ export const readReplacedOrderDiscountCode = Effect.fn(
       input.buyerAccountId,
       input.product
     );
-    if (!replaced) continue;
+    if (!replaced || !canCustomerContinuePassPurchase(replaced.purchase))
+      continue;
     const quote = yield* Schema.decodeUnknownEffect(passPurchaseQuoteCodec)(
       replaced.purchase.quote
     );

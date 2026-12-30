@@ -47,11 +47,11 @@ export type PayStateCheckoutView = {
    * other order. Read from the order's invitee rows, since the Pay state
    * never carries an invitee's address.
    */
-  readonly people?: CheckoutOfficePeople;
+  readonly people?: CheckoutReservationPeople;
 };
 
 /** Who is coming to an office order under review: the contact and invitees. */
-export type CheckoutOfficePeople = {
+export type CheckoutReservationPeople = {
   readonly contactAttends: boolean;
   readonly invitees: ReadonlyArray<InviteeEmail>;
 };

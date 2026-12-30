@@ -3,8 +3,12 @@ import {
   type CustomerAccountAccessError,
   isCustomerAccountAccessDenial,
 } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  type CorrectiveDocumentId,
+  correctiveDocumentIdSchema,
+} from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
-import { Context, Data, Effect, Layer } from "effect";
+import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import { makeCorrectiveDocumentReads } from "../../accounting/corrective-document-reads";
 import type { CorrectiveDocument } from "../../accounting/corrective-document-schema";
 import { makeInvoiceReads } from "../../accounting/invoice-reads";
@@ -122,6 +126,17 @@ interface ICustomerInvoiceRecords {
     CorrectiveDocument,
     CustomerInvoiceNotFoundError | CustomerInvoiceFailure
   >;
+  /**
+   * One partial credit note issued against one of the account's invoices; an
+   * unknown or foreign id is not found.
+   */
+  readonly partialCreditDocument: (
+    invoiceId: string,
+    creditNoteId: string
+  ) => Effect.Effect<
+    CorrectiveDocument,
+    CustomerInvoiceNotFoundError | CustomerInvoiceFailure
+  >;
 }
 
 interface CustomerInvoiceReads<InvoiceFailure, DocumentFailure> {
@@ -139,6 +154,9 @@ interface CustomerInvoiceReads<InvoiceFailure, DocumentFailure> {
   readonly findCorrectiveDocument: (
     invoiceId: InvoiceId
   ) => Effect.Effect<CorrectiveDocument | null, DocumentFailure>;
+  readonly findPartialCreditDocument?: (
+    creditNoteId: CorrectiveDocumentId
+  ) => Effect.Effect<CorrectiveDocument | null, DocumentFailure>;
 }
 
 /** The session's authorized invoice records over the given stored reads. */
@@ -147,6 +165,7 @@ export const makeCustomerInvoiceRecords = <InvoiceFailure, DocumentFailure>({
   listForCustomer,
   findForCustomer,
   findCorrectiveDocument,
+  findPartialCreditDocument,
 }: CustomerInvoiceReads<InvoiceFailure, DocumentFailure>) =>
   Effect.map(
     CurrentCustomerAccount,
@@ -202,7 +221,34 @@ export const makeCustomerInvoiceRecords = <InvoiceFailure, DocumentFailure>({
         return document;
       });
 
-      return { list, find, correctiveDocument };
+      const partialCreditDocument = Effect.fn(
+        "CustomerInvoiceRecords.partialCreditDocument"
+      )(function* (invoiceId: string, creditNoteId: string) {
+        const invoice = yield* find(invoiceId);
+        const decodedId = Schema.decodeUnknownOption(
+          correctiveDocumentIdSchema
+        )(creditNoteId);
+        if (
+          Option.isNone(decodedId) ||
+          !invoice.partialCredits.some(({ id }) => id === decodedId.value)
+        ) {
+          return yield* new CustomerInvoiceNotFoundError();
+        }
+        if (!findPartialCreditDocument) {
+          return yield* failCustomerInvoicesLoad("corrective-document.read");
+        }
+        const document = yield* findPartialCreditDocument(decodedId.value).pipe(
+          Effect.catch((cause) =>
+            failCustomerInvoicesLoad("corrective-document.read", cause)
+          )
+        );
+        if (!document) {
+          return yield* failCustomerInvoicesLoad("corrective-document.read");
+        }
+        return document;
+      });
+
+      return { list, find, correctiveDocument, partialCreditDocument };
     }
   );
 
@@ -225,6 +271,7 @@ export class CustomerInvoiceRecords extends Context.Service<
         listForCustomer: invoices.listForCustomer,
         findForCustomer: invoices.findForCustomer,
         findCorrectiveDocument: correctives.findForInvoice,
+        findPartialCreditDocument: correctives.findPartialCredit,
       });
     })
   );

@@ -22,17 +22,27 @@ import {
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
+type RenewalStopReason =
+  | "customer"
+  | "replaced"
+  | "payment-failed"
+  | "not-renewed";
+
 function getStoppedCopy({
   reason,
   endsOn,
   paidPeriodEnded,
   locale,
 }: {
-  readonly reason: "customer" | "replaced" | undefined;
+  readonly reason: RenewalStopReason | undefined;
   readonly endsOn: string | undefined;
   readonly paidPeriodEnded: boolean;
   readonly locale: Locale;
 }) {
+  if (reason === "payment-failed")
+    return m.accountUnlimitedAutoRenewalPaymentFailed({}, { locale });
+  if (reason === "not-renewed")
+    return m.accountUnlimitedAutoRenewalNotRenewed({}, { locale });
   if (reason === "replaced") {
     if (!endsOn) {
       return m.accountUnlimitedAutoRenewalReplacedNoDate({}, { locale });
@@ -54,6 +64,7 @@ type SettledCancellation =
   | {
       readonly status: "cancelled";
       readonly reason?: "customer" | "replaced" | undefined;
+      readonly failure?: "payment-failed" | "not-renewed" | undefined;
     }
   | { readonly status: "not-stopped" }
   | UnconfirmedChange;
@@ -195,9 +206,13 @@ export function AccountUnlimitedAutoRenewalControls({
       ? autoRenewal
       : undefined;
   const loadedStopReason =
-    autoRenewal.status === "cancelled" ? autoRenewal.reason : undefined;
+    autoRenewal.status === "cancelled"
+      ? (autoRenewal.reason ?? autoRenewal.failure)
+      : undefined;
   const stopReason = cancellation
-    ? ("reason" in cancellation && cancellation.reason) || "customer"
+    ? ("reason" in cancellation && cancellation.reason) ||
+      ("failure" in cancellation && cancellation.failure) ||
+      "customer"
     : loadedStopReason;
   const unconfirmedReason =
     result.data?.status === "unconfirmed" ? result.data.reason : undefined;
@@ -230,13 +245,15 @@ export function AccountUnlimitedAutoRenewalControls({
       <div className="space-y-1 text-sm" role="status">
         {pendingRenewal ? (
           <p className="font-semibold">
-            {m.accountUnlimitedAutoRenewalPlan(
-              {
-                date: pendingRenewal.nextRenewalOn,
-                amount: pendingRenewal.amount,
-              },
-              { locale }
-            )}
+            {pendingRenewal.inProgress
+              ? m.accountUnlimitedAutoRenewalInProgress({}, { locale })
+              : m.accountUnlimitedAutoRenewalPlan(
+                  {
+                    date: pendingRenewal.nextRenewalOn,
+                    amount: pendingRenewal.amount,
+                  },
+                  { locale }
+                )}
           </p>
         ) : (
           <p className="font-semibold">
@@ -248,13 +265,16 @@ export function AccountUnlimitedAutoRenewalControls({
             })}
           </p>
         )}
+        {autoRenewal.status === "cancelled" && autoRenewal.inProgress && (
+          <p>{m.accountUnlimitedAutoRenewalStoppedUnderWay({}, { locale })}</p>
+        )}
         {replacementFlowCopy && <p>{replacementFlowCopy}</p>}
       </div>
       <div>
         <p className="text-sm text-muted-foreground">
           {m.accountUnlimitedAutoRenewalScope({}, { locale })}
         </p>
-        {pendingRenewal && hasManualRenewal && (
+        {pendingRenewal && !pendingRenewal.inProgress && hasManualRenewal && (
           <p className="mt-1 text-sm text-muted-foreground">
             {m.accountUnlimitedAutoRenewalManualRenewNote({}, { locale })}
           </p>
@@ -331,6 +351,11 @@ export function AccountUnlimitedAutoRenewalControls({
             <p className="text-sm text-muted-foreground-strong">
               {m.accountUnlimitedAutoRenewalConfirmPrompt({}, { locale })}
             </p>
+            {pendingRenewal.inProgress && (
+              <p className="text-sm text-muted-foreground-strong">
+                {m.accountUnlimitedAutoRenewalConfirmUnderWay({}, { locale })}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={() => execute({ orderId })}

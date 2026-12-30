@@ -14,17 +14,17 @@ import {
 import { Result, Schema } from "effect";
 import type { CanonicalPromotionCode } from "@/features/discounts";
 import { defaultPhoneRegion, type Locale, m } from "@/features/i18n";
-import {
-  checkInviteeEmail,
-  type InviteeEmail,
-  type OfficePeople,
-} from "@/features/office/office-people";
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import {
   getTableReservationInterval,
   isTableReservationBookable,
   isTableReservationSlotTime,
 } from "@/features/reservation/table-reservation-time";
+import {
+  checkInviteeEmail,
+  type InviteeEmail,
+  type ReservationPeople,
+} from "@/features/reservation-invitees/reservation-people";
 import type { TableBookingSelection } from "./table-booking-selection";
 
 const tableBookingVisitorSchema = Schema.Struct({
@@ -49,9 +49,9 @@ export const getTableBookingUnemailedGuestCount = (
   people: TableBookingPeople
 ) => people.visitors.filter((visitor) => !visitor.needsOwnPin).length;
 
-export const toSubmittedOfficePeople = (
+export const toSubmittedReservationPeople = (
   people: TableBookingPeople
-): OfficePeople => ({
+): ReservationPeople => ({
   contactAttends: people.contactAttends,
   invitees: people.visitors
     .filter((visitor) => visitor.needsOwnPin)
@@ -74,15 +74,15 @@ export const createDefaultTableBookingPeople = (
 };
 
 export const restoreTableBookingPeople = (
-  officePeople: OfficePeople,
+  reservationPeople: ReservationPeople,
   seats: number
 ): TableBookingPeople => {
   const targetSeats = Math.max(
     tableMinimumSeats,
     seats,
-    Number(officePeople.contactAttends) + officePeople.invitees.length
+    Number(reservationPeople.contactAttends) + reservationPeople.invitees.length
   );
-  const visitors: TableBookingVisitor[] = officePeople.invitees.map(
+  const visitors: TableBookingVisitor[] = reservationPeople.invitees.map(
     (email, index) => ({
       id: `visitor-${index + 1}`,
       email,
@@ -91,7 +91,7 @@ export const restoreTableBookingPeople = (
   );
   const unemailedCount = Math.max(
     0,
-    targetSeats - Number(officePeople.contactAttends) - visitors.length
+    targetSeats - Number(reservationPeople.contactAttends) - visitors.length
   );
   for (let index = 0; index < unemailedCount; index += 1) {
     visitors.push({
@@ -101,7 +101,7 @@ export const restoreTableBookingPeople = (
     });
   }
   return {
-    contactAttends: officePeople.contactAttends,
+    contactAttends: reservationPeople.contactAttends,
     visitors,
   };
 };

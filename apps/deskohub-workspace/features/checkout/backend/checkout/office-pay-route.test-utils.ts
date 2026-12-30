@@ -12,7 +12,6 @@ import {
   type OfficeReservationQuote,
 } from "@/features/checkout/reservation-quote-office";
 import type { Locale } from "@/features/i18n";
-import { InviteeEmail } from "@/features/office/office-people";
 import { payableReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import {
@@ -21,6 +20,7 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
 import { buildSignedPayState, sealPayState } from "./pay-state";
@@ -59,7 +59,7 @@ export const makeOfficePayRouteFixture = (
     payableReservationFixture({
       id: orderId,
       authorAccountId: author,
-      officeContactAttends: options.seatOnly ? null : true,
+      reservationContactAttends: options.seatOnly ? null : true,
       reservationDetails: getStoredWorkspaceReservationDetails(reservation),
       reservationCreatedAt: createdAt,
       createdAt,
@@ -83,10 +83,10 @@ export const makeOfficePayRouteFixture = (
       })),
     }),
     Layer.mock(ReservationInvitees, {
-      findBookedPeople: ({ id, officeContactAttends, seats }) =>
+      findBookedPeople: ({ id, reservationContactAttends, seats }) =>
         Effect.succeed(
           id === orderId &&
-            officeContactAttends &&
+            reservationContactAttends &&
             seats === 2 &&
             !options.unavailablePeople
             ? Option.some({

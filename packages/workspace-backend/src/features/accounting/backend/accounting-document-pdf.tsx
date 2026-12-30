@@ -91,15 +91,17 @@ export const renderAccountingDocumentPdf = <E,>(
 
 /** The brand eyebrow, title, number and status chip that open the page. */
 export const AccountingDocumentHeader = ({
+  compact = false,
   title,
   number,
   status,
 }: {
+  readonly compact?: boolean;
   readonly title: string;
   readonly number: string;
   readonly status: string;
 }): ReactElement => (
-  <View style={styles.header}>
+  <View style={compact ? [styles.header, styles.compactHeader] : styles.header}>
     <View>
       <Text style={styles.eyebrow}>DESKOHUB WORKSPACE</Text>
       <Text style={styles.title}>{title}</Text>
@@ -111,13 +113,20 @@ export const AccountingDocumentHeader = ({
 
 /** The supplier and buyer blocks, side by side. */
 export const AccountingDocumentParties = ({
+  compact = false,
   supplier,
   buyer,
 }: {
+  readonly compact?: boolean;
   readonly supplier: InvoicePresentationParty;
   readonly buyer: InvoicePresentationParty;
 }): ReactElement => (
-  <View style={styles.partyGrid} wrap={false}>
+  <View
+    style={
+      compact ? [styles.partyGrid, styles.compactPartyGrid] : styles.partyGrid
+    }
+    wrap={false}
+  >
     <Party party={supplier} />
     <Party party={buyer} />
   </View>
@@ -182,8 +191,24 @@ const styles = StyleSheet.create({
   },
   manualPage: {
     fontSize: 9,
-    paddingBottom: 44,
-    paddingTop: 24,
+    paddingBottom: 40,
+    paddingTop: 22,
+  },
+  compactHeader: {
+    marginBottom: 14,
+    paddingBottom: 12,
+  },
+  compactFactColumns: {
+    marginBottom: 16,
+  },
+  compactPartyGrid: {
+    marginBottom: 16,
+  },
+  compactLinesSection: {
+    marginBottom: 12,
+  },
+  compactTotalLine: {
+    paddingTop: 8,
   },
   header: {
     alignItems: "flex-start",
@@ -304,6 +329,34 @@ const styles = StyleSheet.create({
   lineAmount: {
     textAlign: "right",
     width: "26%",
+  },
+  creditSummarySection: {
+    borderBottomColor: "#dce3e7",
+    borderBottomWidth: 1,
+    gap: 4,
+    paddingBottom: 8,
+    paddingTop: 10,
+  },
+  creditSummaryRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "flex-end",
+  },
+  creditSummaryDeduction: {
+    alignItems: "center",
+    color: "#176b50",
+    flexDirection: "row",
+    justifyContent: "flex-end",
+  },
+  creditSummaryLabel: {
+    fontSize: 9,
+    marginRight: 16,
+    textAlign: "right",
+  },
+  creditSummaryAmount: {
+    fontSize: 9,
+    textAlign: "right",
+    width: 120,
   },
   totalLine: {
     alignItems: "center",

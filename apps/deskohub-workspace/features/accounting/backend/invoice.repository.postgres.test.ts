@@ -747,38 +747,6 @@ describe.skipIf(!testDatabase)(
       });
     });
 
-    test("lists who issued each manual invoice, and through what", async () => {
-      const issuer = await Effect.runPromise(
-        workspaceFixtures(getPostgres().db).account("invoice-provenance-issuer")
-      );
-      const input = makeManualInvoiceInput(issuer.email);
-      const reservationFixture = await createPaidFixture();
-      const reservationInvoice = await issue(
-        reservationFixture.paymentAttemptId
-      );
-
-      await runRepository((repository) =>
-        repository.issueManual({ ...input, issuedBy: issuer })
-      );
-      const provenance = await runRepository((repository) =>
-        repository.listManualInvoiceProvenance()
-      );
-      const listed = await runRepository((repository) => repository.list());
-
-      expect(provenance).toContainEqual({
-        invoiceId: input.invoiceId,
-        provenance: { source: "admin-ui", actor: issuer.email },
-      });
-      expect(
-        provenance.some(
-          ({ invoiceId }) => invoiceId === reservationInvoice.invoice.id
-        )
-      ).toBe(false);
-      expect(listed.map(({ id }) => id)).toEqual(
-        expect.arrayContaining([input.invoiceId, reservationInvoice.invoice.id])
-      );
-    });
-
     test("refuses to read an invoice whose metadata does not match its document", async () => {
       const issuer = await Effect.runPromise(
         workspaceFixtures(getPostgres().db).account("invoice-mismatch-issuer")

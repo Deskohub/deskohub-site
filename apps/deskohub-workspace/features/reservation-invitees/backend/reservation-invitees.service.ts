@@ -3,8 +3,8 @@ import { ReservationInvitees as Invitees } from "@deskohub/workspace-backend/fea
 export {
   getBookedPeopleQuery,
   type ReservationInvitee,
-  recordOfficeInvitees,
-  sealOfficePeople,
+  recordReservationInvitees,
+  sealReservationPeople,
 } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
 
 export class ReservationInvitees extends Invitees {

@@ -58,6 +58,9 @@ import type {
 import type {
   AdminInvoiceCancellationRequest,
   AdminInvoiceListRequest,
+  AdminInvoicePartialCreditPdfRequest,
+  AdminInvoicePartialCreditRequest,
+  AdminInvoicePaymentRequest,
   AdminInvoicePreviewRequest,
   AdminInvoiceRequest,
 } from "./admin-invoices";
@@ -89,7 +92,7 @@ import type {
   AdminReservationRestorationRequest,
 } from "./admin-reservations";
 import type { DotyposCustomerSourceRequest } from "./analytics-warehouse";
-import type { AvatarCommitRequest, AvatarReleaseRequest } from "./avatar";
+import type { AvatarCommitRequest } from "./avatar";
 import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
@@ -107,7 +110,12 @@ import type {
   SubmitReservationRequest,
 } from "./checkout";
 import type { ContactSubmissionRequest } from "./contact";
-import type { CustomerInvoiceRequest } from "./customer-invoices";
+import {
+  type CustomerInvoiceRequest,
+  type CustomerPartialCreditRequest,
+  customerInvoiceRecordFormatHeader,
+  extendedCustomerInvoiceRecordFormat,
+} from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
   type CampaignUnsubscribeToken,
@@ -135,7 +143,7 @@ import type {
   UnlimitedStartDatesRequest,
 } from "./passes";
 import type { PassCheckoutRequests } from "./passes-checkout";
-import type { ReferralRequest, ReferralSummaryRequest } from "./referrals";
+import type { ReferralSummaryRequest } from "./referrals";
 import type {
   ReservationAvailabilityQuery,
   ReservationMeetingDates,
@@ -781,6 +789,15 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminInvoices.getInvoiceCorrectiveDocumentPdf", payload)
         ),
+      getAdministrationInvoicePartialCreditPdf: (
+        payload: typeof AdminInvoicePartialCreditPdfRequest.Type
+      ) =>
+        withBackendFailures(
+          client("AdminInvoices.getInvoicePartialCreditPdf", payload)
+        ),
+      creditAdministrationInvoice: (
+        payload: typeof AdminInvoicePartialCreditRequest.Type
+      ) => withBackendFailures(client("AdminInvoices.creditInvoice", payload)),
       getAdministrationInvoicePreviewPdf: (
         payload: typeof AdminInvoicePreviewRequest.Type
       ) =>
@@ -813,6 +830,10 @@ export const makeWorkspaceRpcClient = () =>
       archiveAdministrationInvoice: (
         payload: typeof AdminInvoiceRequest.Type
       ) => withBackendFailures(client("AdminInvoices.archiveInvoice", payload)),
+      markAdministrationInvoicePaid: (
+        payload: typeof AdminInvoicePaymentRequest.Type
+      ) =>
+        withBackendFailures(client("AdminInvoices.markInvoicePaid", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       accountSavedLocalePreference: () =>
@@ -829,18 +850,15 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("AdminCli.revokeSession", payload)),
       renameCliSession: (payload: typeof RenameCliSessionRequest.Type) =>
         withBackendFailures(client("AdminCli.renameSession", payload)),
-      prepareAvatarUpload: (payload: typeof AvatarReleaseRequest.Type) =>
-        withBackendFailures(client("Avatar.prepareUpload", payload)),
+      prepareAvatarUpload: () =>
+        withBackendFailures(client("Avatar.prepareUpload", {})),
       commitAvatarUpload: (payload: typeof AvatarCommitRequest.Type) =>
         withBackendFailures(client("Avatar.commitUpload", payload)),
-      removeAvatar: (payload: typeof AvatarReleaseRequest.Type) =>
-        withBackendFailures(client("Avatar.remove", payload)),
+      removeAvatar: () => withBackendFailures(client("Avatar.remove", {})),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
-      acknowledgeSignupReferralNotice: (payload: typeof ReferralRequest.Type) =>
-        withBackendFailures(
-          client("Referrals.acknowledgeSignupNotice", payload)
-        ),
+      acknowledgeSignupReferralNotice: () =>
+        withBackendFailures(client("Referrals.acknowledgeSignupNotice", {})),
       preparePayState: (payload: typeof PreparePayStateRequest.Type) =>
         withBackendFailures(client("Checkout.preparePayState", payload)),
       openPayState: (payload: typeof OpenPayStateRequest.Type) =>
@@ -918,14 +936,39 @@ export const makeWorkspaceRpcClient = () =>
       accountDataExport: () =>
         withBackendFailures(client("AccountDataExport.snapshot", undefined)),
       customerInvoices: () =>
-        withBackendFailures(client("CustomerInvoices.list", undefined)),
+        withBackendFailures(
+          client("CustomerInvoices.list", undefined, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
       customerInvoice: (payload: typeof CustomerInvoiceRequest.Type) =>
-        withBackendFailures(client("CustomerInvoices.invoice", payload)),
+        withBackendFailures(
+          client("CustomerInvoices.invoice", payload, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
       customerCorrectiveDocument: (
         payload: typeof CustomerInvoiceRequest.Type
       ) =>
         withBackendFailures(
-          client("CustomerInvoices.correctiveDocument", payload)
+          client("CustomerInvoices.correctiveDocument", payload, {
+            headers: {
+              [customerInvoiceRecordFormatHeader]:
+                extendedCustomerInvoiceRecordFormat,
+            },
+          })
+        ),
+      customerPartialCreditDocument: (
+        payload: typeof CustomerPartialCreditRequest.Type
+      ) =>
+        withBackendFailures(
+          client("CustomerInvoices.partialCreditDocument", payload)
         ),
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type

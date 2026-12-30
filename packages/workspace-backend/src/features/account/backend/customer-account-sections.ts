@@ -42,7 +42,7 @@ export class HeldCustomerAccount extends Context.Service<
  */
 type CustomerAccountRecheck = "session" | "active" | "present";
 
-type CustomerAccountSectionOptions = {
+export type CustomerAccountSectionOptions = {
   /** Defaults to `session`. */
   readonly recheck?: CustomerAccountRecheck;
   /** Take this pass order key with the account key on the same connection. */

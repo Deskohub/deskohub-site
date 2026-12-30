@@ -21,7 +21,11 @@ import { ScrollScreen } from "../../ui/scroll-screen";
 import { SkeletonGroup } from "../../ui/skeleton";
 import { useToast } from "../../ui/toast";
 import { useViewport, wideGutter } from "../../ui/viewport";
-import type { InvoiceDownload, InvoiceRow } from "./invoice-list-model";
+import {
+  type InvoiceDownload,
+  type InvoiceRow,
+  invoiceDownloadKey,
+} from "./invoice-list-model";
 import { InvoiceListRow } from "./invoice-list-row";
 import {
   invoiceDownloadAtom,
@@ -142,7 +146,7 @@ function InvoiceRows({ rows }: { readonly rows: ReadonlyArray<InvoiceRow> }) {
             locale={locale}
             downloading={
               downloading && attempted?.id === row.id
-                ? attempted._tag
+                ? invoiceDownloadKey(attempted)
                 : undefined
             }
             held={downloading}

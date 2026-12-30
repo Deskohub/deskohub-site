@@ -11,12 +11,12 @@ import { CheckoutBanner } from "@/features/checkout/components/checkout-banner";
 import { CheckoutDiscountCountdownBanner } from "@/features/checkout/components/checkout-discount-countdown-banner";
 import { CheckoutSummary } from "@/features/checkout/components/checkout-summary";
 import { type Locale, m } from "@/features/i18n";
-import {
-  type OfficeCheckoutPeople,
-  OfficeCheckoutPeopleReview,
-} from "@/features/office/components/office-checkout-people";
 import { EntryPackBookingNotice } from "@/features/passes/components/entry-pack-booking-notice";
 import { getCoworkReservationPath } from "@/features/reservation/routes";
+import {
+  type ReservationCheckoutPeople,
+  ReservationCheckoutPeopleReview,
+} from "@/features/reservation-invitees/components/reservation-checkout-people";
 import { Button } from "@/shared/components/ui/button";
 import {
   CheckoutPayCard,
@@ -48,7 +48,7 @@ type CheckoutPayPageProps = {
   /** Cards the signed-in owner may use for this reservation. */
   readonly savedCards?: readonly SavedCardView[];
   /** Who is coming to an office order with a people list. */
-  readonly people?: OfficeCheckoutPeople;
+  readonly people?: ReservationCheckoutPeople;
   readonly startPaymentAction?: StartCheckoutPaymentAction;
   readonly summary: CheckoutSummaryData;
   readonly usesEntryPack?: boolean;
@@ -147,7 +147,7 @@ export function CheckoutPayPage({
               officeStartDateLabel={officeStartDateLabel}
               summary={summary}
             />
-            <OfficeCheckoutPeopleReview locale={locale} people={people} />
+            <ReservationCheckoutPeopleReview locale={locale} people={people} />
           </div>
         </div>
       ) : (

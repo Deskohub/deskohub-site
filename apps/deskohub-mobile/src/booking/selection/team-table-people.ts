@@ -1,5 +1,5 @@
 import { isEmailAddress } from "../../auth/email-address";
-import type { OfficePeople } from "./office-people";
+import type { ReservationPeople } from "./reservation-people";
 
 export interface TableGuest {
   readonly id: number;
@@ -19,7 +19,7 @@ export const tableHeadcount = (people: TablePeople) =>
 // including Book again, always asks for each guest's email first.
 export const tablePeople = (
   seats: number,
-  saved?: OfficePeople
+  saved?: ReservationPeople
 ): TablePeople => {
   const contactAttends = saved?.contactAttends ?? true;
   const emails = saved?.invitees ?? [];

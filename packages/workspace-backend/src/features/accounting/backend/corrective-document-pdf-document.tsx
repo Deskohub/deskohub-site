@@ -71,8 +71,11 @@ const CorrectiveDocumentPdfDocument = ({
         <Text style={correctiveStyles.reference}>{presentation.reference}</Text>
 
         <View style={styles.factColumns} wrap={false}>
-          {presentation.factColumns.map((column) => (
-            <View key={column[0].label} style={styles.factColumn}>
+          {presentation.factColumns.map((column, columnIndex) => (
+            <View
+              key={column[0]?.label ?? String(columnIndex)}
+              style={styles.factColumn}
+            >
               {column.map((fact) => (
                 <View key={fact.label} style={styles.fact}>
                   <Text style={styles.label}>{fact.label}</Text>

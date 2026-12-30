@@ -10,6 +10,8 @@ import {
   AdminInvoiceCustomerRejected,
   AdminInvoiceEmailAlreadyAccepted,
   AdminInvoiceNotFound,
+  AdminInvoicePartialCreditRejected,
+  AdminInvoicePaymentRejected,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesRpcs,
   AdminInvoicesUnavailable,
@@ -47,6 +49,8 @@ type WireRefusal =
   | AdminInvoiceCustomerRejected
   | AdminInvoiceEmailAlreadyAccepted
   | AdminInvoiceNotFound
+  | AdminInvoicePartialCreditRejected
+  | AdminInvoicePaymentRejected
   | AdminInvoiceReservationCancellationRejected;
 
 const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
@@ -56,6 +60,8 @@ const isWireRefusal = <E>(error: E): error is Extract<E, WireRefusal> =>
   error instanceof AdminInvoiceCustomerRejected ||
   error instanceof AdminInvoiceEmailAlreadyAccepted ||
   error instanceof AdminInvoiceNotFound ||
+  error instanceof AdminInvoicePartialCreditRejected ||
+  error instanceof AdminInvoicePaymentRejected ||
   error instanceof AdminInvoiceReservationCancellationRejected;
 
 /**
@@ -82,9 +88,50 @@ const cancellationRefusal = <E>(failure: E) => {
   }
   if (failure instanceof InvoiceCancellationError) {
     const { code, message } = failure;
-    return new AdminInvoiceCancellationRejected({ code, message });
+    if (
+      code === "not_found" ||
+      code === "already_cancelled" ||
+      code === "invalid_credit_amount" ||
+      code === "reservation_confirmation_required" ||
+      code === "reservation_cancellation_in_progress" ||
+      code === "confirmation_stale" ||
+      code === "document_unavailable" ||
+      code === "persistence_failed"
+    ) {
+      return new AdminInvoiceCancellationRejected({ code, message });
+    }
+    return new AdminInvoiceCancellationRejected({
+      code: "persistence_failed",
+      message,
+    });
   }
   return failure instanceof AdminInvoiceCancellationRejected
+    ? failure
+    : undefined;
+};
+
+const partialCreditRefusal = <E>(failure: E) => {
+  if (failure instanceof InvoiceAdministrationNotFoundError) {
+    return new AdminInvoiceNotFound();
+  }
+  if (failure instanceof InvoiceCancellationError) {
+    const { code, message } = failure;
+    if (
+      code === "not_found" ||
+      code === "already_cancelled" ||
+      code === "invalid_credit_amount" ||
+      code === "confirmation_stale" ||
+      code === "document_unavailable" ||
+      code === "persistence_failed"
+    ) {
+      return new AdminInvoicePartialCreditRejected({ code, message });
+    }
+    return new AdminInvoicePartialCreditRejected({
+      code: "persistence_failed",
+      message,
+    });
+  }
+  return failure instanceof AdminInvoicePartialCreditRejected
     ? failure
     : undefined;
 };
@@ -176,6 +223,35 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
         ).pipe(
           Effect.catchTag("InvoiceAdministrationNotFoundError", notFound),
           refusedOrUnavailable
+        ),
+      "AdminInvoices.getInvoicePartialCreditPdf": ({
+        invoiceId,
+        creditNoteId,
+      }) =>
+        withInvoices((invoices) =>
+          invoices.getPartialCreditPdf(invoiceId, creditNoteId, adminUiScope)
+        ).pipe(
+          Effect.catchTag("InvoiceAdministrationNotFoundError", notFound),
+          refusedOrUnavailable
+        ),
+      "AdminInvoices.creditInvoice": ({ invoiceId, ...input }) =>
+        collectCacheInvalidationQueuingFailures(
+          Effect.gen(function* () {
+            const { actor, source } = yield* currentAdministrationProvenance;
+            return yield* usingInvoices((invoices) =>
+              invoices.credit({
+                ...input,
+                invoiceId,
+                actor: { source, administrator: actor },
+              })
+            );
+          })
+        ).pipe(
+          Effect.provide(sources),
+          answerUnavailable(
+            () => new AdminInvoicesUnavailable(),
+            partialCreditRefusal
+          )
         ),
       "AdminInvoices.getInvoicePreviewPdf": Effect.fn(
         function* ({ previewId }) {
@@ -272,6 +348,20 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             customerNotice: plan.customerNotice,
             reservation,
             passStaysActive: plan.passStaysActive,
+            total: invoice.total,
+            currency: invoice.currency,
+            ...(plan.creditedAmount !== undefined && {
+              creditedAmount: plan.creditedAmount,
+            }),
+            ...(plan.remainingAmount !== undefined && {
+              remainingAmount: plan.remainingAmount,
+            }),
+            ...(plan.partialCreditAllowed !== undefined && {
+              partialCreditAllowed: plan.partialCreditAllowed,
+            }),
+            ...(plan.suggestedCreditAmount !== undefined && {
+              suggestedCreditAmount: plan.suggestedCreditAmount,
+            }),
           };
         },
         Effect.provide(sources),
@@ -329,6 +419,32 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             InvoiceArchiveError: (error) =>
               Effect.fail(
                 new AdminInvoiceArchiveRejected({
+                  code: error.code,
+                  message: error.message,
+                })
+              ),
+          }),
+          refusedOrUnavailable
+        ),
+      "AdminInvoices.markInvoicePaid": ({ invoiceId, paidOn }) =>
+        collectCacheInvalidationQueuingFailures(
+          Effect.gen(function* () {
+            const { actor, source } = yield* currentAdministrationProvenance;
+            return yield* usingInvoices((invoices) =>
+              invoices.markPaid({
+                invoiceId,
+                paidOn,
+                actor: { source, administrator: actor },
+              })
+            );
+          })
+        ).pipe(
+          Effect.provide(sources),
+          Effect.catchTags({
+            InvoiceAdministrationNotFoundError: notFound,
+            InvoicePaymentError: (error) =>
+              Effect.fail(
+                new AdminInvoicePaymentRejected({
                   code: error.code,
                   message: error.message,
                 })

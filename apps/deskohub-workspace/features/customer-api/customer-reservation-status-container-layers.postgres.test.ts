@@ -29,11 +29,12 @@ import { CustomerReservationLayers } from "@deskohub/workspace-backend/features/
 import { ReservationAuthorizationService } from "@deskohub/workspace-backend/features/reservation/backend/reservation-authorization.service";
 import { ReservationInviteeEmailKeys } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitee-email-keys.service";
 import {
-  recordOfficeInvitees,
-  sealOfficePeople,
+  recordReservationInvitees,
+  sealReservationPeople,
 } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { reviewSampleOrderId } from "@deskohub/workspace-backend/features/review-accounts/backend/review-sample-order-id";
+import { WithdrawalService } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.service";
 import {
   CalendarResourceConfig,
   salesCalendarIdSchema,
@@ -48,9 +49,9 @@ import {
 } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 import {
@@ -336,6 +337,26 @@ const makeStatusHost = async (
       )
     );
 
+  const quoteWithdrawal = (target: WorkspaceReservationId) =>
+    Effect.runPromise(
+      Effect.flatMap(WithdrawalService, (service) =>
+        service.quote({
+          accountId: author.accountId,
+          locale: "en-US",
+          contract: { kind: "reservation", id: target },
+        })
+      ).pipe(
+        Effect.provide(
+          reservations.withdrawals.pipe(
+            Layer.provideMerge(
+              Layer.merge(authFor(sessionOf(author)), requestScope)
+            )
+          )
+        ),
+        Effect.result
+      )
+    );
+
   const authorizeViewer = (
     input: Parameters<
       ReservationAuthorizationService["Service"]["authorizeViewer"]
@@ -365,6 +386,7 @@ const makeStatusHost = async (
     builds,
     findCustomerCalls,
     readStatus,
+    quoteWithdrawal,
     peekAccount,
     authorizeViewer,
   };
@@ -380,14 +402,14 @@ const seedInviteeRow = (
   Effect.runPromise(
     Effect.gen(function* () {
       const { transaction } = yield* WorkspaceDatabase;
-      const sealed = yield* sealOfficePeople(
+      const sealed = yield* sealReservationPeople(
         {
           contactAttends: true,
           invitees: [InviteeEmail.make(email)],
         },
         accessEndsAt
       );
-      yield* transaction(recordOfficeInvitees(orderId, sealed));
+      yield* transaction(recordReservationInvitees(orderId, sealed));
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -526,6 +548,36 @@ describe.skipIf(!suiteDatabase)(
             hostASession
           );
           expect(crossAToB.status).toBe("not_found");
+
+          const [quoteA, quoteB] = await Promise.all([
+            hostA.quoteWithdrawal(hostA.orderId),
+            hostB.quoteWithdrawal(hostB.orderId),
+          ]);
+          expect(quoteA).toMatchObject({
+            _tag: "Success",
+            success: {
+              contractId: hostA.orderId,
+              receiptEmail: hostA.author.email,
+              refundAmount: { value: 39_000, currency: "CZK" },
+            },
+          });
+          expect(quoteB).toMatchObject({
+            _tag: "Success",
+            success: {
+              contractId: hostB.orderId,
+              receiptEmail: hostB.author.email,
+              refundAmount: { value: 49_000, currency: "CZK" },
+            },
+          });
+          for (const result of await Promise.all([
+            hostA.quoteWithdrawal(hostB.orderId),
+            hostB.quoteWithdrawal(hostA.orderId),
+          ])) {
+            expect(result).toMatchObject({
+              _tag: "Failure",
+              failure: { _tag: "WithdrawalRefusedError", reason: "not_found" },
+            });
+          }
         } finally {
           await rightDb.close();
         }

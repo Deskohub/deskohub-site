@@ -9,11 +9,14 @@ import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/f
 import { invoicePreviewIdSchema } from "@deskohub/workspace-domain/features/accounting/admin/invoice-preview-id";
 import { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
 import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import { InvoicePaymentError } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   type AdminInvoiceArchiveRejected,
   type AdminInvoiceCancellationRejected,
   type AdminInvoiceCustomerRejected,
+  type AdminInvoicePaymentRejected,
   type AdminInvoiceReservationCancellationRejected,
   AdminInvoicesRpcs,
   layerCallerContextClient,
@@ -92,6 +95,8 @@ const passInvoice: InvoiceAdministrationDetail = {
     customerNotice: "not_owed",
     reservation: "none",
     passStaysActive: "unlimited",
+    partialCreditAllowed: false,
+    suggestedCreditAmount: null,
   },
   locale: "en-US",
   serviceDate: "2026-11-30",
@@ -133,11 +138,16 @@ const restatedCodes: readonly true[] = [
     InvoiceArchiveError["code"],
     AdminInvoiceArchiveRejected["code"]
   >,
+  true satisfies Same<
+    InvoicePaymentError["code"],
+    AdminInvoicePaymentRejected["code"]
+  >,
 ];
 
 type Scenario = {
   readonly caller?: "administrator" | "customer";
   readonly archive?: "archived" | "not-cancelled" | "missing" | "defect";
+  readonly payment?: "already-paid" | "missing";
   readonly cancel?: "reservation-refused" | "restoration-refused";
   /** What reading or cancelling the invoice fails with. */
   readonly cancellationFailure?:
@@ -182,6 +192,29 @@ const run = (
           return Effect.succeed({
             invoiceId,
             archivedAt: "2026-11-30T10:00:00Z",
+            changed: true,
+          });
+      }
+    },
+    markPaid: (input) => {
+      calls.push({ markPaid: input });
+      switch (scenario.payment) {
+        case "already-paid":
+          return Effect.fail(
+            new InvoicePaymentError({
+              code: "already_paid",
+              invoiceId: invoiceIdSchema.make(invoiceId),
+              message: "The invoice is already paid.",
+            })
+          );
+        case "missing":
+          return Effect.fail(
+            new InvoiceAdministrationNotFoundError({ invoiceId })
+          );
+        default:
+          return Effect.succeed({
+            invoiceId,
+            paidOn: plainDateStringSchema.make(input.paidOn),
             changed: true,
           });
       }
@@ -322,6 +355,39 @@ test("words an archive refusal and a missing invoice for the Admin UI", async ()
 
   const missing = await run({ archive: "missing" }, (client) =>
     client("AdminInvoices.archiveInvoice", { invoiceId })
+  );
+  expect(outcomeOf(missing.result)).toMatchObject({
+    _tag: "AdminInvoiceNotFound",
+  });
+});
+
+test("marks an invoice as paid as the calling administrator, and words refusals", async () => {
+  const input = { invoiceId, paidOn: "2026-11-30" };
+  const paid = await run({}, (client) =>
+    client("AdminInvoices.markInvoicePaid", input)
+  );
+  expect(outcomeOf(paid.result)).toEqual({
+    result: { ...input, changed: true },
+    invalidated: [],
+  });
+  expect(paid.calls).toMatchObject([
+    {
+      markPaid: {
+        ...input,
+        actor: { administrator: { accountId: actorAccountId } },
+      },
+    },
+  ]);
+
+  const refused = await run({ payment: "already-paid" }, (client) =>
+    client("AdminInvoices.markInvoicePaid", input)
+  );
+  expect(outcomeOf(refused.result)).toMatchObject({
+    _tag: "AdminInvoicePaymentRejected",
+    code: "already_paid",
+  });
+  const missing = await run({ payment: "missing" }, (client) =>
+    client("AdminInvoices.markInvoicePaid", input)
   );
   expect(outcomeOf(missing.result)).toMatchObject({
     _tag: "AdminInvoiceNotFound",
@@ -470,6 +536,10 @@ test("previews the active pass a cancellation leaves active", async () => {
     customerNotice: "not_owed",
     reservation: null,
     passStaysActive: "unlimited",
+    total: "3500",
+    currency: "CZK",
+    partialCreditAllowed: false,
+    suggestedCreditAmount: null,
   });
 });
 
@@ -496,5 +566,5 @@ test("names an invoice's breadcrumb from its number alone", async () => {
 });
 
 test("links each restated refusal code to the domain's", () => {
-  expect(restatedCodes).toHaveLength(4);
+  expect(restatedCodes).toHaveLength(5);
 });

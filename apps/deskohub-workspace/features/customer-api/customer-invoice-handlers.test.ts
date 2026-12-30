@@ -3,6 +3,8 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { CustomerInvoiceList } from "@deskohub/workspace-customer-api";
+import { correctiveDocumentIdSchema } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import { Effect, Layer, Schema } from "effect";
 import {
   testCustomerSession,
@@ -29,13 +31,21 @@ import {
   makeOfficeInvoiceDocument,
   makeTestManualInvoiceDocument,
 } from "@/features/accounting/invoice.test-utils";
-import { getInvoiceTotal } from "@/features/accounting/invoice-settlement";
+import {
+  getInvoicePaymentStatus,
+  getInvoiceTotal,
+} from "@/features/accounting/invoice-settlement";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
   getWorkspaceProductTierTitle,
 } from "@/features/checkout/product-catalog.i18n";
+import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import {
+  currentPlainDate,
+  plainDateStringSchema,
+} from "@/shared/utils/temporal";
 import {
   type CustomerApiCall,
   type CustomerApiTestOptions,
@@ -61,6 +71,7 @@ const reservationInvoice: Invoice = {
   // 22:30 UTC is already the next day in Prague.
   issuedAt: Temporal.Instant.from("2026-08-09T22:30:00Z"),
   document: coworkDocument,
+  recordedPayment: null,
   cancellation: null,
   archivedAt: null,
   replacesInvoiceId: null,
@@ -75,6 +86,7 @@ const manualInvoice: Invoice = {
   invoiceNumber: manualDocument.invoiceNumber,
   issuedAt: Temporal.Instant.from("2026-08-01T10:00:00Z"),
   document: manualDocument,
+  recordedPayment: null,
   cancellation: null,
   archivedAt: null,
   replacesInvoiceId: null,
@@ -211,6 +223,15 @@ describe("listInvoices", () => {
 
     const response = await api.handle(customerApiRequest(listInvoices));
 
+    const today = await Effect.runPromise(
+      currentPlainDate(workspaceSiteConstants.location.timeZone)
+    );
+    const manualPaymentStatus = getInvoicePaymentStatus(
+      manualDocument,
+      null,
+      today
+    );
+
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.json()).toEqual({
@@ -220,6 +241,7 @@ describe("listInvoices", () => {
           invoiceNumber: coworkDocument.invoiceNumber,
           issuedOn: "2026-08-10",
           total: getInvoiceTotal(coworkDocument),
+          paymentStatus: "paid",
           orderId: reservationId,
           reservation: {
             productName: getWorkspaceProductTierTitle("open-space", "en-US"),
@@ -232,6 +254,8 @@ describe("listInvoices", () => {
           invoiceNumber: manualDocument.invoiceNumber,
           issuedOn: "2026-08-01",
           total: getInvoiceTotal(manualDocument),
+          paymentStatus: manualPaymentStatus,
+          dueDate: "2026-09-01",
         },
       ],
     });
@@ -241,6 +265,9 @@ describe("listInvoices", () => {
   test("lists a cancelled invoice, hidden or not, with its cancellation", async () => {
     stored = [{ ...cancelledInvoice, id: manualInvoice.id }];
     const api = makeCustomerApiTestServer({ services: invoiceStore() });
+    const today = await Effect.runPromise(
+      currentPlainDate(workspaceSiteConstants.location.timeZone)
+    );
 
     const response = await api.handle(customerApiRequest(listInvoices));
 
@@ -252,6 +279,7 @@ describe("listInvoices", () => {
           invoiceNumber: manualDocument.invoiceNumber,
           issuedOn: "2026-08-01",
           total: getInvoiceTotal(manualDocument),
+          paymentStatus: getInvoicePaymentStatus(manualDocument, null, today),
           cancellation: {
             correctiveDocumentNumber,
             correctiveDocumentDownloadable: true,
@@ -259,6 +287,53 @@ describe("listInvoices", () => {
         },
       ],
     });
+  });
+
+  test("keeps paymentStatus and dueDate alongside partialCredits before and after staff marks paid", async () => {
+    const creditNote = {
+      id: correctiveDocumentIdSchema.make(
+        "018f47d2-8f7c-7c5e-9f9a-6ef21f90cb91"
+      ),
+      documentNumber: correctiveDocumentNumberSchema.make("WS-OD-2026-000019"),
+      issuedAt: Temporal.Instant.from("2026-08-05T10:00:00Z"),
+      creditedAmount: "150.50",
+      currency: "CZK",
+      cause: "partial_credit" as const,
+    };
+    const unpaidPartial: Invoice = {
+      ...manualInvoice,
+      partialCredits: [creditNote],
+    };
+    const paidPartial: Invoice = {
+      ...unpaidPartial,
+      id: invoiceIdSchema.make("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb27"),
+      recordedPayment: { paidOn: plainDateStringSchema.make("2026-08-15") },
+    };
+    stored = [unpaidPartial, paidPartial];
+    const api = makeCustomerApiTestServer({ services: invoiceStore() });
+    const today = await Effect.runPromise(
+      currentPlainDate(workspaceSiteConstants.location.timeZone)
+    );
+
+    const response = await api.handle(customerApiRequest(listInvoices));
+    expect(response.status).toBe(200);
+    const body = Schema.decodeUnknownSync(CustomerInvoiceList)(
+      await response.json()
+    );
+    expect(body.invoices[0]).toMatchObject({
+      paymentStatus: getInvoicePaymentStatus(manualDocument, null, today, [
+        creditNote,
+      ]),
+      dueDate: "2026-09-01",
+      creditedTotal: { amount: "150.50", currency: "CZK" },
+      remainingTotal: { amount: "300.00", currency: "CZK" },
+    });
+    expect(body.invoices[1]).toMatchObject({
+      paymentStatus: "paid",
+      creditedTotal: { amount: "150.50", currency: "CZK" },
+      remainingTotal: { amount: "300.00", currency: "CZK" },
+    });
+    expect(body.invoices[1]?.dueDate).toBeUndefined();
   });
 
   test("names what each order booked in the asked locale, with an office's seats", async () => {

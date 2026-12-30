@@ -33,6 +33,9 @@ interface PostOrderInvoiceReads<
   readonly isBookingRunning: (
     id: WorkspaceReservationId
   ) => Effect.Effect<boolean, ReservationError, R>;
+  readonly isWithdrawn?: (
+    id: WorkspaceReservationId
+  ) => Effect.Effect<boolean, ReservationError, R>;
   readonly findSnapshot: (
     id: PaymentAttemptId
   ) => Effect.Effect<AccountingDocumentSnapshot | null, SnapshotError, R>;
@@ -84,9 +87,16 @@ export const getPostOrderContext = Effect.fn(
       .pipe(Effect.map((latest) => Boolean(latest?.cancellation)));
 
   const reservation = yield* reads.findReservation(input.orderId);
-  if (!isPostOrderInvoiceableReservation(reservation, input.locale)) {
-    // Cancelling a reservation's invoice cancels the reservation too, so
-    // its link still says what happened to the invoice.
+  const withdrawn =
+    reservation !== null && reads.isWithdrawn
+      ? yield* reads.isWithdrawn(reservation.id)
+      : false;
+  if (
+    !isPostOrderInvoiceableReservation(reservation, input.locale) ||
+    withdrawn
+  ) {
+    // Cancelling or withdrawing a reservation's invoice cancels the reservation
+    // too, so its link still says what happened to the invoice.
     return reservation?.locale === input.locale &&
       (yield* hasCancelledLatestInvoice(reservation.id))
       ? { state: "cancelled" as const }

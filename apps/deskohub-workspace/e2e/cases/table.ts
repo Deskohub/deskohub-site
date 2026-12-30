@@ -234,7 +234,7 @@ export const makeTableE2ECases = ({
             )
           ),
         id: "checkout-table-paid",
-        timeoutMs: config.timeouts.checkoutCase,
+        timeoutMs: config.timeouts.paidCheckoutCase,
       };
     };
 

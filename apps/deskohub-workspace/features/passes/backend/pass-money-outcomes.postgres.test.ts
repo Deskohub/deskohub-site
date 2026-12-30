@@ -287,6 +287,7 @@ describe.skipIf(!testDatabase)(
       const answers = new Map<string, NexiMoneyAnswer>();
       const asked: string[] = [];
       const fulfilled: string[] = [];
+      const analytics = recordCheckoutAnalytics();
       let dotyposFails = false;
       const services = Layer.mergeAll(
         testDatabase.layer,
@@ -309,7 +310,7 @@ describe.skipIf(!testDatabase)(
         }),
         Layer.mock(AccountingDocumentSnapshots, {}),
         PublishedPaymentDocumentsLive,
-        recordCheckoutAnalytics().layer,
+        analytics.layer,
         Layer.effect(
           PaymentProviders,
           Effect.map(PaymentProviders, (providers) => ({
@@ -368,6 +369,7 @@ describe.skipIf(!testDatabase)(
         )
       ).pipe(Layer.provideMerge(Layer.merge(services, handlers)));
       return {
+        analyticsMessages: analytics.messages,
         fulfilled,
         failDotypos: (fails: boolean) => {
           dotyposFails = fails;
@@ -429,14 +431,56 @@ describe.skipIf(!testDatabase)(
               pass.attemptId,
               pass.now.add({ minutes: 1 })
             );
-            await makeJob(pass).at(pass.now.add({ minutes: 6 }), money);
+            const job = makeJob(pass);
+            await job.at(pass.now.add({ minutes: 6 }), money);
             expect(await readOutcome(pass)).toBe(outcome);
+            expect(
+              job.analyticsMessages.map(({ event, properties }) => [
+                event,
+                properties.revenue,
+                properties.$process_person_profile,
+                "reservation_id" in properties,
+                "payment_attempt_id" in properties,
+              ])
+            ).toEqual(
+              outcome === "granted"
+                ? [["payment completed", 350, false, false, false]]
+                : []
+            );
           });
 
           test(`${money}, on a pass that still waits for its payment: ${outcome}`, async () => {
             const pass = await insertPass(product, "pending");
-            await makeJob(pass).at(pass.now.add({ minutes: 31 }), money);
+            const job = makeJob(pass);
+            await job.at(pass.now.add({ minutes: 31 }), money);
             expect(await readOutcome(pass)).toBe(outcome);
+            let expectedEvent: string | undefined;
+            if (outcome === "granted") expectedEvent = "payment completed";
+            else if (
+              money === "declined" ||
+              money === "voided" ||
+              money === "voided after capture" ||
+              money === "refunded" ||
+              money === "refunded before settlement"
+            ) {
+              expectedEvent = "payment failed";
+            } else if (
+              money === "cancelled by the customer" ||
+              money === "declined, then cancelled by the customer"
+            ) {
+              expectedEvent = "payment abandoned";
+            }
+            expect(
+              job.analyticsMessages.map(({ event, properties }) => [
+                event,
+                properties.revenue,
+                properties.$process_person_profile,
+                "reservation_id" in properties,
+                "payment_attempt_id" in properties,
+              ])
+            ).toEqual(
+              expectedEvent ? [[expectedEvent, 350, false, false, false]] : []
+            );
           });
         }
 
@@ -497,6 +541,7 @@ describe.skipIf(!testDatabase)(
             attempts.find(({ id }) => id === pass.attemptId)
           ).toMatchObject({ state: "paid", refundState: "required" });
           expect(job.fulfilled).toEqual([]);
+          expect(job.analyticsMessages).toEqual([]);
         });
 
         test("Nexi is asked once about a payment it answers as unpaid, and again after a newer notification", async () => {
@@ -556,6 +601,7 @@ describe.skipIf(!testDatabase)(
         { state: "paid", refundState: "refunded", refundedAmountValue: 35_000 },
       ]);
       expect(job.fulfilled).toEqual([]);
+      expect(job.analyticsMessages).toEqual([]);
     });
 
     test.each([
@@ -590,6 +636,7 @@ describe.skipIf(!testDatabase)(
           },
         ]);
         expect(job.fulfilled).toEqual([]);
+        expect(job.analyticsMessages).toEqual([]);
       }
     );
   }

@@ -85,6 +85,18 @@ interface ICustomerInvoiceService {
     | CustomerInvoicesUnavailableError
     | CustomerInvoicesLoadError
   >;
+  /**
+   * One partial credit note of the account's invoice, as a PDF file.
+   */
+  readonly partialCreditDocumentPdf: (
+    invoiceId: string,
+    creditNoteId: string
+  ) => Effect.Effect<
+    CorrectiveDocumentPdfFile,
+    | CustomerInvoiceNotFoundError
+    | CustomerInvoicesUnavailableError
+    | CustomerInvoicesLoadError
+  >;
   /** The account's invoices as CSV rows with headers in `locale`. */
   readonly csv: (
     locale: Locale
@@ -134,7 +146,11 @@ function makeCustomerInvoiceService(
     invoiceId: string
   ) {
     const invoice = yield* records.find(invoiceId);
-    return yield* renderInvoicePdfFile(invoice.document).pipe(
+    return yield* renderInvoicePdfFile(
+      invoice.document,
+      invoice.recordedPayment,
+      invoice.partialCredits
+    ).pipe(
       Effect.catch((cause) => failCustomerInvoicesLoad("invoice.pdf", cause))
     );
   });
@@ -143,6 +159,20 @@ function makeCustomerInvoiceService(
     "CustomerInvoiceService.correctiveDocumentPdf"
   )(function* (invoiceId: string) {
     const document = yield* records.correctiveDocument(invoiceId);
+    return yield* renderCorrectiveDocumentPdfFile(document).pipe(
+      Effect.catch((cause) =>
+        failCustomerInvoicesLoad("corrective-document.pdf", cause)
+      )
+    );
+  });
+
+  const partialCreditDocumentPdf = Effect.fn(
+    "CustomerInvoiceService.partialCreditDocumentPdf"
+  )(function* (invoiceId: string, creditNoteId: string) {
+    const document = yield* records.partialCreditDocument(
+      invoiceId,
+      creditNoteId
+    );
     return yield* renderCorrectiveDocumentPdfFile(document).pipe(
       Effect.catch((cause) =>
         failCustomerInvoicesLoad("corrective-document.pdf", cause)
@@ -161,7 +191,13 @@ function makeCustomerInvoiceService(
     } satisfies CustomerInvoiceExport;
   });
 
-  return { list, pdf, correctiveDocumentPdf, csv };
+  return {
+    list,
+    pdf,
+    correctiveDocumentPdf,
+    partialCreditDocumentPdf,
+    csv,
+  };
 }
 
 /**
@@ -195,6 +231,7 @@ export class CustomerInvoiceService extends Context.Service<
         listForCustomer: invoices.listForCustomer,
         findForCustomer: invoices.findForCustomer,
         findCorrectiveDocument: cancellations.loadCorrectiveDocument,
+        findPartialCreditDocument: cancellations.loadPartialCreditDocument,
       });
       return makeCustomerInvoiceService(records);
     })

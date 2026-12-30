@@ -1,9 +1,9 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   checkInviteeEmail,
   type InviteeEmail,
-} from "@deskohub/workspace-domain/features/office/office-people";
-import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+} from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Effect, Option, Result } from "effect";
 import {
@@ -19,8 +19,8 @@ import { WithdrawalRepository } from "../../withdrawal/backend/withdrawal.reposi
 import { ReservationInviteeNoticeWorker } from "./reservation-invitee-notice-worker";
 import {
   ReservationInvitees,
-  recordOfficeInvitees,
-  sealOfficePeople,
+  recordReservationInvitees,
+  sealReservationPeople,
 } from "./reservation-invitees.service";
 
 type InvitationAddRefusal = {
@@ -69,7 +69,7 @@ export const addAuthorizedReservationInvitees = Effect.fnUntraced(
         if (stored?.reservationDetails.kind !== "table") {
           return yield* refuse("not-found");
         }
-        const contactAttends = stored.officeContactAttends;
+        const contactAttends = stored.reservationContactAttends;
         if (
           stored.paymentState !== "paid" ||
           stored.reservationState !== "confirmed" ||
@@ -126,7 +126,7 @@ export const addAuthorizedReservationInvitees = Effect.fnUntraced(
         ) {
           return yield* refuse("ended");
         }
-        const sealed = yield* sealOfficePeople(
+        const sealed = yield* sealReservationPeople(
           {
             contactAttends,
             invitees: additions,
@@ -141,7 +141,7 @@ export const addAuthorizedReservationInvitees = Effect.fnUntraced(
         return yield* transaction(
           Effect.gen(function* () {
             const { db } = yield* WorkspaceTransaction;
-            const inserted = yield* recordOfficeInvitees(
+            const inserted = yield* recordReservationInvitees(
               orderId,
               sealed,
               firstPosition

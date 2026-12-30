@@ -201,7 +201,28 @@ export const adminReservationsRpcHandlersOver = <E, R, WE, WR>(
           )
         ),
       "AdminReservations.getReservation": ({ reservationId }) =>
-        withReads((reads) => reads.loadReservation(reservationId)),
+        withReads((reads) =>
+          reads.loadReservation(reservationId).pipe(
+            Effect.map((detail) =>
+              detail === null
+                ? null
+                : {
+                    ...detail,
+                    invoice:
+                      detail.invoice === null
+                        ? null
+                        : {
+                            ...detail.invoice,
+                            cancellationCause:
+                              detail.invoice.cancellationCause ===
+                              "customer_withdrawal"
+                                ? ("reservation_cancellation" as const)
+                                : detail.invoice.cancellationCause,
+                          },
+                  }
+            )
+          )
+        ),
       "AdminReservations.getReservationProduct": ({ reservationId }) =>
         withReads((reads) => reads.loadReservationProduct(reservationId)),
       "AdminReservations.findReservationId": ({ identifier }) =>

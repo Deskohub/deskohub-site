@@ -228,7 +228,7 @@ export const makeMeetingRoomE2ECases = ({
           );
         },
         id: "checkout-meeting-room-paid-one-hour",
-        timeoutMs: config.timeouts.checkoutCase,
+        timeoutMs: config.timeouts.paidCheckoutCase,
       },
       {
         checkoutStates: [zeroTotalState],
@@ -342,7 +342,7 @@ export const makeMeetingRoomE2ECases = ({
             )
           ),
         id: "checkout-meeting-room-paid-whole-day",
-        timeoutMs: config.timeouts.checkoutCase,
+        timeoutMs: config.timeouts.paidCheckoutCase,
       },
     ];
   });

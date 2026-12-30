@@ -48,11 +48,9 @@ export const invoiceDeliveryColumns = () => ({
 export const invoiceDeliveryConstraints = (
   tableName: string,
   t: Readonly<
-    Record<
-      "invoiceId" | keyof ReturnType<typeof invoiceDeliveryColumns>,
-      AnyPgColumn
-    >
-  >
+    Record<keyof ReturnType<typeof invoiceDeliveryColumns>, AnyPgColumn>
+  >,
+  target: { readonly column: AnyPgColumn; readonly indexSlug: string }
 ) => [
   check(
     `${tableName}_audience_check`,
@@ -71,8 +69,8 @@ export const invoiceDeliveryConstraints = (
     `${tableName}_failed_check`,
     sql`${t.state} <> 'failed' or ${t.failureCode} is not null`
   ),
-  uniqueIndex(`${tableName}_invoice_audience_unique_idx`).on(
-    t.invoiceId,
+  uniqueIndex(`${tableName}_${target.indexSlug}_audience_unique_idx`).on(
+    target.column,
     t.audience
   ),
   index(`${tableName}_state_updated_idx`).on(t.state, t.updatedAt),
@@ -87,5 +85,9 @@ export const invoiceEmailDeliveries = pgTable(
       .$type<InvoiceId>()
       .references(() => invoices.id),
   },
-  (t) => invoiceDeliveryConstraints("invoice_email_deliveries", t)
+  (t) =>
+    invoiceDeliveryConstraints("invoice_email_deliveries", t, {
+      column: t.invoiceId,
+      indexSlug: "invoice",
+    })
 );

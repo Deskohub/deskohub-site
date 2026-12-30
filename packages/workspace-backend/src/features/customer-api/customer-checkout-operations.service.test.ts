@@ -170,7 +170,7 @@ describe("customerCheckoutOperationsLayer", () => {
       "REF1878"
     );
 
-    const { prepared, officePeople } = await Effect.runPromise(
+    const { prepared, reservationPeople } = await Effect.runPromise(
       Effect.gen(function* () {
         const operations = yield* CustomerCheckoutOperations;
         const prepared = yield* operations.preparePayState({
@@ -195,8 +195,9 @@ describe("customerCheckoutOperationsLayer", () => {
           paid: true,
           bookedCustomerId: customerId,
         });
-        const officePeople = yield* operations.findOfficePeople(orderId);
-        return { prepared, officePeople };
+        const reservationPeople =
+          yield* operations.findReservationPeople(orderId);
+        return { prepared, reservationPeople };
       }).pipe(
         Effect.provide(
           Layer.merge(
@@ -215,7 +216,7 @@ describe("customerCheckoutOperationsLayer", () => {
     expect(standingKind).toBe("linked");
     expect(contactEmail).toBe(accountEmail);
     expect(settlementPeeks).toBe(2);
-    expect(Option.isNone(officePeople)).toBe(true);
+    expect(Option.isNone(reservationPeople)).toBe(true);
     expect(database.statements.length).toBeGreaterThan(0);
   });
 
@@ -233,9 +234,9 @@ describe("customerCheckoutOperationsLayer", () => {
       database: database.layer,
     };
 
-    const officePeople = await Effect.runPromise(
+    const reservationPeople = await Effect.runPromise(
       Effect.flatMap(CustomerCheckoutOperations, (operations) =>
-        operations.findOfficePeople(orderId)
+        operations.findReservationPeople(orderId)
       ).pipe(
         Effect.provide(
           Layer.merge(
@@ -250,7 +251,7 @@ describe("customerCheckoutOperationsLayer", () => {
       )
     );
 
-    expect(Option.isNone(officePeople)).toBe(true);
+    expect(Option.isNone(reservationPeople)).toBe(true);
     expect(database.statements.length).toBeGreaterThan(0);
   });
 });

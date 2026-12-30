@@ -262,6 +262,7 @@ describe("change keys in operation inputs", () => {
 
     expect(keyed).toEqual([
       "administration.mutateReservationAccess requestId",
+      "administration.creditInvoice requestId",
       "administration.previewInvoice invoiceId",
       "administration.createInvoice invoiceId",
       "administration.createStandaloneAccessCode attemptId",

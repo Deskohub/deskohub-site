@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.47.0...dhw-v1.48.0) (2026-12-28)
+
+
+### Features
+
+* **dhw:** let staff mark an issued manual invoice as paid ([e954419](https://github.com/Deskohub/deskohub-site/commit/e954419c282f6cd918dc97667dd6d35fd9e68c79))
+
 ## [1.47.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.46.0...dhw-v1.47.0) (2026-12-27)
 
 

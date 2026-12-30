@@ -463,7 +463,10 @@ export const makeCheckoutPaymentRetry = <R>(
             .pipe(
               Effect.mapError(unavailable("Who is coming could not be read."))
             );
-          if (order.officeContactAttends !== null && Option.isNone(people)) {
+          if (
+            order.reservationContactAttends !== null &&
+            Option.isNone(people)
+          ) {
             return refused("details_unavailable");
           }
 

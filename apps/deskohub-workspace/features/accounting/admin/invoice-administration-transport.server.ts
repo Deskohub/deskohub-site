@@ -4,7 +4,10 @@ import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import type {
   AdministrationInvoiceCancellationInput,
   AdministrationInvoiceCreateInput,
+  AdministrationInvoicePartialCreditInput,
+  AdministrationInvoicePaymentInput,
 } from "@deskohub/workspace-admin-api";
+import { AdministrationCorrectiveDocumentId } from "@deskohub/workspace-admin-api";
 import { InvoiceSettlement } from "@deskohub/workspace-backend/features/accounting/invoice-settlement";
 import {
   decodeInvoiceAdministrationId,
@@ -13,6 +16,7 @@ import {
 import { invoiceBuyerSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { InvoiceArchiveError } from "@deskohub/workspace-domain/features/accounting/invoice-archive";
 import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import { InvoicePaymentError } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import {
   invoiceIdSchema,
   invoiceVariableSymbolSchema,
@@ -104,6 +108,10 @@ const detailFromWire = (detail: typeof AdminInvoiceDetail.Type) =>
         cancellationPlan: detail.cancellationPlan && {
           ...detail.cancellationPlan,
           passStaysActive: detail.cancellationPlan.passStaysActive ?? null,
+          partialCreditAllowed:
+            detail.cancellationPlan.partialCreditAllowed ?? false,
+          suggestedCreditAmount:
+            detail.cancellationPlan.suggestedCreditAmount ?? null,
         },
         buyer,
         settlement: settlementFromWire(detail.settlement),
@@ -187,6 +195,35 @@ export const getAdministrationInvoiceCorrectiveDocumentPdf = (
       Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
         client.getAdministrationInvoiceCorrectiveDocumentPdf({ invoiceId: id })
       ).pipe(Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId)))
+  );
+
+/** A partial credit note's PDF. */
+export const getAdministrationInvoicePartialCreditPdf = (
+  locale: SupportedLocale,
+  invoiceId: string,
+  creditNoteId: string
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) =>
+      invoices.getPartialCreditPdf(invoiceId, creditNoteId, adminUiScope)
+    ),
+    Effect.fnUntraced(function* (client) {
+      const id = yield* decodeInvoiceAdministrationId(invoiceId);
+      const partialCreditId = yield* Schema.decodeEffect(
+        AdministrationCorrectiveDocumentId
+      )(creditNoteId).pipe(
+        Effect.mapError(
+          () => new InvoiceAdministrationNotFoundError({ invoiceId })
+        )
+      );
+      return yield* client
+        .getAdministrationInvoicePartialCreditPdf({
+          invoiceId: id,
+          creditNoteId: partialCreditId,
+        })
+        .pipe(Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId)));
+    })
   );
 
 /**
@@ -409,6 +446,37 @@ export const cancelAdministrationInvoice = (
       )
   );
 
+/** Issues a partial credit note against a live invoice. */
+export const creditAdministrationInvoice = (
+  locale: SupportedLocale,
+  input: AdministrationInvoicePartialCreditInput & {
+    readonly invoiceId: string;
+  }
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.gen(function* () {
+      const { actor, source } = yield* currentAdministrationProvenance;
+      const invoices = yield* InvoiceAdministrationService;
+      return yield* invoices.credit({
+        ...input,
+        actor: { source, administrator: actor },
+      });
+    }).pipe(Effect.provide(localInvoiceAdministration)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(input.invoiceId), (id) =>
+        client.creditAdministrationInvoice({ ...input, invoiceId: id })
+      ).pipe(
+        Effect.flatMap(updateInvalidatedTags),
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(input.invoiceId),
+          AdminInvoicePartialCreditRejected: cancellationRejection(
+            input.invoiceId
+          ),
+        })
+      )
+  );
+
 /** Hides a cancelled invoice from the Admin UI. */
 export const archiveAdministrationInvoice = (
   locale: SupportedLocale,
@@ -436,6 +504,43 @@ export const archiveAdministrationInvoice = (
               new InvoiceArchiveError({
                 code,
                 invoiceId: invoiceIdSchema.make(invoiceId),
+                message,
+              })
+            ),
+        })
+      )
+  );
+
+/** Records that an invoice issued as unpaid was paid, and when. */
+export const markAdministrationInvoicePaid = (
+  locale: SupportedLocale,
+  input: AdministrationInvoicePaymentInput & { readonly invoiceId: string }
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.gen(function* () {
+      const { actor, source } = yield* currentAdministrationProvenance;
+      const invoices = yield* InvoiceAdministrationService;
+      return yield* invoices.markPaid({
+        ...input,
+        actor: { source, administrator: actor },
+      });
+    }).pipe(Effect.provide(localInvoiceAdministration)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(input.invoiceId), (id) =>
+        client.markAdministrationInvoicePaid({
+          invoiceId: id,
+          paidOn: input.paidOn,
+        })
+      ).pipe(
+        Effect.flatMap(updateInvalidatedTags),
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(input.invoiceId),
+          AdminInvoicePaymentRejected: ({ code, message }) =>
+            Effect.fail(
+              new InvoicePaymentError({
+                code,
+                invoiceId: invoiceIdSchema.make(input.invoiceId),
                 message,
               })
             ),

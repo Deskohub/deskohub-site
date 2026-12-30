@@ -137,7 +137,7 @@ export const makeOfficeE2ECases = ({
             )
           ),
         id: "checkout-office-paid-multi-day",
-        timeoutMs: config.timeouts.checkoutCase,
+        timeoutMs: config.timeouts.paidCheckoutCase,
       },
     ];
   });

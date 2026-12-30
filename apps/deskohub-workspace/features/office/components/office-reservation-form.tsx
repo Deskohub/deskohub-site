@@ -17,7 +17,7 @@ import {
   officeReservationSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
-import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import type { CheckoutPeopleSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { Option, Result, Schema } from "effect";
 import { useId, useMemo } from "react";
@@ -33,13 +33,6 @@ import { getWorkspaceOfficeProductTitle } from "@/features/checkout/product-cata
 import { getOfficeSeatsAmount } from "@/features/checkout/reservation-quote-office";
 import type { CanonicalPromotionCode } from "@/features/discounts";
 import { defaultPhoneRegion, type Locale, m } from "@/features/i18n";
-import {
-  getOfficePeopleSeats,
-  type OfficePeople,
-  type OfficePeopleIssue,
-  officePeopleSchema,
-  validateOfficePeople,
-} from "@/features/office/office-people";
 import { ReservationAdvertisedPrice } from "@/features/reservation/components/reservation-advertised-price";
 import {
   ReservationCheckoutForm,
@@ -58,6 +51,15 @@ import { ReservationFormLabel } from "@/features/reservation/components/reservat
 import { useAdvertisedOptionPrices } from "@/features/reservation/components/use-advertised-option-prices";
 import { useWatchedSelection } from "@/features/reservation/components/use-reservation-selection-url";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
+import { initialReservationPeople } from "@/features/reservation-invitees/components/reservation-people-editing";
+import { ReservationPeopleField } from "@/features/reservation-invitees/components/reservation-people-field";
+import {
+  getReservationPeopleSeats,
+  type ReservationPeople,
+  type ReservationPeopleIssue,
+  reservationPeopleSchema,
+  validateReservationPeople,
+} from "@/features/reservation-invitees/reservation-people";
 import { Button } from "@/shared/components/ui/button";
 import {
   FormControl,
@@ -67,8 +69,6 @@ import {
 } from "@/shared/components/ui/form";
 import { formatMoney } from "@/shared/money/money";
 import { OfficeDayCountInput } from "./office-day-count-input";
-import { initialOfficePeople } from "./office-people-editing";
-import { OfficePeopleField } from "./office-people-field";
 import { getOfficeReservationSelectionSummary } from "./office-reservation-selection-summary";
 import { useOfficeAvailability } from "./use-office-availability";
 import { useOfficeDayCountBounds } from "./use-office-day-count-bounds";
@@ -77,12 +77,12 @@ type OfficeReservationFormProps = {
   readonly checkoutSessionId?: CheckoutSessionId;
   readonly heldOfficePrice?: HeldOfficePrice;
   readonly checkoutCustomer: ReservationCheckoutCustomerForm;
-  readonly checkoutOfficeSelection?: CheckoutOfficeSelection;
+  readonly checkoutPeopleSelection?: CheckoutPeopleSelection;
   readonly seatCapacity: number;
   readonly initialAdvertisedPrices?: ReadonlyArray<PreloadedAdvertisedPrice>;
   readonly initialAvailability?: ReadonlyArray<PreloadedWorkspaceAvailability>;
   readonly initialValues: OfficeReservationInput & {
-    readonly people?: OfficePeople;
+    readonly people?: ReservationPeople;
   };
   readonly locale: Locale;
   readonly replacementToken?: string;
@@ -98,11 +98,11 @@ type OfficeReservationFormProps = {
 type OfficeReservationFormValues = OfficeReservationInput &
   ReservationEmailConfirmationValues & {
     /** A seat-only selection applied by WebMCP has no guest list. */
-    readonly people: OfficePeople | null;
+    readonly people: ReservationPeople | null;
   };
 
 type OfficeCheckoutFormData = OfficeReservationData & {
-  readonly people?: OfficePeople;
+  readonly people?: ReservationPeople;
 };
 
 const hasResolvedOfficeReservation = (
@@ -110,8 +110,8 @@ const hasResolvedOfficeReservation = (
 ): values is OfficeReservationData => "seats" in values;
 
 /** A people list the server would refuse, as the booking form words it. */
-const getOfficePeopleIssueError = (
-  issue: OfficePeopleIssue,
+const getReservationPeopleIssueError = (
+  issue: ReservationPeopleIssue,
   locale: Locale
 ) => {
   if (issue._tag === "NoPeople") {
@@ -130,7 +130,7 @@ const getOfficePeopleIssueError = (
     };
   }
   return {
-    type: officeInviteeRejectedErrorType[issue.reason],
+    type: reservationInviteeRejectedErrorType[issue.reason],
     message: {
       invalid: m.officePeopleInvalidEmail({}, { locale }),
       duplicate: m.officePeopleDuplicateEmail({}, { locale }),
@@ -139,7 +139,7 @@ const getOfficePeopleIssueError = (
   };
 };
 
-const officeInviteeRejectedErrorType = {
+const reservationInviteeRejectedErrorType = {
   invalid: "invitee-invalid",
   duplicate: "invitee-duplicate",
   // The list marks the invitee row that repeats the contact's email.
@@ -151,7 +151,7 @@ const officeInviteeRejectedErrorType = {
  * that someone is coming and fits, against the contact email once known, so
  * an invitee who turns out to be the contact sends the booker back to the list.
  */
-const withOfficePeopleCheck =
+const withReservationPeopleCheck =
   (
     resolver: Resolver<OfficeReservationInput, unknown, OfficeReservationData>,
     { locale, seatCapacity }: { locale: Locale; seatCapacity: number }
@@ -171,7 +171,7 @@ const withOfficePeopleCheck =
             values: {},
             errors: {
               ...result.errors,
-              people: getOfficePeopleIssueError(
+              people: getReservationPeopleIssueError(
                 { _tag: "OverCapacity", seatCapacity },
                 locale
               ),
@@ -179,7 +179,7 @@ const withOfficePeopleCheck =
           };
     }
 
-    const checked = validateOfficePeople(values.people, {
+    const checked = validateReservationPeople(values.people, {
       seatCapacity,
       contactEmail: values.email.trim() || undefined,
     });
@@ -192,7 +192,7 @@ const withOfficePeopleCheck =
       values: {},
       errors: {
         ...result.errors,
-        people: getOfficePeopleIssueError(checked.failure, locale),
+        people: getReservationPeopleIssueError(checked.failure, locale),
       },
     };
   };
@@ -201,7 +201,7 @@ const decodeSelection = Schema.decodeUnknownOption(
   officeReservationDetailsSchema
 );
 
-const officePeopleEqual = Schema.toEquivalence(officePeopleSchema);
+const reservationPeopleEqual = Schema.toEquivalence(reservationPeopleSchema);
 
 const getSelection = (
   startsOn: string | undefined,
@@ -223,7 +223,7 @@ const getSelection = (
 export function OfficeReservationForm({
   checkoutSessionId,
   checkoutCustomer,
-  checkoutOfficeSelection,
+  checkoutPeopleSelection,
   heldOfficePrice,
   seatCapacity,
   initialAdvertisedPrices = [],
@@ -235,17 +235,17 @@ export function OfficeReservationForm({
   today,
 }: OfficeReservationFormProps) {
   const initialPeople =
-    checkoutOfficeSelection?.kind === "seats"
+    checkoutPeopleSelection?.kind === "seats"
       ? null
-      : (checkoutOfficeSelection?.people ??
+      : (checkoutPeopleSelection?.people ??
         initialValues.people ??
-        initialOfficePeople);
+        initialReservationPeople);
   const form = useForm<
     OfficeReservationFormValues,
     unknown,
     OfficeCheckoutFormData
   >({
-    resolver: withOfficePeopleCheck(
+    resolver: withReservationPeopleCheck(
       effectSchemaResolver(officeReservationSchema(defaultPhoneRegion(locale))),
       { locale, seatCapacity }
     ),
@@ -253,9 +253,11 @@ export function OfficeReservationForm({
       ...initialValues,
       people: initialPeople,
       seats:
-        checkoutOfficeSelection?.kind === "seats"
-          ? checkoutOfficeSelection.seats
-          : getOfficePeopleSeats(initialPeople ?? initialOfficePeople),
+        checkoutPeopleSelection?.kind === "seats"
+          ? checkoutPeopleSelection.seats
+          : getReservationPeopleSeats(
+              initialPeople ?? initialReservationPeople
+            ),
     },
     mode: "onBlur",
     reValidateMode: "onChange",
@@ -307,7 +309,7 @@ export function OfficeReservationForm({
     people === initialPeople ||
     (people != null &&
       initialPeople != null &&
-      officePeopleEqual(people, initialPeople));
+      reservationPeopleEqual(people, initialPeople));
   const heldSummary =
     heldOfficePrice &&
     selection?.startsOn === heldOfficePrice.startsOn &&
@@ -471,7 +473,7 @@ export function OfficeReservationForm({
                   </p>
                   <Button
                     onClick={() => {
-                      field.onChange(initialOfficePeople);
+                      field.onChange(initialReservationPeople);
                       form.setValue("seats", 1, { shouldDirty: true });
                     }}
                     type="button"
@@ -484,7 +486,7 @@ export function OfficeReservationForm({
                   )}
                 </div>
               ) : (
-                <OfficePeopleField
+                <ReservationPeopleField
                   contact={
                     contactEmail
                       ? { name: contactName, email: contactEmail }
@@ -492,7 +494,7 @@ export function OfficeReservationForm({
                   }
                   error={
                     fieldState.error?.type ===
-                    officeInviteeRejectedErrorType.contact
+                    reservationInviteeRejectedErrorType.contact
                       ? undefined
                       : fieldState.error?.message
                   }
@@ -501,7 +503,7 @@ export function OfficeReservationForm({
                   locale={locale}
                   onChange={(people) => {
                     field.onChange(people);
-                    form.setValue("seats", getOfficePeopleSeats(people), {
+                    form.setValue("seats", getReservationPeopleSeats(people), {
                       shouldDirty: true,
                     });
                   }}

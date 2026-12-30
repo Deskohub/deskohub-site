@@ -56,9 +56,11 @@ export const changedRecordSources = {
     ["reservationId"],
 
   "administration.createInvoice": ["invoiceId"],
+  "administration.creditInvoice": ["invoiceId"],
   "administration.resendInvoice": ["invoiceId"],
   "administration.cancelInvoice": ["invoiceId"],
   "administration.archiveInvoice": ["invoiceId"],
+  "administration.markInvoicePaid": ["invoiceId"],
 
   "administration.createStandaloneAccessCode": ["attemptId"],
 
@@ -178,9 +180,11 @@ export const changeAnswers = {
   "administration.mutateReservationAccess.confirm-provider-credential-removed":
     "reports-its-verdict",
   "administration.createInvoice": "reports-its-verdict",
+  "administration.creditInvoice": "reports-its-verdict",
   "administration.resendInvoice": "reports-its-verdict",
   "administration.cancelInvoice": "reports-its-verdict",
   "administration.archiveInvoice": "reports-its-verdict",
+  "administration.markInvoicePaid": "reports-its-verdict",
   "administration.createStandaloneAccessCode": "reports-its-verdict",
   "administration.renameSession": "reports-its-verdict",
   "administration.revokeSession": "reports-its-verdict",
@@ -434,6 +438,7 @@ export const administrationRpcs = {
   "AdminInvoices.getInvoice": "read",
   "AdminInvoices.getInvoiceBreadcrumb": "read",
   "AdminInvoices.getInvoiceCorrectiveDocumentPdf": "read",
+  "AdminInvoices.getInvoicePartialCreditPdf": "read",
   "AdminInvoices.getInvoiceCreationDefaults": "read",
   "AdminInvoices.getInvoicePdf": "read",
   "AdminInvoices.getInvoicePreviewPdf": "read",
@@ -444,6 +449,8 @@ export const administrationRpcs = {
   "AdminInvoices.archiveInvoice": "change",
   "AdminInvoices.cancelInvoice": "change",
   "AdminInvoices.createInvoice": "change",
+  "AdminInvoices.creditInvoice": "change",
+  "AdminInvoices.markInvoicePaid": "change",
   "AdminInvoices.resendInvoice": "change",
 
   "AdminPasses.getPass": "read",

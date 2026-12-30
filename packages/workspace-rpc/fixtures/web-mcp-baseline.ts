@@ -8,10 +8,12 @@ const Money = Schema.Struct({ amount: Schema.Finite, currency: Schema.String });
 const schemas = {
   request: Schema.Struct({
     input: Schema.Json,
-    release: Schema.Struct({
-      coworkPasses: Schema.Boolean,
-      overnight: Schema.Boolean,
-    }),
+    release: Schema.optionalKey(
+      Schema.Struct({
+        coworkPasses: Schema.Boolean,
+        overnight: Schema.Boolean,
+      })
+    ),
   }),
   success: Schema.Union([
     Schema.TaggedStruct("Quoted", {

@@ -5,10 +5,6 @@ import {
 } from "@deskohub/email";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import {
-  type PaymentAttemptId,
-  paymentAttemptIdSchema,
-} from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
@@ -24,6 +20,7 @@ import {
 import { Effect, Schema } from "effect";
 import {
   UnlimitedRenewalFailureEmail,
+  type UnlimitedRenewalFailureOutcome,
   unlimitedRenewalFailureEmailSubject,
 } from "../../../emails/unlimited-renewal-failure";
 import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react-email";
@@ -31,7 +28,6 @@ import { deploymentStageConfig } from "../../../shared/deployment/deployment-sta
 
 const failureMetadata = Schema.Struct({
   orderId: orderIdSchema,
-  paymentAttemptId: paymentAttemptIdSchema,
   renewalOn: plainDateStringSchema,
 });
 
@@ -41,14 +37,17 @@ export const unlimitedRenewalFailureEmailKind = {
 } satisfies EmailKind<typeof failureMetadata.Type>;
 
 export const unlimitedRenewalFailureEmailIdempotencyKey = (
-  scheduledOrderId: OrderId
-) => `unlimited-renewal-payment-failure:${scheduledOrderId}`;
+  agreementId: string,
+  renewalOn: PlainDate,
+  outcome: UnlimitedRenewalFailureOutcome
+) => `unlimited-renewal-failure:${agreementId}:${renewalOn}:${outcome}`;
 
 export const sendUnlimitedRenewalFailureEmail = Effect.fn(
   "sendUnlimitedRenewalFailureEmail"
 )(function* (input: {
   readonly orderId: OrderId;
-  readonly paymentAttemptId: PaymentAttemptId;
+  readonly agreementId: string;
+  readonly outcome: UnlimitedRenewalFailureOutcome;
   readonly renewalOn: PlainDate;
   readonly amount: Money;
   readonly recipient: EmailRecipient;
@@ -60,6 +59,7 @@ export const sendUnlimitedRenewalFailureEmail = Effect.fn(
   const rendered = yield* renderWorkspaceEmail(
     <UnlimitedRenewalFailureEmail
       locale={input.locale}
+      outcome={input.outcome}
       orderId={input.orderId}
       renewalOn={input.renewalOn}
       amount={input.amount}
@@ -71,11 +71,14 @@ export const sendUnlimitedRenewalFailureEmail = Effect.fn(
     ...rendered,
     from: defaultFrom,
     to: input.recipient,
-    subject: unlimitedRenewalFailureEmailSubject({ locale: input.locale }),
-    idempotencyKey: unlimitedRenewalFailureEmailIdempotencyKey(input.orderId),
+    subject: unlimitedRenewalFailureEmailSubject(input),
+    idempotencyKey: unlimitedRenewalFailureEmailIdempotencyKey(
+      input.agreementId,
+      input.renewalOn,
+      input.outcome
+    ),
     ...emailKindTags(unlimitedRenewalFailureEmailKind, {
       orderId: input.orderId,
-      paymentAttemptId: input.paymentAttemptId,
       renewalOn: input.renewalOn,
       deploymentEnvironment: yield* deploymentStageConfig.pipe(Effect.orDie),
     }),

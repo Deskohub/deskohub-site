@@ -1,6 +1,7 @@
 import {
   type AdministrationBookingQueryType,
   AdministrationCanonicalPromotionCode,
+  AdministrationCorrectiveDocumentId,
   type AdministrationCustomerQueryType,
   AdministrationDiscountCodeId,
   type AdministrationDiscountDefinitionInputType,
@@ -56,6 +57,7 @@ import {
   makeCliAuthenticationVerifier,
   WORKSPACE_SITE_TIME_ZONE,
 } from "@deskohub/workspace-admin-api";
+import { administrationCalendarDate } from "@deskohub/workspace-admin-api/calendar-date";
 import {
   BigDecimal,
   Clock,
@@ -121,12 +123,17 @@ import {
   formatInvoiceArchiveOutput,
   formatInvoiceCancellation,
   formatInvoiceCancellationOutput,
+  formatInvoicePartialCredit,
+  formatInvoicePartialCreditOutput,
+  formatInvoicePaymentOutput,
+  formatInvoicePaymentPrompt,
   formatInvoiceResendOutput,
   formatReservationInvoiceOutput,
   formatRestorationInvoiceOutput,
   getInvoiceSourceLabel,
   getInvoiceStateLabel,
   planInvoiceCancellation,
+  planInvoicePartialCredit,
   planReservationInvoiceConsequences,
   planRestorationInvoiceConsequence,
 } from "./invoice-output";
@@ -1172,6 +1179,16 @@ const invoicesGetCommand = Command.make(
         for (const line of invoice.lines) {
           yield* Console.log(`${line.description}\t${line.price}`);
         }
+        if (invoice.partialCredits && invoice.partialCredits.length > 0) {
+          if (invoice.cancellation === null && invoice.remainingAmount) {
+            yield* Console.log(
+              `Remaining balance: ${invoice.remainingAmount} ${invoice.currency}`
+            );
+          }
+          for (const credit of invoice.partialCredits) {
+            yield* Console.log(formatInvoicePartialCredit(credit));
+          }
+        }
         if (invoice.cancellation !== null) {
           yield* Console.log(formatInvoiceCancellation(invoice.cancellation));
         }
@@ -1323,10 +1340,45 @@ const invoicesDownloadCommand = Command.make(
         "Download the credit note of a cancelled invoice instead"
       )
     ),
+    creditNote: Flag.String("credit-note").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Download a partial credit note PDF by its credit note ID instead"
+      )
+    ),
   },
-  ({ corrective, invoiceId, output }) =>
+  ({ corrective, creditNote, invoiceId, output }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
+        const creditNoteIdOption = Option.getOrUndefined(creditNote);
+        if (corrective && creditNoteIdOption !== undefined) {
+          return yield* new InvalidMutationInputError({
+            message: "Pass either --corrective or --credit-note, not both.",
+          });
+        }
+        if (creditNoteIdOption !== undefined) {
+          const creditNoteId = yield* Schema.decodeUnknownEffect(
+            AdministrationCorrectiveDocumentId,
+            { reportInput: true }
+          )(creditNoteIdOption);
+          const pdf = yield* api.getInvoicePartialCreditPdf(
+            accessToken,
+            invoiceId,
+            creditNoteId
+          );
+          const path = Option.getOrElse(
+            output,
+            () => `${invoiceId}-credit-note-${creditNoteId}.pdf`
+          );
+          const fileSystem = yield* FileSystem.FileSystem;
+          yield* fileSystem.writeFile(path, pdf);
+          yield* Console.log(
+            json
+              ? JSON.stringify({ invoiceId, creditNoteId, path })
+              : `Downloaded partial credit note ${creditNoteId} of invoice ${invoiceId} to ${path}.`
+          );
+          return;
+        }
         const pdf = corrective
           ? yield* api.getInvoiceCorrectiveDocumentPdf(accessToken, invoiceId)
           : yield* api.getInvoicePdf(accessToken, invoiceId);
@@ -1345,7 +1397,7 @@ const invoicesDownloadCommand = Command.make(
     )
 ).pipe(
   Command.withDescription(
-    "Download an invoice PDF, or a cancelled invoice's credit note"
+    "Download an invoice PDF, a cancellation credit note, or a partial credit note"
   )
 );
 
@@ -1473,6 +1525,74 @@ const invoicesCancelCommand = Command.make(
   )
 );
 
+const invoicesCreditCommand = Command.make(
+  "credit",
+  {
+    invoiceId: Argument.String("invoice-id").pipe(
+      Argument.withSchema(AdministrationInvoiceId)
+    ),
+    amount: Flag.String("amount").pipe(
+      Flag.withDescription(
+        "Positive decimal amount to credit off the invoice (below the remaining balance)"
+      )
+    ),
+    requestId: Flag.String("request-id").pipe(
+      Flag.optional,
+      Flag.withDescription("Optional idempotency key for retrying this credit")
+    ),
+    yes: confirmationFlag,
+  },
+  ({ amount, invoiceId, requestId, yes }) =>
+    runAuthenticatedCommand((api, accessToken, json) =>
+      Effect.gen(function* () {
+        const invoice = yield* api.getInvoice(accessToken, invoiceId);
+        if (invoice.cancellation !== null) {
+          return yield* new InvalidMutationInputError({
+            message: `Invoice ${invoice.invoiceNumber} is already cancelled.`,
+          });
+        }
+        const plan = invoice.cancellationPlan;
+        if (plan === null) {
+          return yield* new InvalidMutationInputError({
+            message:
+              "This Workspace can't issue partial credit notes yet. Update the server or use the Admin UI.",
+          });
+        }
+        const planned = planInvoicePartialCredit({
+          invoiceNumber: invoice.invoiceNumber,
+          currency: invoice.currency,
+          creditedAmount: amount.trim(),
+          requestId: Option.getOrUndefined(requestId),
+          plan,
+        });
+        const confirmed = yield* confirmChangeShowingConsequences(
+          "administration.creditInvoice",
+          yes,
+          json,
+          planned.prompt
+        );
+        if (!confirmed) {
+          yield* reportCancellation(json);
+          return;
+        }
+        const result = yield* api.creditInvoice(
+          accessToken,
+          invoiceId,
+          planned.input
+        );
+        yield* Console.log(
+          json
+            ? JSON.stringify(result)
+            : formatInvoicePartialCreditOutput(invoice.invoiceNumber, result)
+        );
+      })
+    )
+).pipe(
+  Command.withDescription(
+    "Issue a partial credit note against a live invoice without cancelling it"
+  )
+);
+
 const invoicesArchiveCommand = Command.make(
   "archive",
   {
@@ -1509,17 +1629,62 @@ const invoicesArchiveCommand = Command.make(
   )
 );
 
+const invoicesMarkPaidCommand = Command.make(
+  "mark-paid",
+  {
+    invoiceId: Argument.String("invoice-id").pipe(
+      Argument.withSchema(AdministrationInvoiceId)
+    ),
+    paidOn: Flag.String("paid-on").pipe(
+      Flag.withSchema(administrationCalendarDate),
+      Flag.withDescription("Date the customer paid (YYYY-MM-DD)")
+    ),
+    yes: confirmationFlag,
+  },
+  ({ invoiceId, paidOn, yes }) =>
+    runAuthenticatedCommand((api, accessToken, json) =>
+      Effect.gen(function* () {
+        const invoice = yield* api.getInvoice(accessToken, invoiceId);
+        const confirmed = yield* confirmChange(
+          "administration.markInvoicePaid",
+          yes,
+          json,
+          formatInvoicePaymentPrompt(invoice, paidOn)
+        );
+        if (!confirmed) {
+          yield* reportCancellation(json);
+          return;
+        }
+        const result = yield* api.markInvoicePaid(accessToken, invoiceId, {
+          paidOn,
+        });
+        yield* Console.log(
+          json
+            ? JSON.stringify(result)
+            : formatInvoicePaymentOutput(invoice.invoiceNumber, result)
+        );
+      })
+    )
+).pipe(
+  Command.withDescription(
+    "Mark a manual invoice issued as unpaid as paid on a date"
+  )
+);
+
 const invoicesOperationBindings = defineDhwOperationBindings({
   "administration.listInvoices": invoicesListCommand,
   "administration.getInvoice": invoicesGetCommand,
   "administration.getInvoicePdf": invoicesDownloadCommand,
   "administration.getInvoiceCorrectiveDocumentPdf": invoicesDownloadCommand,
+  "administration.getInvoicePartialCreditPdf": invoicesDownloadCommand,
   "administration.getInvoiceCreationDefaults": invoicesDefaultsCommand,
   "administration.previewInvoice": invoicesPreviewCommand,
   "administration.createInvoice": invoicesCreateCommand,
   "administration.resendInvoice": invoicesResendCommand,
   "administration.cancelInvoice": invoicesCancelCommand,
+  "administration.creditInvoice": invoicesCreditCommand,
   "administration.archiveInvoice": invoicesArchiveCommand,
+  "administration.markInvoicePaid": invoicesMarkPaidCommand,
 });
 const invoicesCommand = commandGroup(
   "invoices",

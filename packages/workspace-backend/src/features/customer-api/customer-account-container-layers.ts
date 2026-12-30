@@ -125,7 +125,9 @@ export const CustomerAccountContainerLayers = Layer.effect(
         roleGrants: AccountRoleGrants.Default.pipe(Layer.provide(container)),
         accountDeletion: Layer.succeedContext(accountDeletion),
         analyticsConsentLedger: AnalyticsConsentLedger.Default.pipe(
-          Layer.provide(container)
+          Layer.provide(
+            Layer.merge(container, StandaloneFeatureFlagSourcesLayer)
+          )
         ),
         analyticsPersonAnonymisation:
           AnalyticsPersonAnonymisation.RequestedFromWebsite,

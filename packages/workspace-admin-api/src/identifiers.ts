@@ -182,3 +182,11 @@ export const AdministrationInvoiceId = Schema.String.check(Schema.isUUID())
   .pipe(Schema.brand("AdministrationInvoiceId"))
   .annotate({ identifier: "AdministrationInvoiceId" });
 export type AdministrationInvoiceId = typeof AdministrationInvoiceId.Type;
+
+export const AdministrationCorrectiveDocumentId = Schema.String.check(
+  Schema.isUUID()
+)
+  .pipe(Schema.brand("AdministrationCorrectiveDocumentId"))
+  .annotate({ identifier: "AdministrationCorrectiveDocumentId" });
+export type AdministrationCorrectiveDocumentId =
+  typeof AdministrationCorrectiveDocumentId.Type;

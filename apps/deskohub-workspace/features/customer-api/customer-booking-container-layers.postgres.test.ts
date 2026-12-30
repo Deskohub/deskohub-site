@@ -767,7 +767,7 @@ describe.skipIf(!suiteDatabase)(
       expect(signedOutStanding).toEqual({ kind: "signed-out" });
       expect(host.builds.dotypos).toBe(0);
 
-      const officePeople = await Effect.runPromise(
+      const reservationPeople = await Effect.runPromise(
         Effect.gen(function* () {
           const operations = yield* CustomerCheckoutOperations.pipe(
             Effect.provide(
@@ -776,10 +776,10 @@ describe.skipIf(!suiteDatabase)(
               )
             )
           );
-          return yield* operations.findOfficePeople(seededReservation.id);
+          return yield* operations.findReservationPeople(seededReservation.id);
         }).pipe(Effect.provide(host.requestScope))
       );
-      expect(Option.isNone(officePeople)).toBe(true);
+      expect(Option.isNone(reservationPeople)).toBe(true);
       expect(host.builds.dotypos).toBe(0);
       expect(host.builds.calendar).toBe(0);
 

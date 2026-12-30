@@ -21,7 +21,7 @@ import {
   getTableBookingOrder,
   restoreTableBookingPeople,
   tableBookingFormSchema,
-  toSubmittedOfficePeople,
+  toSubmittedReservationPeople,
 } from "@/features/team-table/table-booking-form-values";
 import type { TableBookingSelection } from "@/features/team-table/table-booking-selection";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -409,7 +409,7 @@ test("keeps all seats through checkout and restoration while excluding opted-out
   };
   const decode = Schema.decodeUnknownSync(tableBookingFormSchema(locale));
   const values = decode(input);
-  const recipients = toSubmittedOfficePeople(values.people);
+  const recipients = toSubmittedReservationPeople(values.people);
   expect(recipients).toEqual({ contactAttends: true, invitees: [guest] });
   const order = getTableBookingOrder(values);
   expect(order.seats).toBe(4);
@@ -420,7 +420,7 @@ test("keeps all seats through checkout and restoration while excluding opted-out
     false,
     false,
   ]);
-  expect(toSubmittedOfficePeople(restored)).toEqual(recipients);
+  expect(toSubmittedReservationPeople(restored)).toEqual(recipients);
   expect(() => decode({ ...input, email: "" })).toThrow();
   expect(() => decode({ ...input, people })).toThrow();
   for (const email of [guest, booker, "invalid"]) {

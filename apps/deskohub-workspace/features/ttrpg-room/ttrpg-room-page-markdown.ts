@@ -13,34 +13,26 @@ import {
   markdownLink,
   markdownParagraph,
 } from "@/shared/markdown/markdown";
-import { getTtrpgRooms } from "./ttrpg-rooms";
+import { getTtrpgRoom } from "./ttrpg-room";
 
 /**
- * The TTRPG room page as Markdown: the lead, each room a section, then the
- * notes on longer sessions and on choosing a room.
+ * The TTRPG room page as Markdown: the lead, the room, then the notes on
+ * longer sessions and on whether the room fits.
  */
 export const ttrpgRoomPageMarkdown = (
   locale: Locale,
   { isPublished }: Pick<PublicPageMarkdownSources, "isPublished">
-): Effect.Effect<MarkdownBlocks> =>
-  Effect.succeed([
+): Effect.Effect<MarkdownBlocks> => {
+  const room = getTtrpgRoom(locale);
+
+  return Effect.succeed([
     markdownHeading(1, m.ttrpgRoomHeroTitle({}, { locale })),
     markdownParagraph(m.ttrpgRoomHeroLead({}, { locale })),
-    ...getTtrpgRooms(locale).flatMap((room) => [
-      markdownHeading(2, room.title),
-      markdownParagraph(room.eyebrow),
-      markdownParagraph(room.seats),
-      markdownParagraph(room.description),
-      // A Workspace room links by path, a Bar room by its full URL.
-      markdownParagraph(
-        markdownLink(
-          room.href.startsWith("/")
-            ? getWorkspacePageUrl(room.href)
-            : room.href,
-          room.cta
-        )
-      ),
-    ]),
+    markdownHeading(2, room.title),
+    markdownParagraph(room.eyebrow),
+    markdownParagraph(room.seats),
+    markdownParagraph(room.description),
+    markdownParagraph(markdownLink(getWorkspacePageUrl(room.href), room.cta)),
     markdownHeading(2, m.ttrpgRoomGalleryTitle({}, { locale })),
     markdownParagraph(m.ttrpgRoomGalleryText({}, { locale })),
     markdownParagraph(
@@ -67,3 +59,4 @@ export const ttrpgRoomPageMarkdown = (
         ]
       : []),
   ]);
+};

@@ -71,6 +71,16 @@ Only `db/schema/migration-schema.ts`, which drizzle-kit reads, declares the colu
 
 The Neon/Vercel integration creates and deletes Workspace preview branches for the PR lifecycle. Keep its automatic obsolete-branch deletion on. E2E and other repository workflows must not expire or delete integration-owned branches.
 
+The integration removes a preview database only after its Git branch is gone, and only when the next preview deployment of any branch starts. A production deployment doesn't trigger it. Expect minutes on a busy day and hours on a quiet one, so a database that outlives its branch isn't yet a fault.
+
+GitHub deletes the branch of a PR it marks as merged. `.github/workflows/close-merged-pull-requests.yml` covers PRs that reached `main` through another PR, such as a combined release: after each push to `main` it points open PRs based on such a branch at `main`, deletes the branch at the exact commit it checked, then closes the PR and comments. It never touches Neon. `scripts/close-merged-pull-requests.ts` holds the rules. When you change them, keep these properties:
+
+- Skip a PR that has an unmerged commit, or that merged nothing of its own: a new, empty or force-pushed PR can also be fully in `main`.
+- Skip `main`, `e2e/nightly`, release-please, protected and fork branches. Add any new long-lived branch that is normally fully in `main` to `isKeptBranch`.
+- Delete the branch before closing its PR, so a push during the check leaves the PR open.
+
+It doesn't cover branches without an open PR. Preview what it would do from an up-to-date clone with `DRY_RUN=1 GITHUB_REPOSITORY=Deskohub/deskohub-site GH_TOKEN="$(gh auth token)" bun scripts/close-merged-pull-requests.ts`.
+
 The PR's implementer owns its Neon preview and has standing authorization to manage it. When a regenerated migration replaces one already applied there, confirm the branch ID matches the open PR's non-primary `preview/<internal-head-ref>` branch. Wait for any active E2E lease on the branch to release, then reset it to its parent. The reset discards preview-local changes. Verify the stale schema is gone, then migrate and test the new revision through Workspace E2E.
 
 `.github/workflows/workspace-e2e.yml` migrates each preview before E2E. When you change that flow, keep these properties:
