@@ -40,8 +40,8 @@ const attempt: ProviderPaymentAttempt = {
   refundTargetValue: null,
   refundedAmountValue: null,
   refundedAt: null,
-  refundOperationCount: null,
-  refundedAtSource: null,
+  soleRefundAmountValue: null,
+  soleRefundedAt: null,
   amount: { value: 35_000, exponent: 2, currency: "CZK" },
   securityToken: "security-token",
   providerRedirectUrl: "https://provider.example/pay",
@@ -136,8 +136,7 @@ describe("PaymentRefundService", () => {
         id: "attempt-id",
         refundedAmountValue: 35_000,
         refundedAt: Temporal.Instant.from("2026-10-05T08:30:00Z"),
-        refundedAtSource: "provider",
-        refundOperationCount: 1,
+        soleProviderRefund: true,
       })
     );
   });
@@ -176,12 +175,11 @@ describe("PaymentRefundService", () => {
       const [recorded] = recordRefund.mock.calls[0] ?? [];
       expect(recorded?.refundedAmountValue).toBe(35_000);
       expect(recorded?.refundedAt).toEqual(recorded?.recordedAt);
-      expect(recorded?.refundedAtSource).toBe("recorded");
-      expect(recorded?.refundOperationCount).toBe(1);
+      expect(recorded?.soleProviderRefund).toBe(false);
     });
   }
 
-  test("records unknown refundOperationCount and recorded timestamp source on void return", async () => {
+  test("marks soleProviderRefund false on void return and on multiple refunds", async () => {
     const recordRefund = mock<IPaymentRefundRepository["recordRefund"]>(() =>
       Effect.succeed("recorded" as const)
     );
@@ -210,8 +208,40 @@ describe("PaymentRefundService", () => {
     expect(result).toBe("recorded");
     const [recorded] = recordRefund.mock.calls[0] ?? [];
     expect(recorded?.refundedAmountValue).toBe(35_000);
-    expect(recorded?.refundedAtSource).toBe("recorded");
-    expect(recorded?.refundOperationCount).toBeNull();
+    expect(recorded?.soleProviderRefund).toBe(false);
+
+    const recordMultiple = mock<IPaymentRefundRepository["recordRefund"]>(() =>
+      Effect.succeed("recorded" as const)
+    );
+    const runMultiple = await buildService({
+      getOrder: () =>
+        Effect.succeed({
+          ...refundedOrder,
+          operations: [
+            {
+              operationId: NexiOperationIdSchema.make("ref-1"),
+              operationType: "REFUND",
+              operationResult: "EXECUTED",
+              operationTime: "2026-10-05T08:30:00Z",
+              amount: "15000",
+            },
+            {
+              operationId: NexiOperationIdSchema.make("ref-2"),
+              operationType: "REFUND",
+              operationResult: "EXECUTED",
+              operationTime: "2026-10-06T08:30:00Z",
+              amount: "20000",
+            },
+          ],
+        }),
+      recordRefund: recordMultiple,
+    });
+    expect(
+      await runMultiple((service) => service.reconcileAttempt(candidate))
+    ).toBe("recorded");
+    const [multiRecorded] = recordMultiple.mock.calls[0] ?? [];
+    expect(multiRecorded?.refundedAmountValue).toBe(35_000);
+    expect(multiRecorded?.soleProviderRefund).toBe(false);
   });
 
   test("leaves the attempt untouched while Nexi shows no successful refund", async () => {

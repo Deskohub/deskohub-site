@@ -3,11 +3,9 @@ import {
   externalPaymentProviders,
   type PaymentAttemptState,
   type PaymentRefundState,
-  type PaymentRefundTimestampSource,
   paymentAttemptStates,
   paymentProviders,
   paymentRefundStates,
-  paymentRefundTimestampSources,
 } from "@deskohub/workspace-domain/features/checkout/payment-attempt-states";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -107,16 +105,17 @@ export const paymentAttempts = pgTable(
     /** Time of the latest successful Nexi refund. */
     refundedAt: instant("refunded_at"),
     /**
-     * Number of successful provider refund operations recorded on this attempt
-     * (null when unknown, such as rows written before tracking or manual Fio clicks).
+     * Amount (in minor units) of the payment's sole provider-reported refund.
+     * Set alongside `soleRefundedAt` only when the provider reports a single
+     * refund with its own timestamp and no different, smaller refund was
+     * recorded before; cleared otherwise. A credit note accepts the proof only
+     * when these still equal `refunded_amount_value` and `refunded_at`, so
+     * writes from older releases that change the total invalidate it
+     * automatically.
      */
-    refundOperationCount: integer("refund_operation_count"),
-    /**
-     * Whether `refunded_at` came from the payment provider (`provider`) or
-     * fell back to our reconciliation poll time (`recorded`); null when unknown.
-     */
-    refundedAtSource:
-      text("refunded_at_source").$type<PaymentRefundTimestampSource>(),
+    soleRefundAmountValue: integer("sole_refund_amount_value"),
+    /** Provider timestamp of the payment's sole refund (paired with `soleRefundAmountValue`). */
+    soleRefundedAt: instant("sole_refunded_at"),
     /**
      * When a scheduled job last claimed this attempt to check Nexi, whatever
      * the outcome: a paid attempt for a refund, one that ended unpaid for a
@@ -160,12 +159,8 @@ export const paymentAttempts = pgTable(
       sql`(${t.refundState} = 'refunded' and ${t.refundedAmountValue} > 0 and ${t.refundedAt} is not null) or (${t.refundState} = 'required' and ${t.refundTargetValue} is not null and ${t.refundedAmountValue} > 0 and ${t.refundedAmountValue} < ${t.refundTargetValue} and ${t.refundedAt} is not null) or (${t.refundState} <> 'refunded' and ${t.refundedAmountValue} is null and ${t.refundedAt} is null)`
     ),
     check(
-      "payment_attempts_refund_operation_count_check",
-      sql`${t.refundOperationCount} is null or (${t.refundedAmountValue} is not null and ${t.refundOperationCount} > 0)`
-    ),
-    check(
-      "payment_attempts_refunded_at_source_check",
-      sql`${t.refundedAtSource} is null or (${t.refundedAt} is not null and ${t.refundedAtSource} in (${quotedSqlList(paymentRefundTimestampSources)}))`
+      "payment_attempts_sole_refund_check",
+      sql`(${t.soleRefundAmountValue} is null and ${t.soleRefundedAt} is null) or (${t.soleRefundAmountValue} is not null and ${t.soleRefundAmountValue} > 0 and ${t.soleRefundedAt} is not null)`
     ),
     check(
       "payment_attempts_refund_target_check",

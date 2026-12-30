@@ -22,17 +22,6 @@ export const paymentRefundStates = [
 
 export type PaymentRefundState = (typeof paymentRefundStates)[number];
 
-/**
- * Where `payment_attempts.refunded_at` came from:
- * - `provider`: a timestamp reported by the payment provider itself;
- * - `recorded`: the time Workspace polled/recorded the refund because the
- *   provider omitted or sent an unparseable timestamp.
- */
-export const paymentRefundTimestampSources = ["provider", "recorded"] as const;
-
-export type PaymentRefundTimestampSource =
-  (typeof paymentRefundTimestampSources)[number];
-
 export const externalPaymentProviders = ["nexi", "mock", "fio"] as const;
 
 export const paymentProviders = [

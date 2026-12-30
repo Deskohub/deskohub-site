@@ -133,7 +133,8 @@ describe.skipIf(!testDatabase)(
         notices,
         InvoiceCancellationService.Default.pipe(
           Layer.provide(Layer.mergeAll(base, notices))
-        )
+        ),
+        PaymentRefundRepository.Default.pipe(Layer.provide(getDb().layer))
       );
     };
 
@@ -157,8 +158,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: attemptBefore?.amountValue ?? 0,
             refundedAt: refundInstant,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: attemptBefore?.amountValue ?? 0,
+            soleRefundedAt: refundInstant,
           })
           .where(eq(paymentAttempts.id, beforePaid.paymentAttemptId))
       );
@@ -324,8 +325,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: 100_000,
             refundedAt: firstRefundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: 100_000,
+            soleRefundedAt: firstRefundAt,
           })
           .where(eq(paymentAttempts.id, attemptId))
       );
@@ -373,7 +374,7 @@ describe.skipIf(!testDatabase)(
       expect(secondDoc?.settlement).toBe("refund_due");
       expect(secondDoc?.refundedAt).toBeUndefined();
 
-      // Completing a second refund up to 3500.00 CZK (refundOperationCount = 2) on 2026-11-15:
+      // Completing a second refund up to 3500.00 CZK on 2026-11-15 clears sole-refund proof:
       const fullRefundAt = Temporal.Instant.from("2026-11-15T15:00:00Z");
       await Effect.runPromise(
         db
@@ -383,8 +384,8 @@ describe.skipIf(!testDatabase)(
             refundTargetValue: null,
             refundedAmountValue: 350_000,
             refundedAt: fullRefundAt,
-            refundOperationCount: 2,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: null,
+            soleRefundedAt: null,
           })
           .where(eq(paymentAttempts.id, attemptId))
       );
@@ -786,8 +787,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: 350_000,
             refundedAt: refundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: 350_000,
+            soleRefundedAt: refundAt,
           })
           .where(eq(paymentAttempts.id, fullAttempt.id))
       );
@@ -798,8 +799,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: 100_000,
             refundedAt: refundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: 100_000,
+            soleRefundedAt: refundAt,
           })
           .where(eq(paymentAttempts.id, partialAttempt.id))
       );
@@ -1141,8 +1142,7 @@ describe.skipIf(!testDatabase)(
             refundedAmountValue: 100_000,
             refundedAt: refund1At,
             recordedAt: refund1At,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleProviderRefund: true,
           })
         ).pipe(Effect.provide(serviceLayer))
       );
@@ -1153,8 +1153,7 @@ describe.skipIf(!testDatabase)(
             refundedAmountValue: 150_000,
             refundedAt: refund2At,
             recordedAt: refund2At,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleProviderRefund: true,
           })
         ).pipe(Effect.provide(serviceLayer))
       );
@@ -1209,8 +1208,7 @@ describe.skipIf(!testDatabase)(
             refundedAmountValue: 100_000,
             refundedAt: earlierRefundAt,
             recordedAt: earlierRefundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleProviderRefund: true,
           })
         ).pipe(Effect.provide(serviceLayer))
       );
@@ -1295,8 +1293,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: attempt.amountValue,
             refundedAt: refundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: attempt.amountValue,
+            soleRefundedAt: refundAt,
           })
           .where(eq(paymentAttempts.id, issued.paymentAttemptId))
       );
@@ -1495,8 +1493,8 @@ describe.skipIf(!testDatabase)(
             refundTargetValue: 200_000,
             refundedAmountValue: 100_000,
             refundedAt: refundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: 100_000,
+            soleRefundedAt: refundAt,
           })
           .where(eq(paymentAttempts.id, unfinished.attemptId))
       );
@@ -1518,19 +1516,18 @@ describe.skipIf(!testDatabase)(
       );
       expect(unfinishedDoc?.refundedAt).toBeUndefined();
 
-      // B. refunded_at_source = 'recorded' (poll fallback) -> omitted
+      // B. Poll fallback / non-sole refund (soleProviderRefund: false leaves sole columns null) -> omitted
       const pollFallback = await issuePassWithAttempt();
       await Effect.runPromise(
-        db
-          .update(paymentAttempts)
-          .set({
-            refundState: "refunded",
+        Effect.flatMap(PaymentRefundRepository, (repo) =>
+          repo.recordRefund({
+            id: pollFallback.attemptId,
             refundedAmountValue: 350_000,
             refundedAt: refundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "recorded",
+            recordedAt: refundAt,
+            soleProviderRefund: false,
           })
-          .where(eq(paymentAttempts.id, pollFallback.attemptId))
+        ).pipe(Effect.provide(serviceLayer))
       );
       await Effect.runPromise(
         Effect.flatMap(InvoiceCancellationService, (svc) =>
@@ -1548,7 +1545,7 @@ describe.skipIf(!testDatabase)(
       );
       expect(pollFallbackDoc?.refundedAt).toBeUndefined();
 
-      // C. Pre-migration / Fio manual row (null provenance columns) -> omitted
+      // C. Pre-migration / Fio manual row (null sole-refund columns) -> omitted
       const unknownProvenance = await issuePassWithAttempt();
       await Effect.runPromise(
         db
@@ -1557,8 +1554,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: 350_000,
             refundedAt: refundAt,
-            refundOperationCount: null,
-            refundedAtSource: null,
+            soleRefundAmountValue: null,
+            soleRefundedAt: null,
           })
           .where(eq(paymentAttempts.id, unknownProvenance.attemptId))
       );
@@ -1587,8 +1584,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: 150_000,
             refundedAt: refundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: 150_000,
+            soleRefundedAt: refundAt,
           })
           .where(eq(paymentAttempts.id, largerRefund.attemptId))
       );
@@ -1623,8 +1620,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: 70_000,
             refundedAt: postWithdrawalRefundAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleRefundAmountValue: 70_000,
+            soleRefundedAt: postWithdrawalRefundAt,
           })
           .where(eq(paymentAttempts.id, matchingWithdrawal.attemptId))
       );
@@ -1683,6 +1680,228 @@ describe.skipIf(!testDatabase)(
       expect(Temporal.Instant.from(wdDoc.refundedAt).toString()).toBe(
         postWithdrawalRefundAt.toString()
       );
+    });
+
+    test("regression: previous-release refund writes through both .set() paths invalidate sole-refund proof even after later reconciliation", async () => {
+      const actor = await requireKit().makeActor("r2-previous-release-writes");
+      const { db } = getDb();
+      const serviceLayer = makeServiceLayer();
+
+      const refund1At = Temporal.Instant.from("2026-12-10T10:00:00Z");
+      const refund2At = Temporal.Instant.from("2026-12-20T15:00:00Z");
+      const refund3At = Temporal.Instant.from("2026-12-22T09:00:00Z");
+
+      const issuePassWithAttempt = async () => {
+        const issued = await requireKit().issuePassInvoice({
+          product: "entry-pack",
+          status: "active",
+          validFrom: "2026-11-01",
+          validUntil: "2027-01-31",
+        });
+        const [attempt] = await Effect.runPromise(
+          db
+            .select({ id: paymentAttempts.id })
+            .from(paymentAttempts)
+            .where(eq(paymentAttempts.orderId, issued.orderId))
+        );
+        assert(attempt);
+        return { ...issued, attemptId: attempt.id };
+      };
+
+      // Path 1: current writer records sole Refund #1 (1000.00 CZK), then previous release
+      // writes Refund #2 (1500.00 CZK) through its settled `.set()` without touching sole columns.
+      const settledPath = await issuePassWithAttempt();
+      expect(
+        await Effect.runPromise(
+          Effect.flatMap(PaymentRefundRepository, (repo) =>
+            repo.recordRefund({
+              id: settledPath.attemptId,
+              refundedAmountValue: 100_000,
+              refundedAt: refund1At,
+              recordedAt: refund1At,
+              soleProviderRefund: true,
+            })
+          ).pipe(Effect.provide(serviceLayer))
+        )
+      ).toBe("recorded");
+
+      // Exact columns updated by the previous release's settled `.set()` path:
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "refunded",
+            refundedAmountValue: 150_000,
+            refundedAt: refund2At,
+            updatedAt: refund2At,
+          })
+          .where(eq(paymentAttempts.id, settledPath.attemptId))
+      );
+
+      // Later reconciliation on the current release returns "unchanged":
+      expect(
+        await Effect.runPromise(
+          Effect.flatMap(PaymentRefundRepository, (repo) =>
+            repo.recordRefund({
+              id: settledPath.attemptId,
+              refundedAmountValue: 150_000,
+              refundedAt: refund2At,
+              recordedAt: refund2At,
+              soleProviderRefund: false,
+            })
+          ).pipe(Effect.provide(serviceLayer))
+        )
+      ).toBe("unchanged");
+
+      // Issuing a 1500.00 CZK credit note must NOT stamp refundedAt because the sole proof names 1000.00 / Dec 10:
+      const settledCredit = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.creditStandalone({
+            invoiceId: settledPath.id,
+            amount: "1500.00",
+            actor,
+            confirmedCustomerNotice: false,
+            requestId: randomUUID(),
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const settledDoc = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(settledCredit.partialCredit.id)
+        )
+      );
+      assert(settledDoc);
+      expect(settledDoc.refundedAt).toBeUndefined();
+
+      // Path 2: previous release writes through its `below_target` (`required`) `.set()` path,
+      // and then settles via its settled `.set()` path without touching sole columns.
+      const progressedByOld = await issuePassWithAttempt();
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "required",
+            refundTargetValue: 200_000,
+          })
+          .where(eq(paymentAttempts.id, progressedByOld.attemptId))
+      );
+      expect(
+        await Effect.runPromise(
+          Effect.flatMap(PaymentRefundRepository, (repo) =>
+            repo.recordRefund({
+              id: progressedByOld.attemptId,
+              refundedAmountValue: 100_000,
+              refundedAt: refund1At,
+              recordedAt: refund1At,
+              soleProviderRefund: true,
+            })
+          ).pipe(Effect.provide(serviceLayer))
+        )
+      ).toBe("below_target");
+
+      // Previous release updates partial progress without touching sole columns:
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundedAmountValue: 150_000,
+            refundedAt: refund2At,
+            updatedAt: refund2At,
+          })
+          .where(eq(paymentAttempts.id, progressedByOld.attemptId))
+      );
+      // Previous release finishes the refund without touching sole columns:
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "refunded",
+            refundedAmountValue: 200_000,
+            refundedAt: refund3At,
+            updatedAt: refund3At,
+          })
+          .where(eq(paymentAttempts.id, progressedByOld.attemptId))
+      );
+      expect(
+        await Effect.runPromise(
+          Effect.flatMap(PaymentRefundRepository, (repo) =>
+            repo.recordRefund({
+              id: progressedByOld.attemptId,
+              refundedAmountValue: 200_000,
+              refundedAt: refund3At,
+              recordedAt: refund3At,
+              soleProviderRefund: false,
+            })
+          ).pipe(Effect.provide(serviceLayer))
+        )
+      ).toBe("unchanged");
+
+      const progressedCredit = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.creditStandalone({
+            invoiceId: progressedByOld.id,
+            amount: "2000.00",
+            actor,
+            confirmedCustomerNotice: false,
+            requestId: randomUUID(),
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const progressedDoc = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(progressedCredit.partialCredit.id)
+        )
+      );
+      assert(progressedDoc);
+      expect(progressedDoc.refundedAt).toBeUndefined();
+
+      // Path 2b: after previous release's `below_target` write, current writer settles a larger total -> clears sole proof to null:
+      const progressedThenNew = await issuePassWithAttempt();
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "required",
+            refundTargetValue: 200_000,
+          })
+          .where(eq(paymentAttempts.id, progressedThenNew.attemptId))
+      );
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundedAmountValue: 100_000,
+            refundedAt: refund1At,
+            updatedAt: refund1At,
+          })
+          .where(eq(paymentAttempts.id, progressedThenNew.attemptId))
+      );
+      expect(
+        await Effect.runPromise(
+          Effect.flatMap(PaymentRefundRepository, (repo) =>
+            repo.recordRefund({
+              id: progressedThenNew.attemptId,
+              refundedAmountValue: 200_000,
+              refundedAt: refund2At,
+              recordedAt: refund2At,
+              soleProviderRefund: true,
+            })
+          ).pipe(Effect.provide(serviceLayer))
+        )
+      ).toBe("recorded");
+      const [clearedRow] = await Effect.runPromise(
+        db
+          .select({
+            soleRefundAmountValue: paymentAttempts.soleRefundAmountValue,
+            soleRefundedAt: paymentAttempts.soleRefundedAt,
+          })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, progressedThenNew.attemptId))
+      );
+      expect(clearedRow).toEqual({
+        soleRefundAmountValue: null,
+        soleRefundedAt: null,
+      });
     });
   }
 );

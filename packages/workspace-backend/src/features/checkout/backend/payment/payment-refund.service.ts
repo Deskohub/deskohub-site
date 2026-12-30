@@ -138,26 +138,15 @@ export const refundBatchOverrunWorstCase = Duration.millis(
 );
 
 /**
- * The provider's latest refund time (tagged `"provider"`), or the recording
- * time (tagged `"recorded"`) when the provider omits it or reports a time that
- * names no instant. The refund itself is still recorded.
+ * Parses the provider's reported refund instant, returning `null` when the
+ * provider omits it or sends a value that names no instant.
  */
-const resolveRefundedAt = (
-  value: string | undefined,
-  fallback: Temporal.Instant
-) =>
+const parseProviderRefundedAt = (
+  value: string | undefined
+): Temporal.Instant | null =>
   Option.fromNullishOr(value).pipe(
     Option.flatMap(parseInstant),
-    Option.match({
-      onSome: (refundedAt) => ({
-        refundedAt,
-        refundedAtSource: "provider" as const,
-      }),
-      onNone: () => ({
-        refundedAt: fallback,
-        refundedAtSource: "recorded" as const,
-      }),
-    })
+    Option.getOrNull
   );
 
 export class PaymentRefundService extends Context.Service<
@@ -193,16 +182,16 @@ export class PaymentRefundService extends Context.Service<
           });
 
           const recordedAt = Temporal.Now.instant();
-          const { refundedAt, refundedAtSource } = resolveRefundedAt(
-            refund.lastRefundedAt,
-            recordedAt
+          const providerRefundedAt = parseProviderRefundedAt(
+            refund.lastRefundedAt
           );
+          const refundedAt = providerRefundedAt ?? recordedAt;
           const result = yield* refunds.recordRefund({
             id: attempt.id,
             refundedAmountValue: refund.amount,
             refundedAt,
-            refundedAtSource,
-            refundOperationCount: refund.refundCount ?? null,
+            soleProviderRefund:
+              refund.refundCount === 1 && providerRefundedAt !== null,
             recordedAt,
           });
           yield* Effect.annotateLogsScoped({ result });

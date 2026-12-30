@@ -512,12 +512,12 @@ describe.skipIf(!testDatabase)(
       });
     });
 
-    test("stores refundOperationCount and refundedAtSource and bumps operation count monotonically when refund total grows", async () => {
+    test("stores soleRefundAmountValue and soleRefundedAt only for a first sole provider refund and clears them when a larger refund arrives", async () => {
       const paymentAttemptId = await insertCheckout({
         attemptState: "paid",
         refundState: "not_required",
       });
-      const firstAt = Temporal.Instant.from("2026-10-05T08:30:00Z");
+      const firstAt = Temporal.Instant.from("2026-10-05T08:30:00.123456789Z");
       const secondAt = Temporal.Instant.from("2026-10-06T09:00:00Z");
 
       expect(
@@ -527,19 +527,23 @@ describe.skipIf(!testDatabase)(
             refundedAmountValue: 10_000,
             refundedAt: firstAt,
             recordedAt: firstAt,
-            refundOperationCount: 1,
-            refundedAtSource: "provider",
+            soleProviderRefund: true,
           })
         )
       ).toBe("recorded");
-      expect(await readAttempt(paymentAttemptId)).toMatchObject({
+      const firstAttempt = await readAttempt(paymentAttemptId);
+      expect(firstAttempt).toMatchObject({
         refundState: "refunded",
         refundedAmountValue: 10_000,
-        refundOperationCount: 1,
-        refundedAtSource: "provider",
+        soleRefundAmountValue: 10_000,
       });
+      expect(firstAttempt?.refundedAt).not.toBeNull();
+      expect(
+        firstAttempt?.refundedAt !== null &&
+          firstAttempt?.soleRefundedAt?.equals(firstAttempt.refundedAt)
+      ).toBe(true);
 
-      // Second larger refund bumps refundOperationCount to at least 2 even if caller passes 1
+      // Second larger refund clears both sole-refund columns even if caller passes soleProviderRefund: true
       expect(
         await run((repository) =>
           repository.recordRefund({
@@ -547,17 +551,57 @@ describe.skipIf(!testDatabase)(
             refundedAmountValue: 15_000,
             refundedAt: secondAt,
             recordedAt: secondAt,
-            refundOperationCount: 1,
-            refundedAtSource: "recorded",
+            soleProviderRefund: true,
           })
         )
       ).toBe("recorded");
       expect(await readAttempt(paymentAttemptId)).toMatchObject({
         refundState: "refunded",
         refundedAmountValue: 15_000,
-        refundOperationCount: 2,
-        refundedAtSource: "recorded",
+        soleRefundAmountValue: null,
+        soleRefundedAt: null,
       });
+
+      // A refund without soleProviderRefund leaves both sole-refund columns null
+      const pollAttemptId = await insertCheckout({
+        attemptState: "paid",
+        refundState: "not_required",
+      });
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: pollAttemptId,
+            refundedAmountValue: 10_000,
+            refundedAt: secondAt,
+            recordedAt: secondAt,
+            soleProviderRefund: false,
+          })
+        )
+      ).toBe("recorded");
+      expect(await readAttempt(pollAttemptId)).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 10_000,
+        soleRefundAmountValue: null,
+        soleRefundedAt: null,
+      });
+
+      // CHECK constraint requires both sole-refund columns to be set together or both null
+      await expect(
+        Effect.runPromise(
+          testDatabase.db
+            .update(paymentAttempts)
+            .set({ soleRefundAmountValue: 10_000, soleRefundedAt: null })
+            .where(eq(paymentAttempts.id, pollAttemptId))
+        )
+      ).rejects.toThrow();
+      await expect(
+        Effect.runPromise(
+          testDatabase.db
+            .update(paymentAttempts)
+            .set({ soleRefundAmountValue: null, soleRefundedAt: secondAt })
+            .where(eq(paymentAttempts.id, pollAttemptId))
+        )
+      ).rejects.toThrow();
     });
   }
 );

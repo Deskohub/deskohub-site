@@ -590,8 +590,8 @@ export class InvoiceCancellationRepository extends Context.Service<
             refundState: paymentAttempts.refundState,
             refundedAmountValue: paymentAttempts.refundedAmountValue,
             refundedAt: paymentAttempts.refundedAt,
-            refundedAtSource: paymentAttempts.refundedAtSource,
-            refundOperationCount: paymentAttempts.refundOperationCount,
+            soleRefundAmountValue: paymentAttempts.soleRefundAmountValue,
+            soleRefundedAt: paymentAttempts.soleRefundedAt,
             amountExponent: paymentAttempts.amountExponent,
             currency: paymentAttempts.currency,
           })
@@ -619,8 +619,14 @@ export class InvoiceCancellationRepository extends Context.Service<
           },
           currency: attempt.currency,
           refundedAt: attempt.refundedAt,
-          refundedAtSource: attempt.refundedAtSource,
-          refundOperationCount: attempt.refundOperationCount,
+          soleRefund:
+            attempt.soleRefundAmountValue !== null &&
+            attempt.soleRefundedAt !== null
+              ? {
+                  amountValue: attempt.soleRefundAmountValue,
+                  refundedAt: attempt.soleRefundedAt,
+                }
+              : null,
         } satisfies RecordedPaymentRefund;
       });
 

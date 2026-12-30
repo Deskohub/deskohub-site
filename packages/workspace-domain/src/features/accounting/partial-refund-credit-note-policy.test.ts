@@ -164,8 +164,10 @@ describe("partial refund credit note policy", () => {
       amount: { value: 100_000, exponent: 2 },
       currency: "CZK",
       refundedAt: refundAt,
-      refundedAtSource: "provider" as const,
-      refundOperationCount: 1,
+      soleRefund: {
+        amountValue: 100_000,
+        refundedAt: refundAt,
+      },
     };
 
     // Plain true cases: exact full cancellation & exact partial credit (also normalizes "1000" == "1000.00")
@@ -189,6 +191,10 @@ describe("partial refund credit note policy", () => {
         recordedRefund: {
           ...validRefund,
           amount: { value: 30_000, exponent: 2 },
+          soleRefund: {
+            amountValue: 30_000,
+            refundedAt: refundAt,
+          },
         },
         hasOtherCorrectiveDocumentForPaymentAttempt: false,
       })
@@ -216,24 +222,50 @@ describe("partial refund credit note policy", () => {
       })
     ).toBeNull();
 
-    // Condition 2: exactly one refund operation (null or > 1 returns null)
+    // Conditions 2 & 5: sole provider refund proof must be present and match current (amount, refundedAt)
     expect(
       resolveAlreadyRefundedAt({
         cause: "invoice_cancellation",
         settlement: "refund_due",
         currency: "CZK",
         creditedAmount: "1000.00",
-        recordedRefund: { ...validRefund, refundOperationCount: null },
+        recordedRefund: { ...validRefund, soleRefund: null },
         hasOtherCorrectiveDocumentForPaymentAttempt: false,
       })
     ).toBeNull();
+    // Stale sole-refund amount (e.g. previous release updated refunded_amount_value to a second refund)
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1500.00",
+        recordedRefund: {
+          ...validRefund,
+          amount: { value: 150_000, exponent: 2 },
+          soleRefund: {
+            amountValue: 100_000,
+            refundedAt: refundAt,
+          },
+        },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+    // Stale sole-refund timestamp (e.g. previous release updated refunded_at without touching sole_refunded_at)
     expect(
       resolveAlreadyRefundedAt({
         cause: "invoice_cancellation",
         settlement: "refund_due",
         currency: "CZK",
         creditedAmount: "1000.00",
-        recordedRefund: { ...validRefund, refundOperationCount: 2 },
+        recordedRefund: {
+          ...validRefund,
+          refundedAt: refundAt.add({ seconds: 1 }),
+          soleRefund: {
+            amountValue: 100_000,
+            refundedAt: refundAt,
+          },
+        },
         hasOtherCorrectiveDocumentForPaymentAttempt: false,
       })
     ).toBeNull();
@@ -248,6 +280,10 @@ describe("partial refund credit note policy", () => {
         recordedRefund: {
           ...validRefund,
           amount: { value: 150_000, exponent: 2 },
+          soleRefund: {
+            amountValue: 150_000,
+            refundedAt: refundAt,
+          },
         },
         hasOtherCorrectiveDocumentForPaymentAttempt: false,
       })
@@ -261,6 +297,10 @@ describe("partial refund credit note policy", () => {
         recordedRefund: {
           ...validRefund,
           amount: { value: 50_000, exponent: 2 },
+          soleRefund: {
+            amountValue: 50_000,
+            refundedAt: refundAt,
+          },
         },
         hasOtherCorrectiveDocumentForPaymentAttempt: false,
       })
@@ -275,28 +315,6 @@ describe("partial refund credit note policy", () => {
         creditedAmount: "1000.00",
         recordedRefund: validRefund,
         hasOtherCorrectiveDocumentForPaymentAttempt: true,
-      })
-    ).toBeNull();
-
-    // Condition 5: refund timestamp must come from provider, not recorded/poll fallback or unknown
-    expect(
-      resolveAlreadyRefundedAt({
-        cause: "invoice_cancellation",
-        settlement: "refund_due",
-        currency: "CZK",
-        creditedAmount: "1000.00",
-        recordedRefund: { ...validRefund, refundedAtSource: "recorded" },
-        hasOtherCorrectiveDocumentForPaymentAttempt: false,
-      })
-    ).toBeNull();
-    expect(
-      resolveAlreadyRefundedAt({
-        cause: "invoice_cancellation",
-        settlement: "refund_due",
-        currency: "CZK",
-        creditedAmount: "1000.00",
-        recordedRefund: { ...validRefund, refundedAtSource: null },
-        hasOtherCorrectiveDocumentForPaymentAttempt: false,
       })
     ).toBeNull();
 

@@ -1,5 +1,4 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import type { PaymentRefundTimestampSource } from "@deskohub/workspace-domain/features/checkout/payment-attempt-states";
 import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -20,6 +19,7 @@ import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../../db/database.service";
+import { toStoredInstant } from "../../../../db/instant";
 import {
   type PaymentAttemptRow,
   paymentAttempts,
@@ -127,8 +127,7 @@ export interface IPaymentRefundRepository {
     readonly refundedAmountValue: number;
     readonly refundedAt: Temporal.Instant;
     readonly recordedAt: Temporal.Instant;
-    readonly refundOperationCount?: number | null;
-    readonly refundedAtSource?: PaymentRefundTimestampSource | null;
+    readonly soleProviderRefund?: boolean;
   }) => Effect.Effect<PaymentRefundRecordResult, EffectDrizzleQueryError>;
 }
 
@@ -259,19 +258,22 @@ export class PaymentRefundRepository extends Context.Service<
           readonly refundedAmountValue: number;
           readonly refundedAt: Temporal.Instant;
           readonly recordedAt: Temporal.Instant;
-          readonly refundOperationCount?: number | null;
-          readonly refundedAtSource?: PaymentRefundTimestampSource | null;
+          readonly soleProviderRefund?: boolean;
         }) {
-          const nextOperationCount =
-            input.refundOperationCount == null
-              ? null
-              : sql<number>`case
-                  when ${paymentAttempts.refundedAmountValue} is not null
-                    and ${paymentAttempts.refundedAmountValue} < ${input.refundedAmountValue}
-                    then greatest(${input.refundOperationCount}, coalesce(${paymentAttempts.refundOperationCount}, 1) + 1)
-                  else ${input.refundOperationCount}
-                end`;
-          const nextRefundedAtSource = input.refundedAtSource ?? null;
+          const storedRefundedAt = toStoredInstant(input.refundedAt).toString();
+          const noSmallerPriorRefund = sql`(${paymentAttempts.refundedAmountValue} is null or ${paymentAttempts.refundedAmountValue} = ${input.refundedAmountValue})`;
+          const nextSoleRefundAmountValue = input.soleProviderRefund
+            ? sql<number | null>`case
+                when ${noSmallerPriorRefund} then ${input.refundedAmountValue}
+                else null
+              end`
+            : null;
+          const nextSoleRefundedAt = input.soleProviderRefund
+            ? sql<Temporal.Instant | null>`case
+                when ${noSmallerPriorRefund} then ${storedRefundedAt}::timestamptz
+                else null
+              end`
+            : null;
 
           const [updated] = yield* db
             .update(paymentAttempts)
@@ -279,8 +281,8 @@ export class PaymentRefundRepository extends Context.Service<
               refundState: "refunded",
               refundedAmountValue: input.refundedAmountValue,
               refundedAt: input.refundedAt,
-              refundOperationCount: nextOperationCount,
-              refundedAtSource: nextRefundedAtSource,
+              soleRefundAmountValue: nextSoleRefundAmountValue,
+              soleRefundedAt: nextSoleRefundedAt,
               updatedAt: input.recordedAt,
             })
             .where(
@@ -317,8 +319,8 @@ export class PaymentRefundRepository extends Context.Service<
             .set({
               refundedAmountValue: input.refundedAmountValue,
               refundedAt: input.refundedAt,
-              refundOperationCount: nextOperationCount,
-              refundedAtSource: nextRefundedAtSource,
+              soleRefundAmountValue: nextSoleRefundAmountValue,
+              soleRefundedAt: nextSoleRefundedAt,
               updatedAt: input.recordedAt,
             })
             .where(

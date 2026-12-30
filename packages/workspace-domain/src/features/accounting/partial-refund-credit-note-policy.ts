@@ -5,10 +5,7 @@ import {
   plainDateStringSchema,
   temporalInstantToPlainDate,
 } from "../../shared/utils/temporal";
-import type {
-  PaymentRefundState,
-  PaymentRefundTimestampSource,
-} from "../checkout/payment-attempt-states";
+import type { PaymentRefundState } from "../checkout/payment-attempt-states";
 import type {
   InvoiceCancellationCause,
   InvoicePartialCreditCause,
@@ -215,28 +212,33 @@ export const formatExactDecimal = (value: BigDecimal.BigDecimal): string => {
 /**
  * Recorded payment-attempt refund facts observed at corrective document
  * issuance. Manual invoices marked paid by staff have no recorded payment
- * refund (`null`), and existing/Fio rows have null provenance (`unknown`).
+ * refund (`null`). `soleRefund` is populated only when the payment provider
+ * reported a single refund with its own timestamp and no smaller prior refund
+ * was recorded; pre-migration, Fio, and older-release rows leave it `null` or
+ * stale relative to `(amount, refundedAt)`.
  */
 export interface RecordedPaymentRefund {
   readonly refundState: PaymentRefundState;
   readonly amount: Pick<Money, "value" | "exponent">;
   readonly currency: string;
   readonly refundedAt: Temporal.Instant;
-  readonly refundedAtSource: PaymentRefundTimestampSource | null;
-  readonly refundOperationCount: number | null;
+  readonly soleRefund: {
+    readonly amountValue: number;
+    readonly refundedAt: Temporal.Instant;
+  } | null;
 }
 
 /**
  * Returns the recorded refund instant ONLY when stored facts prove all of:
  * 1. The corrective document settles as `refund_due`.
  * 2. The refund is finished (`refundState === "refunded"`) in the invoice's currency.
- * 3. Exactly one refund operation was made on that payment (`refundOperationCount === 1`).
+ * 3. Exactly one refund operation was made on that payment with a provider-reported
+ *    timestamp, and that sole-refund proof still matches the row's current
+ *    `refunded_amount_value` and `refunded_at`.
  * 4. That refund's amount equals this note's credited amount exactly.
  * 5. No other corrective document exists for the same payment attempt, including
  *    on earlier invoices of a restored booking.
- * 6. The refund timestamp came from the payment provider (`refundedAtSource === "provider"`),
- *    not the time we polled/recorded it.
- * 7. For a customer withdrawal, the refund is not earlier than the withdrawal submission.
+ * 6. For a customer withdrawal, the refund is not earlier than the withdrawal submission.
  *
  * Anything else, or anything unknown, returns `null` so the document keeps future-tense wording.
  */
@@ -265,10 +267,16 @@ export const resolveAlreadyRefundedAt = (input: {
   if (recordedRefund.currency !== input.currency) {
     return null;
   }
-  if (recordedRefund.refundOperationCount !== 1) {
+  if (!recordedRefund.soleRefund) {
     return null;
   }
-  if (recordedRefund.refundedAtSource !== "provider") {
+  if (
+    recordedRefund.soleRefund.amountValue !== recordedRefund.amount.value ||
+    Temporal.Instant.compare(
+      recordedRefund.soleRefund.refundedAt,
+      recordedRefund.refundedAt
+    ) !== 0
+  ) {
     return null;
   }
   if (recordedRefund.amount.value <= 0) {

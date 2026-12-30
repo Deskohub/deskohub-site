@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "7a9c69d0-d41e-40a5-a27d-ef6538fba307",
+  "id": "2070b492-7484-4bcf-a693-14f7f1e90496",
   "prevIds": [
     "f1d521cc-88ca-42c2-a8d0-686528ff6163"
   ],
@@ -10779,20 +10779,20 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "refund_operation_count",
+      "name": "sole_refund_amount_value",
       "entityType": "columns",
       "schema": "public",
       "table": "payment_attempts"
     },
     {
-      "type": "text",
+      "type": "timestamp with time zone",
       "typeSchema": null,
       "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "refunded_at_source",
+      "name": "sole_refunded_at",
       "entityType": "columns",
       "schema": "public",
       "table": "payment_attempts"
@@ -27591,15 +27591,8 @@
       "table": "payment_attempts"
     },
     {
-      "value": "\"refund_operation_count\" is null or (\"refunded_amount_value\" is not null and \"refund_operation_count\" > 0)",
-      "name": "payment_attempts_refund_operation_count_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "payment_attempts"
-    },
-    {
-      "value": "\"refunded_at_source\" is null or (\"refunded_at\" is not null and \"refunded_at_source\" in ('provider', 'recorded'))",
-      "name": "payment_attempts_refunded_at_source_check",
+      "value": "(\"sole_refund_amount_value\" is null and \"sole_refunded_at\" is null) or (\"sole_refund_amount_value\" is not null and \"sole_refund_amount_value\" > 0 and \"sole_refunded_at\" is not null)",
+      "name": "payment_attempts_sole_refund_check",
       "entityType": "checks",
       "schema": "public",
       "table": "payment_attempts"
