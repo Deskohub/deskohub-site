@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.49.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.48.0...dhw-v1.49.0) (2026-12-30)
+
+
+### Features
+
+* **dhw:** issue partial credit notes and download them from an invoice ([d22dd4c](https://github.com/Deskohub/deskohub-site/commit/d22dd4c3e4663a69e1b012725609e8d64613e1ce))
+* **dhw:** issue partial credit notes and download them from an invoice ([61c7eb1](https://github.com/Deskohub/deskohub-site/commit/61c7eb1ba3a624ad79c73bfb82aa8b1852958cc7))
+* **dhw:** issue partial credit notes and download them from an invoice ([e934dee](https://github.com/Deskohub/deskohub-site/commit/e934dee8e3bfb9d6c240928e8a26a4b8b2a7725a))
+
 ## [1.48.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.47.0...dhw-v1.48.0) (2026-12-28)
 
 
