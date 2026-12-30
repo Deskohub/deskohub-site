@@ -8,6 +8,7 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import { QueuePublisher } from "../../shared/backend/queue/queue-publisher";
 import { runReservationFulfillment } from "../../workers/reservation-fulfillment-live";
 import { CheckoutAnalyticsOverDatabase } from "./backend/analytics/checkout-analytics-live";
+import { hostPaymentProvider } from "./checkout-payment-lookup";
 import type { ReservationFulfillmentRun } from "./checkout-payment-runtime";
 
 /**
@@ -51,7 +52,7 @@ export const boundRequestFulfillment =
  * falls back to a run that does not depend on Cloud Tasks.
  */
 export const containerPaymentChannel = {
-  provider: "host" as const,
+  provider: hostPaymentProvider,
   publisher: Layer.unwrap(
     Effect.map(QueuePublisher, (publisher) =>
       retryingQueuePublisher(publisher, { within: requestPublishBudget })
@@ -59,4 +60,4 @@ export const containerPaymentChannel = {
   ).pipe(Layer.provide(ConfiguredCloudTasksPublisher)),
   analytics: CheckoutAnalyticsOverDatabase,
   fulfillReservation: boundRequestFulfillment(runReservationFulfillment),
-};
+} as const;

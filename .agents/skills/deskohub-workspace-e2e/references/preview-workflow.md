@@ -257,6 +257,10 @@ Supply `checkoutPayment: "mock"` only to the installed API through `previewExter
 
 Test the hosted payment page, its decision and the webhook with an existing mock session. A valid payment link alone is insufficient. The API must verify that its own installation still allows mock payments before reading or changing the session.
 
+Run `preview-pass-checkout.postgres.test.ts` with two installed previews. Use the same order ID on both. Start and reprice an entry pack, then check Unlimited on the web and through the customer API. Check consent, the buyer's session and the payment link's origin. Both MCP clients must send a repeat request to the same order. The CLI hands payment to the buyer on that preview.
+
+Deliver the return and the webhook in both orders. A paid pass activates once, including when a discount covers the full price. Each Unlimited day is confirmed once on that preview's Dotypos service. A declined attempt sends no confirmation. An installed API must refuse missing providers even after another request has loaded ordinary credentials. Keep this check offline with synthetic accounts.
+
 Exercise checkout, status, reopening and retry on separate host databases. Run `checkout-payment-lookup.postgres.test.ts` with the same order and payment identifiers on both hosts and different payment outcomes. The installed API must use its simulated provider throughout. Require a definite unpaid result before offering another attempt. Neither a missing session nor an inactive provider can authorize a retry.
 
 Check the web, native and PWA destinations for a payment return through the configured checkout transport. Run the public lookup without session cookies. Only a local lookup may open the frontend database pool.

@@ -1,6 +1,7 @@
 import { getNexiRequestWorstCaseDuration } from "@deskohub/nexi";
 import { Config, Duration, Effect, Layer, Option } from "effect";
 import { getNexiRequestTimeoutMilliseconds } from "../features/checkout/backend/payment/nexi-request-timeout";
+import { hostPaymentProvider } from "../features/checkout/checkout-payment-lookup";
 import { getProviderRuntime } from "../features/checkout/checkout-payment-runtime";
 import { PreviewExternalProviders } from "../shared/preview-external-providers";
 
@@ -13,7 +14,7 @@ export const WorkerPaymentProviders = Layer.unwrap(
   Effect.gen(function* () {
     const preview = yield* Effect.serviceOption(PreviewExternalProviders);
     const runtime = yield* Option.isSome(preview)
-      ? getProviderRuntime("host")
+      ? getProviderRuntime(hostPaymentProvider)
       : getProviderRuntime("fallback");
     return runtime.providers;
   })

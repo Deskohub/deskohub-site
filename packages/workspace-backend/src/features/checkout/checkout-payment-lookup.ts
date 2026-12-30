@@ -11,12 +11,24 @@ import {
   type PaymentProviderMode,
 } from "./backend/payment/payment-provider";
 import { isTestPaymentStage } from "./backend/payment/payment-provider-environment";
+import { isPaymentProviderMode } from "./backend/payment/payment-provider-selection";
 import { testPaymentProvider } from "./backend/payment/payment-providers";
 
-/** The container uses its own provider. An RPC request must also name it. */
+/** A step without a provider field uses its host. No request can send this symbol. */
+export const hostPaymentProvider = Symbol("host payment provider");
+export type CheckoutPaymentSource =
+  | PaymentProviderMode
+  | typeof hostPaymentProvider;
+
+/** An explicit request must match an installed preview's own provider. */
 export const checkoutPaymentSelection = Effect.fnUntraced(function* (
-  requested: PaymentProviderMode | "host"
+  requested: CheckoutPaymentSource
 ) {
+  if (requested !== hostPaymentProvider && !isPaymentProviderMode(requested)) {
+    return yield* Effect.fail(
+      configurationSourceError("The requested payment mode is unavailable.")
+    );
+  }
   const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
     Config.withDefault("")
   );
@@ -24,7 +36,7 @@ export const checkoutPaymentSelection = Effect.fnUntraced(function* (
   if (Option.isSome(installed)) {
     if (
       stage !== "preview" ||
-      (requested !== "host" && requested !== installed.value)
+      (requested !== hostPaymentProvider && requested !== installed.value)
     ) {
       return yield* Effect.fail(
         configurationSourceError(
@@ -35,7 +47,9 @@ export const checkoutPaymentSelection = Effect.fnUntraced(function* (
     return { stage, mode: installed.value, installed: true } as const;
   }
   const mode =
-    isTestPaymentStage(stage) && requested !== "host" ? requested : "nexi";
+    isTestPaymentStage(stage) && requested !== hostPaymentProvider
+      ? requested
+      : "nexi";
   return { stage, mode, installed: false } as const;
 });
 
@@ -73,7 +87,8 @@ export const checkoutNexiService = (timeout: number) =>
 export const checkoutProviderLookup = Effect.fnUntraced(function* (
   mockPayments: boolean
 ) {
-  const { stage, mode, installed } = yield* checkoutPaymentSelection("host");
+  const { stage, mode, installed } =
+    yield* checkoutPaymentSelection(hostPaymentProvider);
   const timeout = getNexiRequestTimeoutMilliseconds(stage);
   if (installed) {
     const mock = yield* installedMockPaymentProvider;

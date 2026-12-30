@@ -106,25 +106,29 @@ export const passRecoveryCalendar = Layer.succeed(
   }
 );
 
-export const makeWorkerPassPurchaseOrderPaymentHandler = Effect.gen(
-  function* () {
-    const db = yield* WorkspaceDatabase;
-    const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
-    const dotypos = yield* Effect.serviceOption(DotyposService);
-    return yield* makeEntryPackOrderPaymentHandler((orderId) => {
-      const fulfillment = Effect.flatMap(
-        makePassPurchaseFulfillment,
-        (fulfill) => fulfill(orderId)
-      );
-      const configured = Option.isSome(dotypos)
-        ? fulfillment.pipe(Effect.provideService(DotyposService, dotypos.value))
-        : fulfillment;
-      return configured.pipe(
-        Effect.provide(passFulfillmentDependencies),
-        Effect.provideService(WorkspaceDatabase, db),
-        Effect.provideService(WorkspaceDatabaseAdvisoryLock, advisoryLock),
-        Effect.mapError((cause) => new PassPurchaseFulfillmentError({ cause }))
-      );
-    }).pipe(Effect.provide(Layer.merge(passTerms, passRecoveryCalendar)));
-  }
-);
+/** Deliver paid passes using this host's database and providers. The caller
+ * supplies the documents and calendar used to admit the payment. */
+export const makePassPurchaseOrderPaymentHandler = Effect.gen(function* () {
+  const db = yield* WorkspaceDatabase;
+  const advisoryLock = yield* WorkspaceDatabaseAdvisoryLock;
+  const dotypos = yield* Effect.serviceOption(DotyposService);
+  return yield* makeEntryPackOrderPaymentHandler((orderId) => {
+    const fulfillment = Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
+      fulfill(orderId)
+    );
+    const configured = Option.isSome(dotypos)
+      ? fulfillment.pipe(Effect.provideService(DotyposService, dotypos.value))
+      : fulfillment;
+    return configured.pipe(
+      Effect.provide(passFulfillmentDependencies),
+      Effect.provideService(WorkspaceDatabase, db),
+      Effect.provideService(WorkspaceDatabaseAdvisoryLock, advisoryLock),
+      Effect.mapError((cause) => new PassPurchaseFulfillmentError({ cause }))
+    );
+  });
+});
+
+export const makeWorkerPassPurchaseOrderPaymentHandler =
+  makePassPurchaseOrderPaymentHandler.pipe(
+    Effect.provide(Layer.merge(passTerms, passRecoveryCalendar))
+  );

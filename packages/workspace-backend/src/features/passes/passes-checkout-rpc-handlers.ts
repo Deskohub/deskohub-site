@@ -20,6 +20,7 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { makePassPurchaseOrderPaymentHandler } from "../../workers/pass-purchase-order-payment-handler";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
@@ -29,13 +30,19 @@ import {
   type RecordedPaymentAnalytics,
   sendPaymentAnalytics,
 } from "../checkout/backend/analytics/captured-payment-analytics";
-import type { PaymentProviderMode } from "../checkout/backend/payment/payment-provider";
 import {
   checkoutAccountAuthentication,
   checkoutDiscountService,
   checkoutReferralService,
 } from "../checkout/checkout-discount-runtime";
-import { websitePaymentChannel } from "../checkout/checkout-payment-runtime";
+import {
+  type CheckoutPaymentSource,
+  hostPaymentProvider,
+} from "../checkout/checkout-payment-lookup";
+import {
+  websiteHostPaymentChannel,
+  websitePaymentChannel,
+} from "../checkout/checkout-payment-runtime";
 import {
   isCheckoutRefusal,
   logCheckoutRefusal,
@@ -92,28 +99,35 @@ const accountDependencies = Layer.mergeAll(
 /**
  * What a pass checkout step runs with: the signed-in buyer, the pass and
  * reservation payment handlers, the providers, the release decisions and the
- * documents the website showed. Paid passes come back as fulfillments for the
- * website to deliver, since their receipts and invoices render there.
+ * documents the website showed. Only ordinary hosts return paid passes for
+ * website delivery. An installed preview delivers on its own database.
  */
 const passCheckoutRuntime = (
   input: Pick<CheckoutRequest, "terms"> & {
     readonly release: PassCheckoutRelease;
-    readonly provider: PaymentProviderMode;
+    readonly provider: CheckoutPaymentSource;
   },
   effects: PassPaymentEffects
-) =>
-  passCheckoutServices({
+) => {
+  const step = {
+    analytics: paymentAnalytics(effects.analytics),
+    publications: effects.publications,
+  };
+  const channel =
+    input.provider === hostPaymentProvider
+      ? websiteHostPaymentChannel(step)
+      : websitePaymentChannel({ ...step, provider: input.provider });
+  return passCheckoutServices({
     channel: {
-      ...websitePaymentChannel({
-        provider: input.provider,
-        analytics: paymentAnalytics(effects.analytics),
-        publications: effects.publications,
-      }),
-      passPurchase: makeEntryPackOrderPaymentHandler((orderId) =>
-        Effect.sync(() => {
-          effects.fulfillments.push(orderId);
-        })
-      ),
+      ...channel,
+      passPurchase: ({ installed }) =>
+        installed
+          ? makePassPurchaseOrderPaymentHandler
+          : makeEntryPackOrderPaymentHandler((orderId) =>
+              Effect.sync(() => {
+                effects.fulfillments.push(orderId);
+              })
+            ),
     },
     buyer: accountDependencies,
     offer: Layer.mergeAll(
@@ -130,6 +144,7 @@ const passCheckoutRuntime = (
     ),
     pricing: checkoutDiscountService(input.release),
   });
+};
 
 /**
  * What the website delivers after a payment step. Its queue messages and
@@ -189,8 +204,6 @@ const decodeBuyerProfile = (
         (profile) => ({ buyerProfile: profile })
       )
     : Effect.succeed({});
-
-const checkoutProvider = "nexi" as const;
 
 /** A paid pass in its wire form: the instant as text, a gift's details nested. */
 const toWireStatus = (status: EntryPackStatus) => {
@@ -253,7 +266,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
           }).pipe(
             Effect.provide(
               passCheckoutRuntime(
-                { release, terms, provider: checkoutProvider },
+                { release, terms, provider: hostPaymentProvider },
                 effects
               )
             ),
@@ -309,7 +322,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
           }).pipe(
             Effect.provide(
               passCheckoutRuntime(
-                { release, terms, provider: checkoutProvider },
+                { release, terms, provider: hostPaymentProvider },
                 effects
               )
             ),
@@ -339,7 +352,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
           ).pipe(
             Effect.provide(
               passCheckoutRuntime(
-                { release, terms, provider: checkoutProvider },
+                { release, terms, provider: hostPaymentProvider },
                 effects
               )
             ),

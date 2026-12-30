@@ -71,8 +71,10 @@ import {
   checkoutDiscountRuntime,
 } from "./checkout-discount-runtime";
 import {
+  type CheckoutPaymentSource,
   checkoutNexiService,
   checkoutPaymentSelection,
+  hostPaymentProvider,
   installedMockPaymentProvider,
 } from "./checkout-payment-lookup";
 import type { CheckoutRelease } from "./checkout-release-decision";
@@ -91,14 +93,20 @@ export type ReservationFulfillmentRun = (
   orderId: WorkspaceReservationId
 ) => Effect.Effect<void, Error>;
 
+type PassPaymentHandler<E, R> = Effect.Effect<
+  NonNullable<HandlersByKind["pass-purchase"]>,
+  E,
+  R
+>;
+
 /**
  * The real differences between the surfaces that take payments. Everything
  * else checkout, payment status and settlement run with is assembled here, so
  * no surface can leave a payment service out or build it another way.
  */
 export interface PaymentChannel<AE, AR, PE = never, PR = never> {
-  /** A website requests a mode. The container uses its own verified provider. */
-  readonly provider: PaymentProviderMode | "host";
+  /** Use the requested mode or the host's provider for steps without a choice. */
+  readonly provider: CheckoutPaymentSource;
   /** Collects follow-up messages for the caller, or sends them at once. */
   readonly publisher: Layer.Layer<QueuePublisher>;
   readonly analytics: Layer.Layer<CheckoutAnalytics, AE, AR>;
@@ -111,22 +119,23 @@ export interface PaymentChannel<AE, AR, PE = never, PR = never> {
    * same queue.
    */
   readonly fulfillReservation: "queued" | ReservationFulfillmentRun;
-  /** Settles pass purchases, where this surface can meet one. */
-  readonly passPurchase?: Effect.Effect<
-    NonNullable<HandlersByKind["pass-purchase"]>,
-    PE,
-    PR
-  >;
+  /** Choose where to deliver a pass only after verifying the payment host. */
+  readonly passPurchase?: (host: {
+    readonly installed: boolean;
+  }) => PassPaymentHandler<PE, PR>;
 }
 
 /** The order payment handlers: reservations always, pass purchases if given. */
 const orderHandlers = <PE, PR>({
   fulfillReservation,
   passPurchase,
-}: Pick<
-  PaymentChannel<never, never, PE, PR>,
-  "fulfillReservation" | "passPurchase"
->) =>
+}: {
+  readonly fulfillReservation: PaymentChannel<
+    never,
+    never
+  >["fulfillReservation"];
+  readonly passPurchase?: PassPaymentHandler<PE, PR> | undefined;
+}) =>
   Layer.effect(
     OrderPaymentHandlers,
     Effect.gen(function* () {
@@ -159,7 +168,7 @@ const unavailableNexi = unavailablePaymentProvider(
 );
 
 export const getProviderRuntime = Effect.fnUntraced(function* (
-  requested: PaymentProviderMode | "host"
+  requested: CheckoutPaymentSource
 ) {
   const { stage, mode, installed } = yield* checkoutPaymentSelection(requested);
   const timeout = getNexiRequestTimeoutMilliseconds(stage);
@@ -170,7 +179,7 @@ export const getProviderRuntime = Effect.fnUntraced(function* (
       selectForCustomer: () => Effect.succeed("mock"),
       forAttempt: (provider) => (provider === "mock" ? mock : unavailableNexi),
     });
-    return { providers, mode, timeout };
+    return { providers, mode, timeout, installed };
   }
   const loadNexi = Effect.gen(function* () {
     const origin = yield* Config.String("NEXI_API_ORIGIN");
@@ -228,7 +237,7 @@ export const getProviderRuntime = Effect.fnUntraced(function* (
     forAttempt: (provider) =>
       provider === "nexi" ? nexi : (mock ?? unavailableMockProvider),
   });
-  return { providers, mode, timeout };
+  return { providers, mode, timeout, installed };
 });
 
 export const getCheckoutUrls = Effect.gen(function* () {
@@ -283,8 +292,14 @@ export const paymentFinalizationRuntime = <AE, AR, PE = never, PR = never>(
     const timeout = Duration.millis(runtime.timeout);
     return {
       timeout,
+      installed: runtime.installed,
       layer: Layer.merge(
-        orderHandlers(channel),
+        orderHandlers({
+          fulfillReservation: channel.fulfillReservation,
+          passPurchase: channel.passPurchase?.({
+            installed: runtime.installed,
+          }),
+        }),
         PaymentPageProviderStatus.withVerificationTimeout(timeout)
       ).pipe(
         Layer.provideMerge(channel.analytics),
@@ -347,17 +362,26 @@ export const checkoutServices = <
     })
   );
 
-/** A website step's channel: its messages and analytics leave after the step. */
-export const websitePaymentChannel = (input: {
-  readonly provider: PaymentProviderMode;
+interface WebsitePaymentStep {
   readonly analytics: ICheckoutAnalytics;
   /** Collects the queue messages the caller publishes after the call. */
   readonly publications: QueuePublication[];
-}) => ({
+}
+
+/** A website step's messages and analytics leave after the step. */
+export const websiteHostPaymentChannel = (input: WebsitePaymentStep) =>
+  ({
+    provider: hostPaymentProvider,
+    publisher: collectQueuePublications(input.publications),
+    analytics: Layer.succeed(CheckoutAnalytics, input.analytics),
+    fulfillReservation: "queued",
+  }) as const;
+
+export const websitePaymentChannel = (
+  input: WebsitePaymentStep & { readonly provider: PaymentProviderMode }
+) => ({
+  ...websiteHostPaymentChannel(input),
   provider: input.provider,
-  publisher: collectQueuePublications(input.publications),
-  analytics: Layer.succeed(CheckoutAnalytics, input.analytics),
-  fulfillReservation: "queued" as const,
 });
 
 /** The website's checkout, for the customer its session names. */
@@ -402,15 +426,14 @@ export const paymentSettlementRuntime = (input: {
         publisher: retryingQueuePublisher(yield* QueuePublisher),
         analytics: Layer.succeed(CheckoutAnalytics, input.analytics),
         fulfillReservation: "queued",
-        passPurchase: makeWorkerPassPurchaseOrderPaymentHandler,
+        passPurchase: () => makeWorkerPassPurchaseOrderPaymentHandler,
       });
-      const dotyposConfigured = yield* Config.option(
-        Config.String("DOTYPOS_API_URL")
-      );
       const dotypos =
-        input.provider === "mock" && Option.isNone(dotyposConfigured)
-          ? Layer.empty
-          : ContainerDotypos;
+        payments.installed ||
+        input.provider !== "mock" ||
+        Option.isSome(yield* Config.option(Config.String("DOTYPOS_API_URL")))
+          ? ContainerDotypos
+          : Layer.empty;
       return payments.layer.pipe(
         Layer.provideMerge(paymentRecords),
         Layer.provide(dotypos)
