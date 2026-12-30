@@ -88,7 +88,7 @@ When a provider fails or resolves incompletely (Calendar `complete: false`) and 
 - Reservation submission, order submission, and the post-identity query-code check surface it as a retryable `PublicSafeActionError`. The customer retries the unchanged summary.
 - Discount-code entry and removal treat it as a provider failure the customer can retry and leave the summary payable.
 - Never answer it with `pricing_changed`, a re-signed summary, or a payment attempt.
-- Never fall back to an earlier Calendar read. Affirmation (`CalendarDiscountProvider.revalidate`) always reads Google Calendar directly. Only advertisement discovery uses the shared cache.
+- Never fall back to an earlier Calendar read. Affirmation (`CalendarDiscountProvider.revalidate`) always reads Google Calendar and stored definitions directly. Only advertisement discovery uses the separate [Calendar and definition caches](../../deskohub-workspace-domain/references/sales-calendar.md#caching).
 
 Provider failures that leave every displayed discount matched don't block affirmation.
 
