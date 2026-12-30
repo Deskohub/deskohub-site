@@ -8,14 +8,7 @@ import {
   test,
 } from "bun:test";
 import { Effect } from "effect";
-import LottieView from "lottie-react-native";
-import {
-  act,
-  type ComponentProps,
-  type ReactNode,
-  useEffect,
-  useState,
-} from "react";
+import { act, type ReactNode, useEffect, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { AppLocaleProvider } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
@@ -29,7 +22,7 @@ import { pendingUpdate } from "./pending-update";
 import { oneAtATime } from "./testing/one-at-a-time";
 
 // The real launch check, flow, screen and die on fake clocks. Only Expo, the
-// network and the native reveal player are stand-ins.
+// network and native views are stand-ins.
 type CheckResult = Awaited<ReturnType<OtaUpdateSource["checkForUpdateAsync"]>>;
 type FetchResult = Awaited<ReturnType<OtaUpdateSource["fetchUpdateAsync"]>>;
 const none = { isAvailable: false } as unknown as CheckResult;
@@ -93,7 +86,6 @@ const { LaunchHost } = await import("./launch-host");
 const { UpdateOfferContext } = await import("./update-offer");
 const { render, container } = clientRoot();
 
-let player: ComponentProps<typeof LottieView> | undefined;
 let restore: () => void = () => undefined;
 let setOffer: (offer: {
   readonly requirement: "js" | "native";
@@ -157,7 +149,13 @@ const settle = (work: () => void) =>
 const shown = () => container().textContent;
 const preparing = m.launch_preparing({}, { locale: "en-US" });
 const updating = m.update_launching({}, { locale: "en-US" });
-const revealing = () => player !== undefined;
+const expectHandoff = async () => {
+  const routes = container().querySelector("[importantForAccessibility]");
+  expect(routes?.getAttribute("pointer-events")).toBe("none");
+  await pass(250);
+  expect(routes?.getAttribute("pointer-events")).toBe("auto");
+  expect(routes?.getAttribute("importantForAccessibility")).toBe("auto");
+};
 
 const reportError = console.error;
 beforeEach(() => {
@@ -178,12 +176,6 @@ beforeEach(() => {
   spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) =>
     clearTimeout(id)
   );
-  spyOn(LottieView.prototype, "render").mockImplementation(function (
-    this: LottieView
-  ) {
-    player = this.props;
-    return null;
-  });
 });
 afterEach(async () => {
   await render(null);
@@ -200,7 +192,6 @@ afterEach(async () => {
   download = Promise.withResolvers();
   config = Promise.withResolvers();
   restartCount = 0;
-  player = undefined;
   mounts = 0;
 });
 
@@ -213,7 +204,7 @@ test("a fast launch reveals at once and never shows the status line", async () =
     config.resolve();
     restore();
   });
-  expect(revealing()).toBeTrue();
+  await expectHandoff();
   expect(mounts).toBe(1);
   expect(shown()).toBe("routes");
   await pass(1000);
@@ -252,7 +243,7 @@ test.each(["check", "config", "session"] as const)(
     expect(shown()).toBe(preparing);
     expect(mounts).toBe(0);
     await settle(finish[last]);
-    expect(revealing()).toBeTrue();
+    await expectHandoff();
     expect(mounts).toBe(1);
   }
 );
@@ -295,7 +286,7 @@ test("an update found late replaces the caption, and a failed download reveals",
   await pass(300);
   await settle(() => download.reject(new Error("offline")));
   await pass(800);
-  expect(revealing()).toBeTrue();
+  await expectHandoff();
   expect(mounts).toBe(1);
 });
 
@@ -310,7 +301,7 @@ test("a download that times out lands while the session loads, so nothing waits 
   expect(mounts).toBe(0);
   await pass(810);
   await settle(() => restore());
-  expect(revealing()).toBeTrue();
+  await expectHandoff();
   expect(mounts).toBe(1);
   await settle(() => download.resolve(downloaded));
   expect(pendingUpdate.get()).toEqual({
@@ -349,7 +340,6 @@ test("a requirement found during the wait closes the launch for good", async () 
   });
   await pass(2000);
   expect(mounts).toBe(0);
-  expect(revealing()).toBeFalse();
 });
 
 test("after an update restart only the session read can hold the launch", async () => {
@@ -375,7 +365,6 @@ test("reduced motion shows the same status and fades straight into the app", asy
   });
   expect(mounts).toBe(1);
   await pass(300);
-  expect(revealing()).toBeFalse();
   expect(shown()).toBe("routes");
   expect(container().querySelector('[aria-live="polite"]')).toBeNull();
 });
