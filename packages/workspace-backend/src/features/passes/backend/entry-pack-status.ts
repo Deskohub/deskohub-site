@@ -25,6 +25,7 @@ import {
 import { LatePaymentVerificationService } from "../../checkout/backend/payment/late-payment-verification.service";
 import { ProviderPaymentFinalizationService } from "../../checkout/backend/payment/provider-payment-finalization.service";
 import { readEntryPackGiftState } from "./entry-pack-gift";
+import { canCustomerContinuePassPurchase } from "./entry-pack-order";
 import { hasPassQuoteExpired } from "./entry-pack-settlement";
 import { findActiveUnlimitedAutoRenewal } from "./unlimited-auto-renewals";
 
@@ -46,6 +47,7 @@ const readOrderForViewer = Effect.fnUntraced(function* (
       accessEndsOn: passPurchases.accessEndsOn,
       purchaseStatus: passPurchases.status,
       holdsExpireAt: passPurchases.holdsExpireAt,
+      renewalAgreementId: passPurchases.renewalAgreementId,
       paidAt: orders.paidAt,
       paymentState: orders.paymentState,
       fulfillmentState: orders.fulfillmentState,
@@ -272,9 +274,12 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
     const now = yield* currentInstant;
     const ended =
       row.purchaseStatus === "void" || hasPassQuoteExpired(now, row);
-    return { ...details, status: ended ? "expired" : "not_started" } as const;
+    if (ended) return { ...details, status: "expired" } as const;
+    if (canCustomerContinuePassPurchase(row)) {
+      return { ...details, status: "not_started" } as const;
+    }
   }
-  if (row.paymentState === "pending") {
+  if (row.paymentState === "pending" || row.paymentState === "not_started") {
     const now = yield* currentInstant;
     const currentAttempt = row.attempt;
     const page =
@@ -314,7 +319,11 @@ export const loadEntryPackStatus = Effect.fn("loadEntryPackStatus")(function* (
         Temporal.Instant.compare(now, row.holdsExpireAt) < 0
       : !isEntryPackQuoteExpired(now, validUntil);
   let retryPath: string | undefined;
-  if (priorConfirmed && quoteAvailable) {
+  if (
+    priorConfirmed &&
+    quoteAvailable &&
+    canCustomerContinuePassPurchase(row)
+  ) {
     retryPath =
       entryCount === null
         ? `/${row.locale}/passes/unlimited?order=${orderId}&step=pay`

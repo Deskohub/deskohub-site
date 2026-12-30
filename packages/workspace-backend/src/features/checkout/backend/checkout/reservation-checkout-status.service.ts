@@ -9,7 +9,6 @@ import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checko
 import { checkoutStatusTraits } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
 import type { PaymentPageProviderObservation } from "@deskohub/workspace-domain/features/checkout/payment-page-provider-observation";
 import { getPaymentAttemptAbandonmentCutoff } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
-import { canAddOfficePerson } from "@deskohub/workspace-domain/features/office/office-people";
 import { isEndedUnpaidPaymentState } from "@deskohub/workspace-domain/features/order/order";
 import type { StoredCoworkReservationDetails } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 import type { StoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
@@ -20,6 +19,7 @@ import {
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+import { canAddReservationPerson } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import {
   type ReservationPeopleView,
   toReservationPeopleView,
@@ -477,7 +477,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       if (
         Option.isSome(interval) &&
         Option.isSome(seats) &&
-        canAddOfficePerson(people, seats.value) &&
+        canAddReservationPerson(people, seats.value) &&
         Temporal.Instant.compare(now, interval.value.endsAt) < 0
       ) {
         return { people, inviteeAdditionEndsAt: interval.value.endsAt };

@@ -46,7 +46,7 @@ import {
   orders,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
+  unlimitedRenewalAgreements,
 } from "../../../db/schema";
 import { logUnavailableFailure } from "../../../shared/answer-unavailable";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
@@ -89,6 +89,7 @@ import {
 } from "./carried-discount-code";
 import { CoworkPassesReleaseGate } from "./cowork-passes-release-gate";
 import {
+  canCustomerContinuePassPurchase,
   findOwnedEntryPackOrder,
   findOwnedPassPurchaseOrder,
 } from "./entry-pack-order";
@@ -652,6 +653,7 @@ export const repriceEntryPackPurchase = Effect.fn("repriceEntryPackPurchase")(
             input.productKind ?? "entry-pack"
           );
         if (
+          !canCustomerContinuePassPurchase(purchase) ||
           order.paymentState !== "not_started" ||
           order.activePaymentAttemptId
         ) {
@@ -795,24 +797,24 @@ const findUnopenedAttempt = Effect.fnUntraced(function* ({
     : undefined;
 });
 
-/** The renewal contract the attempt's authorization names. */
+/** The renewal contract the attempt's agreement names. */
 const readAuthorizedRenewalContract = Effect.fnUntraced(function* (
   attempt: ProviderPaymentAttempt,
   accountId: CustomerAccountId
 ) {
   const { db } = yield* WorkspaceDatabase;
-  const [authorization] = yield* db
+  const [agreement] = yield* db
     .select({
-      contractId: unlimitedAutoRenewalAuthorizations.providerContractId,
+      contractId: unlimitedRenewalAgreements.providerContractId,
     })
-    .from(unlimitedAutoRenewalAuthorizations)
-    .where(eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attempt.id));
-  if (!authorization?.contractId) {
+    .from(unlimitedRenewalAgreements)
+    .where(eq(unlimitedRenewalAgreements.acceptedAttemptId, attempt.id));
+  if (!agreement?.contractId) {
     return yield* new EntryPackPurchaseError({ reason: "payment-in-progress" });
   }
   return {
     ...newUnlimitedRenewalContract(accountId, "initial"),
-    contractId: authorization.contractId,
+    contractId: agreement.contractId,
   };
 });
 
@@ -850,6 +852,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
   let confirmedUnpaid = false;
   if (
     approvedAfterAttemptId &&
+    canCustomerContinuePassPurchase(prior.purchase) &&
     prior.order.activePaymentAttemptId === approvedAfterAttemptId &&
     hasEndedUnpaidAttempt(prior)
   ) {
@@ -890,16 +893,9 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
             : order.paymentState !== "not_started"))
       )
         return { status: "pending" as const, statusUrl };
-      if (purchase.renewsPassId) {
-        const [scheduled] = yield* db
-          .select({ id: unlimitedAutoRenewalAuthorizations.paymentAttemptId })
-          .from(unlimitedAutoRenewalAuthorizations)
-          .where(
-            eq(unlimitedAutoRenewalAuthorizations.scheduledOrderId, order.id)
-          )
-          .limit(1);
-        if (scheduled) return { status: "pending" as const, statusUrl };
-      }
+      // Only the renewal itself pays for an order it made.
+      if (!canCustomerContinuePassPurchase(purchase))
+        return { status: "pending" as const, statusUrl };
       yield* requireUnreplacedUnlimitedPass({ order, purchase });
       yield* requireOpenUnlimitedPassQuote(purchase);
       const accepted = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
@@ -1190,6 +1186,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           ...(renewal &&
             scheduledContract && {
               renewal: {
+                kind: "accepted" as const,
                 providerContractId: scheduledContract.contractId,
                 disclosure: renewal,
                 quoteFingerprint: acceptedFingerprint,

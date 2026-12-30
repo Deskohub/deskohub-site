@@ -4,13 +4,13 @@ import {
   type CheckoutSessionId,
   checkoutAttemptKeySchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import type { ValidOfficePeople } from "@deskohub/workspace-domain/features/office/office-people";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { getCoworkCheckoutAttemptDetails } from "@deskohub/workspace-domain/features/reservation/cowork-checkout-attempt-details";
 import { getMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-pricing";
 import type { NormalizedReservationOrder } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { getOfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation-pricing";
 import { getTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-pricing";
+import type { ValidReservationPeople } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { Effect, Match } from "effect";
 import { deriveCheckoutLookupKeys } from "../checkout-lookup-keys";
 
@@ -45,7 +45,7 @@ export const deriveCheckoutAttemptKeys = Effect.fn(
    * other people never reuses the hold. Absent from the payload otherwise,
    * which keeps every other attempt's key as it was.
    */
-  readonly people?: ValidOfficePeople;
+  readonly people?: ValidReservationPeople;
 }) {
   const reservationDetails = Match.value(input.reservation).pipe(
     Match.discriminatorsExhaustive("kind")({

@@ -24,6 +24,7 @@ const markAdministrationInvoicePaid = mock();
 mock.module("./actions", () => ({
   archiveAdministrationInvoice: mock(),
   cancelAdministrationInvoice: mock(),
+  creditAdministrationInvoice: mock(),
   markAdministrationInvoicePaid,
   previewAdministrationInvoiceCancellation: mock(),
   retryAdministrationInvoice: mock(),
@@ -33,7 +34,7 @@ const { act, cleanup, fireEvent, render } = await import(
   "@testing-library/react"
 );
 const { m } = await import("@/features/administration/i18n");
-const { InvoiceSettlement } = await import(
+const { formatInvoiceTotal, InvoiceSettlement } = await import(
   "@/features/accounting/invoice-settlement"
 );
 const { invoiceVariableSymbolSchema } = await import(
@@ -79,10 +80,13 @@ const overdue = invoiceAdministrationDetail({
     variableSymbol: invoiceVariableSymbolSchema.make("2026000001"),
   }),
 });
-const renderActions = (invoice = overdue) =>
+const renderActions = (invoice = overdue, remainingAmountLabel?: string) =>
   render(
     <RouteLocaleProvider locale={locale}>
-      <InvoiceDetailActions invoice={invoice} />
+      <InvoiceDetailActions
+        invoice={invoice}
+        remainingAmountLabel={remainingAmountLabel}
+      />
     </RouteLocaleProvider>
   );
 type View = ReturnType<typeof renderActions>;
@@ -173,4 +177,56 @@ test.each([
   },
 ])("offers no payment on $invoice", ({ overrides }) => {
   expect(openButton(renderActions({ ...overdue, ...overrides }))).toBeNull();
+});
+
+test("notes the remaining balance in the mark-as-paid dialog when partial credits exist", async () => {
+  const { correctiveDocumentIdSchema } = await import(
+    "@deskohub/workspace-domain/features/accounting/corrective-document"
+  );
+  const { testEmailAddress } = await import("@deskohub/test-email");
+  const partiallyCredited = invoiceAdministrationDetail({
+    total: "1000.00",
+    creditedAmount: "300.00",
+    remainingAmount: "700.00",
+    paymentStatus: "overdue",
+    settlement: InvoiceSettlement.PaymentRequested({
+      dueDate: plainDateStringSchema.make("2026-09-01"),
+      variableSymbol: invoiceVariableSymbolSchema.make("2026000001"),
+    }),
+    partialCredits: [
+      {
+        id: correctiveDocumentIdSchema.make(
+          "01980000-0000-7000-8000-000000000099"
+        ),
+        documentNumber: "WS-OD-2026-000001",
+        issuedAt: "2026-08-22T10:00:00.000Z",
+        creditedAmount: "300.00",
+        currency: "CZK",
+        cause: "partial_credit",
+        source: "admin-ui",
+        actor: testEmailAddress("invoice-payment-operator"),
+        pdfUrl:
+          "/admin/invoices/01980000-0000-7000-8000-000000000042/credit-notes/01980000-0000-7000-8000-000000000099/pdf",
+        notices: {
+          customer: "accepted",
+          internal: "accepted",
+          needsAttention: false,
+        },
+      },
+    ],
+  });
+  const remainingAmountLabel = formatInvoiceTotal(
+    { amount: "700.00", currency: "CZK" },
+    locale
+  );
+  const view = renderActions(partiallyCredited, remainingAmountLabel);
+  openDialog(view);
+
+  expect(view.getByRole("dialog").textContent).toContain(remainingAmountLabel);
+  expect(view.getByRole("dialog").textContent).toContain(
+    m.accountingInvoiceMarkPaidRemainingNote(
+      { remainingAmount: remainingAmountLabel },
+      { locale }
+    )
+  );
 });

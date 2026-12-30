@@ -38,6 +38,22 @@ export const CustomerInvoiceRequest = Schema.Struct({
   invoiceId: Schema.String,
 });
 
+export const CustomerPartialCreditRequest = Schema.Struct({
+  invoiceId: Schema.String,
+  creditNoteId: Schema.String,
+});
+
+/**
+ * Per-RPC opt-in header sent by websites that decode extended invoice and
+ * corrective-document fields (`partialCredits`, `customer_withdrawal` cause,
+ * `eventAt`, `priorCorrectiveDocumentNumbers`, omitted `provenance.actor`).
+ * Older websites omit it and receive the previous release's strict wire shape;
+ * older backends ignore the unknown header and return that same strict shape.
+ */
+export const customerInvoiceRecordFormatHeader =
+  "x-deskohub-customer-invoice-format";
+export const extendedCustomerInvoiceRecordFormat = "extended";
+
 const CustomerInvoiceFailure = Schema.Union([
   CustomerInvoicesUnavailable,
   CustomerInvoicesLoadFailed,
@@ -65,6 +81,11 @@ export class CustomerInvoicesRpcs extends RpcGroup.make(
   }).middleware(RequireCustomer),
   Rpc.make("CustomerInvoices.correctiveDocument", {
     payload: CustomerInvoiceRequest,
+    success: Schema.JsonObject,
+    error: CustomerDocumentFailure,
+  }).middleware(RequireCustomer),
+  Rpc.make("CustomerInvoices.partialCreditDocument", {
+    payload: CustomerPartialCreditRequest,
     success: Schema.JsonObject,
     error: CustomerDocumentFailure,
   }).middleware(RequireCustomer)

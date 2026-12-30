@@ -162,6 +162,32 @@ const confirmedCommands: ReadonlyArray<ConfirmedCommand> = [
     },
   },
   {
+    args: [
+      "invoices",
+      "credit",
+      "01980000-0000-7000-8000-000000000003",
+      "--amount",
+      "250.00",
+    ],
+    operation: "administration.creditInvoice",
+    reads: {
+      getInvoice: () =>
+        Effect.succeed({
+          invoiceNumber: "WS-FV-2026-000003",
+          currency: "CZK",
+          reservationId: null,
+          cancellation: null,
+          cancellationPlan: {
+            customerNotice: "owed",
+            reservation: "none",
+            passStaysActive: null,
+            partialCreditAllowed: true,
+            remainingAmount: "1000.00",
+          },
+        } as never),
+    },
+  },
+  {
     args: ["invoices", "archive", "01980000-0000-7000-8000-000000000003"],
     operation: "administration.archiveInvoice",
     reads: {

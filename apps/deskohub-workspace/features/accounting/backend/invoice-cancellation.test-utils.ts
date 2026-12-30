@@ -308,11 +308,12 @@ export const makeInvoiceCancellationTestKit = (
   };
 
   /** A paid pass purchase as it stands, with the invoice its buyer asked for. */
-  const issuePassInvoice = async (pass: {
+  const createPaidPassOrder = async (pass: {
     readonly product: "entry-pack" | "unlimited";
     readonly status: PassStatus;
     readonly validFrom: string;
     readonly validUntil: string;
+    readonly fulfillmentState?: "not_started" | "awaiting_delivery";
   }) => {
     const orderId = orderIdSchema.make(randomUUID());
     const paymentAttemptId = paymentAttemptIdSchema.make(randomUUID());
@@ -343,7 +344,7 @@ export const makeInvoiceCancellationTestKit = (
       amount: price,
       locale: "en-US",
     } as const;
-    const invoiceId = await run(
+    await run(
       Effect.gen(function* () {
         const { transaction } = yield* WorkspaceDatabase;
         const snapshots = yield* AccountingDocumentSnapshots;
@@ -355,7 +356,7 @@ export const makeInvoiceCancellationTestKit = (
               kind: "pass-purchase",
               dotyposCustomerId,
               paymentState: "not_started",
-              fulfillmentState: "not_started",
+              fulfillmentState: pass.fulfillmentState ?? "not_started",
             });
             yield* db.insert(passPurchases).values({
               id: orderId,
@@ -422,13 +423,29 @@ export const makeInvoiceCancellationTestKit = (
                 paymentState: "paid",
                 paidAt: now,
                 activePaymentAttemptId: paymentAttemptId,
+                ...(pass.fulfillmentState && {
+                  fulfillmentState: pass.fulfillmentState,
+                }),
               })
               .where(eq(orders.id, orderId));
           })
         );
-        const invoices = yield* InvoiceRepository;
-        return yield* invoices.issueEntryPack({ orderId, paymentAttemptId });
       })
+    );
+    return { orderId, paymentAttemptId, dotyposCustomerId, accountId };
+  };
+
+  const issuePassInvoice = async (pass: {
+    readonly product: "entry-pack" | "unlimited";
+    readonly status: PassStatus;
+    readonly validFrom: string;
+    readonly validUntil: string;
+  }) => {
+    const { orderId, paymentAttemptId } = await createPaidPassOrder(pass);
+    const invoiceId = await run(
+      Effect.flatMap(InvoiceRepository, (invoices) =>
+        invoices.issueEntryPack({ orderId, paymentAttemptId })
+      )
     );
     if (!invoiceId) throw new Error("The pass fixture has no invoice.");
     return { id: invoiceId, orderId };
@@ -484,6 +501,7 @@ export const makeInvoiceCancellationTestKit = (
   return {
     acceptInvoiceEmail,
     cancel,
+    createPaidPassOrder,
     createPaidReservation,
     issueManualInvoice,
     issuePassInvoice,

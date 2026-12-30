@@ -1,10 +1,15 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import {
+  getLocaleDefinition,
+  supportedLocales,
+} from "@deskohub/i18n/locale-registry";
 import { Effect } from "effect";
 import { m } from "@/features/i18n";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
+import { correctiveDocumentNumberSchema } from "../corrective-document";
 import { formatInvoiceNumber, type InvoiceDocument } from "../invoice";
 import {
   makeCoworkInvoiceDocument,
@@ -184,6 +189,105 @@ describe("invoice PDF", () => {
       expect(text).not.toContain("Platební údaje");
     }
   );
+
+  const partialCredit = {
+    documentNumber: correctiveDocumentNumberSchema.make("WS-OD-2026-000015"),
+    creditedAmount: "300.00",
+    currency: "CZK",
+  };
+
+  test.each(supportedLocales)(
+    "renders a partially credited invoice in %s with credited deduction, remaining due before payment, and remaining paid after payment",
+    async (locale) => {
+      const document = makeTestManualInvoiceDocument(locale, "1000.00");
+      const unpaidPresentation = getInvoicePresentation(document, null, [
+        partialCredit,
+      ]);
+      expect(unpaidPresentation.creditSummary).toEqual({
+        issuedTotalLabel: m.invoiceManualTotal({}, { locale }),
+        issuedTotal: "1000.00 CZK",
+        credits: [
+          {
+            label: m.invoicePartialCreditDeduction(
+              { documentNumber: partialCredit.documentNumber },
+              { locale }
+            ),
+            amount: "−300.00 CZK",
+          },
+        ],
+      });
+      expect(unpaidPresentation.totalLabel).toBe(
+        m.invoiceManualTotalDue({}, { locale })
+      );
+      expect(unpaidPresentation.total).toBe("700.00 CZK");
+
+      const paidPresentation = getInvoicePresentation(document, { paidOn }, [
+        partialCredit,
+      ]);
+      expect(paidPresentation.totalLabel).toBe(
+        m.invoiceTotalPaidLabel({}, { locale })
+      );
+      expect(paidPresentation.total).toBe("700.00 CZK");
+
+      const unpaidBuffer = await Effect.runPromise(
+        renderInvoicePdf(document, null, [partialCredit])
+      );
+      const unpaid = await extractPdfText(unpaidBuffer);
+      expectSinglePagePdf(unpaidBuffer, unpaid.pageCount);
+      expect(unpaid.text).toContain("1000.00 CZK");
+      expect(unpaid.text).toContain(partialCredit.documentNumber);
+      expect(unpaid.text).toContain("−300.00 CZK");
+      expect(unpaid.text).toContain("700.00 CZK");
+      expect(unpaid.text).toContain("IBAN:");
+
+      const paidBuffer = await Effect.runPromise(
+        renderInvoicePdf(document, { paidOn }, [partialCredit])
+      );
+      const paid = await extractPdfText(paidBuffer);
+      expectSinglePagePdf(paidBuffer, paid.pageCount);
+      expect(paid.text).toContain("1000.00 CZK");
+      expect(paid.text).toContain(partialCredit.documentNumber);
+      expect(paid.text).toContain("−300.00 CZK");
+      expect(paid.text).toContain("700.00 CZK");
+      expect(paid.text).not.toContain("IBAN:");
+
+      // The shared accounting-document font covers Latin script only.
+      if (getLocaleDefinition(locale).script !== "latin") return;
+      expect(unpaid.text).toContain(
+        `${m.invoiceManualTotalDue({}, { locale })} 700.00 CZK`
+      );
+      expect(unpaid.text).toContain(
+        `${m.invoiceAmountLabel({}, { locale })}: 700.00 CZK`
+      );
+      expect(unpaid.text).not.toContain(
+        `${m.invoiceManualTotalDue({}, { locale })} 1000.00 CZK`
+      );
+      expect(paid.text).toContain(
+        `${m.invoiceTotalPaidLabel({}, { locale })} 700.00 CZK`
+      );
+      expect(paid.text).not.toContain(
+        `${m.invoiceTotalPaidLabel({}, { locale })} 1000.00 CZK`
+      );
+      expect(paid.text).not.toContain(
+        m.invoicePaymentRequestHeading({}, { locale })
+      );
+    }
+  );
+
+  test("omits payment instructions when partial credits cover the full invoice", async () => {
+    const document = makeTestManualInvoiceDocument("en-US", "1000.00");
+    const buffer = await Effect.runPromise(
+      renderInvoicePdf(document, null, [
+        { ...partialCredit, creditedAmount: "1000.00" },
+      ])
+    );
+    const { pageCount, text } = await extractPdfText(buffer);
+    expectSinglePagePdf(buffer, pageCount);
+    expect(text).toContain("1000.00 CZK");
+    expect(text).toContain(partialCredit.documentNumber);
+    expect(text).toContain("0.00 CZK");
+    expect(text).not.toContain("Payment details");
+  });
 });
 
 const expectSinglePagePdf = (buffer: Buffer, pageCount: number) => {

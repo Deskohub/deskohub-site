@@ -15,6 +15,7 @@ import {
   type CustomerCheckoutChangedKeys,
   type CustomerCheckoutDiscountCodeResult,
   CustomerCheckoutNotFound,
+  type CustomerCheckoutPeople,
   type CustomerCheckoutStart,
   type CustomerCheckoutSubmission,
   CustomerCheckoutUnavailable,
@@ -27,7 +28,6 @@ import {
   type CustomerMeetingRoomUnavailableDates,
   type CustomerMonitorOption,
   CustomerOfferingUnavailable,
-  type CustomerOfficePeople,
   CustomerQuoteExpired,
   CustomerReservationInviteeId,
   CustomerReservationNotFound,
@@ -165,7 +165,7 @@ export interface FakeBookingCheckout {
   /** A meeting room's early setup, which its summary lists for free. */
   readonly earlySetup?: boolean;
   /** An office's people, as the checkout sent them. */
-  readonly people?: CustomerOfficePeople;
+  readonly people?: CustomerCheckoutPeople;
 }
 
 export const fakeHoldDuration = 10 * 60_000;

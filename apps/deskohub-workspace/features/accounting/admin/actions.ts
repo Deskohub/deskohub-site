@@ -4,6 +4,7 @@ import {
   AdministrationInvoiceCancellationInput,
   AdministrationInvoiceCreateInput,
   AdministrationInvoiceId,
+  AdministrationInvoicePartialCreditInput,
   AdministrationInvoicePaymentInput,
 } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Match, Schema } from "effect";
@@ -19,6 +20,7 @@ import {
   archiveAdministrationInvoice as archiveInvoice,
   cancelAdministrationInvoice as cancelInvoice,
   createAdministrationInvoice as createInvoice,
+  creditAdministrationInvoice as creditInvoice,
   markAdministrationInvoicePaid as markInvoicePaid,
   previewAdministrationInvoice as previewInvoice,
   previewAdministrationInvoiceCancellation as previewInvoiceCancellation,
@@ -245,6 +247,45 @@ const cancelInvoiceAction = defineAdministrationAction(
   })
 );
 
+const invoicePartialCreditInputSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    invoiceId: AdministrationInvoiceId,
+    ...AdministrationInvoicePartialCreditInput.fields,
+  }),
+  { parseOptions: strict }
+);
+
+const creditInvoiceAction = defineAdministrationAction(
+  {
+    operation: "invoice-administration.credit",
+    change: (input) =>
+      administrationRpcChange("AdminInvoices.creditInvoice", input),
+    failureCopy,
+    schema: invoicePartialCreditInputSchema,
+    fallback: m.accountingInvoiceCreditFailed,
+    capabilities: Layer.empty,
+    publicFailure: (cause, locale) =>
+      Match.value(cause).pipe(
+        Match.tag("InvoiceAdministrationNotFoundError", () =>
+          m.accountingInvoiceNotFound({}, { locale })
+        ),
+        Match.tag("InvoiceCancellationError", ({ code }) =>
+          getInvoiceCancellationErrorMessage(code, locale)
+        ),
+        Match.orElse(() => undefined)
+      ),
+    revalidates: ({ invoiceId }) => invoicePaths(invoiceId),
+  },
+  Effect.fn(function* (input, { locale }) {
+    const result = yield* creditInvoice(locale, input);
+    return {
+      outcome: result.outcome,
+      correctiveDocumentNumber: result.partialCredit.documentNumber,
+      creditNoteId: result.partialCredit.id,
+    };
+  })
+);
+
 const archiveInvoiceAction = defineAdministrationAction(
   {
     operation: "invoice-administration.archive",
@@ -331,6 +372,13 @@ export const cancelAdministrationInvoice: typeof cancelInvoiceAction = async (
 ) => {
   "use server";
   return await cancelInvoiceAction(...args);
+};
+
+export const creditAdministrationInvoice: typeof creditInvoiceAction = async (
+  ...args: Parameters<typeof creditInvoiceAction>
+) => {
+  "use server";
+  return await creditInvoiceAction(...args);
 };
 
 export const archiveAdministrationInvoice: typeof archiveInvoiceAction = async (

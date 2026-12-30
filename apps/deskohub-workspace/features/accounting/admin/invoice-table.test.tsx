@@ -22,6 +22,7 @@ mock.module("./actions", () => ({
   retryAdministrationInvoice: async () => ({}),
   previewAdministrationInvoiceCancellation: async () => ({}),
   cancelAdministrationInvoice: async () => ({}),
+  creditAdministrationInvoice: async () => ({}),
   archiveAdministrationInvoice: async () => ({}),
   markAdministrationInvoicePaid: async () => ({}),
 }));

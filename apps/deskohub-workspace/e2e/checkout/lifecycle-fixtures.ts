@@ -69,30 +69,67 @@ export const retireRejectedAttempt = (
     const row = yield* readCheckoutRow(orderId);
     return yield* tryWorkspaceE2ESync(
       "assert rejected payment attempt retired",
-      () => {
-        assert(row, "retired checkout row missing");
-        assert(
-          row.payment_attempt_id === paymentAttemptId &&
-            isRestartablePaymentState(row.payment_attempt_state) &&
-            isRestartablePaymentState(row.payment_state),
-          "rejected payment attempt was not retired"
-        );
-        assert(
-          row.reservation_state === "held",
-          "reservation hold ended before the payment could restart"
-        );
-        if (fallback) {
-          assert(
-            transition?.changed &&
-              row.provider === "nexi" &&
-              row.payment_unpaid_outcome === "fallback_eligible",
-            "the active Nexi payment was not retired for mock fallback"
-          );
-        }
-        return row;
-      }
+      () =>
+        assertRetiredRejectedAttempt(row, paymentAttemptId, {
+          fallback,
+          transitionChanged: transition?.changed === true,
+        })
     );
   });
+
+/**
+ * Verifies the checkout row after retiring a sandbox-rejected attempt.
+ * Distinguishes an elapsed reservation hold deadline from an unexpected
+ * premature hold loss so neither is misreported.
+ */
+export const assertRetiredRejectedAttempt = (
+  row: CheckoutRow | undefined,
+  paymentAttemptId: PaymentAttemptId,
+  {
+    fallback = false,
+    now = Temporal.Now.instant(),
+    transitionChanged = false,
+  }: {
+    readonly fallback?: boolean;
+    readonly now?: Temporal.Instant;
+    readonly transitionChanged?: boolean;
+  } = {}
+): CheckoutRow => {
+  assert(row, "retired checkout row missing");
+  assert(
+    row.payment_attempt_id === paymentAttemptId &&
+      isRestartablePaymentState(row.payment_attempt_state) &&
+      isRestartablePaymentState(row.payment_state),
+    "rejected payment attempt was not retired"
+  );
+  const cancelledBeforeDeadline =
+    row.reservation_cancelled_at !== null &&
+    row.reservation_hold_expires_at !== null &&
+    Temporal.Instant.compare(
+      row.reservation_cancelled_at,
+      row.reservation_hold_expires_at
+    ) < 0;
+  const holdExpired =
+    row.reservation_hold_expired_at !== null ||
+    (!cancelledBeforeDeadline &&
+      row.reservation_hold_expires_at !== null &&
+      Temporal.Instant.compare(row.reservation_hold_expires_at, now) <= 0);
+  assert(
+    row.reservation_state === "held",
+    holdExpired
+      ? `reservation hold expired before the payment could restart (reservation_state=${row.reservation_state})`
+      : `reservation hold ended before its deadline while restarting payment (reservation_state=${row.reservation_state})`
+  );
+  if (fallback) {
+    assert(
+      transitionChanged &&
+        row.provider === "nexi" &&
+        row.payment_unpaid_outcome === "fallback_eligible",
+      "the active Nexi payment was not retired for mock fallback"
+    );
+  }
+  return row;
+};
 
 /** Unpaid terminal payment states from which checkout starts a new attempt. */
 const isRestartablePaymentState = (

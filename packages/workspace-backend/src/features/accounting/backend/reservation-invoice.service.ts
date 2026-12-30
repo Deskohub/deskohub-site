@@ -167,6 +167,7 @@ export class ReservationInvoiceService extends Context.Service<
         loadPostOrderInvoiceContext(input, {
           findReservation: reservations.findById,
           isBookingRunning: reservations.isBookingRunning,
+          isWithdrawn: reservations.isWithdrawn,
           findSnapshot: accountingSnapshots.find,
           findLiveInvoice: invoices.findLiveByPaymentAttemptId,
           findLatestInvoice: invoices.findLatestByReservationId,

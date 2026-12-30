@@ -34,6 +34,7 @@ import {
 import { isAttachedPassDayBooking } from "./match-unlimited-pass-day-hold";
 import { hasPendingPassChange } from "./pass-administration-pending";
 import { openUnlimitedAccessCookie } from "./unlimited-access-capability";
+import { isPassAutoRenewalRunning } from "./unlimited-auto-renewals";
 import { hasUnlimitedRenewalOverlap } from "./unlimited-pass-window";
 
 const noPass = { state: "not-found" } as const;
@@ -99,6 +100,11 @@ const readPassDay = Effect.fn("passes.unlimitedAccess.readDay")(function* (
       holderVersion: passPurchases.holderVersion,
       paymentState: orders.paymentState,
       renewalOverlaps: hasUnlimitedRenewalOverlap,
+      autoRenewalInProgress: isPassAutoRenewalRunning(
+        db,
+        passPurchases.id,
+        serviceDate
+      ),
       reservation: {
         id: workspaceReservations.id,
         dotyposId: workspaceReservations.dotyposReservationId,
@@ -186,6 +192,7 @@ const readPassAccess = Effect.fn("passes.unlimitedAccess.read")(function* (
       sessionAccountId === access.holderAccountId &&
       access.paymentState === "paid" &&
       !access.renewalOverlaps &&
+      !access.autoRenewalInProgress &&
       isUnlimitedPassRenewalEligible(access, now);
     return {
       ...period,

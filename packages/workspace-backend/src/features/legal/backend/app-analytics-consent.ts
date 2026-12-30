@@ -1,5 +1,3 @@
-import { isSupportedLocale as isLocale } from "@deskohub/i18n/locale-registry";
-import { getLegalDocumentVersion } from "@deskohub/workspace-domain/features/legal/legal-document-version";
 import { Effect, Option } from "effect";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import {
@@ -9,12 +7,6 @@ import {
   silentGrantInstant,
   withdrawalToPropagate,
 } from "./analytics-consent-decisions";
-
-/** The version of the privacy notice now published in a site locale. */
-export const publishedPrivacyNoticeVersion = (locale: string) =>
-  isLocale(locale)
-    ? getLegalDocumentVersion(locale, "privacy-policy")
-    : undefined;
 
 /**
  * Syncs the native app's own analytics choice with the signed-in account,
@@ -39,7 +31,7 @@ export const syncAppAnalyticsConsent = Effect.fn("AnalyticsConsent.syncApp")(
 
     if (Option.isNone(choice)) {
       return Option.map(
-        yield* silentGrantInstant(accountId, publishedPrivacyNoticeVersion),
+        yield* silentGrantInstant(accountId),
         (decidedAt): AccountAnalyticsDecisionForDevice => ({
           decision: "grant",
           decidedAt,

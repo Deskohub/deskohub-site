@@ -3,6 +3,7 @@ import { administrationSources } from "@deskohub/workspace-admin-api/administrat
 import { administrationCalendarDate } from "@deskohub/workspace-admin-api/calendar-date";
 import { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api/customers";
 import {
+  AdministrationCorrectiveDocumentId,
   AdministrationDotyposCustomerId,
   AdministrationInvoiceId,
   AdministrationWorkspaceReservationId,
@@ -19,6 +20,9 @@ import {
   AdministrationInvoiceDelivery,
   AdministrationInvoiceLine,
   AdministrationInvoiceNotices,
+  AdministrationInvoicePartialCredit,
+  AdministrationInvoicePartialCreditInput,
+  AdministrationInvoicePartialCreditResult,
   AdministrationInvoicePaymentInput,
   AdministrationInvoicePaymentResult,
   AdministrationInvoicePaymentStatus,
@@ -69,6 +73,26 @@ export const AdminInvoiceCancellation = Schema.Struct({
   correctiveDocumentPdfUrl: AdministrationHref,
 });
 
+export const AdminInvoicePartialCredit = Schema.Struct({
+  ...AdministrationInvoicePartialCredit.fields,
+  pdfUrl: AdministrationHref,
+});
+
+export const AdminInvoicePartialCreditPdfRequest = Schema.Struct({
+  invoiceId: AdministrationInvoiceId,
+  creditNoteId: AdministrationCorrectiveDocumentId,
+});
+
+export const AdminInvoicePartialCreditRequest = Schema.Struct({
+  invoiceId: AdministrationInvoiceId,
+  ...AdministrationInvoicePartialCreditInput.fields,
+});
+
+export const AdminInvoicePartialCreditResult = Schema.Struct({
+  ...AdministrationInvoicePartialCreditResult.fields,
+  partialCredit: AdminInvoicePartialCredit,
+});
+
 /** The pass product named; absent from backends that predate it. */
 const passProduct = Schema.optionalKey(
   Schema.NullOr(AdministrationPassProduct)
@@ -102,6 +126,9 @@ export const AdminInvoiceListItem = Schema.Struct({
   delivery: AdministrationInvoiceDelivery,
   needsAttention: Schema.Boolean,
   cancellation: Schema.NullOr(AdminInvoiceCancellation),
+  partialCredits: Schema.optionalKey(Schema.Array(AdminInvoicePartialCredit)),
+  creditedAmount: Schema.optionalKey(Schema.String),
+  remainingAmount: Schema.optionalKey(Schema.String),
   archivedAt: Schema.NullOr(Schema.String),
   replacesInvoiceId: Schema.NullOr(AdministrationInvoiceId),
   replacedByInvoiceId: Schema.NullOr(AdministrationInvoiceId),
@@ -235,6 +262,12 @@ export const AdminInvoiceCancellationPreview = Schema.Union([
     customerNotice: AdminInvoiceCancellationPlan.fields.customerNotice,
     reservation: Schema.NullOr(AdminInvoiceCancelledReservation),
     passStaysActive: passProduct,
+    total: Schema.optionalKey(Schema.String),
+    currency: Schema.optionalKey(Schema.String),
+    creditedAmount: Schema.optionalKey(Schema.String),
+    remainingAmount: Schema.optionalKey(Schema.String),
+    partialCreditAllowed: Schema.optionalKey(Schema.Boolean),
+    suggestedCreditAmount: Schema.optionalKey(Schema.NullOr(Schema.String)),
   }),
 ]);
 
@@ -343,6 +376,8 @@ export class AdminInvoiceCancellationRejected extends Schema.TaggedError<AdminIn
   {
     code: Schema.Literals([
       "not_found",
+      "already_cancelled",
+      "invalid_credit_amount",
       "reservation_confirmation_required",
       "reservation_cancellation_in_progress",
       "confirmation_stale",
@@ -378,6 +413,22 @@ export class AdminInvoiceReservationCancellationRejected extends Schema.TaggedEr
       "record_failed",
       "invoice_unavailable",
       "confirmation_stale",
+    ]),
+    message: Schema.String,
+  }
+) {}
+
+/** The partial credit note could not be issued as requested. */
+export class AdminInvoicePartialCreditRejected extends Schema.TaggedError<AdminInvoicePartialCreditRejected>()(
+  "AdminInvoicePartialCreditRejected",
+  {
+    code: Schema.Literals([
+      "not_found",
+      "already_cancelled",
+      "invalid_credit_amount",
+      "confirmation_stale",
+      "document_unavailable",
+      "persistence_failed",
     ]),
     message: Schema.String,
   }
@@ -443,6 +494,20 @@ export class AdminInvoicesRpcs extends RpcGroup.make(
     payload: AdminInvoiceRequest,
     success: AdminInvoicePdf,
     error: Schema.Union([AdminInvoiceNotFound, AdminInvoicesUnavailable]),
+  }),
+  Rpc.make("AdminInvoices.getInvoicePartialCreditPdf", {
+    payload: AdminInvoicePartialCreditPdfRequest,
+    success: AdminInvoicePdf,
+    error: Schema.Union([AdminInvoiceNotFound, AdminInvoicesUnavailable]),
+  }),
+  Rpc.make("AdminInvoices.creditInvoice", {
+    payload: AdminInvoicePartialCreditRequest,
+    success: Mutation(AdminInvoicePartialCreditResult),
+    error: Schema.Union([
+      AdminInvoiceNotFound,
+      AdminInvoicePartialCreditRejected,
+      AdminInvoicesUnavailable,
+    ]),
   }),
   Rpc.make("AdminInvoices.getInvoicePreviewPdf", {
     payload: AdminInvoicePreviewRequest,

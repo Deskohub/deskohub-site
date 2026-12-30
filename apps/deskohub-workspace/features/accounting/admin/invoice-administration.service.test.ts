@@ -1277,7 +1277,7 @@ describe("InvoiceAdministrationService cancellation", () => {
       archivedAt: null,
     } satisfies Invoice;
     const correctiveDocument = makeCorrectiveDocument({
-      invoice: { id: invoiceId, document },
+      invoice: { id: invoiceId, document, recordedPayment: null },
       cause: "invoice_cancellation",
       actor: issuer,
       documentNumber: formatCorrectiveDocumentNumber({

@@ -162,7 +162,7 @@ export const planReferralSomeoneElsePaymentCase = ({
           )
         ),
       id: referralSomeoneElsePaymentCaseId,
-      timeoutMs: config.timeouts.checkoutCase,
+      timeoutMs: config.timeouts.paidCheckoutCase,
     };
   });
 

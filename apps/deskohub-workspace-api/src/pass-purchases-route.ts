@@ -4,7 +4,7 @@ import {
   runWorkerUnlimitedRenewals,
   WorkerPassPurchaseReconciliationLive,
 } from "@deskohub/workspace-backend/workers/pass-purchase-reconciliation-live";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { schedulerCronRoute } from "./worker-routes";
 
 const passPurchaseBatchLimit = 15;
@@ -14,11 +14,20 @@ type ReconciliationInput = {
   readonly limit: number;
 };
 
-const reconcileWithWorkerServices = (input: ReconciliationInput) =>
-  runPassPurchaseReconciliation(input).pipe(
-    Effect.provide(WorkerPassPurchaseReconciliationLive),
-    Effect.tap(() => runWorkerUnlimitedRenewals(input))
+/** Neither job waits on the other's success, and a failure of either is reported. */
+const reconcileWithWorkerServices = Effect.fnUntraced(function* (
+  input: ReconciliationInput
+) {
+  // First, because a renewal has only the night and the rest can wait.
+  const renewals = yield* Effect.exit(runWorkerUnlimitedRenewals(input));
+  const reconciliation = yield* Effect.exit(
+    runPassPurchaseReconciliation(input).pipe(
+      Effect.provide(WorkerPassPurchaseReconciliationLive)
+    )
   );
+  yield* Exit.asVoidAll([renewals, reconciliation]);
+  return yield* reconciliation;
+});
 
 /**
  * The pass-purchase reconciliation, invoked by the `workspace-pass-purchases`

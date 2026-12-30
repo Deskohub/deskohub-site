@@ -5,6 +5,7 @@ import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import { Schema } from "effect";
 import { findWorkspaceCurrencyDefinition } from "@/shared/money/currencies";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
+import { correctiveDocumentNumberSchema } from "./corrective-document";
 import { type InvoiceDocument, invoiceDocumentSchema } from "./invoice";
 import {
   makeCoworkInvoiceDocument,
@@ -12,6 +13,7 @@ import {
 } from "./invoice.test-utils";
 import {
   formatInvoiceTotal,
+  getInvoiceEffectiveTotal,
   getInvoicePaymentStatus,
   getInvoiceSettlement,
   getInvoiceTotal,
@@ -163,6 +165,46 @@ describe("a recorded payment", () => {
     expect(getInvoiceSettlement(paid, recorded)).toMatchObject({
       paidOn: paidOn.date,
     });
+  });
+
+  test("reduces the effective total by partial credits and settles to NothingDue when fully covered", () => {
+    const partial = [
+      {
+        documentNumber:
+          correctiveDocumentNumberSchema.make("WS-OD-2026-000001"),
+        creditedAmount: "150.00",
+        currency: "CZK",
+      },
+    ];
+    const full = [
+      {
+        documentNumber:
+          correctiveDocumentNumberSchema.make("WS-OD-2026-000002"),
+        creditedAmount: "450.00",
+        currency: "CZK",
+      },
+    ];
+
+    expect(getInvoiceEffectiveTotal(due, partial)).toEqual({
+      amount: "300.00",
+      currency: "CZK",
+    });
+    expect(getInvoiceSettlement(due, null, partial)).toEqual(requested);
+    expect(
+      getInvoicePaymentStatus(due, null, date("2026-09-15"), partial)
+    ).toBe("overdue");
+    expect(
+      getInvoicePaymentStatus(due, recorded, date("2026-09-15"), partial)
+    ).toBe("paid");
+
+    expect(getInvoiceEffectiveTotal(due, full)).toEqual({
+      amount: "0",
+      currency: "CZK",
+    });
+    expect(getInvoiceSettlement(due, null, full)).toEqual(nothingDue);
+    expect(getInvoicePaymentStatus(due, null, date("2026-09-15"), full)).toBe(
+      "issued"
+    );
   });
 });
 

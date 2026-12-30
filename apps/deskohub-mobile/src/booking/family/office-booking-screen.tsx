@@ -83,12 +83,12 @@ import {
   type KeptOfficeDraft,
   type OfficeSteppers,
   officeBookingModel,
-  officeContactOf,
   officeFromPrice,
   officeOfferingOf,
   openingOfficeDraft,
+  reservationBookingContactOf,
 } from "./office-booking-model";
-import { OfficePeopleList } from "./office-people-list";
+import { ReservationPeopleList } from "./reservation-people-list";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
 
@@ -282,7 +282,7 @@ function OfficeSelection({
 
   const contact = Option.flatMap(
     AsyncResult.value(useAtomValue(accountAtom)),
-    officeContactOf
+    reservationBookingContactOf
   );
   const { name } = offering;
   const tracks = useChooseTracks(2);
@@ -497,7 +497,7 @@ function OfficeSelection({
                       )
                     )}
                   />
-                  <OfficePeopleList
+                  <ReservationPeopleList
                     people={model.draft.people}
                     contact={contact}
                     maximumSeats={steppers.people.maximum}

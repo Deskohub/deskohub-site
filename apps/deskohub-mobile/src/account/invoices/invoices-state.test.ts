@@ -214,4 +214,42 @@ describe("invoiceDownloadAtom", () => {
       kind: "idle",
     });
   });
+
+  test("hands a partial credit note to the share sheet under its document number", async () => {
+    const creditNoteId = "01980000-0000-7000-8000-0000000000dd" as never;
+    const partialNumber = "WS-OD-2026-000022";
+    const workspace = FakeWorkspace.forKind("linked");
+    const first = workspace.data.invoices[0]!;
+    workspace.data = {
+      ...workspace.data,
+      invoices: [
+        {
+          ...first,
+          partialCreditPdfs: {
+            [creditNoteId]: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          },
+        },
+        ...workspace.data.invoices.slice(1),
+      ],
+    };
+    const data = makeFakeCustomerData("linked", workspace);
+    data.registry.mount(invoiceDownloadAtom);
+
+    const state = await download(
+      data,
+      InvoiceDownload.PartialCreditNote({
+        id: first.invoice.id,
+        creditNoteId,
+        correctiveDocumentNumber: partialNumber,
+      })
+    );
+
+    expect(state).toEqual({ kind: "idle" });
+    expect(data.device.sharedFiles).toEqual([
+      expect.objectContaining({
+        name: `${partialNumber}.pdf`,
+        mimeType: "application/pdf",
+      }),
+    ]);
+  });
 });

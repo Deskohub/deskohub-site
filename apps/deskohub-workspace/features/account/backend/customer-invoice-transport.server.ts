@@ -124,6 +124,19 @@ const remoteCustomerInvoiceRecords = (
           )
         )
       ),
+    partialCreditDocument: (invoiceId, creditNoteId) =>
+      call((client) =>
+        client.customerPartialCreditDocument({ invoiceId, creditNoteId })
+      ).pipe(
+        Effect.catch(documentFailure),
+        Effect.flatMap((document) =>
+          decodeCorrectiveDocument(document).pipe(
+            Effect.catch(() =>
+              failCustomerInvoicesLoad("corrective-document.read")
+            )
+          )
+        )
+      ),
   });
 };
 

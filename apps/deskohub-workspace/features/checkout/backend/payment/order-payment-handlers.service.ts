@@ -1,3 +1,4 @@
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { reservationOrderPaymentHandler } from "@deskohub/workspace-backend/features/checkout/backend/payment/fulfilling-reservation-order-payment-handler";
 import { OrderPaymentHandlers } from "@deskohub/workspace-backend/features/checkout/backend/payment/order-payment-handlers.service";
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
@@ -17,6 +18,7 @@ import {
 } from "@/features/passes/backend/entry-pack-order-payment-handler";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
+import { CheckoutAnalytics } from "../analytics/checkout-analytics.service";
 import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-queue.service";
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
@@ -48,11 +50,13 @@ const passDelivery = Layer.mergeAll(
   WorkspaceDatabaseAdvisoryLock.Default,
   CustomerAccountSections.Live,
   AccountingStorage.Live,
+  InvoiceCancellationService.Live,
   InvoiceEmailDeliveryService.Live,
   InvoiceEmailDeliveryRepository.Live
 ).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
 
 const handlerDependencies = Layer.mergeAll(
+  CheckoutAnalytics.Live,
   WorkspaceReservationRepository.Default,
   GoogleCalendarWorkspaceLimitationsService.Live,
   livePaymentLifecycleRepository,

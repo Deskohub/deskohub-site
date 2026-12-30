@@ -76,6 +76,7 @@ const localSources = Layer.effect(
       invoiceDocuments: listAccountExportInvoiceDocuments({
         listInvoices: invoices.listBoundedForCustomer,
         loadCorrectiveDocument: cancellations.loadCorrectiveDocument,
+        loadPartialCreditDocument: cancellations.loadPartialCreditDocument,
       }),
       marketingConsent: marketingConsents.find,
       replacedMarketingConsents: ({ dotyposCustomerId, limit }) =>

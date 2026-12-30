@@ -47,6 +47,14 @@ const documentSchemas = {
   success: Schema.JsonObject,
   error: Schema.Union([unavailable, notFound, loadFailed]),
 };
+const partialCreditDocumentSchemas = {
+  request: Schema.Struct({
+    invoiceId: Schema.String,
+    creditNoteId: Schema.String,
+  }),
+  success: Schema.JsonObject,
+  error: Schema.Union([unavailable, notFound, loadFailed]),
+};
 
 export const readCustomerInvoicesBaseline = Effect.runSync(
   Effect.gen(function* () {
@@ -62,8 +70,15 @@ export const readCustomerInvoicesBaseline = Effect.runSync(
       kind: Parameters<typeof readBaseline>[1],
       bytes: Uint8Array
     ): unknown => {
-      const schemas =
-        tag === "CustomerInvoices.list" ? listSchemas : documentSchemas;
+      let schemas:
+        | typeof listSchemas
+        | typeof partialCreditDocumentSchemas
+        | typeof documentSchemas = documentSchemas;
+      if (tag === "CustomerInvoices.list") {
+        schemas = listSchemas;
+      } else if (tag === "CustomerInvoices.partialCreditDocument") {
+        schemas = partialCreditDocumentSchemas;
+      }
 
       switch (kind) {
         case "request-payload":

@@ -40,7 +40,7 @@ export type PrefilledReservationOptions = {
    * (the default, the booked seats); a selection link or a reload carries no
    * people, so the page starts with the contact alone.
    */
-  readonly officePeople?: "restored" | "contact-only";
+  readonly reservationPeople?: "restored" | "contact-only";
 };
 
 type PrefilledContact = {
@@ -89,7 +89,7 @@ export const toPrefilledReservation = (
   data: CheckoutData,
   {
     includeContact = true,
-    officePeople = "restored",
+    reservationPeople = "restored",
   }: PrefilledReservationOptions = {}
 ): PrefilledReservation => {
   const contact = {
@@ -124,7 +124,7 @@ export const toPrefilledReservation = (
       ...contact,
       dayCount: getOfficeDayCount(data.office),
       kind: "office",
-      seats: officePeople === "restored" ? data.office.seats : 1,
+      seats: reservationPeople === "restored" ? data.office.seats : 1,
       startsOn: data.office.startsOn,
     };
   }
@@ -138,7 +138,9 @@ export const toPrefilledReservation = (
       endTime: data.table.endTime,
       kind: "table",
       invitees:
-        officePeople === "restored" ? data.table.checkoutInvitees : undefined,
+        reservationPeople === "restored"
+          ? data.table.checkoutInvitees
+          : undefined,
       seats: data.table.seats,
       startTime: data.table.startTime,
     };

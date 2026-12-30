@@ -38,6 +38,9 @@ const summary: CustomerInvoiceSummary = {
   paymentStatus: "due",
   dueDate: plainDateStringSchema.make("2026-09-01"),
   cancellation: null,
+  partialCredits: [],
+  creditedTotal: { amount: "0.00", currency: "CZK" },
+  remainingTotal: { amount: "450.50", currency: "CZK" },
   reservation: null,
 };
 const correctiveDocumentNumber = "WS-OD-2026-000042";

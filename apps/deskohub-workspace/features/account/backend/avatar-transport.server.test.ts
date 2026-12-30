@@ -5,11 +5,10 @@ import {
   AvatarUnavailable,
   CallerDeletionPending,
 } from "@deskohub/workspace-rpc";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { ConfigProvider, Effect } from "effect";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { AccountFeatureWithheldError } from "./account-feature-withheld";
-import { AccountAvatarReleaseGate } from "./account-release-gates";
 
 const { avatarBackend } = await import(
   "@/shared/rpc/workspace-backend-preview.server"
@@ -39,13 +38,11 @@ test.each([
 
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 let remoteFailure: AvatarUnavailable | CallerDeletionPending | undefined;
-type RemoveAvatar = (payload: {
-  readonly released: boolean;
-}) => Effect.Effect<
+type RemoveAvatar = () => Effect.Effect<
   { readonly result: { readonly status: "removed" }; readonly invalidated: [] },
   AvatarUnavailable | CallerDeletionPending
 >;
-const removals: Array<Parameters<RemoveAvatar>[0]> = [];
+let removals = 0;
 mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
   ...rpcModule,
   withWorkspaceRpcClient: <A, E>(
@@ -56,9 +53,9 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     }) => Effect.Effect<A, E>
   ) =>
     run({
-      removeAvatar: (payload) =>
+      removeAvatar: () =>
         Effect.suspend(() => {
-          removals.push(payload);
+          removals += 1;
           return remoteFailure === undefined
             ? Effect.succeed({
                 result: { status: "removed" } as const,
@@ -84,30 +81,25 @@ test.each([
   expect(result).toBe(direct);
 });
 
-const removeRemotely = (released: boolean) =>
+const removeRemotely = () =>
   Effect.runPromise(
     Effect.result(
       removeAvatarOverRpc("en-US").pipe(
         Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
-        Effect.provide(
-          Layer.merge(
-            configFor("rpc"),
-            AccountAvatarReleaseGate.fromDecision(released)
-          )
-        )
+        Effect.provide(configFor("rpc"))
       )
     )
   );
 
-test("sends the release decision and returns the backend's outcome", async () => {
+test("returns the backend's outcome", async () => {
   remoteFailure = undefined;
-  removals.length = 0;
-  const result = await removeRemotely(false);
+  removals = 0;
+  const result = await removeRemotely();
   expect(result).toMatchObject({
     _tag: "Success",
     success: { status: "removed" },
   });
-  expect(removals).toEqual([{ released: false }]);
+  expect(removals).toBe(1);
 });
 
 test.each([
@@ -134,7 +126,7 @@ test.each([
   "reads the backend's $failure._tag as the local path raises it",
   async ({ failure, check }) => {
     remoteFailure = failure;
-    const result = await removeRemotely(true);
+    const result = await removeRemotely();
     expect(result._tag).toBe("Failure");
     expect(result._tag === "Failure" && check(result.failure)).toBe(true);
   }

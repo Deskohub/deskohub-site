@@ -7,11 +7,11 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option } from "effect";
 import { m } from "@/features/i18n";
-import { InviteeEmail } from "@/features/office/office-people";
 import type { WorkspaceReservationDetails } from "@/features/reservation/backend/workspace-reservation.service";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import { workspaceDefaultFromAddress } from "@/shared/backend/config/email.config";
 import { ReservationInvitations } from "./reservation-invitations.service";
 import {
@@ -91,7 +91,7 @@ const run = <A, E>(
                     workspaceReservationFixture({
                       id: reservationId,
                       reservationState: "confirmed",
-                      officeContactAttends: true,
+                      reservationContactAttends: true,
                       reservationDetails: reservation.reservationDetails,
                       reservationCancelledAt: Temporal.Instant.from(
                         "2026-11-10T10:00:00Z"

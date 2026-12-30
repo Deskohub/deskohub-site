@@ -13,7 +13,7 @@ import { WithdrawableContractReaders } from "./withdrawable-contract-readers";
  * Every family's withdrawal reader as the website runs it locally: over the
  * Workspace database, its Dotypos client and the accounting snapshots.
  */
-export const withdrawalContractReaderFamilies = Layer.mergeAll(
+const withdrawalContractReaderFamilies = Layer.mergeAll(
   ReservationWithdrawalContracts.ForProvidedDotypos,
   EntryPackWithdrawalContracts.Default.pipe(
     Layer.provide(

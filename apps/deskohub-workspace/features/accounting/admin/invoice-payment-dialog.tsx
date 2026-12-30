@@ -39,11 +39,14 @@ export function InvoicePayment({
   invoiceId,
   invoiceNumber,
   onPaid,
+  remainingAmountLabel,
 }: {
   readonly invoiceId: AdministrationInvoiceIdType;
   readonly invoiceNumber: string;
   /** Reports the outcome for the caller to show after the dialog closes. */
   readonly onPaid: (message: string) => void;
+  /** Formatted remaining balance when prior partial credit notes reduced the invoice. */
+  readonly remainingAmountLabel?: string;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
@@ -95,7 +98,12 @@ export function InvoicePayment({
             {m.accountingInvoiceMarkPaidTitle({ invoiceNumber }, { locale })}
           </DialogTitle>
           <DialogDescription>
-            {m.accountingInvoiceMarkPaidDescription({}, { locale })}
+            {remainingAmountLabel
+              ? `${m.accountingInvoiceMarkPaidRemainingNote(
+                  { remainingAmount: remainingAmountLabel },
+                  { locale }
+                )} ${m.accountingInvoiceMarkPaidDescription({}, { locale })}`
+              : m.accountingInvoiceMarkPaidDescription({}, { locale })}
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>

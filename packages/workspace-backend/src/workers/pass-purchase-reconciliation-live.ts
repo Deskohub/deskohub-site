@@ -169,6 +169,10 @@ const passReservationCanceller = passReservationCancellerOver(
   reservationAdministration
 );
 
+const checkoutAnalytics = CheckoutAnalyticsLive.pipe(
+  Layer.provide(WorkspaceServerAnalyticsLayer)
+);
+
 const orderPaymentHandlers = Layer.effect(
   OrderPaymentHandlers,
   Effect.gen(function* () {
@@ -187,6 +191,7 @@ const orderPaymentHandlers = Layer.effect(
   Layer.provide(
     Layer.mergeAll(
       reservations,
+      checkoutAnalytics,
       email,
       WorkspaceDotyposLayer,
       GoogleCalendarWorkspaceLimitationsService.Live,
@@ -209,7 +214,7 @@ const finalization = ProviderPaymentFinalizationService.Default.pipe(
     Layer.mergeAll(
       PaymentAttemptRepository.Default,
       orderPaymentHandlers,
-      CheckoutAnalyticsLive.pipe(Layer.provide(WorkspaceServerAnalyticsLayer)),
+      checkoutAnalytics,
       WorkerPaymentProviders
     ).pipe(Layer.provideMerge(database))
   )
@@ -277,6 +282,7 @@ export const runWorkerUnlimitedRenewals = Effect.fn(
         lock,
         sections,
         orderPaymentHandlers,
+        checkoutAnalytics,
         reservations,
         WorkspaceDotyposLayer,
         CustomerDotyposAdapter.Live,

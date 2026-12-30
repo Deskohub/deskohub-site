@@ -105,11 +105,11 @@ export {
   CustomerBookingSelection,
   CustomerBookingSelectionInvalid,
   CustomerBookingSelectionQuery,
+  CustomerCheckoutPeople,
   CustomerCoworkStay,
   CustomerMeetingRoomDuration,
   CustomerMonitorOption,
   CustomerOfferingUnavailable,
-  CustomerOfficePeople,
   CustomerPlainDate,
   CustomerReservationFamily,
   CustomerStartTime,
@@ -129,6 +129,7 @@ export {
   CustomerCompanyRegistryUnavailable,
 } from "./customer-companies-api";
 export {
+  CustomerCorrectiveDocumentId,
   CustomerCorrectiveDocumentPdf,
   CustomerInvoice,
   CustomerInvoiceCancellation,
@@ -136,6 +137,8 @@ export {
   CustomerInvoiceId,
   CustomerInvoiceList,
   CustomerInvoiceNotFound,
+  CustomerInvoicePartialCredit,
+  CustomerInvoicePaymentStatus,
   CustomerInvoicesApi,
   CustomerInvoiceTotal,
 } from "./customer-invoices-api";
