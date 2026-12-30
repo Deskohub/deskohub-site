@@ -40,6 +40,7 @@ import { Icon } from "../../ui/icon";
 import { IconButton } from "../../ui/icon-button";
 import { Notice } from "../../ui/notice";
 import type { WithRequiredChildren } from "../../ui/required-children";
+import { ScreenShown } from "../../ui/screen-shown";
 import { SegmentedChoice } from "../../ui/segmented-choice";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space, touchTarget } from "../../ui/tokens";
@@ -262,6 +263,7 @@ export function DetailsStep(props: DetailsStepProps) {
       keyboardVerticalOffset={props.keyboardOffset ?? 0}
       style={styles.screen}
     >
+      <ScreenShown />
       <BookingSteps
         current="details"
         raised={raised}

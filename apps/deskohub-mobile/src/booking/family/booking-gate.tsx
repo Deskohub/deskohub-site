@@ -9,6 +9,7 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { Notice } from "../../ui/notice";
+import { ScreenShown } from "../../ui/screen-shown";
 import { opensWithoutAccount } from "./booking-family-view";
 
 const unavailableNotice = (notice: AccountNotice, locale: AppLocale) =>
@@ -40,6 +41,7 @@ export function BookingGate({
   if (opensWithoutAccount(account)) {
     return (
       <>
+        <ScreenShown />
         <Notice
           tone="warning"
           message={m.account_error_rate_limited({}, { locale })}
@@ -49,21 +51,24 @@ export function BookingGate({
     );
   }
   return (
-    <AsyncView result={account} onRetry={refresh} loading={loading}>
-      {(current) => {
-        const access = reservationsAccess(current);
-        const gate = tabGate("book", access);
-        if (gate !== undefined)
-          return <TabGateCard gate={gate} onRetry={refresh} />;
-        return access.kind === "unavailable" ? (
-          <Notice
-            tone="warning"
-            message={unavailableNotice(access.notice, locale)}
-          />
-        ) : (
-          children
-        );
-      }}
-    </AsyncView>
+    <>
+      <ScreenShown />
+      <AsyncView result={account} onRetry={refresh} loading={loading}>
+        {(current) => {
+          const access = reservationsAccess(current);
+          const gate = tabGate("book", access);
+          if (gate !== undefined)
+            return <TabGateCard gate={gate} onRetry={refresh} />;
+          return access.kind === "unavailable" ? (
+            <Notice
+              tone="warning"
+              message={unavailableNotice(access.notice, locale)}
+            />
+          ) : (
+            children
+          );
+        }}
+      </AsyncView>
+    </>
   );
 }

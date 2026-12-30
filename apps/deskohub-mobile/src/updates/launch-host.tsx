@@ -6,9 +6,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Platform, StyleSheet, View } from "react-native";
+import { ScreenCovered } from "../ui/screen-shown";
 import {
   type LaunchStage,
   landed,
+  launchFeedbackDelayMs,
   launchStage,
   mountRoutes,
   revealed,
@@ -33,7 +35,9 @@ export function LaunchHost({
 }) {
   const offer = useUpdateOfferState();
   const [previous, setStage] = useState<LaunchStage>("pending");
+  const [prolonged, setProlonged] = useState(false);
   const stage = launchStage(previous, {
+    prolonged,
     restored,
     phase,
     web: Platform.OS === "web",
@@ -54,6 +58,12 @@ export function LaunchHost({
     setAtRest(false);
     if (landed(stage) !== stage) setStage(landed(stage));
   }
+  const quiet = stage === "pending" && Platform.OS !== "web";
+  useEffect(() => {
+    if (!quiet) return;
+    const timer = setTimeout(() => setProlonged(true), launchFeedbackDelayMs);
+    return () => clearTimeout(timer);
+  }, [quiet]);
   const covered = stage !== "done";
   const readyToHideSplash = stage !== "pending";
   useEffect(() => {
@@ -72,7 +82,7 @@ export function LaunchHost({
           accessibilityElementsHidden={covered}
           importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
         >
-          {children}
+          <ScreenCovered value={covered}>{children}</ScreenCovered>
         </View>
       )}
       {stage !== "done" && (

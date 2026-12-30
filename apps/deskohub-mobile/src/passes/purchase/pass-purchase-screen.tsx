@@ -59,6 +59,7 @@ import { AppBar } from "../../ui/app-bar";
 import { ErrorState } from "../../ui/async-states";
 import { FocusedStatusBar } from "../../ui/focused-status-bar";
 import { Notice } from "../../ui/notice";
+import { ScreenShown } from "../../ui/screen-shown";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
@@ -158,6 +159,7 @@ function PurchaseHeader({
       <Stack.Screen options={{ headerShown: false, gestureEnabled }} />
       <SafeAreaView edges={["top", "left", "right"]}>
         <FocusedStatusBar style="dark" />
+        <ScreenShown />
         <AppBar title={title} onBack={onBack} alignToContent />
       </SafeAreaView>
     </>

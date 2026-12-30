@@ -472,9 +472,10 @@ describe("a reauthentication's sign-in", () => {
   test("of an unknown account leaves nothing refused when signing out fails", async () => {
     failingSignOuts = Number.POSITIVE_INFINITY;
     const exit = await Effect.runPromiseExit(
-      completeWebMagicLink(
-        "token",
-        { nativePending: false, storedUserId: Option.none() },
+      completeWebCodeSignIn(
+        testEmailAddress("ada"),
+        "123456",
+        { kind: "unrecoverable" },
         "en-US"
       )
     );
@@ -663,14 +664,17 @@ describe("completeWebMagicLink", () => {
     expect(signOuts).toBe(0);
   });
 
-  test("fails closed when the browser's session can't be read first", async () => {
-    readSession = async () => {
+  test("keeps the link and the session when the session can't be read first", async () => {
+    const unreadable = async () => {
       throw new TypeError("Network request failed");
     };
+    readSession = unreadable;
     expect(
       await linkReason({ nativePending: false, storedUserId: Option.none() })
-    ).toBe("reauthentication-unconfirmed");
-    expect(signOuts).toBe(1);
+    ).toBe("unavailable");
+    // Verifying the link would have replaced the session.
+    expect(readSession).toBe(unreadable);
+    expect(signOuts).toBe(0);
   });
 
   test("keeps the browser's session when the server refuses another account", async () => {

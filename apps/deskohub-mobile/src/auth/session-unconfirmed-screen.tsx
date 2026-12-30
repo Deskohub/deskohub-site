@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { ErrorState } from "../ui/async-states";
+import { ScreenShown } from "../ui/screen-shown";
 import { color, space } from "../ui/tokens";
 import { authClient } from "./auth-client";
 
@@ -28,6 +29,7 @@ export function SessionUnconfirmedScreen() {
         },
       ]}
     >
+      <ScreenShown />
       <ErrorState
         message={m.account_error_unavailable({}, { locale })}
         retryLabel={m.account_retry({}, { locale })}

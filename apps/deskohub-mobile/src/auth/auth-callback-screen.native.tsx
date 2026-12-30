@@ -12,6 +12,7 @@ import { Button } from "../ui/controls";
 import { EmptyState } from "../ui/empty-state";
 import { FocusedStatusBar } from "../ui/focused-status-bar";
 import { LoadingIndicator } from "../ui/loading-indicator";
+import { ScreenShown } from "../ui/screen-shown";
 import { Text } from "../ui/text";
 import { color, space } from "../ui/tokens";
 import { useViewport } from "../ui/viewport";
@@ -115,6 +116,7 @@ export function AuthCallbackScreen() {
         ]}
       >
         <FocusedStatusBar style="light" />
+        <ScreenShown />
         {/* The status below says what's under way. */}
         <LoadingIndicator size="screen" tone="brand" />
         <Text
@@ -168,6 +170,7 @@ export function AuthCallbackScreen() {
       ]}
     >
       <FocusedStatusBar style="dark" />
+      <ScreenShown />
       <EmptyState
         icon={CircleAlert}
         tone="danger"

@@ -43,6 +43,16 @@ Paths are relative to `apps/deskohub-mobile`.
   base, `cs-CZ`); `i18n:compile` writes `src/i18n/paraglide/`, which is
   git-ignored, so compile before Metro, typecheck or tests (the Turbo tasks do
   it).
+- Import copy as `m` from `src/i18n/messages.ts`, never from
+  `src/i18n/paraglide/`: Paraglide's index imports every locale into the first
+  download. On the web each locale is its own file
+  (`src/i18n/message-catalogs.web.ts`); the entry starts the launch locale's
+  download and `AppLocaleProvider` shows a locale only once its messages have
+  loaded. A screen that reads a locale other than the app's calls
+  `useCatalogLoaded` first. A new locale needs its line in both
+  `message-catalogs` files, and typecheck names it.
+- Load a split web file with `loadChunk` (`src/platform/load-chunk.ts`), which
+  retries a failed download.
 - `assets/` holds the icons, splash and `assets/fonts/Sculpin.ttf`. Sculpin is a
   variable font whose default weight is 300: pin `fontVariationSettings` to
   the weight a style uses (`src/theme.ts`), or native text renders lighter than

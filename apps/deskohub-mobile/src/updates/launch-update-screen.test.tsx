@@ -27,7 +27,7 @@ const { LaunchUpdateScreen, LaunchUpdateStatus } = await import(
 
 const renderedScreen = (
   locale: "en-US" | "cs-CZ" = "en-US",
-  stage: "pending" | "loading" | "landing" | "error" = "loading"
+  stage: "pending" | "waiting" | "loading" | "landing" | "error" = "loading"
 ) =>
   elementTree(
     LaunchUpdateScreen,
@@ -51,7 +51,15 @@ const renderedScreen = (
 test("holds the splash without an update caption while restoring", () => {
   const tree = renderedScreen("en-US", "pending");
   expect(find(tree, LaunchMotion)?.props.phase).toBe("rest");
-  expect(find(tree, ScrollView)).toBeUndefined();
+  expect(find(tree, Text)).toBeUndefined();
+});
+
+test("keeps the die still while a slow launch says what it does", () => {
+  const tree = renderedScreen("en-US", "waiting");
+  expect(find(tree, LaunchMotion)?.props.phase).toBe("rest");
+  expect(findAll(tree, Text).map(textOf)).toEqual([
+    m.launch_preparing({}, { locale: "en-US" }),
+  ]);
 });
 
 test("anchors status below the resting die without displacing it", () => {
@@ -64,7 +72,7 @@ test("anchors status below the resting die without displacing it", () => {
 test("waits for landing before showing retry and browser actions on a still die", () => {
   const landing = renderedScreen("en-US", "landing");
   expect(find(landing, LaunchMotion)?.props.phase).toBe("settling");
-  expect(find(landing, ScrollView)).toBeUndefined();
+  expect(find(landing, Text)).toBeUndefined();
   const error = renderedScreen("en-US", "error");
   expect(find(error, StatusBar)?.props.style).toBe("light");
   expect(find(error, LaunchMotion)?.props.phase).toBe("error");
@@ -83,9 +91,14 @@ describe("LaunchUpdateScreen", () => {
     if (status === undefined) throw new Error("Expected status text.");
     expect(status.props.variant).toBe("title");
     expect(status.props.tone).toBe("inverse");
-    expect(status.props.role).toBe("status");
-    expect(status.props["aria-live"]).toBe("polite");
-    expect(status.props.accessibilityLiveRegion).toBe("polite");
+    // One region, mounted before the caption, announces it.
+    const [region, ...others] = findAll(tree, "View").filter(
+      ({ props }) => props["aria-live"] === "polite"
+    );
+    expect(others).toHaveLength(0);
+    expect(region?.props.role).toBe("status");
+    expect(region?.props.collapsable).toBe(false);
+    expect(findAll(region, Text)).toHaveLength(1);
     expect(textOf(status)).toBe(m.update_launching({}, { locale: "en-US" }));
   });
 

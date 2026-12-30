@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect } from "effect";
-import { act, Profiler } from "react";
+import { act, lazy, Profiler, type ReactNode, Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { View } from "react-native";
 import { nativeReturnUri } from "../auth/auth-callback";
@@ -25,6 +25,7 @@ import { AppLocaleProvider } from "../i18n/locale-context";
 import { clientRoot } from "../testing/client-root";
 import { eventually } from "../testing/eventually";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { ScreenCovered, ScreenShown } from "../ui/screen-shown";
 
 let session: AuthSessionState = { status: "restoring" };
 mock.module("expo-router", () => expoRouterStandIn());
@@ -61,15 +62,16 @@ const signedIn = (id: string): AuthSessionState => ({
 
 const { render, container } = clientRoot();
 
-/** Whether the prompt is up: the root renders it around no screens. */
+/** Whether the prompt is up: the drawn screen here adds no element. */
 const promptShowing = () => container().childElementCount > 0;
 
 /** Whether each commit of the root left the prompt up, in order. */
 const frames: boolean[] = [];
-const app = () => (
+/** The app over a drawn screen, unless `screen` is something else. */
+const app = (screen: ReactNode = <ScreenShown />) => (
   <AppLocaleProvider locale="en-US">
     <Profiler id="analytics-root" onRender={() => frames.push(promptShowing())}>
-      <AnalyticsRoot>{null}</AnalyticsRoot>
+      <AnalyticsRoot>{screen}</AnalyticsRoot>
     </Profiler>
   </AppLocaleProvider>
 );
@@ -169,6 +171,71 @@ describe("AnalyticsRoot's consent prompt", () => {
     expect(dismissed).toMatchObject({ showing: false });
     expect(appAnalyticsConsent().status()).toBe("undecided");
     expectNoPromptFrame(await renderUnder(signedOut));
+    await render(null);
+  });
+});
+
+describe("AnalyticsRoot's consent prompt before the first screen", () => {
+  test("waits for the native launch overlay to release the screen", async () => {
+    session = signedOut;
+    const screen = (covered: boolean) =>
+      app(
+        <ScreenCovered value={covered}>
+          <ScreenShown />
+        </ScreenCovered>
+      );
+    await render(screen(true));
+    expect(promptShowing()).toBe(false);
+    await render(screen(false));
+    expect(promptShowing()).toBe(true);
+    await render(null);
+  });
+
+  test("shows with a lazily loaded route's screen, never before it", async () => {
+    const loading = Promise.withResolvers<{ default: () => ReactNode }>();
+    const Route = lazy(() => loading.promise);
+    const drawn: { readonly prompt: boolean; readonly screen: boolean }[] = [];
+    const observer = new MutationObserver(() =>
+      drawn.push({
+        prompt: container().querySelector("main ~ *") !== null,
+        screen: container().querySelector("main") !== null,
+      })
+    );
+    session = signedOut;
+    await render(
+      app(
+        <Suspense fallback={null}>
+          <Route />
+        </Suspense>
+      )
+    );
+    expect(promptShowing()).toBe(false);
+
+    observer.observe(container(), { childList: true, subtree: true });
+    await act(async () =>
+      loading.resolve({
+        default: () => (
+          <main>
+            <ScreenShown />
+          </main>
+        ),
+      })
+    );
+    await new Promise((resolve) => setTimeout(resolve));
+    observer.disconnect();
+    // One delivery: the screen and its prompt land in the same frame.
+    expect(drawn).toEqual([{ prompt: true, screen: true }]);
+    await render(null);
+  });
+
+  test("waits through a route that only redirects, and between two screens", async () => {
+    session = signedOut;
+    await render(app(null));
+    expect(promptShowing()).toBe(false);
+    await render(app());
+    expect(promptShowing()).toBe(true);
+    await render(app(null));
+    expect(promptShowing()).toBe(false);
     await render(null);
   });
 });

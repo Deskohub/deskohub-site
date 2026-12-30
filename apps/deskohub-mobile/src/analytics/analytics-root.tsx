@@ -16,6 +16,7 @@ import {
 import { appAnalyticsGate } from "../consent/app-analytics-gate";
 import { ConsentPrompt } from "../consent/consent-prompt";
 import { useAnalyticsConsent } from "../consent/use-analytics-consent";
+import { useScreenShown } from "../ui/screen-shown";
 import { analytics, setAnalyticsIdentity } from "./analytics";
 import {
   classifyDeploymentEnvironment,
@@ -81,7 +82,9 @@ const useSessionAnalyticsIdentity = (session: AuthSessionState) => {
 /**
  * Connects analytics for the app's lifetime, records screen views and asks
  * for analytics consent while there is no answer, once the session's first
- * account check has settled (`useConsentPromptWaits`). Analytics follows the
+ * account check has settled (`useConsentPromptWaits`) and a screen is drawn
+ * under the prompt (`useScreenShown`): on the web a route's code loads after
+ * this root, and the prompt never shows alone. Analytics follows the
  * page's gate (`appAnalyticsGate`): on the web page the native app opened
  * for its sign-in, the app's carried answer, and the prompt never shows.
  */
@@ -91,6 +94,7 @@ export function AnalyticsRoot({ children }: { readonly children: ReactNode }) {
   const gate = appAnalyticsGate();
   const status = useSyncExternalStore(gate.subscribe, gate.status, gate.status);
   const promptWaits = useConsentPromptWaits(accountCheck, session);
+  const screenShown = useScreenShown();
   // Dismissing the prompt answers nothing; it asks again on the next launch.
   const [promptDismissed, setPromptDismissed] = useState(false);
   // Views record the route pattern (`/reservations/[orderId]`), never the
@@ -114,6 +118,7 @@ export function AnalyticsRoot({ children }: { readonly children: ReactNode }) {
       {gate.asks &&
         consent.status === "undecided" &&
         !promptWaits &&
+        screenShown &&
         !promptDismissed && (
           <ConsentPrompt
             onAccept={consent.grant}

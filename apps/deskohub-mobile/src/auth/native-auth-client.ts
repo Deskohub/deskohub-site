@@ -6,7 +6,7 @@ import {
 import type { BetterFetchOption } from "better-auth/client";
 import { magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
-import { Effect, type Semaphore } from "effect";
+import { Effect, Option, Schema, type Semaphore } from "effect";
 import type * as SecureStore from "expo-secure-store";
 import { appSessionWriteLock } from "./session-write-lock";
 
@@ -16,11 +16,13 @@ export type SessionCookieStore = Pick<
   "getItem" | "getItemAsync" | "setItem" | "setItemAsync"
 >;
 
+type FetchImpl = NonNullable<BetterFetchOption["customFetchImpl"]>;
+
 export interface NativeAuthClientOptions {
   readonly origin: string;
   readonly storage: SessionCookieStore;
   /** Replaces the network for tests; production uses the platform fetch. */
-  readonly fetch?: BetterFetchOption["customFetchImpl"];
+  readonly fetch?: FetchImpl;
   /**
    * The lock every write to `storage` takes (see `SessionWriteLock`); the
    * app's own unless a test or a client over storage of its own passes one.
@@ -86,23 +88,98 @@ const storingCurrentSessionReads = (
   };
 };
 
+/** The parts of the Expo plugin's cookie record that show what it holds. */
+const cookieRecord = Schema.fromJsonString(
+  Schema.Record(Schema.String, Schema.Struct({ value: Schema.String }))
+);
+const readCookieRecord = Schema.decodeUnknownOption(cookieRecord);
+
+/** Matches the cookies the Expo plugin counts as the session's. */
+const isSessionCookie = (name: string) =>
+  name.includes("session_token") || name.includes("session_data");
+
+/**
+ * Whether `storage` definitely holds no session cookie: no record at all, or
+ * a readable one without it. It reads the raw value, because the plugin's
+ * adapter also answers `null` for a record that lost a chunk. A failed read,
+ * a record being rewritten and an expired session cookie confirm nothing.
+ */
+const confirmsNoSession = (
+  storage: SessionCookieStore
+): Effect.Effect<boolean> =>
+  Effect.tryPromise(() => storage.getItemAsync(sessionCookieKey)).pipe(
+    Effect.map(
+      (stored) =>
+        stored === null ||
+        Option.exists(
+          readCookieRecord(stored),
+          (cookies) => !Object.keys(cookies).some(isSessionCookie)
+        )
+    ),
+    Effect.orElseSucceed(() => false)
+  );
+
+/**
+ * Whether a request is a session read that the Expo plugin prepared and that
+ * names no session. The plugin sets `expo-origin` only once it has read the
+ * stored cookies, so a request without it says nothing about them.
+ */
+const readsWithoutSession = (
+  url: string | URL,
+  { method, headers: sentHeaders }: RequestInit
+) => {
+  const headers = new Headers(sentHeaders);
+  return (
+    method === "GET" &&
+    new URL(url).pathname.endsWith("/get-session") &&
+    headers.has("expo-origin") &&
+    !headers.has("authorization") &&
+    !isSessionCookie(headers.get("cookie") ?? "")
+  );
+};
+
+/**
+ * Answers a session read without the network when neither the request nor
+ * `storage` holds a session. The Workspace answers such a read with the same
+ * `null` (`better-auth-gateway.server.ts`), so a first launch needn't wait
+ * for it. It sits below the client's plugins and callbacks, which handle the
+ * answer like the server's. Every other request is sent, and so is a read
+ * called off meanwhile, for `send` to refuse.
+ */
+const answeringSignedOutReads =
+  (send: FetchImpl, storage: SessionCookieStore): FetchImpl =>
+  async (input, init) => {
+    if (
+      init === undefined ||
+      init.cache === "no-store" ||
+      input instanceof Request ||
+      !readsWithoutSession(input, init) ||
+      !(await Effect.runPromise(confirmsNoSession(storage))) ||
+      init.signal?.aborted
+    ) {
+      return send(input, init);
+    }
+    return new Response("null", {
+      headers: { "content-type": "application/json" },
+    });
+  };
+
 /**
  * Builds the native Better Auth client. The Expo plugin keeps the session
  * cookie in `storage` under the `deskohub` prefix, sends it on every request
  * with the `expo-origin` header the server trusts, and restores the session
- * on the next launch.
+ * on the next launch. While `storage` holds no session, session reads are
+ * answered without the network.
  */
 export const createNativeAuthClient = ({
   origin,
   storage,
-  fetch,
+  fetch = globalThis.fetch,
   sessionWriteLock = appSessionWriteLock,
 }: NativeAuthClientOptions) =>
   createAuthClient({
     baseURL: `${origin}/api/auth`,
-    ...(fetch === undefined
-      ? {}
-      : { fetchOptions: { customFetchImpl: fetch } }),
+    fetchOptions: { customFetchImpl: answeringSignedOutReads(fetch, storage) },
     plugins: [
       storingCurrentSessionReads(
         expoClient({ scheme: "deskohub", storagePrefix, storage }),
