@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Platform, StyleSheet, View } from "react-native";
+import { ScreenCovered } from "../ui/screen-shown";
 import {
   type LaunchStage,
   landed,
@@ -81,7 +82,7 @@ export function LaunchHost({
           accessibilityElementsHidden={covered}
           importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
         >
-          {children}
+          <ScreenCovered value={covered}>{children}</ScreenCovered>
         </View>
       )}
       {stage !== "done" && (

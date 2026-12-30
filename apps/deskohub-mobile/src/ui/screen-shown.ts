@@ -1,4 +1,12 @@
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useSyncExternalStore,
+} from "react";
+
+/** Native modals can appear above the launch overlay even when routes are hidden. */
+export const ScreenCovered = createContext(false);
 
 let shown = 0;
 const listeners = new Set<() => void>();
@@ -22,11 +30,13 @@ const subscribe = (listener: () => void) => {
  * marks nothing.
  */
 export function ScreenShown(): null {
+  const covered = useContext(ScreenCovered);
   // Before paint, so what waits for the screen can show in the same frame.
   useLayoutEffect(() => {
+    if (covered) return;
     change(1);
     return () => change(-1);
-  }, []);
+  }, [covered]);
   return null;
 }
 

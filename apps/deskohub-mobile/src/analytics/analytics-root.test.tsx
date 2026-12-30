@@ -25,7 +25,7 @@ import { AppLocaleProvider } from "../i18n/locale-context";
 import { clientRoot } from "../testing/client-root";
 import { eventually } from "../testing/eventually";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
-import { ScreenShown } from "../ui/screen-shown";
+import { ScreenCovered, ScreenShown } from "../ui/screen-shown";
 
 let session: AuthSessionState = { status: "restoring" };
 mock.module("expo-router", () => expoRouterStandIn());
@@ -176,6 +176,21 @@ describe("AnalyticsRoot's consent prompt", () => {
 });
 
 describe("AnalyticsRoot's consent prompt before the first screen", () => {
+  test("waits for the native launch overlay to release the screen", async () => {
+    session = signedOut;
+    const screen = (covered: boolean) =>
+      app(
+        <ScreenCovered value={covered}>
+          <ScreenShown />
+        </ScreenCovered>
+      );
+    await render(screen(true));
+    expect(promptShowing()).toBe(false);
+    await render(screen(false));
+    expect(promptShowing()).toBe(true);
+    await render(null);
+  });
+
   test("shows with a lazily loaded route's screen, never before it", async () => {
     const loading = Promise.withResolvers<{ default: () => ReactNode }>();
     const Route = lazy(() => loading.promise);
