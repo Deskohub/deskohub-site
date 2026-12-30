@@ -3,6 +3,7 @@ import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { boardFrames } from "../../src/booking/ui/gallery/board-frames";
 import { bookingGallerySections } from "../../src/booking/ui/gallery/sections";
+import { useCatalogLoaded } from "../../src/i18n/locale-context";
 import { AppBar } from "../../src/ui/app-bar";
 import { Button } from "../../src/ui/controls";
 import { FocusedStatusBar } from "../../src/ui/focused-status-bar";
@@ -35,6 +36,9 @@ function BookingComponentsGallery() {
   const open = bookingGallerySections.find((entry) => entry.key === section);
   const shown = boardFrames.find((entry) => entry.key === frame);
   const longText = long === "1";
+  // Some states show Czech text whatever the app's locale is.
+  const czechLoaded = useCatalogLoaded("cs-CZ");
+  if (!czechLoaded) return null;
   if (shown) {
     return (
       <LongTextProvider value={longText}>

@@ -14,11 +14,13 @@ browser SDK; this page covers what differs in the app. Paths are relative to
   or invalid key or host turns analytics off, which is the normal state of
   local and dev builds. Release builds get them from the repository variables
   `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST`.
-- `analytics/posthog-client.ts` creates the `posthog-react-native` client only
-  after analytics consent, because the constructor already fetches remote
-  config. Autocapture, surveys, session replay and exception capture are off;
-  screen views come from Expo Router route patterns, without query
-  parameters.
+- `analytics/posthog-client.ts` loads `analytics/posthog-sdk-client.ts`, which
+  creates the `posthog-react-native` client, only after analytics consent: the
+  SDK is a separate file in the web bundle, and the constructor already
+  fetches remote config. Import the SDK nowhere else. A withdrawal while it
+  loads builds no client and clears the stored state. Autocapture, surveys,
+  session replay and exception capture are off; screen views come from Expo
+  Router route patterns, without query parameters.
 - In the web bundle, `analytics/other-posthog-sdk.ts` keeps app analytics off
   when the page already runs the site's `posthog-js`, so events are never
   captured twice.
