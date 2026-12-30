@@ -1,12 +1,28 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { AccountingSnapshotKeyService } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
+import { CoworkPassesReleaseGateForReminders } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/pass-reminder-release";
 import { loadCampaignSigningKeys } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-signing-keys";
+import {
+  StandaloneFeatureFlagSourcesLayer,
+  standaloneFeatureFlagSources,
+} from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import {
+  WorkspaceFeatureFlagService,
+  WorkspaceFeatureFlagSourcesLoader,
+} from "@deskohub/workspace-backend/features/feature-flags/backend/workspace-feature-flag.service";
+import { OfficeReleaseGate } from "@deskohub/workspace-backend/features/office/backend/office-release-gate";
+import { OfficeReleaseGateForRun } from "@deskohub/workspace-backend/features/office/backend/office-release-gate-run";
+import {
+  CoworkPassesReleaseGate,
+  CoworkPassesReleaseGateForRun,
+} from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
 import { getReservationAccessTokenSecret } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { previewTaskPublication } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
+import { CurrentWorkspaceRequestHeaders } from "@deskohub/workspace-backend/shared/backend/workspace-request-context";
 import { workspaceCallbackOriginConfig } from "@deskohub/workspace-backend/shared/deployment/workspace-url.config";
 import { SealedStateKeys } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
 import {
@@ -41,6 +57,7 @@ import {
   probe,
   syntheticRpc,
 } from "./preview-environment-routes.test-utils";
+import type { PreviewFeatureFlagsInput } from "./preview-feature-flags";
 import {
   databaseUrl,
   envFor,
@@ -1801,5 +1818,331 @@ describe("previewServiceStartup application settings", () => {
         await expectUnavailable(unverified, start(badEnvApi));
       }
     );
+  });
+});
+
+describe("previewServiceStartup feature flags", () => {
+  const readGates = Effect.gen(function* () {
+    const flags = yield* WorkspaceFeatureFlagService;
+    const sources = yield* WorkspaceFeatureFlagSourcesLoader.pipe(
+      Effect.flatMap((load) => Effect.promise(load))
+    );
+    const batch = yield* flags.evaluateFlags({
+      flagKeys: ["cowork_passes", "discount_codes", "office_page"],
+    });
+    return {
+      sources,
+      cowork: yield* CoworkPassesReleaseGate.isOpen,
+      coworkRelease: yield* CoworkPassesReleaseGate.release,
+      reminder: yield* CoworkPassesReleaseGate.isOpen.pipe(
+        Effect.provide(CoworkPassesReleaseGateForReminders)
+      ),
+      discount: yield* flags.isEnabled("discount_codes"),
+      office: yield* OfficeReleaseGate.isOpen,
+      batch: [
+        batch.getFlag("cowork_passes"),
+        batch.getFlag("discount_codes"),
+        batch.getFlag("office_page"),
+      ],
+    };
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        WorkspaceFeatureFlagService.Default,
+        CoworkPassesReleaseGateForRun,
+        OfficeReleaseGateForRun
+      ).pipe(Layer.provideMerge(StandaloneFeatureFlagSourcesLayer))
+    ),
+    Effect.provideService(
+      CurrentWorkspaceRequestHeaders,
+      new Headers({
+        cookie:
+          "ph_phc_test_posthog=%7B%22featureFlags%22%3A%7B%22office_page%22%3Atrue%7D%7D",
+        "x-deskohub-feature-flags": '{"office_page":true}',
+      })
+    ),
+    Effect.orDie
+  );
+
+  const ambient = {
+    POSTHOG_FEATURE_FLAG_OVERRIDES:
+      '{"cowork_passes":false,"discount_codes":true,"office_page":true}',
+    WORKSPACE_BACKEND_PREVIEW_FEATURE_FLAG_OVERRIDES: '{"office_page":true}',
+    POSTHOG_API_KEY: "phx_synthetic_unused",
+    POSTHOG_API_HOST: "https://eu.posthog.invalid",
+    POSTHOG_PROJECT_ID: "99999",
+    VERCEL_ENV: "production",
+  };
+
+  test("applies trusted flags on API and tasks-worker, isolates interleaving siblings, keeps omitted flags closed, and ignores ambient/cookie/remote sources", async () => {
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          throw new Error("installed preview must not call fetch");
+        },
+        { preconnect: globalThis.fetch.preconnect }
+      )
+    );
+    const outer = ConfigProvider.layer(
+      ConfigProvider.fromEnvRecord({
+        ...ambient,
+        WORKSPACE_DEPLOYMENT_STAGE: "production",
+      })
+    );
+    type Gates = Effect.Success<typeof readGates>;
+    const mount = (r: Layer.Layer<never, never, HttpRouter.HttpRouter>) => {
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        r.pipe(Layer.provide(outer)),
+        { disableLogger: true }
+      );
+      disposers.push(dispose);
+      return handler;
+    };
+    const rec = (b: Gates[]) =>
+      readGates.pipe(Effect.tap((s) => Effect.sync(() => b.push(s))));
+    const rpc =
+      (b: Gates[], atBuild = false) =>
+      (p: typeof previewRpcPath) => {
+        const r = HttpRouter.add(
+          "POST",
+          p,
+          rec(b).pipe(Effect.as(HttpServerResponse.empty({ status: 204 })))
+        );
+        return atBuild ? Layer.merge(Layer.effectDiscard(rec(b)), r) : r;
+      };
+    const textOf = (t: PreviewProofTarget) =>
+      new TextDecoder().decode(bindingFor(t));
+    try {
+      const overrides: {
+        cowork_passes?: boolean;
+        discount_codes?: boolean;
+        office_page?: boolean;
+      } = { cowork_passes: true, discount_codes: false };
+      const ownSeen: Gates[] = [];
+      const siblingSeen: Gates[] = [];
+      const closedSeen: Gates[] = [];
+      const apiInput = {
+        ...world().api(),
+        env: { ...containerEnv("api"), ...ambient },
+        featureFlags: {
+          binding: recordText(),
+          overrides,
+        } as PreviewFeatureFlagsInput,
+        apiRoutes: rpc(ownSeen, true),
+      };
+      const apiOwn = mount(previewServiceStartup(apiInput));
+      overrides.cowork_passes = false;
+      overrides.office_page = true;
+      apiInput.featureFlags = {
+        binding: textOf(sibling),
+        overrides: { office_page: true },
+      };
+      const wTasks = world();
+      const tasksOwn = mount(
+        previewServiceStartup({
+          ...wTasks.tasks(),
+          env: { ...containerEnv("tasks-worker"), ...ambient },
+          featureFlags: {
+            binding: recordText(),
+            overrides: { cowork_passes: true, discount_codes: false },
+          },
+          consumers: {
+            ...wTasks.consumers,
+            [paid]: () =>
+              rec(ownSeen).pipe(Effect.as({ _tag: "Handled" } as const)),
+          },
+        })
+      );
+      const apiSibling = mount(
+        previewServiceStartup({
+          ...world().api(),
+          binding: bindingFor(sibling),
+          env: { ...containerEnv("api", sibling), ...ambient },
+          featureFlags: {
+            binding: textOf(sibling),
+            overrides: { cowork_passes: false, office_page: true },
+          },
+          apiRoutes: rpc(siblingSeen),
+        })
+      );
+      const apiClosed = mount(
+        previewServiceStartup({
+          ...world().api(),
+          env: {
+            ...containerEnv("api"),
+            ...ambient,
+            POSTHOG_FEATURE_FLAG_OVERRIDES: "{bad",
+          },
+          apiRoutes: rpc(closedSeen),
+        })
+      );
+      const statuses = (
+        await Promise.all([
+          callRpc(apiOwn, identityOf(own).generation),
+          callRpc(apiSibling, identityOf(sibling).generation),
+          callRpc(apiClosed, identityOf(own).generation),
+          tasksOwn(taskRequest(paid)),
+          callRpc(apiOwn, identityOf(own).generation),
+        ])
+      ).map((r) => r.status);
+      expect(statuses).toEqual([204, 204, 204, 200, 204]);
+      await expectProof(apiOwn, own);
+      const strip = ({ sources: _s, ...rest }: Gates) => rest;
+      const ownExp = {
+        cowork: true,
+        coworkRelease: "on" as const,
+        reminder: true,
+        discount: false,
+        office: false,
+        batch: [true, false, false],
+      };
+      expect(ownSeen.map(strip)).toEqual(Array(4).fill(ownExp));
+      expect(siblingSeen.map(strip)).toEqual([
+        {
+          ...ownExp,
+          cowork: false,
+          coworkRelease: "off",
+          reminder: false,
+          office: true,
+          batch: [false, false, true],
+        },
+      ]);
+      expect(closedSeen.map(strip)).toEqual([
+        {
+          ...ownExp,
+          cowork: false,
+          coworkRelease: "undecided",
+          reminder: false,
+          batch: [false, false, false],
+        },
+      ]);
+      expect(
+        new Set([
+          standaloneFeatureFlagSources,
+          ...[...ownSeen, ...siblingSeen, ...closedSeen].map((s) => s.sources),
+        ]).size
+      ).toBeGreaterThanOrEqual(4);
+      const ordinary = await WorkspaceFeatureFlagSourcesLoader.pipe(
+        Effect.flatMap((load) => Effect.promise(load)),
+        Effect.provide(StandaloneFeatureFlagSourcesLayer),
+        Effect.runPromise
+      );
+      expect(ordinary).toBe(standaloneFeatureFlagSources);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  test("refuses scheduler, mismatched, malformed, accessor, or proxied featureFlags without running getters, traps, routes, or consumers", async () => {
+    const one = { cowork_passes: true };
+    const valid: PreviewFeatureFlagsInput = {
+      binding: recordText(),
+      overrides: one,
+    };
+    const textOf = (t: PreviewProofTarget, o?: string) =>
+      new TextDecoder().decode(bindingFor(t, o));
+    const p = (overrides: unknown, binding: unknown = recordText()) => ({
+      binding,
+      overrides,
+    });
+    for (const bad of [
+      { ...world().scheduler(), featureFlags: valid },
+      { ...world().scheduler(), featureFlags: undefined },
+      Object.assign(
+        Object.create({ featureFlags: valid }),
+        world().scheduler()
+      ),
+    ]) {
+      await expectUnavailable(world(), start(bad));
+    }
+    let calls = 0;
+    const getter = <T extends object>(t: T, k: string, v: unknown) =>
+      Object.defineProperty(t, k, {
+        enumerable: true,
+        get() {
+          calls += 1;
+          return v;
+        },
+      });
+    const trap = <T extends object>(x: T): T =>
+      new Proxy(x, {
+        get() {
+          calls += 1;
+          return undefined;
+        },
+        ownKeys() {
+          calls += 1;
+          return [];
+        },
+        getOwnPropertyDescriptor() {
+          calls += 1;
+          return undefined;
+        },
+      });
+    for (const bad of [
+      undefined,
+      null,
+      {},
+      p(one, textOf(sibling)),
+      p(one, textOf(later)),
+      p(
+        one,
+        textOf(
+          own,
+          `https://workspace-synthetic-${own.prNumber}-old.vercel.app`
+        )
+      ),
+      p(one, recordText().replace("/v1", "/v2")),
+      p(one, JSON.stringify(JSON.parse(recordText()), null, 2)),
+      p(one, bindingFor()),
+      p({}),
+      p({ unknown_flag: true }),
+      p({ cowork_passes: "true" }),
+      p({ cowork_passes: undefined }),
+      { ...valid, extra: true },
+      p(Object.create(one)),
+      p(Object.assign({ ...one }, { [Symbol("x")]: true })),
+      getter({ overrides: one }, "binding", recordText()),
+      p(getter({}, "cowork_passes", true)),
+      trap(valid),
+      p(trap({ ...one })),
+    ]) {
+      for (const role of ["api", "tasks"] as const) {
+        const w = world();
+        await expectUnavailable(w, start({ ...w[role](), featureFlags: bad }));
+      }
+    }
+    for (const build of [
+      (w: World) => getter({ ...w.api() }, "featureFlags", valid),
+      (w: World) =>
+        Object.defineProperty({ ...w.api() }, "featureFlags", {
+          enumerable: false,
+          value: valid,
+        }),
+      (w: World) =>
+        Object.assign(
+          Object.create(getter({}, "featureFlags", valid)),
+          w.api()
+        ),
+      (w: World) => trap({ ...w.api(), featureFlags: valid }),
+      (w: World) => {
+        const b = w.api();
+        return { ...b, env: trap(b.env), featureFlags: valid };
+      },
+    ]) {
+      const w = world();
+      await expectUnavailable(w, start(build(w)));
+    }
+    expect(calls).toBe(0);
+    const wRepair = world();
+    const broken: PreviewFeatureFlagsInput = {
+      binding: textOf(sibling),
+      overrides: one,
+    };
+    const repairInput = { ...wRepair.api(), featureFlags: broken };
+    const repairHandler = start(repairInput);
+    repairInput.featureFlags = valid;
+    await expectUnavailable(wRepair, repairHandler);
   });
 });

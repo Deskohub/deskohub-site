@@ -1,4 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import { WorkspaceFeatureFlagService } from "@deskohub/workspace-backend/features/feature-flags/backend/workspace-feature-flag.service";
+import { OfficeReleaseGate } from "@deskohub/workspace-backend/features/office/backend/office-release-gate";
+import { OfficeReleaseGateForRun } from "@deskohub/workspace-backend/features/office/backend/office-release-gate-run";
+import {
+  CoworkPassesReleaseGate,
+  CoworkPassesReleaseGateForRun,
+} from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
@@ -20,7 +28,14 @@ import {
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/src/contracts/schedule-contracts";
-import { Config, Effect, Layer, Option, Redacted } from "effect";
+import {
+  Config,
+  ConfigProvider,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import type { PreviewCacheTaskTransport } from "./preview-cache-task";
 import {
@@ -31,6 +46,7 @@ import {
   probe,
   syntheticRpc,
 } from "./preview-environment-routes.test-utils";
+import type { PreviewFeatureFlagsInput } from "./preview-feature-flags";
 import {
   databaseUrl,
   envFor,
@@ -937,5 +953,136 @@ describe("previewServiceHost snapshots once", () => {
     const handler = host(input);
     input.env[bindingVariable] = recordText;
     await expectUnavailable(w, handler);
+  });
+});
+
+describe("previewServiceHost feature flags", () => {
+  test("forwards trusted flags on API and tasks-worker, enforces updated origins, and refuses scheduler, getter, or Proxy inputs", async () => {
+    const readPair = Effect.all({
+      cowork: CoworkPassesReleaseGate.isOpen,
+      office: OfficeReleaseGate.isOpen,
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          WorkspaceFeatureFlagService.Default,
+          CoworkPassesReleaseGateForRun,
+          OfficeReleaseGateForRun
+        ).pipe(Layer.provide(StandaloneFeatureFlagSourcesLayer))
+      ),
+      Effect.orDie
+    );
+    const outer = ConfigProvider.layer(
+      ConfigProvider.fromEnvRecord({
+        POSTHOG_FEATURE_FLAG_OVERRIDES:
+          '{"cowork_passes":true,"office_page":true}',
+      })
+    );
+    const seen: Array<{ readonly cowork: boolean; readonly office: boolean }> =
+      [];
+    const rec = readPair.pipe(
+      Effect.tap((s) => Effect.sync(() => seen.push(s)))
+    );
+    const nextOrigin = `https://workspace-synthetic-${later.prNumber}-push2.vercel.app`;
+    const overrides: { cowork_passes?: boolean; office_page?: boolean } = {
+      cowork_passes: true,
+      office_page: false,
+    };
+    const api = serve(
+      previewServiceHost({
+        ...world().api(),
+        env: {
+          ...hostEnv("api", later, recordFor(later, nextOrigin), nextOrigin),
+          POSTHOG_FEATURE_FLAG_OVERRIDES: '{"office_page":true}',
+        },
+        featureFlags: { binding: recordFor(later, nextOrigin), overrides },
+        apiRoutes: (p) =>
+          HttpRouter.add(
+            "POST",
+            p,
+            rec.pipe(Effect.as(HttpServerResponse.empty({ status: 204 })))
+          ),
+      }).pipe(Layer.provide(outer))
+    );
+    overrides.cowork_passes = false;
+    const wTasks = world();
+    const tasks = serve(
+      previewServiceHost({
+        ...wTasks.tasks(),
+        env: {
+          ...hostEnv("tasks-worker", sibling),
+          POSTHOG_FEATURE_FLAG_OVERRIDES: '{"cowork_passes":true}',
+        },
+        featureFlags: {
+          binding: recordFor(sibling),
+          overrides: { cowork_passes: false, office_page: true },
+        },
+        consumers: {
+          ...wTasks.consumers,
+          [paid]: () => rec.pipe(Effect.as({ _tag: "Handled" } as const)),
+        },
+      }).pipe(Layer.provide(outer))
+    );
+    const siblingToken = await tokenFor({}, { expected: sibling });
+    expect((await callRpc(api, identityOf(later).generation)).status).toBe(204);
+    expect(
+      (
+        await tasks(
+          taskRequest(paid, {
+            expected: sibling,
+            headers: { authorization: `Bearer ${siblingToken}` },
+          })
+        )
+      ).status
+    ).toBe(200);
+    expect(seen).toEqual([
+      { cowork: true, office: false },
+      { cowork: false, office: true },
+    ]);
+
+    const valid: PreviewFeatureFlagsInput = {
+      binding: recordText,
+      overrides: { cowork_passes: true },
+    };
+    let calls = 0;
+    const trap = <T extends object>(x: T): T =>
+      new Proxy(x, {
+        get() {
+          calls += 1;
+          return undefined;
+        },
+        ownKeys() {
+          calls += 1;
+          return [];
+        },
+        getOwnPropertyDescriptor() {
+          calls += 1;
+          return undefined;
+        },
+      });
+    for (const build of [
+      (w: World) => ({
+        ...w.api(),
+        env: hostEnv("api", later, recordFor(later, nextOrigin), nextOrigin),
+        featureFlags: {
+          binding: recordFor(later, originOf(later)),
+          overrides: { cowork_passes: true },
+        },
+      }),
+      (w: World) => ({ ...w.scheduler(), featureFlags: valid }),
+      (w: World) =>
+        Object.defineProperty({ ...w.api() }, "featureFlags", {
+          enumerable: true,
+          get() {
+            calls += 1;
+            return valid;
+          },
+        }),
+      (w: World) => trap({ ...w.api(), featureFlags: valid }),
+      (w: World) => ({ ...w.tasks(), featureFlags: trap(valid) }),
+    ]) {
+      const w = world();
+      await expectUnavailable(w, host(build(w)));
+    }
+    expect(calls).toBe(0);
   });
 });
