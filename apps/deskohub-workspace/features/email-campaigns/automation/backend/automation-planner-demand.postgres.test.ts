@@ -464,6 +464,67 @@ describe.skipIf(!database)("automation planner demand on Postgres", () => {
     expect(await need(hour)).toBeNull();
   });
 
+  test("open cursors keep the day of retries a failed visit read already started", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    await book(now, checkAt.add({ minutes: 15 }));
+    const failedAt = checkAt.subtract({ hours: 3 });
+    await pool.query(
+      "update email_campaign_automation_engine set visit_lookup_failed_at=$1",
+      [failedAt.toString()]
+    );
+    const failure = async () =>
+      (
+        await pool.query(
+          "select visit_lookup_failed_at at from email_campaign_automation_engine where id=1"
+        )
+      ).rows[0]?.at;
+    const recorded = await failure();
+    expect(recorded).not.toBeNull();
+    await openCursor("reservation-activity", checkAt);
+    await openCursor("reservation-activity-reconcile", checkAt);
+    // Only the pages' own claims ask for a wake.
+    expect(await need(checkAt)).toBe(checkAt.add({ minutes: 45 }).toString());
+    expect(await failure()).toEqual(recorded);
+
+    await pool.query(
+      "update customer_event_sweeps set window_starts_at=null,window_ends_at=null,next_page=null; delete from email_campaign_automation_work_units"
+    );
+    dotypos.fail(
+      new DotyposUnavailable({
+        operation: "listActiveReservationsPage",
+        reason: "timeout",
+      })
+    );
+    expect(await read(failedAt.add({ hours: 24 }))).toEqual({
+      due: null,
+      outstanding: 1,
+      agedOut: 1,
+    });
+  });
+
+  test("a finish captured before its tick leaves only the event's own deadline", async () => {
+    await seed({ _tag: "ReservationFinished" });
+    const finish = checkAt.subtract({ minutes: 10 });
+    const at = checkAt.subtract({ minutes: 5 });
+    const id = await book(now, finish);
+    const deadline = { due: checkAt.epochMilliseconds, agedOut: 0 };
+    expect(await read(at)).toEqual({ ...deadline, outstanding: 1 });
+    await Effect.runPromise(
+      db.insert(customerEvents).values({
+        kind: "reservation-finished",
+        occurredAt: finish,
+        recordedAt: at,
+        workspaceReservationId: id,
+        dotyposCustomerId: customer,
+      })
+    );
+    expect(await read(at)).toEqual({ ...deadline, outstanding: 1 });
+    await pool.query("update customer_events set automation_processed_at=$1", [
+      at.toString(),
+    ]);
+    expect(await read(at)).toEqual(noRecoveryNeeded);
+  });
+
   test("recovery limit: an open page determines the retry for a blocked visit", async () => {
     await seed({ _tag: "ReservationFinished" });
     await book(now, now.add({ minutes: 7 }));
