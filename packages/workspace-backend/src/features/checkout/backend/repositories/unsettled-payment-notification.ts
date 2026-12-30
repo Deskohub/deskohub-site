@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { WorkspaceDatabaseClient } from "../../../../db/database.service";
 import { paymentAttempts, webhookEvents } from "../../../../db/schema";
 import { holdsUnsettledProviderMoney } from "./unsettled-provider-money";
@@ -65,7 +65,7 @@ export const endedCardChecks = (
   const followUp = sql`${paymentAttempts.updatedAt} + interval '24 hours'`;
   const sweep = sql`least(${notificationCheck}, case when ${holdsUnsettledProviderMoney}
     then coalesce(${paymentAttempts.refundCheckedAt} + interval '1 hour', ${paymentAttempts.updatedAt})
-    when ${paymentAttempts.securityToken} is not null and ${paymentAttempts.createdAt} > ${cutoff}::timestamptz and
+    when ${isNotNull(paymentAttempts.securityToken)} and ${paymentAttempts.createdAt} > ${cutoff}::timestamptz and
       (${paymentAttempts.endedCheckedAt} is null or ${paymentAttempts.endedCheckedAt} < ${followUp}) then greatest(${followUp}, ${lease})
     end)`;
   return { notification, notificationCheck, evidence, sweep };
