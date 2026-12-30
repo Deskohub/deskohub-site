@@ -8,16 +8,18 @@ const schemas = {
   request: Schema.Struct({
     orderId: Schema.String,
     mockPayments: Schema.optionalKey(Schema.Literal(true)),
-    release: Schema.Struct({
-      calendarSales: Schema.Boolean,
-      customerDiscounts: Schema.Boolean,
-      discountCodes: Schema.Boolean,
-      referrals: Schema.Boolean,
-      coworkPasses: Schema.Boolean,
-      office: Schema.Boolean,
-      teamTable: Schema.Boolean,
-      overnight: Schema.Boolean,
-    }),
+    release: Schema.optionalKey(
+      Schema.Struct({
+        calendarSales: Schema.Boolean,
+        customerDiscounts: Schema.Boolean,
+        discountCodes: Schema.Boolean,
+        referrals: Schema.Boolean,
+        coworkPasses: Schema.Boolean,
+        office: Schema.Boolean,
+        teamTable: Schema.Boolean,
+        overnight: Schema.Boolean,
+      })
+    ),
   }),
   success: Schema.Struct({
     result: Schema.Struct({

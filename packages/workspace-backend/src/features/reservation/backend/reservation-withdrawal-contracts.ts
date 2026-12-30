@@ -9,7 +9,11 @@ import {
   formatReservationDisplayDateRange,
   formatReservationDisplayDateTimeRange,
 } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { and, isNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Match, Option, Schema } from "effect";
+import { WorkspaceTransaction } from "../../../db/database.service";
+import { workspaceReservations } from "../../../db/schema";
+import { WorkspaceLocks } from "../../../db/workspace-locks";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
 import {
   type CustomerLegalEvidenceEventRecord,
@@ -17,9 +21,11 @@ import {
 } from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import { PaymentAttemptRepository } from "../../checkout/backend/repositories/payment-attempt.repository";
 import {
+  type ContractWithdrawalRecorder,
   type WithdrawableContract,
   type WithdrawableContractReader,
   WithdrawableContractUnavailableError,
+  WithdrawalContractChangedError,
 } from "../../withdrawal/withdrawable-contract";
 import { getReservationProductTitle } from "../reservation-product-title";
 import {
@@ -33,6 +39,48 @@ import {
 import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 const kind = "reservation" as const;
+
+/**
+ * Locks a standalone reservation inside the withdrawal recording transaction
+ * before checking the ledger, then verifies the booking is still confirmed and
+ * paid by the withdrawing author and holds the invitee-notice lock until commit.
+ */
+export const prepareReservationWithdrawal = (
+  contractId: string
+): ContractWithdrawalRecorder =>
+  Effect.fnUntraced(function* (commitment) {
+    const { db } = yield* WorkspaceTransaction;
+    // The operator claim takes the same row lock before reading
+    // the ledger. No network work runs while this lock is held.
+    const [reservation] = yield* db
+      .select({
+        id: workspaceReservations.id,
+        state: workspaceReservations.reservationState,
+        payment: workspaceReservations.paymentState,
+        author: workspaceReservations.authorAccountId,
+      })
+      .from(workspaceReservations)
+      .where(
+        and(
+          sql`${workspaceReservations.id} = ${contractId}`,
+          isNull(workspaceReservations.passId)
+        )
+      )
+      .for("update");
+    return Effect.gen(function* () {
+      if (
+        reservation?.state !== "confirmed" ||
+        reservation.payment !== "paid" ||
+        reservation.author !== commitment.accountId
+      ) {
+        return yield* new WithdrawalContractChangedError();
+      }
+      // An explicit invitation resend holds this lock from its
+      // withdrawal check through delivery. Hold it until commit.
+      yield* WorkspaceLocks.reservationInviteeNotices(reservation.id);
+      return commitment.periodEndsAt;
+    });
+  });
 
 /**
  * Reads reservations as withdrawable contracts: cowork, meeting-room and
@@ -109,6 +157,7 @@ export class ReservationWithdrawalContracts extends Context.Service<
             label: getReservationContractLabel(details, input.locale),
             paidAmount: paidAttempt.amount,
             assess: (now) => assessReservationWithdrawal(facts, now),
+            prepareWithdrawal: prepareReservationWithdrawal(reservation.id),
           });
         }, Effect.mapError(unavailable)),
       } satisfies WithdrawableContractReader;

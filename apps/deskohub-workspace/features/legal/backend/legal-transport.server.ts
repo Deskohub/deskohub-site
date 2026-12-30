@@ -29,6 +29,7 @@ import {
 import {
   cookieAnalyticsChoiceOf,
   deviceHoldsConsentCookie,
+  publishedPrivacyNoticeVersion,
   publishedPrivacyNoticeVersions,
   recordSignedInDeviceAnalyticsConsent,
   resolveSilentAnalyticsGrant,
@@ -273,6 +274,7 @@ export const saveAccountAnalyticsPreference = Effect.fnUntraced(
       );
     }
     const caller = yield* customerCaller(input.locale);
+    const documentHash = yield* publishedPrivacyNoticeVersion(input.locale);
     const result = yield* withWorkspaceRpcClient(
       caller,
       preview,
@@ -280,7 +282,7 @@ export const saveAccountAnalyticsPreference = Effect.fnUntraced(
         client.saveAnalyticsPreference({
           granted: input.granted,
           locale: input.locale,
-          documentHash: getLegalDocumentVersion(input.locale, "privacy-policy"),
+          documentHash,
         }),
       "protected-reservation"
     ).pipe(Effect.flatMap(updateInvalidatedTags));
@@ -315,10 +317,17 @@ export const recordDeviceAnalyticsConsent = Effect.fnUntraced(
       );
     }
     const cookieHeader = yield* requestCookieHeader;
-    const choice = cookieAnalyticsChoiceOf({
-      cookieHeader,
-      locale: input.locale,
-    });
+    const choice = Option.getOrNull(
+      cookieAnalyticsChoiceOf({ cookieHeader, locale: input.locale })
+    );
+    const deviceChoice = choice && {
+      decision: choice.decision,
+      locale: choice.locale,
+      decidedAt: Option.getOrNull(
+        Option.map(choice.decidedAt, (instant) => instant.toString())
+      ),
+      documentHash: yield* publishedPrivacyNoticeVersion(choice.locale),
+    };
     const caller = yield* customerCaller(input.locale);
     const result = yield* withWorkspaceRpcClient(
       caller,
@@ -326,16 +335,7 @@ export const recordDeviceAnalyticsConsent = Effect.fnUntraced(
       (client) =>
         client.recordDeviceAnalyticsConsent({
           occasion: input.occasion,
-          choice: Option.getOrNull(
-            Option.map(choice, ({ decision, locale, decidedAt }) => ({
-              decision,
-              locale,
-              decidedAt: Option.getOrNull(
-                Option.map(decidedAt, (instant) => instant.toString())
-              ),
-              documentHash: getLegalDocumentVersion(locale, "privacy-policy"),
-            }))
-          ),
+          choice: deviceChoice,
         }),
       "protected-reservation"
     ).pipe(Effect.flatMap(updateInvalidatedTags));
@@ -361,13 +361,14 @@ export const resolveDeviceSilentAnalyticsGrant = Effect.fnUntraced(function* (
   }
   const cookieHeader = yield* requestCookieHeader;
   const caller = yield* customerCaller(locale);
+  const privacyNoticeVersions = yield* publishedPrivacyNoticeVersions;
   const { grantedAt } = yield* withWorkspaceRpcClient(
     caller,
     preview,
     (client) =>
       client.resolveSilentAnalyticsGrant({
         deviceHoldsConsentCookie: deviceHoldsConsentCookie(cookieHeader),
-        privacyNoticeVersions: publishedPrivacyNoticeVersions(),
+        privacyNoticeVersions,
       })
   );
   return Option.map(Option.fromNullishOr(grantedAt), (instant) =>

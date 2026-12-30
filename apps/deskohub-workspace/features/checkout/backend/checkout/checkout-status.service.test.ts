@@ -10,13 +10,13 @@ import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/
 import { Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { checkoutStatusTraits } from "@/features/checkout/checkout-status-kind";
-import { InviteeEmail } from "@/features/office/office-people";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { LatePaymentVerificationService } from "../payment/late-payment-verification.service";
 import type {
@@ -1033,7 +1033,7 @@ describe("CheckoutStatusService", () => {
       > &
         Pick<
           Partial<WorkspaceReservation>,
-          "reservationDetails" | "officeContactAttends"
+          "reservationDetails" | "reservationContactAttends"
         > = {},
       {
         dotypos = makeContactDotypos(),
@@ -1322,7 +1322,7 @@ describe("CheckoutStatusService", () => {
             "0198c1a2-cc76-7c23-83b3-0a10457ef2cb"
           ),
           reservationDetails: { kind: "office", seats: 2 },
-          officeContactAttends: true,
+          reservationContactAttends: true,
           reservationState,
           fulfillmentState: "fulfilled",
           fulfilledAt: paidAt,
@@ -1416,7 +1416,7 @@ describe("CheckoutStatusService", () => {
               seats: 4,
               durationMinutes: 30,
             },
-            officeContactAttends: contactAttends,
+            reservationContactAttends: contactAttends,
             reservationState: "confirmed",
             fulfillmentState: "fulfilled",
             fulfilledAt: paidAt,

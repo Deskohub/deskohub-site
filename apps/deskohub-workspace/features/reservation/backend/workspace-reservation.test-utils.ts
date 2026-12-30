@@ -56,7 +56,7 @@ export const workspaceReservationFixture = (
       entryTier: "open-space",
       coffee: false,
     },
-    officeContactAttends: null,
+    reservationContactAttends: null,
     locale: "cs-CZ",
     paymentReturnTarget: null,
     reservationHoldExpiresAt: null,

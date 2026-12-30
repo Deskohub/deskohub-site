@@ -8,7 +8,7 @@ import {
 import { formatPhoneNumber, parsePhoneNumber } from "@deskohub/phone-number";
 import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import {
-  checkoutOfficeSelectionSchema,
+  checkoutPeopleSelectionSchema,
   type ReservationCheckoutContact,
   reservationCheckoutContactSchema,
 } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
@@ -39,29 +39,29 @@ const sealedCheckoutContact = makeAuthReturnState(
   sealedCheckoutContactSchema
 );
 
-export const checkoutOfficeSelectionMaxAge = 30 * 60;
+export const checkoutPeopleSelectionMaxAge = 30 * 60;
 
 const sealedOfficeSelection = makeSealedState({
   purpose: "auth-return:checkout-office-selection",
   schema: Schema.Struct({
     id: officeSelectionIdSchema,
-    selection: checkoutOfficeSelectionSchema,
+    selection: checkoutPeopleSelectionSchema,
   }),
-  ttlMilliseconds: checkoutOfficeSelectionMaxAge * 1000,
+  ttlMilliseconds: checkoutPeopleSelectionMaxAge * 1000,
   // Leave space for the name and attributes under the browser cookie limit.
   maxTokenLength: 3800,
 });
 
-export const checkoutOfficeSelectionCookieName = (id: string) =>
+export const checkoutPeopleSelectionCookieName = (id: string) =>
   `checkout-office-${id}`;
 
-export const sealCheckoutOfficeSelection = sealedOfficeSelection.seal;
+export const sealCheckoutPeopleSelection = sealedOfficeSelection.seal;
 
-export const loadCheckoutOfficeSelection = Effect.fn(
+export const loadCheckoutPeopleSelection = Effect.fn(
   "reservationPage.loadCheckoutOfficeSelection"
 )(function* (id: string) {
   const cookies = yield* getRequestCookies;
-  const token = cookies.get(checkoutOfficeSelectionCookieName(id))?.value;
+  const token = cookies.get(checkoutPeopleSelectionCookieName(id))?.value;
   if (!token) return undefined;
   const draft = yield* sealedOfficeSelection.open(token).pipe(Effect.option);
   return Option.isSome(draft) && draft.value.id === id

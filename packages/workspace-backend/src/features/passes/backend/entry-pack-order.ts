@@ -1,4 +1,8 @@
-import { findOwnedPassPurchaseOrder } from "@deskohub/workspace-backend/features/passes/backend/owned-pass-purchase-order";
+import {
+  canCustomerContinuePassPurchase,
+  findOwnedPassPurchaseOrder,
+  isCustomerCheckoutPassPurchase,
+} from "@deskohub/workspace-backend/features/passes/backend/owned-pass-purchase-order";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { getPassPurchaseStatusPath } from "@deskohub/workspace-domain/features/passes/pass-checkout";
@@ -6,7 +10,11 @@ import { Effect } from "effect";
 import type { orders, passPurchases } from "../../../db/schema";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 
-export { findOwnedPassPurchaseOrder };
+export {
+  canCustomerContinuePassPurchase,
+  findOwnedPassPurchaseOrder,
+  isCustomerCheckoutPassPurchase,
+};
 
 export const hasPassPurchasePaymentStarted = (
   order: Pick<
@@ -44,7 +52,11 @@ export const readOwnedPassPurchaseStatusPath = Effect.fn(
     buyerAccountId,
     productKind
   );
-  if (owned && hasPassPurchasePaymentStarted(owned.order)) {
+  if (
+    owned &&
+    (hasPassPurchasePaymentStarted(owned.order) ||
+      !canCustomerContinuePassPurchase(owned.purchase))
+  ) {
     return getPassPurchaseStatusPath(owned.purchase.locale, owned.order.id);
   }
 });

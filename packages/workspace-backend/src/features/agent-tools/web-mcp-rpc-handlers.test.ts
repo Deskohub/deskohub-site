@@ -107,8 +107,6 @@ const prepareQuote = (
       Effect.flatMap((client) =>
         client("WebMcp.prepareQuote", {
           ...payload,
-          // An older website's answer, which the backend's own switch overrules.
-          release: { coworkPasses: true, overnight: true },
         })
       ),
       Effect.exit,

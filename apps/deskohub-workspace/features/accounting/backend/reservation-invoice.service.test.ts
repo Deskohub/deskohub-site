@@ -973,7 +973,10 @@ const makeHarness = (
       deliverByPaymentAttemptId: deliver,
       resendCustomerByPaymentAttemptId: resend,
     },
-    reservations: { findById: findReservation },
+    reservations: {
+      findById: findReservation,
+      isWithdrawn: () => Effect.succeed(false),
+    },
     source,
     findReservation,
     findSnapshot,

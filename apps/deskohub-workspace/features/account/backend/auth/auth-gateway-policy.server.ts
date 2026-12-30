@@ -1,19 +1,7 @@
 import "server-only";
 
-import {
-  authGatewayPasskeyGateHeader,
-  authGatewayScreeningHeader,
-  authGatewaySignInCodeGateHeader,
-} from "@deskohub/workspace-rpc";
+import { authGatewayScreeningHeader } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
-import {
-  PasskeyReleaseGate,
-  SignInCodeReleaseGate,
-} from "@/features/account/backend/account-release-gates";
-import {
-  PasskeyReleaseGateForRun,
-  SignInCodeReleaseGateForRun,
-} from "@/features/account/backend/account-release-gates-run";
 import { classifyAgentTraffic } from "@/shared/agent-traffic/agent-traffic";
 import { isWorkspaceBotIdEnforcedAtRuntime } from "@/shared/backend/bot-protection/bot-protection.runtime";
 import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
@@ -24,10 +12,6 @@ import { botScreenedSignInPaths } from "@/shared/bot-protection/protected-routes
 const screenedPaths = new Set(
   botScreenedSignInPaths.map((path) => `/api/auth${path}`)
 );
-const passkeyRegistrationPaths = new Set([
-  "/api/auth/passkey/generate-register-options",
-  "/api/auth/passkey/verify-registration",
-]);
 
 const screenSignIn = (headers: Headers) =>
   Effect.suspend(() =>
@@ -56,30 +40,12 @@ const screenSignIn = (headers: Headers) =>
       : Effect.succeed("unenforced" as const)
   );
 
-/** Evaluates platform-specific checks at the trusted frontend edge. */
+/** Screens sign-in at the trusted frontend edge, where BotID runs. */
 export const authGatewayPolicy = Effect.fnUntraced(function* (
   path: string,
   requestHeaders: Headers
 ) {
-  const headers: Array<readonly [string, string]> = [];
-  if (screenedPaths.has(path)) {
-    const screening = yield* screenSignIn(requestHeaders);
-    headers.push([authGatewayScreeningHeader, screening]);
-    if (screening !== "block" && path === "/api/auth/sign-in/magic-link") {
-      const enabled = yield* SignInCodeReleaseGate.isOpen.pipe(
-        Effect.provide(SignInCodeReleaseGateForRun)
-      );
-      headers.push([
-        authGatewaySignInCodeGateHeader,
-        enabled ? "open" : "closed",
-      ]);
-    }
-  }
-  if (passkeyRegistrationPaths.has(path)) {
-    const enabled = yield* PasskeyReleaseGate.isOpen.pipe(
-      Effect.provide(PasskeyReleaseGateForRun)
-    );
-    headers.push([authGatewayPasskeyGateHeader, enabled ? "open" : "closed"]);
-  }
-  return headers;
+  if (!screenedPaths.has(path)) return [];
+  const screening = yield* screenSignIn(requestHeaders);
+  return [[authGatewayScreeningHeader, screening] as const];
 });

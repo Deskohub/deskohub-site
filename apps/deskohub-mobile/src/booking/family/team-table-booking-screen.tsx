@@ -69,7 +69,7 @@ import { BookingGate } from "./booking-gate";
 import { BookingReadView } from "./booking-read-view";
 import { BookingStepSkeleton } from "./booking-step-skeleton";
 import { chooseStyles, useChooseTracks } from "./choose-layout";
-import { officeContactOf } from "./office-booking-model";
+import { reservationBookingContactOf } from "./office-booking-model";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
 import { teamTableBlocker } from "./team-table-booking-model";
@@ -594,7 +594,7 @@ function TeamTableRestartNotice({
 function useTeamTableContact() {
   return Option.flatMap(
     AsyncResult.value(useAtomValue(accountAtom)),
-    officeContactOf
+    reservationBookingContactOf
   );
 }
 

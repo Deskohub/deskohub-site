@@ -15,6 +15,7 @@ import { callerAccessCookie } from "../reservation/backend/caller-access-cookie"
 import {
   findWorkspaceReservationById,
   isWorkspaceBookingRunning,
+  isWorkspaceReservationWithdrawn,
 } from "../reservation/backend/workspace-reservation-lookup";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "./accounting-snapshot-key.service";
@@ -87,6 +88,7 @@ export const ReservationInvoiceRpcHandlers = ReservationInvoiceRpcs.toLayer(
             {
               findReservation: findWorkspaceReservationById,
               isBookingRunning: isWorkspaceBookingRunning,
+              isWithdrawn: isWorkspaceReservationWithdrawn,
               findSnapshot: snapshots.find,
               findLiveInvoice: invoices.findLiveByPaymentAttemptId,
               findLatestInvoice: invoices.findLatestByReservationId,

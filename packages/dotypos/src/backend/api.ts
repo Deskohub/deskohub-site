@@ -1,5 +1,7 @@
 import {
   Cache,
+  Cause,
+  Clock,
   Context,
   Data,
   Effect,
@@ -7,6 +9,7 @@ import {
   Layer,
   Option,
   Predicate,
+  References,
   Schema,
 } from "effect";
 import {
@@ -87,6 +90,178 @@ type GeneratedClientError = {
 export const isStrongEtag = (etag: string | undefined): etag is string =>
   etag !== undefined && /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(etag);
 
+/** Closed endpoint labels for outbound Dotypos HTTP request logs (no ids or queries). */
+type DotyposEndpoint =
+  | "signin"
+  | "reservations"
+  | "reservation"
+  | "customers"
+  | "customer"
+  | "tables"
+  | "table"
+  | "products"
+  | "product"
+  | "categories"
+  | "category"
+  | "discount-groups"
+  | "discount-group"
+  | "other";
+
+const dotyposCollectionEndpoints: ReadonlyMap<
+  string,
+  readonly [DotyposEndpoint, DotyposEndpoint]
+> = new Map([
+  ["reservations", ["reservations", "reservation"]],
+  ["customers", ["customers", "customer"]],
+  ["tables", ["tables", "table"]],
+  ["products", ["products", "product"]],
+  ["categories", ["categories", "category"]],
+  ["discount-groups", ["discount-groups", "discount-group"]],
+]);
+
+const stripBasePathname = (pathname: string, basePathname: string) => {
+  const normalizedBase = basePathname.replace(/\/+$/, "");
+  if (
+    normalizedBase.length > 0 &&
+    (pathname === normalizedBase || pathname.startsWith(`${normalizedBase}/`))
+  ) {
+    return pathname.slice(normalizedBase.length);
+  }
+  return pathname;
+};
+
+/** Maps a Dotypos request URL to a low-cardinality endpoint label without ids or query values. */
+export const dotyposEndpointFromRequest = (
+  requestUrl: string,
+  apiUrl: string
+): DotyposEndpoint => {
+  let relativePath: string;
+  try {
+    const base = new URL(apiUrl);
+    const resolved = new URL(requestUrl, base);
+    relativePath = stripBasePathname(resolved.pathname, base.pathname);
+  } catch {
+    return "other";
+  }
+  const segments = relativePath.split("/").filter(Boolean);
+  if (
+    segments.length === 2 &&
+    segments[0] === "signin" &&
+    segments[1] === "token"
+  ) {
+    return "signin";
+  }
+  if (
+    segments[0] === "clouds" &&
+    (segments.length === 3 || segments.length === 4)
+  ) {
+    const entry = dotyposCollectionEndpoints.get(segments[2] ?? "");
+    if (entry) return segments.length === 3 ? entry[0] : entry[1];
+  }
+  return "other";
+};
+
+const classifyDotyposStatus = (status: number) => {
+  if (status === 429) {
+    return { level: "Warn", outcome: "rate_limited", httpStatus: 429 } as const;
+  }
+  if (status >= 400) {
+    return {
+      level: "Info",
+      outcome: "http_error",
+      httpStatus: status,
+    } as const;
+  }
+  return { level: "Info", outcome: "ok", httpStatus: status } as const;
+};
+
+const classifyDotyposHttpExit = (
+  exit: Exit.Exit<HttpClientResponse.HttpClientResponse, unknown>
+) => {
+  if (Exit.isSuccess(exit)) {
+    return classifyDotyposStatus(exit.value.status);
+  }
+  const error = Cause.findErrorOption(exit.cause);
+  if (
+    Option.isSome(error) &&
+    HttpClientError.isHttpClientError(error.value) &&
+    error.value.response !== undefined
+  ) {
+    return classifyDotyposStatus(error.value.response.status);
+  }
+  if (!Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause)) {
+    return {
+      level: "Info",
+      outcome: "interrupted",
+      httpStatus: undefined,
+    } as const;
+  }
+  return {
+    level: "Info",
+    outcome: "transport_error",
+    httpStatus: undefined,
+  } as const;
+};
+
+const readDotyposClockMillis = Clock.currentTimeMillis.pipe(
+  Effect.catchDefect(() => Effect.undefined)
+);
+
+const computeDotyposDurationMs = (
+  startedAt: number | undefined,
+  completedAt: number | undefined
+): number | undefined => {
+  if (startedAt === undefined || completedAt === undefined) {
+    return undefined;
+  }
+  const elapsedMs = completedAt - startedAt;
+  return Number.isFinite(elapsedMs)
+    ? Math.max(0, Math.trunc(elapsedMs))
+    : undefined;
+};
+
+const logDotyposHttpExit = Effect.fnUntraced(
+  function* (
+    apiUrl: string,
+    request: HttpClientRequest.HttpClientRequest,
+    startedAt: number | undefined,
+    exit: Exit.Exit<HttpClientResponse.HttpClientResponse, unknown>
+  ) {
+    const completedAt = yield* readDotyposClockMillis;
+    const durationMs = computeDotyposDurationMs(startedAt, completedAt);
+    const { level, outcome, httpStatus } = classifyDotyposHttpExit(exit);
+    yield* Effect.logWithLevel(level)("dotypos_http_request").pipe(
+      Effect.annotateLogs({
+        dotyposMethod: request.method,
+        dotyposEndpoint: dotyposEndpointFromRequest(request.url, apiUrl),
+        dotyposOutcome: outcome,
+        ...(httpStatus !== undefined && { httpStatus }),
+        ...(durationMs !== undefined && { durationMs }),
+      }),
+      Effect.provideService(References.CurrentLogAnnotations, {})
+    );
+  },
+  (effect) => Effect.ignoreCause(effect)
+);
+
+/**
+ * Logs each dispatched outbound Dotypos HTTP request once as a countable
+ * structured event carrying only method, normalized endpoint, outcome,
+ * optional status, and duration.
+ */
+const observeDotyposHttpClient =
+  (apiUrl: string) =>
+  <E, R>(client: HttpClient.HttpClient.With<E, R>) =>
+    HttpClient.transform(
+      client,
+      Effect.fnUntraced(function* (responseEffect, request) {
+        const startedAt = yield* readDotyposClockMillis;
+        return yield* Effect.onExit(responseEffect, (exit) =>
+          logDotyposHttpExit(apiUrl, request, startedAt, exit)
+        );
+      })
+    );
+
 export const makeDotyposClient = ({
   config,
   httpClient,
@@ -100,7 +275,8 @@ export const makeDotyposClient = ({
         client.pipe(
           HttpClient.mapRequestInput((request) =>
             request.pipe(HttpClientRequest.prependUrl(config.apiUrl))
-          )
+          ),
+          observeDotyposHttpClient(config.apiUrl)
         )
       ),
   });
@@ -168,6 +344,7 @@ export class DotyposGeneratedClient extends Context.Service<
             );
           })
         ),
+        observeDotyposHttpClient(config.apiUrl),
         HttpClient.tap((response) =>
           Effect.when(
             accessToken.invalidate,

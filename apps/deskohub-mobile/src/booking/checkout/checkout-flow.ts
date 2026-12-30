@@ -1,9 +1,9 @@
 import type {
   CustomerBookingQuote,
   CustomerCheckout,
+  CustomerCheckoutPeople,
   CustomerLocale,
   CustomerOffering,
-  CustomerOfficePeople,
   CustomerPaymentRetryDetails,
 } from "@deskohub/workspace-customer-api";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -79,7 +79,7 @@ export interface BookingRequest {
   /** Meeting room only. */
   readonly earlySetup?: boolean;
   /** Office and Team Table: who is coming, one seat each. */
-  readonly people?: CustomerOfficePeople;
+  readonly people?: CustomerCheckoutPeople;
   /** Cowork only: structured day-stay hours from the catalog. */
   readonly dayHours?: CoworkDayHours;
   /**

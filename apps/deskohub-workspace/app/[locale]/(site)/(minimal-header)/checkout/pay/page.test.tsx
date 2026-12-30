@@ -30,7 +30,6 @@ import {
 } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import type { Locale } from "@/features/i18n";
-import type { OfficeCheckoutPeople } from "@/features/office/components/office-checkout-people";
 import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
@@ -38,6 +37,7 @@ import {
   getCoworkReservationPath,
   getReservationStartPath,
 } from "@/features/reservation/routes";
+import type { ReservationCheckoutPeople } from "@/features/reservation-invitees/components/reservation-checkout-people";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import type { SearchParamsRecord } from "@/shared/utils";
@@ -182,7 +182,7 @@ const heldReservation = (id: PayableReservation["id"]): PayableReservation => {
       entryTier: "open-space",
       coffee: false,
     },
-    officeContactAttends: null,
+    reservationContactAttends: null,
     locale: "cs-CZ",
     paymentReturnTarget: null,
     reservationHoldExpiresAt: Temporal.Instant.from("2099-06-01T10:08:00.000Z"),
@@ -236,7 +236,7 @@ mock.module(
   "@/features/checkout/backend/checkout/pay-state-checkout-view",
   () => ({
     ...checkoutView,
-    checkoutOfficeSelectionForVisitorServices: officeCheckout.services,
+    checkoutPeopleSelectionForVisitorServices: officeCheckout.services,
   })
 );
 
@@ -282,7 +282,7 @@ mock.module("@/features/checkout/components/checkout-pay-page", () => ({
     readonly freshPayUrl?: string;
     readonly payStateToken?: string;
     readonly paymentStatusUrl?: string;
-    readonly people?: OfficeCheckoutPeople;
+    readonly people?: ReservationCheckoutPeople;
     readonly startPaymentAction?: object;
     readonly variant: string;
   }) => (

@@ -72,7 +72,7 @@ test.skipIf(!chromiumAvailable)(
   async () => {
     const problemOn = async (
       body: string,
-      officePeople?: {
+      reservationPeople?: {
         readonly count: number;
         readonly invitees: readonly string[];
       }
@@ -80,7 +80,7 @@ test.skipIf(!chromiumAvailable)(
       await requirePage().setContent(body);
       return requirePage().evaluate(
         findFulfilledStatusPageProblem,
-        officePeople
+        reservationPeople
       );
     };
 

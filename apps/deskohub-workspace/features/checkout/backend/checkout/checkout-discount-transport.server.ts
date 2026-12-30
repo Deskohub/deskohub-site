@@ -7,10 +7,8 @@ import {
 import { BackendUnavailable } from "@deskohub/workspace-rpc";
 import { Effect, Schema } from "effect";
 import { env } from "@/env";
-import { DiscountReleaseGateService } from "@/features/discounts/discount-release-gate.service";
 import { normalizeSubmittedPromotionCode } from "@/features/discounts/promotion-code";
 import type { Locale } from "@/features/i18n";
-import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -34,28 +32,15 @@ const discountCaller = Effect.fnUntraced(function* (locale: Locale) {
   );
 });
 
-export const checkoutDiscountRelease = Effect.fnUntraced(function* (
-  operation: Parameters<
-    DiscountReleaseGateService["Service"]["evaluate"]
-  >[0]["operation"]
-) {
-  const discountGates = yield* DiscountReleaseGateService;
-  const referralGate = yield* ReferralReleaseGate;
-  const discounts = yield* discountGates.evaluate({ operation });
-  return { ...discounts, referrals: yield* referralGate.isOpen };
-}, Effect.provide(DiscountReleaseGateService.Live));
-
 export const applyRemoteDiscountCode = Effect.fnUntraced(function* (
   { locale, payStateToken, submittedCode }: ApplyDiscountCodeInput,
   preview: Preview
 ) {
   const caller = yield* discountCaller(locale);
-  const release = yield* checkoutDiscountRelease("apply_discount_code");
   const result = yield* withWorkspaceRpcClient(
     caller,
     preview,
-    (client) =>
-      client.applyDiscountCode({ payStateToken, submittedCode, release }),
+    (client) => client.applyDiscountCode({ payStateToken, submittedCode }),
     "protected-reservation",
     getDiscountCodeChangeDeadline(env.VERCEL_ENV)
   ).pipe(Effect.flatMap(updateInvalidatedTags));
@@ -85,11 +70,10 @@ export const clearRemoteDiscountCode = Effect.fnUntraced(function* (
   preview: Preview
 ) {
   const caller = yield* discountCaller(locale);
-  const release = yield* checkoutDiscountRelease("apply_discount_code");
   const result = yield* withWorkspaceRpcClient(
     caller,
     preview,
-    (client) => client.clearDiscountCode({ payStateToken, release }),
+    (client) => client.clearDiscountCode({ payStateToken }),
     "protected-reservation",
     getDiscountCodeChangeDeadline(env.VERCEL_ENV)
   ).pipe(Effect.flatMap(updateInvalidatedTags));

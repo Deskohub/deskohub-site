@@ -45,20 +45,16 @@ afterEach(() => {
 describe("authGatewayPolicy", () => {
   test("screens Google sign-in with the other BotID-screened sign-ins", async () => {
     expect(botScreenedSignInPaths).toContain("/sign-in/social");
-    const screened = botScreenedSignInPaths.filter(
-      // The sign-in email also reads its release gate, covered elsewhere.
-      (path) => path !== "/sign-in/magic-link"
-    );
 
-    for (const path of screened) {
+    for (const path of botScreenedSignInPaths) {
       expect(await screeningFor(`/api/auth${path}`)).toBe("unenforced");
     }
     enforced = true;
-    for (const path of screened) {
+    for (const path of botScreenedSignInPaths) {
       expect(await screeningFor(`/api/auth${path}`)).toBe("pass");
     }
     isBot = true;
-    for (const path of screened) {
+    for (const path of botScreenedSignInPaths) {
       expect(await screeningFor(`/api/auth${path}`)).toBe("block");
     }
   });

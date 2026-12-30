@@ -22,7 +22,6 @@ import {
   type CheckoutDetails,
   checkoutDetailsLogFields,
 } from "@deskohub/workspace-domain/features/checkout/schemas/checkout-details";
-import type { ValidOfficePeople } from "@deskohub/workspace-domain/features/office/office-people";
 import {
   carryEarlierBookingRelease,
   type EarlierBookingRelease,
@@ -36,6 +35,7 @@ import {
 import { getReservationDateBounds } from "@deskohub/workspace-domain/features/reservation/reservation-interval";
 import type { ReservationPurpose } from "@deskohub/workspace-domain/features/reservation/reservation-purpose";
 import { getStoredWorkspaceReservationDetails } from "@deskohub/workspace-domain/features/reservation/stored-reservation-details";
+import type { ValidReservationPeople } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import {
   Clock,
   Context,
@@ -80,7 +80,7 @@ import {
   type EntryPackRedemption,
   EntryPackUnavailableError,
 } from "../../passes/backend/entry-pack-redemption";
-import type { SealedOfficePeople } from "../../reservation-invitees/backend/reservation-invitees.service";
+import type { SealedReservationPeople } from "../../reservation-invitees/backend/reservation-invitees.service";
 import { OpenSpaceTableMoves } from "../../team-table/backend/open-space-table-moves";
 import {
   readDisplacedTeamTableHold,
@@ -141,9 +141,9 @@ type ReservationHoldRequest = {
    * list, which the attempt key binds, and its sealed form, which the draft
    * records.
    */
-  readonly officePeople?: {
-    readonly valid: ValidOfficePeople;
-    readonly sealed: SealedOfficePeople;
+  readonly reservationPeople?: {
+    readonly valid: ValidReservationPeople;
+    readonly sealed: SealedReservationPeople;
   };
 };
 
@@ -301,7 +301,7 @@ const lookupTeamTableDisplacedHolds = Effect.fnUntraced(function* (
     checkoutSessionId: checkout.checkoutSessionId,
     checkoutAttemptId: checkout.checkoutAttemptId,
     reservation: request.reservation,
-    people: request.officePeople?.valid,
+    people: request.reservationPeople?.valid,
     entryPack: request.entryPack,
     author: {
       authorAccountId: request.booking.author,
@@ -429,10 +429,12 @@ const holdForAttempt = Effect.fn("ReservationHolds.holdForAttempt")(function* (
         teamTableCapacity: request.teamTableCapacity,
       }),
       ...(request.entryPack && { entryPack: request.entryPack }),
-      ...(request.officePeople && { people: request.officePeople.valid }),
+      ...(request.reservationPeople && {
+        people: request.reservationPeople.valid,
+      }),
       draft: {
-        ...(request.officePeople && {
-          officePeople: request.officePeople.sealed,
+        ...(request.reservationPeople && {
+          reservationPeople: request.reservationPeople.sealed,
         }),
         dotyposCustomerId: booking.customer,
         authorAccountId: booking.author,
@@ -1154,7 +1156,7 @@ type ReservationDraftRequest = {
   readonly reservation: NormalizedReservationOrder;
   readonly releasedEarlier: ReleaseRecord["releasedEarlier"];
   readonly entryPack?: EntryPackRedemption;
-  readonly people?: ValidOfficePeople;
+  readonly people?: ValidReservationPeople;
   readonly teamTableCapacity?: TeamTableBookingCapacity;
   readonly draft: Omit<
     CreateWorkspaceReservationInput,

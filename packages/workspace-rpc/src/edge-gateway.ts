@@ -3,9 +3,6 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import { CallerContext } from "./caller";
 
 export const authGatewayScreeningHeader = "x-deskohub-auth-screening";
-export const authGatewayPasskeyGateHeader = "x-deskohub-auth-passkey-gate";
-export const authGatewaySignInCodeGateHeader =
-  "x-deskohub-auth-sign-in-code-gate";
 
 /** Better Auth request bodies are capped at 256 KiB, below the 16 MiB RPC frame cap. */
 export const gatewayRequestBodyLimit = 256 * 1024;

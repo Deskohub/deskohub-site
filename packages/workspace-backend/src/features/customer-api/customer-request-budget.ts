@@ -121,10 +121,11 @@ export const customerRequestBudgetClasses = {
   invoices: {
     // Authorizing any of these reads can resolve the account's Dotypos
     // customer; the app reads them when the customer opens the list or
-    // downloads an invoice or a cancelled invoice's credit note.
+    // downloads an invoice or a cancelled/credited invoice's credit note.
     listInvoices: "dotypos-read",
     getInvoicePdf: "dotypos-read",
     getCorrectiveDocumentPdf: "dotypos-read",
+    getPartialCreditPdf: "dotypos-read",
   },
   companies: {
     // One request to the public business registry (ARES), which needs no

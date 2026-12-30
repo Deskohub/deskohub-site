@@ -4,8 +4,10 @@ import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import type {
   AdministrationInvoiceCancellationInput,
   AdministrationInvoiceCreateInput,
+  AdministrationInvoicePartialCreditInput,
   AdministrationInvoicePaymentInput,
 } from "@deskohub/workspace-admin-api";
+import { AdministrationCorrectiveDocumentId } from "@deskohub/workspace-admin-api";
 import { InvoiceSettlement } from "@deskohub/workspace-backend/features/accounting/invoice-settlement";
 import {
   decodeInvoiceAdministrationId,
@@ -106,6 +108,10 @@ const detailFromWire = (detail: typeof AdminInvoiceDetail.Type) =>
         cancellationPlan: detail.cancellationPlan && {
           ...detail.cancellationPlan,
           passStaysActive: detail.cancellationPlan.passStaysActive ?? null,
+          partialCreditAllowed:
+            detail.cancellationPlan.partialCreditAllowed ?? false,
+          suggestedCreditAmount:
+            detail.cancellationPlan.suggestedCreditAmount ?? null,
         },
         buyer,
         settlement: settlementFromWire(detail.settlement),
@@ -189,6 +195,35 @@ export const getAdministrationInvoiceCorrectiveDocumentPdf = (
       Effect.flatMap(decodeInvoiceAdministrationId(invoiceId), (id) =>
         client.getAdministrationInvoiceCorrectiveDocumentPdf({ invoiceId: id })
       ).pipe(Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId)))
+  );
+
+/** A partial credit note's PDF. */
+export const getAdministrationInvoicePartialCreditPdf = (
+  locale: SupportedLocale,
+  invoiceId: string,
+  creditNoteId: string
+) =>
+  withAdministrationTransport(
+    locale,
+    localInvoices((invoices) =>
+      invoices.getPartialCreditPdf(invoiceId, creditNoteId, adminUiScope)
+    ),
+    Effect.fnUntraced(function* (client) {
+      const id = yield* decodeInvoiceAdministrationId(invoiceId);
+      const partialCreditId = yield* Schema.decodeEffect(
+        AdministrationCorrectiveDocumentId
+      )(creditNoteId).pipe(
+        Effect.mapError(
+          () => new InvoiceAdministrationNotFoundError({ invoiceId })
+        )
+      );
+      return yield* client
+        .getAdministrationInvoicePartialCreditPdf({
+          invoiceId: id,
+          creditNoteId: partialCreditId,
+        })
+        .pipe(Effect.catchTag("AdminInvoiceNotFound", notFound(invoiceId)));
+    })
   );
 
 /**
@@ -407,6 +442,37 @@ export const cancelAdministrationInvoice = (
             Effect.fail(
               new ReservationAdministrationError({ code, reason, message })
             ),
+        })
+      )
+  );
+
+/** Issues a partial credit note against a live invoice. */
+export const creditAdministrationInvoice = (
+  locale: SupportedLocale,
+  input: AdministrationInvoicePartialCreditInput & {
+    readonly invoiceId: string;
+  }
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.gen(function* () {
+      const { actor, source } = yield* currentAdministrationProvenance;
+      const invoices = yield* InvoiceAdministrationService;
+      return yield* invoices.credit({
+        ...input,
+        actor: { source, administrator: actor },
+      });
+    }).pipe(Effect.provide(localInvoiceAdministration)),
+    (client) =>
+      Effect.flatMap(decodeInvoiceAdministrationId(input.invoiceId), (id) =>
+        client.creditAdministrationInvoice({ ...input, invoiceId: id })
+      ).pipe(
+        Effect.flatMap(updateInvalidatedTags),
+        Effect.catchTags({
+          AdminInvoiceNotFound: notFound(input.invoiceId),
+          AdminInvoicePartialCreditRejected: cancellationRejection(
+            input.invoiceId
+          ),
         })
       )
   );

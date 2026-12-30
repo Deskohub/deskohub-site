@@ -109,11 +109,13 @@ export const listCurrentCustomerUnlimitedAutoRenewals = Effect.fn(
         status: renewal.status,
         termsPath: renewal.termsPath,
         ...(renewal.reason && { reason: renewal.reason }),
+        ...(renewal.failure && { failure: renewal.failure }),
         ...(renewal.status === "pending" && {
           nextRenewalOn: renewal.nextRenewalOn,
           amount: renewal.amount,
           ...(renewal.canChangeCard && { canChangeCard: true }),
         }),
+        ...(renewal.inProgress && { inProgress: true }),
       })
     ),
   };
@@ -205,6 +207,7 @@ export const listCustomerPasses = Effect.fn("CustomerPasses.list")(function* (
         ...(seatLabel && { seatLabel }),
         ...(pass.paymentState === "paid" &&
           !pass.renewalOverlaps &&
+          !pass.autoRenewalInProgress &&
           isUnlimitedPassRenewalEligible(pass, now) && {
             renewalPath: getUnlimitedRenewalPath(locale, pass.orderId),
           }),

@@ -1,4 +1,6 @@
 import type { InvoiceEmailDeliveryAudience } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
+import { sumDecimalAmounts } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
+import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
 import { Effect } from "effect";
 import {
   InvoiceDeliveryEmail,
@@ -9,7 +11,12 @@ import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react
 import { internalWorkspaceEmailSubject } from "../../../shared/backend/email/workspace-email-recipients";
 import type { Invoice } from "../invoice.repository";
 import { getInvoiceEmailReference } from "../invoice-email-reference";
-import { getInvoiceSettlement, InvoiceSettlement } from "../invoice-settlement";
+import {
+  formatInvoiceTotal,
+  getInvoiceEffectiveTotal,
+  getInvoiceSettlement,
+  InvoiceSettlement,
+} from "../invoice-settlement";
 
 /** Renders the email that carries an issued invoice to one audience. */
 export const renderInvoiceDeliveryEmail = (input: {
@@ -17,18 +24,46 @@ export const renderInvoiceDeliveryEmail = (input: {
   readonly audience: InvoiceEmailDeliveryAudience;
 }) => {
   const { document, recordedPayment } = input.invoice;
+  const partialCredits = input.invoice.partialCredits ?? [];
   const reference = getInvoiceEmailReference(document);
+  const settlement = getInvoiceSettlement(
+    document,
+    recordedPayment,
+    partialCredits
+  );
+  const emailLocale =
+    input.audience === "customer" ? document.locale : staffLocale;
+  const remainingTotal = getInvoiceEffectiveTotal(document, partialCredits);
+  const creditSummary =
+    partialCredits.length > 0
+      ? {
+          creditNoteNumbers: partialCredits.map(
+            (credit) => credit.documentNumber
+          ),
+          creditedAmount: formatInvoiceTotal(
+            {
+              amount: sumDecimalAmounts(
+                partialCredits.map((credit) => credit.creditedAmount)
+              ),
+              currency: remainingTotal.currency,
+            },
+            emailLocale
+          ),
+          remainingAmount: formatInvoiceTotal(remainingTotal, emailLocale),
+          paid: InvoiceSettlement.$is("Paid")(settlement),
+        }
+      : undefined;
   const props: InvoiceDeliveryEmailProps = {
     invoiceNumber: input.invoice.invoiceNumber,
     invoice:
       reference.source === "manual"
         ? {
             ...reference,
-            requestsPayment: InvoiceSettlement.$is("PaymentRequested")(
-              getInvoiceSettlement(document, recordedPayment)
-            ),
+            requestsPayment:
+              InvoiceSettlement.$is("PaymentRequested")(settlement),
           }
         : reference,
+    ...(creditSummary && { creditSummary }),
     recipient:
       input.audience === "customer"
         ? { audience: "customer", locale: document.locale }

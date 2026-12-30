@@ -26,7 +26,6 @@ import { AccountingSnapshotKeyService } from "@/features/accounting/backend/acco
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
-import { paymentRelease } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
 import {
   fulfillPassPurchases,
@@ -140,25 +139,21 @@ const browserReferralCode = Effect.map(RememberedReferral.browserCode, (code) =>
   )
 ).pipe(Effect.provide(ReferralReleaseGateRequest));
 
-/** The release gates and documents every backend step reads. */
-const remoteContext = Effect.all({
-  release: paymentRelease,
-  unlimitedAutoRenewalEnabled:
-    CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
-      Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun)
+/**
+ * The documents every backend step reads: the ones this website shows, which
+ * the buyer accepts. The backend decides what it may offer under them.
+ */
+const shownDocuments = CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
+  Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun),
+  Effect.map((unlimitedAutoRenewalEnabled) => ({
+    terms: listPublishedPaymentDocuments(unlimitedAutoRenewalEnabled).map(
+      ({ locale, termsAndConditions, operatingRules }) => ({
+        locale,
+        termsAndConditions,
+        operatingRules,
+      })
     ),
-}).pipe(
-  Effect.map(({ release, unlimitedAutoRenewalEnabled }) => ({
-    release: {
-      coworkPasses: release.coworkPasses,
-      calendarSales: release.calendarSales,
-      customerDiscounts: release.customerDiscounts,
-      discountCodes: release.discountCodes,
-      referrals: release.referrals,
-    },
-    terms: listPublishedPaymentDocuments(unlimitedAutoRenewalEnabled),
-  })),
-  Effect.provide(ReferralReleaseGateRequest)
+  }))
 );
 
 const customerCaller = (locale: BeginEntryPackCheckoutInput["locale"]) =>
@@ -238,7 +233,7 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const context = yield* remoteContext;
+  const documents = yield* shownDocuments;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
   const result: BeginEntryPackResult = yield* withWorkspaceRpcClient(
@@ -247,7 +242,7 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
     (client) =>
       client.beginEntryPackCheckout({
         ...details,
-        ...context,
+        ...documents,
         ...profile,
         ...(referralCode && { rememberedReferralCode: referralCode }),
       }),
@@ -274,7 +269,7 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const context = yield* remoteContext;
+  const documents = yield* shownDocuments;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
   const result: BeginUnlimitedResult = yield* withWorkspaceRpcClient(
@@ -283,7 +278,7 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
     (client) =>
       client.beginUnlimitedCheckout({
         ...details,
-        ...context,
+        ...documents,
         ...profile,
         ...(referralCode && { rememberedReferralCode: referralCode }),
       }),
@@ -313,14 +308,14 @@ export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const context = yield* remoteContext;
+  const documents = yield* shownDocuments;
   const result: RepriceResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(locale),
     preview,
     (client) =>
       client.repricePassCheckout({
         ...details,
-        ...context,
+        ...documents,
         ...(referralCode && { rememberedReferralCode: referralCode }),
       }),
     "protected-reservation",
@@ -345,7 +340,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     );
     return local;
   }
-  const context = yield* remoteContext;
+  const documents = yield* shownDocuments;
   const {
     locale,
     billing,
@@ -365,7 +360,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     (client) =>
       client.payPassCheckout({
         ...details,
-        ...context,
+        ...documents,
         provider,
         ...(encodedBilling && { billing: encodedBilling }),
         ...(renewalAuthorization && { renewalAuthorization }),

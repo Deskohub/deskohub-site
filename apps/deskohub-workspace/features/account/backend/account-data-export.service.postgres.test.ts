@@ -21,6 +21,7 @@ import {
 } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AccountAuthExportRecords } from "@deskohub/workspace-backend/features/account/backend/auth/account-auth-export-records";
+import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { accountDataExportManifestPath } from "@deskohub/workspace-domain/features/account/account-data-export-sections";
 import { administrationAgentScope } from "@deskohub/workspace-domain/features/account/agent-scopes";
@@ -653,6 +654,7 @@ const seedWithdrawal = (
         paidAmount: paid,
         refundAmount: paid,
         refundBasis: { kind: "full" },
+        prepareContract: prepareReservationWithdrawal(reservationId),
       });
     }).pipe(
       Effect.provide(WithdrawalRepository.Default),
@@ -1551,6 +1553,7 @@ describe.skipIf(!postgres)("account data export over Postgres", () => {
           "issuedAt",
           "numberingSequence",
           "numberingYear",
+          "partialCredits",
           "paymentAttemptId",
           "workspaceReservationId",
         ].join(","),

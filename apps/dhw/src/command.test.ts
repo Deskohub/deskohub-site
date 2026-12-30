@@ -2346,6 +2346,39 @@ describe("dhw invoices cancellation and archive", () => {
     expect(payments).toEqual([{ id: invoiceId, paidOn: "2026-11-15" }]);
   });
 
+  test("marks a partially credited invoice as paid when confirmed", async () => {
+    const payments: unknown[] = [];
+    const { layer } = makeCommandLayer({
+      getInvoice: () =>
+        Effect.succeed({
+          invoiceNumber: "WS-FV-2026-000010",
+          currency: "CZK",
+          remainingAmount: "700.00",
+          partialCredits: [{ documentNumber: "WS-OD-2026-000001" }],
+        } as never),
+      markInvoicePaid: (_accessToken, id, input) =>
+        Effect.sync(() => {
+          payments.push({ id, ...input });
+          return { invoiceId: id, ...input, changed: true };
+        }),
+    });
+
+    await runCommand(
+      [
+        "--json",
+        "invoices",
+        "mark-paid",
+        invoiceId,
+        "--paid-on",
+        "2026-11-15",
+        "--yes",
+      ],
+      layer
+    ).pipe(Effect.runPromise);
+
+    expect(payments).toEqual([{ id: invoiceId, paidOn: "2026-11-15" }]);
+  });
+
   test("lists archived invoices only with the flag", async () => {
     const queries: unknown[] = [];
     const { layer } = makeCommandLayer({

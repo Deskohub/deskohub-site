@@ -20,7 +20,7 @@ import {
   type TablePeople,
   tableHeadcount,
 } from "../selection/team-table-people";
-import type { OfficeContact } from "./office-booking-model";
+import type { ReservationBookingContact } from "./office-booking-model";
 
 export function TeamTablePeopleList({
   people,
@@ -31,7 +31,7 @@ export function TeamTablePeopleList({
   locale,
 }: {
   readonly people: TablePeople;
-  readonly contact: Option.Option<OfficeContact>;
+  readonly contact: Option.Option<ReservationBookingContact>;
   readonly maximumSeats: number;
   readonly errors: ReadonlyMap<number, "invalid" | "duplicate">;
   readonly onChange: (people: TablePeople) => void;
@@ -166,7 +166,7 @@ export function TeamTablePeopleSkeleton({
 }: {
   readonly locale: AppLocale;
   readonly seats: number;
-  readonly contact: Option.Option<OfficeContact>;
+  readonly contact: Option.Option<ReservationBookingContact>;
 }) {
   const you = Option.getOrUndefined(contact);
   return (

@@ -14,6 +14,7 @@ let submittedGift = true;
 let commitAfterContinuationRead = false;
 let submittedStatusOnly = false;
 let pendingRenewal = false;
+let renewalInProgress = false;
 let autoRenewPreviewEnabled = false;
 let storedAutoRenew = false;
 let locale: Locale = "cs-CZ";
@@ -88,6 +89,7 @@ beforeEach(() => {
   commitAfterContinuationRead = false;
   submittedStatusOnly = false;
   pendingRenewal = false;
+  renewalInProgress = false;
   autoRenewPreviewEnabled = false;
   storedAutoRenew = false;
   locale = "cs-CZ";
@@ -121,16 +123,20 @@ mock.module("@/features/discounts/discount-code-entry.server", () => ({
   getDiscountCodeEntryEnabled: Effect.succeed(false),
 }));
 mock.module("@/features/passes/backend/unlimited-pass-purchase", () => ({
-  readUnlimitedCheckoutRenewal: (passId: OrderId, resumePending: boolean) =>
-    Effect.succeed(
-      buyerSignedIn && passId === renewalSource
-        ? {
-            selection: renewalSelection,
-            pendingOrderId:
-              resumePending && pendingRenewal ? submittedOrder : undefined,
-          }
-        : undefined
-    ),
+  readUnlimitedCheckoutRenewal: (passId: OrderId, resumePending: boolean) => {
+    if (!buyerSignedIn || passId !== renewalSource) {
+      return Effect.succeed(undefined);
+    }
+    if (renewalInProgress) {
+      return Effect.succeed({ kind: "in-progress" as const });
+    }
+    return Effect.succeed({
+      kind: "open" as const,
+      selection: renewalSelection,
+      pendingOrderId:
+        resumePending && pendingRenewal ? submittedOrder : undefined,
+    });
+  },
   loadUnlimitedCheckoutContinuation,
 }));
 mock.module("@/features/passes/unlimited-checkout-actions", () => ({
@@ -384,6 +390,15 @@ test("a bare renewal link returns through sign-in with its source ID", async () 
       encodeURIComponent(`/cs-CZ/passes/unlimited?renew=${renewalSource}`)
     )
   );
+});
+
+test("a bare renewal link redirects to account passes when automatic renewal is running", async () => {
+  renewalInProgress = true;
+  await expect(renderContent({ renew: renewalSource })).rejects.toHaveProperty(
+    "digest",
+    "NEXT_REDIRECT;replace;/cs-CZ/account/passes;307;"
+  );
+  expect(loadUnlimitedCheckoutContinuation).not.toHaveBeenCalled();
 });
 
 test("a bare renewal link resumes the existing draft, which retains its source without the query", async () => {

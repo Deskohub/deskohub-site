@@ -24,10 +24,10 @@ import {
 import { getWorkspaceOfficeProductTitle } from "@/features/checkout/product-catalog.i18n";
 import { readContactPrefill } from "@/features/contact/components/contact-page-link";
 import { type Locale, m } from "@/features/i18n";
-import { InviteeEmail } from "@/features/office/office-people";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { formatReservationDisplayDate } from "@/features/reservation/reservation-date";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -90,8 +90,8 @@ mock.module("@/features/checkout/actions/prepare-payment-retry", () => ({
 }));
 
 const { CheckoutStatusPage } = await import("./checkout-status-page");
-const { OfficeStatusPeopleList } = await import(
-  "@/features/office/components/office-status-people"
+const { ReservationStatusPeopleList } = await import(
+  "@/features/reservation-invitees/components/reservation-status-people"
 );
 
 beforeEach(() => {
@@ -1044,7 +1044,7 @@ describe("CheckoutStatusPage", () => {
     async (answer) => {
       const email = InviteeEmail.make(testEmailAddress("office-guest-jana"));
       const view = render(
-        <OfficeStatusPeopleList
+        <ReservationStatusPeopleList
           locale="en-US"
           orderId={baseStatus.orderId}
           people={{

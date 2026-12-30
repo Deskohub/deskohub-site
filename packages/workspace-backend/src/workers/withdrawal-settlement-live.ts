@@ -4,12 +4,11 @@ import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
 import { CustomerAccountContactService } from "../features/account/backend/customer-account-contact.service";
 import { CustomerAccountSections } from "../features/account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../features/account/backend/customer-authentication.service";
-import { AccountingStorage } from "../features/accounting/accounting-storage";
+import { InvoiceCancellationService } from "../features/accounting/invoice-cancellation.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { EntryPackWithdrawals } from "../features/passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../features/passes/backend/unlimited-pass-withdrawals";
 import { ReservationCancellation } from "../features/reservation/backend/reservation-cancellation.service";
-import { ReservationWithdrawalContracts } from "../features/reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals } from "../features/reservation/backend/reservation-withdrawals";
 import { SeatingMapReleaseGate } from "../features/reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "../features/reservation/backend/workspace-reservation.repository";
@@ -17,10 +16,7 @@ import { WorkspaceReservationService } from "../features/reservation/backend/wor
 import { WithdrawableContractFamilies } from "../features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../features/withdrawal/backend/withdrawal.service";
-import {
-  withdrawalContractReaderFamilies,
-  withdrawalContractReaders,
-} from "../features/withdrawal/backend/withdrawal-contract-readers";
+import { withdrawalContractReaders } from "../features/withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalEmails } from "../features/withdrawal/backend/withdrawal-emails.service";
 import { WithdrawalRecording } from "../features/withdrawal/backend/withdrawal-recording";
 import { WorkspaceServerAnalyticsLayer } from "../shared/backend/analytics/workspace-server-analytics";
@@ -46,19 +42,10 @@ const cancellation = ReservationCancellation.Default.pipe(
 const contractFamilies = WithdrawableContractFamilies.Default.pipe(
   Layer.provide(
     Layer.mergeAll(
-      ReservationWithdrawals.Default.pipe(
-        Layer.provide(
-          Layer.merge(
-            cancellation,
-            ReservationWithdrawalContracts.ForProvidedDotypos
-          )
-        )
-      ),
+      ReservationWithdrawals.Default.pipe(Layer.provide(cancellation)),
       EntryPackWithdrawals.Default.pipe(Layer.provide(cancellation)),
-      UnlimitedPassWithdrawals.Default.pipe(
-        Layer.provide(AccountingStorage.Live)
-      )
-    ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+      UnlimitedPassWithdrawals.Default
+    ).pipe(Layer.provide(InvoiceCancellationService.LiveOverDatabase))
   )
 );
 

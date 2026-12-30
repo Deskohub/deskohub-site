@@ -167,7 +167,7 @@ mock.module(
   "@/features/checkout/backend/checkout/pay-state-checkout-view",
   () => ({
     ...checkoutView,
-    checkoutOfficeSelectionForVisitorServices: officeCheckout.services,
+    checkoutPeopleSelectionForVisitorServices: officeCheckout.services,
   })
 );
 
@@ -176,8 +176,8 @@ const { createReservationPage } = await import(
 );
 const {
   checkoutContactReturnState,
-  checkoutOfficeSelectionCookieName,
-  sealCheckoutOfficeSelection,
+  checkoutPeopleSelectionCookieName,
+  sealCheckoutPeopleSelection,
 } = await import(
   "@/features/reservation/backend/checkout-contact-return-state"
 );
@@ -791,7 +791,7 @@ test("reopens attendee selection for a verified three-seat office return issued 
         status: "profile-missing",
         continuesCheckout: false,
       }),
-      checkoutOfficeSelection: undefined,
+      checkoutPeopleSelection: undefined,
     })
   );
 });
@@ -818,11 +818,11 @@ test("restores office attendees only for the verified contact and its originatin
       .pipe(Effect.provide(TestSealedStateKeys))
   );
   const cookie = await Effect.runPromise(
-    sealCheckoutOfficeSelection({ id, selection: officeSelection }).pipe(
+    sealCheckoutPeopleSelection({ id, selection: officeSelection }).pipe(
       Effect.provide(TestSealedStateKeys)
     )
   );
-  const cookieName = checkoutOfficeSelectionCookieName(id);
+  const cookieName = checkoutPeopleSelectionCookieName(id);
   draftCookies.set(cookieName, cookie);
   const family = {
     ...createPreloadFreeFamily(),
@@ -849,7 +849,7 @@ test("restores office attendees only for the verified contact and its originatin
   expect(family.renderForm).toHaveBeenCalledWith(
     expect.objectContaining({
       checkoutCustomer: expect.objectContaining({ continuesCheckout: true }),
-      checkoutOfficeSelection: officeSelection,
+      checkoutPeopleSelection: officeSelection,
     })
   );
 
@@ -932,7 +932,7 @@ test("restores the office people from Pay for its author only", async () => {
   await renderEdit();
   expect(family.renderForm.mock.calls.at(-1)?.[0]).toMatchObject({
     initialValues: { name: officeCheckout.reservation.name },
-    checkoutOfficeSelection: {
+    checkoutPeopleSelection: {
       kind: "people",
       people: { contactAttends: true, invitees: [officeCheckout.inviteeEmail] },
     },
@@ -941,7 +941,7 @@ test("restores the office people from Pay for its author only", async () => {
   officeCheckout.signInAsAnotherAccount();
   await renderEdit();
   expect(
-    family.renderForm.mock.calls.at(-1)?.[0].checkoutOfficeSelection
+    family.renderForm.mock.calls.at(-1)?.[0].checkoutPeopleSelection
   ).toBeUndefined();
 });
 

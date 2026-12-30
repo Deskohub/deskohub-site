@@ -63,7 +63,8 @@ export interface PaymentReference {
 
 export interface VerifyPayment extends PaymentReference {
   readonly amount: Money;
-  readonly securityToken: string;
+  /** Null for a payment without a payment page. */
+  readonly securityToken: string | null;
   readonly deadline?: Duration.Input;
   /** Outlasts a short provider outage. Only where no customer waits. */
   readonly patient?: boolean;

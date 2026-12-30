@@ -1,5 +1,5 @@
-import type { InviteeEmail } from "../office/office-people";
 import type { ReservationInviteeId } from "./reservation-invitee";
+import type { InviteeEmail } from "./reservation-people";
 
 /** How long a booker waits before sending the same person's invitation again. */
 export const invitationResendCooldown = { seconds: 60 } as const;
