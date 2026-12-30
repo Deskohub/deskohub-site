@@ -2330,6 +2330,8 @@
   "correctiveDocumentPartialCreditLine": "Часткове зменшення суми рахунку-фактури {invoiceNumber}",
   "correctiveDocumentRemainingBalanceLine": "Скасування залишкової суми рахунку-фактури {invoiceNumber} (після {priorDocumentNumbers})",
   "correctiveDocumentPartialCreditSettlementRefundDue": "Суму {amount} буде повернено вам.",
+  "correctiveDocumentSettlementRefunded": "Рахунок-фактуру оплачено. Суму {amount} вам було повернено {date}.",
+  "correctiveDocumentPartialCreditSettlementRefunded": "Суму {amount} було повернено вам {date}.",
   "invoicePartialCreditNoticeTitle": "Коригувальний документ до рахунку-фактури {invoiceNumber}",
   "invoicePartialCreditNoticeHeading": "Виставлено коригувальний документ",
   "invoicePartialCreditNoticeBody": "До рахунку-фактури {invoiceNumber} за замовленням {orderId} виставлено коригувальний документ {documentNumber}. Він у вкладенні.",

@@ -1,5 +1,10 @@
 import { BigDecimal, Option } from "effect";
 import type { Money } from "../../shared/money/money";
+import {
+  type PlainDate,
+  plainDateStringSchema,
+  temporalInstantToPlainDate,
+} from "../../shared/utils/temporal";
 
 /**
  * Single policy module for credit notes after a partial refund:
@@ -198,3 +203,103 @@ export const formatExactDecimal = (value: BigDecimal.BigDecimal): string => {
   const [whole, fraction = ""] = raw.split(".");
   return `${whole}.${fraction.padEnd(2, "0")}`;
 };
+
+/**
+ * Cumulative recorded provider refund on the invoice's payment attempt at the
+ * moment a corrective document is issued.
+ */
+export interface RecordedPaymentRefund {
+  readonly amount: Pick<Money, "value" | "exponent">;
+  readonly currency: string;
+  readonly refundedAt: Temporal.Instant;
+}
+
+/**
+ * Decides whether the invoice's recorded payment refund already covered this
+ * corrective document's credited amount when the document is issued.
+ *
+ * Returns the recorded refund instant only when:
+ * - the corrective document settles as `refund_due`,
+ * - a recorded refund exists with matching currency, positive amount, and a
+ *   known refund instant, and
+ * - the cumulative recorded refund covers all prior partial credits plus this
+ *   document's credited amount (`recordedRefund >= alreadyCredited + credited`).
+ *
+ * Returns `null` when nothing is due, no refund is recorded, the date is
+ * unknown, or only part of the credited money has been refunded so far.
+ */
+export const resolveAlreadyRefundedAt = (input: {
+  readonly settlement: "refund_due" | "nothing_due";
+  readonly currency: string;
+  readonly creditedAmount: string;
+  readonly alreadyCredited: string;
+  readonly recordedRefund: RecordedPaymentRefund | null;
+}): Temporal.Instant | null => {
+  if (input.settlement !== "refund_due" || !input.recordedRefund) {
+    return null;
+  }
+  if (input.recordedRefund.currency !== input.currency) {
+    return null;
+  }
+  if (input.recordedRefund.amount.value <= 0) {
+    return null;
+  }
+  const zero = BigDecimal.fromNumberUnsafe(0);
+  const credited = BigDecimal.fromStringUnsafe(input.creditedAmount);
+  if (BigDecimal.isLessThanOrEqualTo(credited, zero)) {
+    return null;
+  }
+  const priorCredited = BigDecimal.fromStringUnsafe(input.alreadyCredited);
+  const totalCredited = BigDecimal.sum(priorCredited, credited);
+  const refunded = BigDecimal.fromStringUnsafe(
+    moneyToDecimalString(input.recordedRefund.amount)
+  );
+  if (BigDecimal.isLessThan(refunded, totalCredited)) {
+    return null;
+  }
+  return input.recordedRefund.refundedAt;
+};
+
+export type StaffCorrectiveEventDateValidationResult =
+  | { readonly ok: true; readonly eventAt: Temporal.Instant }
+  | {
+      readonly ok: false;
+      readonly reason: "event_date_in_future" | "event_date_before_invoice";
+    };
+
+/**
+ * Validates a staff-supplied Prague calendar date for a corrective document's
+ * accounting event (`eventAt`): must not be in the future and must not predate
+ * the corrected invoice's Prague issue date. Resolves valid dates to Prague
+ * midnight so Prague-date formatting and day-difference checks match the
+ * entered calendar date across DST and year-end boundaries.
+ */
+export const validateStaffCorrectiveEventDate = (input: {
+  readonly eventDate: PlainDate;
+  readonly invoiceIssuedOn: PlainDate;
+  readonly today: PlainDate;
+  readonly timeZone: string;
+}): StaffCorrectiveEventDateValidationResult => {
+  if (input.eventDate > input.today) {
+    return { ok: false, reason: "event_date_in_future" };
+  }
+  if (input.eventDate < input.invoiceIssuedOn) {
+    return { ok: false, reason: "event_date_before_invoice" };
+  }
+  const eventAt = Temporal.PlainDate.from(input.eventDate)
+    .toZonedDateTime({ timeZone: input.timeZone })
+    .toInstant();
+  return { ok: true, eventAt };
+};
+
+/** The Prague calendar date of an invoice's `issuedAt` instant. */
+export const invoiceIssuedPlainDate = (
+  issuedAt: Temporal.Instant,
+  timeZone: string
+): PlainDate =>
+  plainDateStringSchema.make(
+    temporalInstantToPlainDate({
+      instant: issuedAt,
+      timeZone,
+    }).toString()
+  );

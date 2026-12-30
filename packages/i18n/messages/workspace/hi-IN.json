@@ -2284,6 +2284,8 @@
   "correctiveDocumentPartialCreditLine": "इनवॉइस {invoiceNumber} पर आंशिक क्रेडिट",
   "correctiveDocumentRemainingBalanceLine": "इनवॉइस {invoiceNumber} की शेष राशि का रद्दीकरण ({priorDocumentNumbers} के बाद)",
   "correctiveDocumentPartialCreditSettlementRefundDue": "{amount} की क्रेडिट राशि आपको वापस की जाएगी।",
+  "correctiveDocumentSettlementRefunded": "इनवॉइस का भुगतान हो चुका है। {amount} की राशि आपको {date} को वापस कर दी गई थी।",
+  "correctiveDocumentPartialCreditSettlementRefunded": "{amount} की क्रेडिट राशि आपको {date} को वापस कर दी गई थी।",
   "invoicePartialCreditNoticeTitle": "इनवॉइस {invoiceNumber} के लिए क्रेडिट नोट",
   "invoicePartialCreditNoticeHeading": "आपके इनवॉइस के लिए क्रेडिट नोट जारी किया गया",
   "invoicePartialCreditNoticeBody": "हमने इनवॉइस {invoiceNumber} (ऑर्डर {orderId}) के लिए क्रेडिट नोट {documentNumber} जारी किया है। यह इस email के साथ संलग्न है।",

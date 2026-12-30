@@ -3,6 +3,8 @@ import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/acc
 import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
 import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { temporalInstantToPlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   AdminInvoiceArchiveRejected,
   AdminInvoiceCancellationRejected,
@@ -94,6 +96,8 @@ const cancellationRefusal = <E>(failure: E) => {
       code === "not_found" ||
       code === "already_cancelled" ||
       code === "invalid_credit_amount" ||
+      code === "event_date_in_future" ||
+      code === "event_date_before_invoice" ||
       code === "reservation_confirmation_required" ||
       code === "reservation_cancellation_in_progress" ||
       code === "confirmation_stale" ||
@@ -122,6 +126,8 @@ const partialCreditRefusal = <E>(failure: E) => {
       code === "not_found" ||
       code === "already_cancelled" ||
       code === "invalid_credit_amount" ||
+      code === "event_date_in_future" ||
+      code === "event_date_before_invoice" ||
       code === "confirmation_stale" ||
       code === "document_unavailable" ||
       code === "persistence_failed"
@@ -352,6 +358,10 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             passStaysActive: plan.passStaysActive,
             total: invoice.total,
             currency: invoice.currency,
+            invoiceIssuedOn: temporalInstantToPlainDate({
+              instant: Temporal.Instant.from(invoice.issuedAt),
+              timeZone: workspaceSiteConstants.location.timeZone,
+            }).toString(),
             ...(plan.creditedAmount !== undefined && {
               creditedAmount: plan.creditedAmount,
             }),

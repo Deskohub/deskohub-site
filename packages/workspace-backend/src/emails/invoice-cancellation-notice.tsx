@@ -25,7 +25,7 @@ export type InvoiceCancellationNoticeEmailProps = {
   readonly settlement: Pick<
     CorrectiveDocument,
     "currency" | "settlement" | "total"
-  >;
+  > & { readonly refundedAt?: CorrectiveDocument["refundedAt"] };
   /** Customers read it in the document's locale, staff in the staff locale. */
   readonly recipient:
     | { readonly audience: "customer"; readonly locale: Locale }

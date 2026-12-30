@@ -269,5 +269,9 @@
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Die Rechnung ist bereits bezahlt. Laden Sie die Seite neu.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Diese Rechnung fordert keine Zahlung an.",
   "accountingInvoiceMarkPaidErrorFutureDate": "Das Zahlungsdatum darf nicht in der Zukunft liegen.",
-  "accountingInvoiceMarkPaidRemainingNote": "Restbetrag nach Rechnungskorrekturen: {remainingAmount}."
+  "accountingInvoiceMarkPaidRemainingNote": "Restbetrag nach Rechnungskorrekturen: {remainingAmount}.",
+  "accountingInvoiceEventDateLabel": "Datum des Geschäftsvorfalls (optional)",
+  "accountingInvoiceEventDateHint": "Leer lassen, um das heutige Datum zu verwenden, oder ein früheres Datum angeben (z. B. bei einer im Januar erfassten Dezember-Stornierung).",
+  "accountingInvoiceCancelErrorEventDateInFuture": "Das Datum des Geschäftsvorfalls darf nicht in der Zukunft liegen.",
+  "accountingInvoiceCancelErrorEventDateBeforeInvoice": "Das Datum des Geschäftsvorfalls darf nicht vor dem Ausstellungsdatum der korrigierten Rechnung liegen."
 }

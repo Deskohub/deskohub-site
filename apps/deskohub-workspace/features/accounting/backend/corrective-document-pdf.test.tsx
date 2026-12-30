@@ -38,7 +38,9 @@ const correct = (
   sequence = 7,
   options?: {
     readonly actor?: Parameters<typeof makeCorrectiveDocument>[0]["actor"];
+    readonly issuedAt?: Temporal.Instant;
     readonly eventAt?: Temporal.Instant;
+    readonly refundedAt?: Temporal.Instant;
     readonly recordedPayment?: {
       readonly paidOn: ReturnType<typeof plainDateStringSchema.make>;
     } | null;
@@ -66,8 +68,12 @@ const correct = (
       },
     },
     documentNumber: formatCorrectiveDocumentNumber({ year: 2026, sequence }),
-    issuedAt: Temporal.Instant.from("2026-11-15T10:00:00Z"),
+    issuedAt:
+      options?.issuedAt ?? Temporal.Instant.from("2026-11-15T10:00:00Z"),
     ...(options?.eventAt !== undefined && { eventAt: options.eventAt }),
+    ...(options?.refundedAt !== undefined && {
+      refundedAt: options.refundedAt,
+    }),
     ...(options?.partialCreditAmount !== undefined && {
       partialCreditAmount: options.partialCreditAmount,
     }),
@@ -515,4 +521,76 @@ describe("corrective document PDF", () => {
     for (const document of cases) await check(document);
     await Promise.all(cases.map(check));
   });
+
+  test.each(["cs-CZ", "en-US", "de-DE"] as const)(
+    "prints already-refunded date only in settlement text and year-end Prague event date in header (%s)",
+    async (locale) => {
+      const invoice = makeCoworkInvoiceDocument(locale, {
+        businessBuyer: true,
+      });
+      // Issued 2027-01-01 00:30 CET (= 2026-12-31T23:30:00Z), event on 2026-12-31 Prague midnight (= 2026-12-30T23:00:00Z),
+      // refunded on 2026-12-29 15:00 CET (= 2026-12-29T14:00:00Z).
+      const issuedAt = Temporal.Instant.from("2026-12-31T23:30:00Z");
+      const eventAt = Temporal.Instant.from("2026-12-30T23:00:00Z");
+      const refundedAt = Temporal.Instant.from("2026-12-29T14:00:00Z");
+
+      const notYetRefundedFull = correct(invoice, "invoice_cancellation", 71, {
+        issuedAt,
+        eventAt,
+      });
+      const refundedFull = correct(invoice, "invoice_cancellation", 72, {
+        issuedAt,
+        eventAt,
+        refundedAt,
+      });
+      const notYetRefundedPartial = correct(invoice, "partial_credit", 73, {
+        issuedAt,
+        eventAt,
+        partialCreditAmount: "100.00",
+      });
+      const refundedPartial = correct(invoice, "partial_credit", 74, {
+        issuedAt,
+        eventAt,
+        refundedAt,
+        partialCreditAmount: "100.00",
+      });
+
+      const fullPres = getCorrectiveDocumentPresentation(refundedFull);
+      const pendingFullPres =
+        getCorrectiveDocumentPresentation(notYetRefundedFull);
+      const partialPres = getCorrectiveDocumentPresentation(refundedPartial);
+      const pendingPartialPres = getCorrectiveDocumentPresentation(
+        notYetRefundedPartial
+      );
+
+      // Header has issue date, event date (Dec 31 != Jan 1 in Prague), and cause — NEVER refund date
+      expect(fullPres.factColumns[1]).toHaveLength(3);
+      expect(partialPres.factColumns[1]).toHaveLength(3);
+      expect(fullPres.factColumns[1]).toEqual(pendingFullPres.factColumns[1]);
+      expect(fullPres.settlement).not.toBe(pendingFullPres.settlement);
+      expect(partialPres.settlement).not.toBe(pendingPartialPres.settlement);
+
+      // Same Prague calendar date (2027-01-01) omits the event date header row
+      const sameDayEvent = correct(invoice, "invoice_cancellation", 75, {
+        issuedAt,
+        eventAt: Temporal.Instant.from("2026-12-31T23:00:00Z"),
+        refundedAt,
+      });
+      expect(
+        getCorrectiveDocumentPresentation(sameDayEvent).factColumns[1]
+      ).toHaveLength(2);
+
+      for (const [doc, pres] of [
+        [refundedFull, fullPres],
+        [refundedPartial, partialPres],
+      ] as const) {
+        const { bytes } = await render(doc);
+        const { pageCount, text } = await extractPdfText(bytes);
+        expect(pageCount).toBe(1);
+        expect(text).toContain(pres.settlement);
+        expect(text).toContain(pres.factColumns[1][0]?.value ?? "");
+        expect(text).toContain(pres.factColumns[1][1]?.value ?? "");
+      }
+    }
+  );
 });

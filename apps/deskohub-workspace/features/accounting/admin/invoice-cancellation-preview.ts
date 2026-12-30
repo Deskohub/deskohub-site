@@ -1,4 +1,6 @@
 import type { AdministrationWorkspaceReservationIdType } from "@deskohub/workspace-admin-api";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { temporalInstantToPlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect } from "effect";
 import { InvoiceCancellationError } from "@/features/accounting/invoice-cancellation";
 import { AdministrationService } from "@/features/administration/administration.service";
@@ -38,6 +40,7 @@ export type InvoiceCancellationPreview =
       readonly remainingAmount?: string;
       readonly partialCreditAllowed?: boolean;
       readonly suggestedCreditAmount?: string | null;
+      readonly invoiceIssuedOn?: string;
     };
 
 /**
@@ -69,6 +72,10 @@ export const readInvoiceCancellationPreview = Effect.fn(
       plan.remainingAmount ?? invoice.remainingAmount ?? invoice.total,
     partialCreditAllowed: plan.partialCreditAllowed,
     suggestedCreditAmount: plan.suggestedCreditAmount,
+    invoiceIssuedOn: temporalInstantToPlainDate({
+      instant: Temporal.Instant.from(invoice.issuedAt),
+      timeZone: workspaceSiteConstants.location.timeZone,
+    }).toString(),
   } satisfies InvoiceCancellationPreview;
 });
 

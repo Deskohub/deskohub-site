@@ -275,5 +275,9 @@
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Рахунок-фактуру вже оплачено. Оновіть сторінку.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Цей рахунок-фактура не потребує оплати.",
   "accountingInvoiceMarkPaidErrorFutureDate": "Дата оплати не може бути в майбутньому.",
-  "accountingInvoiceMarkPaidRemainingNote": "Залишок після часткових коригувальних документів: {remainingAmount}."
+  "accountingInvoiceMarkPaidRemainingNote": "Залишок після часткових коригувальних документів: {remainingAmount}.",
+  "accountingInvoiceEventDateLabel": "Дата події (необовʼязково)",
+  "accountingInvoiceEventDateHint": "Залиште порожнім, щоб використати сьогоднішню дату, або вкажіть ранішу дату (наприклад, для грудневого скасування, оформленого в січні).",
+  "accountingInvoiceCancelErrorEventDateInFuture": "Дата події не може бути в майбутньому.",
+  "accountingInvoiceCancelErrorEventDateBeforeInvoice": "Дата події не може бути раніше за дату виставлення коригованого рахунку-фактури."
 }

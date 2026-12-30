@@ -60,6 +60,7 @@ import {
 import {
   remainingInvoiceAmount,
   sumDecimalAmounts,
+  validateStaffCorrectiveEventDate,
 } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import {
   reportChanged,
@@ -362,6 +363,12 @@ type InvoiceAdministrationCancelInput = {
   readonly actor: AdministrationActor;
   /** The operator saw that the customer will be emailed a cancellation notice. */
   readonly confirmedCustomerNotice: boolean;
+  /**
+   * Optional Prague calendar date (YYYY-MM-DD) when the cancellation event
+   * happened. Defaults to today; must not be in the future or before the
+   * corrected invoice's issue date.
+   */
+  readonly eventDate?: string;
   /**
    * The reservation cancellation the operator confirmed, required when the
    * invoice bills a live reservation: both are cancelled together.
@@ -1009,15 +1016,40 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
             )
         )
       );
+      const eventDate =
+        input.eventDate !== undefined
+          ? plainDateStringSchema.make(input.eventDate)
+          : undefined;
       const cancelAlone = () =>
         cancellation
           .cancelStandalone({
             invoiceId: id,
             actor: input.actor,
             confirmedCustomerNotice: input.confirmedCustomerNotice,
+            ...(eventDate !== undefined && { eventDate }),
           })
           .pipe(Effect.map((outcome) => toCancelResult(outcome, null)));
       if (plan.invoice.cancelled) return yield* cancelAlone();
+      if (eventDate !== undefined) {
+        const timeZone = workspaceSiteConstants.location.timeZone;
+        const today = yield* currentPlainDate(timeZone);
+        const validated = validateStaffCorrectiveEventDate({
+          eventDate,
+          invoiceIssuedOn: plan.invoice.issuedOn,
+          today,
+          timeZone,
+        });
+        if (!validated.ok) {
+          return yield* new InvoiceCancellationError({
+            code: validated.reason,
+            invoiceId: id,
+            message:
+              validated.reason === "event_date_in_future"
+                ? "The accounting event date cannot be in the future."
+                : "The accounting event date cannot be before the corrected invoice's issue date.",
+          });
+        }
+      }
       if (plan.reservation === "cancellation_in_progress") {
         return yield* new InvoiceCancellationError({
           code: "reservation_cancellation_in_progress",
@@ -1048,6 +1080,7 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
           invoice: true,
           customerNotice: input.confirmedCustomerNotice,
         },
+        ...(eventDate !== undefined && { invoiceEventDate: eventDate }),
       });
       const reservation = {
         reservationId: AdministrationWorkspaceReservationId.make(reservationId),
@@ -1081,17 +1114,23 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
       readonly amount: string;
       readonly actor: AdministrationActor;
       readonly confirmedCustomerNotice: boolean;
+      readonly eventDate?: string;
       readonly requestId?: string;
     }) {
       const id = invoiceIdSchema.make(
         yield* decodeInvoiceAdministrationId(input.invoiceId)
       );
+      const eventDate =
+        input.eventDate !== undefined
+          ? plainDateStringSchema.make(input.eventDate)
+          : undefined;
       const outcome = yield* cancellation
         .creditStandalone({
           invoiceId: id,
           amount: input.amount,
           actor: input.actor,
           confirmedCustomerNotice: input.confirmedCustomerNotice,
+          ...(eventDate !== undefined && { eventDate }),
           requestId: input.requestId,
         })
         .pipe(

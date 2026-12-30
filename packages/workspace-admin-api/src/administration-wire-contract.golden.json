@@ -17549,6 +17549,14 @@
                       "type": "string",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$",
                       "format": "uuid"
+                    },
+                    "eventDate": {
+                      "type": "string",
+                      "allOf": [
+                        {
+                          "description": "Optional Prague calendar date (YYYY-MM-DD) when the accounting event occurred. Defaults to today; must not be in the future or before the corrected invoice's issue date."
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -19544,6 +19552,14 @@
                         "sendCancellationEmail"
                       ],
                       "additionalProperties": false
+                    },
+                    "eventDate": {
+                      "type": "string",
+                      "allOf": [
+                        {
+                          "description": "Optional Prague calendar date (YYYY-MM-DD) when the accounting event occurred. Defaults to today; must not be in the future or before the corrected invoice's issue date."
+                        }
+                      ]
                     }
                   },
                   "required": [

@@ -119,6 +119,9 @@ export const getInvoiceCancellationErrorMessage = (
     not_found: m.accountingInvoiceNotFound,
     already_cancelled: m.accountingInvoiceCancelErrorAlreadyCancelled,
     invalid_credit_amount: m.accountingInvoiceCancelErrorInvalidCreditAmount,
+    event_date_in_future: m.accountingInvoiceCancelErrorEventDateInFuture,
+    event_date_before_invoice:
+      m.accountingInvoiceCancelErrorEventDateBeforeInvoice,
     reservation_confirmation_required:
       m.accountingInvoiceCancelErrorReservationConfirmationRequired,
     reservation_cancellation_in_progress:
