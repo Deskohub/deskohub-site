@@ -307,6 +307,7 @@
   "update_error": "Das Update ist fehlgeschlagen. Versuch es erneut.",
   "update_browser": "Im Browser herunterladen",
   "update_launching": "Wird aktualisiert …",
+  "launch_preparing": "App wird vorbereitet …",
   "update_ready": "Ein App-Update ist bereit. Starte neu, um es zu nutzen.",
   "native_update_available": "Version {versionName} der App ist verfügbar.",
   "update_prompt_dismiss": "Jetzt nicht",
