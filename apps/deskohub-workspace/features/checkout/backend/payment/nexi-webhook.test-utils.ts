@@ -41,6 +41,8 @@ export const nexiWebhookAttemptFixture = (): PaymentAttemptWithOrderKind => ({
   refundTargetValue: null,
   refundedAmountValue: null,
   refundedAt: null,
+  refundOperationCount: null,
+  refundedAtSource: null,
   refundCheckedAt: null,
   createdAt,
   updatedAt: createdAt,

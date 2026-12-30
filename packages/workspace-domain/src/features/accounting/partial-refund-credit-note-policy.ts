@@ -5,6 +5,14 @@ import {
   plainDateStringSchema,
   temporalInstantToPlainDate,
 } from "../../shared/utils/temporal";
+import type {
+  PaymentRefundState,
+  PaymentRefundTimestampSource,
+} from "../checkout/payment-attempt-states";
+import type {
+  InvoiceCancellationCause,
+  InvoicePartialCreditCause,
+} from "./invoice-cancellation";
 
 /**
  * Single policy module for credit notes after a partial refund:
@@ -205,59 +213,93 @@ export const formatExactDecimal = (value: BigDecimal.BigDecimal): string => {
 };
 
 /**
- * Cumulative recorded provider refund on the invoice's payment attempt at the
- * moment a corrective document is issued.
+ * Recorded payment-attempt refund facts observed at corrective document
+ * issuance. Manual invoices marked paid by staff have no recorded payment
+ * refund (`null`), and existing/Fio rows have null provenance (`unknown`).
  */
 export interface RecordedPaymentRefund {
+  readonly refundState: PaymentRefundState;
   readonly amount: Pick<Money, "value" | "exponent">;
   readonly currency: string;
   readonly refundedAt: Temporal.Instant;
+  readonly refundedAtSource: PaymentRefundTimestampSource | null;
+  readonly refundOperationCount: number | null;
 }
 
 /**
- * Decides whether the invoice's recorded payment refund already covered this
- * corrective document's credited amount when the document is issued.
+ * Returns the recorded refund instant ONLY when stored facts prove all of:
+ * 1. The corrective document settles as `refund_due`.
+ * 2. The refund is finished (`refundState === "refunded"`) in the invoice's currency.
+ * 3. Exactly one refund operation was made on that payment (`refundOperationCount === 1`).
+ * 4. That refund's amount equals this note's credited amount exactly.
+ * 5. No other corrective document exists for the same payment attempt, including
+ *    on earlier invoices of a restored booking.
+ * 6. The refund timestamp came from the payment provider (`refundedAtSource === "provider"`),
+ *    not the time we polled/recorded it.
+ * 7. For a customer withdrawal, the refund is not earlier than the withdrawal submission.
  *
- * Returns the recorded refund instant only when:
- * - the corrective document settles as `refund_due`,
- * - a recorded refund exists with matching currency, positive amount, and a
- *   known refund instant, and
- * - the cumulative recorded refund covers all prior partial credits plus this
- *   document's credited amount (`recordedRefund >= alreadyCredited + credited`).
- *
- * Returns `null` when nothing is due, no refund is recorded, the date is
- * unknown, or only part of the credited money has been refunded so far.
+ * Anything else, or anything unknown, returns `null` so the document keeps future-tense wording.
  */
 export const resolveAlreadyRefundedAt = (input: {
+  readonly cause: InvoiceCancellationCause | InvoicePartialCreditCause;
   readonly settlement: "refund_due" | "nothing_due";
   readonly currency: string;
   readonly creditedAmount: string;
-  readonly alreadyCredited: string;
   readonly recordedRefund: RecordedPaymentRefund | null;
+  readonly hasOtherCorrectiveDocumentForPaymentAttempt: boolean;
+  readonly withdrawalSubmittedAt?: Temporal.Instant | undefined;
 }): Temporal.Instant | null => {
-  if (input.settlement !== "refund_due" || !input.recordedRefund) {
+  if (input.settlement !== "refund_due") {
     return null;
   }
-  if (input.recordedRefund.currency !== input.currency) {
+  if (input.hasOtherCorrectiveDocumentForPaymentAttempt) {
     return null;
   }
-  if (input.recordedRefund.amount.value <= 0) {
+  const { recordedRefund } = input;
+  if (!recordedRefund) {
+    return null;
+  }
+  if (recordedRefund.refundState !== "refunded") {
+    return null;
+  }
+  if (recordedRefund.currency !== input.currency) {
+    return null;
+  }
+  if (recordedRefund.refundOperationCount !== 1) {
+    return null;
+  }
+  if (recordedRefund.refundedAtSource !== "provider") {
+    return null;
+  }
+  if (recordedRefund.amount.value <= 0) {
+    return null;
+  }
+  const credited = BigDecimal.fromString(input.creditedAmount.trim());
+  if (Option.isNone(credited)) {
     return null;
   }
   const zero = BigDecimal.fromNumberUnsafe(0);
-  const credited = BigDecimal.fromStringUnsafe(input.creditedAmount);
-  if (BigDecimal.isLessThanOrEqualTo(credited, zero)) {
+  if (BigDecimal.isLessThanOrEqualTo(credited.value, zero)) {
     return null;
   }
-  const priorCredited = BigDecimal.fromStringUnsafe(input.alreadyCredited);
-  const totalCredited = BigDecimal.sum(priorCredited, credited);
   const refunded = BigDecimal.fromStringUnsafe(
-    moneyToDecimalString(input.recordedRefund.amount)
+    moneyToDecimalString(recordedRefund.amount)
   );
-  if (BigDecimal.isLessThan(refunded, totalCredited)) {
+  if (!BigDecimal.equals(refunded, credited.value)) {
     return null;
   }
-  return input.recordedRefund.refundedAt;
+  if (input.cause === "customer_withdrawal") {
+    if (
+      input.withdrawalSubmittedAt === undefined ||
+      Temporal.Instant.compare(
+        recordedRefund.refundedAt,
+        input.withdrawalSubmittedAt
+      ) < 0
+    ) {
+      return null;
+    }
+  }
+  return recordedRefund.refundedAt;
 };
 
 export type StaffCorrectiveEventDateValidationResult =

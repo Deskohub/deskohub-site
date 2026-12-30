@@ -587,8 +587,11 @@ export class InvoiceCancellationRepository extends Context.Service<
         const [attempt] = yield* txDb
           .select({
             state: paymentAttempts.state,
+            refundState: paymentAttempts.refundState,
             refundedAmountValue: paymentAttempts.refundedAmountValue,
             refundedAt: paymentAttempts.refundedAt,
+            refundedAtSource: paymentAttempts.refundedAtSource,
+            refundOperationCount: paymentAttempts.refundOperationCount,
             amountExponent: paymentAttempts.amountExponent,
             currency: paymentAttempts.currency,
           })
@@ -609,14 +612,47 @@ export class InvoiceCancellationRepository extends Context.Service<
           return null;
         }
         return {
+          refundState: attempt.refundState,
           amount: {
             value: attempt.refundedAmountValue,
             exponent: attempt.amountExponent,
           },
           currency: attempt.currency,
           refundedAt: attempt.refundedAt,
+          refundedAtSource: attempt.refundedAtSource,
+          refundOperationCount: attempt.refundOperationCount,
         } satisfies RecordedPaymentRefund;
       });
+
+      const hasCorrectiveDocumentForPaymentAttempt = Effect.fnUntraced(
+        function* (
+          txDb: WorkspaceTransaction["Service"]["db"],
+          paymentAttemptId: Invoice["paymentAttemptId"]
+        ) {
+          if (!paymentAttemptId) return false;
+          const attemptId = paymentAttemptIdSchema.make(paymentAttemptId);
+          const [existingFull] = yield* txDb
+            .select({ id: correctiveDocuments.cancelledInvoiceId })
+            .from(correctiveDocuments)
+            .innerJoin(
+              invoices,
+              eq(invoices.id, correctiveDocuments.cancelledInvoiceId)
+            )
+            .where(eq(invoices.paymentAttemptId, attemptId))
+            .limit(1);
+          if (existingFull) return true;
+          const [existingPartial] = yield* txDb
+            .select({ id: invoicePartialCredits.id })
+            .from(invoicePartialCredits)
+            .innerJoin(
+              invoices,
+              eq(invoices.id, invoicePartialCredits.invoiceId)
+            )
+            .where(eq(invoices.paymentAttemptId, attemptId))
+            .limit(1);
+          return existingPartial !== undefined;
+        }
+      );
 
       const resolveEventAt = Effect.fnUntraced(function* (input: {
         readonly invoiceId: InvoiceId;
@@ -656,19 +692,6 @@ export class InvoiceCancellationRepository extends Context.Service<
         ) {
           const { db: txDb } = yield* WorkspaceTransaction;
           const { invoiceId } = input;
-
-          if (input.eventDate !== undefined) {
-            const today = yield* currentPlainDate(
-              workspaceSiteConstants.location.timeZone
-            );
-            if (input.eventDate > today) {
-              return yield* cancellationError(
-                invoiceId,
-                "event_date_in_future",
-                "The accounting event date cannot be in the future."
-              );
-            }
-          }
 
           // A row lock fires no update trigger. NO KEY UPDATE serializes
           // cancellations and partial credits without blocking delivery FKs.
@@ -765,12 +788,22 @@ export class InvoiceCancellationRepository extends Context.Service<
             txDb,
             invoice.paymentAttemptId
           );
+          const hasOtherCorrectiveDocumentForPaymentAttempt =
+            yield* hasCorrectiveDocumentForPaymentAttempt(
+              txDb,
+              invoice.paymentAttemptId
+            );
           const refundedAt = resolveAlreadyRefundedAt({
+            cause: input.cause,
             settlement,
             currency: total.currency,
             creditedAmount,
-            alreadyCredited,
             recordedRefund,
+            hasOtherCorrectiveDocumentForPaymentAttempt,
+            withdrawalSubmittedAt:
+              input.cause === "customer_withdrawal"
+                ? resolvedEventAt
+                : undefined,
           });
 
           const reference = { type: "invoiceId", id: invoiceId } as const;
@@ -914,19 +947,6 @@ export class InvoiceCancellationRepository extends Context.Service<
         const { db: txDb } = yield* WorkspaceTransaction;
         const { invoiceId } = input;
 
-        if (input.eventDate !== undefined) {
-          const today = yield* currentPlainDate(
-            workspaceSiteConstants.location.timeZone
-          );
-          if (input.eventDate > today) {
-            return yield* cancellationError(
-              invoiceId,
-              "event_date_in_future",
-              "The accounting event date cannot be in the future."
-            );
-          }
-        }
-
         const [locked] = yield* txDb
           .select({ id: invoices.id })
           .from(invoices)
@@ -1050,12 +1070,20 @@ export class InvoiceCancellationRepository extends Context.Service<
           txDb,
           invoice.paymentAttemptId
         );
+        const hasOtherCorrectiveDocumentForPaymentAttempt =
+          yield* hasCorrectiveDocumentForPaymentAttempt(
+            txDb,
+            invoice.paymentAttemptId
+          );
         const refundedAt = resolveAlreadyRefundedAt({
+          cause: input.cause,
           settlement,
           currency: total.currency,
           creditedAmount: validated.normalized,
-          alreadyCredited,
           recordedRefund,
+          hasOtherCorrectiveDocumentForPaymentAttempt,
+          withdrawalSubmittedAt:
+            input.cause === "customer_withdrawal" ? resolvedEventAt : undefined,
         });
 
         const reference = { type: "invoiceId", id: invoiceId } as const;

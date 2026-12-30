@@ -138,13 +138,26 @@ export const refundBatchOverrunWorstCase = Duration.millis(
 );
 
 /**
- * The provider's latest refund time, or the recording time when it omits it or
- * reports a time that names no instant. The refund itself is still recorded.
+ * The provider's latest refund time (tagged `"provider"`), or the recording
+ * time (tagged `"recorded"`) when the provider omits it or reports a time that
+ * names no instant. The refund itself is still recorded.
  */
-const toRefundedAt = (value: string | undefined, fallback: Temporal.Instant) =>
+const resolveRefundedAt = (
+  value: string | undefined,
+  fallback: Temporal.Instant
+) =>
   Option.fromNullishOr(value).pipe(
     Option.flatMap(parseInstant),
-    Option.getOrElse(() => fallback)
+    Option.match({
+      onSome: (refundedAt) => ({
+        refundedAt,
+        refundedAtSource: "provider" as const,
+      }),
+      onNone: () => ({
+        refundedAt: fallback,
+        refundedAtSource: "recorded" as const,
+      }),
+    })
   );
 
 export class PaymentRefundService extends Context.Service<
@@ -180,10 +193,16 @@ export class PaymentRefundService extends Context.Service<
           });
 
           const recordedAt = Temporal.Now.instant();
+          const { refundedAt, refundedAtSource } = resolveRefundedAt(
+            refund.lastRefundedAt,
+            recordedAt
+          );
           const result = yield* refunds.recordRefund({
             id: attempt.id,
             refundedAmountValue: refund.amount,
-            refundedAt: toRefundedAt(refund.lastRefundedAt, recordedAt),
+            refundedAt,
+            refundedAtSource,
+            refundOperationCount: refund.refundCount ?? null,
             recordedAt,
           });
           yield* Effect.annotateLogsScoped({ result });

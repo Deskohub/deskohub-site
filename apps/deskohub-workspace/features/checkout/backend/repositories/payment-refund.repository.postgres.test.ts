@@ -511,5 +511,53 @@ describe.skipIf(!testDatabase)(
         refundedAt: null,
       });
     });
+
+    test("stores refundOperationCount and refundedAtSource and bumps operation count monotonically when refund total grows", async () => {
+      const paymentAttemptId = await insertCheckout({
+        attemptState: "paid",
+        refundState: "not_required",
+      });
+      const firstAt = Temporal.Instant.from("2026-10-05T08:30:00Z");
+      const secondAt = Temporal.Instant.from("2026-10-06T09:00:00Z");
+
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: paymentAttemptId,
+            refundedAmountValue: 10_000,
+            refundedAt: firstAt,
+            recordedAt: firstAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+        )
+      ).toBe("recorded");
+      expect(await readAttempt(paymentAttemptId)).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 10_000,
+        refundOperationCount: 1,
+        refundedAtSource: "provider",
+      });
+
+      // Second larger refund bumps refundOperationCount to at least 2 even if caller passes 1
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: paymentAttemptId,
+            refundedAmountValue: 15_000,
+            refundedAt: secondAt,
+            recordedAt: secondAt,
+            refundOperationCount: 1,
+            refundedAtSource: "recorded",
+          })
+        )
+      ).toBe("recorded");
+      expect(await readAttempt(paymentAttemptId)).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 15_000,
+        refundOperationCount: 2,
+        refundedAtSource: "recorded",
+      });
+    });
   }
 );

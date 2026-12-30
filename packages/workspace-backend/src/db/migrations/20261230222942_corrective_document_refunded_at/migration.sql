@@ -1,5 +1,9 @@
 ALTER TABLE "corrective_documents" ADD COLUMN "refunded_at" timestamp with time zone;--> statement-breakpoint
-ALTER TABLE "invoice_partial_credits" ADD COLUMN "refunded_at" timestamp with time zone;
+ALTER TABLE "invoice_partial_credits" ADD COLUMN "refunded_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "payment_attempts" ADD COLUMN "refund_operation_count" integer;--> statement-breakpoint
+ALTER TABLE "payment_attempts" ADD COLUMN "refunded_at_source" text;--> statement-breakpoint
+ALTER TABLE "payment_attempts" ADD CONSTRAINT "payment_attempts_refund_operation_count_check" CHECK ("refund_operation_count" is null or ("refunded_amount_value" is not null and "refund_operation_count" > 0));--> statement-breakpoint
+ALTER TABLE "payment_attempts" ADD CONSTRAINT "payment_attempts_refunded_at_source_check" CHECK ("refunded_at_source" is null or ("refunded_at" is not null and "refunded_at_source" in ('provider', 'recorded')));
 --> statement-breakpoint
 -- ============================================================================
 -- HAND-WRITTEN SQL BEGIN (keep verbatim when regenerating this migration)

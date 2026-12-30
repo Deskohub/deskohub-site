@@ -360,7 +360,6 @@ function InvoiceCancellationForm({
     () => preview.suggestedCreditAmount ?? ""
   );
   const [eventDate, setEventDate] = useState("");
-  const [today] = useState(() => getCurrentWorkspaceDate().toString());
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
 
   const currency = preview.currency ?? "CZK";
@@ -558,7 +557,7 @@ function InvoiceCancellationForm({
             id={eventDateInputId}
             label={m.accountingInvoiceEventDateLabel({}, { locale })}
             locale={locale}
-            maximum={today}
+            maximum={() => getCurrentWorkspaceDate().toString()}
             minimum={preview.invoiceIssuedOn}
             onChange={(nextValue) => {
               setEventDate(nextValue);

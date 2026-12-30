@@ -52,6 +52,8 @@ export const expiredAttempt: PaymentAttempt = {
   refundTargetValue: null,
   refundedAmountValue: null,
   refundedAt: null,
+  refundOperationCount: null,
+  refundedAtSource: null,
   refundCheckedAt: null,
   amount: { value: 29_000, exponent: 2, currency: "CZK" },
   providerRedirectUrl: null,

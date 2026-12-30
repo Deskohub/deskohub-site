@@ -538,7 +538,7 @@ describe("InvoiceCancellation", () => {
     });
   });
 
-  test("blocks submission when the entered accounting event date is before the invoice issue date", async () => {
+  test("blocks submission when the entered accounting event date is before the invoice issue date or in the future, and commits without blur", async () => {
     const { view } = renderCancellation();
     const dialog = await openWith(view, {
       ...livePreview({ sent: false, reservation: false }),
@@ -556,8 +556,21 @@ describe("InvoiceCancellation", () => {
     );
     fireEvent.change(eventDateInput, { target: { value: "2026-12-19" } });
     fireEvent.blur(eventDateInput);
-
     await submit(dialog);
     expect(executeCancel).not.toHaveBeenCalled();
+
+    fireEvent.change(eventDateInput, { target: { value: "2099-01-01" } });
+    fireEvent.blur(eventDateInput);
+    await submit(dialog);
+    expect(executeCancel).not.toHaveBeenCalled();
+
+    // Valid date typed without blurring is committed on submit via DateInput's submit guard
+    fireEvent.change(eventDateInput, { target: { value: "2026-12-21" } });
+    await submit(dialog);
+    expect(executeCancel).toHaveBeenCalledWith({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-12-21",
+    });
   });
 });

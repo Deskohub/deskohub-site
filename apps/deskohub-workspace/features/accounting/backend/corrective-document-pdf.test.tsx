@@ -522,7 +522,7 @@ describe("corrective document PDF", () => {
     await Promise.all(cases.map(check));
   });
 
-  test.each(["cs-CZ", "en-US", "de-DE"] as const)(
+  test.each(supportedLocales)(
     "prints already-refunded date only in settlement text and year-end Prague event date in header (%s)",
     async (locale) => {
       const invoice = makeCoworkInvoiceDocument(locale, {
@@ -587,9 +587,11 @@ describe("corrective document PDF", () => {
         const { bytes } = await render(doc);
         const { pageCount, text } = await extractPdfText(bytes);
         expect(pageCount).toBe(1);
-        expect(text).toContain(pres.settlement);
-        expect(text).toContain(pres.factColumns[1][0]?.value ?? "");
-        expect(text).toContain(pres.factColumns[1][1]?.value ?? "");
+        if (getLocaleDefinition(locale).script === "latin") {
+          expect(text).toContain(pres.settlement);
+          expect(text).toContain(pres.factColumns[1][0]?.value ?? "");
+          expect(text).toContain(pres.factColumns[1][1]?.value ?? "");
+        }
       }
     }
   );

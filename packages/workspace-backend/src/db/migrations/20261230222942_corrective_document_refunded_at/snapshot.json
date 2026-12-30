@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "66479ea3-fd8b-4cd1-bdd0-47e436186fe8",
+  "id": "7a9c69d0-d41e-40a5-a27d-ef6538fba307",
   "prevIds": [
     "f1d521cc-88ca-42c2-a8d0-686528ff6163"
   ],
@@ -10767,6 +10767,32 @@
       "generated": null,
       "identity": null,
       "name": "refunded_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "payment_attempts"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "refund_operation_count",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "payment_attempts"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "refunded_at_source",
       "entityType": "columns",
       "schema": "public",
       "table": "payment_attempts"
@@ -27560,6 +27586,20 @@
     {
       "value": "(\"refund_state\" = 'refunded' and \"refunded_amount_value\" > 0 and \"refunded_at\" is not null) or (\"refund_state\" = 'required' and \"refund_target_value\" is not null and \"refunded_amount_value\" > 0 and \"refunded_amount_value\" < \"refund_target_value\" and \"refunded_at\" is not null) or (\"refund_state\" <> 'refunded' and \"refunded_amount_value\" is null and \"refunded_at\" is null)",
       "name": "payment_attempts_refund_record_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "payment_attempts"
+    },
+    {
+      "value": "\"refund_operation_count\" is null or (\"refunded_amount_value\" is not null and \"refund_operation_count\" > 0)",
+      "name": "payment_attempts_refund_operation_count_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "payment_attempts"
+    },
+    {
+      "value": "\"refunded_at_source\" is null or (\"refunded_at\" is not null and \"refunded_at_source\" in ('provider', 'recorded'))",
+      "name": "payment_attempts_refunded_at_source_check",
       "entityType": "checks",
       "schema": "public",
       "table": "payment_attempts"

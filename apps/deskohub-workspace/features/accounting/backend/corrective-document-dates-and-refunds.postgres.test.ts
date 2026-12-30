@@ -25,6 +25,7 @@ import {
   storedPartialCreditDocumentSchema,
 } from "@deskohub/workspace-backend/features/accounting/corrective-document-schema";
 import { ReservationAdministrationService } from "@deskohub/workspace-backend/features/administration/reservation-administration.service";
+import { PaymentRefundRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-refund.repository";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
@@ -59,6 +60,7 @@ import {
   customerAccounts,
   invoices,
   paymentAttempts,
+  workspaceReservations,
 } from "@/db/schema";
 import { renderCorrectiveDocumentPdfFile } from "@/features/accounting/backend/corrective-document-pdf";
 import {
@@ -155,6 +157,8 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: attemptBefore?.amountValue ?? 0,
             refundedAt: refundInstant,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
           })
           .where(eq(paymentAttempts.id, beforePaid.paymentAttemptId))
       );
@@ -311,21 +315,22 @@ describe.skipIf(!testDatabase)(
       assert(attempt);
       const attemptId = attempt.id;
 
-      // Record a partial refund of 1000.00 CZK on 2026-11-10.
+      // Record a single finished provider partial refund of 1000.00 CZK on 2026-11-10.
       const firstRefundAt = Temporal.Instant.from("2026-11-10T10:00:00Z");
       await Effect.runPromise(
         db
           .update(paymentAttempts)
           .set({
-            refundState: "required",
-            refundTargetValue: 200_000,
+            refundState: "refunded",
             refundedAmountValue: 100_000,
             refundedAt: firstRefundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
           })
           .where(eq(paymentAttempts.id, attemptId))
       );
 
-      // 1st credit note for 1000.00 -> fully covered by 1000.00 recorded refund -> refundedAt = firstRefundAt.
+      // Plain true partial credit case: single finished provider refund exactly equals 1000.00 and no prior corrective doc exists.
       const firstCredit = await Effect.runPromise(
         Effect.flatMap(InvoiceCancellationService, (svc) =>
           svc.creditStandalone({
@@ -348,7 +353,7 @@ describe.skipIf(!testDatabase)(
           : undefined
       ).toBe(firstRefundAt.toString());
 
-      // 2nd credit note for 500.00 while cumulative refund is still only 1000.00 (< 1500.00) -> NOT refunded yet!
+      // 2nd credit note for 500.00 on the same payment attempt -> another corrective doc already exists -> no refundedAt.
       const secondCredit = await Effect.runPromise(
         Effect.flatMap(InvoiceCancellationService, (svc) =>
           svc.creditStandalone({
@@ -368,7 +373,7 @@ describe.skipIf(!testDatabase)(
       expect(secondDoc?.settlement).toBe("refund_due");
       expect(secondDoc?.refundedAt).toBeUndefined();
 
-      // Now complete the full refund of 3500.00 CZK on 2026-11-15.
+      // Completing a second refund up to 3500.00 CZK (refundOperationCount = 2) on 2026-11-15:
       const fullRefundAt = Temporal.Instant.from("2026-11-15T15:00:00Z");
       await Effect.runPromise(
         db
@@ -378,6 +383,8 @@ describe.skipIf(!testDatabase)(
             refundTargetValue: null,
             refundedAmountValue: 350_000,
             refundedAt: fullRefundAt,
+            refundOperationCount: 2,
+            refundedAtSource: "provider",
           })
           .where(eq(paymentAttempts.id, attemptId))
       );
@@ -390,7 +397,7 @@ describe.skipIf(!testDatabase)(
       );
       expect(secondDocAfter?.refundedAt).toBeUndefined();
 
-      // Full cancellation for the remaining 2000.00 (cumulative credited 3500.00 <= 3500.00 refunded) -> refundedAt = fullRefundAt!
+      // Full cancellation for the remaining 2000.00 -> multiple refunds & prior corrective docs exist -> no refundedAt.
       await Effect.runPromise(
         Effect.flatMap(InvoiceCancellationService, (svc) =>
           svc.cancelStandalone({
@@ -406,11 +413,7 @@ describe.skipIf(!testDatabase)(
         )
       );
       expect(finalCancelDoc?.total).toBe("-2000");
-      expect(
-        finalCancelDoc?.refundedAt
-          ? Temporal.Instant.from(finalCancelDoc.refundedAt).toString()
-          : undefined
-      ).toBe(fullRefundAt.toString());
+      expect(finalCancelDoc?.refundedAt).toBeUndefined();
 
       // DB immutability trigger on invoice_partial_credits rejects mutating refunded_at even when detaching actor_account_id.
       let partialUpdateFailed = false;
@@ -747,21 +750,35 @@ describe.skipIf(!testDatabase)(
       const { db } = getDb();
       const serviceLayer = makeServiceLayer();
 
-      const { id: passInvoiceId, orderId } =
+      const { id: fullPassInvoiceId, orderId: fullOrderId } =
         await requireKit().issuePassInvoice({
           product: "entry-pack",
           status: "active",
           validFrom: "2026-11-01",
           validUntil: "2027-01-31",
         });
-      const [attempt] = await Effect.runPromise(
+      const { id: partialPassInvoiceId, orderId: partialOrderId } =
+        await requireKit().issuePassInvoice({
+          product: "entry-pack",
+          status: "active",
+          validFrom: "2026-11-01",
+          validUntil: "2027-01-31",
+        });
+      const [fullAttempt] = await Effect.runPromise(
         db
           .select({ id: paymentAttempts.id })
           .from(paymentAttempts)
-          .where(eq(paymentAttempts.orderId, orderId))
+          .where(eq(paymentAttempts.orderId, fullOrderId))
+      );
+      const [partialAttempt] = await Effect.runPromise(
+        db
+          .select({ id: paymentAttempts.id })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.orderId, partialOrderId))
       );
       const refundAt = Temporal.Instant.from("2026-11-12T12:00:00Z");
-      assert(attempt);
+      assert(fullAttempt);
+      assert(partialAttempt);
       await Effect.runPromise(
         db
           .update(paymentAttempts)
@@ -769,8 +786,22 @@ describe.skipIf(!testDatabase)(
             refundState: "refunded",
             refundedAmountValue: 350_000,
             refundedAt: refundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
           })
-          .where(eq(paymentAttempts.id, attempt.id))
+          .where(eq(paymentAttempts.id, fullAttempt.id))
+      );
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "refunded",
+            refundedAmountValue: 100_000,
+            refundedAt: refundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+          .where(eq(paymentAttempts.id, partialAttempt.id))
       );
 
       const todayStr = plainDateStringSchema.make(
@@ -782,7 +813,7 @@ describe.skipIf(!testDatabase)(
       const partialRes = await Effect.runPromise(
         Effect.flatMap(InvoiceCancellationService, (svc) =>
           svc.creditStandalone({
-            invoiceId: passInvoiceId,
+            invoiceId: partialPassInvoiceId,
             amount: "1000.00",
             actor,
             confirmedCustomerNotice: false,
@@ -794,7 +825,7 @@ describe.skipIf(!testDatabase)(
       await Effect.runPromise(
         Effect.flatMap(InvoiceCancellationService, (svc) =>
           svc.cancelStandalone({
-            invoiceId: passInvoiceId,
+            invoiceId: fullPassInvoiceId,
             actor,
             confirmedCustomerNotice: false,
             eventDate: todayStr,
@@ -808,7 +839,7 @@ describe.skipIf(!testDatabase)(
       const secret = "synthetic corrective document secret!";
       const [rawFull] = await requireKit().query<{ decrypted: string }>(
         "select pgp_sym_decrypt(encrypted_document, $2) as decrypted from corrective_documents where cancelled_invoice_id = $1",
-        [passInvoiceId, secret]
+        [fullPassInvoiceId, secret]
       );
       assert(rawFull);
       const decodedFullLegacy = await Effect.runPromise(
@@ -832,25 +863,45 @@ describe.skipIf(!testDatabase)(
       expect("refundedAt" in decodedPartial2300).toBe(false);
 
       // 2. CustomerInvoicesRpcs 3-tier header negotiation:
-      const [invRow] = await Effect.runPromise(
+      const [fullInvRow] = await Effect.runPromise(
         db
           .select({ dotyposCustomerId: invoices.dotyposCustomerId })
           .from(invoices)
-          .where(eq(invoices.id, passInvoiceId))
+          .where(eq(invoices.id, fullPassInvoiceId))
       );
-      assert(invRow);
-      const { accountId } = await Effect.runPromise(
-        workspaceFixtures(db).account("compat-rpc-3way-customer")
+      const [partialInvRow] = await Effect.runPromise(
+        db
+          .select({ dotyposCustomerId: invoices.dotyposCustomerId })
+          .from(invoices)
+          .where(eq(invoices.id, partialPassInvoiceId))
+      );
+      assert(fullInvRow);
+      assert(partialInvRow);
+      const { accountId: fullAccountId } = await Effect.runPromise(
+        workspaceFixtures(db).account("compat-rpc-3way-full")
+      );
+      const { accountId: partialAccountId } = await Effect.runPromise(
+        workspaceFixtures(db).account("compat-rpc-3way-partial")
       );
       await Effect.runPromise(
         db
           .update(customerAccounts)
           .set({
             dotyposCustomerId: DotyposCustomerIdSchema.make(
-              invRow.dotyposCustomerId
+              fullInvRow.dotyposCustomerId
             ),
           })
-          .where(eq(customerAccounts.id, accountId))
+          .where(eq(customerAccounts.id, fullAccountId))
+      );
+      await Effect.runPromise(
+        db
+          .update(customerAccounts)
+          .set({
+            dotyposCustomerId: DotyposCustomerIdSchema.make(
+              partialInvRow.dotyposCustomerId
+            ),
+          })
+          .where(eq(customerAccounts.id, partialAccountId))
       );
 
       const compatEmail = testEmailAddress("compat-3way");
@@ -861,19 +912,40 @@ describe.skipIf(!testDatabase)(
         userAgent: Option.none(),
         cookie: "better-auth.session_token=synthetic-compat-3way-token",
       };
-      const sessionAuthorityLayer = Layer.succeed(WorkspaceSessionAuthority, {
-        getSession: async () => ({
-          session: { createdAt: new Date() },
-          user: {
-            id: accountId,
-            email: compatEmail,
-            emailVerified: true,
-            name: "Synthetic Compat Customer",
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-        }),
-      });
+      const makeSessionLayers = (forAccountId: typeof fullAccountId) => {
+        const sessionAuthorityLayer = Layer.succeed(WorkspaceSessionAuthority, {
+          getSession: async () => ({
+            session: { createdAt: new Date() },
+            user: {
+              id: forAccountId,
+              email: compatEmail,
+              emailVerified: true,
+              name: "Synthetic Compat Customer",
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            },
+          }),
+        });
+        const fakeCallerLayer = Layer.succeed(CallerContext, (effect) =>
+          effect.pipe(
+            Effect.provideService(Caller, {
+              ...rpcCaller,
+              session: Result.succeed(
+                Option.some({
+                  customer: {
+                    accountId: forAccountId,
+                    email: compatEmail,
+                    locale: "en-US",
+                  },
+                  deletionPending: false,
+                  review: false,
+                })
+              ),
+            })
+          )
+        );
+        return { sessionAuthorityLayer, fakeCallerLayer };
+      };
       const rpcKeyConfig = ConfigProvider.layer(
         ConfigProvider.fromEnvRecord({
           ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202611",
@@ -888,46 +960,19 @@ describe.skipIf(!testDatabase)(
           DOTYPOS_REFRESH_TOKEN: "synthetic-refresh",
         })
       );
-      const fakeCallerLayer = Layer.succeed(CallerContext, (effect) =>
-        effect.pipe(
-          Effect.provideService(Caller, {
-            ...rpcCaller,
-            session: Result.succeed(
-              Option.some({
-                customer: {
-                  accountId,
-                  email: compatEmail,
-                  locale: "en-US",
-                },
-                deletionPending: false,
-                review: false,
-              })
-            ),
-          })
-        )
-      );
 
-      const callRpc = (headers?: Record<string, string>) =>
-        RpcTest.makeClient(CustomerInvoicesRpcs).pipe(
-          Effect.flatMap((client) =>
-            Effect.gen(function* () {
-              const opts = headers ? { headers } : undefined;
-              const full = yield* client["CustomerInvoices.correctiveDocument"](
-                { invoiceId: passInvoiceId },
-                opts
-              );
-              const partial = yield* client[
-                "CustomerInvoices.partialCreditDocument"
-              ](
-                {
-                  invoiceId: passInvoiceId,
-                  creditNoteId: partialRes.partialCredit.id,
-                },
-                opts
-              );
-              return { full, partial };
-            })
-          ),
+      const callRpcFor = <A, E>(
+        forAccountId: typeof fullAccountId,
+        runClient: (
+          client: Effect.Success<
+            ReturnType<typeof RpcTest.makeClient<typeof CustomerInvoicesRpcs>>
+          >
+        ) => Effect.Effect<A, E>
+      ) => {
+        const { sessionAuthorityLayer, fakeCallerLayer } =
+          makeSessionLayers(forAccountId);
+        return RpcTest.makeClient(CustomerInvoicesRpcs).pipe(
+          Effect.flatMap(runClient),
           Effect.scoped,
           Effect.provide(
             Layer.mergeAll(
@@ -953,6 +998,28 @@ describe.skipIf(!testDatabase)(
             )
           )
         );
+      };
+
+      const callRpc = (headers?: Record<string, string>) => {
+        const opts = headers ? { headers } : undefined;
+        return Effect.zip(
+          callRpcFor(fullAccountId, (client) =>
+            client["CustomerInvoices.correctiveDocument"](
+              { invoiceId: fullPassInvoiceId },
+              opts
+            )
+          ),
+          callRpcFor(partialAccountId, (client) =>
+            client["CustomerInvoices.partialCreditDocument"](
+              {
+                invoiceId: partialPassInvoiceId,
+                creditNoteId: partialRes.partialCredit.id,
+              },
+              opts
+            )
+          )
+        ).pipe(Effect.map(([full, partial]) => ({ full, partial })));
+      };
 
       // Tier 1: 042f80fa06 website (no headers) -> strict legacy shape
       const tier042 = await Effect.runPromise(callRpc(undefined));
@@ -1039,6 +1106,583 @@ describe.skipIf(!testDatabase)(
       );
       expect(readOld?.eventAt).toBeUndefined();
       expect(readOld?.refundedAt).toBeUndefined();
+    });
+
+    test("regression: two partial refunds on one payment attempt never stamp the second refund date on the first partial credit note", async () => {
+      const actor = await requireKit().makeActor("reg-two-refunds");
+      const { db } = getDb();
+      const serviceLayer = Layer.mergeAll(
+        makeServiceLayer(),
+        PaymentRefundRepository.Default.pipe(Layer.provide(getDb().layer))
+      );
+
+      const { id: passInvoiceId, orderId } =
+        await requireKit().issuePassInvoice({
+          product: "entry-pack",
+          status: "active",
+          validFrom: "2026-11-01",
+          validUntil: "2027-01-31",
+        });
+      const [attempt] = await Effect.runPromise(
+        db
+          .select({ id: paymentAttempts.id })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.orderId, orderId))
+      );
+      assert(attempt);
+
+      const refund1At = Temporal.Instant.from("2026-12-10T10:00:00Z");
+      const refund2At = Temporal.Instant.from("2026-12-20T15:00:00Z");
+
+      await Effect.runPromise(
+        Effect.flatMap(PaymentRefundRepository, (repo) =>
+          repo.recordRefund({
+            id: attempt.id,
+            refundedAmountValue: 100_000,
+            refundedAt: refund1At,
+            recordedAt: refund1At,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      await Effect.runPromise(
+        Effect.flatMap(PaymentRefundRepository, (repo) =>
+          repo.recordRefund({
+            id: attempt.id,
+            refundedAmountValue: 150_000,
+            refundedAt: refund2At,
+            recordedAt: refund2At,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+
+      const credit1 = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.creditStandalone({
+            invoiceId: passInvoiceId,
+            amount: "1000.00",
+            actor,
+            confirmedCustomerNotice: false,
+            requestId: randomUUID(),
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const doc1 = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(credit1.partialCredit.id)
+        )
+      );
+      assert(doc1);
+      expect(doc1.refundedAt).toBeUndefined();
+    });
+
+    test("regression: earlier uncredited partial refund never stamps a pre-withdrawal refund date on a later customer withdrawal credit note", async () => {
+      const { db } = getDb();
+      const serviceLayer = Layer.mergeAll(
+        makeServiceLayer(),
+        PaymentRefundRepository.Default.pipe(Layer.provide(getDb().layer))
+      );
+
+      const { id: passInvoiceId, orderId } =
+        await requireKit().issuePassInvoice({
+          product: "entry-pack",
+          status: "active",
+          validFrom: "2026-11-01",
+          validUntil: "2027-01-31",
+        });
+      const [attempt] = await Effect.runPromise(
+        db
+          .select({ id: paymentAttempts.id })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.orderId, orderId))
+      );
+      assert(attempt);
+
+      const earlierRefundAt = Temporal.Instant.from("2026-12-10T10:00:00Z");
+      await Effect.runPromise(
+        Effect.flatMap(PaymentRefundRepository, (repo) =>
+          repo.recordRefund({
+            id: attempt.id,
+            refundedAmountValue: 100_000,
+            refundedAt: earlierRefundAt,
+            recordedAt: earlierRefundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+
+      const { accountId } = await Effect.runPromise(
+        workspaceFixtures(db).account("reg-withdrawal-prior-refund")
+      );
+      const submittedAt = Temporal.Instant.from("2026-12-20T12:00:00Z");
+      const [withdrawal] = await Effect.runPromise(
+        db
+          .insert(contractWithdrawals)
+          .values({
+            contractKind: "entry-pack",
+            contractId: orderId,
+            customerAccountId: accountId,
+            locale: "en-US",
+            contractLabel: "Synthetic Entry pack",
+            statementName: "Synthetic Customer",
+            submittedAt,
+            periodEndsAt: submittedAt.add({ hours: 24 * 14 }),
+            paidAmountValue: 350_000,
+            refundAmountValue: 70_000,
+            amountExponent: 2,
+            currency: "CZK",
+            refundUnit: "entry",
+            refundUnstartedUnits: 2,
+            refundTotalUnits: 10,
+          })
+          .returning({ id: contractWithdrawals.id })
+      );
+      assert(withdrawal);
+
+      await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.reconcileForPassWithdrawal({
+            orderId,
+            withdrawalId: withdrawal.id,
+            accountId,
+            refundAmount: { value: 70_000, exponent: 2 },
+            isFullWithdrawal: false,
+            submittedAt,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+
+      const partialIds = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.listPartialCreditIdsForInvoice(passInvoiceId)
+        )
+      );
+      expect(partialIds).toHaveLength(1);
+      const firstPartialId = partialIds[0];
+      assert(firstPartialId);
+      const doc = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(firstPartialId)
+        )
+      );
+      assert(doc);
+      expect(doc.refundedAt).toBeUndefined();
+    });
+
+    test("regression: restored reservation replacement invoice never reuses the prior invoice's refund on the same payment attempt", async () => {
+      const actor = await requireKit().makeActor("reg-restored-replacement");
+      const { db } = getDb();
+      const serviceLayer = makeServiceLayer();
+
+      const issued = await requireKit().issueReservationInvoice();
+      const refundAt = Temporal.Instant.from("2026-12-10T10:00:00Z");
+      const [attempt] = await Effect.runPromise(
+        db
+          .select({ amountValue: paymentAttempts.amountValue })
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, issued.paymentAttemptId))
+      );
+      assert(attempt);
+
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "refunded",
+            refundedAmountValue: attempt.amountValue,
+            refundedAt: refundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+          .where(eq(paymentAttempts.id, issued.paymentAttemptId))
+      );
+      await Effect.runPromise(
+        db
+          .update(workspaceReservations)
+          .set({ reservationState: "cancelled" })
+          .where(eq(workspaceReservations.id, issued.reservation.id))
+      );
+      await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.cancelStandalone({
+            invoiceId: issued.invoice.id,
+            actor,
+            confirmedCustomerNotice: false,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const creditNote1 = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadCorrectiveDocument(issued.invoice.id)
+        )
+      );
+      assert(creditNote1?.refundedAt);
+      expect(Temporal.Instant.from(creditNote1.refundedAt).toString()).toBe(
+        refundAt.toString()
+      );
+
+      await Effect.runPromise(
+        db
+          .update(workspaceReservations)
+          .set({ reservationState: "confirmed" })
+          .where(eq(workspaceReservations.id, issued.reservation.id))
+      );
+      const issuedReplacement = await requireKit().run(
+        Effect.flatMap(InvoiceRepository, (repo) =>
+          repo.issue({
+            paymentAttemptId: issued.paymentAttemptId,
+            buyer: issued.invoice.document.buyer,
+          })
+        )
+      );
+      const replacement = issuedReplacement.invoice;
+
+      await Effect.runPromise(
+        db
+          .update(workspaceReservations)
+          .set({ reservationState: "cancelled" })
+          .where(eq(workspaceReservations.id, issued.reservation.id))
+      );
+      await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.cancelStandalone({
+            invoiceId: replacement.id,
+            actor,
+            confirmedCustomerNotice: false,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const creditNote2 = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadCorrectiveDocument(replacement.id)
+        )
+      );
+      assert(creditNote2);
+      expect(creditNote2.refundedAt).toBeUndefined();
+    });
+
+    test("regression: retries with same requestId or already-cancelled invoice answer consistently for any eventDate", async () => {
+      const actor = await requireKit().makeActor("reg-retry-event-date");
+      const serviceLayer = makeServiceLayer();
+
+      const invoice = await requireKit().issueManualInvoice(actor);
+      const todayPrague = temporalInstantToPlainDate({
+        instant: Temporal.Now.instant(),
+        timeZone: pragueTimeZone,
+      });
+      const todayStr = plainDateStringSchema.make(todayPrague.toString());
+      const yesterdayStr = plainDateStringSchema.make(
+        todayPrague.subtract({ days: 1 }).toString()
+      );
+      const tomorrowStr = plainDateStringSchema.make(
+        todayPrague.add({ days: 1 }).toString()
+      );
+      const reqId = randomUUID();
+
+      const first = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.creditStandalone({
+            invoiceId: invoice.id,
+            amount: "100.00",
+            actor,
+            confirmedCustomerNotice: false,
+            eventDate: todayStr,
+            requestId: reqId,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      expect(first.outcome).toBe("credited");
+
+      const retryBefore = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.creditStandalone({
+            invoiceId: invoice.id,
+            amount: "100.00",
+            actor,
+            confirmedCustomerNotice: false,
+            eventDate: yesterdayStr,
+            requestId: reqId,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      expect(retryBefore.outcome).toBe("already_credited");
+
+      const retryFuture = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.creditStandalone({
+            invoiceId: invoice.id,
+            amount: "100.00",
+            actor,
+            confirmedCustomerNotice: false,
+            eventDate: tomorrowStr,
+            requestId: reqId,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      expect(retryFuture.outcome).toBe("already_credited");
+      expect(retryFuture.partialCredit.id).toBe(first.partialCredit.id);
+
+      const cancelled = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.cancelStandalone({
+            invoiceId: invoice.id,
+            actor,
+            confirmedCustomerNotice: false,
+            eventDate: todayStr,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      expect(cancelled.outcome).toBe("cancelled");
+
+      const retryCancelBefore = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.cancelStandalone({
+            invoiceId: invoice.id,
+            actor,
+            confirmedCustomerNotice: false,
+            eventDate: yesterdayStr,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const retryCancelFuture = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.cancelStandalone({
+            invoiceId: invoice.id,
+            actor,
+            confirmedCustomerNotice: false,
+            eventDate: tomorrowStr,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      expect(retryCancelBefore.outcome).toBe("already_cancelled");
+      expect(retryCancelFuture.outcome).toBe("already_cancelled");
+    });
+
+    test("omits refundedAt whenever any provenance or matching condition fails, and records it for a matching post-withdrawal provider refund", async () => {
+      const actor = await requireKit().makeActor("strict-conditions-pg");
+      const { db } = getDb();
+      const serviceLayer = makeServiceLayer();
+      const refundAt = Temporal.Instant.from("2026-12-15T12:00:00Z");
+
+      const issuePassWithAttempt = async () => {
+        const issued = await requireKit().issuePassInvoice({
+          product: "entry-pack",
+          status: "active",
+          validFrom: "2026-11-01",
+          validUntil: "2027-01-31",
+        });
+        const [attempt] = await Effect.runPromise(
+          db
+            .select({ id: paymentAttempts.id })
+            .from(paymentAttempts)
+            .where(eq(paymentAttempts.orderId, issued.orderId))
+        );
+        assert(attempt);
+        return { ...issued, attemptId: attempt.id };
+      };
+
+      // A. refund_state = 'required' (unfinished refund) -> omitted
+      const unfinished = await issuePassWithAttempt();
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "required",
+            refundTargetValue: 200_000,
+            refundedAmountValue: 100_000,
+            refundedAt: refundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+          .where(eq(paymentAttempts.id, unfinished.attemptId))
+      );
+      const unfinishedCredit = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.creditStandalone({
+            invoiceId: unfinished.id,
+            amount: "1000.00",
+            actor,
+            confirmedCustomerNotice: false,
+            requestId: randomUUID(),
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const unfinishedDoc = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(unfinishedCredit.partialCredit.id)
+        )
+      );
+      expect(unfinishedDoc?.refundedAt).toBeUndefined();
+
+      // B. refunded_at_source = 'recorded' (poll fallback) -> omitted
+      const pollFallback = await issuePassWithAttempt();
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "refunded",
+            refundedAmountValue: 350_000,
+            refundedAt: refundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "recorded",
+          })
+          .where(eq(paymentAttempts.id, pollFallback.attemptId))
+      );
+      await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.cancelStandalone({
+            invoiceId: pollFallback.id,
+            actor,
+            confirmedCustomerNotice: false,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const pollFallbackDoc = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadCorrectiveDocument(pollFallback.id)
+        )
+      );
+      expect(pollFallbackDoc?.refundedAt).toBeUndefined();
+
+      // C. Pre-migration / Fio manual row (null provenance columns) -> omitted
+      const unknownProvenance = await issuePassWithAttempt();
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "refunded",
+            refundedAmountValue: 350_000,
+            refundedAt: refundAt,
+            refundOperationCount: null,
+            refundedAtSource: null,
+          })
+          .where(eq(paymentAttempts.id, unknownProvenance.attemptId))
+      );
+      await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.cancelStandalone({
+            invoiceId: unknownProvenance.id,
+            actor,
+            confirmedCustomerNotice: false,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const unknownDoc = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadCorrectiveDocument(unknownProvenance.id)
+        )
+      );
+      expect(unknownDoc?.refundedAt).toBeUndefined();
+
+      // D. Single provider refund amount > credited amount (not exact equality) -> omitted
+      const largerRefund = await issuePassWithAttempt();
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "refunded",
+            refundedAmountValue: 150_000,
+            refundedAt: refundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+          .where(eq(paymentAttempts.id, largerRefund.attemptId))
+      );
+      const smallerCredit = await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.creditStandalone({
+            invoiceId: largerRefund.id,
+            amount: "1000.00",
+            actor,
+            confirmedCustomerNotice: false,
+            requestId: randomUUID(),
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const smallerCreditDoc = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(smallerCredit.partialCredit.id)
+        )
+      );
+      expect(smallerCreditDoc?.refundedAt).toBeUndefined();
+
+      // E. Customer withdrawal whose single exact provider refund occurred AFTER withdrawal submission -> stamped!
+      const matchingWithdrawal = await issuePassWithAttempt();
+      const submittedAt = Temporal.Instant.from("2026-12-15T10:00:00Z");
+      const postWithdrawalRefundAt = Temporal.Instant.from(
+        "2026-12-15T11:30:00Z"
+      );
+      await Effect.runPromise(
+        db
+          .update(paymentAttempts)
+          .set({
+            refundState: "refunded",
+            refundedAmountValue: 70_000,
+            refundedAt: postWithdrawalRefundAt,
+            refundOperationCount: 1,
+            refundedAtSource: "provider",
+          })
+          .where(eq(paymentAttempts.id, matchingWithdrawal.attemptId))
+      );
+      const { accountId } = await Effect.runPromise(
+        workspaceFixtures(db).account("matching-post-withdrawal-refund")
+      );
+      const [withdrawal] = await Effect.runPromise(
+        db
+          .insert(contractWithdrawals)
+          .values({
+            contractKind: "entry-pack",
+            contractId: matchingWithdrawal.orderId,
+            customerAccountId: accountId,
+            locale: "en-US",
+            contractLabel: "Synthetic Entry pack",
+            statementName: "Synthetic Customer",
+            submittedAt,
+            periodEndsAt: submittedAt.add({ hours: 24 * 14 }),
+            paidAmountValue: 350_000,
+            refundAmountValue: 70_000,
+            amountExponent: 2,
+            currency: "CZK",
+            refundUnit: "entry",
+            refundUnstartedUnits: 2,
+            refundTotalUnits: 10,
+          })
+          .returning({ id: contractWithdrawals.id })
+      );
+      assert(withdrawal);
+      await Effect.runPromise(
+        Effect.flatMap(InvoiceCancellationService, (svc) =>
+          svc.reconcileForPassWithdrawal({
+            orderId: matchingWithdrawal.orderId,
+            withdrawalId: withdrawal.id,
+            accountId,
+            refundAmount: { value: 70_000, exponent: 2 },
+            isFullWithdrawal: false,
+            submittedAt,
+          })
+        ).pipe(Effect.provide(serviceLayer))
+      );
+      const wdPartialIds = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.listPartialCreditIdsForInvoice(matchingWithdrawal.id)
+        )
+      );
+      expect(wdPartialIds).toHaveLength(1);
+      const wdId = wdPartialIds[0];
+      assert(wdId);
+      const wdDoc = await requireKit().run(
+        Effect.flatMap(InvoiceCancellationRepository, (repo) =>
+          repo.loadPartialCreditDocument(wdId)
+        )
+      );
+      assert(wdDoc?.refundedAt);
+      expect(Temporal.Instant.from(wdDoc.refundedAt).toString()).toBe(
+        postWithdrawalRefundAt.toString()
+      );
     });
   }
 );

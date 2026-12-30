@@ -1,4 +1,5 @@
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { PaymentRefundTimestampSource } from "@deskohub/workspace-domain/features/checkout/payment-attempt-states";
 import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
@@ -126,6 +127,8 @@ export interface IPaymentRefundRepository {
     readonly refundedAmountValue: number;
     readonly refundedAt: Temporal.Instant;
     readonly recordedAt: Temporal.Instant;
+    readonly refundOperationCount?: number | null;
+    readonly refundedAtSource?: PaymentRefundTimestampSource | null;
   }) => Effect.Effect<PaymentRefundRecordResult, EffectDrizzleQueryError>;
 }
 
@@ -256,13 +259,28 @@ export class PaymentRefundRepository extends Context.Service<
           readonly refundedAmountValue: number;
           readonly refundedAt: Temporal.Instant;
           readonly recordedAt: Temporal.Instant;
+          readonly refundOperationCount?: number | null;
+          readonly refundedAtSource?: PaymentRefundTimestampSource | null;
         }) {
+          const nextOperationCount =
+            input.refundOperationCount == null
+              ? null
+              : sql<number>`case
+                  when ${paymentAttempts.refundedAmountValue} is not null
+                    and ${paymentAttempts.refundedAmountValue} < ${input.refundedAmountValue}
+                    then greatest(${input.refundOperationCount}, coalesce(${paymentAttempts.refundOperationCount}, 1) + 1)
+                  else ${input.refundOperationCount}
+                end`;
+          const nextRefundedAtSource = input.refundedAtSource ?? null;
+
           const [updated] = yield* db
             .update(paymentAttempts)
             .set({
               refundState: "refunded",
               refundedAmountValue: input.refundedAmountValue,
               refundedAt: input.refundedAt,
+              refundOperationCount: nextOperationCount,
+              refundedAtSource: nextRefundedAtSource,
               updatedAt: input.recordedAt,
             })
             .where(
@@ -299,6 +317,8 @@ export class PaymentRefundRepository extends Context.Service<
             .set({
               refundedAmountValue: input.refundedAmountValue,
               refundedAt: input.refundedAt,
+              refundOperationCount: nextOperationCount,
+              refundedAtSource: nextRefundedAtSource,
               updatedAt: input.recordedAt,
             })
             .where(

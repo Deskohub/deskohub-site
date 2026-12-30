@@ -3,9 +3,11 @@ import {
   externalPaymentProviders,
   type PaymentAttemptState,
   type PaymentRefundState,
+  type PaymentRefundTimestampSource,
   paymentAttemptStates,
   paymentProviders,
   paymentRefundStates,
+  paymentRefundTimestampSources,
 } from "@deskohub/workspace-domain/features/checkout/payment-attempt-states";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -105,6 +107,17 @@ export const paymentAttempts = pgTable(
     /** Time of the latest successful Nexi refund. */
     refundedAt: instant("refunded_at"),
     /**
+     * Number of successful provider refund operations recorded on this attempt
+     * (null when unknown, such as rows written before tracking or manual Fio clicks).
+     */
+    refundOperationCount: integer("refund_operation_count"),
+    /**
+     * Whether `refunded_at` came from the payment provider (`provider`) or
+     * fell back to our reconciliation poll time (`recorded`); null when unknown.
+     */
+    refundedAtSource:
+      text("refunded_at_source").$type<PaymentRefundTimestampSource>(),
+    /**
      * When a scheduled job last claimed this attempt to check Nexi, whatever
      * the outcome: a paid attempt for a refund, one that ended unpaid for a
      * payment nobody reported. Batches take least recently checked attempts
@@ -145,6 +158,14 @@ export const paymentAttempts = pgTable(
     check(
       "payment_attempts_refund_record_check",
       sql`(${t.refundState} = 'refunded' and ${t.refundedAmountValue} > 0 and ${t.refundedAt} is not null) or (${t.refundState} = 'required' and ${t.refundTargetValue} is not null and ${t.refundedAmountValue} > 0 and ${t.refundedAmountValue} < ${t.refundTargetValue} and ${t.refundedAt} is not null) or (${t.refundState} <> 'refunded' and ${t.refundedAmountValue} is null and ${t.refundedAt} is null)`
+    ),
+    check(
+      "payment_attempts_refund_operation_count_check",
+      sql`${t.refundOperationCount} is null or (${t.refundedAmountValue} is not null and ${t.refundOperationCount} > 0)`
+    ),
+    check(
+      "payment_attempts_refunded_at_source_check",
+      sql`${t.refundedAtSource} is null or (${t.refundedAt} is not null and ${t.refundedAtSource} in (${quotedSqlList(paymentRefundTimestampSources)}))`
     ),
     check(
       "payment_attempts_refund_target_check",

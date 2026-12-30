@@ -2,9 +2,9 @@ import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { InvoiceAdministrationNotFoundError } from "@deskohub/workspace-domain/features/accounting/admin/invoice-administration-identifier";
 import { InvoiceCancellationError } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import { invoiceIssuedPlainDate } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
-import { temporalInstantToPlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   AdminInvoiceArchiveRejected,
   AdminInvoiceCancellationRejected,
@@ -358,10 +358,10 @@ export const adminInvoicesRpcHandlersOver = <E, R>(
             passStaysActive: plan.passStaysActive,
             total: invoice.total,
             currency: invoice.currency,
-            invoiceIssuedOn: temporalInstantToPlainDate({
-              instant: Temporal.Instant.from(invoice.issuedAt),
-              timeZone: workspaceSiteConstants.location.timeZone,
-            }).toString(),
+            invoiceIssuedOn: invoiceIssuedPlainDate(
+              Temporal.Instant.from(invoice.issuedAt),
+              workspaceSiteConstants.location.timeZone
+            ),
             ...(plan.creditedAmount !== undefined && {
               creditedAmount: plan.creditedAmount,
             }),

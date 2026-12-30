@@ -40,6 +40,8 @@ const attempt: ProviderPaymentAttempt = {
   refundTargetValue: null,
   refundedAmountValue: null,
   refundedAt: null,
+  refundOperationCount: null,
+  refundedAtSource: null,
   amount: { value: 35_000, exponent: 2, currency: "CZK" },
   securityToken: "security-token",
   providerRedirectUrl: "https://provider.example/pay",
@@ -134,6 +136,8 @@ describe("PaymentRefundService", () => {
         id: "attempt-id",
         refundedAmountValue: 35_000,
         refundedAt: Temporal.Instant.from("2026-10-05T08:30:00Z"),
+        refundedAtSource: "provider",
+        refundOperationCount: 1,
       })
     );
   });
@@ -172,8 +176,43 @@ describe("PaymentRefundService", () => {
       const [recorded] = recordRefund.mock.calls[0] ?? [];
       expect(recorded?.refundedAmountValue).toBe(35_000);
       expect(recorded?.refundedAt).toEqual(recorded?.recordedAt);
+      expect(recorded?.refundedAtSource).toBe("recorded");
+      expect(recorded?.refundOperationCount).toBe(1);
     });
   }
+
+  test("records unknown refundOperationCount and recorded timestamp source on void return", async () => {
+    const recordRefund = mock<IPaymentRefundRepository["recordRefund"]>(() =>
+      Effect.succeed("recorded" as const)
+    );
+    const run = await buildService({
+      getOrder: () =>
+        Effect.succeed({
+          ...refundedOrder,
+          operations: [
+            {
+              operationType: "CAPTURE",
+              operationResult: "EXECUTED",
+              amount: "35000",
+            },
+            {
+              operationType: "VOID",
+              operationResult: "VOIDED",
+              amount: "35000",
+            },
+          ],
+        }),
+      recordRefund,
+    });
+
+    const result = await run((service) => service.reconcileAttempt(candidate));
+
+    expect(result).toBe("recorded");
+    const [recorded] = recordRefund.mock.calls[0] ?? [];
+    expect(recorded?.refundedAmountValue).toBe(35_000);
+    expect(recorded?.refundedAtSource).toBe("recorded");
+    expect(recorded?.refundOperationCount).toBeNull();
+  });
 
   test("leaves the attempt untouched while Nexi shows no successful refund", async () => {
     const recordRefund = mock(() => Effect.die("not used"));
