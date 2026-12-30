@@ -112,7 +112,10 @@ type PortServices =
   | PublishedCampaignEmails;
 
 /** The handlers with each call scoped to the port it provides. */
-const handlersWith = <Provided = never, ProvisionError = never>(
+export const adminCampaignsRpcHandlersWith = <
+  Provided = never,
+  ProvisionError = never,
+>(
   withPort: <A, E>(
     effect: Effect.Effect<A, E, PortServices>
   ) => Effect.Effect<A, E | ProvisionError, Provided>
@@ -142,13 +145,6 @@ const handlersWith = <Provided = never, ProvisionError = never>(
     })
   );
 
-/** The handlers over the port already in context. */
-export const AdminCampaignsRpcHandlersOver = Layer.unwrap(
-  Effect.map(Effect.context<PortServices>(), (port) =>
-    handlersWith((effect) => Effect.provide(effect, port))
-  )
-);
-
 /**
  * The campaign administration handlers and the administrator gate they run
  * behind. The port and its providers are built for each call, so a
@@ -156,7 +152,7 @@ export const AdminCampaignsRpcHandlersOver = Layer.unwrap(
  * unavailable instead of stopping the Workspace API at startup.
  */
 export const AdminCampaignsRpcHandlers = Layer.merge(
-  handlersWith<
+  adminCampaignsRpcHandlersWith<
     Layer.Services<typeof operationsLive>,
     Layer.Error<typeof operationsLive>
   >((effect) => Effect.provide(effect, operationsLive)),

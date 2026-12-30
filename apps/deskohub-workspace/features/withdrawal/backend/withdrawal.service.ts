@@ -1,12 +1,10 @@
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalService as Withdrawals } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal.service";
-import {
-  withdrawalContractReaderFamilies,
-  withdrawalContractReaders,
-} from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-contract-readers";
+import { withdrawalContractReaders } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalRecording } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-recording";
 import { Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -16,10 +14,8 @@ import {
   CustomerAccountSections,
 } from "@/features/account";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
-import { AccountingStorage } from "@/features/accounting/backend/accounting-storage";
 import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
 import { ReservationWithdrawals } from "@/features/reservation/backend/reservation-withdrawals";
-import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { WithdrawalEmails } from "./withdrawal-emails.service";
 
@@ -42,16 +38,13 @@ export class WithdrawalService extends Withdrawals {
             Layer.mergeAll(
               ReservationWithdrawals.Live,
               EntryPackWithdrawals.Default.pipe(
-                Layer.provide(ReservationCancellation.Live),
-                Layer.provide(WorkspaceReservationService.Live),
-                Layer.provide(AccountingStorage.Live)
+                Layer.provide(ReservationCancellation.Live)
               ),
               UnlimitedPassWithdrawals.Default.pipe(
-                Layer.provide(AccountingStorage.Live),
                 Layer.provide(WorkspaceDotyposLayer),
                 Layer.provide(WorkspaceDatabaseAdvisoryLock.Default)
               )
-            ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+            ).pipe(Layer.provide(InvoiceCancellationService.LiveOverDatabase))
           )
         ),
         WithdrawalRecording.Default.pipe(

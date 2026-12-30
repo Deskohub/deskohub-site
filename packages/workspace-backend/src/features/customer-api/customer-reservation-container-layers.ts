@@ -18,6 +18,7 @@ import { CustomerReservationHistoryWithAccessService } from "../account/backend/
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
 import { AccountingStorage } from "../accounting/accounting-storage";
 import { ReservationInvoicePdfService } from "../accounting/backend/reservation-invoice-pdf.service";
+import { InvoiceCancellationService } from "../accounting/invoice-cancellation.service";
 import { WorkspaceCheckoutAccessCodeService } from "../checkout/backend/access-code.service";
 import { CheckoutPaymentPageService } from "../checkout/backend/checkout/checkout-payment-page.service";
 import { CheckoutStatusService } from "../checkout/backend/checkout/checkout-status.service";
@@ -33,7 +34,6 @@ import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withd
 import { ReservationAccessService } from "../reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "../reservation/backend/reservation-authorization.service";
 import { ReservationCancellation } from "../reservation/backend/reservation-cancellation.service";
-import { ReservationWithdrawalContracts } from "../reservation/backend/reservation-withdrawal-contracts";
 import {
   ReservationWithdrawalAvailability,
   ReservationWithdrawals,
@@ -53,10 +53,7 @@ import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service
 import { WithdrawableContractFamilies } from "../withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
-import {
-  withdrawalContractReaderFamilies,
-  withdrawalContractReaders,
-} from "../withdrawal/backend/withdrawal-contract-readers";
+import { withdrawalContractReaders } from "../withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalEmails } from "../withdrawal/backend/withdrawal-emails.service";
 import { WithdrawalRecording } from "../withdrawal/backend/withdrawal-recording";
 import { WithdrawalReleaseGateForRun } from "../withdrawal/backend/withdrawal-release-gate-run";
@@ -172,25 +169,12 @@ const withdrawals = WithdrawalService.Default.pipe(
       WithdrawableContractFamilies.Default.pipe(
         Layer.provide(
           Layer.mergeAll(
-            ReservationWithdrawals.Default.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  cancellation,
-                  ReservationWithdrawalContracts.ForProvidedDotypos
-                )
-              ),
-              Layer.provide(ContainerDotypos)
-            ),
-            EntryPackWithdrawals.Default.pipe(
-              Layer.provide(cancellation),
-              Layer.provide(reservationService),
-              Layer.provide(AccountingStorage.Live)
-            ),
+            ReservationWithdrawals.Default.pipe(Layer.provide(cancellation)),
+            EntryPackWithdrawals.Default.pipe(Layer.provide(cancellation)),
             UnlimitedPassWithdrawals.Default.pipe(
-              Layer.provide(AccountingStorage.Live),
               Layer.provide(ContainerDotypos)
             )
-          ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+          ).pipe(Layer.provide(InvoiceCancellationService.LiveOverDatabase))
         )
       ),
       WithdrawalRecording.Default.pipe(

@@ -6,6 +6,7 @@ import { parseStandardSchema } from "@deskohub/standard-schema";
 import { testEmailAddress } from "@deskohub/test-email";
 import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import type { AgentTrafficEvent } from "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events";
+import type { CustomerUnlimitedAutoRenewal } from "@deskohub/workspace-customer-api";
 import type { CallToolResult, Resource } from "@modelcontextprotocol/client";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Data, Effect, Layer, Option, Schema } from "effect";
@@ -130,7 +131,7 @@ const databaseProvider = () => ({
   workspaceDatabaseAdvisoryLockLayer: makeRecordingAdvisoryLock().layer,
 });
 mock.module("@deskohub/workspace-backend/db/auth-database-pool", () => ({
-  authDatabasePool: {},
+  openAuthDatabasePool: () => ({}),
 }));
 mock.module(
   "@deskohub/workspace-backend/db/database-provider",
@@ -266,6 +267,10 @@ const readPassAccount = CurrentCustomerAccount.pipe(
   Effect.flatMap((account) => account.requireActive)
 );
 const passOperations: string[] = [];
+let renewalState: Pick<
+  CustomerUnlimitedAutoRenewal,
+  "status" | "inProgress" | "failure" | "reason"
+> = { status: "cancelled" };
 const signedFundedQuote = "synthetic-advertised-funding-proof";
 let purchaseNeedsDetails = false;
 let passToolSessionAccountId: string | undefined;
@@ -279,7 +284,7 @@ const testPassLayer = Layer.mock(CustomerPasses, {
               {
                 orderId: testUnlimitedPassId,
                 termsPath: "/private-terms",
-                status: "cancelled" as const,
+                ...renewalState,
               },
             ]
           : [],
@@ -855,6 +860,42 @@ describe("cowork passes through agent transports", () => {
       customer_url: expect.stringMatching(/\/en-US\/account\/billing$/),
       instruction: expect.stringContaining("Sign in"),
     });
+  });
+
+  test.each([
+    [
+      { status: "pending", inProgress: true },
+      { status: "pending", in_progress: true },
+    ],
+    [
+      { status: "cancelled", failure: "not-renewed" },
+      { status: "cancelled", stop_reason: "not-renewed" },
+    ],
+    [
+      { status: "cancelled", failure: "payment-failed" },
+      { status: "cancelled", stop_reason: "payment-failed" },
+    ],
+    [
+      { status: "cancelled", reason: "customer" },
+      { status: "cancelled", stop_reason: "customer" },
+    ],
+  ] as const)("tells an assistant why a renewal is %o", async (state, told) => {
+    renewalState = state;
+    try {
+      const response = await postRpc(
+        "tools/call",
+        {
+          name: "open_subscription",
+          arguments: { operation: "status", locale: "en-US" },
+        },
+        { authorization: "Bearer pass-grant" }
+      );
+      const { renewals } = (await readJsonRpc(response)).result
+        .structuredContent;
+      expect(renewals).toEqual([{ pass_id: testUnlimitedPassId, ...told }]);
+    } finally {
+      renewalState = { status: "cancelled" };
+    }
   });
 
   test("limits subscription reads to the grant and leaves cancellation with the customer when enrollment closes", async () => {

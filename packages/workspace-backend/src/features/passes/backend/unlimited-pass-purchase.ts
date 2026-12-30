@@ -16,7 +16,6 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
-import { rejectedPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import {
   getEntryPackLastUsableDate,
   getUnlimitedPassPrice,
@@ -70,6 +69,7 @@ import {
   readReplacedOrderDiscountCode,
 } from "./carried-discount-code";
 import {
+  canCustomerContinuePassPurchase,
   findOwnedPassPurchaseOrder,
   hasPassPurchasePaymentStarted,
 } from "./entry-pack-order";
@@ -85,6 +85,7 @@ import {
   offersUnlimitedAutoRenewal,
   readUnlimitedAutoRenewalDisclosure,
 } from "./unlimited-auto-renewal";
+import { hasRunningUnlimitedAutoRenewal } from "./unlimited-auto-renewals";
 import { withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
 import {
   findUnfinishedUnlimitedDrafts,
@@ -121,7 +122,13 @@ export const readUnlimitedCheckoutRenewal = Effect.fn(
     const pendingOrderId = resumePending
       ? yield* findPendingUnlimitedRenewal(passId, session.accountId, now)
       : undefined;
-    return { selection, pendingOrderId };
+    if (
+      !pendingOrderId &&
+      (yield* hasRunningUnlimitedAutoRenewal(passId, session.accountId, now))
+    ) {
+      return { kind: "in-progress" as const };
+    }
+    return { kind: "open" as const, selection, pendingOrderId };
   },
   Effect.catchTag("CustomerAccountAccessError", () => Effect.undefined)
 );
@@ -139,7 +146,7 @@ const rejectedHoldDates = (
   days: Effect.Success<ReturnType<typeof readUnlimitedPassDays>>
 ) =>
   days.flatMap((day) =>
-    day.failureCode === rejectedPassDayHoldCode ? [day.serviceDate] : []
+    day.holdOutcome === "rejected" ? [day.serviceDate] : []
   );
 
 // Only void drafts store this checkout outcome alongside the original quote.
@@ -261,6 +268,7 @@ type OwnedUnlimitedOrder = NonNullable<
 const voidUnpaidUnlimitedDraft = Effect.fnUntraced(function* (
   draft: OwnedUnlimitedOrder
 ) {
+  if (!canCustomerContinuePassPurchase(draft.purchase)) return undefined;
   if (isVoidedUnlimitedDraft(draft)) return draft.purchase;
   if (hasPassPurchasePaymentStarted(draft.order)) return undefined;
   const { db } = yield* WorkspaceDatabase;
@@ -293,7 +301,7 @@ const retireAbandonedUnlimitedDraft = Effect.fn(
         buyerAccountId,
         "unlimited"
       );
-      if (!draft) return;
+      if (!draft || !canCustomerContinuePassPurchase(draft.purchase)) return;
       const voided =
         draft.purchase.status === "void"
           ? draft.purchase
@@ -511,6 +519,12 @@ const continueUnlimitedPassPurchase = Effect.fn(
       );
       let purchase: Purchase;
       if (existing) {
+        if (!canCustomerContinuePassPurchase(existing.purchase)) {
+          return yield* new EntryPackPurchaseError({
+            reason: "payment-in-progress",
+            orderId: existing.order.id,
+          });
+        }
         if (isVoidedUnlimitedDraft(existing)) {
           return yield* new UnlimitedPassDraftVoided({
             blockingDates: yield* readVoidedDraftDates(existing.purchase),
@@ -581,6 +595,18 @@ const continueUnlimitedPassPurchase = Effect.fn(
         if (renewsPassId && renewal?.startDate !== input.selection.startDate) {
           return yield* new UnlimitedPassAdmissionError({
             reason: "renewal-unavailable",
+          });
+        }
+        if (
+          renewsPassId &&
+          (yield* hasRunningUnlimitedAutoRenewal(
+            renewsPassId,
+            session.accountId,
+            now
+          ))
+        ) {
+          return yield* new EntryPackPurchaseError({
+            reason: "payment-in-progress",
           });
         }
         const preferredDeskIds = renewsPassId
@@ -726,6 +752,12 @@ const continueUnlimitedPassPurchase = Effect.fn(
         session.accountId,
         "unlimited"
       );
+      if (prepared && !canCustomerContinuePassPurchase(prepared.purchase)) {
+        return yield* new EntryPackPurchaseError({
+          reason: "payment-in-progress",
+          orderId: prepared.order.id,
+        });
+      }
       if (prepared && isVoidedUnlimitedDraft(prepared)) {
         return yield* new UnlimitedPassDraftVoided({
           blockingDates: yield* readVoidedDraftDates(prepared.purchase),
@@ -849,7 +881,7 @@ export const loadUnlimitedCheckoutContinuation = Effect.fn(
   const { order, purchase, selection, isGift, holderEmail, activeAttempt } =
     draft;
   const status = { kind: "status" as const, locale: purchase.locale };
-  if (!selection) return status;
+  if (!selection || !canCustomerContinuePassPurchase(purchase)) return status;
   const renewal = yield* readUnlimitedAutoRenewalDisclosure(purchase);
   if (purchase.autoRenew && !renewal) return status;
   const priorPaymentAttemptId = order.activePaymentAttemptId;

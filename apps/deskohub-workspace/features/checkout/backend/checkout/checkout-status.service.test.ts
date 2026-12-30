@@ -5,16 +5,18 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposService, DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { InviteeEmail } from "@/features/office/office-people";
+import { checkoutStatusTraits } from "@/features/checkout/checkout-status-kind";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { LatePaymentVerificationService } from "../payment/late-payment-verification.service";
 import type {
@@ -80,6 +82,8 @@ const makeReservation = <Overrides extends object>(overrides?: Overrides) => ({
   activePaymentAttemptId: "attempt-provider-return",
   failureCode: null,
   fulfillmentFailureCode: null,
+  fulfillmentEmailFailed: false,
+  holdOutcome: null,
   createdAt: testInstant(),
   updatedAt: testInstant(),
   ...overrides,
@@ -103,6 +107,7 @@ const makePaymentAttempt = <Overrides extends object>(
   lastWebhookEventId: null,
   lastProviderOperationId: null,
   lastProviderStatus: null,
+  unpaidOutcome: null,
   failureCode: null,
   createdAt: testInstant(),
   updatedAt: testInstant(),
@@ -1028,7 +1033,7 @@ describe("CheckoutStatusService", () => {
       > &
         Pick<
           Partial<WorkspaceReservation>,
-          "reservationDetails" | "officeContactAttends"
+          "reservationDetails" | "reservationContactAttends"
         > = {},
       {
         dotypos = makeContactDotypos(),
@@ -1317,7 +1322,7 @@ describe("CheckoutStatusService", () => {
             "0198c1a2-cc76-7c23-83b3-0a10457ef2cb"
           ),
           reservationDetails: { kind: "office", seats: 2 },
-          officeContactAttends: true,
+          reservationContactAttends: true,
           reservationState,
           fulfillmentState: "fulfilled",
           fulfilledAt: paidAt,
@@ -1411,7 +1416,7 @@ describe("CheckoutStatusService", () => {
               seats: 4,
               durationMinutes: 30,
             },
-            officeContactAttends: contactAttends,
+            reservationContactAttends: contactAttends,
             reservationState: "confirmed",
             fulfillmentState: "fulfilled",
             fulfilledAt: paidAt,
@@ -1682,6 +1687,7 @@ describe("CheckoutStatusService", () => {
       const status = await getPaidStatus(paidAt.add({ minutes: 2 }), {
         fulfillmentState: "failed",
         fulfillmentFailedAt: paidAt.add({ minutes: 1 }),
+        fulfillmentEmailFailed: true,
         fulfillmentFailureCode: "fulfillment_email_failed",
       });
 
@@ -2152,6 +2158,30 @@ describe("CheckoutStatusService retry selection", () => {
     }
   );
 
+  test.each(["failed", "cancelled", "expired"] as const)(
+    "offers no payment of a replaced booking after a %s payment",
+    async (paymentState) => {
+      const result = await getStatusFor({
+        reservation: makeReservation({
+          reservationState: "cancelled",
+          cancellationCause: "checkout_superseded",
+          paymentState,
+        }),
+      });
+
+      expect(result).toMatchObject({
+        status: "reservation_cancelled",
+        paymentStatus: paymentState,
+      });
+      expect(
+        checkoutStatusTraits[result.status].offersPaymentRetryInPlace
+      ).toBe(false);
+      expect(checkoutStatusTraits[result.status].offersNewReservation).toBe(
+        true
+      );
+    }
+  );
+
   test.each([
     { paymentState: "failed", status: "payment_failed" },
     { paymentState: "cancelled", status: "cancelled" },
@@ -2323,7 +2353,7 @@ describe("CheckoutStatusService retry selection", () => {
         dotypos,
         newestAttempt: makePaymentAttempt({
           state: paymentState,
-          failureCode: "payment_unfinished_at_bank_step",
+          ...unpaidOutcomeColumns("bank_step_unfinished"),
         }),
       });
 

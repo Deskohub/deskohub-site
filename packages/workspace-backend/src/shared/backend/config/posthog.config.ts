@@ -74,6 +74,15 @@ const configuredFeatureFlagOverrides = Effect.gen(function* () {
   );
 });
 
+/** Local flag decisions require only the deployment stage and its overrides. */
+export const postHogFeatureFlagConfig = Effect.gen(function* () {
+  const featureFlagOverrides = yield* configuredFeatureFlagOverrides;
+  return {
+    environment: yield* postHogEnvironment,
+    ...(featureFlagOverrides && { featureFlagOverrides }),
+  };
+}).pipe(Effect.orDie);
+
 /**
  * The deployment's PostHog settings, read when asked so a runtime without
  * PostHog configuration starts and runs without it: no project token means
@@ -84,9 +93,9 @@ export const postHogRuntimeConfig: Effect.Effect<PostHogRuntimeConfig> =
     const projectToken = yield* optionalSetting(
       "NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN"
     );
-    const featureFlagOverrides = yield* configuredFeatureFlagOverrides;
+    const flags = yield* postHogFeatureFlagConfig;
     return {
-      environment: yield* postHogEnvironment,
+      ...flags,
       ingestHost: yield* settingOr("POSTHOG_INGEST_HOST", defaultIngestHost),
       serviceName: yield* settingOr(
         "POSTHOG_SERVICE_NAME",
@@ -97,7 +106,6 @@ export const postHogRuntimeConfig: Effect.Effect<PostHogRuntimeConfig> =
         "deskohub"
       ),
       ...(Option.isSome(projectToken) && { projectToken: projectToken.value }),
-      ...(featureFlagOverrides && { featureFlagOverrides }),
     };
   }).pipe(Effect.orDie);
 

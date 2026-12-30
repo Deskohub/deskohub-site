@@ -51,7 +51,9 @@ import {
   workspaceReservations,
 } from "../../../db/schema";
 import { hasVerifiedActiveLogin } from "../../account/backend/customer-account-by-email";
+import { explainedFailureColumns } from "../../reservation/backend/hold-outcome";
 import { encode as encodeStoredReservationDetails } from "../../reservation/backend/stored-reservation-details";
+import { isCustomerCheckoutPassPurchase } from "./entry-pack-order";
 import {
   hasPendingPassChange,
   pendingPassChange,
@@ -147,7 +149,8 @@ export const findPendingUnlimitedRenewal = Effect.fn(
         eq(passPurchases.buyerAccountId, buyerAccountId),
         eq(passPurchases.holderAccountId, buyerAccountId),
         eq(passPurchases.status, "pending_payment"),
-        gt(passPurchases.holdsExpireAt, now)
+        gt(passPurchases.holdsExpireAt, now),
+        isCustomerCheckoutPassPurchase
       )
     )
     .limit(1);
@@ -197,7 +200,7 @@ export const recordReplacementUnlimitedPassHolds = Effect.fn(
         passDayTableId: day.tableId,
         passDayHoldRequestedAt: null,
         passDayHoldGeneration: crypto.randomUUID(),
-        failureCode: null,
+        ...explainedFailureColumns(null),
         reservationHoldExpiresAt: holdsExpireAt,
         reservationHoldExpiredAt: null,
         reservationCancelledAt: null,
@@ -223,7 +226,12 @@ export const recordReplacementUnlimitedPassHolds = Effect.fn(
   }
   const [updated] = yield* db
     .update(passPurchases)
-    .set({ status: "pending_payment", holdsExpireAt })
+    .set({
+      status: "pending_payment",
+      holdsExpireAt,
+      // The new days may be at another desk than the one stored.
+      renewedDeskName: null,
+    })
     .where(
       and(eq(passPurchases.id, purchase.id), eq(passPurchases.status, "void"))
     )
@@ -324,6 +332,12 @@ export const recordUnlimitedPassOrder = Effect.fn("recordUnlimitedPassOrder")(
     readonly selection: UnlimitedPassSelection;
     readonly renewsPassId?: OrderId;
     readonly autoRenew?: true;
+    /** The automatic renewal this order is for. */
+    readonly renewal?: {
+      readonly agreementId: string;
+      readonly deskName: string | null;
+      readonly holdsExpireAt: Temporal.Instant;
+    };
     readonly quote: PassPurchaseQuote;
     readonly days: readonly PassDayPlan[];
   }) {
@@ -383,7 +397,8 @@ export const recordUnlimitedPassOrder = Effect.fn("recordUnlimitedPassOrder")(
       });
     }
 
-    const holdsExpireAt = getReservationHoldExpiresAt(createdAt);
+    const holdsExpireAt =
+      input.renewal?.holdsExpireAt ?? getReservationHoldExpiresAt(createdAt);
     const quote = yield* Schema.encodeEffect(passPurchaseQuoteCodec)(
       input.quote
     );
@@ -395,6 +410,8 @@ export const recordUnlimitedPassOrder = Effect.fn("recordUnlimitedPassOrder")(
         holderAccountId: holder.accountId,
         renewsPassId: input.renewsPassId,
         autoRenew: input.autoRenew,
+        renewalAgreementId: input.renewal?.agreementId,
+        renewedDeskName: input.renewal?.deskName,
         product: "unlimited",
         tier: selection.tier,
         unlimitedCoffee:

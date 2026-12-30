@@ -39,6 +39,8 @@ import {
   fioPaymentSettlements,
   invoiceArchives,
   invoiceCancellations,
+  invoicePartialCredits,
+  invoicePayments,
   invoicePreviews,
   manualInvoiceActors,
   orders,
@@ -50,6 +52,7 @@ import {
   reviewAccountHolds,
   standaloneAccessCodeAttemptEvents,
   unlimitedPassSupersessions,
+  unlimitedRenewalAgreements,
   workspaceReservations,
 } from "../../../../db/schema";
 import {
@@ -109,6 +112,8 @@ export const accountRecordColumns = [
   entryPackGiftInvitations.holderAccountId,
   invoiceArchives.actorAccountId,
   invoiceCancellations.actorAccountId,
+  invoicePartialCredits.actorAccountId,
+  invoicePayments.actorAccountId,
   invoicePreviews.administratorAccountId,
   manualInvoiceActors.actorAccountId,
   passAdministrationChanges.actorAccountId,
@@ -118,6 +123,7 @@ export const accountRecordColumns = [
   reviewAccountHolds.accountId,
   standaloneAccessCodeAttemptEvents.actorAccountId,
   unlimitedPassSupersessions.buyerAccountId,
+  unlimitedRenewalAgreements.accountId,
   workspaceReservations.authorAccountId,
 ] as const;
 

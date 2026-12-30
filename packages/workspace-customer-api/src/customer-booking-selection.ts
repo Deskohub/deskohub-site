@@ -126,11 +126,11 @@ export type CustomerBookingSelection = typeof CustomerBookingSelection.Type;
  * never as the contact's own. Each invitee gets their own access email once
  * the order is paid.
  */
-export const CustomerOfficePeople = Schema.Struct({
+export const CustomerCheckoutPeople = Schema.Struct({
   contactAttends: Schema.Boolean,
   invitees: Schema.Array(Schema.String.check(Schema.isMaxLength(255))),
 }).annotate({ identifier: "CustomerOfficePeople" });
-export type CustomerOfficePeople = typeof CustomerOfficePeople.Type;
+export type CustomerCheckoutPeople = typeof CustomerCheckoutPeople.Type;
 
 /** `CustomerBookingSelection` as a GET request's query string carries it. */
 export const CustomerBookingSelectionQuery = Schema.Struct({
@@ -156,6 +156,11 @@ export class CustomerSelectionUnavailable extends Schema.TaggedError<CustomerSel
     reason: Schema.Literals(["availability_changed", "checkout_conflict"]),
     /** The space may be free, but the chosen Entry pack can't cover it. */
     entryPackUnavailable: Schema.optionalKey(Schema.Literal(true)),
+    /**
+     * This checkout had already released the customer's earlier unpaid booking
+     * to replace it, so nothing is held any more.
+     */
+    earlierBookingReleased: Schema.optionalKey(Schema.Literal(true)),
   }
 ) {
   static schema = this.pipe(HttpApiSchema.status("Conflict"));

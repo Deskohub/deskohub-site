@@ -1,6 +1,5 @@
 import {
   Coffee,
-  Dices,
   MonitorSmartphone,
   Phone,
   UtensilsCrossed,
@@ -8,8 +7,6 @@ import {
 } from "lucide-react";
 import { type Locale, m } from "@/features/i18n";
 import { Container } from "@/shared/components/container";
-import { textLink } from "@/shared/components/ui/text-link";
-import { getDeskohubBarPageUrl } from "@/shared/utils";
 import { getLandingPageAmenities } from "../landing-page-amenities";
 
 export function LandingPageAmenitiesSection({ locale }: { locale: Locale }) {
@@ -33,7 +30,6 @@ export function LandingPageAmenitiesSection({ locale }: { locale: Locale }) {
               coffee: Coffee,
               food: UtensilsCrossed,
               calls: Phone,
-              bar: Dices,
             }[id];
 
             return (
@@ -43,20 +39,7 @@ export function LandingPageAmenitiesSection({ locale }: { locale: Locale }) {
                   className="size-6 text-sunset-yellow"
                 />
                 <h3 className="mt-4 text-2xl leading-tight">{title}</h3>
-                <p className="mt-2 leading-7 text-white/72">
-                  {text}
-                  {id === "bar" && (
-                    <>
-                      {" "}
-                      <a
-                        href={getDeskohubBarPageUrl({ locale })}
-                        className={textLink({ tone: "inverse" })}
-                      >
-                        {m.landingFooterBarCta({}, { locale })}
-                      </a>
-                    </>
-                  )}
-                </p>
+                <p className="mt-2 leading-7 text-white/72">{text}</p>
               </li>
             );
           })}

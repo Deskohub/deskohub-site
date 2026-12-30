@@ -3,6 +3,10 @@ import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/ch
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
 import type { ReservationHoldCleanupSchedule } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
 import {
+  earlierBookingReleaseOf,
+  isSelectionTaken,
+} from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
+import {
   Caller,
   CheckoutRpcs,
   PayStateRejected,
@@ -140,38 +144,51 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
               : logUnavailableFailure("unavailable", error)
           ),
           Effect.catchTags({
-            EntryPackUnavailableError: () =>
+            EntryPackUnavailableError: (failure) =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason: "entry_pack_unavailable" as const,
+                ...earlierBookingReleaseOf(failure),
               }),
             UndeliverableContactEmailError: () =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason: "undeliverable" as const,
               }),
-            CustomerAccountAccessError: ({ reason, linkReason }) =>
+            CustomerAccountAccessError: (failure) =>
               Effect.succeed({
                 status: "rejected" as const,
                 reason:
-                  reason === "unauthenticated"
+                  failure.reason === "unauthenticated"
                     ? ("unauthenticated" as const)
-                    : customerAccountRejection(reason, linkReason),
+                    : customerAccountRejection(
+                        failure.reason,
+                        failure.linkReason
+                      ),
+                ...earlierBookingReleaseOf(failure),
               }),
           }),
-          Effect.catch((cause) =>
-            (isCheckoutRefusal(cause)
-              ? Effect.logWarning("Reservation preparation was rejected", {
-                  cause,
-                })
-              : logUnavailableFailure("unavailable", cause)
+          Effect.catch((cause) => {
+            const release = earlierBookingReleaseOf(cause);
+            return (
+              isCheckoutRefusal(cause)
+                ? Effect.logWarning("Reservation preparation was rejected", {
+                    cause,
+                  })
+                : logUnavailableFailure("unavailable", cause)
             ).pipe(
               Effect.as({
                 status: "rejected" as const,
-                reason: "unavailable" as const,
+                // A website from before this reason would call the selection
+                // taken; it shows its usual message for a reason it can't read.
+                reason:
+                  release.earlierBookingReleased && !isSelectionTaken(cause)
+                    ? ("not_booked" as const)
+                    : ("unavailable" as const),
+                ...release,
               })
-            )
-          ),
+            );
+          }),
           Effect.flatMap((result) =>
             Schema.encodeEffect(preparePayStateAnalyticsSchema)(events).pipe(
               Effect.map((analytics) => ({

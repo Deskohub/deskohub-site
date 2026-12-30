@@ -2,7 +2,7 @@ engine biome(1.0)
 language js(typescript)
 
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/features/(?:.*/backend/.*\.ts|.*(?:service|adapter|repository|runtime|catalog)\.ts)$",
+  $name <: r".*(?:apps/deskohub-workspace|packages/workspace-backend/src)/features/(?:.*/backend/.*\.ts|.*(?:service|adapter|repository|runtime|catalog)\.ts)$",
   not $name <: r".*\.(?:test|test-utils)\.ts$",
   $body <: r"(?s).*\bthrow\b.*",
   $body <: contains bubble {

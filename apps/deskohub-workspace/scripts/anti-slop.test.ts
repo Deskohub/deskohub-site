@@ -713,7 +713,12 @@ test("Workspace lint is a Turbo dependency graph", () => {
     readJson("apps/deskohub-workspace/turbo.json")
   );
 
-  const lintTasks = ["lint:biome", "lint:eslint", "lint:knip"];
+  const lintTasks = [
+    "lint:biome",
+    "lint:eslint",
+    "lint:knip",
+    "lint:knip-packages",
+  ];
 
   expect(workspaceManifest.scripts?.lint).toBeUndefined();
   for (const task of lintTasks) {

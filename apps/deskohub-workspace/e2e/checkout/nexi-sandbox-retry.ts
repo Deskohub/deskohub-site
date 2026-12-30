@@ -9,9 +9,9 @@ import {
 } from "../errors";
 
 // The shared Nexi sandbox intermittently rejects a hosted payment on its own
-// side. A checkout case may restart such a payment once, through a fresh
-// payment attempt, when the rejection provably happened before Nexi could
-// authorize anything.
+// side. A checkout case may restart such a payment up to
+// `nexiSandboxMaxRestarts` times, through fresh payment attempts, when the
+// rejection provably happened before Nexi could authorize anything.
 
 // Provider pages the sandbox never leaves; the driver fails on them without
 // waiting, so a restart stays inside the case budget. Timeouts never qualify.
@@ -27,6 +27,7 @@ const nexiPreAuthorizationSteps = [
   "continue",
 ] as const satisfies readonly NexiHostedPaymentStep[];
 
+export const nexiSandboxMaxRestarts = 2;
 export const nexiSandboxRetryDelayMs = 5_000;
 
 export type NexiSandboxRejection = {

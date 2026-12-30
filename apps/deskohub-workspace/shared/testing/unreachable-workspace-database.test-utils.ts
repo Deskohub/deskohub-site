@@ -1,8 +1,11 @@
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { type DatabasePool, makeDatabaseClient } from "@/db/database-client";
+import type { DatabasePool } from "@/db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
+import {
+  makeDatabaseClient,
+  openDatabasePool,
+} from "@/shared/testing/workspace-database-pool.test-utils";
 
 export interface UnreachableWorkspaceDatabase {
   readonly database: Layer.Layer<WorkspaceDatabase>;

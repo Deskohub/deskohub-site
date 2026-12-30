@@ -1,5 +1,4 @@
 import { Schema } from "effect";
-import { officePeopleSchema } from "../office/office-people";
 import { orderIdSchema } from "../order/order";
 import {
   normalizedMeetingRoomReservationOrderSchema,
@@ -8,6 +7,7 @@ import {
   normalizedReservedDeskCoworkReservationOrderSchema,
   normalizedTableReservationOrderSchema,
 } from "../reservation/normalized-reservation-order";
+import { reservationPeopleSchema } from "../reservation-invitees/reservation-people";
 import { checkoutSummarySchema } from "./checkout-summary";
 import {
   marketingConsentSourceRequiresConsent,
@@ -25,7 +25,7 @@ const reservation = Schema.Union([
 export const payStateSubmissionSchema = Schema.Struct({
   ...preparePayStateCommonSchema.fields,
   reservation,
-  people: Schema.optionalKey(officePeopleSchema),
+  people: Schema.optionalKey(reservationPeopleSchema),
   entryPackId: Schema.optionalKey(orderIdSchema),
   displayedOfficePrice: Schema.optionalKey(checkoutSummarySchema),
   requireEntryPackQuote: Schema.optionalKey(Schema.Literal(true)),

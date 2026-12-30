@@ -1,10 +1,10 @@
 import { Result, Schema } from "effect";
 import { reservationBillingSelectionSchema } from "../accounting/reservation-billing-selection.i18n";
 import {
-  getOfficePeopleSeats,
-  officePeopleSchema,
-  validateOfficePeople,
-} from "../office/office-people";
+  getReservationPeopleSeats,
+  reservationPeopleSchema,
+  validateReservationPeople,
+} from "../reservation-invitees/reservation-people";
 import { officeSeatsSchema } from "./office-reservation.i18n";
 import { reservationCustomerSchema } from "./reservation-contact.i18n";
 
@@ -32,18 +32,21 @@ export type ReservationCheckoutContact = ReturnType<
 >["Type"];
 
 /** The office selection that must survive the email check. */
-export const checkoutOfficeSelectionSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("people"), people: officePeopleSchema }),
+export const checkoutPeopleSelectionSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("people"),
+    people: reservationPeopleSchema,
+  }),
   Schema.Struct({ kind: Schema.Literal("seats"), seats: officeSeatsSchema }),
 ]);
-export type CheckoutOfficeSelection = typeof checkoutOfficeSelectionSchema.Type;
+export type CheckoutPeopleSelection = typeof checkoutPeopleSelectionSchema.Type;
 
-const officePeopleEqual = Schema.toEquivalence(officePeopleSchema);
+const reservationPeopleEqual = Schema.toEquivalence(reservationPeopleSchema);
 
 /** Whether a verified draft still names exactly the attendees of the held office. */
-export const matchesHeldOfficeSelection = (
-  held: CheckoutOfficeSelection,
-  draft: CheckoutOfficeSelection,
+export const matchesHeldPeopleSelection = (
+  held: CheckoutPeopleSelection,
+  draft: CheckoutPeopleSelection,
   context: { readonly seats: number; readonly contactEmail?: string }
 ): boolean => {
   if (held.kind === "seats") {
@@ -55,13 +58,13 @@ export const matchesHeldOfficeSelection = (
   }
   if (draft.kind !== "people") return false;
 
-  const checked = validateOfficePeople(draft.people, {
+  const checked = validateReservationPeople(draft.people, {
     seatCapacity: context.seats,
     contactEmail: context.contactEmail,
   });
   return (
     Result.isSuccess(checked) &&
-    getOfficePeopleSeats(checked.success) === context.seats &&
-    officePeopleEqual(held.people, checked.success)
+    getReservationPeopleSeats(checked.success) === context.seats &&
+    reservationPeopleEqual(held.people, checked.success)
   );
 };

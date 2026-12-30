@@ -9,10 +9,10 @@ import { Context, Data, Effect, Layer, Match, Predicate, Result } from "effect";
 import { toStoredInstant } from "../../../../db/instant";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../../db/postgres-advisory-lock";
 import { WorkspaceLockSections } from "../../../../db/workspace-locks";
+import { holdOutcomeColumns } from "../../../reservation/backend/hold-outcome";
 import {
   type ExpectedReservationHold,
   reservationLogFields,
-  unconfirmedHoldLeftForStaffCode,
   type WorkspaceReservation,
   WorkspaceReservationRepository,
 } from "../../../reservation/backend/workspace-reservation.repository";
@@ -23,11 +23,9 @@ import {
   ProviderPaymentFinalizationService,
   providerPaymentFinalizationLogFields,
 } from "../payment/provider-payment-finalization.service";
+import { unpaidOutcomeColumns } from "../payment/unpaid-outcome";
 import { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
-import {
-  paymentAbandonedAfterProviderCutoffFailureCode,
-  paymentUnfinishedAtBankStepFailureCode,
-} from "../repositories/payment-lifecycle-state";
+
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   findUnconfirmedHold,
@@ -102,7 +100,7 @@ const dueHold = (
     !reservation ||
     !dueReservationStates.has(reservation.reservationState) ||
     reservation.paymentState === "paid" ||
-    reservation.failureCode === unconfirmedHoldLeftForStaffCode ||
+    reservation.holdOutcome === "left_for_staff" ||
     !reservation.dotyposReservationId ||
     !reservation.reservationHoldExpiresAt ||
     !toStoredInstant(reservation.reservationHoldExpiresAt).equals(
@@ -146,6 +144,8 @@ export interface IReservationHoldCleanupService {
     readonly orderId: WorkspaceReservationId;
     readonly holdExpiresAt: Temporal.Instant;
     readonly checkedAt?: Temporal.Instant;
+    /** An earlier release failed, and staff may have taken the booking over. */
+    readonly retriesFailedRelease?: boolean;
   }) => Effect.Effect<
     ReservationHoldCleanupOutcome,
     ReservationHoldCleanupError
@@ -205,7 +205,6 @@ function makeReservationHoldCleanupServiceLayer(
               .recordHoldCleanupSkipped({
                 id: input.orderId,
                 holdExpiredAt: input.checkedAt,
-                failureCode: "payment_outcome_unconfirmed_before_cleanup",
               })
               .pipe(
                 Effect.mapError(
@@ -236,10 +235,7 @@ function makeReservationHoldCleanupServiceLayer(
               id: paymentAttemptId,
               orderId: yield* requireReservationOrderId(orderId),
               state: "expired",
-              failureCode:
-                reason === "abandoned"
-                  ? paymentAbandonedAfterProviderCutoffFailureCode
-                  : paymentUnfinishedAtBankStepFailureCode,
+              ...unpaidOutcomeColumns(reason),
             })
             .pipe(
               Effect.tapError((cause) =>
@@ -376,15 +372,19 @@ function makeReservationHoldCleanupServiceLayer(
       // Cleanup claims the hold, then cancels it only while Dotypos still
       // keeps it NEW. A hold Dotypos kept is left for an operator: the
       // release moved it to `cancellation_failed`, and the skip acknowledges
-      // the cleanup so nothing retries it.
+      // the queued cleanup. The nightly sweep tries it again from a day after
+      // the deadline, unless staff confirmed or changed the booking.
       const releaseExpiredHold = Effect.fnUntraced(function* (input: {
         readonly orderId: WorkspaceReservationId;
         readonly expectedHold: ExpectedReservationHold;
         readonly checkedAt?: Temporal.Instant;
+        readonly retriesFailedRelease?: boolean;
       }) {
         const outcome = yield* holdRelease
           .release({
-            reason: "hold_expired",
+            reason: input.retriesFailedRelease
+              ? "failed_release"
+              : "hold_expired",
             reservationId: input.orderId,
             expectedHold: input.expectedHold,
             holdExpiredAt: input.checkedAt,
@@ -514,7 +514,7 @@ function makeReservationHoldCleanupServiceLayer(
               claimedAt: attemptedAt,
               dotyposReservationId: hold.record.id,
               reservationCreatedAt: checkedAt,
-              failureCode: unconfirmedHoldLeftForStaffCode,
+              ...holdOutcomeColumns("left_for_staff"),
             });
             return "skipped" as const;
           }
@@ -546,6 +546,7 @@ function makeReservationHoldCleanupServiceLayer(
           readonly orderId: WorkspaceReservationId;
           readonly holdExpiresAt: Temporal.Instant;
           readonly checkedAt?: Temporal.Instant;
+          readonly retriesFailedRelease?: boolean;
         }) {
           yield* Effect.logInfo("Reservation hold cancellation started");
 
@@ -656,9 +657,7 @@ function makeReservationHoldCleanupServiceLayer(
               .expirePublicPaymentWindow({
                 orderId: window.orderId,
                 checkedAt,
-                ...(bankStepUnfinished && {
-                  failureCode: paymentUnfinishedAtBankStepFailureCode,
-                }),
+                bankStepUnfinished,
               })
               .pipe(
                 Effect.mapError(
@@ -724,6 +723,7 @@ function makeReservationHoldCleanupServiceLayer(
                   )
                 )
               );
+            // The expired holds still get their sweep when one of these fails.
             const overdueCreations = yield* reservations
               .selectOverdueHoldCreations(input)
               .pipe(
@@ -732,10 +732,23 @@ function makeReservationHoldCleanupServiceLayer(
                     cause,
                   })
                 ),
-                // The expired holds still get their sweep.
                 Effect.orElseSucceed(() => [])
               );
-            const orders = [...expiredHolds, ...overdueCreations];
+            const failedReleases = yield* reservations
+              .selectFailedHoldReleases(input)
+              .pipe(
+                Effect.tapError((cause) =>
+                  Effect.logError("Failed hold release selection failed", {
+                    cause,
+                  })
+                ),
+                Effect.orElseSucceed(() => [])
+              );
+            const orders = [
+              ...expiredHolds,
+              ...overdueCreations,
+              ...failedReleases,
+            ];
             yield* Effect.annotateLogsScoped({ orderCount: orders.length });
             yield* Effect.logInfo(
               "Expired reservation hold sweep selection completed",
@@ -747,65 +760,71 @@ function makeReservationHoldCleanupServiceLayer(
             let skipped = 0;
             let failed = 0;
 
-            for (const order of orders) {
-              yield* Effect.logInfo(
-                "Expired reservation hold cleanup started",
-                {
-                  orderId: order.id,
+            // Each unconfirmed creation or failed release costs a lookup, so an
+            // unreachable Dotypos ends its list; the next sweep continues. A
+            // lookup that fails for its own reason keeps only its own
+            // reservation. One list's end never keeps the next from starting.
+            const lists = [
+              { holds: expiredHolds, endsWhenUnreachable: false },
+              { holds: overdueCreations, endsWhenUnreachable: true },
+              { holds: failedReleases, endsWhenUnreachable: true },
+            ];
+            for (const list of lists) {
+              for (const order of list.holds) {
+                yield* Effect.logInfo(
+                  "Expired reservation hold cleanup started",
+                  {
+                    orderId: order.id,
+                  }
+                );
+                // The selection only returns holds with a deadline.
+                if (!order.reservationHoldExpiresAt) {
+                  skipped += 1;
+                  continue;
                 }
-              );
-              // The selection only returns holds with a deadline.
-              if (!order.reservationHoldExpiresAt) {
-                skipped += 1;
-                continue;
-              }
-              const result = yield* cancelOrderHold({
-                orderId: order.id,
-                holdExpiresAt: order.reservationHoldExpiresAt,
-                checkedAt: input.now,
-              }).pipe(Effect.result);
-              yield* Match.value(result).pipe(
-                Match.tag(
-                  "Success",
-                  Effect.fn(function* ({ success }) {
-                    if (success === "cancelled") cancelled += 1;
-                    else skipped += 1;
-                    yield* Effect.logInfo(
-                      "Expired reservation hold cleanup completed",
-                      {
-                        orderId: order.id,
-                        result: success,
-                      }
-                    );
-                  })
-                ),
-                Match.tag(
-                  "Failure",
-                  Effect.fn(function* ({ failure }) {
-                    failed += 1;
-                    yield* Effect.logError(
-                      "Expired reservation hold cleanup failed",
-                      {
-                        orderId: order.id,
-                        cause: failure,
-                      }
-                    );
-                  })
-                ),
-                Match.exhaustive
-              );
-              // Each unconfirmed creation costs a lookup, so an unreachable
-              // Dotypos ends them; the next sweep continues. A lookup that
-              // fails for its own reason keeps only its own reservation.
-              if (
-                Result.isFailure(result) &&
-                Predicate.isTagged(
-                  result.failure.cause,
-                  "DotyposUnavailable"
-                ) &&
-                order.reservationState === "creating_hold"
-              ) {
-                break;
+                const result = yield* cancelOrderHold({
+                  orderId: order.id,
+                  holdExpiresAt: order.reservationHoldExpiresAt,
+                  checkedAt: input.now,
+                  retriesFailedRelease: list.holds === failedReleases,
+                }).pipe(Effect.result);
+                yield* Match.value(result).pipe(
+                  Match.tag(
+                    "Success",
+                    Effect.fn(function* ({ success }) {
+                      if (success === "cancelled") cancelled += 1;
+                      else skipped += 1;
+                      yield* Effect.logInfo(
+                        "Expired reservation hold cleanup completed",
+                        {
+                          orderId: order.id,
+                          result: success,
+                        }
+                      );
+                    })
+                  ),
+                  Match.tag(
+                    "Failure",
+                    Effect.fn(function* ({ failure }) {
+                      failed += 1;
+                      yield* Effect.logError(
+                        "Expired reservation hold cleanup failed",
+                        {
+                          orderId: order.id,
+                          cause: failure,
+                        }
+                      );
+                    })
+                  ),
+                  Match.exhaustive
+                );
+                if (
+                  list.endsWhenUnreachable &&
+                  Result.isFailure(result) &&
+                  Predicate.isTagged(result.failure.cause, "DotyposUnavailable")
+                ) {
+                  break;
+                }
               }
             }
 

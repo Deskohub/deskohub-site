@@ -8,13 +8,11 @@ import { workspaceSiteConstants } from "@/shared/utils";
 type LandingPageContactSectionProps = {
   locale: Locale;
   contactHref: string;
-  deskohubBarCtaHref: string;
 };
 
 export function LandingPageContactSection({
   locale,
   contactHref,
-  deskohubBarCtaHref,
 }: LandingPageContactSectionProps) {
   const contactEmail = workspaceSiteConstants.contact.infoEmail;
 
@@ -50,11 +48,6 @@ export function LandingPageContactSection({
                 <Link href={contactHref}>
                   {m.landingFooterContactCta({}, { locale })}
                 </Link>
-              </Button>
-              <Button asChild variant="secondary" tone="inverse" size="lg" caps>
-                <a href={deskohubBarCtaHref}>
-                  {m.landingFooterBarCta({}, { locale })}
-                </a>
               </Button>
             </div>
           </div>

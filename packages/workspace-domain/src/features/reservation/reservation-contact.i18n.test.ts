@@ -5,7 +5,6 @@ import { Result, Schema } from "effect";
 import { defaultPhoneRegion } from "../i18n/phone-region";
 import {
   reservationContactEmailSchema,
-  reservationContactNameSchema,
   reservationContactValidationCodes,
 } from "./reservation-contact";
 import {
@@ -87,9 +86,6 @@ describe("contact validation messages", () => {
   test("the domain email schema reports a structured code", () => {
     expect(firstIssueMessage(reservationContactEmailSchema, "x")).toContain(
       reservationContactValidationCodes.emailInvalid
-    );
-    expect(firstIssueMessage(reservationContactNameSchema, "a")).toContain(
-      reservationContactValidationCodes.nameMinimum
     );
   });
 

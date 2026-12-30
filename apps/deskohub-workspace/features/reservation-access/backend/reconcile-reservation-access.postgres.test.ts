@@ -382,7 +382,7 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
     });
     const previousFailure = now.subtract({ minutes: 1 });
     await database.pool.query(
-      "update workspace_reservations set fulfillment_state = 'failed', fulfillment_failure_code = 'fulfillment_email_failed', fulfillment_failed_at = $1 where id = $2",
+      "update workspace_reservations set fulfillment_state = 'failed', fulfillment_failure_code = 'fulfillment_email_failed', fulfillment_email_failed = true, fulfillment_failed_at = $1 where id = $2",
       [previousFailure.toString(), fixture.id]
     );
     const applied = await fixture.run(
@@ -430,7 +430,6 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
           );
         const bounced = yield* ledger.markCustomerEmailDeliveryFailed({
           customerEmailDeliveryId: deliveryId,
-          failureCode: "fulfillment_email_failed",
           failedAt: now,
         });
         expect(bounced).toMatchObject({
@@ -541,7 +540,6 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       Effect.flatMap(FulfillmentLedger, (ledger) =>
         ledger.markCustomerEmailDeliveryFailed({
           customerEmailDeliveryId: deliveryId,
-          failureCode: "fulfillment_email_failed",
           failedAt: now,
         })
       )
@@ -567,7 +565,6 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
         Effect.flatMap(FulfillmentLedger, (ledger) =>
           ledger.markCustomerEmailDeliveryFailed({
             customerEmailDeliveryId: retryId,
-            failureCode: "fulfillment_email_failed",
             failedAt,
           })
         )
@@ -586,7 +583,6 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
     Effect.flatMap(FulfillmentLedger, (ledger) =>
       ledger.markCustomerEmailDeliveryFailed({
         customerEmailDeliveryId: deliveryId,
-        failureCode: "fulfillment_email_failed",
         failedAt,
       })
     );
@@ -797,7 +793,6 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       Effect.flatMap(FulfillmentLedger, (ledger) =>
         ledger.markCustomerEmailDeliveryFailed({
           customerEmailDeliveryId: deliveryId,
-          failureCode: "fulfillment_email_failed",
           failedAt: now.add({ minutes: 2 }),
         })
       )
@@ -817,7 +812,7 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       await database.pool.query(
         `update workspace_reservations set fulfillment_state = $1,
            active_customer_email_delivery_id = $2,
-           fulfillment_failed_at = now(), fulfillment_failure_code = 'fulfillment_email_failed'
+           fulfillment_failed_at = now(), fulfillment_failure_code = 'fulfillment_email_failed', fulfillment_email_failed = true
          where id = $3`,
         [
           state,

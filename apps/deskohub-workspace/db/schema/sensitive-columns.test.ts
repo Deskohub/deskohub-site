@@ -102,6 +102,10 @@ const nonSensitiveColumns = new Map([
     "Open Space table labels retained for email delivery retries",
   ],
   [
+    "public.unlimited_renewal_notices.claim_token",
+    "random ID of the run that is sending the notice",
+  ],
+  [
     "auth.oauth_client.token_endpoint_auth_method",
     "OAuth client authentication method name",
   ],

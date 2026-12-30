@@ -162,22 +162,6 @@ const foundOrNone = <A>(
     | { readonly kind: "found"; readonly record: A }
 ) => (lookup.kind === "found" ? Option.some(lookup.record) : Option.none());
 
-/** The discounts overview: discounts, codes, vouchers, and calendar sales. */
-export const readDiscountDashboard = (locale: SupportedLocale) =>
-  withAdministrationTransport(
-    locale,
-    locally((administration) => administration.loadDashboard()),
-    (client) =>
-      client.getAdministrationDiscountDashboard().pipe(
-        Effect.map((dashboard) => ({
-          calendar: calendarFromWire(dashboard.calendar),
-          discounts: discountsFromWire(dashboard.discounts),
-          codes: codesFromWire(dashboard.codes),
-          vouchers: vouchersFromWire(dashboard.vouchers),
-        }))
-      )
-  );
-
 /** The codes page: every code and the discounts they apply. */
 export const readDiscountCodesPage = (locale: SupportedLocale) =>
   withAdministrationTransport(

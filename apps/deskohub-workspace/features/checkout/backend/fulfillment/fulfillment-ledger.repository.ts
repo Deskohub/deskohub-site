@@ -1,6 +1,5 @@
 export {
   FulfillmentLedger,
-  fulfillmentEmailFailureCode,
   type IFulfillmentLedger,
   type PaidFulfillmentProgress,
   WorkspaceReservationDeliveryGenerationSupersededError,

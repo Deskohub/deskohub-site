@@ -6,6 +6,7 @@ import {
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { readPassWithdrawal } from "@deskohub/workspace-backend/features/passes/admin/pass-withdrawals";
 import { returnSpentEntryPackClaim } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
 import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
@@ -181,25 +182,27 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         )
       ),
   });
-  const layer = EntryPackWithdrawals.Default.pipe(
-    Layer.provide(
-      EntryPackWithdrawalContracts.Default.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            bookingDetails.pipe(Layer.provide(storage)),
-            storage,
-            snapshotLayer
-          )
+  const layer = Layer.mergeAll(
+    EntryPackWithdrawals.Default,
+    EntryPackWithdrawalContracts.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          bookingDetails.pipe(Layer.provide(storage)),
+          storage,
+          snapshotLayer
         )
       )
-    ),
+    )
+  ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         storage,
         cancellation,
-        reservationDetails,
-        snapshotLayer,
-        bookings
+        bookings,
+        Layer.mock(InvoiceCancellationService, {
+          reconcileForWithdrawal: () => Effect.void,
+          reconcileForPassWithdrawal: () => Effect.void,
+        })
       )
     )
   );
@@ -317,8 +320,8 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     assessedAt?: Temporal.Instant
   ) =>
     run(
-      Effect.flatMap(EntryPackWithdrawals, (family) =>
-        family.find({ contractId: id, accountId, locale, assessedAt })
+      Effect.flatMap(EntryPackWithdrawalContracts, (contracts) =>
+        contracts.find({ contractId: id, accountId, locale, assessedAt })
       )
     );
 
@@ -343,7 +346,7 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       paidAmount: contract.paidAmount,
       refundAmount: assessment.refundAmount,
       refundBasis: assessment.refundBasis,
-      bookingIntervals: contract.bookingIntervals,
+      prepareContract: contract.prepareWithdrawal,
     };
   };
 

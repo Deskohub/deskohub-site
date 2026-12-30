@@ -35,7 +35,9 @@ export type AccountJourneys = {
     | "invoices.getInvoicePdf";
   "customer.invoices.downloadCorrectiveDocument":
     | "CustomerInvoices.correctiveDocument"
-    | "invoices.getCorrectiveDocumentPdf";
+    | "CustomerInvoices.partialCreditDocument"
+    | "invoices.getCorrectiveDocumentPdf"
+    | "invoices.getPartialCreditPdf";
   "customer.language.read": "Account.savedLocalePreference";
   "customer.language.update":
     | "Account.updateLocalePreference"
@@ -73,5 +75,3 @@ export type AccountJourneys = {
     | "Account.deleteAccount"
     | "account.requestDeletion";
 };
-
-export type AccountJourney = keyof AccountJourneys;

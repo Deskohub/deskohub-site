@@ -5,8 +5,8 @@ import type {
   CustomerTeamTableSlots,
 } from "@deskohub/workspace-customer-api";
 import type { DateChoice } from "./booking-selection";
-import type { OfficePeople } from "./office-people";
 import { type PragueDate, pragueDateTimeAt } from "./prague-date";
+import type { ReservationPeople } from "./reservation-people";
 import {
   type TablePeople,
   tableHeadcount,
@@ -63,7 +63,7 @@ export const bookableTeamTableOpening = (
 export const openingTeamTableDraft = (
   initialSeats: number,
   preselection?: CustomerTeamTableSelection,
-  saved?: OfficePeople,
+  saved?: ReservationPeople,
   preselectedDate?: PragueDate
 ): TeamTableDraft => {
   const people = tablePeople(preselection?.seats ?? initialSeats, saved);

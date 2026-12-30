@@ -134,26 +134,6 @@ export const paramsRequest = <
     },
   ] as const;
 
-/** A read without path parameters, its input the query. */
-export const queryRequest = <
-  const Name extends string,
-  Fields extends Schema.Struct.Fields,
-  Output extends Schema.Top,
-  const Path extends HttpRouter.PathInput,
-  const Errors extends ReadonlyArray<Schema.Top>,
->(
-  operation: StructOperation<Name, Fields, Output>,
-  path: Path & ParamsProblem<Path, never> & SomethingBeyond<Fields, never>,
-  errors: Errors
-) => {
-  checkedParams(path, []);
-  return [
-    operation.name,
-    path,
-    { query: operation.input, success: operation.output, error: errors },
-  ] as const;
-};
-
 /** A read carrying its input beyond the path parameters as its query. */
 export const paramsQueryRequest = <
   const Name extends string,

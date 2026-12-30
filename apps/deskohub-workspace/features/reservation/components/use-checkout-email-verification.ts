@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  type CheckoutOfficeSelection,
+  type CheckoutPeopleSelection,
   checkoutContactQueryParam,
 } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { useRouter } from "next/navigation";
@@ -26,7 +26,7 @@ const getCheckoutContactReturnPath = (token: string) => {
 /** What a space can keep with the typed contact until the email is verified. */
 export type CheckoutContactExtras = {
   /** Who is coming to an office or Team Table, or its unnamed seats. */
-  readonly officeSelection?: CheckoutOfficeSelection;
+  readonly officeSelection?: CheckoutPeopleSelection;
 };
 
 /**

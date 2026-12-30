@@ -57,7 +57,7 @@ const authenticationLifetimeMinutes = 5;
 const grantLifetimeMinutes = 5;
 const lastUsedWriteIntervalMinutes = 5;
 
-export type { CliApprovalRequest, CliSessionAdministrationItem };
+export type { CliSessionAdministrationItem };
 
 /**
  * The unprefixed approval page a CLI opens for its code. The website opens

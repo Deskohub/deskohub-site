@@ -9,10 +9,7 @@ import {
   DotyposReservationIdSchema,
   DotyposTableIdSchema,
 } from "@deskohub/dotypos";
-import {
-  ambiguousPassDayHoldCode,
-  formatPassDayMarker,
-} from "@deskohub/workspace-domain/features/passes/pass-day-marker";
+import { formatPassDayMarker } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { orderIdSchema } from "@/features/order";
@@ -40,7 +37,7 @@ const rows = Array.from({ length: unlimitedPassDays }, (_, offset) => ({
   authorAccountId: accountId,
   dotyposCustomerId: customerId,
   dotyposReservationId: null,
-  failureCode: null,
+  holdOutcome: null,
   id: workspaceReservationIdSchema.make(crypto.randomUUID()),
   passDayHoldGeneration: generation,
   passDayHoldRequestedAt: requestedAt,
@@ -208,7 +205,7 @@ test("retains a durable ambiguity when a later inventory read sees only one hold
       orderId,
       records: [record],
       rows: rows.map((row, offset) =>
-        offset === 0 ? { ...row, failureCode: ambiguousPassDayHoldCode } : row
+        offset === 0 ? { ...row, holdOutcome: "ambiguous" as const } : row
       ),
     })
   ).toThrow("recorded ambiguous hold");

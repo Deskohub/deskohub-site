@@ -1,3 +1,4 @@
+import type { DotyposReservationId } from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getConsumerWithdrawalPeriodCutoff } from "@deskohub/workspace-domain/features/legal/early-performance";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
@@ -6,6 +7,7 @@ import type {
   EntryPackSize,
   PassTier,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type {
   WithdrawalAssessment,
@@ -37,20 +39,31 @@ import { AccountingDocumentSnapshots } from "../../accounting/accounting-documen
 import { ReservationBookingDetails } from "../../reservation/backend/reservation-booking-details";
 import { releaseWithdrawnPromotions } from "../../withdrawal/backend/withdrawn-promotions";
 import {
+  type ContractWithdrawalRecorder,
   type WithdrawableContract,
   type WithdrawableContractReader,
   WithdrawableContractUnavailableError,
-  type WithdrawalBookingInterval,
+  WithdrawalContractChangedError,
 } from "../../withdrawal/withdrawable-contract";
 import { getPassWithdrawalLabel } from "./pass-withdrawal-label";
 import {
   decodePassWithdrawalOrderId,
+  lockPassOrderForWithdrawal,
   markPassWithdrawalRefund,
   paidPassAmount,
   readPaidPassForWithdrawal,
   readPassEarlyPerformanceConsent,
   sameRefundBasis,
 } from "./pass-withdrawal-payment";
+
+type EntryPackBookingInterval = {
+  readonly reservationId: WorkspaceReservationId;
+  readonly dotyposReservationId: DotyposReservationId;
+  readonly interval: {
+    readonly startsAt: Temporal.Instant;
+    readonly endsAt: Temporal.Instant;
+  };
+};
 
 const kind = "entry-pack" as const;
 const workspaceDay = (instant: Temporal.Instant) =>
@@ -93,11 +106,11 @@ const readConsumedEntries = (
 type ConsumedEntry = Effect.Success<
   ReturnType<typeof readConsumedEntries>
 >[number];
-type BookingInterval = WithdrawalBookingInterval["interval"];
+type BookingInterval = EntryPackBookingInterval["interval"];
 
 const bookingInterval = (
   entry: ConsumedEntry,
-  observations: readonly WithdrawalBookingInterval[]
+  observations: readonly EntryPackBookingInterval[]
 ): BookingInterval | undefined => {
   if (entry.startsAt && entry.endsAt) {
     return { startsAt: entry.startsAt, endsAt: entry.endsAt };
@@ -125,7 +138,7 @@ const assessEntryPackWithdrawal = ({
   readonly paid: Money;
   readonly now: Temporal.Instant;
   readonly consumedEntries: readonly ConsumedEntry[];
-  readonly bookingIntervals: readonly WithdrawalBookingInterval[];
+  readonly bookingIntervals: readonly EntryPackBookingInterval[];
   readonly earlyPerformanceConsent: boolean;
 }): WithdrawalAssessment => {
   const delivery = pack.buyerConfirmationDeliveredAt;
@@ -192,7 +205,7 @@ const sameMoney = (left: Money, right: Money) =>
   sameMoneyUnit(left, right) && left.value === right.value;
 
 /** Spend and withdrawal both serialize on the pack row. */
-export const recordEntryPackWithdrawal = Effect.fn("recordEntryPackWithdrawal")(
+const recordEntryPackWithdrawal = Effect.fn("recordEntryPackWithdrawal")(
   function* (input: {
     readonly orderId: OrderId;
     readonly accountId: CustomerAccountId;
@@ -200,7 +213,7 @@ export const recordEntryPackWithdrawal = Effect.fn("recordEntryPackWithdrawal")(
     readonly paidAmount: Money;
     readonly refundAmount: Money;
     readonly refundBasis: WithdrawalRefundBasis;
-    readonly bookingIntervals?: readonly WithdrawalBookingInterval[];
+    readonly bookingIntervals?: readonly EntryPackBookingInterval[];
   }) {
     const { db } = yield* WorkspaceTransaction;
     const [pack] = yield* readPaidPassForWithdrawal(
@@ -266,6 +279,37 @@ export const recordEntryPackWithdrawal = Effect.fn("recordEntryPackWithdrawal")(
   }
 );
 
+/**
+ * Locks an Entry pack order inside the withdrawal recording transaction before
+ * checking the ledger, then verifies the pack terms and commits its withdrawal
+ * state.
+ */
+export const prepareEntryPackWithdrawal = (
+  contractId: string,
+  bookingIntervals?: readonly EntryPackBookingInterval[]
+): ContractWithdrawalRecorder =>
+  Effect.fnUntraced(function* (commitment) {
+    const passOrderId = yield* lockPassOrderForWithdrawal(contractId);
+    return Effect.gen(function* () {
+      if (!passOrderId) {
+        return yield* new WithdrawalContractChangedError();
+      }
+      const periodEndsAt = yield* recordEntryPackWithdrawal({
+        orderId: passOrderId,
+        accountId: commitment.accountId,
+        submittedAt: commitment.submittedAt,
+        paidAmount: commitment.paidAmount,
+        refundAmount: commitment.refundAmount,
+        refundBasis: commitment.refundBasis,
+        bookingIntervals,
+      });
+      if (!periodEndsAt) {
+        return yield* new WithdrawalContractChangedError();
+      }
+      return periodEndsAt;
+    });
+  });
+
 /** Reads Entry packs for a withdrawal; cancelling one stays with the website. */
 export class EntryPackWithdrawalContracts extends Context.Service<
   EntryPackWithdrawalContracts,
@@ -279,6 +323,12 @@ export class EntryPackWithdrawalContracts extends Context.Service<
       const reservationDetails = yield* ReservationBookingDetails;
       return {
         kind,
+        recordingSectionOptions: (contractId) => {
+          const passPurchaseOrderId = Option.getOrUndefined(
+            decodePassWithdrawalOrderId(contractId)
+          );
+          return passPurchaseOrderId ? { passPurchaseOrderId } : undefined;
+        },
         find: Effect.fn("EntryPackWithdrawals.find")(
           function* ({ contractId, accountId, locale, assessedAt }) {
             const id = decodePassWithdrawalOrderId(contractId);
@@ -310,7 +360,7 @@ export class EntryPackWithdrawalContracts extends Context.Service<
               id.value,
               assessedAt ? workspaceDay(assessedAt) : undefined
             );
-            const bookingIntervals: WithdrawalBookingInterval[] = [];
+            const bookingIntervals: EntryPackBookingInterval[] = [];
             if (
               earlyPerformanceConsent &&
               pack.buyerConfirmationDeliveredAt &&
@@ -336,7 +386,6 @@ export class EntryPackWithdrawalContracts extends Context.Service<
               ref: { kind, id: id.value },
               label: getPassWithdrawalLabel(pack, locale),
               paidAmount: paid,
-              bookingIntervals,
               assess: (now) => {
                 if (pack.status !== "active" && pack.status !== "depleted") {
                   return { withdrawable: false, reason: "not_withdrawable" };
@@ -353,6 +402,10 @@ export class EntryPackWithdrawalContracts extends Context.Service<
                   earlyPerformanceConsent,
                 });
               },
+              prepareWithdrawal: prepareEntryPackWithdrawal(
+                id.value,
+                bookingIntervals
+              ),
             });
           },
           Effect.mapError(

@@ -4,12 +4,19 @@ import { reservationIdForOrder } from "@deskohub/workspace-domain/features/reser
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../../../db/database.service";
-import { workspaceReservations } from "../../../../db/schema";
+import {
+  type PaymentAttemptUnpaidOutcome,
+  workspaceReservations,
+} from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import type { DiscountClaimError } from "../../../discounts/errors";
 import { PromotionClaims } from "../../../discounts/promotion-claims";
 import { releaseReservedEntryPackClaim } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
+import {
+  explainedFailureColumns,
+  holdOutcomeColumns,
+} from "../../../reservation/backend/hold-outcome";
 import { toPaymentAttempt } from "./payment-attempt.repository";
 import { markPaymentAttemptTerminal } from "./payment-attempt-writes";
 import {
@@ -18,15 +25,12 @@ import {
   type NonTerminalPaymentAttemptState,
   type PaymentLifecycleStateError,
   type PaymentLifecycleTransition,
-  paymentAbandonedAfterProviderCutoffFailureCode,
-  paymentUnfinishedAtBankStepFailureCode,
 } from "./payment-lifecycle-state";
 
-/** Cleanup's own codes: the hold release that follows frees the Entry pack claim. */
-const holdReleaseFailureCodes: ReadonlySet<string> = new Set([
-  paymentAbandonedAfterProviderCutoffFailureCode,
-  paymentUnfinishedAtBankStepFailureCode,
-]);
+/** Cleanup ended the attempt: the hold release that follows frees the Entry pack claim. */
+const isEndedByHoldCleanup = (
+  outcome: PaymentAttemptUnpaidOutcome | null | undefined
+) => outcome === "abandoned" || outcome === "bank_step_unfinished";
 
 export interface IPaymentTerminalTransitions {
   /**
@@ -41,6 +45,7 @@ export interface IPaymentTerminalTransitions {
     readonly orderId: OrderId;
     readonly state: "failed" | "cancelled" | "expired";
     readonly failureCode: string;
+    readonly unpaidOutcome?: PaymentAttemptUnpaidOutcome | null;
     readonly webhookEventId?: string;
     readonly providerOperationId?: string;
     readonly providerStatus?: string;
@@ -118,7 +123,9 @@ export class PaymentTerminalTransitions extends Context.Service<
                 .update(workspaceReservations)
                 .set({
                   paymentState: input.state,
-                  failureCode: input.failureCode,
+                  ...(input.unpaidOutcome === "abandoned"
+                    ? holdOutcomeColumns("payment_abandoned")
+                    : explainedFailureColumns(input.failureCode)),
                   updatedAt: terminalAt,
                 })
                 .where(
@@ -132,7 +139,7 @@ export class PaymentTerminalTransitions extends Context.Service<
                 .returning({ updatedAt: workspaceReservations.updatedAt });
 
               if (reservation) {
-                if (!holdReleaseFailureCodes.has(input.failureCode)) {
+                if (!isEndedByHoldCleanup(input.unpaidOutcome)) {
                   yield* releaseReservedEntryPackClaim(workspaceReservationId);
                 }
                 yield* PromotionClaims.release({

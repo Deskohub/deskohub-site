@@ -5,23 +5,17 @@ import {
   checkoutSummaryChangedKeysSchema,
   checkoutSummarySchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { CheckoutError } from "@/features/checkout/backend/checkout/checkout-error";
-import { QrPaymentsReleaseGate } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import type { Locale } from "@/features/i18n";
 import { readPublishedPaymentDocuments } from "@/features/legal/published-payment-documents.server";
-import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { clearReferralCodeCookie } from "@/features/referrals/referral-code-cookie";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { checkoutRelease } from "@/features/reservation/actions/prepare-pay-state-transport.server";
 import type { SubmitReservationInput } from "@/features/reservation/actions/submit-reservation-input";
 import { checkoutSubmissionError } from "@/features/reservation/actions/submit-workspace-reservation";
-import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
-import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -35,29 +29,11 @@ import { checkoutSubmitDeadline } from "./checkout-submit-deadline";
 
 type Preview = Effect.Success<typeof checkoutBackend>["preview"];
 
-export const paymentRelease = checkoutRelease(
-  "affirm_displayed_discounts"
-).pipe(
-  Effect.provide(
-    Layer.mergeAll(
-      CoworkPassesReleaseGate.Live,
-      OfficeReleaseGate.Live,
-      OvernightStayReleaseGate.Live,
-      TeamTableReleaseGate.Live
-    )
-  )
-);
-
 const paymentInput = Effect.fnUntraced(function* (
   documents: AcceptedPaymentDocuments
 ) {
-  const [release, qrPayments] = yield* Effect.all([
-    paymentRelease,
-    QrPaymentsReleaseGate.isOpen,
-  ]);
   return {
     provider: yield* checkoutPaymentProviderMode,
-    release: { ...release, qrPayments },
     documents: {
       termsAndConditions: documents.termsAndConditions,
       operatingRules: documents.operatingRules,
@@ -110,7 +86,8 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
       new CheckoutError({
         code: checkout.reason,
         message: "Checkout submission rejected.",
-      })
+      }),
+      checkout.paymentPageUnavailable
     );
   }
   if (result.forgetReferral) {

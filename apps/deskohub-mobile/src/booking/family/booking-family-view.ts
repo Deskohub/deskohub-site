@@ -2,8 +2,8 @@ import type {
   CustomerAccountState,
   CustomerBookingQuote,
   CustomerBookingSelection,
+  CustomerCheckoutPeople,
   CustomerLocale,
-  CustomerOfficePeople,
   CustomerTeamTableQuote,
 } from "@deskohub/workspace-customer-api";
 import { Cause, Option } from "effect";
@@ -170,7 +170,7 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
   /** Overnight cowork only: the stay's times from the catalog. */
   readonly overnightStay?: CoworkOvernightStay;
   /** Office and Team Table: who is coming. */
-  readonly people?: CustomerOfficePeople;
+  readonly people?: CustomerCheckoutPeople;
 }): Option.Option<BookingRequest & { readonly selection: Selection }> =>
   blockers.length > 0
     ? Option.none()
@@ -203,9 +203,13 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
 const restartReasons: Record<CheckoutRestartReason, true> = {
   hold_expired: true,
   availability_changed: true,
+  earlier_booking_released: true,
   entry_pack_unavailable: true,
+  entry_pack_unavailable_released: true,
   checkout_conflict: true,
+  checkout_conflict_released: true,
   quote_expired: true,
+  quote_expired_released: true,
   offer_replaced: true,
   reservation_ended: true,
   selection_invalid: true,

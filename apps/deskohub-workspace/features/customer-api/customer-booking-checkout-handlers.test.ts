@@ -8,6 +8,9 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { AdvertisedPriceMismatchError } from "@deskohub/workspace-backend/features/checkout/backend/checkout/advertised-price-mismatch";
+import { EntryPackUnavailableError } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-redemption";
+import { CheckoutAttemptUnavailableError } from "@deskohub/workspace-backend/features/reservation/backend/reservation-holds.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
   type CreateCustomerCheckout,
@@ -15,6 +18,7 @@ import {
   customerReferralCodeHeader,
   type SubmitCustomerCheckout,
 } from "@deskohub/workspace-customer-api";
+import { carryEarlierBookingRelease } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Cause, Effect, Layer, Option, Schema } from "effect";
@@ -44,7 +48,7 @@ import {
   syntheticHoldExpiresAt,
   syntheticPayStateOrderId,
 } from "@/features/checkout/backend/checkout/signed-pay-state.test-utils";
-import { buildReservationQuote } from "@/features/checkout/reservation-quote";
+import { buildReservationQuote } from "@/features/checkout/reservation-quote.test-utils";
 import {
   canonicalPromotionCodeSchema,
   discountIdSchema,
@@ -55,21 +59,21 @@ import {
 } from "@/features/discounts/errors";
 import { releaseGateForRunOverFlags } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import {
-  InviteeEmail,
-  OfficePeopleIssue,
-} from "@/features/office/office-people";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { ReferralServiceMock } from "@/features/referrals/referral.service.mock";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { OfficePeopleRejectedError } from "@/features/reservation/backend/office-people-submission";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
+import { ReservationPeopleRejectedError } from "@/features/reservation/backend/reservation-people-submission";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import {
+  InviteeEmail,
+  ReservationPeopleIssue,
+} from "@/features/reservation-invitees/reservation-people";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { instantStringSchema } from "@/shared/utils/temporal";
@@ -133,7 +137,7 @@ const operationsWith = (overrides: Partial<Operations> = {}) =>
         Effect.provide(Layer.merge(TestSealedStateKeys, storedReservations))
       ),
     requireAuthor: ({ payStateToken }) => openTestPayState(payStateToken),
-    findOfficePeople: () => Effect.succeed(Option.none()),
+    findReservationPeople: () => Effect.succeed(Option.none()),
     ...overrides,
   });
 
@@ -170,6 +174,9 @@ const checkoutWith = (
 const prepared = (
   result: Effect.Success<ReturnType<Operations["preparePayState"]>>
 ) => Effect.succeed(result);
+
+/** Marks a result or failure that came after the earlier booking was released. */
+const released = carryEarlierBookingRelease({ earlierBookingReleased: true });
 
 const readyHold = {
   status: "ready" as const,
@@ -439,7 +446,7 @@ describe("createCheckout", () => {
       bookingCheckout: checkoutWith({
         operations: operationsWith({
           ...preparation,
-          findOfficePeople: () =>
+          findReservationPeople: () =>
             Effect.succeed(
               Option.some({
                 contactAttends: true,
@@ -460,15 +467,15 @@ describe("createCheckout", () => {
 
   test.each([
     [
-      OfficePeopleIssue.InviteeRejected({ index: 1, reason: "duplicate" }),
+      ReservationPeopleIssue.InviteeRejected({ index: 1, reason: "duplicate" }),
       { _tag: "CustomerCheckoutDetailsInvalid", field: "people.invitees.1" },
     ],
     [
-      OfficePeopleIssue.NoPeople(),
+      ReservationPeopleIssue.NoPeople(),
       { _tag: "CustomerCheckoutDetailsInvalid", field: "people" },
     ],
     [
-      OfficePeopleIssue.OverCapacity({ seatCapacity: 4 }),
+      ReservationPeopleIssue.OverCapacity({ seatCapacity: 4 }),
       { _tag: "CustomerBookingSelectionInvalid", field: "seats" },
     ],
     [
@@ -476,7 +483,7 @@ describe("createCheckout", () => {
       { _tag: "CustomerBookingSelectionInvalid", field: "seats" },
     ],
     [
-      { _tag: "NotOffice" } as const,
+      { _tag: "PeopleNotSupported" } as const,
       { _tag: "CustomerBookingSelectionInvalid", field: "people" },
     ],
   ])(
@@ -486,7 +493,7 @@ describe("createCheckout", () => {
         bookingCheckout: checkoutWith({
           operations: operationsWith({
             preparePayState: () =>
-              Effect.fail(new OfficePeopleRejectedError({ rejection })),
+              Effect.fail(new ReservationPeopleRejectedError({ rejection })),
           }),
         }),
       });
@@ -617,10 +624,10 @@ describe("createCheckout", () => {
 
   test.each([
     [
-      "a conflicting submission",
+      "a try another request got ahead of",
       () => prepared({ status: "error", message: "conflict" }),
-      409,
-      { _tag: "CustomerSelectionUnavailable", reason: "checkout_conflict" },
+      503,
+      { _tag: "CustomerServiceUnavailable" },
     ],
     [
       "a table taken since the quote",
@@ -633,6 +640,79 @@ describe("createCheckout", () => {
         ),
       409,
       { _tag: "CustomerSelectionUnavailable", reason: "availability_changed" },
+    ],
+    [
+      "a table taken after the earlier booking was released",
+      () =>
+        Effect.fail(
+          released(
+            new WorkspaceTableUnavailableError({
+              date: "2099-08-04",
+              reservation: { kind: "cowork", entryTier: "open-space" },
+            })
+          )
+        ),
+      409,
+      {
+        _tag: "CustomerSelectionUnavailable",
+        reason: "availability_changed",
+        earlierBookingReleased: true,
+      },
+    ],
+    [
+      "a try another request got ahead of after the earlier booking was released",
+      () => prepared(released({ status: "error", message: "conflict" })),
+      503,
+      { _tag: "CustomerServiceUnavailable", earlierBookingReleased: true },
+    ],
+    [
+      "a try another request is still making a hold for",
+      () =>
+        Effect.fail(
+          new CheckoutAttemptUnavailableError({
+            reservation: workspaceReservationFixture({}),
+            stillInProgress: true,
+          })
+        ),
+      503,
+      { _tag: "CustomerServiceUnavailable" },
+    ],
+    [
+      "a try whose reservation ended",
+      () =>
+        Effect.fail(
+          new CheckoutAttemptUnavailableError({
+            reservation: workspaceReservationFixture({}),
+          })
+        ),
+      409,
+      { _tag: "CustomerSelectionUnavailable", reason: "checkout_conflict" },
+    ],
+    [
+      "a pass that can't cover it after the earlier booking was released",
+      () => Effect.fail(released(new EntryPackUnavailableError({}))),
+      409,
+      {
+        _tag: "CustomerSelectionUnavailable",
+        reason: "availability_changed",
+        entryPackUnavailable: true,
+        earlierBookingReleased: true,
+      },
+    ],
+    [
+      "a changed price after the earlier booking was released",
+      () => Effect.fail(released(AdvertisedPriceMismatchError.inputMismatch())),
+      409,
+      { _tag: "CustomerQuoteExpired", earlierBookingReleased: true },
+    ],
+    [
+      "a provider failure after the earlier booking was released",
+      () =>
+        Effect.fail(
+          released(new DiscountProviderError({ message: "provider down" }))
+        ),
+      503,
+      { _tag: "CustomerServiceUnavailable", earlierBookingReleased: true },
     ],
     [
       "an unknown Calendar discount",

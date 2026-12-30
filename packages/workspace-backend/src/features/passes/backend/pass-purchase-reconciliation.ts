@@ -6,6 +6,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -21,7 +22,6 @@ import {
   orders,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { LatePaymentMoneyService } from "../../checkout/backend/payment/late-payment-money.service";
@@ -29,6 +29,7 @@ import { OrderPaymentHandlers } from "../../checkout/backend/payment/order-payme
 import { PaymentProviders } from "../../checkout/backend/payment/payment-provider";
 import { PaymentRefundService } from "../../checkout/backend/payment/payment-refund.service";
 import { ProviderPaymentFinalizationService } from "../../checkout/backend/payment/provider-payment-finalization.service";
+import { unpaidOutcomeColumns } from "../../checkout/backend/payment/unpaid-outcome";
 import {
   isProviderPaymentAttempt,
   toPaymentAttempt,
@@ -96,17 +97,16 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             and(
               eq(orders.kind, "pass-purchase"),
               eq(orders.paymentState, "pending"),
-              // Hosted-session abandonment cannot decide an ambiguous MIT.
+              // A renewal's charge has no hosted page to abandon. The renewal
+              // run settles it.
               notExists(
                 db
-                  .select({
-                    id: unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-                  })
-                  .from(unlimitedAutoRenewalAuthorizations)
+                  .select({ id: passPurchases.id })
+                  .from(passPurchases)
                   .where(
-                    eq(
-                      unlimitedAutoRenewalAuthorizations.scheduledOrderId,
-                      orders.id
+                    and(
+                      eq(passPurchases.id, orders.id),
+                      isNotNull(passPurchases.renewalAgreementId)
                     )
                   )
               ),
@@ -270,7 +270,7 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             orderId,
             id: paymentAttemptId,
             state: "expired",
-            failureCode: "payment_abandoned_after_provider_cutoff",
+            ...unpaidOutcomeColumns("abandoned"),
             fromAttemptStates: ["pending"],
           });
         }

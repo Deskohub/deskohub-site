@@ -5,9 +5,11 @@ import {
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
-import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  normalizedCoworkReservationOrderSchema,
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { Effect, Schema } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
@@ -39,7 +41,6 @@ import {
   type ReservationInvoiceDocument,
 } from "./invoice";
 import {
-  type ManualInvoicePayment,
   manualInvoiceInputSchema,
   normalizeManualInvoiceInput,
 } from "./manual-invoice";
@@ -172,7 +173,7 @@ export const makeOfficeInvoiceDocument = (locale: Locale): InvoiceDocument => {
 export const makeTestManualInvoiceDocument = (
   locale: Locale,
   price = "450",
-  payment: ManualInvoicePayment = {
+  payment: (typeof manualInvoiceInputSchema.Type)["payment"] = {
     status: "due",
     date: plainDateStringSchema.make("2026-09-01"),
   }

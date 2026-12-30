@@ -1,5 +1,4 @@
 import type { DotyposReservationId, DotyposTableId } from "@deskohub/dotypos";
-import { ambiguousPassDayHoldCode } from "@deskohub/workspace-domain/features/passes/pass-day-marker";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
@@ -183,7 +182,7 @@ export const makeAvailabilityClaims = (
         tier: passPurchases.tier,
         holdRequestedAt: workspaceReservations.passDayHoldRequestedAt,
         holdAmbiguous:
-          sql<boolean>`${workspaceReservations.failureCode} is not distinct from ${ambiguousPassDayHoldCode}`.as(
+          sql<boolean>`${workspaceReservations.holdOutcome} is not distinct from 'ambiguous'`.as(
             "hold_ambiguous"
           ),
         holdGeneration: workspaceReservations.passDayHoldGeneration,

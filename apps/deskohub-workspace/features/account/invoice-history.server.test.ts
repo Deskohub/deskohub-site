@@ -1,10 +1,12 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
+import { correctiveDocumentIdSchema } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import { Effect, Layer } from "effect";
 import { correctiveDocumentNumberSchema } from "@/features/accounting/corrective-document";
 import {
   type CustomerInvoiceSummary,
+  getCustomerInvoicePartiallyCreditedLabel,
   getCustomerInvoiceStatusLabel,
 } from "@/features/accounting/customer-invoice";
 import { invoiceNumberSchema } from "@/features/accounting/invoice";
@@ -132,6 +134,58 @@ describe("loadInvoiceHistory", () => {
           cancelledInvoice.id
         ),
       },
+    });
+  });
+
+  test("keeps payment status separate from partially credited label and shows credited and remaining amounts", async () => {
+    const partialCreditId = correctiveDocumentIdSchema.make(
+      "018f47d2-8f7c-7c5e-9f9a-6ef21f90cb88"
+    );
+    const partialNumber =
+      correctiveDocumentNumberSchema.make("WS-OD-2026-000018");
+    const partiallyCreditedOverdue: CustomerInvoiceSummary = {
+      ...dueInvoice,
+      paymentStatus: "overdue",
+      partialCredits: [
+        {
+          id: partialCreditId,
+          documentNumber: partialNumber,
+          issuedOn: plainDateStringSchema.make("2026-08-24"),
+          creditedAmount: { amount: "150.50", currency: "CZK" },
+        },
+      ],
+      creditedTotal: { amount: "150.50", currency: "CZK" },
+      remainingTotal: { amount: "300.00", currency: "CZK" },
+    };
+    const partiallyCreditedPaid: CustomerInvoiceSummary = {
+      ...partiallyCreditedOverdue,
+      paymentStatus: "paid",
+      dueDate: null,
+    };
+
+    const history = await loadWith(
+      Effect.succeed([partiallyCreditedOverdue, partiallyCreditedPaid])
+    );
+
+    expect(history.kind).toBe("populated");
+    if (history.kind !== "populated") return;
+    expect(history.invoices[0]?.display).toMatchObject({
+      status: getCustomerInvoiceStatusLabel("overdue", "cs-CZ"),
+      partiallyCredited: getCustomerInvoicePartiallyCreditedLabel("cs-CZ"),
+      creditedTotal: formatInvoiceTotal(
+        { amount: "150.50", currency: "CZK" },
+        "cs-CZ"
+      ),
+      remainingTotal: formatInvoiceTotal(
+        { amount: "300.00", currency: "CZK" },
+        "cs-CZ"
+      ),
+    });
+    expect(history.invoices[0]?.display.dueDate).not.toBeNull();
+    expect(history.invoices[1]?.display).toMatchObject({
+      status: getCustomerInvoiceStatusLabel("paid", "cs-CZ"),
+      partiallyCredited: getCustomerInvoicePartiallyCreditedLabel("cs-CZ"),
+      dueDate: null,
     });
   });
 

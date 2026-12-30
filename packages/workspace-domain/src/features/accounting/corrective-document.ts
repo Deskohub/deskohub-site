@@ -1,5 +1,15 @@
 import { Schema } from "effect";
 
+/** The durable identifier of a partial credit note. */
+export const correctiveDocumentIdSchema = Schema.String.check(Schema.isUUID())
+  .pipe(Schema.brand("CorrectiveDocumentId"))
+  .annotate({
+    identifier: "CorrectiveDocumentId",
+    description: "Deskohub partial credit note identifier.",
+  });
+
+export type CorrectiveDocumentId = typeof correctiveDocumentIdSchema.Type;
+
 /** A corrective document's number in its own annual series, `WS-OD-YYYY-NNNNNN`. */
 export const correctiveDocumentNumberSchema = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^WS-OD-[0-9]{4}-[0-9]{6,}$/)),

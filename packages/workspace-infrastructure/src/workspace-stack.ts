@@ -36,6 +36,8 @@ import { CloudRunDomainMapping } from "./resources/cloud-run-domain-mapping";
 import {
   alertPolicyDeclarations,
   artifactRepositoryProps,
+  dotyposRequestMetricProps,
+  dotyposRequestVolumeAlertProps,
   type InvokerGatedWorkload,
   mobileUpdatesApiReadGrant,
   mobileUpdatesBucketProps,
@@ -132,6 +134,19 @@ export const declareWorkspaceFoundation = Effect.fn(
   yield* Effect.forEach(alertPolicyDeclarations(config), ({ id, props }) =>
     Monitoring.AlertPolicy(id, props)
   );
+  const dotyposMetricProps = dotyposRequestMetricProps(config);
+  const dotyposRequests = yield* Logging.Metric(
+    "DotyposRequests",
+    dotyposMetricProps
+  );
+  yield* Monitoring.AlertPolicy("DotyposRequestVolumeAlert", {
+    ...dotyposRequestVolumeAlertProps(config, dotyposMetricProps.metricId),
+    // Monitoring validates the metric type after Logging creates it.
+    conditions: Output.map(
+      dotyposRequests.metricId,
+      (id) => dotyposRequestVolumeAlertProps(config, id).conditions
+    ),
+  });
   if (config.stage === "production") {
     const typedFailures = yield* Logging.Metric(
       "RpcTypedFailures",

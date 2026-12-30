@@ -10,19 +10,13 @@ import {
   AutomationConditionPlanning,
   emptyAutomationConditionPlan,
 } from "./automation-condition-planning.service";
-import {
-  AutomationIntakePlanning,
-  emptyAutomationIntakePlan,
-} from "./automation-intake-planning.service";
+import { AutomationIntakePlanning } from "./automation-intake-planning.service";
 import { AutomationPlanner } from "./automation-planner.service";
 import {
   AutomationSchedulePlanning,
   emptyAutomationSchedulePlan,
 } from "./automation-schedule-planning.service";
-import {
-  AutomationSendPlanning,
-  emptyAutomationSendPlan,
-} from "./automation-send-planning.service";
+import { AutomationSendPlanning } from "./automation-send-planning.service";
 import { AutomationSweepPlanning } from "./automation-sweep-planning.service";
 import {
   AutomationTimerPlanning,
@@ -55,7 +49,13 @@ const idleSweepPlanning = Layer.succeed(AutomationSweepPlanning, {
 });
 
 const idleIntakePlanning = Layer.succeed(AutomationIntakePlanning, {
-  plan: () => Effect.succeed(emptyAutomationIntakePlan),
+  plan: () =>
+    Effect.succeed({
+      withdrawnRuns: 0,
+      eventsMatched: 0,
+      eventsProcessed: 0,
+      unitsPlanned: 0,
+    }),
 });
 
 const idleTimerPlanning = Layer.succeed(AutomationTimerPlanning, {
@@ -67,7 +67,7 @@ const idleConditionPlanning = Layer.succeed(AutomationConditionPlanning, {
 });
 
 const idleSendPlanning = Layer.succeed(AutomationSendPlanning, {
-  plan: () => Effect.succeed(emptyAutomationSendPlan),
+  plan: () => Effect.succeed({ runsPlanned: 0, unitsPlanned: 0 }),
 });
 
 const idleSchedulePlanning = Layer.succeed(AutomationSchedulePlanning, {

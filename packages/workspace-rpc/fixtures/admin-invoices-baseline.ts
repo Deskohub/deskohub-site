@@ -65,6 +65,16 @@ const archiveRejected = Schema.TaggedStruct("AdminInvoiceArchiveRejected", {
   code: Schema.Literals(["not_found", "not_cancelled"]),
   message: Schema.String,
 });
+const paymentRejected = Schema.TaggedStruct("AdminInvoicePaymentRejected", {
+  code: Schema.Literals([
+    "not_found",
+    "cancelled",
+    "already_paid",
+    "payment_not_requested",
+    "payment_date_in_future",
+  ]),
+  message: Schema.String,
+});
 
 const Mutation = <S extends Schema.Top>(result: S) =>
   Schema.Struct({ result, invalidated: Schema.Array(Schema.String) });
@@ -172,6 +182,27 @@ const Cancellation = Schema.Struct({
   correctiveDocumentIssuedAt: Schema.String,
   correctiveDocumentPdfUrl: Schema.String,
   notices: Notices,
+});
+const PartialCredit = Schema.Struct({
+  id: Schema.String,
+  documentNumber: Schema.String,
+  issuedAt: Schema.String,
+  creditedAmount: Schema.String,
+  currency: Schema.String,
+  cause: Schema.Literals(["partial_credit", "customer_withdrawal"]),
+  source: Schema.Literals([
+    "admin-ui",
+    "dhw-cli",
+    "assistant",
+    "customer-withdrawal",
+  ]),
+  actor: Schema.NullOr(Schema.String),
+  pdfUrl: Schema.String,
+  notices: Notices,
+});
+const PartialCreditPdfRequest = Schema.Struct({
+  invoiceId: Schema.String,
+  creditNoteId: Schema.String,
 });
 const CustomerNotice = Schema.Literals(["owed", "not_owed"]);
 const CancellationPlan = Schema.Struct({
@@ -331,6 +362,12 @@ const schemasFor = (tag: string) => {
     case "AdminInvoices.getInvoicePdf":
     case "AdminInvoices.getInvoiceCorrectiveDocumentPdf":
       return { request: InvoiceRequest, success: Pdf, error: pdfErrors };
+    case "AdminInvoices.getInvoicePartialCreditPdf":
+      return {
+        request: PartialCreditPdfRequest,
+        success: Pdf,
+        error: pdfErrors,
+      };
     case "AdminInvoices.getInvoicePreviewPdf":
       return {
         request: Schema.Struct({ previewId: Schema.String }),
@@ -465,6 +502,27 @@ const schemasFor = (tag: string) => {
           invoicesUnavailable,
         ]),
       };
+    case "AdminInvoices.creditInvoice":
+      return {
+        request: Schema.Struct({
+          invoiceId: Schema.String,
+          amount: Schema.String,
+          confirmedCustomerNotice: Schema.Boolean,
+          requestId: Schema.optionalKey(Schema.String),
+        }),
+        success: Mutation(
+          Schema.Struct({
+            invoiceId: Schema.String,
+            outcome: Schema.Literals(["credited", "already_credited"]),
+            partialCredit: PartialCredit,
+          })
+        ),
+        error: Schema.Union([
+          invoiceNotFound,
+          cancellationRejected,
+          invoicesUnavailable,
+        ]),
+      };
     case "AdminInvoices.archiveInvoice":
       return {
         request: InvoiceRequest,
@@ -478,6 +536,25 @@ const schemasFor = (tag: string) => {
         error: Schema.Union([
           invoiceNotFound,
           archiveRejected,
+          invoicesUnavailable,
+        ]),
+      };
+    case "AdminInvoices.markInvoicePaid":
+      return {
+        request: Schema.Struct({
+          invoiceId: Schema.String,
+          paidOn: Schema.String,
+        }),
+        success: Mutation(
+          Schema.Struct({
+            invoiceId: Schema.String,
+            paidOn: Schema.String,
+            changed: Schema.Boolean,
+          })
+        ),
+        error: Schema.Union([
+          invoiceNotFound,
+          paymentRejected,
           invoicesUnavailable,
         ]),
       };

@@ -9,7 +9,10 @@ import {
   type DatabaseQueryError,
   isDatabaseQueryError,
 } from "../../../db/sql-constraint";
-import { administrationForcedPaymentCancellationFailureCode } from "../../checkout/backend/repositories/payment-lifecycle.repository";
+import {
+  administrationForcedPaymentCancellationFailureCode,
+  isCancelledOnRequest,
+} from "../../checkout/backend/repositories/payment-lifecycle.repository";
 import type { EntryPackWithdrawalCancellation } from "../../passes/backend/entry-pack-redemption";
 import {
   canCancelReservation,
@@ -370,10 +373,11 @@ export class ReservationCancellation extends Context.Service<
           }
           const forcedPendingPayment =
             current.paymentState === "pending" && input.force === true;
+          // A retry finds the payment already cancelled by the forced claim.
           const administrationForceCancellation =
             forcedPendingPayment ||
-            current.failureCode ===
-              administrationForcedPaymentCancellationFailureCode;
+            (current.paymentState === "cancelled" &&
+              isCancelledOnRequest(current));
           if (
             !canCancelReservation(
               current,

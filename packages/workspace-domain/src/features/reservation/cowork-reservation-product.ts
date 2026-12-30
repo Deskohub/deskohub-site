@@ -1,5 +1,5 @@
 import * as m from "@deskohub/i18n/paraglide/messages";
-import { Match, Schema, SchemaGetter } from "effect";
+import { Match, Schema } from "effect";
 import {
   getCoworkTierWorkstationAddon,
   getWorkspaceProductByTier,
@@ -362,22 +362,3 @@ export const normalizeCoworkReservationProduct = (
     ),
     Match.exhaustive
   );
-
-const decodeCoworkReservationProductInput = Schema.decodeUnknownSync(
-  coworkReservationProductInputSchema
-);
-
-export const coworkReservationProductSchema =
-  coworkReservationProductInputSchema
-    .check(Schema.makeFilter(getCoworkReservationProductIssues))
-    .pipe(
-      Schema.decodeTo(normalizedCoworkReservationProductSchema, {
-        decode: SchemaGetter.transform(normalizeCoworkReservationProduct),
-        encode: SchemaGetter.transform(decodeCoworkReservationProductInput),
-      })
-    )
-    .annotate({
-      identifier: "CoworkReservationProduct",
-      description:
-        "Cowork product selection validated and normalized by entry tier.",
-    });

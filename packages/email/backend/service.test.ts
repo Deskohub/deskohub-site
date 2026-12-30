@@ -12,6 +12,7 @@ import {
   type EmailMessage,
   type EmailProviderConfig,
 } from "../types/email.types";
+import type { EmailProvider } from "./capabilities";
 import {
   EmailDeliveryObserver,
   type EmailDeliveryObserver as EmailDeliveryObserverShape,
@@ -23,7 +24,6 @@ import { type EmailProviderChains, EmailProviders } from "./email-providers";
 import { NetworkError } from "./network-error";
 import {
   EmailConfigTag,
-  type EmailProvider,
   type EmailSendError,
   EmailServiceError,
   EmailServiceTag,

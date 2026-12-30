@@ -53,29 +53,12 @@ const paymentDocument = Schema.Struct({
 /**
  * The current payment-submit documents in each language. A pass purchase
  * accepts them in its own language, which only the backend reads.
- * `unlimitedAutoRenewalOffered` is ignored: the backend decides that release
- * itself, and older websites still send it.
  */
 const PassCheckoutTerms = Schema.Array(
   Schema.Struct({
     locale,
     termsAndConditions: paymentDocument,
     operatingRules: paymentDocument,
-    unlimitedAutoRenewalOffered: Schema.optionalKey(Schema.Boolean),
-  })
-);
-
-/**
- * The backend decides its release switches itself and ignores these answers,
- * which websites from before that still send.
- */
-const release = Schema.optionalKey(
-  Schema.Struct({
-    coworkPasses: Schema.Boolean,
-    calendarSales: Schema.Boolean,
-    customerDiscounts: Schema.Boolean,
-    discountCodes: Schema.Boolean,
-    referrals: Schema.Boolean,
   })
 );
 
@@ -86,7 +69,6 @@ const BuyerProfile = Schema.Struct({
 });
 
 const BeginEntryPackCheckoutRequest = Schema.Struct({
-  release,
   terms: PassCheckoutTerms,
   orderId,
   locale,
@@ -105,7 +87,6 @@ const BeginEntryPackCheckoutRequest = Schema.Struct({
 });
 
 const BeginUnlimitedCheckoutRequest = Schema.Struct({
-  release,
   terms: PassCheckoutTerms,
   orderId,
   locale,
@@ -125,7 +106,6 @@ const BeginUnlimitedCheckoutRequest = Schema.Struct({
 });
 
 const RepricePassCheckoutRequest = Schema.Struct({
-  release,
   terms: PassCheckoutTerms,
   orderId,
   productKind,
@@ -135,7 +115,6 @@ const RepricePassCheckoutRequest = Schema.Struct({
 });
 
 const PayPassCheckoutRequest = Schema.Struct({
-  release,
   terms: PassCheckoutTerms,
   provider: Schema.Literals(["nexi", "mock", "fallback"]),
   orderId,
@@ -216,6 +195,8 @@ const Refusal = [
     reason: purchaseErrorReason,
     /** The buyer's newer Unlimited purchase ended this one. */
     replacedByNewerPurchase: Schema.optionalKey(Schema.Literal(true)),
+    /** The payment page couldn't be opened; paying again asks for it anew. */
+    paymentPageUnavailable: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({ status: Schema.Literal("signed_out") }),
 ] as const;
@@ -326,6 +307,8 @@ const ended = <Status extends "cancelled" | "expired" | "failed">(
   Schema.Struct({
     status: Schema.Literal(status),
     ...passDetails,
+    /** The declined order can still be paid with another card at the provider. */
+    paymentPageOpen: Schema.optionalKey(Schema.Literal(true)),
     retryPath: Schema.optionalKey(Schema.NonEmptyString),
     priorPaymentAttemptId: Schema.optionalKey(Schema.NonEmptyString),
   });

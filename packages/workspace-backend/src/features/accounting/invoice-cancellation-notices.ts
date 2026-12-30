@@ -1,3 +1,4 @@
+import type { CorrectiveDocumentId } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Context, type Effect } from "effect";
@@ -19,9 +20,22 @@ export interface IInvoiceCancellationNotices {
     InvoiceEmailDeliveryError
   >;
   /**
-   * Claims and sends the customer's notice when the invoice is cancelled and
-   * its original customer email was accepted after the cancellation was
-   * recorded. Does nothing otherwise.
+   * Sends the partial-credit notices claimed for one partial credit note,
+   * attaching its corrective PDF, and records each outcome on its notice
+   * ledger.
+   */
+  readonly deliverPartialCredit?: (input: {
+    readonly invoiceId: InvoiceId;
+    readonly partialCreditId: CorrectiveDocumentId;
+    readonly claims: readonly InvoiceNoticeClaim[];
+  }) => Effect.Effect<
+    { readonly changed: boolean; readonly notices: InvoiceNoticeSummary },
+    InvoiceEmailDeliveryError
+  >;
+  /**
+   * Claims and sends the customer's notice when the invoice is cancelled or
+   * has partial credit notes and its original customer email was accepted
+   * after those corrective documents were recorded. Does nothing otherwise.
    */
   readonly ensureOwed: (
     invoiceId: InvoiceId
@@ -29,9 +43,9 @@ export interface IInvoiceCancellationNotices {
 }
 
 /**
- * Cancellation notice delivery over the notice ledger. Each notice is an
- * email with the corrective document attached, rendered by the host, so the
- * host provides it.
+ * Cancellation and partial-credit notice delivery over the notice ledgers.
+ * Each notice is an email with the corrective document attached, rendered by
+ * the host, so the host provides it.
  */
 export class InvoiceCancellationNotices extends Context.Service<
   InvoiceCancellationNotices,

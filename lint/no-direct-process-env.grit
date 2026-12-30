@@ -1,22 +1,29 @@
 engine biome(1.0)
 language js(typescript, jsx)
 
+// The website reads `@/env`; the backend and its API host read Effect
+// `Config`, so whoever runs them can supply the settings. There this also rejects
+// the environment as a whole, such as `{ ...process.env }` or `const { X } = process.env`.
 file($name, $body) where {
-  $name <: r".*apps/deskohub-workspace/(?:app|db|features|shared)/.*\.(?:ts|tsx)$|.*apps/deskohub-workspace/proxy\.ts$",
+  $name <: r".*apps/deskohub-workspace/(?:app|db|features|shared)/.*\.(?:ts|tsx)$|.*apps/deskohub-workspace/proxy\.ts$|.*(?:apps/deskohub-workspace-api|packages/workspace-backend)/src/.*\.(?:ts|tsx)$",
   not $name <: r".*\.(?:test|test-utils)\.(?:ts|tsx)$",
   not $name <: r".*apps/deskohub-workspace/shared/backend/logging/censorship\.ts$",
   not $name <: r".*apps/deskohub-workspace/shared/testing/.*",
-  $body <: r"(?s).*\bprocess\b.*",
+  $body <: r"(?s).*(?:\bprocess\b|\bBun\b).*",
   $body <: contains bubble {
     or {
       `process.env.$property` as $access where {
         $property <: not `NODE_ENV`
       },
-      `process.env[$_]` as $access
+      `process.env[$_]` as $access,
+      or { `process.env`, `Bun.env` } as $access where {
+        $filename <: r".*(?:apps/deskohub-workspace-api|packages/workspace-backend)/src/.*",
+        not $access <: within or { `process.env.$_`, `process.env[$_]` }
+      }
     } where {
       register_diagnostic(
         span = $access,
-        message = "Use the typed Workspace env from '@/env'; direct process.env access belongs only in the environment adapter or test setup.",
+        message = "Use the typed Workspace env from '@/env', or Effect Config in the backend; direct process.env access belongs only in the environment adapter or test setup.",
         severity = "error"
       )
     }

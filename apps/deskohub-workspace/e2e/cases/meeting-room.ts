@@ -4,16 +4,14 @@ import type {
   DotyposReservationId,
   DotyposTable,
 } from "@deskohub/dotypos";
-import { Effect } from "effect";
-import { HttpClient } from "effect/http";
 import {
   getWorkspaceTableOccupancyById,
-  workspaceBookingSeatCount,
-} from "@/features/checkout/backend/reservation/workspace-table-occupancy";
-import {
   hasAvailableWorkspaceTableCandidate,
-  workspaceMeetingRoomReservationTableTag,
-} from "@/features/checkout/backend/reservation/workspace-table-selection";
+} from "@deskohub/workspace-backend/features/checkout/backend/reservation/workspace-table-occupancy.test-utils";
+import { Effect } from "effect";
+import { HttpClient } from "effect/http";
+import { workspaceBookingSeatCount } from "@/features/checkout/backend/reservation/workspace-table-occupancy";
+import { workspaceMeetingRoomReservationTableTag } from "@/features/checkout/backend/reservation/workspace-table-selection";
 import { getWorkspaceMeetingRoomPriceForDuration } from "@/features/checkout/product-catalog";
 import {
   isMeetingRoomWholeDayReservationDuration,
@@ -230,7 +228,7 @@ export const makeMeetingRoomE2ECases = ({
           );
         },
         id: "checkout-meeting-room-paid-one-hour",
-        timeoutMs: config.timeouts.checkoutCase,
+        timeoutMs: config.timeouts.paidCheckoutCase,
       },
       {
         checkoutStates: [zeroTotalState],
@@ -344,7 +342,7 @@ export const makeMeetingRoomE2ECases = ({
             )
           ),
         id: "checkout-meeting-room-paid-whole-day",
-        timeoutMs: config.timeouts.checkoutCase,
+        timeoutMs: config.timeouts.paidCheckoutCase,
       },
     ];
   });

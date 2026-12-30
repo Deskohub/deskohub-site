@@ -1,11 +1,11 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import {
-  getBookedOfficePeople,
-  InviteeEmail,
-  type ValidOfficePeople,
-} from "@deskohub/workspace-domain/features/office/office-people";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  getBookedReservationPeople,
+  InviteeEmail,
+  type ValidReservationPeople,
+} from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { censorDatabaseQueryError } from "@deskohub/workspace-telemetry/censorship";
 import {
@@ -78,7 +78,7 @@ interface SealedInvitee {
  * it beside the reservation row: `contactAttends` goes on the reservation,
  * each invitee becomes a row.
  */
-export interface SealedOfficePeople {
+export interface SealedReservationPeople {
   readonly contactAttends: boolean;
   readonly retainUntil: Temporal.Instant;
   readonly invitees: ReadonlyArray<SealedInvitee>;
@@ -88,8 +88,8 @@ export interface SealedOfficePeople {
  * Seals a validated people list under the active key. `accessEndsAt` is the
  * end of the booking's access; the address is kept 30 days past it.
  */
-export const sealOfficePeople = Effect.fn("reservationInvitees.seal")(
-  function* (people: ValidOfficePeople, accessEndsAt: Temporal.Instant) {
+export const sealReservationPeople = Effect.fn("reservationInvitees.seal")(
+  function* (people: ValidReservationPeople, accessEndsAt: Temporal.Instant) {
     const keys = yield* ReservationInviteeEmailKeys;
     const key = keys.active;
     return {
@@ -102,7 +102,7 @@ export const sealOfficePeople = Effect.fn("reservationInvitees.seal")(
           emailLookupKey: keys.digest(key, email).digest,
         })
       ),
-    } satisfies SealedOfficePeople;
+    } satisfies SealedReservationPeople;
   }
 );
 
@@ -111,9 +111,9 @@ export const sealOfficePeople = Effect.fn("reservationInvitees.seal")(
  * The statement binds the address and its key, so it runs untraced and a
  * failure leaves with its parameters censored.
  */
-export const recordOfficeInvitees = Effect.fnUntraced(function* (
+export const recordReservationInvitees = Effect.fnUntraced(function* (
   reservationId: WorkspaceReservationId,
-  people: SealedOfficePeople,
+  people: SealedReservationPeople,
   firstPosition = 0
 ) {
   if (people.invitees.length === 0) return [];
@@ -138,7 +138,7 @@ export const recordOfficeInvitees = Effect.fnUntraced(function* (
 });
 
 /** Deletes a reservation's invitee rows in the caller's transaction. */
-export const deleteOfficeInvitees = Effect.fnUntraced(function* (
+export const deleteReservationInvitees = Effect.fnUntraced(function* (
   reservationId: WorkspaceReservationId
 ) {
   const { db } = yield* WorkspaceTransaction;
@@ -179,7 +179,7 @@ export const getBookedPeopleQuery = (
   reservation: Pick<
     WorkspaceReservation,
     | "id"
-    | "officeContactAttends"
+    | "reservationContactAttends"
     | "reservationDetails"
     | "paymentState"
     | "reservationState"
@@ -188,7 +188,7 @@ export const getBookedPeopleQuery = (
   const details = reservation.reservationDetails;
   return {
     id: reservation.id,
-    officeContactAttends: reservation.officeContactAttends,
+    reservationContactAttends: reservation.reservationContactAttends,
     paidAndConfirmed:
       reservation.paymentState === "paid" &&
       reservation.reservationState === "confirmed",
@@ -199,7 +199,7 @@ export const getBookedPeopleQuery = (
 };
 
 /** Who is coming to a reservation, as its booker sees them. */
-export interface BookedOfficePeople {
+export interface BookedReservationPeople {
   readonly contactAttends: boolean;
   readonly invitees: ReadonlyArray<
     ReservationInvitee & { readonly email: InviteeEmail }
@@ -215,7 +215,7 @@ export interface IReservationInvitees {
   readonly findBookedPeople: (
     reservation: ReturnType<typeof getBookedPeopleQuery>
   ) => Effect.Effect<
-    Option.Option<BookedOfficePeople>,
+    Option.Option<BookedReservationPeople>,
     ReservationInviteeStorageError
   >;
   /** The reservation's invitees in list order, addresses opened. */
@@ -255,9 +255,6 @@ export interface IReservationInvitees {
     readonly invitationRecipient?: ReservationInviteeId;
     readonly sentAt: Temporal.Instant;
   }) => Effect.Effect<boolean, ReservationInviteeStorageError>;
-  readonly deleteForReservation: (
-    reservationId: WorkspaceReservationId
-  ) => Effect.Effect<void, ReservationInviteeStorageError>;
   /**
    * Rows due for the retention purge at `now`, at most `limit`: past the
    * later of `retain_until` and 30 Prague days after a rescheduled access
@@ -446,26 +443,31 @@ export class ReservationInvitees extends Context.Service<
       return ReservationInvitees.of({
         findBookedPeople: Effect.fnUntraced(function* ({
           id,
-          officeContactAttends,
+          reservationContactAttends,
           seats,
           kind,
           paidAndConfirmed,
         }) {
-          if (officeContactAttends === null) return Option.none();
+          if (reservationContactAttends === null) return Option.none();
 
           if (kind === "table" && paidAndConfirmed) {
             const invitees = yield* listForReservation(id);
             return invitees.every(
-              (invitee): invitee is BookedOfficePeople["invitees"][number] =>
+              (
+                invitee
+              ): invitee is BookedReservationPeople["invitees"][number] =>
                 invitee.email !== null
             )
-              ? Option.some({ contactAttends: officeContactAttends, invitees })
+              ? Option.some({
+                  contactAttends: reservationContactAttends,
+                  invitees,
+                })
               : Option.none();
           }
 
           if (seats === undefined) return Option.none();
-          return getBookedOfficePeople({
-            contactAttends: officeContactAttends,
+          return getBookedReservationPeople({
+            contactAttends: reservationContactAttends,
             seats,
             invitees: yield* listForReservation(id),
             kind,
@@ -587,22 +589,6 @@ export class ReservationInvitees extends Context.Service<
               storageError("write", "A guest notice could not be recorded.")
             )
           ),
-        deleteForReservation: (reservationId) =>
-          db
-            .delete(reservationInvitees)
-            .where(
-              eq(reservationInvitees.workspaceReservationId, reservationId)
-            )
-            .pipe(
-              Effect.asVoid,
-              Effect.mapError(
-                storageError(
-                  "write",
-                  "Invitee rows could not be deleted.",
-                  reservationId
-                )
-              )
-            ),
         listDue: Effect.fn("reservationInvitees.listDue")(
           function* ({ now, limit }) {
             const paid = or(

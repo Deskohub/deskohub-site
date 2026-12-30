@@ -49,7 +49,6 @@ import { ReservationAccessAdministration } from "../administration/reservation-a
 import { ReservationAdministrationService } from "../administration/reservation-administration.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { AdministratorRoster } from "../administrators/backend/administrator-roster.service";
-import { LegacyAdministratorBackfill } from "../administrators/backend/legacy-administrator-backfill.service";
 import { WorkspaceCheckoutAccessCodeService } from "../checkout/backend/access-code.service";
 import { CheckoutAnalyticsLive } from "../checkout/backend/analytics/checkout-analytics-live";
 import { FulfillmentLedger } from "../checkout/backend/fulfillment/fulfillment-ledger.repository";
@@ -70,8 +69,6 @@ import { PassWithdrawalAdministration } from "../passes/admin/pass-withdrawal-ad
 import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
 import { ReservationCancellation } from "../reservation/backend/reservation-cancellation.service";
-import { ReservationProductDetailsBackfill } from "../reservation/backend/reservation-product-details-backfill.service";
-import { ReservationWithdrawalContracts } from "../reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals } from "../reservation/backend/reservation-withdrawals";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -84,10 +81,7 @@ import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.
 import { WithdrawableContractFamilies } from "../withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
-import {
-  withdrawalContractReaderFamilies,
-  withdrawalContractReaders,
-} from "../withdrawal/backend/withdrawal-contract-readers";
+import { withdrawalContractReaders } from "../withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalEmails } from "../withdrawal/backend/withdrawal-emails.service";
 import { WithdrawalRecording } from "../withdrawal/backend/withdrawal-recording";
 import { AdministrationActionLog } from "./administration-action-log.service";
@@ -304,24 +298,15 @@ const withdrawals = WithdrawalService.Default.pipe(
         Layer.provide(
           Layer.mergeAll(
             ReservationWithdrawals.Default.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  reservationCancellation,
-                  ReservationWithdrawalContracts.ForProvidedDotypos
-                )
-              ),
-              Layer.provide(ContainerDotypos)
+              Layer.provide(reservationCancellation)
             ),
             EntryPackWithdrawals.Default.pipe(
-              Layer.provide(reservationCancellation),
-              Layer.provide(reservationService),
-              Layer.provide(AccountingStorage.Live)
+              Layer.provide(reservationCancellation)
             ),
             UnlimitedPassWithdrawals.Default.pipe(
-              Layer.provide(AccountingStorage.Live),
               Layer.provide(ContainerDotypos)
             )
-          ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+          ).pipe(Layer.provide(InvoiceCancellationService.LiveOverDatabase))
         )
       ),
       WithdrawalRecording.Default.pipe(
@@ -380,13 +365,7 @@ export const provideAdminApiContainerServices =
           Layer.provide(ContainerDotypos)
         )
       ),
-      Layer.provide(
-        ReservationProductDetailsBackfill.Default.pipe(
-          Layer.provide(ContainerDotypos)
-        )
-      ),
       Layer.provide(AdministratorRoster.Default),
-      Layer.provide(LegacyAdministratorBackfill.Live),
       Layer.provide(accessAdministration(process)),
       Layer.provide(
         Layer.mergeAll(

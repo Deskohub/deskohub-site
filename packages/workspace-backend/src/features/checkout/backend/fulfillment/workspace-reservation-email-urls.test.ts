@@ -14,9 +14,9 @@ import {
 } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
-import { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { reservationInviteeIdSchema } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import {
   reservationAccessTokenQueryParam,
   reservationAccessTokenSchema,
@@ -497,46 +497,78 @@ describe("reservation email URLs follow the active ConfigProvider", () => {
     for (const url of Object.values(ordinary)) expectBeta(url);
   });
 
-  test("uses the active ConfigProvider even when a single built service instance serves two scopes", async () => {
-    const [alpha, beta] = await Effect.runPromise(
-      Effect.gen(function* () {
-        const invitations = yield* ReservationInvitations;
-        const first = yield* invitations
-          .renderNotice({
-            reservation,
-            invitee,
-            kind: "invitation",
-            noticeId: "shared-instance-alpha",
-          })
-          .pipe(Effect.provide(configLayer(previewWithBypass)));
-        const second = yield* invitations
-          .renderNotice({
-            reservation,
-            invitee,
-            kind: "invitation",
-            noticeId: "shared-instance-beta",
-          })
-          .pipe(Effect.provide(configLayer(productionWithBypass)));
-        return [first, second] as const;
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(makeInvitationsLayer(), configLayer(previewWithBypass))
+  const teamTable: WorkspaceReservationDetails = {
+    ...reservation,
+    reservationDetails: { kind: "table", seats: 3, durationMinutes: 30 },
+    reservedUntil: reservation.reservedFrom.add({ minutes: 30 }),
+    placement: { table: { mode: "assigned", name: "Blue Table" } },
+  };
+
+  test.each([
+    ["office", "invitation"],
+    ["table", "invitation"],
+    ["table", "restoration"],
+    ["table", "cancellation"],
+  ] as const)(
+    "uses the active deployment for %s %s emails on a shared invitation service",
+    async (product, kind) => {
+      const [alpha, beta] = await Effect.runPromise(
+        Effect.gen(function* () {
+          const invitations = yield* ReservationInvitations;
+          const notice = (noticeId: string) =>
+            invitations.renderNotice({
+              reservation: product === "table" ? teamTable : reservation,
+              invitee,
+              kind,
+              noticeId,
+              ...(kind === "restoration" && {
+                restoredAccess: "link" as const,
+              }),
+            });
+          return yield* Effect.all(
+            [
+              notice("shared-instance-alpha").pipe(
+                Effect.provide(configLayer(previewWithBypass))
+              ),
+              notice("shared-instance-beta").pipe(
+                Effect.provide(configLayer(productionWithBypass))
+              ),
+            ],
+            { concurrency: "unbounded" }
+          );
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              makeInvitationsLayer(),
+              configLayer(previewWithBypass)
+            )
+          )
         )
-      )
-    );
+      );
 
-    const alphaUrl = requireUrlByPath(
-      alpha,
-      `/cs-CZ/reservation/access/${reservationId}`
-    );
-    const betaUrl = requireUrlByPath(
-      beta,
-      `/cs-CZ/reservation/access/${reservationId}`
-    );
-    expectAlpha(alphaUrl);
-    expect(alpha.metadata?.deploymentEnvironment).toBe("preview");
+      expect(alpha.metadata?.deploymentEnvironment).toBe("preview");
+      expect(beta.metadata?.deploymentEnvironment).toBe("production");
+      if (kind === "cancellation") {
+        for (const message of [alpha, beta]) {
+          expect(
+            extractUrls(message).some((url) =>
+              url.searchParams.has(reservationInvitationTokenQueryParam)
+            )
+          ).toBe(false);
+        }
+        return;
+      }
+      const alphaUrl = requireUrlByPath(
+        alpha,
+        `/cs-CZ/reservation/access/${reservationId}`
+      );
+      const betaUrl = requireUrlByPath(
+        beta,
+        `/cs-CZ/reservation/access/${reservationId}`
+      );
+      expectAlpha(alphaUrl);
 
-    expectEmailTarget(betaUrl, "https://workspace.deskohub.test");
-    expect(beta.metadata?.deploymentEnvironment).toBe("production");
-  });
+      expectEmailTarget(betaUrl, "https://workspace.deskohub.test");
+    }
+  );
 });

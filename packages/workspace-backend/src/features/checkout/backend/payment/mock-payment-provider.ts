@@ -38,7 +38,11 @@ export const isMockPaymentCapability = Schema.is(mockPaymentCapabilitySchema);
 const hashCapability = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 
-const hasMatchingCapability = (session: MockPaymentSession, token: string) =>
+const hasMatchingCapability = (
+  session: MockPaymentSession,
+  token: string | null
+) =>
+  token !== null &&
   isMatchingSecret(hashCapability(token), session.capabilityHash);
 
 const hasPaymentActivity = (session: MockPaymentSession) =>
@@ -128,7 +132,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
   });
 
   const prepareSession = Effect.fn("mockPayment.prepareSession")(function* (
-    input: PaymentSessionInput
+    input: PaymentSessionInput & { readonly providerOrderId?: string }
   ) {
     const { email } = input.customer;
     if (
@@ -142,7 +146,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
       });
     }
 
-    const providerOrderId = `mock-${randomUUID()}`;
+    const providerOrderId = input.providerOrderId ?? `mock-${randomUUID()}`;
     const securityToken = randomBytes(32).toString("hex");
     const hostedPage = yield* Effect.try({
       try: () => new URL(mockHostedPaymentPath, input.resultUrl),

@@ -31,16 +31,6 @@ export interface ReservationInvoiceStanding {
   readonly customerNotice: "owed" | "not_owed";
 }
 
-const getCancellationCause = (row: {
-  readonly cancelled: unknown;
-  readonly cancelledWithReservation: unknown;
-}): InvoiceCancellationCause | null => {
-  if (row.cancelled !== true) return null;
-  return row.cancelledWithReservation === true
-    ? "reservation_cancellation"
-    : "invoice_cancellation";
-};
-
 /**
  * Reads the reservation's latest invoice without decrypting it; `null`
  * without one. A plain query on the joining client: it runs inside or
@@ -54,23 +44,8 @@ export const readReservationInvoiceStanding = (
     .select({
       id: invoices.id,
       invoiceNumber: invoices.invoiceNumber,
-      cancelled: exists(
-        db
-          .select({ invoiceId: invoiceCancellations.invoiceId })
-          .from(invoiceCancellations)
-          .where(eq(invoiceCancellations.invoiceId, invoices.id))
-      ),
-      cancelledWithReservation: exists(
-        db
-          .select({ invoiceId: invoiceCancellations.invoiceId })
-          .from(invoiceCancellations)
-          .where(
-            and(
-              eq(invoiceCancellations.invoiceId, invoices.id),
-              eq(invoiceCancellations.cause, "reservation_cancellation")
-            )
-          )
-      ),
+      cancellationCause: invoiceCancellations.cause,
+      cancellationWithdrawalId: invoiceCancellations.withdrawalId,
       archived: exists(
         db
           .select({ invoiceId: invoiceArchives.invoiceId })
@@ -96,6 +71,10 @@ export const readReservationInvoiceStanding = (
       ),
     })
     .from(invoices)
+    .leftJoin(
+      invoiceCancellations,
+      eq(invoiceCancellations.invoiceId, invoices.id)
+    )
     .where(and(eq(invoices.workspaceReservationId, reservationId), isChainTail))
     .limit(1)
     .pipe(
@@ -104,8 +83,11 @@ export const readReservationInvoiceStanding = (
           ? {
               id: invoiceIdSchema.make(row.id),
               invoiceNumber: row.invoiceNumber,
-              state: row.cancelled === true ? "cancelled" : "live",
-              cancellationCause: getCancellationCause(row),
+              state: row.cancellationCause !== null ? "cancelled" : "live",
+              cancellationCause:
+                row.cancellationWithdrawalId !== null
+                  ? "customer_withdrawal"
+                  : row.cancellationCause,
               archived: row.archived === true,
               customerNotice:
                 row.customerNoticeOwed === true ? "owed" : "not_owed",
@@ -116,9 +98,10 @@ export const readReservationInvoiceStanding = (
 
 /**
  * Whether restoring the reservation issues a replacement for its latest
- * invoice: the invoice was cancelled with the reservation. A credit note is
- * never undone, so the restored reservation gets a new invoice instead; one
- * an administrator cancelled on its own stays without a replacement.
+ * invoice: the invoice was cancelled with the reservation by an operator. A
+ * credit note is never undone, so the restored reservation gets a new invoice
+ * instead; one cancelled on its own or by a customer withdrawal stays without
+ * a replacement.
  */
 export const isInvoiceReplacedOnRestoration = (
   standing: ReservationInvoiceStanding | null

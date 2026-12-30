@@ -125,7 +125,8 @@ export const planAgentBookingCase = ({
         ),
       id: agentBookingCaseId,
       // Checkout plus two consent rounds and the agent's MCP calls.
-      timeoutMs: config.timeouts.checkoutCase + config.timeouts.customerMcpCase,
+      timeoutMs:
+        config.timeouts.paidCheckoutCase + config.timeouts.customerMcpCase,
     };
   });
 

@@ -44,11 +44,10 @@ export const referralOverviewWithTransport = Effect.fnUntraced(function* (
   if (transport === "local") return yield* accountReferralOverview(account);
 
   const caller = yield* referralCaller(baseLocale);
-  const released = yield* ReferralReleaseGate.isOpen;
   const summary = yield* withWorkspaceRpcClient(
     caller,
     preview,
-    (client) => client.referralAccountSummary({ released, ...account }),
+    (client) => client.referralAccountSummary(account),
     "protected-reservation"
   ).pipe(revalidateInvalidatedTagsAfterResponse);
   return yield* formatReferralOverview(summary);
@@ -79,7 +78,7 @@ export const acknowledgeReferralNoticeWithTransport = Effect.fnUntraced(
     return yield* withWorkspaceRpcClient(
       caller,
       preview,
-      (client) => client.acknowledgeSignupReferralNotice({ released: true }),
+      (client) => client.acknowledgeSignupReferralNotice(),
       "protected-reservation"
     ).pipe(Effect.flatMap(updateInvalidatedTags));
   },

@@ -1005,7 +1005,10 @@ test("marks the claim failed when Dotypos or the local record fails", async () =
   const recordFailed = await cancelWith({
     current: {
       ...cancellableReservation,
-      failureCode: "admin_forced_payment_cancellation",
+      reservationState: "cancellation_failed",
+      cancellationCause: "operator",
+      paymentState: "cancelled",
+      failureCode: "renamed_code",
     },
     completeRequestedCancellation: () => Effect.fail(writeConflict),
     markRequestedCancellationFailed,
@@ -1022,7 +1025,10 @@ test("marks the claim failed when Dotypos or the local record fails", async () =
   });
 
   await cancelWith({
-    current: cancellableReservation,
+    current: {
+      ...cancellableReservation,
+      failureCode: "admin_forced_payment_cancellation",
+    },
     completeRequestedCancellation: () => Effect.fail(writeConflict),
     markRequestedCancellationFailed,
   });

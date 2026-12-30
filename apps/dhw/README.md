@@ -22,7 +22,7 @@ Operators may read:
 - customers, their Workspace reservation history, and their reservations per day over the last year;
 - discount definitions, codes, scheduled sales, and the Dotypos discount groups;
 - invoice creation defaults, and a rendered preview of an invoice before it's created;
-- issued invoices and their PDFs, including cancelled invoices with their credit notes and notice states, and cancelled invoices hidden from the dashboard, which a list shows only on request;
+- issued invoices and their PDFs, including partially credited and cancelled invoices with their credit notes and notice states, and cancelled invoices hidden from the dashboard, which a list shows only on request;
 - email campaigns, their per-locale texts in Czech, English, German, Ukrainian, Slovak, Vietnamese, and Hindi, current recipients, and delivery status;
 - saved campaign audiences and email templates, including rendered template previews, and the inbox that receives test emails;
 - automated campaigns: their flow, activation readiness, dry runs, published versions, runs with their timelines and counts, and the automation engine's health;
@@ -47,7 +47,9 @@ Operators may:
 - retry a customer's held-up pass withdrawal with `dhw passes retry-withdrawal <pass-id>`, which can send its emails and cancel the pass's bookings in Dotypos;
 - finish a reservation that was cancelled only in Dotypos with `dhw reservations cancel`, which changes nothing in Dotypos. When it asks whether the booking was cancelled before the booked day ended, answer with `--cancelled-in-time yes` or `no`: `yes` returns the Entry pack entry that paid for it;
 - retry an invoice email that is missing or failed. For 24 hours the email provider refuses to repeat an email it already accepted if its content has changed since; the command then says so, because the recipient most likely has the first one;
+- issue a partial credit note against a live invoice with `dhw invoices credit <invoice-id> --amount <decimal>` (and download it with `dhw invoices download <invoice-id> --credit-note <credit-note-id>`);
 - cancel an invoice with a credit note. The confirmation says when the customer, who already received the invoice, will be emailed a cancellation notice, when the invoice's reservation is cancelled with it, and when the invoice bills an active pass, which stays active; the cancellation is refused if the notice or the reservation changed since. Cancelling a reservation cancels its invoice the same way, and its confirmation says so;
+- mark a manual invoice issued as unpaid as paid on a given date, which can't be undone and doesn't notify the customer;
 - hide a cancelled invoice from the dashboard, which can't be undone; it stays readable here;
 - retry a cancelled invoice's failed cancellation notices, which never sends the invoice email again;
 - grant an account the administrator role, or revoke another account's role;

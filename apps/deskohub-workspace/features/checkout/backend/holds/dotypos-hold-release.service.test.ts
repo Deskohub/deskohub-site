@@ -3,9 +3,11 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import {
   DotyposRejected,
+  type DotyposReservation,
   DotyposReservationIdSchema,
   DotyposService,
   DotyposUnavailable,
+  DotyposUncertain,
   DotyposVersionConflict,
 } from "@deskohub/dotypos";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
@@ -49,6 +51,7 @@ const release = async (input: {
   readonly failureCode?:
     | "dotypos_cancel_failed"
     | "checkout_supersession_cancel_failed";
+  readonly isStaffs?: (booking: DotyposReservation) => boolean;
   readonly reservations?: Partial<
     typeof WorkspaceReservationRepository.Service
   >;
@@ -67,6 +70,7 @@ const release = async (input: {
         ),
         liveStatus: input.liveStatus,
         failureCode: input.failureCode ?? "dotypos_cancel_failed",
+        ...(input.isStaffs && { isStaffs: input.isStaffs }),
       })
     );
   }).pipe(
@@ -157,7 +161,7 @@ describe("DotyposHoldRelease.release", () => {
       [
         "span dotyposHoldRelease.release",
         "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=checkout_supersession_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=checkout_supersession_cancel_failed)",
       ]
     `);
   });
@@ -174,7 +178,7 @@ describe("DotyposHoldRelease.release", () => {
       [
         "span dotyposHoldRelease.release",
         "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=checkout_supersession_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=checkout_supersession_cancel_failed)",
       ]
     `);
   });
@@ -190,7 +194,7 @@ describe("DotyposHoldRelease.release", () => {
       [
         "span dotyposHoldRelease.release",
         "call dotypos.cancelReservation(dotypos-reservation-id)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=dotypos_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=dotypos_cancel_failed)",
       ]
     `);
   });
@@ -223,7 +227,7 @@ describe("DotyposHoldRelease.release", () => {
         "span dotyposHoldRelease.release",
         "call dotypos.getReservationWithoutCustomer(dotypos-reservation-id)",
         "call dotypos.setReservationStatusIfMatches(reservationId=dotypos-reservation-id, expectedBooking=<Object>, expectedNoteLine=Synthetic hold, expectedCurrentStatus=NEW, status=CANCELLED)",
-        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, failureCode=dotypos_cancel_failed)",
+        "call reservations.markCancellationFailed(id=reservation-id, claimedAt=<Instant>, holdOutcome=null, failureCode=dotypos_cancel_failed)",
         "Error Reservation cancellation failure marker failed (orderId=reservation-id, failureCode=dotypos_cancel_failed, cause=<EffectDrizzleQueryError>) {} in dotyposHoldRelease.release",
       ]
     `);
@@ -294,5 +298,221 @@ describe("DotyposHoldRelease.release", () => {
       "getReservationWithoutCustomer",
       "markCancellationFailed",
     ]);
+  });
+
+  describe("on the nightly retry (isStaffs)", () => {
+    const neverStaffs = () => false;
+
+    const recordMarker = () => {
+      const markCancellationFailed = mock<
+        typeof WorkspaceReservationRepository.Service.markCancellationFailed
+      >(() => Effect.void);
+      return { markCancellationFailed };
+    };
+
+    test.each([
+      [
+        "invalid-request on cancel",
+        new DotyposRejected({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "invalid-request",
+        }),
+        "cancel",
+      ],
+      [
+        "not-found on cancel",
+        new DotyposRejected({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "not-found",
+        }),
+        "cancel",
+      ],
+      [
+        "not-found on status read",
+        new DotyposRejected({
+          operation: "getReservationWithoutCustomer",
+          request: "reservation.get",
+          reason: "not-found",
+        }),
+        "read",
+      ],
+    ] as const)("marks %s as left_for_staff", async (_, failure, stage) => {
+      const { markCancellationFailed } = recordMarker();
+      const { outcome } = await release({
+        liveStatus: "require_new",
+        isStaffs: neverStaffs,
+        reservations: { markCancellationFailed },
+        dotypos:
+          stage === "read"
+            ? { getReservationWithoutCustomer: fail(failure) }
+            : { setReservationStatusIfMatches: fail(failure) },
+      });
+
+      expect(outcome).toBe(failure);
+      expect(markCancellationFailed).toHaveBeenCalledWith({
+        id: workspaceReservationIdSchema.make("reservation-id"),
+        claimedAt: Temporal.Instant.from("2026-07-01T08:00:00Z"),
+        holdOutcome: "left_for_staff",
+        failureCode: "dotypos_cancel_failed",
+      });
+    });
+
+    test.each([
+      [
+        "timeout",
+        new DotyposUnavailable({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "timeout",
+        }),
+      ],
+      [
+        "connection loss",
+        new DotyposUnavailable({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "transport",
+        }),
+      ],
+      [
+        "server error",
+        new DotyposUnavailable({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "server",
+        }),
+      ],
+      [
+        "rate limit",
+        new DotyposUnavailable({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "rate-limited",
+        }),
+      ],
+      [
+        "uncertain write",
+        new DotyposUncertain({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "timeout",
+        }),
+      ],
+      [
+        "replay conflict",
+        new DotyposUncertain({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "conflict-after-replay",
+        }),
+      ],
+      [
+        "unauthorized",
+        new DotyposRejected({
+          operation: "setReservationStatusIfMatches",
+          request: "reservation.patch",
+          reason: "unauthorized",
+        }),
+      ],
+      [
+        "invalid-response",
+        new DotyposRejected({
+          operation: "getReservationWithoutCustomer",
+          request: "reservation.get",
+          reason: "invalid-response",
+        }),
+      ],
+    ] as const)("keeps %s retryable (holdOutcome null)", async (_, failure) => {
+      const { markCancellationFailed } = recordMarker();
+      const { outcome } = await release({
+        liveStatus: "require_new",
+        isStaffs: neverStaffs,
+        reservations: { markCancellationFailed },
+        dotypos:
+          failure.operation === "getReservationWithoutCustomer"
+            ? { getReservationWithoutCustomer: fail(failure) }
+            : { setReservationStatusIfMatches: fail(failure) },
+      });
+
+      expect(outcome).toBe(failure);
+      expect(markCancellationFailed).toHaveBeenCalledWith({
+        id: workspaceReservationIdSchema.make("reservation-id"),
+        claimedAt: Temporal.Instant.from("2026-07-01T08:00:00Z"),
+        holdOutcome: null,
+        failureCode: "dotypos_cancel_failed",
+      });
+    });
+
+    test("keeps repeated version conflicts retryable while the booking stays NEW", async () => {
+      const { markCancellationFailed } = recordMarker();
+      const { outcome } = await release({
+        liveStatus: "require_new",
+        isStaffs: neverStaffs,
+        reservations: { markCancellationFailed },
+        dotypos: {
+          setReservationStatusIfMatches: () => Effect.fail(changedMeanwhile),
+        },
+      });
+
+      expect(outcome).toEqual({ refused: "NEW" });
+      expect(markCancellationFailed).toHaveBeenCalledWith({
+        id: workspaceReservationIdSchema.make("reservation-id"),
+        claimedAt: Temporal.Instant.from("2026-07-01T08:00:00Z"),
+        holdOutcome: null,
+        failureCode: "dotypos_cancel_failed",
+      });
+    });
+
+    test("leaves a booking for staff when repeated version conflicts end CONFIRMED", async () => {
+      const { markCancellationFailed } = recordMarker();
+      const { outcome } = await release({
+        liveStatus: "require_new",
+        isStaffs: neverStaffs,
+        reservations: { markCancellationFailed },
+        dotypos: {
+          getReservationWithoutCustomer: succeed({
+            ...dotyposHoldFixture("dotypos-reservation-id"),
+            note: "Synthetic hold",
+          }),
+          setReservationStatusIfMatches: () => Effect.fail(changedMeanwhile),
+          getReservationStatus: succeed("CONFIRMED"),
+        },
+      });
+
+      expect(outcome).toEqual({ refused: "CONFIRMED" });
+      expect(markCancellationFailed).toHaveBeenCalledWith({
+        id: workspaceReservationIdSchema.make("reservation-id"),
+        claimedAt: Temporal.Instant.from("2026-07-01T08:00:00Z"),
+        holdOutcome: "left_for_staff",
+        failureCode: "dotypos_cancel_failed",
+      });
+    });
+  });
+
+  test("keeps the first (non-retry) definite rejection retryable for the nightly sweep", async () => {
+    const markCancellationFailed = mock<
+      typeof WorkspaceReservationRepository.Service.markCancellationFailed
+    >(() => Effect.void);
+    const rejection = new DotyposRejected({
+      operation: "setReservationStatusIfMatches",
+      request: "reservation.patch",
+      reason: "invalid-request",
+    });
+
+    const { outcome } = await release({
+      liveStatus: "require_new",
+      reservations: { markCancellationFailed },
+      dotypos: { setReservationStatusIfMatches: fail(rejection) },
+    });
+
+    expect(outcome).toBe(rejection);
+    expect(markCancellationFailed).toHaveBeenCalledWith({
+      id: workspaceReservationIdSchema.make("reservation-id"),
+      claimedAt: Temporal.Instant.from("2026-07-01T08:00:00Z"),
+      holdOutcome: null,
+      failureCode: "dotypos_cancel_failed",
+    });
   });
 });

@@ -1,13 +1,16 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import * as m from "@deskohub/i18n/paraglide/messages";
+import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import { Effect } from "effect";
 import type { ReactElement } from "react";
 import type { InvoiceDocument } from "../invoice-document-schema";
 import {
+  formatDecimalAmount,
   getInvoicePresentation,
   type InvoicePresentation,
 } from "../invoice-presentation";
+import type { InvoicePartialCreditAdjustment } from "../invoice-settlement";
 import {
   AccountingDocumentFooter,
   AccountingDocumentHeader,
@@ -25,9 +28,11 @@ import { InvoicePdfRenderingError } from "./invoice-pdf";
 
 /** Renders an invoice's PDF; loads the PDF renderer, so only the facade imports it. */
 export const renderInvoicePdfDocument = (
-  document: InvoiceDocument
+  document: InvoiceDocument,
+  recordedPayment: RecordedInvoicePayment | null,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): Effect.Effect<Buffer, InvoicePdfRenderingError> =>
-  getInvoicePaymentRequest(document).pipe(
+  getInvoicePaymentRequest(document, recordedPayment, partialCredits).pipe(
     Effect.mapError(
       () =>
         new InvoicePdfRenderingError({
@@ -36,7 +41,12 @@ export const renderInvoicePdfDocument = (
     ),
     Effect.flatMap((payment) =>
       renderAccountingDocumentPdf(
-        <InvoicePdfDocument document={document} payment={payment} />,
+        <InvoicePdfDocument
+          document={document}
+          partialCredits={partialCredits}
+          payment={payment}
+          recordedPayment={recordedPayment}
+        />,
         () =>
           new InvoicePdfRenderingError({
             message: "Invoice PDF could not be rendered.",
@@ -48,13 +58,23 @@ export const renderInvoicePdfDocument = (
 
 const InvoicePdfDocument = ({
   document,
+  partialCredits,
   payment,
+  recordedPayment,
 }: {
   readonly document: InvoiceDocument;
+  readonly partialCredits: readonly InvoicePartialCreditAdjustment[];
   readonly payment: InvoicePaymentRequest | null;
+  readonly recordedPayment: RecordedInvoicePayment | null;
 }): ReactElement => {
-  const presentation = getInvoicePresentation(document);
+  const presentation = getInvoicePresentation(
+    document,
+    recordedPayment,
+    partialCredits
+  );
   const issuedAt = new Date(document.issuedAt);
+  const compactPage = Boolean(payment || presentation.creditSummary);
+  const compactCreditLayout = Boolean(presentation.creditSummary);
 
   return (
     <Document
@@ -68,15 +88,23 @@ const InvoicePdfDocument = ({
     >
       <Page
         size="A4"
-        style={payment ? [styles.page, styles.manualPage] : styles.page}
+        style={compactPage ? [styles.page, styles.manualPage] : styles.page}
       >
         <AccountingDocumentHeader
+          compact={compactCreditLayout}
           number={presentation.invoiceNumber}
           status={presentation.status}
           title={presentation.title}
         />
 
-        <View style={styles.factColumns} wrap={false}>
+        <View
+          style={
+            compactCreditLayout
+              ? [styles.factColumns, styles.compactFactColumns]
+              : styles.factColumns
+          }
+          wrap={false}
+        >
           {presentation.factColumns.map((column) => (
             <View key={column[0].label} style={styles.factColumn}>
               {column.map((fact) =>
@@ -93,10 +121,14 @@ const InvoicePdfDocument = ({
 
         <AccountingDocumentParties
           buyer={presentation.buyer}
+          compact={compactCreditLayout}
           supplier={presentation.supplier}
         />
 
-        <InvoiceLines presentation={presentation} />
+        <InvoiceLines
+          compact={compactCreditLayout}
+          presentation={presentation}
+        />
 
         {payment ? (
           <PaymentRequest payment={payment} locale={document.locale} />
@@ -121,6 +153,7 @@ const PaymentRequest = ({
     heading: m.invoicePaymentRequestHeading({}, { locale }),
     account: m.invoicePaymentRequestAccount({}, { locale }),
     iban: m.invoicePaymentRequestIban({}, { locale }),
+    amount: m.invoiceAmountLabel({}, { locale }),
     variableSymbol: m.invoicePaymentRequestVariableSymbol({}, { locale }),
     dueDate: m.invoicePaymentRequestDueDate({}, { locale }),
   };
@@ -131,6 +164,7 @@ const PaymentRequest = ({
         <Text>{`${labels.account}: ${payment.accountNumber}`}</Text>
         <Text>{`${labels.iban}: ${payment.iban}`}</Text>
         <Text>{`BIC: ${payment.bic}`}</Text>
+        <Text>{`${labels.amount}: ${formatDecimalAmount({ amount: payment.amount, currency: payment.currency })}`}</Text>
         <Text>{`${labels.variableSymbol}: ${payment.variableSymbol}`}</Text>
         <Text>{`${labels.dueDate}: ${payment.dueDate}`}</Text>
       </View>
@@ -145,11 +179,19 @@ const PaymentRequest = ({
 };
 
 const InvoiceLines = ({
+  compact,
   presentation,
 }: {
+  readonly compact: boolean;
   readonly presentation: InvoicePresentation;
 }): ReactElement => (
-  <View style={styles.linesSection}>
+  <View
+    style={
+      compact
+        ? [styles.linesSection, styles.compactLinesSection]
+        : styles.linesSection
+    }
+  >
     <View style={styles.lineHeader} fixed>
       <Text style={styles.lineDescription}>
         {presentation.lineDescriptionHeading}
@@ -167,7 +209,30 @@ const InvoiceLines = ({
         <Text style={styles.lineAmount}>{line.amount}</Text>
       </View>
     ))}
-    <View style={styles.totalLine} wrap={false}>
+    {presentation.creditSummary ? (
+      <View style={styles.creditSummarySection} wrap={false}>
+        <View style={styles.creditSummaryRow}>
+          <Text style={styles.creditSummaryLabel}>
+            {presentation.creditSummary.issuedTotalLabel}
+          </Text>
+          <Text style={styles.creditSummaryAmount}>
+            {presentation.creditSummary.issuedTotal}
+          </Text>
+        </View>
+        {presentation.creditSummary.credits.map((credit) => (
+          <View key={credit.label} style={styles.creditSummaryDeduction}>
+            <Text style={styles.creditSummaryLabel}>{credit.label}</Text>
+            <Text style={styles.creditSummaryAmount}>{credit.amount}</Text>
+          </View>
+        ))}
+      </View>
+    ) : null}
+    <View
+      style={
+        compact ? [styles.totalLine, styles.compactTotalLine] : styles.totalLine
+      }
+      wrap={false}
+    >
       <Text style={styles.totalLabel}>{presentation.totalLabel}</Text>
       <Text style={styles.totalAmount}>{presentation.total}</Text>
     </View>

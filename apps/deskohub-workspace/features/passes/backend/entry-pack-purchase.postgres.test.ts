@@ -30,11 +30,19 @@ import {
 import { findOrderKind } from "@deskohub/workspace-backend/features/order/backend/order-kind";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@deskohub/workspace-backend/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import { prepareEntryPackWithdrawal } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
+import { payPassCheckout } from "@deskohub/workspace-backend/features/passes/backend/pass-checkout";
+import {
+  entryPackConfirmationDeliveryReports,
+  unlimitedConfirmationDeliveryReports,
+} from "@deskohub/workspace-backend/features/passes/backend/pass-confirmation-delivery";
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { readPassEarlyPerformanceConsent } from "@deskohub/workspace-backend/features/passes/backend/pass-withdrawal-payment";
 import { makeUnlimitedDraftProvider } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-purchase.test-utils";
+import { makeReferralInvitationCandidate } from "@deskohub/workspace-backend/features/referrals/referral-candidates.test-utils";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import type { AnalyticsEventMessage } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
 import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
@@ -87,7 +95,7 @@ import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoi
 import { getInvoicePresentation } from "@/features/accounting/invoice-presentation";
 import { ReservationAdministrationService } from "@/features/administration/reservation-administration.service";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
-import { CheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service";
+import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import { handleCheckoutPaymentReturn } from "@/features/checkout/backend/checkout/checkout-payment-return-route.server";
 import { PaymentPageProviderStatus } from "@/features/checkout/backend/checkout/payment-page-provider-status";
 import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
@@ -111,12 +119,11 @@ import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id";
 import type { DiscountCandidate } from "@/features/discounts/provider";
-import { type Locale, m } from "@/features/i18n";
+import { type Locale, locales, m } from "@/features/i18n";
+import { supportsUnlimitedAutoRenewalTerms } from "@/features/legal/unlimited-auto-renewal-terms";
 import { orderIdSchema } from "@/features/order";
-import { makeReferralInvitationCandidate } from "@/features/referrals/referral-benefits";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
-import { deliveryReportHandlers } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
 import {
   resendEmailEvent,
@@ -177,6 +184,10 @@ import {
   readPassCheckoutHandoffForPage,
   sealPassCheckoutHandoff,
 } from "./pass-checkout-handoff";
+
+/** Each captured payment event's name and revenue, in capture order. */
+const paymentEvents = (messages: readonly AnalyticsEventMessage[]) =>
+  messages.map(({ event, properties }) => [event, properties.revenue]);
 
 const entryPackDisclosure = {
   documents: listPaymentSubmitDocuments(
@@ -448,6 +459,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           dotyposCustomerId,
         },
       };
+      const analytics = recordCheckoutAnalytics();
       const mail: EmailMessage[] = [];
       const invitations: EmailMessage[] = [];
       const attemptedKeys: (string | undefined)[] = [];
@@ -587,6 +599,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
       const handlerServices = Layer.mergeAll(
         db.layer,
+        analytics.layer,
         accounting,
         invoiceDeliveryLedger,
         invoiceDelivery,
@@ -626,6 +639,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       let priorClosureVerified = false;
       let abandoned = false;
       let failCreation = false;
+      let heldOrder: string | undefined;
       let renewalOffered = false;
       const infrastructure = Layer.mergeAll(
         db.layer,
@@ -654,12 +668,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         PaymentAttemptRepository.Default.pipe(Layer.provide(db.layer)),
         WebhookEventRepository.Default.pipe(Layer.provide(db.layer)),
         Layer.mock(PaymentRefundService, {}),
-        Layer.mock(CheckoutAnalytics, {
-          paymentStarted: () => Effect.void,
-          paymentCompleted: () => Effect.void,
-          paymentFailed: () => Effect.void,
-          paymentAbandoned: () => Effect.void,
-        }),
+        analytics.layer,
         Layer.mock(DiscountService, {
           applyDiscountCode: ({ baseQuote }) =>
             Effect.sync(() => {
@@ -738,14 +747,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     securityToken: "synthetic-session",
                   };
                 }),
-              getOrder: () =>
-                Effect.fail(
-                  new ExternalAPIError({
-                    service: "Nexi",
-                    operation: "Get order",
-                    statusCode: 404,
-                  })
-                ),
+              getOrder: ({ orderId }) =>
+                orderId === heldOrder
+                  ? Effect.succeed({ orderId, operations: [] })
+                  : Effect.fail(
+                      new ExternalAPIError({
+                        service: "Nexi",
+                        operation: "Get order",
+                        statusCode: 404,
+                      })
+                    ),
               verifyPaymentOutcome: (input) => {
                 verifiedOrders.push(input.orderId);
                 if (inconclusiveProviderOrders.has(input.orderId)) {
@@ -939,6 +950,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         },
         rejectNextCreation: () => {
           failCreation = true;
+        },
+        /** The provider made the latest order although its answer was lost. */
+        holdLatestOrder: () => {
+          heldOrder = providerOrders.at(-1);
         },
         reconcile: (now: Temporal.Instant, limit = 25) =>
           Effect.runPromise(
@@ -1177,6 +1192,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             await bothReady.promise;
           });
         },
+        analyticsMessages: analytics.messages,
         notify,
         readAffirmedCode: () => affirmedCode,
         initialQuote,
@@ -1198,6 +1214,19 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         reassignCode: () => {
           replacementProviderReference = crypto.randomUUID();
         },
+        /** What the website's Pay page is answered. */
+        payOnWebsite: () =>
+          payPassCheckout(accept).pipe(
+            Effect.provide(services),
+            Effect.runPromise
+          ),
+        /** Pays under the buyer's real account lock, which `pay` stands in for. */
+        payUnderAccountLock: () =>
+          payForEntryPack(accept).pipe(
+            Effect.provide(backgroundAccountSections),
+            Effect.provide(services),
+            Effect.runPromise
+          ),
         pay: (
           at?: Temporal.Instant,
           options?: {
@@ -2049,12 +2078,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       });
     });
 
-    test.each([
-      { locale: "cs-CZ", kind: "entry-pack" },
-      { locale: "en-US", kind: "entry-pack" },
-      { locale: "cs-CZ", kind: "unlimited" },
-      { locale: "en-US", kind: "unlimited" },
-    ] as const)(
+    test.each(
+      locales.flatMap((locale) =>
+        (["entry-pack", "unlimited"] as const).map((kind) => ({ locale, kind }))
+      )
+    )(
       "with automatic renewal offered, the customer API's $locale $kind disclosure is the one its payment accepts",
       async ({ locale, kind }) => {
         // The fake Dotypos numbers its reservations from the start again.
@@ -2131,16 +2159,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             return response.json();
           };
 
-          // The terms without renewal replace the ones this buyer read.
-          checkout.offerRenewal(false);
-          const changed = await pay(disclosure);
-          expect(changed).toMatchObject({ status: "terms_changed" });
-          expect(changed.disclosure.documents).not.toEqual(
-            disclosure.documents
-          );
-          expect(checkout.providerOrders).toHaveLength(0);
+          if (supportsUnlimitedAutoRenewalTerms(locale)) {
+            // The terms without renewal replace the ones this buyer read.
+            checkout.offerRenewal(false);
+            const changed = await pay(disclosure);
+            expect(changed).toMatchObject({ status: "terms_changed" });
+            expect(changed.disclosure.documents).not.toEqual(
+              disclosure.documents
+            );
+            expect(checkout.providerOrders).toHaveLength(0);
+            checkout.offerRenewal(true);
+          }
 
-          checkout.offerRenewal(true);
           expect(await pay(disclosure)).toMatchObject({ status: "hosted" });
           expect(checkout.providerOrders).toHaveLength(1);
           const evidence = await db.pool.query(
@@ -2992,6 +3022,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           )
         ).rows
       ).toEqual([{ status: "active" }]);
+      expect(paymentEvents(payment.analyticsMessages)).toEqual([
+        ["payment started", 1130],
+        ["payment failed", 1130],
+        ["payment completed", 1130],
+      ]);
       expect(payment.mail).toHaveLength(1);
       expect(payment.mail[0]).toMatchObject({
         to: { email },
@@ -3036,6 +3071,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             paidAmount: paid,
             refundAmount: paid,
             refundBasis: { kind: "full" },
+            prepareContract: prepareEntryPackWithdrawal(payment.orderId),
           })
         ).pipe(
           Effect.provide(WithdrawalRepository.Default),
@@ -3143,10 +3179,79 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           },
         });
         expect(
-          invoice && getInvoicePresentation(invoice.document).lines
+          invoice && getInvoicePresentation(invoice.document, null).lines
         ).toHaveLength(2);
       }
     );
+
+    test.each([
+      ["the buyer", undefined],
+      ["a gift recipient", "unopened-page-gift"],
+    ])(
+      "creates the missing payment page when the buyer of a pack for %s pays again",
+      async (_holder, recipient) => {
+        const db = requireTestDatabase(database);
+        const payment = await integration(
+          db,
+          2_000,
+          undefined,
+          undefined,
+          undefined,
+          recipient && testEmailAddress(recipient)
+        );
+        payment.rejectNextCreation();
+        expect(await payment.payOnWebsite()).toEqual({
+          status: "purchase_error",
+          reason: "unavailable",
+          paymentPageUnavailable: true,
+        });
+        const evidence = await payment.evidenceCount();
+
+        expect(await payment.pay()).toMatchObject({ status: "hosted" });
+
+        expect(payment.providerOrders).toHaveLength(2);
+        expect(new Set(payment.providerOrders).size).toBe(1);
+        expect(await payment.evidenceCount()).toBe(evidence);
+        const { rows } = await db.pool.query(
+          `select pa.state, vr.state as claim from payment_attempts pa
+           join voucher_redemptions vr on vr.payment_attempt_id = pa.id
+           where pa.order_id = $1`,
+          [payment.orderId]
+        );
+        expect(rows).toEqual([{ state: "pending", claim: "reserved" }]);
+        await payment.notify("success");
+        expect(await payment.pay()).toMatchObject({ status: "paid" });
+      }
+    );
+
+    test("creates one page when the buyer presses Pay twice after a failed creation", async () => {
+      const payment = await integration(requireTestDatabase(database), 2_000);
+      payment.rejectNextCreation();
+      await expect(payment.pay()).rejects.toBeDefined();
+
+      const answers = await Promise.all([
+        payment.payUnderAccountLock(),
+        payment.payUnderAccountLock(),
+      ]);
+
+      expect(answers.map(({ status }) => status).sort()).toEqual([
+        "hosted",
+        "pending",
+      ]);
+      expect(payment.providerOrders).toHaveLength(2);
+      await payment.notify("failure");
+    });
+
+    test("creates no second page while the provider holds an order nobody can open", async () => {
+      const payment = await integration(requireTestDatabase(database), 2_000);
+      payment.rejectNextCreation();
+      await expect(payment.pay()).rejects.toBeDefined();
+      payment.holdLatestOrder();
+
+      expect(await payment.pay()).toMatchObject({ status: "pending" });
+
+      expect(payment.providerOrders).toHaveLength(1);
+    });
 
     test.each([false, true])(
       "reconciles abandoned Nexi holds and releases claims (attached page %p)",
@@ -3188,19 +3293,60 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         ]);
         expect(await payment.pay(later)).toMatchObject({ status: "pending" });
         expect(payment.providerOrders).toHaveLength(1);
-        if (attached) {
-          payment.confirmProviderOrderEnded();
-          expect(
-            await payment.pay(later, await payment.retryApproval())
-          ).toMatchObject({ status: "hosted" });
-          expect(payment.providerOrders).toHaveLength(2);
-          expect((await read()).rows.map(({ claim }) => claim)).toEqual([
-            "released",
-            "reserved",
-          ]);
-        }
+        if (attached) payment.confirmProviderOrderEnded();
+        expect(
+          await payment.pay(later, await payment.retryApproval())
+        ).toMatchObject({ status: "hosted" });
+        expect(payment.providerOrders).toHaveLength(2);
+        expect((await read()).rows.map(({ claim }) => claim)).toEqual([
+          "released",
+          "reserved",
+        ]);
       }
     );
+
+    test("counts one paid pass once when its payment callback repeats, without an identifier or the stored time", async () => {
+      const db = requireTestDatabase(database);
+      const payment = await integration(db, 2_000);
+      await payment.pay();
+      await Promise.all([payment.notify("success"), payment.notify("success")]);
+      await payment.notify("success");
+      await payment.status();
+
+      expect(paymentEvents(payment.analyticsMessages)).toEqual([
+        ["payment started", 1130],
+        ["payment completed", 1130],
+      ]);
+      const attempts = await db.pool.query(
+        "select id, provider_order_id from payment_attempts where order_id = $1",
+        [payment.orderId]
+      );
+      const sent = JSON.stringify(payment.analyticsMessages);
+      for (const identifier of [
+        payment.orderId,
+        attempts.rows[0]?.id,
+        attempts.rows[0]?.provider_order_id,
+        accountId,
+        dotyposCustomerId,
+        email,
+      ]) {
+        expect(identifier).toBeTruthy();
+        expect(sent).not.toContain(identifier);
+      }
+
+      const stored = await db.pool.query<{ readonly paid_at: string }>(
+        "select paid_at from orders where id = $1",
+        [payment.orderId]
+      );
+      const paidAt = Temporal.Instant.from(stored.rows[0].paid_at);
+      const completedAt = payment.analyticsMessages.at(-1)?.timestamp;
+      const inPrague = (instant?: Temporal.Instant) =>
+        instant?.toZonedDateTimeISO("Europe/Prague");
+      expect(inPrague(completedAt)?.toPlainTime().toString()).toBe("12:00:00");
+      expect(inPrague(completedAt)?.toPlainDate().toString()).toBe(
+        String(inPrague(paidAt)?.toPlainDate())
+      );
+    });
 
     test("records a superseded capture for refund without replacing the current attempt", async () => {
       const db = requireTestDatabase(database);
@@ -3228,6 +3374,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         { state: "paid", refund_state: "required" },
         { state: "pending", refund_state: "not_required" },
       ]);
+      // The late capture is refunded, so it isn't a sale.
+      expect(paymentEvents(payment.analyticsMessages)).toEqual([
+        ["payment started", 1130],
+        ["payment failed", 1130],
+        ["payment started", 1130],
+      ]);
       expect(payment.mail).toHaveLength(0);
     });
 
@@ -3237,6 +3389,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       expect(await payment.pay()).toMatchObject({ status: "paid" });
       expect(await payment.pay()).toMatchObject({ status: "paid" });
       expect(payment.providerOrders).toEqual([]);
+      expect(paymentEvents(payment.analyticsMessages)).toEqual([
+        ["payment completed", 0],
+      ]);
       expect(payment.mail).toHaveLength(1);
       expect(payment.invitations).toHaveLength(0);
       expect(
@@ -3313,9 +3468,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           }),
         });
         return Effect.runPromise(
-          ingestDeliveryReport(request, deliveryReportHandlers).pipe(
-            Effect.provide(webhookServices)
-          )
+          ingestDeliveryReport(request, [
+            entryPackConfirmationDeliveryReports,
+            unlimitedConfirmationDeliveryReports,
+          ]).pipe(Effect.provide(webhookServices))
         );
       };
       const purchaseNotCurrent = {

@@ -153,7 +153,13 @@ export function EntryPackStatusPage({
       }
       data-entry-pack-status={status.status}
     >
-      <RouteAutoRefresh enabled={isPending || status.status === "checking"} />
+      <RouteAutoRefresh
+        enabled={
+          isPending ||
+          status.status === "checking" ||
+          ("paymentPageOpen" in status && status.paymentPageOpen === true)
+        }
+      />
       <output className="sr-only" aria-live="polite" aria-atomic>
         {title}
       </output>

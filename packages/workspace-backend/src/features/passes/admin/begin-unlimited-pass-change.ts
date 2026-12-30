@@ -21,6 +21,7 @@ import {
 import { emptyPassTransferProgress } from "../../../db/schema/pass-administration-changes";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { CurrentAdministrator } from "../../administrators/backend/current-administrator";
+import { explainedFailureColumns } from "../../reservation/backend/hold-outcome";
 import { getPassDesksToKeep } from "../backend/pass-desks";
 import {
   endLostPassDays,
@@ -28,7 +29,7 @@ import {
   type LostPassDates,
   readUnlimitedPassDays,
 } from "../backend/settle-unlimited-pass-days";
-import { cancelPassUnlimitedAutoRenewal } from "../backend/unlimited-auto-renewal-ledger";
+import { endPassRenewal } from "../backend/unlimited-auto-renewal-ledger";
 import {
   type UnlimitedPassCapacityPlan,
   withUnlimitedPassCapacityForDates,
@@ -165,7 +166,7 @@ const beginUnlimitedExtension = Effect.fn("beginUnlimitedExtension")(function* (
           reservationConfirmedAt: null,
           paidAt: null,
           fulfilledAt: null,
-          failureCode: null,
+          ...explainedFailureColumns(null),
           updatedAt: now,
         })
         .where(
@@ -342,7 +343,7 @@ export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
               .set({ validUntil })
               .where(eq(passPurchases.id, passId));
             // Shortening validity cannot advance a renewal charge earlier without fresh agreement (VOP §16.7).
-            yield* cancelPassUnlimitedAutoRenewal(passId, now);
+            yield* endPassRenewal(passId, "staff", now);
             return yield* insertPassChange(input, actor, now, "pending");
           }
           const tomorrow = passValidityEnd(plainDateStringSchema.make(today));
@@ -357,7 +358,7 @@ export const beginUnlimitedPassChange = Effect.fn("beginUnlimitedPassChange")(
             .update(passPurchases)
             .set({ status: "cancelled", accessEndsOn })
             .where(eq(passPurchases.id, passId));
-          yield* cancelPassUnlimitedAutoRenewal(passId, now);
+          yield* endPassRenewal(passId, "staff", now);
           // Even on the last day, staff may have moved a booking past the end.
           return yield* insertPassChange(input, actor, now, "pending");
         })

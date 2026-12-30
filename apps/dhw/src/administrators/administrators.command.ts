@@ -3,8 +3,6 @@ import {
   AdministrationAccountId,
   type AdministrationAccountIdType,
   type AdministrationAdministratorType,
-  type AdministrationLegacyActorRecordCountsType,
-  AdministrationLegacyUsername,
 } from "@deskohub/workspace-admin-api";
 import { Console, Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
@@ -143,95 +141,10 @@ const administratorsRevokeCommand = Command.make(
     )
 ).pipe(Command.withDescription("Revoke another account's administrator role"));
 
-const formatRecordCounts = (
-  label: string,
-  counts: AdministrationLegacyActorRecordCountsType,
-  dryRun: boolean
-) =>
-  `${label}: ${dryRun ? "would link" : "linked"} ${counts.linked}, already linked ${counts.alreadyLinked}, linked to another account ${counts.linkedToOtherAccount}`;
-
-const administratorsBackfillLegacyCommand = Command.make(
-  "backfill-legacy",
-  {
-    legacyUsername: Flag.String("legacy-username").pipe(
-      Flag.withSchema(AdministrationLegacyUsername),
-      Flag.withDescription("Legacy Basic-auth administrator username")
-    ),
-    email: Flag.String("email").pipe(
-      Flag.withSchema(AdministrationAccountEmail),
-      Flag.withDescription("Login email of the target Workspace account")
-    ),
-    dryRun: Flag.Boolean("dry-run").pipe(
-      Flag.withDefault(false),
-      Flag.withDescription("Report what would change without writing")
-    ),
-    yes: confirmationFlag,
-  },
-  ({ legacyUsername, email, dryRun, yes }) =>
-    runAuthenticatedCommand((api, accessToken, json) =>
-      Effect.gen(function* () {
-        if (!dryRun) {
-          const confirmed = yield* confirmChange(
-            "administrators.backfillLegacyAdministrator",
-            yes,
-            json,
-            `Grant the administrator role to ${email} and link legacy administrator ${legacyUsername}'s records to that account?`
-          );
-          if (!confirmed) {
-            yield* reportCancellation(json);
-            return;
-          }
-        }
-
-        const result = yield* api.backfillLegacyAdministrator(accessToken, {
-          legacyUsername,
-          email,
-          dryRun,
-        });
-        if (json) {
-          yield* Console.log(JSON.stringify(result));
-          return;
-        }
-
-        yield* Console.log(
-          `Administrator role: ${
-            {
-              already_granted: "already granted",
-              granted: result.dryRun ? "would grant" : "granted",
-            }[result.administratorRole]
-          }`
-        );
-        yield* Console.log(
-          formatRecordCounts("CLI sessions", result.cliSessions, result.dryRun)
-        );
-        yield* Console.log(
-          formatRecordCounts(
-            "Manual invoices",
-            result.manualInvoices,
-            result.dryRun
-          )
-        );
-        yield* Console.log(
-          formatRecordCounts(
-            "Standalone access-code events",
-            result.standaloneAccessCodeEvents,
-            result.dryRun
-          )
-        );
-      })
-    )
-).pipe(
-  Command.withDescription(
-    "Grant the administrator role to an account and link a legacy Basic-auth administrator's records to it"
-  )
-);
-
 const administratorOperationBindings = defineDhwOperationBindings({
   "administrators.listAdministrators": administratorsListCommand,
   "administrators.grantAdministrator": administratorsGrantCommand,
   "administrators.revokeAdministrator": administratorsRevokeCommand,
-  "administrators.backfillLegacyAdministrator":
-    administratorsBackfillLegacyCommand,
 });
 
 export const administratorsCommand = commandGroup(

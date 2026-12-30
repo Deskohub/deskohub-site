@@ -45,8 +45,17 @@ import {
 } from "./backend/standalone-access-code-administration.service";
 import {
   StandaloneAccessCodeRpcHandlers,
-  StandaloneAccessCodeRpcHandlersOver,
+  standaloneAccessCodeRpcHandlersWith,
 } from "./standalone-access-code-rpc-handlers";
+
+/** The handlers over the services each test provides. */
+const StandaloneAccessCodeRpcHandlersOver = Layer.unwrap(
+  Effect.map(StandaloneAccessCodeAdministration, (service) =>
+    standaloneAccessCodeRpcHandlersWith((effect) =>
+      Effect.provideService(effect, StandaloneAccessCodeAdministration, service)
+    )
+  )
+);
 
 const actionLog = inMemoryAdministrationActionLog();
 

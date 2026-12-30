@@ -65,6 +65,7 @@ const makeDatabase = async (
         row.refundedAmountValue,
         row.refundedAt,
         null, // failureCode
+        null, // unpaidOutcome
         row.amountValue,
         row.amountExponent,
         row.currency,

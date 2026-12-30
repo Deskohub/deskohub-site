@@ -76,6 +76,16 @@ export const CustomerInvoicesApiHandlers = HttpApiBuilder.group(
           Effect.provide(invoices),
           answerInvoiceFile("customerApi.getCorrectiveDocumentPdf")
         )
+      )
+      .handle(
+        "getPartialCreditPdf",
+        ({ params: { invoiceId, creditNoteId } }) =>
+          Effect.flatMap(CustomerInvoiceService, (service) =>
+            service.partialCreditDocumentPdf(invoiceId, creditNoteId)
+          ).pipe(
+            Effect.provide(invoices),
+            answerInvoiceFile("customerApi.getPartialCreditPdf")
+          )
       );
   })
 );
@@ -116,18 +126,44 @@ const answerInvoice = ({
   workspaceReservationId,
   issuedOn,
   total: { amount, currency },
+  paymentStatus,
+  dueDate,
   cancellation,
+  partialCredits,
+  creditedTotal,
+  remainingTotal,
   reservation,
 }: CustomerInvoiceListing): CustomerInvoice => ({
   id,
   invoiceNumber,
   issuedOn,
   total: { amount, currency },
+  paymentStatus,
+  ...(dueDate !== null && { dueDate }),
   ...(workspaceReservationId && { orderId: workspaceReservationId }),
   ...(cancellation && {
     cancellation: {
       correctiveDocumentNumber: cancellation.correctiveDocumentNumber,
       correctiveDocumentDownloadable: true,
+    },
+  }),
+  ...(partialCredits.length > 0 && {
+    partialCredits: partialCredits.map((credit) => ({
+      id: credit.id,
+      documentNumber: credit.documentNumber,
+      issuedOn: credit.issuedOn,
+      creditedAmount: {
+        amount: credit.creditedAmount.amount,
+        currency: credit.creditedAmount.currency,
+      },
+    })),
+    creditedTotal: {
+      amount: creditedTotal.amount,
+      currency: creditedTotal.currency,
+    },
+    remainingTotal: {
+      amount: remainingTotal.amount,
+      currency: remainingTotal.currency,
     },
   }),
   ...(reservation && {

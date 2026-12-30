@@ -146,6 +146,43 @@ describe("invoice delivery email", () => {
     expect(settled).not.toContain("payment details");
   });
 
+  test("states the credited amount and remaining due or paid amount when partial credits exist", async () => {
+    const [unpaid, paid] = await Promise.all([
+      render(
+        <InvoiceDeliveryEmail
+          {...manualInvoice(true)}
+          creditSummary={{
+            creditNoteNumbers: ["WS-OD-2026-000001"],
+            creditedAmount: "CZK 300.00",
+            remainingAmount: "CZK 700.00",
+            paid: false,
+          }}
+        />,
+        { plainText: true }
+      ),
+      render(
+        <InvoiceDeliveryEmail
+          {...manualInvoice(false)}
+          creditSummary={{
+            creditNoteNumbers: ["WS-OD-2026-000001"],
+            creditedAmount: "CZK 300.00",
+            remainingAmount: "CZK 700.00",
+            paid: true,
+          }}
+        />,
+        { plainText: true }
+      ),
+    ]);
+
+    expect(unpaid).toContain("WS-OD-2026-000001");
+    expect(unpaid).toContain("CZK 300.00");
+    expect(unpaid).toContain("Amount due: CZK 700.00");
+    expect(paid).toContain("WS-OD-2026-000001");
+    expect(paid).toContain("CZK 300.00");
+    expect(paid).toContain("Total paid: CZK 700.00");
+    expect(paid).not.toContain("payment details");
+  });
+
   test("names the order of a reservation invoice", async () => {
     const html = await render(
       <InvoiceDeliveryEmail {...invoiceDeliveryPreviewProps} />

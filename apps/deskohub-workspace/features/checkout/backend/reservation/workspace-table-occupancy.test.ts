@@ -2,12 +2,10 @@ import "@/shared/polyfills/temporal";
 
 import { expect, test } from "bun:test";
 import { DotyposTableIdSchema } from "@deskohub/dotypos";
+import { getWorkspaceTableOccupancyById } from "@deskohub/workspace-backend/features/checkout/backend/reservation/workspace-table-occupancy.test-utils";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import {
-  getWorkspaceTableOccupancyById,
-  toTableBookings,
-} from "./workspace-table-occupancy";
+import { toTableBookings } from "./workspace-table-occupancy";
 
 const tableId = DotyposTableIdSchema.make("synthetic-table");
 const startsAt = Date.parse("2026-03-10T08:00:00Z");

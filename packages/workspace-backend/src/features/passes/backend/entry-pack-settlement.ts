@@ -20,7 +20,12 @@ import {
   workspaceReservations,
 } from "../../../db/schema";
 import { queueInitialEntryPackGift } from "./entry-pack-gift";
-import { recordPrepaidRenewalCoverage } from "./unlimited-auto-renewal-ledger";
+import {
+  continueRenewalsWithPass,
+  endRenewalOfOrder,
+  queueRenewalChargeNotices,
+  releaseRenewalOrder,
+} from "./unlimited-auto-renewal-ledger";
 import { keepsUnlimitedRenewalSource } from "./unlimited-pass-window";
 
 type UnlimitedServiceDate = Pick<
@@ -60,12 +65,37 @@ export const isUnsolicitedPartialPassRefund = (
   attempt.refundedAmountValue !== null &&
   attempt.refundedAmountValue < attempt.amountValue;
 
-/** The caller holds the payment attempt row lock. */
+const tellRenewalRefund = (orderId: OrderId) =>
+  queueRenewalChargeNotices(orderId, ["customer-refund", "staff-refund"]);
+
+/** Ends the renewal its charge paid nothing for, and queues what to tell whom. */
+const settleUnpaidRenewal = Effect.fn("settleUnpaidRenewal")(function* (
+  orderId: OrderId,
+  isUnconfirmed: boolean
+) {
+  yield* endRenewalOfOrder(orderId, {
+    reason: isUnconfirmed ? "not-renewed" : "payment-failed",
+    at: yield* currentInstant,
+  });
+  yield* queueRenewalChargeNotices(
+    orderId,
+    isUnconfirmed
+      ? ["customer-unconfirmed", "staff-unconfirmed"]
+      : ["customer-not-renewed"]
+  );
+});
+
+/**
+ * Makes the whole payment due back. A renewal's customer and staff are told of
+ * it here, whatever ended the renewal. The caller holds the payment attempt
+ * row lock.
+ */
 export const requireFullPassRefund = Effect.fn("requireFullPassRefund")(
   function* (
     attempt: typeof paymentAttempts.$inferSelect,
     now: Temporal.Instant
   ) {
+    yield* tellRenewalRefund(attempt.orderId);
     if (
       attempt.provider === "internal" ||
       (attempt.refundedAmountValue ?? 0) >= attempt.amountValue ||
@@ -162,7 +192,13 @@ const checkUnlimitedActivation = Effect.fn("checkUnlimitedActivation")(
       .returning({ id: passPurchases.id });
     if (!ended) return false;
 
-    if (unavailable) yield* requireFullPassRefund(attempt, now);
+    yield* endRenewalOfOrder(order.id, {
+      reason: "not-renewed",
+      at: now,
+    });
+    yield* unavailable
+      ? requireFullPassRefund(attempt, now)
+      : tellRenewalRefund(order.id);
     const unavailableCode = holder
       ? "unlimited_pass_day_unavailable"
       : "unlimited_pass_holder_unavailable";
@@ -210,7 +246,8 @@ export const canConfirmUnlimitedPass = Effect.fn("canConfirmUnlimitedPass")(
 /** Reconcile the pack from the authoritative order after shared settlement. */
 export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
   id: OrderId,
-  confirmedAttemptId?: PaymentAttemptId
+  confirmedAttemptId?: PaymentAttemptId,
+  options?: { readonly unconfirmedRenewalCharge?: boolean | undefined }
 ) {
   const { db, transaction } = yield* WorkspaceDatabase;
   return yield* transaction(
@@ -270,7 +307,11 @@ export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
           )
           .returning();
         if (purchase) {
-          yield* recordPrepaidRenewalCoverage(purchase);
+          yield* continueRenewalsWithPass(
+            purchase,
+            order.activePaymentAttemptId,
+            activatedAt
+          );
           yield* queueInitialEntryPackGift(purchase, activatedAt);
         }
         return purchase;
@@ -286,7 +327,7 @@ export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
             })
             .where(eq(workspaceReservations.passId, id));
         }
-        yield* db
+        const [voided] = yield* db
           .update(passPurchases)
           .set({ status: "void" })
           .where(
@@ -294,7 +335,18 @@ export const settlePassPurchase = Effect.fn("settlePassPurchase")(function* (
               eq(passPurchases.id, id),
               eq(passPurchases.status, "pending_payment")
             )
+          )
+          .returning({ id: passPurchases.id });
+        if (!order.activePaymentAttemptId) {
+          // An order that never got a payment attempt charged nothing, so its
+          // renewal may still try another even if the purchase was already voided.
+          yield* releaseRenewalOrder(id);
+        } else if (voided) {
+          yield* settleUnpaidRenewal(
+            id,
+            options?.unconfirmedRenewalCharge === true
           );
+        }
       }
       return undefined;
     })

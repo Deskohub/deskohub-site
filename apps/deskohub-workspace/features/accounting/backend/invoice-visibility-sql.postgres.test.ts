@@ -1,8 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
-import assert from "node:assert/strict";
-import { customerInvoiceVisibility } from "@deskohub/workspace-domain/features/accounting/invoice-visibility";
 import { and, inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -11,7 +9,6 @@ import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { InvoiceRepository } from "./invoice.repository";
 import { InvoiceArchiveRepository } from "./invoice-archive.repository";
 import { makeInvoiceCancellationTestKit } from "./invoice-cancellation.test-utils";
 import { isVisibleToCustomer } from "./invoice-visibility-sql";
@@ -38,8 +35,8 @@ const run: ReturnType<typeof makeInvoiceCancellationTestKit>["run"] = (
   keys
 ) => requireKit().run(effect, keys);
 
-describe.skipIf(!testDatabase)("invoice visibility SQL twin", () => {
-  test("selects exactly the invoices the TypeScript rule lists to the customer", async () => {
+describe.skipIf(!testDatabase)("customer invoice visibility", () => {
+  test("lists live, cancelled and archived invoices to the customer", async () => {
     const actor = await makeActor("visibility-twin");
     const live = await issueManualInvoice(actor);
     const cancelled = await issueManualInvoice(actor);
@@ -53,16 +50,7 @@ describe.skipIf(!testDatabase)("invoice visibility SQL twin", () => {
     );
     const ids = [live.id, cancelled.id, archived.id];
 
-    const standings = await run(
-      Effect.flatMap(InvoiceRepository, (repository) =>
-        Effect.forEach(ids, (id) => repository.findById(id))
-      )
-    );
-    // The customer rule has no hidden outcome: each visibility lists it.
-    const listedByRule = standings.flatMap((invoice) =>
-      invoice && customerInvoiceVisibility(invoice) ? [invoice.id] : []
-    );
-    const listedBySql = await run(
+    const listed = await run(
       Effect.flatMap(WorkspaceDatabase, ({ db }) =>
         db
           .select({ id: invoices.id })
@@ -71,14 +59,6 @@ describe.skipIf(!testDatabase)("invoice visibility SQL twin", () => {
       )
     );
 
-    expect(
-      standings.map((invoice) => {
-        assert(invoice !== null);
-        return customerInvoiceVisibility(invoice);
-      })
-    ).toEqual(["listed", "listed_cancelled", "listed_cancelled"]);
-    expect(new Set(listedBySql.map(({ id }) => id))).toEqual(
-      new Set(listedByRule)
-    );
+    expect(new Set(listed.map(({ id }) => id))).toEqual(new Set(ids));
   });
 });

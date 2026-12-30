@@ -28,7 +28,7 @@ Columns:
 | P14 | C | TTRPG místnost | TTRPG room | `cust:ttrpgRoomMetadataTitle` | Room for tabletop role-playing games. TTRPG stays as the acronym. |
 | P15 | C | kampaň (TTRPG) | campaign (role-playing) | `cust:ttrpgRoomMetadataDescription` | In customer copy "kampaň" is a role-playing campaign, not marketing. See A23 for email campaigns. |
 | P16 | C | one-shot | one-shot | `cust:ttrpgRoomMetadataDescription` | TTRPG jargon, kept as the English loan. |
-| P17 | C | bar | bar | `cust:ttrpgRoomHeroLead` | The Deskohub board-game bar next door. |
+| P17 | C | bar | bar | (none) | The Deskohub board-game bar, closed since 1 December 2026. Workspace copy must not present it as open or link to it. |
 | P18 | C | provozovna | venue / premises | `cust:footerCompanyAddressLabel` | Business premises (legal/footer sense). |
 | P19 | C | nabídka | offering / options | `cust:reservationTierLabel` | Label over the tier picker; also "what we offer". |
 | P20 | C | tarif | tier / plan | `cust:reservationTierPerkAllBasic` | Product tier (Basic, Cowork Plus, Profi). Legal "Tarif" is the defined term L10. |

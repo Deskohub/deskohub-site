@@ -7,7 +7,6 @@ import {
   bookingAvailabilityAtom,
   bookingOfferingsAtom,
 } from "../data/booking-queries";
-import { youOnly } from "../selection/office-people";
 import {
   emptyOfficeDraft,
   type OfficeDraft,
@@ -15,10 +14,11 @@ import {
   officeAvailabilityQuery,
   selectOfficeDate,
 } from "../selection/office-selection";
+import { youOnly } from "../selection/reservation-people";
 import { fakeBooking } from "../testing/fake-booking-api";
-import { officePeopleOf } from "../testing/office-people-fixtures";
+import { reservationPeopleOf } from "../testing/reservation-people-fixtures";
 import { czk } from "../testing/sample-booking-catalog";
-import { priceLineAmount } from "../ui/price-breakdown";
+import { priceLineAmount } from "../ui/testing/price-fixtures";
 import {
   officeBookingModel,
   officeFromPrice,
@@ -95,7 +95,7 @@ describe("officeBookingModel", () => {
       model({
         date: Option.some(booking.dateIn(1)),
         dayCount: 1,
-        people: officePeopleOf(count),
+        people: reservationPeopleOf(count),
       });
 
     expect(Option.map(withPeople(2).selection, ({ seats }) => seats)).toEqual(
@@ -145,7 +145,7 @@ describe("office steppers", () => {
       model({
         date: Option.some(booking.dateIn(1)),
         dayCount: 1,
-        people: officePeopleOf(count),
+        people: reservationPeopleOf(count),
       }).steppers.pipe(Option.getOrThrow).people;
 
     expect(most).toBeGreaterThan(1);
@@ -166,7 +166,7 @@ describe("office steppers", () => {
       {
         date: Option.some(booking.dateIn(1)),
         dayCount: 1,
-        people: officePeopleOf(9),
+        people: reservationPeopleOf(9),
       },
       withoutCapacity
     ).steppers.pipe(Option.getOrThrow).people;
@@ -191,7 +191,7 @@ describe("openingOfficeDraft", () => {
   const keptDraft: OfficeDraft = {
     date: Option.some("2026-11-12"),
     dayCount: 1,
-    people: officePeopleOf(2),
+    people: reservationPeopleOf(2),
   };
 
   test("opens empty without a preselection or a kept draft", () => {

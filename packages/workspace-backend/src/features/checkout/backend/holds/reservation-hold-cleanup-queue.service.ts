@@ -92,7 +92,7 @@ const acknowledgePastCleanupDeadline = (
   ).pipe(Effect.as("past_deadline" as const));
 
 /** Cleans up a delivery already accepted against its cleanup deadline. */
-const cleanUpScheduledHold = Effect.fn(
+export const cleanUpScheduledHold = Effect.fn(
   "reservationHoldCleanupSchedule.processMessage"
 )(function* (
   payload: ReservationHoldCleanupSchedulePayload,
@@ -158,13 +158,15 @@ const cleanUpScheduledHold = Effect.fn(
   return outcome satisfies ReservationHoldCleanupOutcome;
 });
 
-export const processReservationHoldCleanupScheduleMessage = (
+/** Runs `cleanUp` unless the delivery was received past its cleanup deadline. */
+export const unlessPastCleanupDeadline = <A, E, R>(
   payload: ReservationHoldCleanupSchedulePayload,
-  now = Temporal.Now.instant()
+  receivedAt: Temporal.Instant,
+  cleanUp: Effect.Effect<A, E, R>
 ) =>
-  isPastCleanupDeadline(payload, now)
-    ? acknowledgePastCleanupDeadline(payload, now)
-    : cleanUpScheduledHold(payload, now);
+  isPastCleanupDeadline(payload, receivedAt)
+    ? acknowledgePastCleanupDeadline(payload, receivedAt)
+    : cleanUp;
 
 /** Classifies a failed delivery; the route's Layer failures stay unclassified. */
 export const reservationHoldCleanupRedelivery = (cause: unknown) =>
@@ -181,9 +183,12 @@ export const reservationHoldCleanupRedelivery = (cause: unknown) =>
 export const reservationHoldCleanupConsumer = <ROut, E, RIn>(
   dependencies: Layer.Layer<ROut | ReservationHoldCleanupService, E, RIn>
 ) =>
-  reservationHoldCleanupTopic.consume((message) => {
-    const receivedAt = Temporal.Now.instant();
-    return isPastCleanupDeadline(message, receivedAt)
-      ? acknowledgePastCleanupDeadline(message, receivedAt)
-      : cleanUpScheduledHold(message).pipe(Effect.provide(dependencies));
-  }, reservationHoldCleanupRedelivery);
+  reservationHoldCleanupTopic.consume(
+    (message) =>
+      unlessPastCleanupDeadline(
+        message,
+        Temporal.Now.instant(),
+        cleanUpScheduledHold(message).pipe(Effect.provide(dependencies))
+      ),
+    reservationHoldCleanupRedelivery
+  );

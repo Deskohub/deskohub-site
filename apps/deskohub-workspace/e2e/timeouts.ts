@@ -74,6 +74,15 @@ export const workspaceE2ETimeouts = {
   calendarSaleAdvertisement: 2 * MINUTE,
   calendarSaleAdvertisementAttempt: 10 * SECOND,
   checkoutCase: 6 * MINUTE,
+  // Extra watchdog budget per hosted payment that may use up to
+  // `nexiSandboxMaxRestarts` pre-authorization restarts (one additional
+  // fast-fail try + restart here and one on the permit holder ahead).
+  nexiSandboxRestartBudget: 2 * MINUTE,
+  // Single-payment checkout case eligible for pre-authorization Nexi restarts.
+  paidCheckoutCase: 8 * MINUTE,
+  // Two hosted payments (declined 3DS + approved retry), each eligible for
+  // pre-authorization Nexi restarts, without post-fulfillment delivery steps.
+  paymentAuthenticationFailedCase: 12 * MINUTE,
   // The pay page's consent and enabled pay button showing up, each.
   checkoutPayControl: 60 * SECOND,
   checkoutStart: 2 * MINUTE,
@@ -135,7 +144,8 @@ export const workspaceE2ESavedPaymentCardCaseTimeout = (
 // serial account lane whose cases also wait out the magic-link rate window.
 const checkoutWatchdogRequirement =
   Math.max(
-    workspaceE2ETimeouts.checkoutCase * 2,
+    workspaceE2ETimeouts.checkoutCase * 2 +
+      workspaceE2ETimeouts.nexiSandboxRestartBudget,
     workspaceE2ESavedPaymentCardCaseTimeout()
   ) +
   workspaceE2ETimeouts.artifactCapture +

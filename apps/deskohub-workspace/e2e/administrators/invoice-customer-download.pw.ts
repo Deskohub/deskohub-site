@@ -1,6 +1,10 @@
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { BigDecimal, Effect } from "effect";
-import { getCustomerInvoiceStatusLabel } from "@/features/accounting/customer-invoice";
+import {
+  getCustomerInvoiceCsvColumns,
+  getCustomerInvoiceStatusLabel,
+} from "@/features/accounting/customer-invoice";
+import { m } from "@/features/i18n";
 import { parseCsv } from "@/shared/testing/csv.test-utils";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
 import { resolveWorkspaceE2ESessionSigningSecret } from "../account/seeded-session";
@@ -15,7 +19,8 @@ import { runAdministratorCase } from "./administrator-case";
 import { makeWorkspaceE2EAdministrationIdentities } from "./identities";
 import {
   expectPrivateAttachment,
-  fillPaidInvoiceLine,
+  fillInvoiceLine,
+  markInvoicePaid,
   openNewInvoiceForm,
   readIssuedInvoice,
   selectCustomer,
@@ -26,6 +31,8 @@ import {
 
 const caseId = "administrator-invoice-customer-download";
 const locale = "en-US";
+// The new invoice form's default document language.
+const documentLocale = "cs-CZ";
 // One line, so the invoice total is exactly this price.
 const linePrice = "1234.50";
 const lineCurrency = "CZK";
@@ -34,7 +41,7 @@ const pdfPath = (invoiceId: string) =>
   `/${locale}/account/invoices/${invoiceId}/pdf`;
 const exportPath = `/${locale}/account/invoices/export`;
 
-test("lets a customer download the invoice an administrator issued them as a PDF and in the CSV export, and refuses both signed out", async ({
+test("lets a customer download the invoice an administrator issued them and later marked as paid, as a PDF and in the CSV export, and refuses both signed out", async ({
   baseURL,
   browser,
   environment,
@@ -93,13 +100,14 @@ test("lets a customer download the invoice an administrator issued them as a PDF
           timeoutMs: workspaceE2ETimeouts.providerTransition,
         });
         yield* step({
-          execute: session.use("fill one paid invoice line", (page) =>
-            fillPaidInvoiceLine(page, {
+          execute: session.use("fill one unpaid invoice line", (page) =>
+            fillInvoiceLine(page, {
               price: linePrice,
               currency: lineCurrency,
+              issuedAs: "due",
             })
           ),
-          id: "fill-paid-invoice-line",
+          id: "fill-unpaid-invoice-line",
           timeoutMs: workspaceE2ETimeouts.uiTransition,
         });
         // Creation is the one state-creating submission: it is sent once and
@@ -127,6 +135,11 @@ test("lets a customer download the invoice an administrator issued them as a PDF
           timeoutMs: workspaceE2ETimeouts.datasource,
         });
         yield* step({
+          execute: session.use("mark the invoice as paid", markInvoicePaid),
+          id: "mark-invoice-paid",
+          timeoutMs: workspaceE2ETimeouts.providerTransition,
+        });
+        yield* step({
           execute: identities.signIn(customer, { origin, session }),
           id: "sign-in-linked-customer",
           timeoutMs: workspaceE2ETimeouts.datasource,
@@ -147,6 +160,12 @@ test("lets a customer download the invoice an administrator issued them as a PDF
                 text.includes(`${linePrice} ${lineCurrency}`),
                 "the PDF must show the exact total"
               );
+              ok(
+                text.includes(
+                  m.invoiceTotalPaidLabel({}, { locale: documentLocale })
+                ),
+                "the PDF must show the invoice as paid"
+              );
             })
           ),
           id: "download-invoice-pdf",
@@ -160,18 +179,53 @@ test("lets a customer download the invoice an administrator issued them as a PDF
               const [header, ...rows] = parseCsv(
                 (await response.body()).toString("utf8")
               );
-              equal(header?.length, 7, "the export has seven columns");
-              deepEqual(rows.map(withExactTotal), [
-                [
-                  issued.invoiceNumber,
-                  issued.issuedOn,
-                  "",
-                  exactAmount(linePrice),
-                  lineCurrency,
-                  getCustomerInvoiceStatusLabel("paid", locale),
-                  "",
-                ],
-              ]);
+              const expectedHeaders = getCustomerInvoiceCsvColumns(locale).map(
+                (column) => column.header
+              );
+              deepEqual(
+                header,
+                expectedHeaders,
+                "the export headers match the localized invoice columns in order"
+              );
+              equal(rows.length, 1, "the export has one row for the invoice");
+              const rowByHeader = Object.fromEntries(
+                expectedHeaders.map((column, index) => [
+                  column,
+                  rows[0]?.[index] ?? "",
+                ])
+              );
+              const totalHeader = m.accountBillingInvoiceColumnTotal(
+                {},
+                { locale }
+              );
+              deepEqual(
+                {
+                  ...rowByHeader,
+                  [totalHeader]: exactAmount(rowByHeader[totalHeader] ?? ""),
+                },
+                {
+                  [m.accountBillingInvoiceColumnNumber({}, { locale })]:
+                    issued.invoiceNumber,
+                  [m.accountBillingInvoiceColumnIssueDate({}, { locale })]:
+                    issued.issuedOn,
+                  [m.accountBillingInvoiceColumnDueDate({}, { locale })]: "",
+                  [totalHeader]: exactAmount(linePrice),
+                  [m.accountBillingInvoiceColumnCurrency({}, { locale })]:
+                    lineCurrency,
+                  [m.accountBillingInvoiceColumnStatus({}, { locale })]:
+                    getCustomerInvoiceStatusLabel("paid", locale),
+                  [m.accountBillingInvoiceColumnCorrectiveDocument(
+                    {},
+                    { locale }
+                  )]: "",
+                  [m.accountBillingInvoiceColumnCreditedAmount({}, { locale })]:
+                    "",
+                  [m.accountBillingInvoiceColumnRemainingAmount(
+                    {},
+                    { locale }
+                  )]: "",
+                }
+              );
             })
           ),
           id: "download-invoice-export",
@@ -205,12 +259,3 @@ test("lets a customer download the invoice an administrator issued them as a PDF
 /** A decimal amount in one canonical spelling, so `99.9` equals `99.90`. */
 const exactAmount = (amount: string) =>
   BigDecimal.format(BigDecimal.normalize(BigDecimal.fromStringUnsafe(amount)));
-
-/** An export row with its total amount (the fourth cell) made canonical. */
-const withExactTotal = ([
-  number,
-  issuedOn,
-  dueOn,
-  total,
-  ...rest
-]: string[]) => [number, issuedOn, dueOn, exactAmount(total ?? ""), ...rest];

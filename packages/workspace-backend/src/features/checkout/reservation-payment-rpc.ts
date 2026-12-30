@@ -30,6 +30,7 @@ import {
 } from "./backend/checkout/public-reservation-payment-window";
 import { QrPaymentsReleaseGate } from "./backend/checkout/qr-payments-release-gate";
 import { submitReservation } from "./backend/checkout/submit-reservation";
+import { PaymentProviderError } from "./backend/payment/payment-provider";
 import { checkoutDiscountRuntime } from "./checkout-discount-runtime";
 import {
   checkoutPaymentMode,
@@ -108,6 +109,10 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
               : {
                   status: "rejected" as const,
                   reason: error.code,
+                  ...(error.cause instanceof PaymentProviderError &&
+                    error.cause.pageCanBeAskedForAgain && {
+                      paymentPageUnavailable: true as const,
+                    }),
                 }
           )
         )

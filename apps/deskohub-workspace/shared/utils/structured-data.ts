@@ -111,7 +111,7 @@ export const getLocalBusinessStructuredData = ({
 
 /**
  * The site's name for search results, on the home page. Without it, Search
- * may label the subdomain with the name of `deskohub.cz`, the board game bar.
+ * may label the subdomain with the name of `deskohub.cz`.
  * It must match the business name and `og:site_name`.
  */
 export const getWebSiteStructuredData = () =>

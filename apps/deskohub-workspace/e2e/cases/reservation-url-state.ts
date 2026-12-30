@@ -612,7 +612,7 @@ const assertOfficeStartsOnLink = (
           toPrefilledReservation(data, {
             includeContact: false,
             // Links and reloads carry no people: the contact alone.
-            officePeople: "contact-only",
+            reservationPeople: "contact-only",
           }),
           { timeoutMs: config.timeouts.uiTransition }
         )
@@ -829,7 +829,7 @@ const reloadAndAssertRestoredSelection = (
       toPrefilledReservation(data, {
         includeContact: false,
         // Links and reloads carry no people: the contact alone.
-        officePeople: "contact-only",
+        reservationPeople: "contact-only",
       }),
       { timeoutMs: config.timeouts.uiTransition }
     );

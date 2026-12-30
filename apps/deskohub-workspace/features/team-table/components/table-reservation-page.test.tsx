@@ -122,7 +122,7 @@ test.each([
       startTime,
       endTime,
     });
-    expect(content.form.checkoutOfficeSelection).toEqual(hold.officeSelection);
+    expect(content.form.checkoutPeopleSelection).toEqual(hold.officeSelection);
     const preload = preloads.availabilityPreloads[0];
     expect(preload?.replacementToken).toBe("verified-pay-state");
     expect(preload?.queries.length).toBe(expectedSeats ? 1 : 0);
@@ -158,7 +158,7 @@ test("keeps verified guests when the slot has ended and the checkout hold can st
   });
   expect(content.form.checkoutSessionId).toEqual(hold.checkoutSessionId);
   expect(content.form.replacementToken).toBe(hold.replacementToken);
-  expect(content.form.checkoutOfficeSelection).toEqual(hold.officeSelection);
+  expect(content.form.checkoutPeopleSelection).toEqual(hold.officeSelection);
 });
 
 test("keeps all three held seats on a four-seat table", async () => {

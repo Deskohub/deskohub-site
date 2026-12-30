@@ -8,7 +8,6 @@ import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   Caller,
-  type ContinueReservationPaymentRequest,
   type SubmitReservationRequest,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
@@ -57,7 +56,7 @@ import {
 } from "./backend/payment/order-payment-handlers.service";
 import {
   type PaymentProviderAdapter,
-  type PaymentProviderError,
+  PaymentProviderError,
   PaymentProviders,
 } from "./backend/payment/payment-provider";
 import { makeStartPaymentSession } from "./backend/payment/payment-session";
@@ -342,6 +341,36 @@ test("maps an unavailable spot and other checkout errors to typed outcomes", asy
   });
 });
 
+test("says that a payment page can be asked for again unless the provider refused it", async () => {
+  for (const [error, expected] of [
+    [
+      new PaymentProviderError({ message: "down" }),
+      { paymentPageUnavailable: true },
+    ],
+    [
+      new PaymentProviderError({
+        message: "refused",
+        creationRejection: { failureCode: "nexi_hpp_create_failed" },
+      }),
+      {},
+    ],
+  ] as const) {
+    submitOutcome = () =>
+      Effect.fail(
+        new CheckoutError({
+          code: "checkout_failed",
+          message: "failed",
+          cause: error,
+        })
+      );
+    expect((await submit()).result.checkout).toEqual({
+      status: "rejected",
+      reason: "checkout_failed",
+      ...expected,
+    });
+  }
+});
+
 test("logs why a checkout failed, and no refusal the answer already explains", async () => {
   const failed = capturedCloudLog();
   submitOutcome = () =>
@@ -392,6 +421,7 @@ const storedAttempt: PaymentAttempt = {
   lastWebhookEventId: null,
   lastProviderOperationId: null,
   lastProviderStatus: null,
+  unpaidOutcome: null,
   failureCode: null,
   providerOrderCreatedAt: null,
   createdAt: timestamp,
@@ -454,6 +484,8 @@ test.each([
         beforeAttempt: Effect.void,
       }).pipe(
         Effect.scoped,
+        // Only an attempt without a page can meet this one.
+        Effect.catchTag("HostedPaymentOrderExistsError", Effect.die),
         Effect.provide(
           Layer.mergeAll(
             Layer.succeed(PaymentProviders, {
@@ -580,16 +612,12 @@ test("rejects the submission when a message no job sends again cannot be publish
   );
 });
 
-const continueByQr = (
-  released: boolean,
-  release?: (typeof ContinueReservationPaymentRequest.Type)["release"]
-) =>
+const continueByQr = (released: boolean) =>
   Effect.runPromise(
     continueReservationPaymentRpc({
       orderId,
       method: "qr",
       provider: "nexi",
-      ...(release && { release }),
       documents: submitInput.documents,
     }).pipe(
       Effect.provide(
@@ -648,43 +676,23 @@ test("sends the event of a payment continued by card and lists none in its answe
   ]);
 });
 
-const olderWebsiteAnswer = {
-  calendarSales: false,
-  customerDiscounts: false,
-  discountCodes: false,
-  referrals: false,
-  coworkPasses: false,
-  office: false,
-  teamTable: false,
-  overnight: false,
-};
+test("resumes a released QR payment, publishing its Fio poll wake", async () => {
+  const { result } = await continueByQr(true);
+  expect(result).toEqual({
+    checkout: { status: "qr_pending" },
+    analytics: [],
+  });
+  expect(published).toEqual([
+    {
+      topic: "workspace-fio-account-poll",
+      message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
+      options: expect.objectContaining({ idempotencyKey: "delivery-1" }),
+    },
+  ]);
+});
 
-test.each([
-  ["without a website's answer", undefined],
-  ["against a website's answer", { ...olderWebsiteAnswer, qrPayments: false }],
-])(
-  "resumes a released QR payment %s, publishing its Fio poll wake",
-  async (_name, release) => {
-    const { result } = await continueByQr(true, release);
-    expect(result).toEqual({
-      checkout: { status: "qr_pending" },
-      analytics: [],
-    });
-    expect(published).toEqual([
-      {
-        topic: "workspace-fio-account-poll",
-        message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
-        options: expect.objectContaining({ idempotencyKey: "delivery-1" }),
-      },
-    ]);
-  }
-);
-
-test.each([
-  ["without a website's answer", undefined],
-  ["against a website's answer", { ...olderWebsiteAnswer, qrPayments: true }],
-])("denies a withheld QR payment %s", async (_name, release) => {
-  const { result } = await continueByQr(false, release);
+test("denies a withheld QR payment", async () => {
+  const { result } = await continueByQr(false);
   expect(result).toEqual({
     checkout: { status: "unavailable" },
     analytics: [],

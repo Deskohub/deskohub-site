@@ -146,10 +146,8 @@ describe.each(locales)("landingPageMarkdown in %s", (locale) => {
         m.landingOfferingTtrpgLink({}, { locale }),
         messagePlainText(m.landingOfferingEvents({}, { locale })),
         m.landingAmenitiesTitle({}, { locale }),
-        ...getLandingPageAmenities(locale).map(({ id, title, text }) =>
-          id === "bar"
-            ? `${title}: ${text} ${m.landingFooterBarCta({}, { locale })}`
-            : `${title}: ${text}`
+        ...getLandingPageAmenities(locale).map(
+          ({ title, text }) => `${title}: ${text}`
         ),
         m.landingFaqTeaserTitle({}, { locale }),
         ...getFaqQuestions(locale),
@@ -158,7 +156,6 @@ describe.each(locales)("landingPageMarkdown in %s", (locale) => {
         m.landingFooterContactLead({}, { locale }),
         infoEmail,
         m.landingFooterContactCta({}, { locale }),
-        m.landingFooterBarCta({}, { locale }),
       ].join("\n")
     );
     expect(markdown).toStartWith(`# ${m.landingHeroTitle({}, { locale })}`);
@@ -179,11 +176,9 @@ describe.each(locales)("landingPageMarkdown in %s", (locale) => {
       `${origin}/meeting-room`,
       `${origin}/ttrpg-room`,
       `${origin}/contact`,
-      "https://bar.deskohub.cz/",
       `${origin}/faq`,
       `mailto:${infoEmail}`,
       `${origin}/contact`,
-      "https://bar.deskohub.cz/",
     ]);
   });
 

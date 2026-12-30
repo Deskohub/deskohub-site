@@ -12,7 +12,7 @@ import {
   inspectReleaseReadOnly,
 } from "./preview-cleanup-review.test-utils";
 
-const { installedSettingsValue } = await import(
+const { installedDatabaseValue, installedSettingsValue } = await import(
   new URL(
     "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs",
     import.meta.url
@@ -118,24 +118,52 @@ test.each([
     expect(approval.vercel_deployment_id).toBe(deploymentId);
     const siblingProof = await sibling.observe();
     expect(siblingProof.state).toBe("observed");
-    const signerOf = (id: string) =>
+    const secretFor = (id: string, name: "database" | "settings") =>
       mock.sandbox.secrets.get(
-        `projects/${previewSandboxProjectNumber}/secrets/${id}-settings`
+        `projects/${previewSandboxProjectNumber}/secrets/${id}-${name}`
       );
-    const siblingSigner = signerOf(sibling.desired.environment_id);
+    const other = sibling.desired.environment_id;
+    const siblingSigner = secretFor(other, "settings");
     const siblingAccount = sibling.desired.resources.service_accounts.api;
     const originalSettings = installedSettingsValue(
       siblingSigner,
       siblingAccount
     );
     expect(Boolean(originalSettings)).toBe(true);
-    const settings = signerOf(environment);
+    const settings = secretFor(environment, "settings");
     const ownSettings = installedSettingsValue(
       settings,
       desired.resources.service_accounts.api
     );
     expect(Boolean(ownSettings)).toBe(true);
     expect(ownSettings === originalSettings).toBe(false);
+    const database = secretFor(environment, "database");
+    const siblingDatabase = secretFor(other, "database");
+    const { api, worker } = desired.resources.service_accounts;
+    const ownConnection = installedDatabaseValue(database, api);
+    const otherConnection = installedDatabaseValue(
+      siblingDatabase,
+      siblingAccount
+    );
+    // Keep connection strings out of failure messages.
+    expect(Boolean(ownConnection && otherConnection)).toBe(true);
+    expect(ownConnection === otherConnection).toBe(false);
+    expect(installedDatabaseValue(database, siblingAccount) === undefined).toBe(
+      true
+    );
+    expect(installedDatabaseValue(siblingDatabase, worker) === undefined).toBe(
+      true
+    );
+    const expectSiblingDatabase = () => {
+      expect(secretFor(other, "database") === siblingDatabase).toBe(true);
+      expect(
+        installedDatabaseValue(
+          siblingDatabase,
+          sibling.desired.resources.service_accounts.worker
+        ) === otherConnection
+      ).toBe(true);
+    };
+    expectSiblingDatabase();
     const published = holdings(mock, environment);
     expect(published.services).toHaveLength(3);
     expect(published.queues).toHaveLength(previewQueueTopics.length);
@@ -153,7 +181,6 @@ test.each([
     const ledgerVersions = structuredClone(ledger.versions);
 
     // The sibling's own publication, which no step may touch.
-    const other = sibling.desired.environment_id;
     const siblingState = () => ({
       ...holdings(mock, other),
       row: suite.registryState.objects.get(sibling.registryRow),
@@ -166,6 +193,10 @@ test.each([
     expect(before.services).toHaveLength(3);
 
     await closure.drain();
+    expect(installedDatabaseValue(database, worker) === ownConnection).toBe(
+      true
+    );
+    expectSiblingDatabase();
     expect(capture.uploads).toBe(1);
     expect(capture.confirmations).toBe(1);
     await closure.close();
@@ -265,13 +296,21 @@ test.each([
         state: "delivery-retired",
         step: step.id,
       });
+      if (step.id === "database-access") {
+        expect(installedDatabaseValue(database, worker) === undefined).toBe(
+          true
+        );
+        expectSiblingDatabase();
+      }
     }
     const writes = cleanup.writes.length;
     expect((await retireNextPreviewDelivery(input)).state).toBe(
       "delivery-removed"
     );
     expect(cleanup.writes).toHaveLength(writes);
-    expect(signerOf(environment) === undefined).toBe(true);
+    expect(secretFor(environment, "database") === undefined).toBe(true);
+    expect(installedDatabaseValue(database, api) === undefined).toBe(true);
+    expect(secretFor(environment, "settings") === undefined).toBe(true);
     expect(
       installedSettingsValue(
         settings,
@@ -441,9 +480,8 @@ test.each([
     expect(cleanup.writes).toHaveLength(writes);
     expect(registryDeletes()).toBe(1);
     expect(frontend.deleted).toEqual(removal);
-    expect(signerOf(sibling.desired.environment_id) === siblingSigner).toBe(
-      true
-    );
+    expectSiblingDatabase();
+    expect(secretFor(other, "settings") === siblingSigner).toBe(true);
     expect(
       installedSettingsValue(siblingSigner, siblingAccount) === originalSettings
     ).toBe(true);

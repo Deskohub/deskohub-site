@@ -20,7 +20,10 @@ import {
   WorkspaceDatabaseAdvisoryLock,
   type WorkspaceDatabaseAdvisoryLock as WorkspaceDatabaseAdvisoryLockService,
 } from "../../db/postgres-advisory-lock";
-import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import {
+  makeRecordingWorkspaceDatabase,
+  unusedWorkspaceDatabase,
+} from "../../db/recording-database.test-utils";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
 import {
@@ -57,13 +60,7 @@ const onlyAllowed: [Layer.Services<typeof AdminApiGatewayContainer>] extends [
 
 const processServices = Layer.mergeAll(
   // Building the gateway must not touch the database.
-  Layer.succeed(WorkspaceDatabase, {
-    get db(): never {
-      throw new Error("The gateway read the database while booting");
-    },
-    transaction: () =>
-      Effect.die(new Error("The gateway used the database while booting")),
-  }),
+  unusedWorkspaceDatabase,
   Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
   Layer.mock(ReviewAccounts)({})
 );

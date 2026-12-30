@@ -52,29 +52,31 @@ const ticket = {
   fields: { signature: "synthetic-signature" },
 };
 let remoteFailure: AvatarUnavailable | CallerUnauthenticated | undefined;
-type AvatarPayload =
-  | Parameters<AvatarClient["commitAvatarUpload"]>[0]
-  | Parameters<AvatarClient["removeAvatar"]>[0];
-const remoteCalls: Array<readonly [string, AvatarPayload]> = [];
-const answer = <A>(name: string, payload: AvatarPayload, value: A) =>
+type CommitPayload = Parameters<AvatarClient["commitAvatarUpload"]>[0];
+const remoteCalls: Array<readonly [string, CommitPayload?]> = [];
+const answer = <A>(name: string, value: A, payload?: CommitPayload) =>
   Effect.suspend(() => {
-    remoteCalls.push([name, payload]);
+    remoteCalls.push(payload ? [name, payload] : [name]);
     return remoteFailure === undefined
       ? Effect.succeed(value)
       : Effect.fail(remoteFailure);
   });
 const avatarClient: AvatarClient = {
-  prepareAvatarUpload: (payload) => answer("prepare", payload, ticket),
+  prepareAvatarUpload: () => answer("prepare", ticket),
   commitAvatarUpload: (payload) =>
-    answer("commit", payload, {
-      result: {
-        status: "uploaded",
-        avatar: { url: "https://res.cloudinary.test/v7/a", version: 7 },
-      },
-      invalidated: [],
-    } as const),
-  removeAvatar: (payload) =>
-    answer("remove", payload, {
+    answer(
+      "commit",
+      {
+        result: {
+          status: "uploaded",
+          avatar: { url: "https://res.cloudinary.test/v7/a", version: 7 },
+        },
+        invalidated: [],
+      } as const,
+      payload
+    ),
+  removeAvatar: () =>
+    answer("remove", {
       result: { status: "removed" },
       invalidated: [],
     } as const),
@@ -517,13 +519,13 @@ describe("customer avatar actions over RPC", () => {
 
   const importActions = () => import("./avatar-actions");
 
-  test("issues signed upload parameters with the avatar release decision", async () => {
+  test("issues signed upload parameters from the backend", async () => {
     const { prepareCustomerAvatarUpload } = await importActions();
 
     const result = await prepareCustomerAvatarUpload();
 
     expect(result).toEqual({ data: ticket });
-    expect(remoteCalls).toEqual([["prepare", { released: true }]]);
+    expect(remoteCalls).toEqual([["prepare"]]);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
@@ -538,9 +540,7 @@ describe("customer avatar actions over RPC", () => {
         avatar: { url: "https://res.cloudinary.test/v7/a", version: 7 },
       },
     });
-    expect(remoteCalls).toEqual([
-      ["commit", { released: true, token: ticket.token }],
-    ]);
+    expect(remoteCalls).toEqual([["commit", { token: ticket.token }]]);
     expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
   });
 
@@ -551,17 +551,17 @@ describe("customer avatar actions over RPC", () => {
 
     expect(result).toEqual({ data: { status: "removed" } });
     expect(removeCalls).toEqual([]);
-    expect(remoteCalls).toEqual([["remove", { released: true }]]);
+    expect(remoteCalls).toEqual([["remove"]]);
     expect(revalidatePath).toHaveBeenCalledWith("/en-US/account", "layout");
   });
 
-  test("sends a closed release so the backend refuses it", async () => {
+  test("leaves the avatar switch to the backend", async () => {
     avatarFlag = Effect.succeed(false);
     const { removeCustomerAvatar } = await importActions();
 
     await removeCustomerAvatar();
 
-    expect(remoteCalls).toEqual([["remove", { released: false }]]);
+    expect(remoteCalls).toEqual([["remove"]]);
   });
 
   test.each([

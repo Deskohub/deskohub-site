@@ -22,11 +22,11 @@ import {
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-cookie";
 import { issueReservationInvitationCookie } from "@deskohub/workspace-backend/features/reservation/backend/reservation-invitation-capability";
 import {
-  recordOfficeInvitees,
-  sealOfficePeople,
+  recordReservationInvitees,
+  sealReservationPeople,
 } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/invitee-email";
 import {
   Caller,
@@ -196,7 +196,7 @@ const seedBooking = async () => {
               dotyposReservationId,
               activePaymentAttemptId: paymentAttemptId,
               reservationPurpose: "personal",
-              officeContactAttends: true,
+              reservationContactAttends: true,
             },
           });
           const snapshot = makeAccountingDocumentSnapshot({
@@ -244,14 +244,17 @@ const seedBooking = async () => {
               )
             )
           );
-          const people = yield* sealOfficePeople(
+          const people = yield* sealReservationPeople(
             {
               contactAttends: true,
               invitees: [InviteeEmail.make(guest.email.toLowerCase())],
             },
             Temporal.Now.instant().add({ hours: 24 })
           );
-          const [invitee] = yield* recordOfficeInvitees(reservation.id, people);
+          const [invitee] = yield* recordReservationInvitees(
+            reservation.id,
+            people
+          );
           if (!invitee) return yield* Effect.die("Expected an invitee");
           return { orderId: reservation.id, inviteeId: invitee.id };
         })

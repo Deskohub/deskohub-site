@@ -2,6 +2,7 @@ import { Effect, Exit, Layer, Scope } from "effect";
 import {
   type DatabasePool,
   type DatabasePoolSettings,
+  databaseClient,
   databasePostgresLayer,
 } from "@/db/database-client";
 
@@ -27,3 +28,7 @@ export const openDatabasePool = (
       };
     })
   );
+
+/** The database client over a pool a test opened itself. */
+export const makeDatabaseClient = (pool: DatabasePool) =>
+  Effect.provideContext(databaseClient, pool.postgres);

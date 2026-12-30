@@ -30,16 +30,14 @@ import {
   type ReservationBillingSelectionInput,
   reservationBillingSelectionSchema,
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import {
+  normalizedMeetingRoomReservationOrderSchema,
+  normalizedOfficeReservationOrderSchema,
   normalizedOpenSpaceCoworkReservationOrderSchema,
   normalizedReservedDeskCoworkReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+} from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
 import {
-  meetingRoomAdvertisedPriceReservationSchema,
-  normalizedMeetingRoomReservationOrderSchema,
-} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
-import {
-  normalizedOfficeReservationOrderSchema,
   type OfficeReservationOrderInput,
   officeAdvertisedPriceReservationSchema,
 } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
@@ -1954,7 +1952,7 @@ describe("prepareWorkspacePayState", () => {
     );
     expect(holdForAttempt).toHaveBeenCalledWith(
       expect.objectContaining({
-        officePeople: {
+        reservationPeople: {
           valid: people,
           sealed: expect.anything(),
         },
@@ -2121,6 +2119,52 @@ describe("prepareWorkspacePayState", () => {
 
     expect(scenario.error).toBeUndefined();
     expect(scenario.result?.status).toBe("error");
+  });
+
+  test("keeps the release of the earlier booking when no booking comes of it", async () => {
+    const released = { earlierBookingReleased: true } as const;
+    const contended = await runReusableReservationScenario({
+      holdForAttempt: mock(() =>
+        Effect.succeed({ kind: "contended", ...released })
+      ),
+    });
+    expect(contended.result).toMatchObject({ status: "error", ...released });
+  });
+
+  test("tells only the request that released a booking so when two share a failure", async () => {
+    const released = { earlierBookingReleased: true } as const;
+    // Requests that wait for one calendar lookup all fail with its error.
+    const shared = new DiscountAffirmationUnavailableError({
+      message: "Discount affirmation unavailable.",
+      discountIds: [],
+    });
+    const failRepricing = (release: Partial<typeof released>) =>
+      runReusableReservationScenario({
+        holdForAttempt: mock(() =>
+          Effect.succeed({
+            kind: "reused",
+            reservation: makeReusableReservation({
+              dotyposCustomerId: "conflict-customer-id",
+            }),
+            checkoutSessionId: "session-id",
+            pricedFor: "conflict-customer-id",
+            ...release,
+          })
+        ),
+        serverCaller: true,
+        quoteForCustomer: mock((quoteCall: CustomerQuoteCall) =>
+          quoteCall.dotyposCustomerId === "conflict-customer-id"
+            ? Effect.fail(shared)
+            : Effect.succeed(quoteAdvertisedDiscounts(quoteCall))
+        ),
+      });
+
+    const releasing = await failRepricing(released);
+    const other = await failRepricing({});
+
+    expect(releasing.error).toMatchObject({ _tag: shared._tag, ...released });
+    expect(other.error).toBe(shared);
+    expect(other.error).not.toHaveProperty("earlierBookingReleased");
   });
 
   test("records a form opt-in against the resolved customer as an initial grant from the reservation form", async () => {

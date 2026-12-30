@@ -62,14 +62,6 @@ export class MoneyUnitMismatch extends Data.TaggedError("MoneyUnitMismatch")<{
   readonly actual: MoneyUnit;
 }> {}
 
-/** A decimal amount has no exact scaled-integer value in the requested unit. */
-export class MoneyPrecisionError extends Data.TaggedError(
-  "MoneyPrecisionError"
-)<{
-  readonly amount: string;
-  readonly unit: MoneyUnit;
-}> {}
-
 const moneyUnitOf = ({ currency, exponent }: MoneyUnit): MoneyUnit => ({
   currency,
   exponent,
@@ -143,25 +135,6 @@ export const moneyEquals = (
 /** The exact decimal amount, such as 125.50 for 12550 at exponent 2. */
 export const moneyToBigDecimal = (money: Money): BigDecimal.BigDecimal =>
   BigDecimal.make(BigInt(money.value), money.exponent);
-
-/**
- * The exact amount in `unit`, which must come from decoded money or the
- * currency catalog (a non-negative integer exponent). Trailing zeros beyond the
- * exponent are fine; fails when it would discard a nonzero digit or the scaled
- * value is not a safe integer. It never rounds.
- */
-export const moneyFromBigDecimal = (
-  amount: BigDecimal.BigDecimal,
-  unit: MoneyUnit
-): Result.Result<Money, MoneyPrecisionError> => {
-  const scaled = BigDecimal.scale(amount, unit.exponent);
-  const value = Number(scaled.value);
-  return BigDecimal.equals(scaled, amount) && Number.isSafeInteger(value)
-    ? Result.succeed(moneyWithValue(value, unit))
-    : Result.fail(
-        new MoneyPrecisionError({ amount: BigDecimal.format(amount), unit })
-      );
-};
 
 /**
  * The exact amount as plain decimal text with every digit of its scale, such

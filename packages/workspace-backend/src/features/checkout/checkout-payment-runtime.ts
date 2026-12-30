@@ -273,11 +273,11 @@ export const paymentFinalizationRuntime = <AE, AR, PE = never, PR = never>(
     const timeout = Duration.millis(runtime.timeout);
     return {
       timeout,
-      layer: Layer.mergeAll(
+      layer: Layer.merge(
         orderHandlers(channel),
-        PaymentPageProviderStatus.withVerificationTimeout(timeout),
-        channel.analytics
+        PaymentPageProviderStatus.withVerificationTimeout(timeout)
       ).pipe(
+        Layer.provideMerge(channel.analytics),
         Layer.provideMerge(paymentQueues(channel.publisher)),
         Layer.provideMerge(runtime.providers)
       ),

@@ -9,7 +9,6 @@ import { getOrderAccessUpdate } from "@deskohub/workspace-domain/features/checko
 import { checkoutStatusTraits } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
 import type { PaymentPageProviderObservation } from "@deskohub/workspace-domain/features/checkout/payment-page-provider-observation";
 import { getPaymentAttemptAbandonmentCutoff } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
-import { canAddOfficePerson } from "@deskohub/workspace-domain/features/office/office-people";
 import { isEndedUnpaidPaymentState } from "@deskohub/workspace-domain/features/order/order";
 import type { StoredCoworkReservationDetails } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-product";
 import type { StoredMeetingRoomReservationDetails } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation";
@@ -20,6 +19,7 @@ import {
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { StoredTableReservationDetails } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+import { canAddReservationPerson } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import {
   type ReservationPeopleView,
   toReservationPeopleView,
@@ -66,7 +66,6 @@ import {
   PaymentAttemptRepository,
 } from "../repositories/payment-attempt.repository";
 import type { PaymentLifecycleRepositoryError } from "../repositories/payment-lifecycle.repository";
-import { paymentUnfinishedAtBankStepFailureCode } from "../repositories/payment-lifecycle-state";
 import { QrPaymentRepository } from "../repositories/qr-payment.repository";
 import {
   type CheckoutReservationStatusKind,
@@ -478,7 +477,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       if (
         Option.isSome(interval) &&
         Option.isSome(seats) &&
-        canAddOfficePerson(people, seats.value) &&
+        canAddReservationPerson(people, seats.value) &&
         Temporal.Instant.compare(now, interval.value.endsAt) < 0
       ) {
         return { people, inviteeAdditionEndsAt: interval.value.endsAt };
@@ -581,9 +580,10 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       );
 
       if (!attempt) {
-        yield* Effect.logWarning(
-          "Checkout status summary missing payment attempt"
-        );
+        // A payment that ended unpaid has no attempt to show.
+        yield* Effect.logWithLevel(
+          isEndedUnpaidPaymentState(reservation.paymentState) ? "Debug" : "Warn"
+        )("Checkout status summary missing payment attempt");
         return emptyReconstruction;
       }
       yield* Effect.annotateLogsScoped({
@@ -859,8 +859,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       .findNewestForReservation(reservation.id)
       .pipe(
         Effect.map(
-          (attempt) =>
-            attempt?.failureCode === paymentUnfinishedAtBankStepFailureCode
+          (attempt) => attempt?.unpaidOutcome === "bank_step_unfinished"
         )
       );
 
@@ -886,6 +885,9 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     const recordedCancellation =
       (reservation.reservationState === "cancelled" &&
         reservation.cancellationCause === "operator") ||
+      // Replaced for good, whatever became of the new booking.
+      (paymentEndedUnpaid &&
+        reservation.cancellationCause === "checkout_superseded") ||
       (!paymentEndedUnpaid &&
         (reservation.reservationState === "cancelled" ||
           reservation.reservationState === "hold_expired"));

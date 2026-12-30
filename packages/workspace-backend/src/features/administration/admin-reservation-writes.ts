@@ -34,7 +34,6 @@ import { WorkspaceFeatureFlagService } from "../feature-flags/backend/workspace-
 import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
 import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
 import { ReservationCancellation } from "../reservation/backend/reservation-cancellation.service";
-import { ReservationWithdrawalContracts } from "../reservation/backend/reservation-withdrawal-contracts";
 import { ReservationWithdrawals } from "../reservation/backend/reservation-withdrawals";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
@@ -47,10 +46,7 @@ import { ReservationInvitees } from "../reservation-invitees/backend/reservation
 import { WithdrawableContractFamilies } from "../withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
-import {
-  withdrawalContractReaderFamilies,
-  withdrawalContractReaders,
-} from "../withdrawal/backend/withdrawal-contract-readers";
+import { withdrawalContractReaders } from "../withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalEmails } from "../withdrawal/backend/withdrawal-emails.service";
 import { WithdrawalRecording } from "../withdrawal/backend/withdrawal-recording";
 import { ReservationAccessAdministration } from "./reservation-access-administration.service";
@@ -236,12 +232,9 @@ export const reservationWithdrawalSettlement = WithdrawalService.Default.pipe(
           Layer.mergeAll(
             ReservationWithdrawals.Default.pipe(
               Layer.provide(
-                Layer.mergeAll(
-                  ReservationCancellation.Default.pipe(
-                    Layer.provide(reservations),
-                    Layer.provideMerge(WorkspaceReservationRepository.Default)
-                  ),
-                  ReservationWithdrawalContracts.ForProvidedDotypos
+                ReservationCancellation.Default.pipe(
+                  Layer.provide(reservations),
+                  Layer.provideMerge(WorkspaceReservationRepository.Default)
                 )
               )
             ),
@@ -251,14 +244,10 @@ export const reservationWithdrawalSettlement = WithdrawalService.Default.pipe(
                   Layer.provide(reservations),
                   Layer.provide(WorkspaceReservationRepository.Default)
                 )
-              ),
-              Layer.provide(reservations),
-              Layer.provide(accountingStorage)
+              )
             ),
-            UnlimitedPassWithdrawals.Default.pipe(
-              Layer.provide(accountingStorage)
-            )
-          ).pipe(Layer.provide(withdrawalContractReaderFamilies))
+            UnlimitedPassWithdrawals.Default
+          ).pipe(Layer.provide(InvoiceCancellationService.LiveOverDatabase))
         )
       ),
       WithdrawalRecording.Default.pipe(

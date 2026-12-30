@@ -29,11 +29,13 @@ import {
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import type { PassPurchaseAccountingSnapshot } from "../../accounting/accounting-document-snapshot-schema";
 import { AccountingDocumentSnapshots } from "../../accounting/accounting-document-snapshots";
+import { CheckoutAnalytics } from "../../checkout/backend/analytics/checkout-analytics.service";
 import { PaymentSubmitDocuments } from "../../checkout/backend/checkout/payment-submit-documents";
 import type {
   AdmittingOrderPaymentHandler,
   PaymentAdmission,
 } from "../../checkout/backend/payment/order-payment-handler";
+import { explainedEndingColumns } from "../../checkout/backend/payment/unpaid-outcome";
 import { toPaymentAttempt } from "../../checkout/backend/repositories/payment-attempt.repository";
 import {
   attachPaymentProviderSession,
@@ -52,6 +54,7 @@ import {
 import {
   lifecycleStateError,
   PaymentLifecycleStateError,
+  type PaymentLifecycleTransition,
 } from "../../checkout/backend/repositories/payment-lifecycle-state";
 import {
   type DiscountCommitment,
@@ -72,7 +75,11 @@ import {
   matchesUnlimitedAutoRenewalAuthorization,
   readUnlimitedAutoRenewalDisclosure,
 } from "./unlimited-auto-renewal";
-import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
+import {
+  findRenewalOfOrder,
+  recordUnlimitedRenewalAgreement,
+  startRenewalCharge,
+} from "./unlimited-auto-renewal-ledger";
 import { readPayableUnlimitedHolds } from "./unlimited-pass-holds";
 import { requireUnlimitedPassWindow } from "./unlimited-pass-orders";
 import { prepareUnlimitedPassRecovery } from "./unlimited-pass-recovery";
@@ -86,12 +93,18 @@ export type EntryPackPaymentAdmissionDetails = {
   readonly recordConsent: Effect.Effect<void, PaymentLifecycleRepositoryError>;
   readonly commitment: DiscountCommitment;
   readonly snapshot: PassPurchaseAccountingSnapshot;
-  readonly renewal?: {
-    readonly acceptedAt?: Temporal.Instant;
-    readonly providerContractId: NexiContractId;
-    readonly disclosure: UnlimitedAutoRenewalDisclosure;
-    readonly quoteFingerprint: string;
-  };
+  /** The renewal a customer accepts with this payment, or the one this payment is for. */
+  readonly renewal?:
+    | {
+        readonly kind: "accepted";
+        readonly providerContractId: NexiContractId;
+        readonly disclosure: UnlimitedAutoRenewalDisclosure;
+        readonly quoteFingerprint: string;
+      }
+    | {
+        readonly kind: "charged";
+        readonly providerContractId: NexiContractId;
+      };
 };
 
 const approvalOperation =
@@ -209,6 +222,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
   const reservations = yield* Effect.serviceOption(
     WorkspaceReservationRepository
   );
+  const analytics = yield* CheckoutAnalytics;
   const snapshots = yield* AccountingDocumentSnapshots;
   const paymentDocuments = yield* PaymentSubmitDocuments;
   const services = Context.make(WorkspaceDatabase, { db, transaction });
@@ -299,13 +313,16 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       return yield* staleApproval(order.id);
 
     const renewal = input.details.renewal;
-    if (pack.autoRenew !== Boolean(renewal)) {
+    if (
+      pack.autoRenew !== Boolean(renewal) ||
+      (pack.renewalAgreementId !== null) !== (renewal?.kind === "charged")
+    ) {
       return yield* paymentError(
         order.id,
         "The renewal authorization is missing or unexpected."
       );
     }
-    if (renewal) {
+    if (renewal?.kind === "accepted") {
       const disclosure = yield* readUnlimitedAutoRenewalDisclosure(pack).pipe(
         Effect.provideService(PaymentSubmitDocuments, paymentDocuments)
       );
@@ -388,14 +405,29 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       amount: input.amount,
       ...(providerAdmission ?? { provider: "internal", paidAt: now }),
     });
-    if (renewal) {
-      yield* recordUnlimitedAutoRenewalAuthorization(
-        attempt.id,
-        pack.holderVersion,
-        renewal.disclosure,
-        renewal.quoteFingerprint,
-        renewal.acceptedAt ?? now,
-        renewal.providerContractId
+    if (renewal?.kind === "accepted") {
+      yield* recordUnlimitedRenewalAgreement({
+        accountId: pack.buyerAccountId,
+        paymentAttemptId: attempt.id,
+        disclosure: renewal.disclosure,
+        quoteFingerprint: renewal.quoteFingerprint,
+        acceptedAt: now,
+        providerContractId: renewal.providerContractId,
+      });
+    }
+    if (renewal?.kind === "charged") {
+      yield* startRenewalCharge({
+        orderId: order.id,
+        renewalOn: pack.validFrom,
+        providerContractId: renewal.providerContractId,
+        amount: input.amount,
+        at: now,
+      }).pipe(
+        Effect.catchTag("RenewalChargeRefused", () =>
+          Effect.fail(
+            paymentError(order.id, "The renewal may not be charged now.")
+          )
+        )
       );
     }
     yield* snapshots.recordPassPurchase({
@@ -459,7 +491,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       .set({
         state: "paid",
         refundState: refundRequired ? "required" : "not_required",
-        failureCode: null,
+        ...explainedEndingColumns(null),
         lastWebhookEventId: input.webhookEventId,
         lastProviderOperationId: input.providerOperationId,
         lastProviderStatus: input.providerStatus,
@@ -475,6 +507,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
     return paid;
   });
 
+  /** The pass's paid transition, or undefined when the capture is refunded. */
   const recoverEntryPack = Effect.fn("entryPack.recoverPayment")(function* (
     input: Verification
   ) {
@@ -487,10 +520,10 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       );
     }
     if (attempt.state === "paid")
-      return (
-        order.activePaymentAttemptId === attempt.id &&
+      return order.activePaymentAttemptId === attempt.id &&
         order.paymentState === "paid"
-      );
+        ? transition(attempt, false, order.paidAt ?? attempt.updatedAt)
+        : undefined;
     if (!isEndedUnpaidPaymentState(attempt.state)) {
       return yield* paymentError(
         order.id,
@@ -506,18 +539,21 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         Effect.gen(function* () {
           yield* redeemClaims(order, attempt.id, input.paidAt, true);
           const paid = yield* recordLateCapture(input, attempt, false);
-          yield* setPaid(order, paid, input.paidAt);
-          return true;
+          return yield* setPaid(order, paid, input.paidAt);
         }).pipe(Effect.provide(services))
       ).pipe(
-        Effect.catchTag("DiscountClaimError", () => Effect.succeed(false))
+        Effect.catchTag("DiscountClaimError", () => Effect.succeed(undefined))
       );
-      if (recovered) return true;
+      if (recovered) return recovered;
     }
     yield* recordLateCapture(input, attempt, true);
-    return false;
+    return undefined;
   });
 
+  /**
+   * The pass's paid transition, "prepare" when its days must be held again
+   * first, or undefined when the capture is refunded.
+   */
   const finishUnlimitedRecovery = Effect.fn("unlimitedPass.finishRecovery")(
     function* (
       orderId: OrderId,
@@ -553,10 +589,14 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
 
       const winningAttempt = order.activePaymentAttemptId === attempt.id;
       if (winningAttempt && order.paymentState === "paid")
-        return "fulfill" as const;
+        return transition(attempt, false, order.paidAt ?? attempt.updatedAt);
 
+      // The customer was told to buy that period themselves once the renewal's
+      // charge was written off, so its money goes back and never buys a pass.
       const canRecover =
-        winningAttempt && isEndedUnpaidPaymentState(order.paymentState);
+        winningAttempt &&
+        isEndedUnpaidPaymentState(order.paymentState) &&
+        !(yield* findRenewalOfOrder(db, orderId));
       const capturedAt = newCapture?.paidAt ?? order.paidAt;
       if (canRecover && newCapture) {
         // The order retains the winning capture time when later refund writes
@@ -596,17 +636,16 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
               ) {
                 return yield* new UnlimitedPassFirstDayEnded();
               }
-              yield* setPaid(order, attempt, capturedAt);
-              return true;
+              return yield* setPaid(order, attempt, capturedAt);
             }).pipe(Effect.provide(services))
           ).pipe(
             Effect.catchTags({
-              DiscountClaimError: () => Effect.succeed(false),
-              UnlimitedPassAdmissionError: () => Effect.succeed(false),
-              UnlimitedPassFirstDayEnded: () => Effect.succeed(false),
+              DiscountClaimError: () => Effect.succeed(undefined),
+              UnlimitedPassAdmissionError: () => Effect.succeed(undefined),
+              UnlimitedPassFirstDayEnded: () => Effect.succeed(undefined),
             })
           );
-          if (recovered) return "fulfill" as const;
+          if (recovered) return recovered;
         }
       }
 
@@ -621,7 +660,7 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         yield* requireFullPassRefund(attempt, yield* currentInstant);
       }
       if (canRecover) yield* settlePassPurchase(orderId);
-      return "done" as const;
+      return undefined;
     }
   );
 
@@ -659,13 +698,14 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
           reservations.value
         )
       );
-      return yield* transaction(
+      const finished = yield* transaction(
         finishUnlimitedRecovery(
           orderId,
           attemptId,
           ready ? "ready" : "unavailable"
         )
       );
+      return finished === "prepare" ? undefined : finished;
     },
     (effect, orderId) =>
       effect.pipe(
@@ -674,6 +714,21 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         Effect.provide(services)
       )
   );
+
+  /** Counts a payment recovery that made the pass paid, then delivers it. */
+  const deliverRecovered = Effect.fnUntraced(function* (
+    orderId: OrderId,
+    recovered: PaymentLifecycleTransition | undefined
+  ) {
+    if (!recovered) return;
+    if (recovered.changed) {
+      yield* analytics.paymentCompleted({
+        attempt: recovered.attempt,
+        timestamp: recovered.timestamp,
+      });
+    }
+    yield* fulfill(orderId);
+  });
 
   return {
     load: (orderId) =>
@@ -769,7 +824,9 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
               .update(orders)
               .set({ paymentState: input.state, updatedAt: terminalAt })
               .where(eq(orders.id, order.id));
-            yield* settlePassPurchase(order.id);
+            yield* settlePassPurchase(order.id, undefined, {
+              unconfirmedRenewalCharge: input.unconfirmedRenewalCharge,
+            });
           }
           return transition(terminal, true);
         }).pipe(Effect.provide(services))
@@ -800,13 +857,13 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
       };
       const recovered =
         pass?.product === "unlimited"
-          ? (yield* recoverUnlimited(
+          ? yield* recoverUnlimited(
               input.orderId,
               paymentAttemptId,
               verification
-            )) === "fulfill"
+            )
           : yield* transaction(recoverEntryPack(verification));
-      if (recovered) yield* fulfill(input.orderId);
+      yield* deliverRecovered(input.orderId, recovered);
     }, Effect.provide(services)),
     resumeRecovery: Effect.fn("entryPack.resumeRecovery")(function* ({
       orderId,
@@ -819,8 +876,10 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         .from(passPurchases)
         .where(eq(passPurchases.id, orderId));
       if (pass?.product === "unlimited") {
-        if ((yield* recoverUnlimited(orderId, paymentAttemptId)) === "fulfill")
-          yield* fulfill(orderId);
+        yield* deliverRecovered(
+          orderId,
+          yield* recoverUnlimited(orderId, paymentAttemptId)
+        );
       } else if (attempt.refundState === "not_required") {
         yield* fulfill(orderId);
       }
