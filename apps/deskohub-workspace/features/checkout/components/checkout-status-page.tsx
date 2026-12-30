@@ -22,10 +22,6 @@ import { getCoworkCheckoutStatusSummary } from "@/features/cowork/components/cow
 import { type Locale, m } from "@/features/i18n";
 import { getMeetingRoomCheckoutStatusSummary } from "@/features/meeting-room/components/meeting-room-checkout-status-summary";
 import { getOfficeCheckoutStatusSummary } from "@/features/office/components/office-checkout-status-summary";
-import {
-  OfficeStatusPeopleList,
-  type ResendOfficeInvitation,
-} from "@/features/office/components/office-status-people";
 import { ReservationAccessButton } from "@/features/reservation/components/reservation-access-button";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { formatReservationDisplayDate } from "@/features/reservation/reservation-date";
@@ -34,6 +30,10 @@ import {
   getReservationStartPath,
   reservationAccessPath,
 } from "@/features/reservation/routes";
+import {
+  type ResendReservationInvitation,
+  ReservationStatusPeopleList,
+} from "@/features/reservation-invitees/components/reservation-status-people";
 import { getTableCheckoutStatusSummary } from "@/features/team-table/components/table-checkout-status-summary";
 import { ReservationWithdrawalLink } from "@/features/withdrawal/components/reservation-withdrawal-link";
 import type { ContractWithdrawalEntry } from "@/features/withdrawal/withdrawal-read-model";
@@ -73,7 +73,7 @@ type CheckoutStatusPageProps = {
   };
   readonly presentation?: "page" | "modal";
   /** Sends an office invitee their invitation again, where the page can. */
-  readonly resendInvitation?: ResendOfficeInvitation;
+  readonly resendInvitation?: ResendReservationInvitation;
   readonly status: CheckoutStatusViewModel;
   /**
    * The reservation's online withdrawal: once the customer withdrew it reads
@@ -328,7 +328,7 @@ export function CheckoutStatusPage({
     (status.kind === "office" || status.kind === "table") &&
     status.people && (
       <>
-        <OfficeStatusPeopleList
+        <ReservationStatusPeopleList
           changeHref={
             status.kind === "office"
               ? getPeopleChangeContactHref(status, locale)

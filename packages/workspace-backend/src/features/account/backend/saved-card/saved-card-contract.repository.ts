@@ -11,7 +11,7 @@ import {
   currentInstant,
   plainDateStringSchema,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, asc, count, eq, gt, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import {
   WorkspaceDatabase,
@@ -22,15 +22,15 @@ import {
   type CustomerCardEnrollmentRow,
   customerCardContracts,
   customerCardEnrollments,
-  orders,
-  passPurchases,
-  paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
+  unlimitedRenewalAgreements,
 } from "../../../../db/schema";
 import type { DatabaseQueryError } from "../../../../db/sql-constraint";
 import {
-  ownedUnlimitedAutoRenewals,
-  unlimitedRenewalIntentOpen,
+  findOpenRenewal,
+  isRenewablePass,
+  isRenewalAgreementOpen,
+  isRenewalDue,
+  selectRenewingPasses,
 } from "../../../passes/backend/unlimited-auto-renewals";
 
 export type NewSavedCardEnrollment = {
@@ -172,47 +172,20 @@ export class SavedCardContractRepository extends Context.Service<
       const renewalContract = Effect.fn(
         "SavedCardContractRepository.renewalContract"
       )(function* (accountId: CustomerAccountId, orderId: OrderId) {
-        const query = yield* ownedUnlimitedAutoRenewals(
-          accountId,
-          orderId
-        ).pipe(Effect.provideService(WorkspaceDatabase, database));
-        const [row] = yield* query;
-        if (
-          !row?.providerContractId ||
-          row.cancelledAt ||
-          row.prepaidSuccessorOrderId
-        )
+        const agreement = yield* findOpenRenewal(accountId, orderId).pipe(
+          Effect.provideService(WorkspaceDatabase, database)
+        );
+        if (!agreement || isRenewalDue(agreement, yield* currentInstant))
           return undefined;
-        if (
-          Temporal.PlainDate.compare(
-            row.nextRenewalOn,
-            getCurrentWorkspaceDate(yield* currentInstant)
-          ) <= 0
-        )
-          return undefined;
-        return row.providerContractId;
+        return agreement.providerContractId;
       });
       const hasRenewalContracts = Effect.fn(
         "SavedCardContractRepository.hasRenewalContracts"
       )(function* (accountId: CustomerAccountId) {
         const [row] = yield* db
-          .select({ id: orders.id })
-          .from(orders)
-          .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
-          .innerJoin(paymentAttempts, eq(paymentAttempts.orderId, orders.id))
-          .innerJoin(
-            unlimitedAutoRenewalAuthorizations,
-            eq(
-              unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-              paymentAttempts.id
-            )
-          )
-          .where(
-            and(
-              eq(passPurchases.buyerAccountId, accountId),
-              isNotNull(unlimitedAutoRenewalAuthorizations.providerContractId)
-            )
-          )
+          .select({ id: unlimitedRenewalAgreements.id })
+          .from(unlimitedRenewalAgreements)
+          .where(eq(unlimitedRenewalAgreements.accountId, accountId))
           .limit(1);
         return Boolean(row);
       });
@@ -271,26 +244,22 @@ export class SavedCardContractRepository extends Context.Service<
               .insert(customerCardEnrollments)
               .values({ ...input, state: "pending" });
             if (replacement) {
-              const owned = yield* ownedUnlimitedAutoRenewals(
+              const agreement = yield* findOpenRenewal(
                 input.customerAccountId,
                 replacement.orderId
               ).pipe(Effect.provideService(WorkspaceDatabase, database));
-              const [target] = yield* owned;
-              if (!target) return;
+              if (!agreement) return;
               yield* db
-                .update(unlimitedAutoRenewalAuthorizations)
+                .update(unlimitedRenewalAgreements)
                 .set({ latestCardOrderId: input.orderId })
                 .where(
                   and(
+                    eq(unlimitedRenewalAgreements.id, agreement.id),
                     eq(
-                      unlimitedAutoRenewalAuthorizations.providerContractId,
+                      unlimitedRenewalAgreements.providerContractId,
                       replacement.contractId
                     ),
-                    eq(
-                      unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-                      target.paymentAttemptId
-                    ),
-                    unlimitedRenewalIntentOpen
+                    isRenewalAgreementOpen
                   )
                 );
             }
@@ -340,52 +309,51 @@ export class SavedCardContractRepository extends Context.Service<
       )((enrollment: CustomerCardEnrollmentRow) =>
         transaction(
           Effect.gen(function* () {
-            const query = yield* ownedUnlimitedAutoRenewals(
-              enrollment.customerAccountId
-            ).pipe(Effect.provideService(WorkspaceDatabase, database));
-            const current = (yield* query).find(
-              (row) => row.latestCardOrderId === enrollment.orderId
+            const [current] = yield* selectRenewingPasses(db).where(
+              and(
+                eq(
+                  unlimitedRenewalAgreements.accountId,
+                  enrollment.customerAccountId
+                ),
+                eq(
+                  unlimitedRenewalAgreements.latestCardOrderId,
+                  enrollment.orderId
+                ),
+                isRenewablePass
+              )
             );
+            const replaced = current?.agreement.providerContractId;
             if (
-              !current?.providerContractId ||
-              current.providerContractId === enrollment.providerContractId ||
+              !current ||
+              replaced === undefined ||
+              replaced === enrollment.providerContractId ||
               enrollment.state !== "pending"
             )
               return undefined;
             const [changed] = yield* db
-              .update(unlimitedAutoRenewalAuthorizations)
-              .set({
-                providerContractId: enrollment.providerContractId,
-              })
+              .update(unlimitedRenewalAgreements)
+              .set({ providerContractId: enrollment.providerContractId })
               .where(
                 and(
+                  eq(unlimitedRenewalAgreements.id, current.agreement.id),
+                  eq(unlimitedRenewalAgreements.providerContractId, replaced),
                   eq(
-                    unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-                    current.paymentAttemptId
-                  ),
-                  eq(
-                    unlimitedAutoRenewalAuthorizations.providerContractId,
-                    current.providerContractId
-                  ),
-                  eq(
-                    unlimitedAutoRenewalAuthorizations.latestCardOrderId,
+                    unlimitedRenewalAgreements.latestCardOrderId,
                     enrollment.orderId
                   ),
                   gt(
-                    unlimitedAutoRenewalAuthorizations.nextRenewalOn,
+                    unlimitedRenewalAgreements.nextRenewalOn,
                     plainDateStringSchema.make(
                       getCurrentWorkspaceDate(yield* currentInstant).toString()
                     )
                   ),
-                  unlimitedRenewalIntentOpen
+                  isRenewalAgreementOpen
                 )
               )
-              .returning({
-                id: unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-              });
+              .returning({ id: unlimitedRenewalAgreements.id });
             if (!changed) return undefined;
             yield* confirmEnrollment(enrollment);
-            return current.providerContractId;
+            return replaced;
           })
         )
       );

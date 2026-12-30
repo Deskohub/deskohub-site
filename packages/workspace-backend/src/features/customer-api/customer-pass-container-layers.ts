@@ -19,6 +19,7 @@ import { AccountingStorage } from "../accounting/accounting-storage";
 import { invoiceCancellationNoticesLayer } from "../accounting/backend/invoice-cancellation-notice-delivery";
 import { InvoiceEmailDeliveryService } from "../accounting/backend/invoice-email-delivery.service";
 import { InvoiceRepository } from "../accounting/invoice.repository";
+import { InvoiceCancellationService } from "../accounting/invoice-cancellation.service";
 import { InvoiceEmailDeliveryRepository } from "../accounting/invoice-email-delivery.repository";
 import { CheckoutAnalyticsDefault } from "../checkout/backend/analytics/checkout-analytics-live";
 import { ReservationAnalyticsPerson } from "../checkout/backend/analytics/reservation-analytics-person";
@@ -165,13 +166,25 @@ const invoiceEmails = (database: Layer.Layer<WorkspaceDatabase>) => {
       Layer.provide(WorkspaceServerAnalyticsLayer)
     )
   );
+  const cancellationNotices = invoiceCancellationNoticesLayer.pipe(
+    Layer.provide(accountingEmail)
+  );
   return Layer.mergeAll(
     InvoiceEmailDeliveryService.Default.pipe(
       Layer.provide(
         Layer.mergeAll(
           accountingEmail,
           InvoiceEmailDeliveryRepository.Default,
-          invoiceCancellationNoticesLayer.pipe(Layer.provide(accountingEmail))
+          cancellationNotices
+        )
+      )
+    ),
+    InvoiceCancellationService.Default.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          accountingEmail,
+          InvoiceEmailDeliveryRepository.Default,
+          cancellationNotices
         )
       )
     ),

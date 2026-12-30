@@ -12,9 +12,9 @@ import type { Invoice } from "../invoice.repository";
 import { getInvoiceEmailReference } from "../invoice-email-reference";
 
 /**
- * Renders the notice that a cancelled invoice's corrective document carries
- * to one audience: the customer in the document's locale, staff in the staff
- * locale.
+ * Renders the notice that a cancelled or partially credited invoice's
+ * corrective document carries to one audience: the customer in the document's
+ * locale, staff in the staff locale.
  */
 export const renderInvoiceCancellationNoticeEmail = (input: {
   readonly invoice: Invoice;
@@ -23,6 +23,7 @@ export const renderInvoiceCancellationNoticeEmail = (input: {
 }) => {
   const { correctiveDocument } = input;
   const props: InvoiceCancellationNoticeEmailProps = {
+    documentKind: correctiveDocument.documentKind,
     invoiceNumber: correctiveDocument.correctedInvoice.invoiceNumber,
     documentNumber: correctiveDocument.documentNumber,
     invoice: getInvoiceEmailReference(input.invoice.document),

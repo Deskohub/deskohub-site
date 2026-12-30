@@ -78,6 +78,7 @@ const unlimitedPass = (
   grantedAt: Temporal.Instant.from("2099-07-01T10:00:00Z"),
   paymentState: "paid",
   renewalOverlaps: false,
+  autoRenewalInProgress: false,
   ...overrides,
 });
 

@@ -19,6 +19,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-loc
 import { drizzleAuthTables } from "../../../db/schema/auth";
 import { currentRequestHeaders } from "../../../shared/backend/workspace-request-context";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
+import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { AnalyticsConsentLedger } from "../../legal/backend/analytics-consent-ledger";
 import { mirrorDeviceAnalyticsConsent } from "../../legal/backend/device-analytics-consent";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
@@ -203,7 +204,12 @@ export const ContainerAuthLive = Layer.effectContext(
     const pool = yield* acquireContainerAuthDatabasePool(config.databaseUrl);
 
     const analyticsConsentLedger = AnalyticsConsentLedger.Default.pipe(
-      Layer.provide(Layer.succeed(WorkspaceDatabase, database))
+      Layer.provide(
+        Layer.merge(
+          Layer.succeed(WorkspaceDatabase, database),
+          StandaloneFeatureFlagSourcesLayer
+        )
+      )
     );
 
     const auth = makeWorkspaceAuth({

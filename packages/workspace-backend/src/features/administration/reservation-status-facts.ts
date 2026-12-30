@@ -10,6 +10,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  isNull,
   or,
   type SQL,
   type SQLWrapper,
@@ -271,6 +272,7 @@ const lostInvoiceWithCancellation = inArray(
       and(
         isNotNull(invoices.workspaceReservationId),
         eq(invoiceCancellations.cause, "reservation_cancellation"),
+        isNull(invoiceCancellations.withdrawalId),
         isChainTail
       )
     )

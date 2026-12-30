@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { resendIdempotencyMismatchCode } from "@deskohub/email-resend";
-import type { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { invitationResendCooldown } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people-view";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, asc, desc, eq, gte, isNull, lte } from "drizzle-orm";

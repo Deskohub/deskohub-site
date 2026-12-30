@@ -1,5 +1,6 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { AccountDataExportDocumentKindName } from "@deskohub/workspace-domain/features/account/account-data-export-sections";
+import type { CorrectiveDocumentId } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Data, Effect } from "effect";
 import { ReadLimitExceededError } from "../../../shared/backend/read-limit";
@@ -10,8 +11,8 @@ import type { Invoice } from "../../accounting/invoice-record";
 
 /**
  * One PDF document of the account data export: an invoice issued to the
- * customer, or the credit note that cancelled one, rendered on demand from
- * its sealed document and named after the document's own number.
+ * customer, or a credit note that cancelled or partially credited one,
+ * rendered on demand from its sealed document and named after its number.
  */
 export type AccountExportDocument = {
   readonly kind: AccountDataExportDocumentKindName;
@@ -20,7 +21,7 @@ export type AccountExportDocument = {
   readonly bytes: Uint8Array;
 };
 
-/** A cancelled invoice whose credit note couldn't be found. */
+/** A cancelled or partially credited invoice whose credit note couldn't be found. */
 class MissingCorrectiveDocumentError extends Data.TaggedError(
   "MissingCorrectiveDocumentError"
 ) {}
@@ -42,14 +43,16 @@ export type AccountExportInvoiceDocumentReads = {
   readonly loadCorrectiveDocument: (
     invoiceId: InvoiceId
   ) => Effect.Effect<CorrectiveDocument | null, unknown>;
+  /** One decrypted partial credit note; null when absent. */
+  readonly loadPartialCreditDocument?: (
+    creditNoteId: CorrectiveDocumentId
+  ) => Effect.Effect<CorrectiveDocument | null, unknown>;
 };
 
 /**
  * The PDF documents of the customer's invoices: every invoice's PDF, then
- * the credit note of every cancelled one, each in invoice issue order. A
- * document that can't be decrypted or rendered, and a cancelled invoice
- * without its credit note, fail the whole read, so the archive is never
- * missing one. Rendering stops with `ReadLimitExceededError` as soon as the
+ * every partial credit note and full-cancellation credit note, each in issue
+ * order. Rendering stops with `ReadLimitExceededError` as soon as the
  * documents hold more than `maxBytes`.
  */
 export const listAccountExportInvoiceDocuments =
@@ -69,11 +72,35 @@ export const listAccountExportInvoiceDocuments =
           : Effect.succeed(document);
       };
       const invoicePdfs = yield* Effect.forEach(issued, (invoice) =>
-        renderInvoicePdfFile(invoice.document, invoice.recordedPayment).pipe(
+        renderInvoicePdfFile(
+          invoice.document,
+          invoice.recordedPayment,
+          invoice.partialCredits
+        ).pipe(
           Effect.flatMap(({ fileName, bytes }) =>
             withinBudget({ kind: "invoice", fileName, bytes })
           )
         )
+      );
+      const partialCreditIds = issued.flatMap((invoice) =>
+        (invoice.partialCredits ?? []).map((credit) => credit.id)
+      );
+      const partialCreditPdfs = yield* Effect.forEach(
+        partialCreditIds,
+        Effect.fnUntraced(function* (creditNoteId) {
+          if (!reads.loadPartialCreditDocument) {
+            return yield* new MissingCorrectiveDocumentError();
+          }
+          const document = yield* reads.loadPartialCreditDocument(creditNoteId);
+          if (!document) return yield* new MissingCorrectiveDocumentError();
+          const { fileName, bytes } =
+            yield* renderCorrectiveDocumentPdfFile(document);
+          return yield* withinBudget({
+            kind: "corrective-document",
+            fileName,
+            bytes,
+          });
+        })
       );
       const correctivePdfs = yield* Effect.forEach(
         issued.filter(({ cancellation }) => cancellation !== null),
@@ -89,5 +116,5 @@ export const listAccountExportInvoiceDocuments =
           });
         })
       );
-      return [...invoicePdfs, ...correctivePdfs];
+      return [...invoicePdfs, ...partialCreditPdfs, ...correctivePdfs];
     }).pipe(Effect.withSpan("listAccountExportInvoiceDocuments"));

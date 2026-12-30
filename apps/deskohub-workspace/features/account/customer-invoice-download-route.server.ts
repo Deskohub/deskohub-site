@@ -20,6 +20,14 @@ type CustomerInvoicePdfParams = {
   }>;
 };
 
+type CustomerPartialCreditPdfParams = {
+  readonly params: Promise<{
+    readonly locale: string;
+    readonly invoiceId: string;
+    readonly creditNoteId: string;
+  }>;
+};
+
 type CustomerInvoiceExportParams = {
   readonly params: Promise<{ readonly locale: string }>;
 };
@@ -47,6 +55,44 @@ export const makeCustomerCorrectiveDocumentPdfGet = (
     "account.corrective-document-pdf",
     service,
     (invoices, id) => invoices.correctiveDocumentPdf(id)
+  );
+
+/**
+ * `GET /[locale]/account/invoices/[invoiceId]/credit-notes/[creditNoteId]/pdf`:
+ * one partial credit note issued against one of the signed-in customer's
+ * invoices, as a PDF attachment.
+ */
+export const makeCustomerPartialCreditPdfGet = (
+  service: CustomerInvoiceServiceLayer = CustomerInvoiceServiceWithTransport
+) =>
+  defineWorkspaceRoute(
+    {
+      operation: "account.partial-credit-pdf",
+      cancellation: "interrupt-on-disconnect",
+      caller: "client",
+    },
+    (_request: Request, { params }: CustomerPartialCreditPdfParams) =>
+      routeLocale(params).pipe(
+        Effect.flatMap(({ invoiceId, creditNoteId }) =>
+          Effect.flatMap(CustomerInvoiceService, (invoices) =>
+            invoices.partialCreditDocumentPdf(invoiceId, creditNoteId)
+          ).pipe(withService(service))
+        ),
+        Effect.map(({ bytes, fileName }) =>
+          createDownloadResponse({
+            body: Uint8Array.from(bytes),
+            contentType: "application/pdf",
+            filename: fileName,
+          })
+        ),
+        Effect.catchTags({
+          CustomerInvoiceRouteNotFound: answerNotFound,
+          CustomerInvoiceNotFoundError: answerNotFound,
+          CustomerInvoicesUnavailableError: answerNotFound,
+          CustomerInvoicesLoadError: answerLoadFailed,
+        }),
+        answerUnexpected
+      )
   );
 
 /** A PDF of one of the customer's invoices, answered like every download here. */

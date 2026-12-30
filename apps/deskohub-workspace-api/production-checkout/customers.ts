@@ -6,7 +6,6 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { resendSimulatorAddress } from "@deskohub/test-email";
 import { makeDatabasePool } from "@deskohub/workspace-backend/db/database-client";
-import { postHogFeatureFlagSnapshot } from "@deskohub/workspace-domain/features/feature-flags/generated/flag-snapshot";
 import {
   layerCallerContextClient,
   layerWorkspaceRpcProtocol,
@@ -201,25 +200,6 @@ const quoteToken = async (customer: Customer, date: string) => {
   return findText(quote, "advertisedPriceToken");
 };
 
-const switches = postHogFeatureFlagSnapshot.constantValues;
-/**
- * The release answers websites sent before the backend decided them itself;
- * a newer backend ignores them.
- */
-const discountRelease = {
-  calendarSales: switches.calendar_sales,
-  customerDiscounts: switches.customer_discounts,
-  discountCodes: switches.discount_codes,
-  referrals: switches.referrals,
-};
-const checkoutRelease = {
-  ...discountRelease,
-  coworkPasses: switches.cowork_passes,
-  office: switches.office_page,
-  teamTable: switches.team_table_page,
-  overnight: switches.overnight_stays,
-};
-
 const documentOf = (
   documents: Awaited<ReturnType<typeof legalDocuments>>,
   key: string
@@ -255,7 +235,6 @@ export const website: Surface = {
             billing: personalBilling,
           },
         },
-        release: checkoutRelease,
       })
     );
     const payStateToken = findText(prepared, "payStateToken");
@@ -274,7 +253,6 @@ export const website: Surface = {
         earlyPerformanceConsent: true,
         method: "card",
         provider: "nexi",
-        release: { ...checkoutRelease, qrPayments: switches.qr_payments },
         documents: {
           termsAndConditions: documentOf(documents, "terms-and-conditions"),
           operatingRules: documentOf(documents, "operating-rules"),
@@ -295,7 +273,6 @@ export const website: Surface = {
         orderId,
         returnOutcome: returned,
         provider: "nexi",
-        release: { seatingMap: switches.seating_map },
       })
     );
     const status = findObject(refreshed, "paymentStatus");
@@ -313,16 +290,10 @@ export const website: Surface = {
         locale: "cs-CZ" as const,
         termsAndConditions: documentOf(documents, "terms-and-conditions"),
         operatingRules: documentOf(documents, "operating-rules"),
-        unlimitedAutoRenewalOffered: switches.cowork_unlimited_auto_renewal,
       },
     ];
-    const release = {
-      ...discountRelease,
-      coworkPasses: switches.cowork_passes,
-    };
     const begun = await callApi(customer, (client) =>
       client.beginEntryPackCheckout({
-        release,
         terms,
         orderId,
         locale: "cs-CZ",
@@ -332,7 +303,6 @@ export const website: Surface = {
     );
     const paid = await callApi(customer, (client) =>
       client.payPassCheckout({
-        release,
         terms,
         provider: "nexi",
         orderId,

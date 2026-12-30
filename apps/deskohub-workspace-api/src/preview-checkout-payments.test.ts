@@ -80,7 +80,6 @@ import {
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { discountQuoteCodec } from "@deskohub/workspace-domain/features/discounts/contracts";
-import { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { unlimitedAccessTokenQueryParam } from "@deskohub/workspace-domain/features/passes/unlimited-access";
 import {
@@ -88,6 +87,7 @@ import {
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { reservationInviteeIdSchema } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people";
 import { moneyCodec } from "@deskohub/workspace-domain/shared/money/money";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
@@ -681,11 +681,33 @@ test("the manual preview tasks worker template builds the hold cleanup runtime w
     await activeSnapshotKey(api)
   );
   // Without the worker providers the runtime has no Dotypos to release with.
-  const withoutProviders = await buildOn(
-    resolvedEnvironment("tasks-worker", { ...target, workerInvokers }),
-    ReservationHoldCleanupLive
+  // Run in a fresh process so the process-wide shared ContainerDotypos from
+  // earlier builds in this process cannot mask missing Dotypos configuration.
+  const withoutProvidersEnvironment = resolvedEnvironment("tasks-worker", {
+    ...target,
+    workerInvokers,
+  });
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `
+        import { Effect, Exit, Layer } from "effect";
+        import { ReservationHoldCleanupLive } from ${JSON.stringify(new URL("./reservation-hold-cleanup-routes.ts", import.meta.url).pathname)};
+        const exit = await Effect.runPromiseExit(Effect.scoped(Layer.build(ReservationHoldCleanupLive)));
+        process.exit(Exit.isFailure(exit) ? 0 : 1);
+      `,
+    ],
+    {
+      env: { PATH: process.env.PATH ?? "", ...withoutProvidersEnvironment },
+      stderr: "pipe",
+    }
   );
-  expect(withoutProviders._tag).toBe("Failure");
+  const [exitCode, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stderr).text(),
+  ]);
+  expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
 });
 
 // The manual preview's synthetic paid reservation with one invited person.
@@ -963,6 +985,8 @@ const unlimitedPurchase: typeof passPurchases.$inferSelect = {
   holderVersion: 0,
   renewsPassId: null,
   autoRenew: false,
+  renewalAgreementId: null,
+  renewedDeskName: null,
 };
 const unlimitedOrder: typeof orders.$inferSelect = {
   id: unlimitedOrderId,

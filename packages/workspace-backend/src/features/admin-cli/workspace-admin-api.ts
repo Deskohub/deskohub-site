@@ -589,6 +589,31 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
             mapAdministrationApiFailure(mapCorrectiveDocumentReadFailure)
           )
       )
+      .handle("getInvoicePartialCreditPdf", ({ params }) =>
+        invoices
+          .getPartialCreditPdf(params.invoiceId, params.creditNoteId, {
+            includeArchived: true,
+          })
+          .pipe(
+            Effect.map(({ bytes }) => bytes),
+            mapAdministrationApiFailure(mapCorrectiveDocumentReadFailure)
+          )
+      )
+      .handle(
+        "creditInvoice",
+        Effect.fn(function* ({ params, payload }) {
+          const { actor, source } = yield* currentAdministrationProvenance;
+          return yield* invoices
+            .credit({
+              invoiceId: params.invoiceId,
+              amount: payload.amount,
+              actor: { source, administrator: actor },
+              confirmedCustomerNotice: payload.confirmedCustomerNotice,
+              requestId: payload.requestId,
+            })
+            .pipe(mapAdministrationApiFailure(mapInvoiceCreditFailure));
+        })
+      )
       .handle("getInvoiceCreationDefaults", () =>
         invoices.getCreationDefaults().pipe(mapServiceFailure)
       )
@@ -869,6 +894,8 @@ const mapInvoiceCancellationError = ({
   switch (code) {
     case "not_found":
       return invoiceNotFound();
+    case "already_cancelled":
+    case "invalid_credit_amount":
     case "reservation_confirmation_required":
     case "confirmation_stale":
     case "reservation_cancellation_in_progress":
@@ -879,6 +906,15 @@ const mapInvoiceCancellationError = ({
       return makeServiceUnavailable();
   }
 };
+
+const mapInvoiceCreditFailure = (
+  cause: Effect.Error<ReturnType<InvoiceAdministration["credit"]>>
+) =>
+  Match.value(cause).pipe(
+    Match.tag("InvoiceAdministrationNotFoundError", invoiceNotFound),
+    Match.tag("InvoiceCancellationError", mapInvoiceCancellationError),
+    Match.orElse(makeServiceUnavailable)
+  );
 
 const mapInvoiceCancellationFailure = (
   cause: Effect.Error<ReturnType<InvoiceAdministration["cancel"]>>

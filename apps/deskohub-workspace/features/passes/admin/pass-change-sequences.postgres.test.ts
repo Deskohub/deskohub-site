@@ -23,13 +23,13 @@ import {
 } from "@deskohub/dotypos";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
+import { InvoiceCancellationService } from "@deskohub/workspace-backend/features/accounting/invoice-cancellation.service";
 import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
 import { completePassChange } from "@deskohub/workspace-backend/features/passes/admin/complete-pass-change";
 import { PassChangeRefused } from "@deskohub/workspace-backend/features/passes/admin/pass-change-records";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
 import { reconcileUnlimitedPassReleases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { createUnlimitedPassDayHold } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-dotypos-holds";
-import { UnlimitedPassWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawal-contracts";
 import { UnlimitedPassWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-withdrawals";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
@@ -41,7 +41,6 @@ import {
 import { Effect, Layer, References, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import { orderIdSchema } from "@/features/order";
 import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
@@ -256,10 +255,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       );
       const services = UnlimitedPassWithdrawals.Default.pipe(
         Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(UnlimitedPassWithdrawalContracts, {}),
-            Layer.mock(AccountingDocumentSnapshots, {})
-          )
+          Layer.mock(InvoiceCancellationService, {
+            reconcileForPassWithdrawal: () => Effect.void,
+          })
         ),
         Layer.provideMerge(base)
       );

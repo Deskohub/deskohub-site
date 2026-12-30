@@ -5,6 +5,7 @@ import {
   type DotyposCustomerId,
   DotyposCustomerSchema,
 } from "@deskohub/dotypos";
+import { NexiContractIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import {
@@ -26,7 +27,7 @@ import {
   orders,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
+  unlimitedRenewalAgreements,
 } from "@/db/schema";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
@@ -583,9 +584,11 @@ describe.skipIf(!testDatabase)(
             locale: "en-US",
             createdAt: now,
           });
-          yield* db.insert(unlimitedAutoRenewalAuthorizations).values({
-            paymentAttemptId: attemptId,
-            holderVersion: 1,
+          yield* db.insert(unlimitedRenewalAgreements).values({
+            accountId: account,
+            acceptedAttemptId: attemptId,
+            providerContractId: NexiContractIdSchema.make("ursynthetic"),
+            currentPassId: orderId,
             nextRenewalOn: validUntil,
             amountValue: 290_000,
             amountExponent: 2,
@@ -635,26 +638,24 @@ describe.skipIf(!testDatabase)(
       const deletedAt = await readDeletedAt(account);
       expect(deletedAt).not.toBeNull();
 
-      // The open authorization was stamped cancelledAt atomically with tombstoning.
+      // The agreement ended in the transaction that tombstoned the account.
       const [authRow] = await database()
         .db.select({
-          cancelledAt: unlimitedAutoRenewalAuthorizations.cancelledAt,
+          endedAt: unlimitedRenewalAgreements.endedAt,
+          endReason: unlimitedRenewalAgreements.endReason,
         })
-        .from(unlimitedAutoRenewalAuthorizations)
-        .where(
-          eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attemptId)
-        )
+        .from(unlimitedRenewalAgreements)
+        .where(eq(unlimitedRenewalAgreements.acceptedAttemptId, attemptId))
         .pipe(Effect.runPromise);
-      expect(authRow?.cancelledAt?.toString()).toBe(deletedAt);
+      expect(authRow?.endedAt?.toString()).toBe(deletedAt);
+      expect(authRow?.endReason).toBe("account-closed");
 
-      // Defense-in-depth: even if cancelledAt were cleared, eligibleUnlimitedRenewalSource
-      // excludes tombstoned accounts.
+      // Defense-in-depth: a tombstoned account renews nothing, even with an
+      // agreement that is open.
       await database()
-        .db.update(unlimitedAutoRenewalAuthorizations)
-        .set({ cancelledAt: null })
-        .where(
-          eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attemptId)
-        )
+        .db.update(unlimitedRenewalAgreements)
+        .set({ endedAt: null, endReason: null })
+        .where(eq(unlimitedRenewalAgreements.acceptedAttemptId, attemptId))
         .pipe(Effect.runPromise);
 
       const afterTombstone = await Effect.runPromise(

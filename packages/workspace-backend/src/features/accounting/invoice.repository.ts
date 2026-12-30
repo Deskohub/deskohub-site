@@ -13,7 +13,6 @@ import {
 import {
   type InvoiceId,
   invoiceIdSchema,
-  type ManualInvoiceProvenance,
 } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
@@ -29,7 +28,7 @@ import {
   currentPlainDate,
   type PlainDate,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { and, eq, exists } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Data, Effect, Layer, Match, Schema } from "effect";
 import type { SqlError } from "effect/sql/SqlError";
@@ -46,7 +45,12 @@ import {
 } from "../../db/schema";
 import { WorkspaceLocks } from "../../db/workspace-locks";
 import type { ReadLimitExceededError } from "../../shared/backend/read-limit";
+import { isWithdrawnReservation } from "../reservation/backend/withdrawn-reservation";
 import { isFulfilledReservation } from "../reservation/fulfilled-reservation";
+import {
+  isWithdrawnInFull,
+  passContractKinds,
+} from "../withdrawal/backend/withdrawn-contracts";
 import { PassPurchaseInvoiceDocuments } from "./accounting-document-factories";
 import { AccountingDocumentSnapshots } from "./accounting-document-snapshots";
 import { allocateAnnualNumber } from "./document-numbering";
@@ -308,14 +312,6 @@ export interface IInvoiceRepository {
     ReadonlyMap<OrderId, InvoicedPass>,
     EffectDrizzleQueryError
   >;
-  /** Decrypts every manual invoice to read who issued it, and through what. */
-  readonly listManualInvoiceProvenance: () => Effect.Effect<
-    readonly {
-      readonly invoiceId: InvoiceId;
-      readonly provenance: ManualInvoiceProvenance;
-    }[],
-    EffectDrizzleQueryError | AccountingRecordUnavailable
-  >;
   readonly getSuggestedVariableSymbol: () => Effect.Effect<
     string,
     EffectDrizzleQueryError
@@ -432,7 +428,10 @@ export class InvoiceRepository extends Context.Service<
           return yield* transaction(
             Effect.gen(function* () {
               const [paid] = yield* db
-                .select({ paidAt: orders.paidAt })
+                .select({
+                  paidAt: orders.paidAt,
+                  withdrawnInFull: sql<boolean>`${isWithdrawnInFull(passContractKinds, orders.id)}`,
+                })
                 .from(orders)
                 .innerJoin(
                   paymentAttempts,
@@ -464,6 +463,9 @@ export class InvoiceRepository extends Context.Service<
                 .where(eq(invoices.paymentAttemptId, paymentAttemptId))
                 .limit(1);
               if (issued) return invoiceIdSchema.make(issued.id);
+              // A pass that was already withdrawn in full before its invoice
+              // was issued never receives a late invoice.
+              if (paid.withdrawnInFull) return null;
 
               const reference = {
                 type: "paymentAttemptId",
@@ -551,6 +553,7 @@ export class InvoiceRepository extends Context.Service<
                 fulfilledAt: workspaceReservations.fulfilledAt,
                 reservationState: workspaceReservations.reservationState,
                 paymentAttemptState: paymentAttempts.state,
+                withdrawn: sql<boolean>`${isWithdrawnReservation}`,
               })
               .from(paymentAttempts)
               .innerJoin(
@@ -601,7 +604,7 @@ export class InvoiceRepository extends Context.Service<
               return { invoiceId: latest.id, changed: false };
             }
 
-            if (isCancellingReservation(locked)) {
+            if (isCancellingReservation(locked) || locked.withdrawn) {
               return yield* new InvoiceEligibilityError({
                 paymentAttemptId,
                 reason: "reservation_cancelled",
@@ -859,7 +862,11 @@ export class InvoiceRepository extends Context.Service<
               }
 
               return yield* Match.value(
-                getInvoiceSettlement(document, recordedPayment)
+                getInvoiceSettlement(
+                  document,
+                  recordedPayment,
+                  invoice.partialCredits
+                )
               ).pipe(
                 Match.tagsExhaustive({
                   Paid: () =>

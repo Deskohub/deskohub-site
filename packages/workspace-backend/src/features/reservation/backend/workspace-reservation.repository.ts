@@ -98,9 +98,9 @@ import { ReferralInvitationLedger } from "../../referrals/referral-invitation-le
 import { retireCurrentAccessPin } from "../../reservation-access/backend/reservation-access-pins";
 import { recordReservationInviteeNotices } from "../../reservation-invitees/backend/record-reservation-invitee-notices";
 import {
-  deleteOfficeInvitees,
-  recordOfficeInvitees,
-  type SealedOfficePeople,
+  deleteReservationInvitees,
+  recordReservationInvitees,
+  type SealedReservationPeople,
 } from "../../reservation-invitees/backend/reservation-invitees.service";
 import { releaseWithdrawnPromotions } from "../../withdrawal/backend/withdrawn-promotions";
 import { staleProcessingCutoff } from "../fulfillment-run-staleness";
@@ -308,7 +308,7 @@ export interface CreateWorkspaceReservationInput {
    * Who is coming to an office booked with a people list, recorded with the
    * draft in its transaction: whether the contact attends, and each invitee.
    */
-  readonly officePeople?: SealedOfficePeople;
+  readonly reservationPeople?: SealedReservationPeople;
 }
 
 /**
@@ -987,14 +987,15 @@ const recordReservationDraft = Effect.fnUntraced(function* (
       reservationDetails: yield* encode(input.reservationDetails),
       locale: input.locale,
       reservationHoldExpiresAt: input.reservationHoldExpiresAt,
-      officeContactAttends: input.officePeople?.contactAttends ?? null,
+      reservationContactAttends:
+        input.reservationPeople?.contactAttends ?? null,
     })
     .onConflictDoNothing()
     .returning()
     .pipe(
       Effect.tap(([inserted]) =>
-        inserted && input.officePeople
-          ? recordOfficeInvitees(inserted.id, input.officePeople)
+        inserted && input.reservationPeople
+          ? recordReservationInvitees(inserted.id, input.reservationPeople)
           : Effect.void
       )
     );
@@ -1557,8 +1558,8 @@ export class WorkspaceReservationRepository extends Context.Service<
                 id: workspaceReservations.id,
                 activePaymentAttemptId:
                   workspaceReservations.activePaymentAttemptId,
-                officeContactAttends:
-                  workspaceReservations.officeContactAttends,
+                reservationContactAttends:
+                  workspaceReservations.reservationContactAttends,
                 paymentState: workspaceReservations.paymentState,
                 dotyposCustomerId: workspaceReservations.dotyposCustomerId,
                 reservationConfirmedAt:
@@ -1581,7 +1582,7 @@ export class WorkspaceReservationRepository extends Context.Service<
             // Only a booked reservation's cancellation is a customer event;
             // an unconfirmed one was never booked.
             if (cancelled?.reservationConfirmedAt) {
-              if (cancelled.officeContactAttends !== null) {
+              if (cancelled.reservationContactAttends !== null) {
                 yield* recordReservationInviteeNotices({
                   reservationId: input.id,
                   kind: "cancellation",
@@ -2022,7 +2023,7 @@ export class WorkspaceReservationRepository extends Context.Service<
               )
               .returning({ id: workspaceReservations.id });
             // The replaced draft never books anyone; its people go with it.
-            if (replaced) yield* deleteOfficeInvitees(id);
+            if (replaced) yield* deleteReservationInvitees(id);
           },
           transaction
         ),
@@ -2408,8 +2409,8 @@ export class WorkspaceReservationRepository extends Context.Service<
                   locale: input.replacement.locale,
                   reservationHoldExpiresAt:
                     input.replacement.reservationHoldExpiresAt,
-                  officeContactAttends:
-                    input.replacement.officePeople?.contactAttends ?? null,
+                  reservationContactAttends:
+                    input.replacement.reservationPeople?.contactAttends ?? null,
                 })
                 .returning();
 
@@ -2421,11 +2422,11 @@ export class WorkspaceReservationRepository extends Context.Service<
 
               // The superseded draft never books anyone; its people go with
               // it, and the replacement records its own.
-              yield* deleteOfficeInvitees(input.cancelledReservationId);
-              if (input.replacement.officePeople) {
-                yield* recordOfficeInvitees(
+              yield* deleteReservationInvitees(input.cancelledReservationId);
+              if (input.replacement.reservationPeople) {
+                yield* recordReservationInvitees(
                   replacement.id,
-                  input.replacement.officePeople
+                  input.replacement.reservationPeople
                 );
               }
 
@@ -2519,7 +2520,7 @@ export class WorkspaceReservationRepository extends Context.Service<
               afterState: "confirmed",
               reason: "operator_restoration",
             });
-            if (restored.officeContactAttends !== null) {
+            if (restored.reservationContactAttends !== null) {
               yield* recordReservationInviteeNotices({
                 reservationId: input.id,
                 kind: "restoration",
@@ -2706,8 +2707,8 @@ export class WorkspaceReservationRepository extends Context.Service<
                 )
                 .returning({
                   id: workspaceReservations.id,
-                  officeContactAttends:
-                    workspaceReservations.officeContactAttends,
+                  reservationContactAttends:
+                    workspaceReservations.reservationContactAttends,
                   dotyposCustomerId: workspaceReservations.dotyposCustomerId,
                 });
               yield* ensureUpdated(
@@ -2718,7 +2719,7 @@ export class WorkspaceReservationRepository extends Context.Service<
               );
               const [confirmed] = updated;
               if (confirmed) {
-                if (confirmed.officeContactAttends !== null) {
+                if (confirmed.reservationContactAttends !== null) {
                   yield* recordReservationInviteeNotices({
                     reservationId: input.id,
                     kind: "invitation",

@@ -22,7 +22,7 @@ const refusalTags: ReadonlySet<unknown> = new Set([
   "CheckoutUnavailableError",
   "EntryPackPurchaseError",
   "EntryPackUnavailableError",
-  "OfficePeopleRejectedError",
+  "ReservationPeopleRejectedError",
   "OfficeReservationsDisabledError",
   "OvernightStayUnavailableError",
   "PayStateRejected",

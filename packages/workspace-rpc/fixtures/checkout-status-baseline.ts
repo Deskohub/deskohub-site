@@ -26,7 +26,7 @@ const schemas = {
     returnOutcome,
     includeSupportContact: Schema.optionalKey(Schema.Boolean),
     provider: Schema.Literals(["nexi", "mock", "fallback"]),
-    release: Schema.Struct({ seatingMap: Schema.Boolean }),
+    release: Schema.optionalKey(Schema.Struct({ seatingMap: Schema.Boolean })),
   }),
   success: Schema.Struct({
     result: Schema.Struct({

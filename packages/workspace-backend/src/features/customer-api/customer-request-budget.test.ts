@@ -106,7 +106,7 @@ describe("customer request budget classes", () => {
         (budgetClass: CustomerRequestBudgetClass) =>
           budgetClass === "dotypos-read"
       )
-    ).toHaveLength(3);
+    ).toHaveLength(4);
     expect(
       Object.values(customerRequestBudgetClasses.booking).filter(
         (budgetClass) => budgetClass === "dotypos-mutation"

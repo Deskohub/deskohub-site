@@ -53,7 +53,6 @@ import {
 } from "@/features/checkout/backend/checkout/pay-state-checkout-view";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
-import { InviteeEmail } from "@/features/office/office-people";
 import {
   ReservationAccessService,
   type ReservationAccessViewModel,
@@ -66,6 +65,7 @@ import {
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
+import { InviteeEmail } from "@/features/reservation-invitees/reservation-people";
 import { contractWithdrawalFixture } from "@/features/withdrawal/backend/contract-withdrawal.test-utils";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";

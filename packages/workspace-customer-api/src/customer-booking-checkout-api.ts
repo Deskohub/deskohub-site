@@ -13,8 +13,8 @@ import {
   CustomerBookingDateOutOfRange,
   CustomerBookingSelection,
   CustomerBookingSelectionInvalid,
+  CustomerCheckoutPeople,
   CustomerOfferingUnavailable,
-  CustomerOfficePeople,
   CustomerSelectionUnavailable,
 } from "./customer-booking-selection";
 import { CustomerCheckoutSummary } from "./customer-checkout-summary";
@@ -199,7 +199,7 @@ export const CustomerCheckout = Schema.Struct({
    */
   rememberReferralCode: Schema.optionalKey(ReferralCode),
   /** Office only: who is coming, as the checkout holds them. */
-  people: Schema.optionalKey(CustomerOfficePeople),
+  people: Schema.optionalKey(CustomerCheckoutPeople),
 }).annotate({ identifier: "CustomerCheckout" });
 export type CustomerCheckout = typeof CustomerCheckout.Type;
 
@@ -332,7 +332,7 @@ export const CreateCustomerCheckout = Schema.Struct({
    * before people lists leave it out and book `selection.seats` with no
    * invitations.
    */
-  people: Schema.optionalKey(CustomerOfficePeople),
+  people: Schema.optionalKey(CustomerCheckoutPeople),
 }).annotate({
   identifier: "CreateCustomerCheckout",
 });

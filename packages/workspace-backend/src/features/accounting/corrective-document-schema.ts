@@ -1,6 +1,9 @@
 import { correctiveDocumentNumberSchema } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import { invoiceNumberSchema } from "@deskohub/workspace-domain/features/accounting/invoice";
-import { invoiceCancellationCauses } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import {
+  invoiceCancellationCauses,
+  invoicePartialCreditCauses,
+} from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import { invoiceIdSchema } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { administrationSources } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import { instantStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -12,24 +15,113 @@ import {
 } from "./invoice-document-schema";
 
 /**
- * Whether money goes back to the buyer: a paid invoice with a positive total
- * is refunded; an unpaid or non-positive one leaves nothing due.
+ * Whether money goes back to the buyer: a paid invoice with a positive
+ * credited amount is refunded; an unpaid or non-positive one leaves nothing due.
  */
 const correctiveDocumentSettlements = ["refund_due", "nothing_due"] as const;
 
+const correctiveDocumentKinds = [
+  "invoice-cancellation",
+  "invoice-partial-credit",
+] as const;
+
+const correctiveDocumentCauses = [
+  ...new Set([...invoiceCancellationCauses, ...invoicePartialCreditCauses]),
+] as const;
+
+const correctiveDocumentProvenanceSchema = Schema.Union([
+  Schema.Struct({
+    source: Schema.Literals(administrationSources),
+    /** The cancelling or crediting administrator's login email. */
+    actor: Schema.NonEmptyString,
+    system: Schema.Literal("deskohub-workspace"),
+    generatedAt: instantStringSchema,
+  }),
+  Schema.Struct({
+    source: Schema.Literal("customer-withdrawal"),
+    system: Schema.Literal("deskohub-workspace"),
+    generatedAt: instantStringSchema,
+  }),
+]);
+
 /**
- * The immutable accounting record that cancels one issued invoice in full.
- * It copies the parties and lines of the cancelled document, never current
- * data, and negates every amount. Like the invoice document it is versionless
- * and decoded strictly.
+ * The immutable accounting record that cancels an issued invoice in full or
+ * reduces it by a partial credit note. It copies the parties of the corrected
+ * document, never current data, and negates every credited amount. Like the
+ * invoice document it is versionless and decoded strictly.
  */
 export const correctiveDocumentSchema = Schema.Struct({
+  documentKind: Schema.Literals(correctiveDocumentKinds),
+  documentNumber: correctiveDocumentNumberSchema,
+  issuedAt: instantStringSchema,
+  /**
+   * Date of the underlying accounting event (e.g. customer withdrawal
+   * submission), printed when its Prague date differs from `issuedAt`
+   * (§ 11 odst. 1 písm. e Act No. 563/1991 Coll.).
+   */
+  eventAt: Schema.optional(instantStringSchema),
+  locale: accountingDocumentIdentitySchema.fields.locale,
+  dotyposCustomerId: accountingDocumentIdentitySchema.fields.dotyposCustomerId,
+  cause: Schema.Literals(correctiveDocumentCauses),
+  correctedInvoice: Schema.Struct({
+    invoiceId: invoiceIdSchema,
+    invoiceNumber: invoiceNumberSchema,
+    issuedAt: instantStringSchema,
+  }),
+  /**
+   * Prior partial credit note numbers already applied against the same
+   * invoice, recorded when a subsequent cancellation reverses only the
+   * remaining balance.
+   */
+  priorCorrectiveDocumentNumbers: Schema.optional(
+    Schema.Array(correctiveDocumentNumberSchema)
+  ),
+  supplier: invoiceSupplierSchema,
+  buyer: storedInvoiceBuyerSchema,
+  currency: Schema.NonEmptyString,
+  /** Each credited line with its amount negated, exact decimal text. */
+  lines: Schema.Array(
+    Schema.Struct({
+      description: Schema.NonEmptyString,
+      amount: Schema.String,
+    })
+  ).check(Schema.isMinLength(1)),
+  /** The credited total, negated, exact decimal text. */
+  total: Schema.String,
+  settlement: Schema.Literals(correctiveDocumentSettlements),
+  provenance: correctiveDocumentProvenanceSchema,
+}).annotate({
+  identifier: "CorrectiveDocument",
+  description:
+    "Immutable facts of a corrective document cancelling or partially crediting an issued invoice.",
+});
+
+export type CorrectiveDocument = typeof correctiveDocumentSchema.Type;
+export type CorrectiveDocumentCause = CorrectiveDocument["cause"];
+
+export const decodeCorrectiveDocument = Schema.decodeUnknownEffect(
+  correctiveDocumentSchema,
+  { onExcessProperty: "error" }
+);
+
+const legacyCorrectiveDocumentCauses = [
+  "invoice_cancellation",
+  "reservation_cancellation",
+] as const;
+
+/**
+ * The strict full-cancellation corrective document shape accepted by the
+ * previous release's `{ onExcessProperty: "error" }` decoders. Stored in
+ * `corrective_documents.encrypted_document` and returned on legacy RPC calls
+ * so rolling deploys and rollbacks never fail strict decoding.
+ */
+export const legacyCorrectiveDocumentSchema = Schema.Struct({
   documentKind: Schema.Literal("invoice-cancellation"),
   documentNumber: correctiveDocumentNumberSchema,
   issuedAt: instantStringSchema,
   locale: accountingDocumentIdentitySchema.fields.locale,
   dotyposCustomerId: accountingDocumentIdentitySchema.fields.dotyposCustomerId,
-  cause: Schema.Literals(invoiceCancellationCauses),
+  cause: Schema.Literals(legacyCorrectiveDocumentCauses),
   correctedInvoice: Schema.Struct({
     invoiceId: invoiceIdSchema,
     invoiceNumber: invoiceNumberSchema,
@@ -38,32 +130,67 @@ export const correctiveDocumentSchema = Schema.Struct({
   supplier: invoiceSupplierSchema,
   buyer: storedInvoiceBuyerSchema,
   currency: Schema.NonEmptyString,
-  /** Each line of the cancelled invoice with its amount negated, exact decimal text. */
   lines: Schema.Array(
     Schema.Struct({
       description: Schema.NonEmptyString,
       amount: Schema.String,
     })
   ).check(Schema.isMinLength(1)),
-  /** The cancelled invoice's total, negated, exact decimal text. */
   total: Schema.String,
   settlement: Schema.Literals(correctiveDocumentSettlements),
   provenance: Schema.Struct({
     source: Schema.Literals(administrationSources),
-    /** The cancelling administrator's login email. */
     actor: Schema.NonEmptyString,
     system: Schema.Literal("deskohub-workspace"),
     generatedAt: instantStringSchema,
   }),
 }).annotate({
-  identifier: "CorrectiveDocument",
+  identifier: "LegacyCorrectiveDocument",
   description:
-    "Immutable facts of a corrective document cancelling an issued invoice.",
+    "Full-cancellation corrective document shape compatible with previous release strict decoders.",
 });
 
-export type CorrectiveDocument = typeof correctiveDocumentSchema.Type;
+export type LegacyCorrectiveDocument =
+  typeof legacyCorrectiveDocumentSchema.Type;
 
-export const decodeCorrectiveDocument = Schema.decodeUnknownEffect(
-  correctiveDocumentSchema,
+export const decodeLegacyCorrectiveDocument = Schema.decodeUnknownEffect(
+  legacyCorrectiveDocumentSchema,
   { onExcessProperty: "error" }
 );
+
+/**
+ * Projects a full-cancellation corrective document down to the strict
+ * previous-release shape: omits `eventAt` and `priorCorrectiveDocumentNumbers`
+ * (stored in dedicated columns on `corrective_documents`) and maps customer
+ * withdrawals to `invoice_cancellation` with non-PII `customer-withdrawal`
+ * actor provenance.
+ */
+export const toLegacyCorrectiveDocument = (
+  document: CorrectiveDocument
+): LegacyCorrectiveDocument => ({
+  documentKind: "invoice-cancellation",
+  documentNumber: document.documentNumber,
+  issuedAt: document.issuedAt,
+  locale: document.locale,
+  dotyposCustomerId: document.dotyposCustomerId,
+  cause:
+    document.cause === "reservation_cancellation"
+      ? "reservation_cancellation"
+      : "invoice_cancellation",
+  correctedInvoice: document.correctedInvoice,
+  supplier: document.supplier,
+  buyer: document.buyer,
+  currency: document.currency,
+  lines: document.lines,
+  total: document.total,
+  settlement: document.settlement,
+  provenance:
+    document.provenance.source === "customer-withdrawal"
+      ? {
+          source: "admin-ui",
+          actor: "customer-withdrawal",
+          system: document.provenance.system,
+          generatedAt: document.provenance.generatedAt,
+        }
+      : document.provenance,
+});

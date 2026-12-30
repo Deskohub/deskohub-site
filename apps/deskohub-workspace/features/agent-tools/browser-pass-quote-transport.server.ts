@@ -7,12 +7,7 @@ import {
   toAgentToolErrorResult,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { getRequestedAgentToolLocale } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-locale";
-import { Effect, Layer, Schema } from "effect";
-import {
-  CoworkPassesReleaseGate,
-  CoworkPassesReleaseGateForRun,
-} from "@/features/passes/backend/cowork-passes-release-gate";
-import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
+import { Effect, Schema } from "effect";
 import { webMcpBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
@@ -65,27 +60,12 @@ const prepareLocally = (request: Request) =>
     )
   );
 
-/** The frontend decides each release gate the funded quote reads, as checkout does. */
-const releaseDecisions = Effect.all({
-  coworkPasses: CoworkPassesReleaseGate.isOpen,
-  overnight: OvernightStayReleaseGate.isOpen,
-}).pipe(
-  Effect.provide(
-    Layer.merge(CoworkPassesReleaseGateForRun, OvernightStayReleaseGate.Live)
-  )
-);
-
 const prepareRemotely = Effect.fnUntraced(function* (
   request: Request,
   preview: Effect.Success<typeof webMcpBackend>["preview"]
 ) {
   const refusal = screenBrowserPassRequest(request);
   if (refusal) return refusal;
-  // Closed pass funding answers before the firewall counts the call, as the
-  // local route does.
-  const release = yield* releaseDecisions;
-  if (!release.coworkPasses) return browserPassDenialResponse("passes-closed");
-
   const input = yield* readFormInput(request);
   const admissionRefusal = yield* admitCall(request).pipe(
     Effect.as(undefined),
@@ -99,7 +79,7 @@ const prepareRemotely = Effect.fnUntraced(function* (
   return yield* withWorkspaceRpcClient(
     RequestCaller.customer(request.headers, getRequestedAgentToolLocale(input)),
     preview,
-    (client) => client.webMcpPrepareQuote({ input, release })
+    (client) => client.webMcpPrepareQuote({ input })
   ).pipe(
     Effect.map(({ _tag, ...body }) => Response.json(body)),
     Effect.catchTags({

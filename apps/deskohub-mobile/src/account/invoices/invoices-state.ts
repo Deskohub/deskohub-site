@@ -53,6 +53,15 @@ const downloadInvoice = (download: InvoiceDownload) =>
           api.invoices.getCorrectiveDocumentPdf({ params: { invoiceId: id } })
         ).pipe(customerRead({ accountRead: false }))
       ),
+    PartialCreditNote: ({ id, creditNoteId, correctiveDocumentNumber }) =>
+      shareInvoicePdf(
+        invoicePdfName(correctiveDocumentNumber),
+        Effect.flatMap(Effect.service(CustomerApi), (api) =>
+          api.invoices.getPartialCreditPdf({
+            params: { invoiceId: id, creditNoteId },
+          })
+        ).pipe(customerRead({ accountRead: false }))
+      ),
   });
 
 /**

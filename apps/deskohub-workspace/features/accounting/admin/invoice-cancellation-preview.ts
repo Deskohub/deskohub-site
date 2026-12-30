@@ -32,6 +32,12 @@ export type InvoiceCancellationPreview =
       readonly reservation: InvoiceCancellationReservation | null;
       /** Set when the invoice bills an active pass, which stays active. */
       readonly passStaysActive: InvoiceAdministrationCancellationPlan["passStaysActive"];
+      readonly total?: string;
+      readonly currency?: string;
+      readonly creditedAmount?: string;
+      readonly remainingAmount?: string;
+      readonly partialCreditAllowed?: boolean;
+      readonly suggestedCreditAmount?: string | null;
     };
 
 /**
@@ -56,6 +62,13 @@ export const readInvoiceCancellationPreview = Effect.fn(
     customerNotice: plan.customerNotice,
     reservation,
     passStaysActive: plan.passStaysActive,
+    total: invoice.total,
+    currency: invoice.currency,
+    creditedAmount: plan.creditedAmount ?? invoice.creditedAmount ?? "0.00",
+    remainingAmount:
+      plan.remainingAmount ?? invoice.remainingAmount ?? invoice.total,
+    partialCreditAllowed: plan.partialCreditAllowed,
+    suggestedCreditAmount: plan.suggestedCreditAmount,
   } satisfies InvoiceCancellationPreview;
 });
 

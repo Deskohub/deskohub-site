@@ -3,12 +3,14 @@ import { RpcMessage, RpcSerialization } from "effect-rpc-baseline/rpc";
 import type { readBaseline } from "./baseline-reader";
 
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
-const release = Schema.Struct({
-  calendarSales: Schema.Boolean,
-  customerDiscounts: Schema.Boolean,
-  discountCodes: Schema.Boolean,
-  referrals: Schema.Boolean,
-});
+const release = Schema.optionalKey(
+  Schema.Struct({
+    calendarSales: Schema.Boolean,
+    customerDiscounts: Schema.Boolean,
+    discountCodes: Schema.Boolean,
+    referrals: Schema.Boolean,
+  })
+);
 const base = { payStateToken: Schema.NonEmptyString, release };
 const success = Schema.Struct({
   result: Schema.JsonObject,

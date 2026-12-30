@@ -4,21 +4,19 @@ import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/featu
 import { preparePayStateResponseSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-result";
 import { earlierBookingReleaseOf } from "@deskohub/workspace-domain/features/reservation/earlier-booking-release";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
-import { cookieAnalyticsChoiceOf } from "@/features/legal/backend/analytics-consent-mirror";
+import {
+  cookieAnalyticsChoiceOf,
+  publishedPrivacyNoticeVersion,
+} from "@/features/legal/backend/analytics-consent-mirror";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { WorkspaceActionDeadlineAt } from "@/shared/backend/workspace-action";
 import "server-only";
 
 import { Clock, Duration, Effect, Option, Schema } from "effect";
-import { checkoutDiscountRelease } from "@/features/checkout/backend/checkout/checkout-discount-transport.server";
 import { m } from "@/features/i18n";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
-import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { EntryPackUnavailableError } from "@/features/passes/backend/entry-pack-redemption";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
-import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -31,20 +29,6 @@ import {
 } from "@/shared/utils/safe-action-client";
 import { reservationFailureMessage } from "./prepare-pay-state-form";
 
-export const checkoutRelease = Effect.fnUntraced(function* (
-  operation: Parameters<typeof checkoutDiscountRelease>[0]
-) {
-  return {
-    ...(yield* checkoutDiscountRelease(operation)),
-    ...(yield* Effect.all({
-      coworkPasses: CoworkPassesReleaseGate.isOpen,
-      office: OfficeReleaseGate.isOpen,
-      teamTable: TeamTableReleaseGate.isOpen,
-      overnight: OvernightStayReleaseGate.isOpen,
-    })),
-  };
-});
-
 export const preparePayStateRemotely = Effect.fnUntraced(function* (
   submission: typeof payStateSubmissionSchema.Type,
   preview: Effect.Success<typeof checkoutBackend>["preview"]
@@ -52,7 +36,6 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
   const { locale } = submission;
   const headers = yield* currentRequestHeaders;
   const caller = RequestCaller.protectedReservation(headers, locale);
-  const release = yield* checkoutRelease("affirm_advertisement");
   const referralCode = yield* RememberedReferral.browserCode;
   const fallback = (cause: SafeActionFailure) =>
     new PublicSafeActionError({
@@ -80,10 +63,7 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
       onSome: (instant) => ({ decidedAt: instant.toString() }),
       onNone: () => ({}),
     }),
-    documentHash: getLegalDocumentVersion(
-      analyticsChoice.locale,
-      "privacy-policy"
-    ),
+    documentHash: yield* publishedPrivacyNoticeVersion(analyticsChoice.locale),
   };
   // Leave time for response encoding even if the RPC uses most of the deadline.
   const responseDeadline = (yield* WorkspaceActionDeadlineAt) - 250;
@@ -101,7 +81,6 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
     (client) =>
       client.preparePayState({
         submission: encoded,
-        release,
         ...(analyticsConsent && { analyticsConsent }),
         ...(referralCode !== undefined && { referralCode }),
         ...(submission.marketingConsent === true && {

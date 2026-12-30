@@ -1,3 +1,4 @@
+import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { isCustomerAccountRefusal } from "@deskohub/workspace-domain/features/account/customer-account";
 import {
   LegalRpcs,
@@ -73,7 +74,7 @@ export interface LegalRpcDependencies<E, R> {
     documentHash: () => string
   ) => Layer.Layer<PublishedMarketingConsentLedger, E, R>;
   readonly analyticsLedger: (
-    documentHash: () => string
+    documentHash: (locale: Locale) => string
   ) => Layer.Layer<AnalyticsConsentLedger, E, R>;
 }
 
@@ -119,7 +120,7 @@ export const makeLegalRpcHandlers = <E, R>(
       dependencies.marketingLedger(documentHash)
     );
 
-  const analyticsSession = (documentHash: () => string) =>
+  const analyticsSession = (documentHash: (locale: Locale) => string) =>
     Layer.mergeAll(
       dependencies.authentication,
       dependencies.analyticsLedger(documentHash)
@@ -225,12 +226,14 @@ export const makeLegalRpcHandlers = <E, R>(
       }) =>
         resolveSignedInSilentGrant({
           deviceHoldsConsentCookie,
-          privacyNoticeVersion: (locale) => privacyNoticeVersions[locale],
         }).pipe(
           Effect.map((grantedAt) => ({
             grantedAt: Option.getOrNull(Option.map(grantedAt, instant)),
           })),
-          Effect.provide(analyticsSession(noRecordedDocument)),
+          // No stored version matches a notice the website doesn't publish.
+          Effect.provide(
+            analyticsSession((locale) => privacyNoticeVersions[locale] ?? "")
+          ),
           orUnavailable
         ),
     })

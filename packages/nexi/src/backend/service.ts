@@ -806,7 +806,11 @@ const getPaymentMismatches = (
   if (evidence.orderId !== input.orderId) mismatches.push("orderId");
   if (evidence.amount?.amount !== input.amount) mismatches.push("amount");
   if (evidence.amount?.currency !== input.currency) mismatches.push("currency");
-  if (evidence.securityToken && evidence.securityToken !== input.securityToken)
+  if (
+    input.securityToken !== null &&
+    evidence.securityToken &&
+    evidence.securityToken !== input.securityToken
+  )
     mismatches.push("securityToken");
   return mismatches;
 };

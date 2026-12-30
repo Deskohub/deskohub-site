@@ -6,9 +6,15 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { ReservationPurpose } from "@deskohub/workspace-domain/features/reservation/reservation-purpose";
 import type { WithdrawalAvailability } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
+import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
-import type { PaymentState, ReservationState } from "../../../db/schema";
+import {
+  contractWithdrawals,
+  type PaymentState,
+  type ReservationState,
+} from "../../../db/schema";
+import { InvoiceCancellationService } from "../../accounting/invoice-cancellation.service";
 import { LegalEvidenceEventRepository } from "../../checkout/backend/repositories/legal-evidence-event.repository";
 import { WithdrawalRepository } from "../../withdrawal/backend/withdrawal.repository";
 import { WithdrawalReleaseGate } from "../../withdrawal/backend/withdrawal-release-gate";
@@ -28,7 +34,6 @@ import {
 import {
   hasRequestedEarlyPerformance,
   maxLegalEvidencePerReservation,
-  ReservationWithdrawalContracts,
 } from "./reservation-withdrawal-contracts";
 
 const kind = "reservation" as const;
@@ -45,14 +50,17 @@ export class ReservationWithdrawals extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
-      const contracts = yield* ReservationWithdrawalContracts;
+      const { db } = yield* WorkspaceDatabase;
       const cancellation = yield* ReservationCancellation;
+      const invoiceCancellations = yield* InvoiceCancellationService;
 
       return {
         kind,
-        find: contracts.find,
         cancel: Effect.fn("ReservationWithdrawals.cancel")(function* ({
           contractId,
+          withdrawalId,
+          accountId,
+          submittedAt,
           refundAmount,
           refundBasis,
         }) {
@@ -67,7 +75,41 @@ export class ReservationWithdrawals extends Context.Service<
               message: "The withdrawn reservation id is not valid.",
             });
           }
+          const resolvedFacts =
+            withdrawalId && accountId && submittedAt
+              ? { withdrawalId, accountId, submittedAt }
+              : yield* db
+                  .select({
+                    withdrawalId: contractWithdrawals.id,
+                    accountId: contractWithdrawals.customerAccountId,
+                    submittedAt: contractWithdrawals.submittedAt,
+                  })
+                  .from(contractWithdrawals)
+                  .where(
+                    and(
+                      eq(contractWithdrawals.contractKind, kind),
+                      eq(contractWithdrawals.contractId, reservationId.value)
+                    )
+                  )
+                  .limit(1)
+                  .pipe(
+                    Effect.map((rows) => rows[0] ?? null),
+                    Effect.mapError(
+                      (cause) =>
+                        new ContractCancellationError({
+                          kind,
+                          code: "reservation_withdrawal_lookup_failed",
+                          transient: true,
+                          message:
+                            "The reservation withdrawal record could not be loaded.",
+                          cause,
+                        })
+                    )
+                  );
           const full = refundBasis.kind === "full";
+          // Commit the reservation cancellation and refund mark first so an
+          // accounting document failure never rolls back the cancellation or
+          // blocks the customer's refund.
           yield* cancellation
             .cancel({
               reservationId: reservationId.value,
@@ -93,6 +135,33 @@ export class ReservationWithdrawals extends Context.Service<
                   })
               )
             );
+          if (resolvedFacts) {
+            // Issue the corrective document idempotently after cancellation
+            // commits; any failure leaves the withdrawal unsettled so retries
+            // create the document once and settle its notices without
+            // repeating Dotypos cancellation or refund marking.
+            yield* invoiceCancellations
+              .reconcileForWithdrawal({
+                reservationId: reservationId.value,
+                withdrawalId: resolvedFacts.withdrawalId,
+                accountId: resolvedFacts.accountId,
+                refundAmount,
+                isFullWithdrawal: full,
+                submittedAt: resolvedFacts.submittedAt,
+              })
+              .pipe(
+                Effect.mapError(
+                  (error) =>
+                    new ContractCancellationError({
+                      kind,
+                      code: `reservation_invoice_${error.code}`,
+                      transient: error.code === "persistence_failed",
+                      message: error.message,
+                      cause: error,
+                    })
+                )
+              );
+          }
         }),
       } satisfies WithdrawableContractFamily;
     })

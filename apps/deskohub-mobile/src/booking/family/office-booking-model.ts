@@ -12,10 +12,6 @@ import {
 } from "../booking-preselection";
 import { detailsAccess } from "../checkout-screen/details-form";
 import {
-  canAddOfficePerson,
-  officePeopleCount,
-} from "../selection/office-people";
-import {
   clampOfficeDraft,
   emptyOfficeDraft,
   type OfficeDraft,
@@ -27,6 +23,10 @@ import {
   toOfficeSelection,
 } from "../selection/office-selection";
 import type { PragueDate } from "../selection/prague-date";
+import {
+  canAddReservationPerson,
+  reservationPeopleCount,
+} from "../selection/reservation-people";
 import {
   discountLine,
   type PriceBreakdown,
@@ -145,9 +145,12 @@ export const officeBookingModel = ({
               lastDate: officeLastDate(date, fitted.dayCount),
             },
             people: {
-              count: officePeopleCount(fitted.people),
+              count: reservationPeopleCount(fitted.people),
               maximum: enablement.maximumSeats,
-              full: !canAddOfficePerson(fitted.people, enablement.maximumSeats),
+              full: !canAddReservationPerson(
+                fitted.people,
+                enablement.maximumSeats
+              ),
             },
           })
     ),
@@ -204,7 +207,7 @@ export const officeFromPrice = (
   }));
 
 /** The signed-in customer, as the people list's You row shows them. */
-export interface OfficeContact {
+export interface ReservationBookingContact {
   readonly email: string;
   readonly name?: string;
 }
@@ -214,9 +217,9 @@ export interface OfficeContact {
  * account's email and, once the profile has one, its name. None for an
  * account that can't book.
  */
-export const officeContactOf = (
+export const reservationBookingContactOf = (
   account: CustomerAccountState
-): Option.Option<OfficeContact> => {
+): Option.Option<ReservationBookingContact> => {
   const access = detailsAccess(account);
   return access._tag === "Ready"
     ? Option.some({

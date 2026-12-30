@@ -329,6 +329,9 @@ export class WithdrawalService extends Context.Service<
             "contract_cancellation",
             family.cancel({
               contractId: withdrawal.contract.id,
+              withdrawalId: withdrawal.id,
+              accountId: withdrawal.accountId,
+              submittedAt: withdrawal.submittedAt,
               refundAmount: withdrawal.refundAmount,
               refundBasis: withdrawal.refundBasis,
             }),

@@ -13,7 +13,7 @@ import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/featur
 import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import { officeReservationDefaultValues } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import {
-  type CheckoutOfficeSelection,
+  type CheckoutPeopleSelection,
   checkoutContactQueryParam,
 } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import type { ReservationCheckoutAccount } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
@@ -382,7 +382,7 @@ describe("OfficeReservationForm", () => {
       "@/features/checkout/backend/checkout/pay-state-checkout-view",
       () => ({
         ...checkoutView,
-        checkoutOfficeSelectionForVisitorServices: Layer.unwrap(
+        checkoutPeopleSelectionForVisitorServices: Layer.unwrap(
           Effect.sync(() => visitorServices)
         ),
       })
@@ -427,8 +427,8 @@ describe("OfficeReservationForm", () => {
     if (draft) {
       const {
         checkoutContactReturnState,
-        checkoutOfficeSelectionCookieName,
-        sealCheckoutOfficeSelection,
+        checkoutPeopleSelectionCookieName,
+        sealCheckoutPeopleSelection,
       } = await import(
         "@/features/reservation/backend/checkout-contact-return-state"
       );
@@ -437,7 +437,7 @@ describe("OfficeReservationForm", () => {
         draft === "different-guest" || draft === "different-mode"
           ? testEmailAddress("replacement-office-guest")
           : ` ${held.inviteeEmail.toUpperCase()} `;
-      const selection: CheckoutOfficeSelection =
+      const selection: CheckoutPeopleSelection =
         seatOnly && draft !== "different-mode"
           ? {
               kind: "seats",
@@ -467,11 +467,11 @@ describe("OfficeReservationForm", () => {
             "en-US",
             id
           );
-          const cookie = yield* sealCheckoutOfficeSelection({ id, selection });
+          const cookie = yield* sealCheckoutPeopleSelection({ id, selection });
           return { returnToken, cookie };
         }).pipe(Effect.provide(TestSealedStateKeys))
       );
-      draftCookies.set(checkoutOfficeSelectionCookieName(id), cookie);
+      draftCookies.set(checkoutPeopleSelectionCookieName(id), cookie);
       verifiedContactToken = returnToken;
     }
     const searchParams = {
@@ -999,7 +999,7 @@ describe("OfficeReservationForm", () => {
         email: contact.email,
         continuesCheckout: true,
       },
-      checkoutOfficeSelection: officeSelection,
+      checkoutPeopleSelection: officeSelection,
     });
     await waitFor(() =>
       expect(executeAsync).toHaveBeenCalledWith(

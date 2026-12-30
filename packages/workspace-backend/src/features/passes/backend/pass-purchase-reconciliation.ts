@@ -33,7 +33,6 @@ import {
   passAdministrationChanges,
   passPurchases,
   paymentAttempts,
-  unlimitedAutoRenewalAuthorizations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { LatePaymentMoneyService } from "../../checkout/backend/payment/late-payment-money.service";
@@ -59,7 +58,11 @@ import {
   requireFullPassRefund,
   settlePassPurchase,
 } from "./entry-pack-settlement";
-import { checkPassPayment, endedPassCard } from "./pass-payment-check";
+import {
+  checkPassPayment,
+  isEndedPassPayment,
+  isWrittenOffRenewalCheckDue,
+} from "./pass-payment-check";
 import { unfinishedPassFulfillmentStates } from "./unfinished-pass-purchase";
 import { PassDayMoves } from "./unlimited-pass-day-moves";
 import { releaseUnlimitedPassDays } from "./unlimited-pass-holds";
@@ -120,6 +123,7 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
           .limit(input.limit)
           .for("no key update", { of: orders, skipLocked: true });
         const checks = endedCardChecks(db, input.now);
+        const renewalCheckDue = isWrittenOffRenewalCheckDue(db, input.now);
         const ended = yield* db
           .select({
             orderId: orders.id,
@@ -131,8 +135,8 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             and(
               eq(orders.kind, "pass-purchase"),
               inArray(paymentAttempts.provider, providers.activeProviders),
-              endedPassCard,
-              lte(checks.sweep, input.now),
+              isEndedPassPayment(db),
+              or(lte(checks.sweep, input.now), renewalCheckDue),
               or(
                 lte(orders.updatedAt, retryBefore),
                 lte(checks.notificationCheck, input.now)
@@ -449,15 +453,17 @@ const pendingPassPayment = (
   and(
     eq(orders.kind, "pass-purchase"),
     eq(orders.paymentState, "pending"),
-    // Hosted-session abandonment cannot decide an ambiguous MIT.
+    // A renewal's charge has no hosted page to abandon. The renewal run
+    // settles it.
     notExists(
       db
-        .select({
-          id: unlimitedAutoRenewalAuthorizations.paymentAttemptId,
-        })
-        .from(unlimitedAutoRenewalAuthorizations)
+        .select({ id: passPurchases.id })
+        .from(passPurchases)
         .where(
-          eq(unlimitedAutoRenewalAuthorizations.scheduledOrderId, orders.id)
+          and(
+            eq(passPurchases.id, orders.id),
+            isNotNull(passPurchases.renewalAgreementId)
+          )
         )
     ),
     inArray(paymentAttempts.provider, activeProviders),
@@ -590,7 +596,7 @@ export const nextPassPurchases = Effect.fn("nextPassPurchases")(function* (
         and(
           eq(orders.kind, "pass-purchase"),
           inArray(paymentAttempts.provider, activeProviders),
-          endedPassCard,
+          isEndedPassPayment(db),
           isNotNull(notification)
         )
       ),

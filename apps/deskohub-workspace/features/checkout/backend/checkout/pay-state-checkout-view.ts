@@ -1,4 +1,4 @@
-import { toCheckoutOfficePeople } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-office-people";
+import { toCheckoutReservationPeople } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-reservation-people";
 
 export {
   getPayStateCheckoutView,
@@ -6,7 +6,7 @@ export {
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/pay-state-checkout-view";
 
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import type { CheckoutPeopleSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { Effect, Layer, Option } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { Locale } from "@/features/i18n";
@@ -24,7 +24,7 @@ import { PayState } from "./pay-state";
  * belongs to this visitor. An order without an account author can be
  * recovered with its existing signed Pay token.
  */
-export const findCheckoutOfficeSelectionForVisitor = Effect.fn(
+export const findCheckoutPeopleSelectionForVisitor = Effect.fn(
   "payState.findCheckoutOfficeSelectionForVisitor"
 )(function* (input: {
   readonly payStateToken: string;
@@ -34,7 +34,7 @@ export const findCheckoutOfficeSelectionForVisitor = Effect.fn(
     locale: input.locale,
   });
   if (state.reservation.kind !== "office" && state.reservation.kind !== "table")
-    return Option.none<CheckoutOfficeSelection>();
+    return Option.none<CheckoutPeopleSelection>();
   const { kind, seats } = state.reservation;
 
   const reservations = yield* WorkspaceReservationRepository;
@@ -44,13 +44,13 @@ export const findCheckoutOfficeSelectionForVisitor = Effect.fn(
     !reservation.reservationHoldExpiresAt ||
     !findSupersedableHold(reservation)
   ) {
-    return Option.none<CheckoutOfficeSelection>();
+    return Option.none<CheckoutPeopleSelection>();
   }
   const now = yield* currentInstant;
   if (
     Temporal.Instant.compare(reservation.reservationHoldExpiresAt, now) <= 0
   ) {
-    return Option.none<CheckoutOfficeSelection>();
+    return Option.none<CheckoutPeopleSelection>();
   }
   if (reservation.authorAccountId !== null) {
     const authentication = yield* CustomerAuthentication;
@@ -59,16 +59,16 @@ export const findCheckoutOfficeSelectionForVisitor = Effect.fn(
       session?.accountId !== reservation.authorAccountId ||
       session.deletionRequested
     ) {
-      return Option.none<CheckoutOfficeSelection>();
+      return Option.none<CheckoutPeopleSelection>();
     }
   }
 
   // A null marker means the checkout never recorded a guest list. A list
   // that cannot be read must not silently become a seat-only checkout.
-  if (reservation.officeContactAttends === null) {
+  if (reservation.reservationContactAttends === null) {
     return kind === "office"
-      ? Option.some<CheckoutOfficeSelection>({ kind: "seats", seats })
-      : Option.none<CheckoutOfficeSelection>();
+      ? Option.some<CheckoutPeopleSelection>({ kind: "seats", seats })
+      : Option.none<CheckoutPeopleSelection>();
   }
 
   const invitees = yield* ReservationInvitees;
@@ -77,14 +77,14 @@ export const findCheckoutOfficeSelectionForVisitor = Effect.fn(
   );
   return Option.map(
     booked,
-    (people): CheckoutOfficeSelection => ({
+    (people): CheckoutPeopleSelection => ({
       kind: "people",
-      people: toCheckoutOfficePeople(people),
+      people: toCheckoutReservationPeople(people),
     })
   );
 });
 
-export const checkoutOfficeSelectionForVisitorServices = Layer.mergeAll(
+export const checkoutPeopleSelectionForVisitorServices = Layer.mergeAll(
   CustomerAuthentication.Default,
   ReservationInvitees.Default,
   SealedStateKeys.Default,

@@ -1,5 +1,6 @@
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import type { InvoicePartialCreditFact } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { RecordedInvoicePayment } from "@deskohub/workspace-domain/features/accounting/invoice-payment";
 import type { InvoiceVariableSymbol } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
@@ -47,6 +48,12 @@ export type InvoiceTotal = {
 
 export type InvoicePaymentStatus = "paid" | "issued" | "due" | "overdue";
 
+/** Partial credit note facts that reduce an invoice's payable or net-paid amount. */
+export type InvoicePartialCreditAdjustment = Pick<
+  InvoicePartialCreditFact,
+  "documentNumber" | "creditedAmount" | "currency"
+>;
+
 /**
  * How an invoice with a zero or negative total settles, per invoice kind. The
  * product policy is undecided; these keep the outcomes already-issued invoices
@@ -84,15 +91,47 @@ export const formatInvoiceTotal = (total: InvoiceTotal, locale: Locale) =>
   });
 
 /**
- * `recordedPayment` is the invoice's own: the document of an invoice paid
- * after it was issued still requests payment, so read the two together.
+ * The invoice's remaining amount after any issued partial credit notes,
+ * clamped at zero. Without partial credits this is the exact issued total.
+ */
+export const getInvoiceEffectiveTotal = (
+  document: InvoiceDocument,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
+): InvoiceTotal => {
+  const issued = getInvoiceTotal(document);
+  if (partialCredits.length === 0) return issued;
+  const zero = BigDecimal.fromNumberUnsafe(0);
+  const credited = partialCredits.reduce(
+    (sum, credit) =>
+      BigDecimal.sum(sum, BigDecimal.fromStringUnsafe(credit.creditedAmount)),
+    zero
+  );
+  const remaining = BigDecimal.subtract(
+    BigDecimal.fromStringUnsafe(issued.amount),
+    credited
+  );
+  return {
+    amount: BigDecimal.isLessThanOrEqualTo(remaining, zero)
+      ? "0"
+      : toPlainDecimalString(remaining),
+    currency: issued.currency,
+  };
+};
+
+/**
+ * `recordedPayment` and `partialCredits` are the invoice's own: the document of
+ * an invoice paid or partially credited after issuance never changes, so read
+ * them together.
  */
 export const getInvoiceSettlement = (
   document: InvoiceDocument,
-  recordedPayment: RecordedInvoicePayment | null
+  recordedPayment: RecordedInvoicePayment | null,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): InvoiceSettlement => {
   const positiveTotal = BigDecimal.isPositive(
-    BigDecimal.fromStringUnsafe(getInvoiceTotal(document).amount)
+    BigDecimal.fromStringUnsafe(
+      getInvoiceEffectiveTotal(document, partialCredits).amount
+    )
   );
   if (!isLineItemInvoiceDocument(document)) {
     return positiveTotal
@@ -120,9 +159,12 @@ export const getInvoiceSettlement = (
 export const getInvoicePaymentStatus = (
   document: InvoiceDocument,
   recordedPayment: RecordedInvoicePayment | null,
-  today: PlainDate
+  today: PlainDate,
+  partialCredits: readonly InvoicePartialCreditAdjustment[] = []
 ): InvoicePaymentStatus =>
-  Match.value(getInvoiceSettlement(document, recordedPayment)).pipe(
+  Match.value(
+    getInvoiceSettlement(document, recordedPayment, partialCredits)
+  ).pipe(
     Match.tagsExhaustive({
       Paid: () => "paid" as const,
       NothingDue: () => "issued" as const,

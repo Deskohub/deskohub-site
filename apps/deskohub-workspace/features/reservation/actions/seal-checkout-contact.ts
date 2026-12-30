@@ -1,18 +1,18 @@
 "use server";
 
 import {
-  checkoutOfficeSelectionSchema,
+  checkoutPeopleSelectionSchema,
   reservationCheckoutContactSchema,
 } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
 import { Effect, Result, Schema } from "effect";
 import { defaultPhoneRegion, type Locale } from "@/features/i18n";
-import { validateOfficePeople } from "@/features/office/office-people";
 import {
   checkoutContactReturnState,
-  checkoutOfficeSelectionCookieName,
-  checkoutOfficeSelectionMaxAge,
-  sealCheckoutOfficeSelection,
+  checkoutPeopleSelectionCookieName,
+  checkoutPeopleSelectionMaxAge,
+  sealCheckoutPeopleSelection,
 } from "@/features/reservation/backend/checkout-contact-return-state";
+import { validateReservationPeople } from "@/features/reservation-invitees/reservation-people";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
@@ -28,13 +28,13 @@ const sealCheckoutContactAction = defineWorkspaceAction(
         Schema.Struct({
           ...reservationCheckoutContactSchema(defaultPhoneRegion(locale))
             .fields,
-          officeSelection: Schema.optionalKey(checkoutOfficeSelectionSchema),
+          officeSelection: Schema.optionalKey(checkoutPeopleSelectionSchema),
         }).check(
           Schema.makeFilter(
             ({ email, officeSelection }) =>
               officeSelection?.kind !== "people" ||
               Result.isSuccess(
-                validateOfficePeople(officeSelection.people, {
+                validateReservationPeople(officeSelection.people, {
                   contactEmail: email,
                   // Live capacity is checked when the office form reopens.
                   seatCapacity: Infinity,
@@ -54,16 +54,16 @@ const sealCheckoutContactAction = defineWorkspaceAction(
     }
     const id = crypto.randomUUID();
     const token = yield* checkoutContactReturnState.seal(contact, locale, id);
-    const draft = yield* sealCheckoutOfficeSelection({
+    const draft = yield* sealCheckoutPeopleSelection({
       id,
       selection: officeSelection,
     });
     const cookies = yield* getRequestCookies;
-    cookies.set(checkoutOfficeSelectionCookieName(id), draft, {
+    cookies.set(checkoutPeopleSelectionCookieName(id), draft, {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
-      maxAge: checkoutOfficeSelectionMaxAge,
+      maxAge: checkoutPeopleSelectionMaxAge,
       path: "/",
     });
     return { token };

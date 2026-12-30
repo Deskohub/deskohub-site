@@ -61,7 +61,7 @@ import {
   withEarlySetup,
 } from "../reservation/backend/booking-selection";
 import { requireCoworkPassesRelease } from "../reservation/backend/entry-pack-booking-quote";
-import type { OfficePeopleRejection } from "../reservation/backend/office-people-submission";
+import type { ReservationPeopleRejection } from "../reservation/backend/reservation-people-submission";
 import { preparePayStateInputSchema } from "../reservation/prepare-pay-state.schema";
 import { getPreparePayStateDeadline } from "../reservation/prepare-pay-state-deadline";
 import { TeamTableReleaseGate } from "../team-table/backend/team-table-release-gate";
@@ -387,7 +387,7 @@ const toCheckoutDetailsField = (issue: SchemaIssue.Issue) => {
  * or the office's capacity is the selection's `seats`, and a list beside
  * anything but an office is the selection's `people`.
  */
-const toOfficePeopleAnswer = (rejection: OfficePeopleRejection) =>
+const toReservationPeopleAnswer = (rejection: ReservationPeopleRejection) =>
   Match.value(rejection).pipe(
     Match.tagsExhaustive({
       InviteeRejected: ({ index }) =>
@@ -399,7 +399,8 @@ const toOfficePeopleAnswer = (rejection: OfficePeopleRejection) =>
         new CustomerBookingSelectionInvalid({ field: "seats" }),
       SeatsMismatch: () =>
         new CustomerBookingSelectionInvalid({ field: "seats" }),
-      NotOffice: () => new CustomerBookingSelectionInvalid({ field: "people" }),
+      PeopleNotSupported: () =>
+        new CustomerBookingSelectionInvalid({ field: "people" }),
     })
   );
 
@@ -422,8 +423,8 @@ const answerPreparationFailure =
           Effect.fail(accessFailure).pipe(answerCustomerApiFailure(operation)),
         AdvertisedPriceMismatchError: () =>
           Effect.fail(new CustomerQuoteExpired()),
-        OfficePeopleRejectedError: ({ rejection }) =>
-          Effect.fail(toOfficePeopleAnswer(rejection)),
+        ReservationPeopleRejectedError: ({ rejection }) =>
+          Effect.fail(toReservationPeopleAnswer(rejection)),
         // Preparation seals the checkout it starts; the client sent no
         // checkout token, so this is the server's failure.
         PayStateTokenError: (tokenFailure) =>
@@ -936,7 +937,7 @@ const checkoutAt = (
     );
 
     const people = yield* operations
-      .findOfficePeople(state.orderId)
+      .findReservationPeople(state.orderId)
       .pipe(Effect.catch(retryable("customerApi.findCheckoutOfficePeople")));
 
     return toCustomerCheckout(

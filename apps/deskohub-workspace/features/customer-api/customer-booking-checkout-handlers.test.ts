@@ -59,21 +59,21 @@ import {
 } from "@/features/discounts/errors";
 import { releaseGateForRunOverFlags } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import {
-  InviteeEmail,
-  OfficePeopleIssue,
-} from "@/features/office/office-people";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { ReferralServiceMock } from "@/features/referrals/referral.service.mock";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { OfficePeopleRejectedError } from "@/features/reservation/backend/office-people-submission";
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
+import { ReservationPeopleRejectedError } from "@/features/reservation/backend/reservation-people-submission";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import {
+  InviteeEmail,
+  ReservationPeopleIssue,
+} from "@/features/reservation-invitees/reservation-people";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { instantStringSchema } from "@/shared/utils/temporal";
@@ -137,7 +137,7 @@ const operationsWith = (overrides: Partial<Operations> = {}) =>
         Effect.provide(Layer.merge(TestSealedStateKeys, storedReservations))
       ),
     requireAuthor: ({ payStateToken }) => openTestPayState(payStateToken),
-    findOfficePeople: () => Effect.succeed(Option.none()),
+    findReservationPeople: () => Effect.succeed(Option.none()),
     ...overrides,
   });
 
@@ -446,7 +446,7 @@ describe("createCheckout", () => {
       bookingCheckout: checkoutWith({
         operations: operationsWith({
           ...preparation,
-          findOfficePeople: () =>
+          findReservationPeople: () =>
             Effect.succeed(
               Option.some({
                 contactAttends: true,
@@ -467,15 +467,15 @@ describe("createCheckout", () => {
 
   test.each([
     [
-      OfficePeopleIssue.InviteeRejected({ index: 1, reason: "duplicate" }),
+      ReservationPeopleIssue.InviteeRejected({ index: 1, reason: "duplicate" }),
       { _tag: "CustomerCheckoutDetailsInvalid", field: "people.invitees.1" },
     ],
     [
-      OfficePeopleIssue.NoPeople(),
+      ReservationPeopleIssue.NoPeople(),
       { _tag: "CustomerCheckoutDetailsInvalid", field: "people" },
     ],
     [
-      OfficePeopleIssue.OverCapacity({ seatCapacity: 4 }),
+      ReservationPeopleIssue.OverCapacity({ seatCapacity: 4 }),
       { _tag: "CustomerBookingSelectionInvalid", field: "seats" },
     ],
     [
@@ -483,7 +483,7 @@ describe("createCheckout", () => {
       { _tag: "CustomerBookingSelectionInvalid", field: "seats" },
     ],
     [
-      { _tag: "NotOffice" } as const,
+      { _tag: "PeopleNotSupported" } as const,
       { _tag: "CustomerBookingSelectionInvalid", field: "people" },
     ],
   ])(
@@ -493,7 +493,7 @@ describe("createCheckout", () => {
         bookingCheckout: checkoutWith({
           operations: operationsWith({
             preparePayState: () =>
-              Effect.fail(new OfficePeopleRejectedError({ rejection })),
+              Effect.fail(new ReservationPeopleRejectedError({ rejection })),
           }),
         }),
       });
