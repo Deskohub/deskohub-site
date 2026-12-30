@@ -2279,6 +2279,134 @@ describe("dhw invoices cancellation and archive", () => {
     expect(cancellations).toBe(0);
   });
 
+  test("forwards optional --event-date on cancel and credit and rejects impossible calendar dates", async () => {
+    const cancelledInputs: unknown[] = [];
+    const creditedInputs: unknown[] = [];
+    const { layer } = makeCommandLayer({
+      getInvoice: () =>
+        Effect.succeed({
+          ...(liveInvoice({
+            customerNotice: "owed",
+            reservation: "none",
+          }) as object),
+          currency: "CZK",
+        } as never),
+      cancelInvoice: (_accessToken, id, input) =>
+        Effect.sync(() => {
+          cancelledInputs.push({ id, input });
+          return cancelled;
+        }),
+      creditInvoice: (_accessToken, id, input) =>
+        Effect.sync(() => {
+          creditedInputs.push({ id, input });
+          return {
+            invoiceId: AdministrationInvoiceId.make(invoiceId),
+            outcome: "credited",
+            partialCredit: {
+              id: "01980000-0000-7000-8000-0000000000d9" as never,
+              documentNumber: "WS-OD-2026-000002",
+              issuedAt: "2027-01-04T09:00:00Z",
+              creditedAmount: "200.00",
+              currency: "CZK",
+              cause: "partial_credit",
+              source: "dhw-cli",
+              actor: "administrator",
+              pdfUrl: `/admin/invoices/${invoiceId}/partial-credits/01980000-0000-7000-8000-0000000000d9`,
+              notices: {
+                customer: "accepted",
+                internal: "accepted",
+                needsAttention: false,
+              },
+            },
+          } as const;
+        }),
+    });
+
+    await runCommand(
+      [
+        "--json",
+        "invoices",
+        "cancel",
+        invoiceId,
+        "--event-date",
+        "2026-12-31",
+        "--yes",
+      ],
+      layer
+    ).pipe(Effect.runPromise);
+
+    await runCommand(
+      [
+        "--json",
+        "invoices",
+        "credit",
+        invoiceId,
+        "--amount",
+        "200.00",
+        "--event-date",
+        "2026-12-31",
+        "--request-id",
+        "credit-event-date-1",
+        "--yes",
+      ],
+      layer
+    ).pipe(Effect.runPromise);
+
+    expect(cancelledInputs).toEqual([
+      {
+        id: invoiceId,
+        input: { confirmedCustomerNotice: true, eventDate: "2026-12-31" },
+      },
+    ]);
+    expect(creditedInputs).toEqual([
+      {
+        id: invoiceId,
+        input: {
+          amount: "200.00",
+          confirmedCustomerNotice: true,
+          eventDate: "2026-12-31",
+          requestId: "credit-event-date-1",
+        },
+      },
+    ]);
+
+    const invalidCancel = await Effect.runPromiseExit(
+      runCommand(
+        [
+          "--json",
+          "invoices",
+          "cancel",
+          invoiceId,
+          "--event-date",
+          "2026-02-30",
+          "--yes",
+        ],
+        layer
+      )
+    );
+    expect(invalidCancel._tag).toBe("Failure");
+
+    const invalidCredit = await Effect.runPromiseExit(
+      runCommand(
+        [
+          "--json",
+          "invoices",
+          "credit",
+          invoiceId,
+          "--amount",
+          "200.00",
+          "--event-date",
+          "2026-13-01",
+          "--yes",
+        ],
+        layer
+      )
+    );
+    expect(invalidCredit._tag).toBe("Failure");
+    expect(cancelledInputs).toHaveLength(1);
+    expect(creditedInputs).toHaveLength(1);
+  });
+
   test("archives only with confirmation", async () => {
     const archives: string[] = [];
     const { layer } = makeCommandLayer({
@@ -2459,6 +2587,7 @@ const makeCommandLayer = ({
   getInvoiceCreationDefaults = () => Effect.die("not used"),
   getInvoice = () => Effect.die("not used"),
   cancelInvoice = () => Effect.die("not used"),
+  creditInvoice = () => Effect.die("not used"),
   archiveInvoice = () => Effect.die("not used"),
   markInvoicePaid = () => Effect.die("not used"),
   listInvoices = () => Effect.die("not used"),
@@ -2490,6 +2619,7 @@ const makeCommandLayer = ({
   readonly getInvoiceCreationDefaults?: WorkspaceAdminApiClient["Service"]["getInvoiceCreationDefaults"];
   readonly getInvoice?: WorkspaceAdminApiClient["Service"]["getInvoice"];
   readonly cancelInvoice?: WorkspaceAdminApiClient["Service"]["cancelInvoice"];
+  readonly creditInvoice?: WorkspaceAdminApiClient["Service"]["creditInvoice"];
   readonly archiveInvoice?: WorkspaceAdminApiClient["Service"]["archiveInvoice"];
   readonly markInvoicePaid?: WorkspaceAdminApiClient["Service"]["markInvoicePaid"];
   readonly listInvoices?: WorkspaceAdminApiClient["Service"]["listInvoices"];
@@ -2551,6 +2681,7 @@ const makeCommandLayer = ({
     getInvoiceCreationDefaults,
     getInvoice,
     cancelInvoice,
+    creditInvoice,
     archiveInvoice,
     markInvoicePaid,
     listInvoices,
