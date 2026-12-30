@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "67236afe-e349-44fa-b1b8-db9259fb6658",
+  "id": "67b52e0c-dd77-4b12-95db-9464df472f75",
   "prevIds": [
-    "992b7ba7-4a3d-4d0f-b63a-29798f820b30"
+    "1abd94cf-5dba-4a65-9cfd-372957ce6e87"
   ],
   "ddl": [
     {
@@ -25,6 +25,18 @@
     {
       "isRlsEnabled": false,
       "name": "reservation_access_grants",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "unlimited_auto_renewal_authorizations",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "unlimited_auto_renewal_reminder_deliveries",
       "entityType": "tables",
       "schema": "public"
     },
@@ -366,6 +378,18 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "invoice_partial_credit_notice_deliveries",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "invoice_partial_credits",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "invoice_payments",
       "entityType": "tables",
       "schema": "public"
@@ -564,18 +588,6 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "unlimited_auto_renewal_authorizations",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "unlimited_auto_renewal_reminder_deliveries",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
       "name": "unlimited_pass_day_moves",
       "entityType": "tables",
       "schema": "public"
@@ -583,6 +595,18 @@
     {
       "isRlsEnabled": false,
       "name": "unlimited_pass_supersessions",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "unlimited_renewal_agreements",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "unlimited_renewal_notices",
       "entityType": "tables",
       "schema": "public"
     },
@@ -1123,6 +1147,344 @@
       "entityType": "columns",
       "schema": "public",
       "table": "reservation_access_grants"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "payment_attempt_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provider_contract_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "latest_card_order_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "scheduled_order_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failure_notice_sent_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "holder_version",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "date",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "next_renewal_on",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "amount_value",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "amount_exponent",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "currency",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "terms_path",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "terms_hash",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "quote_fingerprint",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "accepted_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cancelled_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "prepaid_successor_order_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "payment_attempt_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "date",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "renewal_on",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'pending'",
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "name": "attempt_count",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "claim_token",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "claim_expires_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sent_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "last_failure_code",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
     },
     {
       "type": "text",
@@ -2758,6 +3120,32 @@
       "generated": null,
       "identity": null,
       "name": "issued_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "corrective_documents"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "event_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "corrective_documents"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 1,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "prior_corrective_document_numbers",
       "entityType": "columns",
       "schema": "public",
       "table": "corrective_documents"
@@ -7760,6 +8148,19 @@
     {
       "type": "text",
       "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "withdrawal_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_cancellations"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
       "default": "uuid_generate_v7()",
@@ -7912,6 +8313,344 @@
       "entityType": "columns",
       "schema": "public",
       "table": "invoice_number_counters"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuid_generate_v7()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "audience",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "attempt_count",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provider_delivery_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "failure_code",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "accepted_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "partial_credit_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuid_generate_v7()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "invoice_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "document_number",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "numbering_year",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "numbering_sequence",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "credited_amount",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "currency",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "cause",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "source",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "actor_account_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "actor_account_email",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "withdrawal_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "request_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "key_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "bytea",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "encrypted_document",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "issued_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
     },
     {
       "type": "text",
@@ -9638,6 +10377,32 @@
       "generated": null,
       "identity": null,
       "name": "auto_renew",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "pass_purchases"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "renewal_agreement_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "pass_purchases"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "renewed_desk_name",
       "entityType": "columns",
       "schema": "public",
       "table": "pass_purchases"
@@ -12282,344 +13047,6 @@
       "table": "team_table_hold_claims"
     },
     {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "payment_attempt_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "provider_contract_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "latest_card_order_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "scheduled_order_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "failure_notice_sent_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "holder_version",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "date",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "next_renewal_on",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "amount_value",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "amount_exponent",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "currency",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "terms_path",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "terms_hash",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "quote_fingerprint",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "accepted_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "cancelled_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "prepaid_successor_order_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "payment_attempt_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "date",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "renewal_on",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "'pending'",
-      "generated": null,
-      "identity": null,
-      "name": "state",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "integer",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "0",
-      "generated": null,
-      "identity": null,
-      "name": "attempt_count",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "claim_token",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "claim_expires_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "sent_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "last_failure_code",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "created_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "type": "timestamp with time zone",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
       "type": "uuid",
       "typeSchema": null,
       "notNull": true,
@@ -12826,6 +13253,396 @@
       "entityType": "columns",
       "schema": "public",
       "table": "unlimited_pass_supersessions"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "uuid_generate_v7()",
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "account_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "accepted_attempt_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "provider_contract_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "latest_card_order_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "amount_value",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "amount_exponent",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "currency",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "terms_path",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "terms_hash",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "quote_fingerprint",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "accepted_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "current_pass_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "date",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "next_renewal_on",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "renewal_order_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "renewal_tried_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "renewal_problem",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "charge_started_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "ended_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "end_reason",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "agreement_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "kind",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "date",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "renewal_on",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'pending'",
+      "generated": null,
+      "identity": null,
+      "name": "state",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "name": "attempt_count",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "claim_token",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "claim_expires_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sent_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
     },
     {
       "type": "text",
@@ -15795,6 +16612,41 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "renewal_on",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "state",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "payment_attempt_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "unlimited_auto_renewal_reminder_due_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "provider",
           "isExpression": false,
           "asc": true,
@@ -17741,6 +18593,34 @@
           "opclass": null
         },
         {
+          "value": "withdrawal_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"withdrawal_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_cancellations_invoice_withdrawal_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_cancellations"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "invoice_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
           "value": "audience",
           "isExpression": false,
           "asc": true,
@@ -17785,6 +18665,195 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "invoice_email_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "partial_credit_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "audience",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credit_notice_deliveries_credit_audience_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "state",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "updated_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credit_notice_deliveries_state_updated_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "document_number",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_number_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "numbering_year",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "numbering_sequence",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_year_sequence_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "invoice_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "issued_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_invoice_issued_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "invoice_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "withdrawal_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"withdrawal_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_invoice_withdrawal_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "invoice_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "request_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": true,
+      "where": "\"request_id\" is not null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "invoice_partial_credits_invoice_request_unique_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "invoice_partial_credits"
     },
     {
       "nameExplicit": true,
@@ -18482,6 +19551,27 @@
       "method": "btree",
       "concurrently": false,
       "name": "pass_purchases_renews_pass_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "pass_purchases"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "renewal_agreement_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "pass_purchases_renewal_agreement_idx",
       "entityType": "indexes",
       "schema": "public",
       "table": "pass_purchases"
@@ -19295,41 +20385,6 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "renewal_on",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "state",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        },
-        {
-          "value": "payment_attempt_id",
-          "isExpression": false,
-          "asc": true,
-          "nullsFirst": false,
-          "opclass": null
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "with": "",
-      "method": "btree",
-      "concurrently": false,
-      "name": "unlimited_auto_renewal_reminder_due_idx",
-      "entityType": "indexes",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "nameExplicit": true,
-      "columns": [
-        {
           "value": "reservation_id",
           "isExpression": false,
           "asc": true,
@@ -19409,6 +20464,76 @@
       "entityType": "indexes",
       "schema": "public",
       "table": "unlimited_pass_day_moves"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "unlimited_renewal_agreements_account_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "next_renewal_on",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"ended_at\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "unlimited_renewal_agreements_due_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
+          "value": "kind",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "updated_at",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"state\" <> 'sent'",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "unlimited_renewal_notices_unsent_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
     },
     {
       "nameExplicit": true,
@@ -20571,6 +21696,74 @@
       "entityType": "fks",
       "schema": "public",
       "table": "reservation_access_grants"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "payment_attempt_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "payment_attempts",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "unlimited_auto_renewal_authorizations_XhbSKmEZsaT8_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "scheduled_order_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "orders",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "unlimited_auto_renewal_authorizations_4gQ6pZhJ0hhQ_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "prepaid_successor_order_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "orders",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "unlimited_auto_renewal_authorizations_G3d6tc2EZ5MT_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "payment_attempt_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "unlimited_auto_renewal_authorizations",
+      "columnsTo": [
+        "payment_attempt_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "unlimited_auto_renewal_reminder_deliveries_dF0L1oKOt7C6_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
     },
     {
       "nameExplicit": false,
@@ -21917,6 +23110,23 @@
     {
       "nameExplicit": false,
       "columns": [
+        "withdrawal_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "contract_withdrawals",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_cancellations_0g1vSVcYp3Ho_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_cancellations"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
         "invoice_id"
       ],
       "schemaTo": "public",
@@ -21930,6 +23140,74 @@
       "entityType": "fks",
       "schema": "public",
       "table": "invoice_email_deliveries"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "partial_credit_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "invoice_partial_credits",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_partial_credit_notice_deliveries_zl4Zegw0006Y_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "invoice_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "invoices",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_partial_credits_invoice_id_invoices_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "actor_account_id"
+      ],
+      "schemaTo": "auth",
+      "tableTo": "user",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "invoice_partial_credits_actor_account_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "withdrawal_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "contract_withdrawals",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "invoice_partial_credits_COUnF5TdRQLi_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
     },
     {
       "nameExplicit": false,
@@ -22308,6 +23586,23 @@
       "table": "pass_purchases"
     },
     {
+      "nameExplicit": false,
+      "columns": [
+        "renewal_agreement_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "unlimited_renewal_agreements",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "name": "pass_purchases_9yXA4lEeTU1V_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "pass_purchases"
+    },
+    {
       "nameExplicit": true,
       "columns": [
         "renews_pass_id"
@@ -22677,74 +23972,6 @@
     {
       "nameExplicit": false,
       "columns": [
-        "payment_attempt_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "payment_attempts",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "unlimited_auto_renewal_authorizations_XhbSKmEZsaT8_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "scheduled_order_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "orders",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "NO ACTION",
-      "name": "unlimited_auto_renewal_authorizations_4gQ6pZhJ0hhQ_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "prepaid_successor_order_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "orders",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "NO ACTION",
-      "name": "unlimited_auto_renewal_authorizations_G3d6tc2EZ5MT_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "payment_attempt_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "unlimited_auto_renewal_authorizations",
-      "columnsTo": [
-        "payment_attempt_id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "unlimited_auto_renewal_reminder_deliveries_dF0L1oKOt7C6_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
         "reservation_id"
       ],
       "schemaTo": "public",
@@ -22775,6 +24002,91 @@
       "entityType": "fks",
       "schema": "public",
       "table": "unlimited_pass_supersessions"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "account_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "customer_accounts",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "unlimited_renewal_agreements_rIslUywk1av2_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "accepted_attempt_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "payment_attempts",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "unlimited_renewal_agreements_DuZExyvdtBX6_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "current_pass_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "pass_purchases",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "unlimited_renewal_agreements_CejRuEw0rHyb_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "renewal_order_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "orders",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "name": "unlimited_renewal_agreements_renewal_order_id_orders_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "agreement_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "unlimited_renewal_agreements",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "unlimited_renewal_notices_faI302lHZlLk_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
     },
     {
       "nameExplicit": false,
@@ -23199,6 +24511,17 @@
     },
     {
       "columns": [
+        "payment_attempt_id",
+        "renewal_on"
+      ],
+      "nameExplicit": true,
+      "name": "unlimited_auto_renewal_reminder_deliveries_pk",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "columns": [
         "account_id",
         "role"
       ],
@@ -23366,17 +24689,6 @@
     },
     {
       "columns": [
-        "payment_attempt_id",
-        "renewal_on"
-      ],
-      "nameExplicit": true,
-      "name": "unlimited_auto_renewal_reminder_deliveries_pk",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "columns": [
         "buyer_account_id",
         "order_id"
       ],
@@ -23385,6 +24697,18 @@
       "entityType": "pks",
       "schema": "public",
       "table": "unlimited_pass_supersessions"
+    },
+    {
+      "columns": [
+        "agreement_id",
+        "kind",
+        "renewal_on"
+      ],
+      "nameExplicit": true,
+      "name": "unlimited_renewal_notices_pk",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
     },
     {
       "columns": [
@@ -23404,6 +24728,16 @@
       "name": "reservation_access_grants_pkey",
       "schema": "public",
       "table": "reservation_access_grants",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "payment_attempt_id"
+      ],
+      "nameExplicit": false,
+      "name": "unlimited_auto_renewal_authorizations_pkey",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations",
       "entityType": "pks"
     },
     {
@@ -23828,6 +25162,26 @@
     },
     {
       "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "invoice_partial_credit_notice_deliveries_pkey",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "invoice_partial_credits_pkey",
+      "schema": "public",
+      "table": "invoice_partial_credits",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
         "invoice_id"
       ],
       "nameExplicit": false,
@@ -24138,22 +25492,22 @@
     },
     {
       "columns": [
-        "payment_attempt_id"
-      ],
-      "nameExplicit": false,
-      "name": "unlimited_auto_renewal_authorizations_pkey",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
         "generation"
       ],
       "nameExplicit": false,
       "name": "unlimited_pass_day_moves_pkey",
       "schema": "public",
       "table": "unlimited_pass_day_moves",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "unlimited_renewal_agreements_pkey",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements",
       "entityType": "pks"
     },
     {
@@ -24343,6 +25697,17 @@
     {
       "nameExplicit": false,
       "columns": [
+        "scheduled_order_id"
+      ],
+      "nullsNotDistinct": false,
+      "name": "unlimited_auto_renewal_authorizations_scheduled_order_id_key",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations",
+      "entityType": "uniques"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
         "event_id"
       ],
       "nullsNotDistinct": false,
@@ -24376,12 +25741,34 @@
     {
       "nameExplicit": false,
       "columns": [
-        "scheduled_order_id"
+        "accepted_attempt_id"
       ],
       "nullsNotDistinct": false,
-      "name": "unlimited_auto_renewal_authorizations_scheduled_order_id_key",
+      "name": "unlimited_renewal_agreements_accepted_attempt_id_key",
       "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations",
+      "table": "unlimited_renewal_agreements",
+      "entityType": "uniques"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "current_pass_id"
+      ],
+      "nullsNotDistinct": false,
+      "name": "unlimited_renewal_agreements_current_pass_id_key",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements",
+      "entityType": "uniques"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "renewal_order_id"
+      ],
+      "nullsNotDistinct": false,
+      "name": "unlimited_renewal_agreements_renewal_order_id_key",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements",
       "entityType": "uniques"
     },
     {
@@ -24510,6 +25897,41 @@
       "entityType": "checks",
       "schema": "public",
       "table": "reservation_access_grants"
+    },
+    {
+      "value": "\"amount_value\" > 0 and \"amount_exponent\" >= 0 and \"currency\" ~ '^[A-Z]{3}$'",
+      "name": "unlimited_auto_renewal_amount_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "value": "\"terms_hash\" ~ '^[0-9a-f]{64}$' and \"quote_fingerprint\" ~ '^[0-9a-f]{64}$'",
+      "name": "unlimited_auto_renewal_evidence_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "value": "\"cancelled_at\" is null or \"prepaid_successor_order_id\" is null",
+      "name": "unlimited_auto_renewal_stop_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_authorizations"
+    },
+    {
+      "value": "\"state\" in ('pending', 'sending', 'sent') and (\n        (\"state\" = 'pending' and \"claim_token\" is null and \"claim_expires_at\" is null and \"sent_at\" is null) or\n        (\"state\" = 'sending' and \"claim_token\" is not null and \"claim_expires_at\" is not null and \"sent_at\" is null) or\n        (\"state\" = 'sent' and \"claim_token\" is null and \"claim_expires_at\" is null and \"sent_at\" is not null)\n      )",
+      "name": "unlimited_auto_renewal_reminder_state_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
+    },
+    {
+      "value": "\"attempt_count\" >= 0",
+      "name": "unlimited_auto_renewal_reminder_attempt_count_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_auto_renewal_reminder_deliveries"
     },
     {
       "value": "\"provider\" in ('nexi', 'mock')",
@@ -25681,6 +27103,111 @@
       "table": "invoice_number_counters"
     },
     {
+      "value": "\"audience\" in ('customer', 'internal')",
+      "name": "invoice_partial_credit_notice_deliveries_audience_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"state\" in ('processing', 'accepted', 'failed')",
+      "name": "invoice_partial_credit_notice_deliveries_state_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"attempt_count\" > 0",
+      "name": "invoice_partial_credit_notice_deliveries_attempt_count_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"state\" <> 'accepted' or (\"provider_delivery_id\" is not null and \"accepted_at\" is not null and \"failure_code\" is null)",
+      "name": "invoice_partial_credit_notice_deliveries_accepted_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"state\" <> 'failed' or \"failure_code\" is not null",
+      "name": "invoice_partial_credit_notice_deliveries_failed_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credit_notice_deliveries"
+    },
+    {
+      "value": "\"numbering_sequence\" > 0",
+      "name": "invoice_partial_credits_numbering_sequence_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"key_id\" ~ '^[A-Z][A-Z0-9_]{2,31}$'",
+      "name": "invoice_partial_credits_key_id_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"numbering_year\" = extract(year from \"issued_at\" at time zone 'Europe/Prague')::integer",
+      "name": "invoice_partial_credits_issued_at_year_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"credited_amount\" ~ '^[0-9]+(\\.[0-9]{1,2})?$' and (\"credited_amount\")::numeric > 0",
+      "name": "invoice_partial_credits_amount_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"currency\" ~ '^[A-Z]{3}$'",
+      "name": "invoice_partial_credits_currency_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"cause\" in ('customer_withdrawal', 'partial_credit')",
+      "name": "invoice_partial_credits_cause_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"source\" in ('admin-ui', 'dhw-cli', 'assistant', 'customer-withdrawal')",
+      "name": "invoice_partial_credits_source_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "(\"source\" = 'customer-withdrawal' and \"actor_account_email\" is null) or (\"source\" <> 'customer-withdrawal' and \"actor_account_email\" is not null and btrim(\"actor_account_email\") <> '')",
+      "name": "invoice_partial_credits_email_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "(\"source\" = 'customer-withdrawal' and \"cause\" = 'customer_withdrawal' and \"withdrawal_id\" is not null and \"request_id\" is null) or (\"source\" <> 'customer-withdrawal' and \"cause\" = 'partial_credit' and \"withdrawal_id\" is null)",
+      "name": "invoice_partial_credits_withdrawal_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
+      "value": "\"request_id\" is null or btrim(\"request_id\") <> ''",
+      "name": "invoice_partial_credits_request_id_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
       "value": "btrim(\"actor_account_email\") <> ''",
       "name": "invoice_payments_email_check",
       "entityType": "checks",
@@ -26444,46 +27971,60 @@
       "table": "team_table_hold_claims"
     },
     {
-      "value": "\"amount_value\" > 0 and \"amount_exponent\" >= 0 and \"currency\" ~ '^[A-Z]{3}$'",
-      "name": "unlimited_auto_renewal_amount_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "value": "\"terms_hash\" ~ '^[0-9a-f]{64}$' and \"quote_fingerprint\" ~ '^[0-9a-f]{64}$'",
-      "name": "unlimited_auto_renewal_evidence_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "value": "\"cancelled_at\" is null or \"prepaid_successor_order_id\" is null",
-      "name": "unlimited_auto_renewal_stop_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_authorizations"
-    },
-    {
-      "value": "\"state\" in ('pending', 'sending', 'sent') and (\n        (\"state\" = 'pending' and \"claim_token\" is null and \"claim_expires_at\" is null and \"sent_at\" is null) or\n        (\"state\" = 'sending' and \"claim_token\" is not null and \"claim_expires_at\" is not null and \"sent_at\" is null) or\n        (\"state\" = 'sent' and \"claim_token\" is null and \"claim_expires_at\" is null and \"sent_at\" is not null)\n      )",
-      "name": "unlimited_auto_renewal_reminder_state_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
-      "value": "\"attempt_count\" >= 0",
-      "name": "unlimited_auto_renewal_reminder_attempt_count_check",
-      "entityType": "checks",
-      "schema": "public",
-      "table": "unlimited_auto_renewal_reminder_deliveries"
-    },
-    {
       "value": "\"target_table_id\" <> \"source_table_id\"\n        and \"target_reservation_id\" is distinct from \"source_reservation_id\"\n        and (\"attached_at\" is null or \"target_reservation_id\" is not null)",
       "name": "unlimited_pass_day_moves_destination_check",
       "entityType": "checks",
       "schema": "public",
       "table": "unlimited_pass_day_moves"
+    },
+    {
+      "value": "\"amount_value\" > 0 and \"amount_exponent\" >= 0 and \"currency\" ~ '^[A-Z]{3}$'",
+      "name": "unlimited_renewal_agreements_amount_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "value": "\"terms_hash\" ~ '^[0-9a-f]{64}$' and \"quote_fingerprint\" ~ '^[0-9a-f]{64}$'",
+      "name": "unlimited_renewal_agreements_evidence_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "value": "\"charge_started_at\" is null or \"renewal_order_id\" is not null",
+      "name": "unlimited_renewal_agreements_charge_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "value": "(\"ended_at\" is null) = (\"end_reason\" is null)\n        and \"end_reason\" in ('customer', 'replaced', 'staff', 'withdrawn', 'account-closed', 'payment-failed', 'not-renewed')",
+      "name": "unlimited_renewal_agreements_end_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_renewal_agreements"
+    },
+    {
+      "value": "\"kind\" in ('reminder', 'customer-not-renewed', 'staff-not-renewed', 'customer-unconfirmed', 'staff-unconfirmed', 'customer-refund', 'staff-refund')",
+      "name": "unlimited_renewal_notices_kind_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "value": "\"state\" in ('pending', 'sending', 'sent')\n        and (\"state\" = 'sending') = (\"claim_token\" is not null)\n        and (\"state\" = 'sending') = (\"claim_expires_at\" is not null)\n        and (\"state\" = 'sent') = (\"sent_at\" is not null)",
+      "name": "unlimited_renewal_notices_state_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
+    },
+    {
+      "value": "\"attempt_count\" >= 0",
+      "name": "unlimited_renewal_notices_attempt_count_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "unlimited_renewal_notices"
     },
     {
       "value": "btrim(\"dotypos_customer_id\") <> ''",
