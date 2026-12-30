@@ -82,6 +82,7 @@ shows something none of them draws.
   Reduced motion keeps the fade and drops the swell. The routes take no
   touches until `onRevealed`, so keep the reveal and its fallback timer
   within 250 ms. Web skips the native launch overlay.
+  The web launch screen in `public/index.html` pulses the resting die.
 - To profile the reveal, open `deskohub://dev/reveal-benchmark` in the
   Android development client using the device panel. Let startup settle.
   From `apps/deskohub-mobile`, reset the app counters with
