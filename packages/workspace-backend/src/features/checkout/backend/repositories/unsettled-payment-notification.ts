@@ -38,7 +38,9 @@ export const notificationDue = (
 /** Only a failed notification can request a wake for an ended card, also when
  * its money is held: it may report the capture. Without one, held money stays
  * on the hourly sweep path regardless of age.
- * The unsolicited check is for recent cards without a successful follow-up. */
+ * The unsolicited check is for recent cards without a successful follow-up.
+ * It needs a payment page's security token. A renewal's charge has none, and
+ * the pass sweep asks about it every hour instead. */
 export const endedCardChecks = (
   db: WorkspaceDatabaseClient,
   now: Temporal.Instant
@@ -63,7 +65,7 @@ export const endedCardChecks = (
   const followUp = sql`${paymentAttempts.updatedAt} + interval '24 hours'`;
   const sweep = sql`least(${notificationCheck}, case when ${holdsUnsettledProviderMoney}
     then coalesce(${paymentAttempts.refundCheckedAt} + interval '1 hour', ${paymentAttempts.updatedAt})
-    when ${paymentAttempts.createdAt} > ${cutoff}::timestamptz and
+    when ${paymentAttempts.securityToken} is not null and ${paymentAttempts.createdAt} > ${cutoff}::timestamptz and
       (${paymentAttempts.endedCheckedAt} is null or ${paymentAttempts.endedCheckedAt} < ${followUp}) then greatest(${followUp}, ${lease})
     end)`;
   return { notification, notificationCheck, evidence, sweep };
