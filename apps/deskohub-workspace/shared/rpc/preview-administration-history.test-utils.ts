@@ -3,6 +3,7 @@ import type { seedPreviewDotyposFixture } from "@deskohub/workspace-backend/feat
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { temporalInstantToDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect } from "effect";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import type { WorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -30,17 +31,18 @@ export const seedAdministratorHistory = Effect.fnUntraced(function* ({
           timeZone: workspaceSiteConstants.location.timeZone,
           plainTime: "09:00",
         })
-        .add({ hours: 2 * index });
+        .add({ hours: 2 * index })
+        .toInstant();
       const booking = yield* provider.service.createReservation({
-        customerId: customerId,
+        customerId,
         tableId: provider.tableId,
-        startDate: new Date(startsAt.epochMilliseconds),
-        endDate: new Date(startsAt.add({ hours: 1 }).epochMilliseconds),
+        startDate: temporalInstantToDate(startsAt),
+        endDate: temporalInstantToDate(startsAt.add({ hours: 1 })),
         status: "CONFIRMED",
         seats: 1,
       });
       return yield* fixtures.reservation({
-        author: author,
+        author,
         customer: customerId,
         stage: {
           reservation: "confirmed",
