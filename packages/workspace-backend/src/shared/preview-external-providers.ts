@@ -1,4 +1,8 @@
-import { CloudinaryService } from "@deskohub/cloudinary/runtime";
+import { isProxy } from "node:util/types";
+import {
+  CloudinaryService,
+  type ICloudinaryService,
+} from "@deskohub/cloudinary/runtime";
 import { DotyposService } from "@deskohub/dotypos";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
@@ -353,17 +357,46 @@ export const previewExternalProviders = (
     )
   );
 
+// The API shares this service across gallery reads, uploads and deletion.
+// A working read alone cannot establish that the account can be cleaned up.
+const mediaOperations = Object.keys({
+  getByPublicId: true,
+  searchByFolder: true,
+  listFolderAssets: true,
+  searchAll: true,
+  searchByExpression: true,
+  listTaggedAssets: true,
+  uploadImage: true,
+  signImageUpload: true,
+  destroyAsset: true,
+  deleteResourcesByPublicIdPrefix: true,
+  renameAsset: true,
+} satisfies Record<keyof ICloudinaryService, true>);
+
+const hasMediaOperations = (service: ICloudinaryService) => {
+  if (!Predicate.isObject(service) || isProxy(service)) return false;
+  const fields = ownDataFields(service);
+  return (
+    fields !== undefined &&
+    mediaOperations.every(
+      (method) =>
+        Object.hasOwn(fields, method) && Predicate.isFunction(fields[method])
+    )
+  );
+};
+
 const narrowProviderLayer = <Identifier, Service>(
   key: Context.Key<Identifier, Service>,
   provider: PreviewExternalProviderName,
-  layer: Layer.Layer<Identifier, unknown>
+  layer: Layer.Layer<Identifier, unknown>,
+  accepts: (service: Service) => boolean = Predicate.isObject
 ): Layer.Layer<Identifier, Config.ConfigError> =>
   Layer.fromBuild((memoMap, scope) =>
     Layer.buildWithMemoMap(layer, memoMap, scope).pipe(
       Effect.mapError(() => disabledProviderError(provider)),
       Effect.flatMap((built) => {
         const found = Context.getOption(built, key);
-        return Option.isSome(found) && Predicate.isObject(found.value)
+        return Option.isSome(found) && accepts(found.value)
           ? Effect.succeed(Context.make(key, found.value))
           : Effect.fail(disabledProviderError(provider));
       })
@@ -414,7 +447,12 @@ const snapshot = (
         narrowProviderLayer(providerKeys.calendar, "calendar", calendar),
       cloudinary:
         cloudinary &&
-        narrowProviderLayer(providerKeys.cloudinary, "cloudinary", cloudinary),
+        narrowProviderLayer(
+          providerKeys.cloudinary,
+          "cloudinary",
+          cloudinary,
+          hasMediaOperations
+        ),
     }),
   });
 };

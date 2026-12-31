@@ -11,6 +11,7 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Data, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
+import { readGalleryImages } from "../features/gallery/gallery-images";
 import {
   PreviewTaskPublication,
   previewTaskPublication,
@@ -1091,4 +1092,65 @@ test("ordinary host preserves live CloudinaryService creation and ordinary confi
   expect(Bun.inspect(blankExit, { depth: 6 })).toContain(
     "CloudinaryConfigError"
   );
+});
+
+test("an incomplete media service cannot run even its working gallery method", async () => {
+  const runtime = runtimeFor(1878, "api");
+  let reads = 0;
+  let calls = 0;
+  const gallery = {
+    listTaggedAssets: () => {
+      calls += 1;
+      return Effect.succeed([]);
+    },
+  };
+  const full = { ...makeSyntheticCloudinary("partial").service, ...gallery };
+  const withGetter = Object.defineProperty({ ...full }, "uploadImage", {
+    get() {
+      reads += 1;
+      return full.uploadImage;
+    },
+  });
+  const proxied = new Proxy(full, {
+    getOwnPropertyDescriptor: () => {
+      reads += 1;
+      throw new Error("Unexpected media descriptor");
+    },
+  });
+  const services = [
+    gallery,
+    ...Object.keys(full).map((field) => ({ ...full, [field]: undefined })),
+    withGetter,
+    proxied,
+  ];
+  for (const service of services) {
+    const providers = untypedProviders({
+      binding: bindingFor(runtime),
+      role: "api",
+      cloudinary: Reflect.apply(Layer.succeed, undefined, [
+        CloudinaryService,
+        service,
+      ]),
+    });
+    const observed = observingConfig(settingsFor(runtime));
+    const result = await readGalleryImages({
+      expression: [["gallery"]],
+      options: {},
+    }).pipe(
+      Effect.provide(
+        WorkspaceCloudinaryFromConfig.pipe(
+          Layer.provide(Layer.merge(providers, observed.layer))
+        )
+      ),
+      Effect.result,
+      Effect.runPromise
+    );
+    expect(calls).toBe(0);
+    expect(reads).toBe(0);
+    expectNoCloudinaryConfigObserved(observed.observedConfigKeys);
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: disabledCloudinaryFailure,
+    });
+  }
 });
