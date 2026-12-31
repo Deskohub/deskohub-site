@@ -45,6 +45,7 @@ export type PreviewRequestCalls =
   | 2
   | 3
   | { readonly parallelBatches: readonly [number, ...number[]] }
+  | { readonly concurrentReads: number }
   | "two-on-one-client";
 
 // Every new client probes the active installation. The dashboard reads
@@ -56,6 +57,26 @@ export const expectApplicationCall = (
 ) => {
   const identity =
     before === 2 && calls !== 0 ? ["subject", "exchange", "identity"] : [];
+  if (Predicate.isObject(calls) && "concurrentReads" in calls) {
+    // Independent chains of API reads can finish in any order. Each RPC
+    // must still consume its own probe before the request can complete.
+    const observed = stages.slice(before);
+    expect(observed.slice(0, identity.length)).toEqual(identity);
+    const reads = observed.slice(identity.length);
+    expect(reads).toHaveLength(2 * calls.concurrentReads);
+    let outstanding = 0;
+    for (const stage of reads) {
+      if (stage === "probe") {
+        outstanding += 1;
+      } else {
+        expect(stage).toBe("rpc");
+        expect(outstanding).toBeGreaterThan(0);
+        outstanding -= 1;
+      }
+    }
+    expect(outstanding).toBe(0);
+    return;
+  }
   const expected = () => {
     if (Predicate.isObject(calls)) {
       return calls.parallelBatches.flatMap((count) => [

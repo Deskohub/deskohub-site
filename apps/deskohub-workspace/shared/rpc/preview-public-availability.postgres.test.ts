@@ -5,44 +5,14 @@ import { discoveryTools } from "@deskohub/workspace-ports";
 import { Effect, Option, Schema } from "effect";
 import { withInstalledCustomers } from "./preview-customer-pair.test-utils";
 import { withPublicMcpClient } from "./preview-mcp-client.test-utils";
-
-/** Each empty open-space table can also be booked in full. */
-const publicBookingSites = () => {
-  const capacities = [4, 8].values();
-  return {
-    ...booking,
-    seedPreviewDotyposFixture: (
-      input: Parameters<typeof booking.seedPreviewDotyposFixture>[0]
-    ) => {
-      const inventory = booking.seedPreviewDotyposFixture(input);
-      const seats = capacities.next().value;
-      if (!seats) throw new Error("Missing synthetic room size");
-      return {
-        ...inventory,
-        service: {
-          ...inventory.service,
-          getTables: () =>
-            inventory.service.getTables().pipe(
-              Effect.map((tables) =>
-                tables.map((table) => ({
-                  ...table,
-                  tags: [...(table.tags ?? []), "reservation:table"],
-                  seats: String(seats),
-                }))
-              )
-            ),
-        },
-      };
-    },
-  };
-};
+import { publicBookingSites } from "./preview-public-booking.test-utils";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Public availability on installed previews",
   () => {
     test("the API refuses to open a closed table calendar on a visitor's instruction", async () => {
       await withInstalledCustomers(
-        publicBookingSites(),
+        publicBookingSites(booking),
         async ({ one, two, firstCustomer, secondCustomer, withFrontend }) => {
           const { RequestCaller, withWorkspaceRpcClient } = await import(
             "./workspace-rpc-client.server"
