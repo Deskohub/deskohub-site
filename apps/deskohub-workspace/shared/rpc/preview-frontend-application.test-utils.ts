@@ -316,6 +316,42 @@ export const appAccount = (
             payload: { locale },
           })
       ),
+    withdrawalQuote: (
+      orderId: CustomerReservationOrderId,
+      locale: SupportedLocale,
+      platform: AppPlatform
+    ) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/reservations/${orderId}/withdrawal`,
+          platform,
+        },
+        (api) =>
+          api.reservations.getWithdrawalQuote({
+            params: { orderId },
+            query: { locale },
+          })
+      ),
+    withdraw: (
+      orderId: CustomerReservationOrderId,
+      locale: SupportedLocale,
+      platform: AppPlatform,
+      refundTermsKey: string
+    ) =>
+      callCustomerApi(
+        {
+          method: "POST",
+          pathname: `${customerApiPathPrefix}/reservations/${orderId}/withdrawal`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) =>
+          api.reservations.withdrawFromReservation({
+            params: { orderId },
+            payload: { locale, refundTermsKey },
+          })
+      ),
     listReservations: (platform: AppPlatform, locale?: SupportedLocale) =>
       callCustomerApi(
         {

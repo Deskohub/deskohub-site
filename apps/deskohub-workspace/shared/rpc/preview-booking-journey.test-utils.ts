@@ -430,12 +430,14 @@ export const exerciseInstalledBooking = async (
             const { checkInstalledStatusPage } = yield* Effect.promise(
               () => import("./preview-checkout-page.test-utils")
             );
-            yield* checkInstalledStatusPage(
-              web,
-              reservations.locale,
-              bookingResult.orderId,
-              "fulfilled"
-            );
+            if (firstDecision === "declined") {
+              yield* checkInstalledStatusPage(
+                web,
+                reservations.locale,
+                bookingResult.orderId,
+                "fulfilled"
+              );
+            }
             yield* expectHiddenCheckout(bookingResult.orderId, (use) =>
               bystander.withClient(session, reservations.locale, use)
             );
@@ -482,18 +484,46 @@ export const exerciseInstalledBooking = async (
               bookingResult.paidTaskName,
             ]);
             expect(application.tasks.submitted).toHaveLength(0);
-            yield* insertContractWithdrawal(database.db, {
-              contractId: bookingResult.orderId,
-              accountId: customer.accountId,
-              amount: { value: 6_723, currency: "CZK", exponent: 2 },
-            });
-            yield* checkInstalledStatusPage(
-              web,
-              reservations.locale,
-              bookingResult.orderId,
-              "reservation-withdrawn",
-              "CZK\u00a067.23"
-            );
+            // Exercise a new withdrawal on paid bookings. Recovered orders
+            // also cover seeing a prior receipt after the feature closes.
+            if (firstDecision === "approved") {
+              const { checkInstalledWithdrawal } = yield* Effect.promise(
+                () => import("./preview-withdrawal.test-utils")
+              );
+              yield* checkInstalledWithdrawal({
+                locale: reservations.locale,
+                contract: {
+                  kind: "reservation",
+                  orderId: bookingResult.orderId,
+                },
+                accountId: customer.accountId,
+                web,
+                bystander: bystander.web(routes),
+                database,
+                paid: bookingResult.expectedPrice,
+                ...(platform !== "web" && {
+                  app: {
+                    owner: ownApp,
+                    bystander: bystanderApp,
+                    sibling: siblingApp,
+                    platform,
+                  },
+                }),
+              });
+            } else {
+              yield* insertContractWithdrawal(database.db, {
+                contractId: bookingResult.orderId,
+                accountId: customer.accountId,
+                amount: { value: 6_723, currency: "CZK", exponent: 2 },
+              });
+              yield* checkInstalledStatusPage(
+                web,
+                reservations.locale,
+                bookingResult.orderId,
+                "reservation-withdrawn",
+                "CZK\u00a067.23"
+              );
+            }
             yield* checkInstalledStatusPage(
               bystander.web(routes),
               reservations.locale,
@@ -662,5 +692,9 @@ export const exerciseInstalledBooking = async (
         dotypos: secondDotypos,
         tasks: two.tasks,
       });
+    },
+    {
+      website: { online_withdrawal: firstDecision === "approved" },
+      first: { online_withdrawal: firstDecision === "approved" },
     }
   );

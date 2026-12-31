@@ -1,12 +1,23 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { EmailDeliveryIdSchema } from "@deskohub/email";
 import * as bookingBackend from "@deskohub/workspace-backend/features/checkout/preview-booking.test-utils";
-import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-
+import {
+  entryPackConfirmationDeliveryReports,
+  unlimitedConfirmationDeliveryReports,
+} from "@deskohub/workspace-backend/features/passes/backend/pass-confirmation-delivery";
+import {
+  type OrderId,
+  orderIdSchema,
+} from "@deskohub/workspace-domain/features/order/order";
 import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect } from "effect";
 import { orders, paymentAttempts } from "@/db/schema";
+import {
+  deliveryReportEmailId,
+  deliveryReportEventId,
+} from "@/shared/backend/email/delivery-reports";
 import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import { settlePreviewPayment } from "./preview-booking.postgres.test-utils";
 import {
@@ -19,12 +30,52 @@ import {
   websitePassCheckout,
 } from "./preview-pass-checkout.test-utils";
 
-const surfaces = ["web", "native", "pwa"] as const;
-type Surface = (typeof surfaces)[number];
+const journeys = [
+  ["web", "available"],
+  ["native", "withheld"],
+  ["pwa", "recorded"],
+] as const;
+type Surface = (typeof journeys)[number][0];
+type Withdrawal = (typeof journeys)[number][1];
+
+const deliverPassConfirmation = Effect.fnUntraced(function* (
+  database: InstalledCustomers["firstSuite"]["database"],
+  contract: { kind: "entry-pack" | "unlimited-pass"; orderId: OrderId }
+) {
+  const [paidOrder] = yield* database.db
+    .select({ id: orders.id, attempt: orders.activePaymentAttemptId })
+    .from(orders);
+  if (!paidOrder?.attempt || paidOrder.id !== contract.orderId)
+    throw new Error("Missing paid pass");
+  const handler =
+    contract.kind === "entry-pack"
+      ? entryPackConfirmationDeliveryReports
+      : unlimitedConfirmationDeliveryReports;
+  // The consumer withdrawal period starts when the buyer gets the confirmation.
+  const delivered = yield* handler
+    .receive({
+      eventId: deliveryReportEventId(crypto.randomUUID()),
+      emailId: deliveryReportEmailId(
+        EmailDeliveryIdSchema.make(crypto.randomUUID())
+      ),
+      event: "email.delivered",
+      occurredAt: Temporal.Instant.fromEpochMilliseconds(Date.now()),
+      deploymentEnvironment: "preview",
+      tags: new Map([
+        ["category", handler.category],
+        ["orderId", contract.orderId],
+        ["paymentAttemptId", paidOrder.attempt],
+        ["deploymentEnvironment", "preview"],
+      ]),
+    })
+    .pipe(Effect.provide(database.layer));
+  expect(delivered.status).toBe("processed");
+});
 
 const exercisePassCheckout = async (
   surface: Surface,
   kind: PassKind,
+  withdrawal: Withdrawal,
   {
     one,
     two,
@@ -192,36 +243,6 @@ const exercisePassCheckout = async (
         { id: orderId },
       ]);
       expect(yield* checkout.status).toMatchObject({ status: "paid" });
-      yield* checkInstalledStatusPage(web, locale, orderId, "paid");
-      yield* insertContractWithdrawal(db, {
-        contractId: orderId,
-        accountId: firstCustomer.accountId,
-        kind: kind === "entry-pack" ? "entry-pack" : "unlimited-pass",
-        amount: {
-          value: kind === "entry-pack" ? 12_905 : 14_423,
-          currency: "CZK",
-          exponent: 2,
-        },
-      });
-      yield* checkInstalledStatusPage(
-        web,
-        locale,
-        orderId,
-        "withdrawn",
-        kind === "entry-pack" ? "CZK\u00a0129.05" : "CZK\u00a0144.23"
-      );
-      yield* checkInstalledStatusPage(
-        firstBystander.web(routes),
-        locale,
-        orderId,
-        "forbidden"
-      );
-      yield* checkInstalledStatusPage(
-        routes.web(""),
-        locale,
-        orderId,
-        "sign-in"
-      );
       const heldStatus = kind === "entry-pack" ? "active" : "upcoming";
       const holdings = yield* Effect.promise(
         () => import("@/features/passes/backend/passes-transport.server")
@@ -276,6 +297,70 @@ const exercisePassCheckout = async (
           _tag: "CustomerSessionRequired",
         });
       }
+      const contract = {
+        kind: kind === "entry-pack" ? "entry-pack" : "unlimited-pass",
+        orderId,
+      } as const;
+      if (withdrawal !== "recorded")
+        yield* deliverPassConfirmation(firstSuite.database, contract);
+      if (withdrawal === "available") {
+        const { checkInstalledWithdrawal } = yield* Effect.promise(
+          () => import("./preview-withdrawal.test-utils")
+        );
+        yield* checkInstalledWithdrawal({
+          locale,
+          contract,
+          accountId: firstCustomer.accountId,
+          web,
+          bystander: otherWeb,
+          paid: quote.price.total,
+          admin: { routes, origin, siblingDatabase: secondSuite.database },
+          database: firstSuite.database,
+        });
+      } else {
+        if (withdrawal === "withheld") {
+          const { checkWithheldWithdrawal } = yield* Effect.promise(
+            () => import("./preview-withdrawal.test-utils")
+          );
+          yield* checkWithheldWithdrawal(
+            web,
+            locale,
+            contract,
+            firstSuite.database
+          );
+        } else {
+          yield* checkInstalledStatusPage(web, locale, orderId, "paid");
+        }
+        yield* insertContractWithdrawal(db, {
+          contractId: orderId,
+          accountId: firstCustomer.accountId,
+          kind: kind === "entry-pack" ? "entry-pack" : "unlimited-pass",
+          amount: {
+            value: kind === "entry-pack" ? 12_905 : 14_423,
+            currency: "CZK",
+            exponent: 2,
+          },
+        });
+        yield* checkInstalledStatusPage(
+          web,
+          locale,
+          orderId,
+          "withdrawn",
+          kind === "entry-pack" ? "CZK\u00a0129.05" : "CZK\u00a0144.23"
+        );
+      }
+      yield* checkInstalledStatusPage(
+        firstBystander.web(routes),
+        locale,
+        orderId,
+        "forbidden"
+      );
+      yield* checkInstalledStatusPage(
+        routes.web(""),
+        locale,
+        orderId,
+        "sign-in"
+      );
     })
   );
   expect(
@@ -289,15 +374,21 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Pass checkout on two installed previews",
   () => {
     for (const kind of ["entry-pack", "unlimited"] as const)
-      test.each(surfaces)(
-        `keeps %s ${kind} purchases, payment and access with the preview that offers passes`,
-        (surface) =>
+      test.each(journeys)(
+        `keeps %s ${kind} purchases, payment and access on their preview with withdrawal %s`,
+        (surface, withdrawal) =>
           withInstalledCustomers(
             bookingBackend,
-            (pair) => exercisePassCheckout(surface, kind, pair),
+            (pair) => exercisePassCheckout(surface, kind, withdrawal, pair),
             {
-              website: { cowork_passes: true },
-              first: { cowork_passes: true },
+              website: {
+                cowork_passes: true,
+                online_withdrawal: withdrawal !== "recorded",
+              },
+              first: {
+                cowork_passes: true,
+                online_withdrawal: withdrawal === "available",
+              },
             }
           ),
         120_000

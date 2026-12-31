@@ -317,6 +317,8 @@ Run `preview-pass-purchase.postgres.test.ts` and `preview-pass-consent.postgres.
 3. Exercise the connected assistant through OAuth. Deny consent first, then grant only `passes:manage`. A reservation read grant cannot start a pass purchase. Repeating the same request must hand off a single order to the owner on the correct website. Payment starts only when that owner accepts the terms there. Check the paid status and revoke access.
 
 4. Render the web status route on the installed host. Check the fulfilled reservation and both paid pass types before and after a recorded withdrawal. Keep the website database unavailable. A signed-in bystander must see no order details, and signing in must take the buyer back to the requested order and outcome.
+5. Turn on `online_withdrawal` for the website and its preview API. Leave `cowork_passes` on for pass purchases. Submit a reservation withdrawal from each client and a pass withdrawal from the website after confirmation delivery. Check the refund on the buyer’s receipt, the cancellation, and both notices in the same preview. A repeated submission must return the original receipt. Turn off the API gate while the website still offers the feature and confirm that no new withdrawal is recorded.
+6. For an Unlimited pass with confirmed days, verify that cancellation waits for their release. Exercise the staff retry through the CLI API with synthetic sessions. Only an administrator of the owning preview can release those days and finish settlement.
 
 These tests render the status page with synthetic Next.js request and navigation services. Check the other page entry points, the CLI handoff and a deployed browser session separately before a live rollout.
 

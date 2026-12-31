@@ -39,15 +39,20 @@ const decodeAuthorizationServerDiscovery = Schema.decodeUnknownSync(
   })
 );
 
+// Each RPC probes the active installation, including the follow-up
+// calls a status page or a Server Action makes on the same request.
 export const expectApplicationCall = (
   stages: readonly string[],
-  before: number
-) =>
-  expect(stages.slice(before)).toEqual(
-    before === 2
-      ? ["subject", "exchange", "identity", "probe", "rpc"]
-      : ["probe", "rpc"]
-  );
+  before: number,
+  calls: 0 | 1 | 2 | 3 = 1
+) => {
+  const identity =
+    before === 2 && calls !== 0 ? ["subject", "exchange", "identity"] : [];
+  expect(stages.slice(before)).toEqual([
+    ...identity,
+    ...Array.from({ length: calls }, () => ["probe", "rpc"]).flat(),
+  ]);
+};
 
 // Load the ordinary Next.js route exports only after the test installs the
 // loopback database mapping and its synthetic provider adapters.
@@ -89,7 +94,7 @@ export const loadPreviewRoutes = async () => {
     const scoped = async <A>(
       request: Request,
       use: () => Promise<A>,
-      expected: "backend" | "guest-session" | "pass-status" = "backend"
+      expectedCalls: 0 | 1 | 2 | 3 = 1
     ) => {
       expect(new URL(request.url).origin).toBe(origin);
       const before = stages.length;
@@ -101,15 +106,7 @@ export const loadPreviewRoutes = async () => {
           for (const task of tasks) await task();
         }
       });
-      if (expected === "guest-session") {
-        expect(stages.slice(before)).toEqual([]);
-      } else {
-        // A pass needs both the order lookup and its own buyer-authorized read.
-        if (expected === "pass-status") {
-          expectApplicationCall(stages.slice(0, -2), before);
-          expect(stages.slice(-2)).toEqual(["probe", "rpc"]);
-        } else expectApplicationCall(stages, before);
-      }
+      expectApplicationCall(stages, before, expectedCalls);
       return response;
     };
     const bind = (handler: Route) => (request: Request) =>
@@ -128,7 +125,7 @@ export const loadPreviewRoutes = async () => {
         const run = <A, E>(
           effect: Effect.Effect<A, E>,
           method: "GET" | "POST",
-          expected: "backend" | "pass-status" = "backend"
+          expectedCalls: 1 | 2 | 3 = 1
         ) => {
           const request = new Request(origin, { method, headers: { cookie } });
           return scoped(
@@ -137,7 +134,7 @@ export const loadPreviewRoutes = async () => {
               runWorkspaceEffect("test.preview.webRequest")(
                 effect.pipe(withWorkspaceRequestContext(request.headers))
               ),
-            expected
+            expectedCalls
           );
         };
         return {
@@ -197,11 +194,7 @@ export const loadPreviewRoutes = async () => {
           const guest =
             !request.headers.has("cookie") &&
             !request.headers.has("authorization");
-          return scoped(
-            request,
-            () => auth.GET(request),
-            guest ? "guest-session" : "backend"
-          );
+          return scoped(request, () => auth.GET(request), guest ? 0 : 1);
         },
         "customer-api": bind((request) => {
           if (request.method === "POST") return customer.POST(request);
@@ -213,6 +206,9 @@ export const loadPreviewRoutes = async () => {
         request.method === "POST" ? auth.POST(request) : auth.GET(request)
       ),
       mcp: bind(mcp.POST),
+      cli: bind((request) =>
+        request.method === "POST" ? cli.POST(request) : cli.GET(request)
+      ),
       discovery: async () => {
         const issuer = `${origin}/api/auth`;
         const details = await get(

@@ -13,72 +13,53 @@ import {
   WithdrawalRpcs,
   WithdrawalUnavailable,
 } from "@deskohub/workspace-rpc";
-import { Effect, Layer } from "effect";
+import { Cause, Effect, Layer, Option, Predicate } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
-import { ContainerDotypos } from "../../shared/container-dotypos";
+import { catchRecoverableCause } from "../../shared/recoverable-cause";
 import { accountAccessRefused } from "../account/account-rpc-handlers";
-import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
-import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
-import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
-import { CustomerAccountSections } from "../account/backend/customer-account-sections";
-import { CustomerDotyposAdapter } from "../account/backend/customer-dotypos-adapter.service";
-import { CustomerProfileService } from "../account/backend/customer-profile.service";
-import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
-import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
+import { AccountFeatureWithheldError } from "../account/backend/account-feature-withheld";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
-import { EntryPackWithdrawalContracts } from "../passes/backend/entry-pack-withdrawal-contracts";
-import { UnlimitedPassWithdrawalContracts } from "../passes/backend/unlimited-pass-withdrawal-contracts";
-import { ReservationBookingDetails } from "../reservation/backend/reservation-booking-details";
-import { ReservationWithdrawalContracts } from "../reservation/backend/reservation-withdrawal-contracts";
-import { WithdrawableContractReaders } from "./backend/withdrawable-contract-readers";
-import { WithdrawalRepository } from "./backend/withdrawal.repository";
-import { WithdrawalRecording } from "./backend/withdrawal-recording";
+import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { WithdrawalService } from "./backend/withdrawal.service";
+import {
+  WithdrawalRecording,
+  WithdrawalUnavailableError,
+} from "./backend/withdrawal-recording";
+import {
+  ContainerWithdrawalRecording,
+  ContainerWithdrawalService,
+} from "./container-withdrawal-service";
+import { onWithdrawalHost } from "./installed-withdrawal-host";
 import type { WithdrawableContractRef } from "./withdrawable-contract";
 
-const readers = WithdrawableContractReaders.Default.pipe(
+const recording = ContainerWithdrawalRecording.pipe(
+  Layer.provide(checkoutAccountAuthentication)
+);
+
+const installedSettlement = ContainerWithdrawalService.pipe(
   Layer.provide(
     Layer.mergeAll(
-      ReservationWithdrawalContracts.Live,
-      EntryPackWithdrawalContracts.Default.pipe(
-        Layer.provide(ReservationBookingDetails.Live)
-      ),
-      UnlimitedPassWithdrawalContracts.Default
+      checkoutAccountAuthentication,
+      StandaloneFeatureFlagSourcesLayer
     )
-  ),
-  Layer.provide(
-    AccountingDocumentSnapshots.Default.pipe(
-      Layer.provide(AccountingSnapshotKeyService.Default)
-    )
-  ),
-  Layer.provide(ContainerDotypos)
-);
-
-const account = CustomerAccountContactService.Default.pipe(
-  Layer.provide(CustomerProfileService.Default),
-  Layer.provide(CurrentCustomerAccount.Default),
-  Layer.provideMerge(CustomerAccountSections.Default),
-  Layer.provide(CustomerAccountLinkRepository.Default),
-  Layer.provide(CustomerDotyposAdapter.Default),
-  Layer.provide(ContainerDotypos),
-  Layer.provideMerge(checkoutAccountAuthentication)
-);
-
-const recording = WithdrawalRecording.Default.pipe(
-  Layer.provide(Layer.mergeAll(WithdrawalRepository.Default, readers)),
-  Layer.provideMerge(account)
+  )
 );
 
 /**
- * Account failures answer as the account's refusal; the ledger's, a
- * contract read's or the runtime's own failure as an unavailable withdrawal.
+ * Account failures answer as the account's refusal; a withheld release gate
+ * answers as an unavailable withdrawal without logging an error; the ledger's,
+ * a contract read's or the runtime's own failure logs and answers as an
+ * unavailable withdrawal.
  */
 const refusedAs = answerFailure(
   (error) =>
     error instanceof CustomerAccountAccessError
       ? accountAccessRefused(error)
       : new WithdrawalUnavailable(),
-  isCustomerAccountRefusal
+  (error) =>
+    error instanceof AccountFeatureWithheldError ||
+    isCustomerAccountRefusal(error)
 );
 
 const contractRef = (contract: {
@@ -86,12 +67,33 @@ const contractRef = (contract: {
   readonly id: string;
 }): WithdrawableContractRef => ({ kind: contract.kind, id: contract.id });
 
+const settlementFailureTag = (cause: Cause.Cause<unknown>): string =>
+  Option.match(Cause.findErrorOption(cause), {
+    onSome: (error) =>
+      Predicate.hasProperty(error, "_tag") && Predicate.isString(error._tag)
+        ? error._tag
+        : "failure",
+    onNone: () => "defect",
+  });
+
 /**
  * The withdrawal RPCs over `recording`: each runs for the session the
- * customer middleware verified, under the locale the website sent.
+ * customer middleware verified, under the locale the website sent. On a
+ * verified installed preview host, enforces the host's release gates and
+ * settles newly recorded withdrawals (`recorded: true`) through `settlement`.
  */
-export const makeWithdrawalRpcHandlers = <E, R>(
-  recording: Layer.Layer<WithdrawalRecording, E, R>
+export const makeWithdrawalRpcHandlers = <
+  E,
+  R,
+  SettlementError = never,
+  SettlementServices = never,
+>(
+  recording: Layer.Layer<WithdrawalRecording, E, R>,
+  settlement?: Layer.Layer<
+    WithdrawalService,
+    SettlementError,
+    SettlementServices
+  >
 ) => {
   const forCustomer = <A, E2, R2>(
     operation: (input: {
@@ -111,66 +113,112 @@ export const makeWithdrawalRpcHandlers = <E, R>(
       });
     });
 
+  const settleInstalled = (input: {
+    readonly contract: WithdrawableContractRef;
+    readonly receiptEmail: string;
+    readonly submittedAt: Temporal.Instant;
+  }) => {
+    const run = settlement
+      ? Effect.flatMap(WithdrawalService, (withdrawals) =>
+          withdrawals.settleRecorded(input)
+        ).pipe(Effect.provide(settlement))
+      : Effect.fail(
+          new WithdrawalUnavailableError({
+            message: "Installed preview withdrawal settlement is unavailable.",
+            cause: null,
+          })
+        );
+    return run.pipe(
+      catchRecoverableCause((cause) =>
+        Effect.logWarning(
+          "Recorded withdrawal could not be settled on the installed preview"
+        ).pipe(
+          Effect.annotateLogs({
+            contractKind: input.contract.kind,
+            contractId: input.contract.id,
+            failureTag: settlementFailureTag(cause),
+          })
+        )
+      )
+    );
+  };
+
   return WithdrawalRpcs.toLayer(
     WithdrawalRpcs.of({
-      "Withdrawals.quote": ({ contract }) =>
-        refusedAs(
-          forCustomer(({ accountId, locale, recording: service }) =>
-            service.quote({
-              accountId,
-              locale,
-              contract: contractRef(contract),
-            })
-          ).pipe(
-            Effect.map((quote) => ({
-              status: "available" as const,
-              quote: toWithdrawalQuoteData(quote),
-            })),
-            Effect.catchTag("WithdrawalRefusedError", ({ reason }) =>
-              Effect.succeed({ status: "refused" as const, reason })
-            ),
-            Effect.provide(recording)
-          )
-        ),
-      "Withdrawals.record": ({ contract, refundTermsKey, customerName }) =>
-        refusedAs(
-          collectCacheInvalidation(
+      "Withdrawals.quote": ({ contract }) => {
+        const ref = contractRef(contract);
+        return refusedAs(
+          onWithdrawalHost(ref, () =>
             forCustomer(({ accountId, locale, recording: service }) =>
-              service.record({
-                accountId,
-                locale,
-                contract: contractRef(contract),
-                ...(refundTermsKey !== undefined && { refundTermsKey }),
-                ...(customerName !== undefined && { customerName }),
-              })
+              service.quote({ accountId, locale, contract: ref })
             ).pipe(
-              Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
-                status: "withdrawn" as const,
-                recorded,
-                receipt: toWithdrawalReceiptData({
-                  withdrawalId: withdrawal.id,
-                  submittedAt: withdrawal.submittedAt,
-                  refundAmount: withdrawal.refundAmount,
-                  receiptEmail,
-                }),
+              Effect.map((quoted) => ({
+                status: "available" as const,
+                quote: toWithdrawalQuoteData(quoted),
               })),
-              Effect.catchTags({
-                WithdrawalRefusedError: ({ reason }) =>
-                  Effect.succeed({ status: "refused" as const, reason }),
-                WithdrawalNameRequiredError: () =>
-                  Effect.succeed({ status: "name_required" as const }),
-                WithdrawalRefundChangedError: ({ quote }) =>
-                  Effect.succeed({
-                    status: "refund_changed" as const,
-                    quote: toWithdrawalQuoteData(quote),
-                  }),
-              }),
+              Effect.catchTag("WithdrawalRefusedError", ({ reason }) =>
+                Effect.succeed({ status: "refused" as const, reason })
+              ),
               Effect.provide(recording)
             )
           )
-        ),
+        );
+      },
+      "Withdrawals.record": ({ contract, refundTermsKey, customerName }) => {
+        const ref = contractRef(contract);
+        return refusedAs(
+          collectCacheInvalidation(
+            onWithdrawalHost(ref, (host) =>
+              forCustomer(({ accountId, locale, recording: service }) =>
+                service.record({
+                  accountId,
+                  locale,
+                  contract: ref,
+                  ...(refundTermsKey !== undefined && { refundTermsKey }),
+                  ...(customerName !== undefined && { customerName }),
+                })
+              ).pipe(
+                Effect.tap(({ withdrawal, recorded, receiptEmail }) =>
+                  host === "installed" && recorded
+                    ? settleInstalled({
+                        contract: ref,
+                        receiptEmail,
+                        submittedAt: withdrawal.submittedAt,
+                      })
+                    : Effect.void
+                ),
+                Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
+                  status: "withdrawn" as const,
+                  recorded,
+                  receipt: toWithdrawalReceiptData({
+                    withdrawalId: withdrawal.id,
+                    submittedAt: withdrawal.submittedAt,
+                    refundAmount: withdrawal.refundAmount,
+                    receiptEmail,
+                  }),
+                })),
+                Effect.catchTags({
+                  WithdrawalRefusedError: ({ reason }) =>
+                    Effect.succeed({ status: "refused" as const, reason }),
+                  WithdrawalNameRequiredError: () =>
+                    Effect.succeed({ status: "name_required" as const }),
+                  WithdrawalRefundChangedError: ({ quote }) =>
+                    Effect.succeed({
+                      status: "refund_changed" as const,
+                      quote: toWithdrawalQuoteData(quote),
+                    }),
+                }),
+                Effect.provide(recording)
+              )
+            )
+          )
+        );
+      },
     })
   );
 };
 
-export const WithdrawalRpcHandlers = makeWithdrawalRpcHandlers(recording);
+export const WithdrawalRpcHandlers = makeWithdrawalRpcHandlers(
+  recording,
+  installedSettlement
+);

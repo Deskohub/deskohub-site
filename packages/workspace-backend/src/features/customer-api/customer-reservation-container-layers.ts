@@ -12,7 +12,6 @@ import { CustomerReservationHistoryWithAccessService } from "../account/backend/
 import { ReservationAuthorDirectory } from "../account/backend/reservation-author-directory.service";
 import { AccountingStorage } from "../accounting/accounting-storage";
 import { ReservationInvoicePdfService } from "../accounting/backend/reservation-invoice-pdf.service";
-import { InvoiceCancellationService } from "../accounting/invoice-cancellation.service";
 import { WorkspaceCheckoutAccessCodeService } from "../checkout/backend/access-code.service";
 import { CheckoutPaymentPageService } from "../checkout/backend/checkout/checkout-payment-page.service";
 import { CheckoutStatusService } from "../checkout/backend/checkout/checkout-status.service";
@@ -23,15 +22,9 @@ import { decideCheckoutRelease } from "../checkout/checkout-release-decision";
 import { ContainerCheckoutStatus } from "../checkout/checkout-status-container";
 import { paymentRetryServices } from "../checkout/prepare-payment-retry-rpc";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
-import { EntryPackWithdrawals } from "../passes/backend/entry-pack-withdrawals";
-import { UnlimitedPassWithdrawals } from "../passes/backend/unlimited-pass-withdrawals";
 import { ReservationAccessService } from "../reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "../reservation/backend/reservation-authorization.service";
-import { ReservationCancellation } from "../reservation/backend/reservation-cancellation.service";
-import {
-  ReservationWithdrawalAvailability,
-  ReservationWithdrawals,
-} from "../reservation/backend/reservation-withdrawals";
+import { ReservationWithdrawalAvailability } from "../reservation/backend/reservation-withdrawals";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "../reservation/backend/workspace-reservation.service";
@@ -43,16 +36,10 @@ import { ReservationInviteeNoticeTransport } from "../reservation-invitees/backe
 import { ReservationInviteeNoticeWorker } from "../reservation-invitees/backend/reservation-invitee-notice-worker";
 import { ReservationInvitees } from "../reservation-invitees/backend/reservation-invitees.service";
 import { ReviewSandbox } from "../review-accounts/backend/review-sandbox.service";
-import { WithdrawableContractFamilies } from "../withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
-import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
-import { withdrawalContractReadersOverServices } from "../withdrawal/backend/withdrawal-contract-readers";
-import { WithdrawalEmails } from "../withdrawal/backend/withdrawal-emails.service";
-import { WithdrawalRecording } from "../withdrawal/backend/withdrawal-recording";
 import { WithdrawalReleaseGateForRun } from "../withdrawal/backend/withdrawal-release-gate-run";
+import { ContainerWithdrawalService } from "../withdrawal/container-withdrawal-service";
 import {
-  ContainerAccountContact,
-  ContainerAccountSections,
   ContainerCurrentAccount,
   ContainerReservationOwnership,
 } from "./container-customer-account";
@@ -154,46 +141,6 @@ const noticeWorker = ReservationInviteeNoticeWorker.Default.pipe(
     ).pipe(
       Layer.provideMerge(ReservationInvitees.LiveOverDatabase),
       Layer.provideMerge(WorkspaceReservationRepository.Default)
-    )
-  )
-);
-
-const cancellation = ReservationCancellation.Default.pipe(
-  Layer.provide(reservationService),
-  Layer.provideMerge(WorkspaceReservationRepository.Default),
-  Layer.provide(ContainerDotypos)
-);
-
-const containerWithdrawalContractReaders =
-  withdrawalContractReadersOverServices.pipe(
-    Layer.provide(
-      Layer.merge(AccountingStorage.LiveOverDatabase, ContainerDotypos)
-    )
-  );
-
-const withdrawals = WithdrawalService.Default.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      WithdrawalEmails.Default.pipe(Layer.provide(email)),
-      WithdrawableContractFamilies.Default.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ReservationWithdrawals.Default.pipe(Layer.provide(cancellation)),
-            EntryPackWithdrawals.Default.pipe(Layer.provide(cancellation)),
-            UnlimitedPassWithdrawals.Default.pipe(
-              Layer.provide(ContainerDotypos)
-            )
-          ).pipe(Layer.provide(InvoiceCancellationService.LiveOverDatabase))
-        )
-      ),
-      WithdrawalRecording.Default.pipe(
-        Layer.provide(containerWithdrawalContractReaders),
-        Layer.provide(ContainerAccountContact)
-      )
-    ).pipe(
-      Layer.provideMerge(
-        Layer.mergeAll(WithdrawalRepository.Default, ContainerAccountSections)
-      )
     )
   )
 );
@@ -340,7 +287,9 @@ const containerLayers = (
       over(withFlagSources(paymentRetryWith(authorization))),
     access: (authorization) => over(accessWith(authorization)),
     withdrawals: over(
-      withFlagSources(Layer.mergeAll(withdrawals, WithdrawalReleaseGateForRun))
+      withFlagSources(
+        Layer.mergeAll(ContainerWithdrawalService, WithdrawalReleaseGateForRun)
+      )
     ),
     withdrawalRecords: over(WithdrawalRepository.Default),
     invoice: (authorization) =>

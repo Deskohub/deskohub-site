@@ -34,6 +34,12 @@ mock.module("next/root-params", () => ({
 mock.module("next/headers", () => ({
   ...nextHeaders,
   headers: async () => active().headers,
+  cookies: async () => {
+    const { NextRequest } = await import("next/server");
+    return new NextRequest("https://workspace.example.invalid/", {
+      headers: active().headers,
+    }).cookies;
+  },
 }));
 mock.module("next/navigation", () => ({
   ...navigation,
@@ -53,6 +59,23 @@ const { CheckoutStatusRoute } = await import(
   "@/features/checkout/components/checkout-status-route"
 );
 
+// Pass purchases add a buyer-authorized read after the order lookup.
+// An offered withdrawal also needs a live quote.
+const statusCalls = {
+  missing: 1,
+  "reservation-sign-in": 1,
+  fulfilled: 1,
+  "reservation-withdrawn": 1,
+  "reservation-offered": 2,
+  paid: 2,
+  forbidden: 2,
+  "sign-in": 2,
+  withdrawn: 2,
+  "refund-pending": 2,
+  "pass-offered": 3,
+  "pass-closed": 3,
+} as const;
+
 export const checkInstalledStatusPage = (
   web: ReturnType<PreviewRoutes["web"]>,
   locale: SupportedLocale,
@@ -64,10 +87,16 @@ export const checkInstalledStatusPage = (
           | "forbidden"
           | "sign-in"
           | "fulfilled"
+          | "reservation-offered"
+          | "pass-offered"
+          | "pass-closed"
           | "missing"
           | "reservation-sign-in",
       ]
-    | [expected: "withdrawn" | "reservation-withdrawn", formattedAmount: string]
+    | [
+        expected: "withdrawn" | "refund-pending" | "reservation-withdrawn",
+        formattedAmount: string,
+      ]
 ) =>
   Effect.promise(() =>
     web.request(
@@ -95,21 +124,38 @@ export const checkInstalledStatusPage = (
             const confirmed = hasTitle(
               m.checkoutStatusFulfilledTitle({}, { locale })
             );
-            expect(pass).toBe(expected === "paid" || expected === "withdrawn");
-            expect(receipt).toBe(expected === "withdrawn");
+            expect(pass).toBe(
+              expected === "paid" ||
+                expected === "withdrawn" ||
+                expected === "pass-offered" ||
+                expected === "pass-closed"
+            );
+            expect(
+              hasTitle(m.reservationWithdrawalAction({}, { locale }))
+            ).toBe(
+              expected === "reservation-offered" || expected === "pass-offered"
+            );
+            expect(
+              body.includes('data-entry-pack-status="refund_required"')
+            ).toBe(expected === "refund-pending");
+            expect(receipt).toBe(
+              expected === "withdrawn" || expected === "refund-pending"
+            );
             expect(
               hasTitle(m.checkoutStatusWithdrawnTitle({}, { locale }))
             ).toBe(expected === "reservation-withdrawn");
             if (formattedAmount !== undefined) {
               const message =
-                expected === "withdrawn"
+                expected === "withdrawn" || expected === "refund-pending"
                   ? m.passStatusWithdrawalRefund
                   : m.checkoutStatusWithdrawnLead;
               expect(
                 hasTitle(message({ amount: formattedAmount }, { locale }))
               ).toBe(true);
             }
-            expect(confirmed).toBe(expected === "fulfilled");
+            expect(confirmed).toBe(
+              expected === "fulfilled" || expected === "reservation-offered"
+            );
             expect(
               hasTitle(m.checkoutStatusNotFoundTitle({}, { locale }))
             ).toBe(expected === "missing");
@@ -138,11 +184,30 @@ export const checkInstalledStatusPage = (
         );
       }),
       "GET",
-      expected === "fulfilled" ||
-        expected === "missing" ||
-        expected === "reservation-sign-in" ||
-        expected === "reservation-withdrawn"
-        ? "backend"
-        : "pass-status"
+      statusCalls[expected]
+    )
+  );
+
+/** One account action reads the saved locale, then invokes its authenticated RPC. */
+export const runCheckoutAction = <A>(
+  web: ReturnType<PreviewRoutes["web"]>,
+  locale: SupportedLocale,
+  action: () => Promise<A>
+) =>
+  Effect.promise(() =>
+    web.request(
+      Effect.gen(function* () {
+        const headers = yield* currentRequestHeaders;
+        const input = new Headers(headers);
+        input.set(
+          "referer",
+          `https://workspace.example.invalid/${locale}/account`
+        );
+        return yield* Effect.promise(() =>
+          request.run({ locale, headers: input }, action)
+        );
+      }),
+      "POST",
+      2
     )
   );
