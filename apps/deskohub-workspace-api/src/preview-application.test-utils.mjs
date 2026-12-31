@@ -8,6 +8,7 @@ import {
 import { ConfigProvider, Effect, Layer } from "effect";
 import { HttpRouter } from "effect/http";
 import { applicationRpcRoutes } from "./application-rpc.ts";
+import { resolvePreviewFeatureFlags } from "./preview-release-settings.test-utils.ts";
 import { previewServiceHost } from "./preview-service-host.ts";
 import { publishedRuntime } from "./preview-task-worker.test-utils.mjs";
 
@@ -24,7 +25,12 @@ export function previewAccountConfig(api, resources) {
 
 // Exercise the application from the controller record and its actual API
 // revision. The frontend receives only its own deployment data.
-export async function publishedApplication(mock, options, installation) {
+export async function publishedApplication(
+  mock,
+  options,
+  installation,
+  settings = {}
+) {
   const { expected, record, env, databaseUrl, runtime, resources } =
     await publishedRuntime(mock, options, installation);
   const api = runtime("api");
@@ -40,15 +46,18 @@ export async function publishedApplication(mock, options, installation) {
   const apiRoutes = applicationRpcRoutes(
     Layer.succeed(AgentToolViewDocuments, new Map())
   );
+  const featureFlags = resolvePreviewFeatureFlags(settings, record);
   const routes = previewServiceHost({
     role: "api",
     databaseUrl,
     apiRoutes,
     env: api,
+    ...(featureFlags ? { featureFlags } : {}),
   });
   return {
     ...HttpRouter.toWebHandler(routes, { disableLogger: true }),
     expected,
+    featureFlags,
     frontend: { binding: record, env, databaseUrl },
     signUnsubscribeToken: (recipient) =>
       Effect.runPromise(signCampaignUnsubscribeToken(signingKeys, recipient)),
