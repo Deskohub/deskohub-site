@@ -59,7 +59,6 @@ const fixtureTsconfig = (
     {
       compilerOptions: {
         allowJs: true,
-        baseUrl: ".",
         esModuleInterop: true,
         isolatedModules: true,
         jsx: "preserve",

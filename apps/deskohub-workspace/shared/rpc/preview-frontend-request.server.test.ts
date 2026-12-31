@@ -8,6 +8,7 @@ import {
 import { ConfigProvider, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { orWhenUnsupported } from "./backend-compatibility.server";
 import {
   forwardCustomerApi,
   routeCustomerApi,
@@ -41,6 +42,13 @@ import {
 } from "./workspace-rpc-client.server";
 
 const { openBootSession } = requestFixtures();
+
+// Next.js evaluates server modules once for `instrumentation.ts` and again for
+// the app bundles. The query gives each caller its own module instance.
+const loadScopeCopy = (
+  name: string
+): Promise<typeof import("./preview-frontend-request-scope.server")> =>
+  import(`./preview-frontend-request-scope.server.ts?copy=${name}`);
 
 const pilotAmbientConfig = ConfigProvider.layer(
   ConfigProvider.fromEnvRecord({
@@ -681,4 +689,323 @@ test("keeps ordinary routes and ambient transport selection identical outside th
     "https://workspace-pilot-preview.vercel.app"
   );
   expect(pilot.auth.preview?.generation).toBeDefined();
+});
+
+test("every server copy sees the one verified session serving the request", async () => {
+  const first = await loadScopeCopy("first");
+  const second = await loadScopeCopy("second");
+  expect(second.runWithPreviewFrontendRequest).not.toBe(
+    first.runWithPreviewFrontendRequest
+  );
+  // Reading before the installation must not settle on "no installation".
+  expect(first.currentPreviewFrontendRequest()).toBeUndefined();
+
+  const world = bootWorld(own, recordsFor(bindingFor(own)));
+  const { session } = await openBootSession(world);
+  const request = new Request(`${originOf(own)}/api/customer/account`);
+
+  await withPreviewFrontendSession(session, request, async () => {
+    const scope = first.currentPreviewFrontendRequest();
+    expect(scope?.record.session).toBe(session);
+    expect(scope?.isActive()).toBe(true);
+    expect(second.currentPreviewFrontendRequest()).toBe(scope);
+  });
+
+  // The app's copy enters, and the ordinary modules use the paired API.
+  const entered = first.runWithPreviewFrontendRequest(
+    session,
+    request,
+    async () => {
+      await Promise.resolve();
+      expect(second.currentPreviewFrontendRequest()?.record.session).toBe(
+        session
+      );
+      return Effect.runPromise(
+        withWorkspaceRpcClient(previewCaller, undefined, (client) =>
+          client.unsubscribeOneClick({
+            token: CampaignUnsubscribeToken.make("entered-by-copy"),
+          })
+        ).pipe(Effect.provide(conflictingAmbientConfig))
+      );
+    }
+  );
+  expect(entered).toBeDefined();
+  expect(await entered).toBe("withdrawn");
+  expect(world.api.unsubscribed).toEqual(["entered-by-copy"]);
+
+  // Nothing stays current once the requests end.
+  expect(first.currentPreviewFrontendRequest()).toBeUndefined();
+  expect(second.currentPreviewFrontendRequest()).toBeUndefined();
+});
+
+test("server copies keep concurrent deployments apart and refuse to switch between them", async () => {
+  const first = await loadScopeCopy("first");
+  const second = await loadScopeCopy("second");
+  const records = recordsFor(bindingFor(own), bindingFor(sibling));
+  const { session: ownSession } = await openBootSession(
+    bootWorld(own, records)
+  );
+  const { session: siblingSession } = await openBootSession(
+    bootWorld(sibling, records)
+  );
+  const ownRequest = new Request(`${originOf(own)}/api/customer/account`);
+  const siblingRequest = new Request(
+    `${originOf(sibling)}/api/customer/account`
+  );
+  const switched = mock(async () => "should-not-run");
+  const waitForOverlap = makeGate();
+
+  const served = await Promise.all([
+    first.runWithPreviewFrontendRequest(ownSession, ownRequest, async () => {
+      await waitForOverlap();
+      expect(
+        second.runWithPreviewFrontendRequest(
+          siblingSession,
+          siblingRequest,
+          switched
+        )
+      ).toBeUndefined();
+      expect(second.previewOperationActive(siblingSession)()).toBe(false);
+      expect(second.previewOperationActive(ownSession)()).toBe(true);
+      return second.currentPreviewFrontendRequest()?.record.publicOrigin;
+    }),
+    second.runWithPreviewFrontendRequest(
+      siblingSession,
+      siblingRequest,
+      async () => {
+        await waitForOverlap();
+        expect(
+          first.runWithPreviewFrontendRequest(ownSession, ownRequest, switched)
+        ).toBeUndefined();
+        expect(first.previewOperationActive(ownSession)()).toBe(false);
+        return first.currentPreviewFrontendRequest()?.record.publicOrigin;
+      }
+    ),
+  ]);
+  expect(served).toEqual([originOf(own), originOf(sibling)]);
+
+  // Another copy checks the origin and the genuine session itself.
+  expect(
+    second.runWithPreviewFrontendRequest(ownSession, siblingRequest, switched)
+  ).toBeUndefined();
+  expect(
+    second.runWithPreviewFrontendRequest(
+      { ...ownSession },
+      ownRequest,
+      switched
+    )
+  ).toBeUndefined();
+  expect(switched).not.toHaveBeenCalled();
+});
+
+test("a finished request or closed session stays refused in every server copy", async () => {
+  const first = await loadScopeCopy("first");
+  const second = await loadScopeCopy("second");
+  const world = bootWorld(own, recordsFor(bindingFor(own)));
+  const { session, close } = await openBootSession(world);
+  const request = new Request(`${originOf(own)}/api/customer/account`);
+  const reentered = mock(async () => "should-not-run");
+  const responded = Promise.withResolvers<void>();
+
+  const entered = first.runWithPreviewFrontendRequest(
+    session,
+    request,
+    async () => {
+      const isActive = second.previewOperationActive(session);
+      expect(isActive()).toBe(true);
+      const afterResponse = responded.promise.then(() => {
+        const scope = second.currentPreviewFrontendRequest();
+        return {
+          session: scope?.record.session,
+          scopeActive: scope?.isActive(),
+          operationActive: isActive(),
+          laterOperationActive: second.previewOperationActive(session)(),
+          reentry: second.runWithPreviewFrontendRequest(
+            session,
+            request,
+            reentered
+          ),
+        };
+      });
+      return { afterResponse };
+    }
+  );
+  if (!entered) throw new Error("Expected the copy to enter the request");
+  const { afterResponse } = await entered;
+  responded.resolve();
+  const late = await afterResponse;
+  expect(late.session).toBe(session);
+  expect(late).toMatchObject({
+    scopeActive: false,
+    operationActive: false,
+    laterOperationActive: false,
+    reentry: undefined,
+  });
+
+  // The session outlives that request, and closing it reaches every copy.
+  await second.runWithPreviewFrontendRequest(session, request, async () => {
+    const scope = first.currentPreviewFrontendRequest();
+    expect(scope?.isActive()).toBe(true);
+    await close();
+    expect(scope?.isActive()).toBe(false);
+  });
+  for (const copy of [first, second]) {
+    expect(copy.previewOperationActive(session)()).toBe(false);
+    expect(
+      copy.runWithPreviewFrontendRequest(session, request, reentered)
+    ).toBeUndefined();
+  }
+  expect(reentered).not.toHaveBeenCalled();
+});
+
+// The shared state lasts as long as its process, so these need fresh ones.
+const inFreshProcess = async (script: string) => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "--preload",
+      "./shared/testing/workspace-test-env.ts",
+      "-e",
+      `
+        import { AsyncLocalStorage } from "node:async_hooks";
+        const key = Symbol.for("@deskohub-workspace/preview-frontend-request-scope");
+        const load = (copy) =>
+          import("./shared/rpc/preview-frontend-request-scope.server.ts?copy=" + copy);
+        const refuses = (run) => {
+          try { run(); return false; } catch { return true; }
+        };
+        const install = (scope) => {
+          const session = {};
+          scope.registerPreviewFrontendSession(session, { isActive: () => true });
+          return session;
+        };
+        ${script}
+      `,
+    ],
+    {
+      cwd: `${import.meta.dir}/../..`,
+      stdout: "pipe",
+      stderr: "ignore",
+    }
+  );
+  const [output, exitCode] = await Promise.all([
+    new Response(child.stdout).text(),
+    child.exited,
+  ]);
+  expect(exitCode).toBe(0);
+  return JSON.parse(output);
+};
+
+test("an ordinary host shares no state until it installs a session", async () => {
+  expect(
+    await inFreshProcess(`
+      const scope = await load("first");
+      const before = [
+        scope.currentPreviewFrontendRequest() === undefined,
+        scope.previewOperationActive({})(),
+        scope.runWithPreviewFrontendRequest({}, new Request("https://a.test"), async () => 1) === undefined,
+        Object.hasOwn(globalThis, key),
+      ];
+      const session = install(scope);
+      const slot = Object.getOwnPropertyDescriptor(globalThis, key);
+      const other = await load("second");
+      const seen = other.previewOperationActive(session)();
+      install(other);
+      console.log(JSON.stringify({
+        before,
+        seen,
+        fixed: !slot.writable && !slot.configurable && !slot.enumerable && Object.isFrozen(slot.value),
+        kept: globalThis[key] === slot.value,
+      }));
+    `)
+  ).toEqual({
+    before: [true, false, true, false],
+    seen: true,
+    fixed: true,
+    kept: true,
+  });
+});
+
+const validState =
+  "{ version: 1, installations: new WeakMap(), requests: new AsyncLocalStorage() }";
+
+test.each([
+  ["empty", "{ value: undefined }"],
+  [
+    "from another version",
+    `{ value: Object.freeze({ ...${validState}, version: 2 }) }`,
+  ],
+  [
+    "without a session registry",
+    `{ value: Object.freeze({ ...${validState}, installations: new Map() }) }`,
+  ],
+  [
+    "without a request context",
+    `{ value: Object.freeze({ ...${validState}, requests: { getStore() {} } }) }`,
+  ],
+  ["open to changes", `{ value: ${validState} }`],
+  [
+    "replaceable",
+    `{ value: Object.freeze(${validState}), writable: true, configurable: true }`,
+  ],
+  [
+    "changing the context on read",
+    `{ value: Object.freeze({ ...${validState}, get requests() { reads++; return new AsyncLocalStorage(); } }) }`,
+  ],
+  ["computed on read", `{ get: () => Object.freeze(${validState}) }`],
+])(
+  "refuses shared request state that is %s instead of serving as an ordinary host",
+  async (_, slot) => {
+    expect(
+      await inFreshProcess(`
+      let reads = 0;
+      Object.defineProperty(globalThis, key, ${slot});
+      const planted = Object.getOwnPropertyDescriptor(globalThis, key);
+      const scope = await load("first");
+      const session = {};
+      console.log(JSON.stringify({
+        current: refuses(() => scope.currentPreviewFrontendRequest()),
+        operation: refuses(() => scope.previewOperationActive(session)),
+        enter: refuses(() => scope.runWithPreviewFrontendRequest(session, new Request("https://a.test"), async () => 1)),
+        install: refuses(() => install(scope)),
+        reads,
+        untouched: Object.getOwnPropertyDescriptor(globalThis, key).value === planted.value,
+      }));
+    `)
+    ).toEqual({
+      current: true,
+      operation: true,
+      enter: true,
+      install: true,
+      reads: 0,
+      untouched: true,
+    });
+  }
+);
+
+test("a route recognizes only an unsupported method from the other server bundle", async () => {
+  const name = "startup";
+  const startup: typeof import("./workspace-backend-preview.server") =
+    await import(`./workspace-backend-preview.server.ts?copy=${name}`);
+  expect(startup.PreviewBackendUnavailable).not.toBe(PreviewBackendUnavailable);
+  const optionalRead = <E>(failure: E) =>
+    Effect.fail(failure).pipe(orWhenUnsupported("older backend"));
+
+  const unsupported = new startup.PreviewBackendUnavailable({
+    reason: "unsupported",
+  });
+  expect(await Effect.runPromise(optionalRead(unsupported))).toBe(
+    "older backend"
+  );
+  for (const other of [
+    new startup.PreviewBackendUnavailable({ reason: "authorization" }),
+    new startup.PreviewBackendUnavailable({ reason: "protocol" }),
+    new BackendUnavailable({ reason: "transport" }),
+    { _tag: "PreviewBackendUnavailable", reason: "unsupported" },
+  ]) {
+    expect(await Effect.runPromise(Effect.flip(optionalRead(other)))).toBe(
+      other
+    );
+  }
 });
