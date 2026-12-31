@@ -631,15 +631,23 @@ test.each([
 ] as const)(
   "the account page RPC refuses %s before reading the customer's profile",
   async (_, options) => {
-    const host = await installedHost(1952, options);
+    let sessions = 0;
+    const host = await installedHost(1952, {
+      ...options,
+      getSession: () => {
+        sessions += 1;
+        return Promise.reject(
+          new Error("Unexpected session lookup on an unverified profile host")
+        );
+      },
+    });
     expect(await requestPage(host, signedIn("ada"))).toMatchObject({
       _tag: "Failure",
       failure: { _tag: "AccountAccessRefused", reason: "unavailable" },
     });
     expect(host.dotyposRequests).toEqual([]);
     expect(host.readerHeaders).toEqual([]);
-    expect(
-      host.database.statements.filter(({ sql }) => isHistoryList(sql))
-    ).toEqual([]);
+    expect(sessions).toBe(0);
+    expect(host.database.statements).toEqual([]);
   }
 );

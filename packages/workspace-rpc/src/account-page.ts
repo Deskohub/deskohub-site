@@ -22,7 +22,7 @@ import {
 } from "@deskohub/workspace-customer-api/customer-booking-selection";
 import { ReferralCode } from "@deskohub/workspace-customer-api/referral-code";
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { AccountAccessRefused } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext } from "./caller";
@@ -175,6 +175,12 @@ export const AccountPageRequest = Schema.Struct({
   referralCode: Schema.optionalKey(Schema.String),
 });
 
+/** Authenticate the API host before CallerContext reads the customer's session. */
+export class RequireAccountPageHost extends RpcMiddleware.Service<RequireAccountPageHost>()(
+  "@deskohub/workspace-rpc/RequireAccountPageHost",
+  { error: AccountAccessRefused }
+) {}
+
 // The page itself resolves signed-out and pending sessions. Only the API
 // knows which account the forwarded session can see.
 export class AccountPageRpcs extends RpcGroup.make(
@@ -183,4 +189,6 @@ export class AccountPageRpcs extends RpcGroup.make(
     success: Mutation(AccountPage),
     error: AccountAccessRefused,
   })
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .middleware(RequireAccountPageHost) {}

@@ -50,3 +50,9 @@ export const withPreviewMcpClient = <A>(
     }
   });
 };
+
+export const withPublicMcpClient = <A>(
+  origin: string,
+  send: SendMcp,
+  run: (mcpClient: Client, signal: AbortSignal) => Promise<A>
+) => withPreviewMcpClient(origin, createPreviewMcpFetch(origin, send), run);

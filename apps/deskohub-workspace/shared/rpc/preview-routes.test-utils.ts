@@ -248,6 +248,7 @@ export const loadPreviewRoutes = async () => {
         "customer-api": bind((request) => {
           if (request.method === "POST") return customer.POST(request);
           if (request.method === "PUT") return customer.PUT(request);
+          if (request.method === "DELETE") return customer.DELETE(request);
           return customer.GET(request);
         }),
       },

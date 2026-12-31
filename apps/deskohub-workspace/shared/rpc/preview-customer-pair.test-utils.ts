@@ -1,6 +1,7 @@
 import { expect, mock } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import type * as BookingBackend from "@deskohub/workspace-backend/features/checkout/preview-booking.test-utils";
+import type { makeRecordingCloudinary } from "@deskohub/workspace-backend/shared/preview-media.test-utils";
 import {
   previewEnvironmentSecretId,
   previewSandboxProjectNumber,
@@ -529,4 +530,29 @@ export const withInstalledCustomers = async (
   const prepared = await prepareCustomers(lifetime, backend, releases);
   await exercise(prepared);
   prepared.checkIsolation();
+};
+
+export const installedMedia = (
+  backend: typeof BookingBackend,
+  createMedia: () => ReturnType<typeof makeRecordingCloudinary>
+) => {
+  const hosts = new Map<string, ReturnType<typeof makeRecordingCloudinary>>();
+  const mediaFor = (deploymentId: string) => {
+    const media = hosts.get(deploymentId);
+    if (!media) throw new Error("Missing synthetic media installation");
+    return media;
+  };
+  const application = {
+    ...backend,
+    previewProviders: (
+      ...args: Parameters<typeof backend.previewProviders>
+    ) => {
+      const [expected] = args;
+      const media = createMedia();
+      hosts.set(expected.deploymentId, media);
+      const cloudinary = media.layer;
+      return { ...backend.previewProviders(...args), cloudinary };
+    },
+  };
+  return { application, mediaFor };
 };

@@ -7,6 +7,7 @@ import {
   type CustomerReservationOrderId,
   customerApiClientHeader,
   customerApiPathPrefix,
+  customerAvatarFileField,
   type SubmitCustomerCheckout,
   type SubmitCustomerPassPurchase,
 } from "@deskohub/workspace-customer-api";
@@ -84,7 +85,7 @@ type GuardOptions = {
 };
 type TransportSpec = {
   readonly surface: "customer-api" | "better-auth";
-  readonly method: "GET" | "PUT" | "POST";
+  readonly method: "GET" | "PUT" | "POST" | "DELETE";
   readonly pathname: string;
   readonly platform: AppPlatform;
   readonly origin?: string;
@@ -444,6 +445,38 @@ export const appAccount = (
           platform,
         },
         (api) => api.reservations.getReservationStatus({ params: { orderId } })
+      ),
+    account: (platform: AppPlatform) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/account`,
+          platform,
+        },
+        (api) => api.account.getAccount({ headers: {} })
+      ),
+    uploadAvatar: (platform: AppPlatform, file: File) => {
+      const payload = new FormData();
+      payload.append(customerAvatarFileField, file);
+      return callCustomerApi(
+        {
+          method: "PUT",
+          pathname: `${customerApiPathPrefix}/account/avatar`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) => api.account.uploadAvatar({ payload })
+      );
+    },
+    removeAvatar: (platform: AppPlatform) =>
+      callCustomerApi(
+        {
+          method: "DELETE",
+          pathname: `${customerApiPathPrefix}/account/avatar`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) => api.account.removeAvatar()
       ),
     requestDeletion: (platform: AppPlatform) =>
       callCustomerApi(

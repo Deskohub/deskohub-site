@@ -40,6 +40,9 @@ const pageLoaders = accountStateLoaders(referralOverviewWithTransport);
 
 // Passkeys and consent are shared with the app contract, whose optional
 // fields arrive without keys. Never show an incomplete list of permissions.
+// The installed API omits `directUpload` to stay wire-compatible with the app
+// contract, so an available avatar marks direct upload here for the verified
+// installed API path.
 const accountFromApi = (page: AccountPage): CustomerAccountStateWithHistory => {
   if (page.kind === "unavailable" || page.kind === "unauthenticated")
     return page;
@@ -55,8 +58,15 @@ const accountFromApi = (page: AccountPage): CustomerAccountStateWithHistory => {
   const complete = connections?.every(
     (entry, index) => entry.scopes.length === assistants?.[index]?.scopes.length
   );
+  const projected =
+    account.kind === "linked" && account.avatar.kind === "available"
+      ? {
+          ...account,
+          avatar: { ...account.avatar, directUpload: true as const },
+        }
+      : account;
   return {
-    ...account,
+    ...projected,
     ...(assistants !== undefined && {
       assistants: complete && connections ? connections : null,
     }),

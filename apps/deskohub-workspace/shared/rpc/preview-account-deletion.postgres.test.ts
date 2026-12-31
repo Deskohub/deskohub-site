@@ -9,30 +9,9 @@ import { customerAccounts } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
 import {
   type InstalledCustomers,
+  installedMedia,
   withInstalledCustomers,
 } from "./preview-customer-pair.test-utils";
-
-const installedMedia = () => {
-  const hosts = new Map<string, ReturnType<typeof makeRecordingCloudinary>>();
-  const mediaFor = (deploymentId: string) => {
-    const media = hosts.get(deploymentId);
-    if (!media) throw new Error("Missing synthetic media installation");
-    return media;
-  };
-  const application = {
-    ...backend,
-    previewProviders: (
-      ...args: Parameters<typeof backend.previewProviders>
-    ) => {
-      const [expected] = args;
-      const media = makeRecordingCloudinary();
-      hosts.set(expected.deploymentId, media);
-      const cloudinary = media.layer;
-      return { ...backend.previewProviders(...args), cloudinary };
-    },
-  };
-  return { application, mediaFor };
-};
 
 const checkOtherAccount = ({
   two,
@@ -58,7 +37,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     test.each(["web RPC", "website action", "native", "pwa"] as const)(
       "deletes only the signed-in customer on %s",
       async (platform) => {
-        const { application, mediaFor } = installedMedia();
+        const { application, mediaFor } = installedMedia(
+          backend,
+          makeRecordingCloudinary
+        );
         await withInstalledCustomers(application, async (pair) => {
           const {
             one,
@@ -90,8 +72,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           ];
           // Matching IDs in both stores expose a cross-installation cleanup.
           for (const id of assets) {
-            media.assets.add(id);
-            otherMedia.assets.add(id);
+            media.stage(id);
+            otherMedia.stage(id);
           }
           const ownerRows = () =>
             db
@@ -162,10 +144,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           );
           expect(media.destroyed.map(String)).toEqual([avatar]);
           expect(media.deletedPrefixes).toEqual([staging]);
-          expect([...media.assets]).toEqual([otherAvatar, otherStaging]);
+          expect([...media.assets.keys()]).toEqual([otherAvatar, otherStaging]);
           expect(otherMedia.destroyed).toEqual([]);
           expect(otherMedia.deletedPrefixes).toEqual([]);
-          expect([...otherMedia.assets]).toEqual(assets);
+          expect([...otherMedia.assets.keys()]).toEqual(assets);
           await checkOtherAccount(pair);
         });
       },
@@ -174,7 +156,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     test.each(["active card", "missing media"] as const)(
       "keeps the identity and refuses to confirm deletion with %s",
       async (obstacle) => {
-        const { application, mediaFor } = installedMedia();
+        const { application, mediaFor } = installedMedia(
+          backend,
+          makeRecordingCloudinary
+        );
         await withInstalledCustomers(
           obstacle === "active card" ? application : backend,
           async (pair) => {

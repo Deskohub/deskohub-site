@@ -7,7 +7,6 @@ import { buildCoworkReservationQuote } from "@deskohub/workspace-domain/features
 import { getShareableSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import type { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { discoveryTools } from "@deskohub/workspace-ports";
-import type { Client } from "@modelcontextprotocol/client";
 import { Effect, Schema } from "effect";
 import {
   exchangeRequest,
@@ -17,9 +16,9 @@ import {
 import type { PreviewFrontendSession } from "./preview-frontend-session";
 import { previewCaller } from "./preview-frontend-startup.test-utils";
 import {
-  createPreviewMcpFetch,
+  type createPreviewMcpFetch,
   previewMcpUrl,
-  withPreviewMcpClient,
+  withPublicMcpClient,
 } from "./preview-mcp-client.test-utils";
 
 type SendMcp = Parameters<typeof createPreviewMcpFetch>[1];
@@ -29,12 +28,6 @@ const decodeAvailability = Schema.decodeUnknownSync(
   checkAvailabilityResultSchema
 );
 const decodeQuote = Schema.decodeUnknownSync(getQuoteResultSchema);
-
-const withPublicMcpClient = <A>(
-  origin: string,
-  send: SendMcp,
-  run: (mcpClient: Client, signal: AbortSignal) => Promise<A>
-) => withPreviewMcpClient(origin, createPreviewMcpFetch(origin, send), run);
 
 /** Inspect the API directly and exercise the real frontend route on PostgreSQL. */
 export const previewPublicDiscovery = (

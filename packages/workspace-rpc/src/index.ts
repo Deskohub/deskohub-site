@@ -17,6 +17,7 @@ export {
   type AccountPage,
   AccountPageRequest,
   AccountPageRpcs,
+  RequireAccountPageHost,
 } from "./account-page";
 export {
   AdminAccessRpcs,
@@ -232,6 +233,7 @@ export {
   AvatarCommitRequest,
   AvatarRpcs,
   AvatarUnavailable,
+  RequireAvatarHost,
 } from "./avatar";
 export {
   CacheInvalidationRequest,
