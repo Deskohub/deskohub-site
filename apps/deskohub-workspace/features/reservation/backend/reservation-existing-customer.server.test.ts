@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { loadLinkedExistingCustomer } from "@deskohub/workspace-backend/features/reservation/reservation-checkout-account-read";
 import {
   type CustomerLastReservation,
   isCustomerLastReservationForKind,
@@ -87,7 +88,6 @@ const readsFromBackend = ConfigProvider.layer(
 const {
   isRememberedCoworkOfferAvailable,
   isRememberedMeetingRoomReservationAvailable,
-  loadLinkedExistingCustomer,
   loadReservationCheckoutAccount,
 } = await import("./reservation-existing-customer.server");
 
@@ -455,7 +455,7 @@ describe("loadReservationCheckoutAccount", () => {
         kind: "profile-missing",
         session,
         reviewMarker: "absent",
-      }),
+      } as const),
       profileMissing,
     ],
     ...(["ambiguous", "unusable", "claimed"] as const).map(
@@ -467,13 +467,13 @@ describe("loadReservationCheckoutAccount", () => {
             reason,
             session,
             reviewMarker: "absent",
-          }),
+          } as const),
           { status: "support-required" },
         ] as const
     ),
     [
       "signed out since the first read",
-      Effect.succeed({ kind: "signed-out" }),
+      Effect.succeed({ kind: "signed-out" } as const),
       { status: "signed-out" },
     ],
     [
@@ -482,12 +482,12 @@ describe("loadReservationCheckoutAccount", () => {
         kind: "deletion-pending",
         session,
         reviewMarker: "absent",
-      }),
+      } as const),
       { status: "signed-out" },
     ],
     [
       "unverified since the first read",
-      Effect.succeed({ kind: "unverified" }),
+      Effect.succeed({ kind: "unverified" } as const),
       { status: "unavailable" },
     ],
     [

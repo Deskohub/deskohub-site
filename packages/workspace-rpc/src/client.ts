@@ -28,6 +28,7 @@ import type {
 import type {
   AccountAgentConsentRequest,
   AccountPageRequest,
+  ReservationCheckoutAccountRequest,
 } from "./account-page";
 import type {
   GrantAdministratorRequest,
@@ -164,6 +165,7 @@ import type {
   ReservationInvoiceStateRequest,
 } from "./reservation-invoice";
 import type {
+  ReservationAdvertisedPriceRequests,
   ReservationAdvertisement,
   ReservationPromotionPreview,
 } from "./reservation-pricing";
@@ -846,6 +848,9 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       accountSavedLocalePreference: () =>
         withBackendFailures(client("Account.savedLocalePreference", undefined)),
+      reservationCheckoutAccount: (
+        payload: typeof ReservationCheckoutAccountRequest.Type
+      ) => withBackendFailures(client("Account.reservationCheckout", payload)),
       accountPage: (payload: typeof AccountPageRequest.Type) =>
         withBackendFailures(client("Account.page", payload)),
       accountAgentSession: () =>
@@ -1079,6 +1084,12 @@ export const makeWorkspaceRpcClient = () =>
       calendarDiscounts: (payload: { readonly bookingDate: string }) =>
         withBackendFailures(
           client("ReservationPricing.calendarDiscounts", payload)
+        ),
+      advertisedPrices: (
+        payload: typeof ReservationAdvertisedPriceRequests.Type
+      ) =>
+        withBackendFailures(
+          client("ReservationPricing.advertisedPrices", payload)
         ),
       forward: (payload: typeof HttpExchangeRequest.Type) =>
         withBackendFailures(client("EdgeGateway.forward", payload)),

@@ -35,7 +35,8 @@ export type BookingJourneys = {
   "customer.booking.calendarDiscounts":
     | "ReservationPricing.calendarDiscounts"
     | "ReservationPricing.calendarSales"
-    | "ReservationPricing.calendarDefinitions";
+    | "ReservationPricing.calendarDefinitions"
+    | "ReservationPricing.advertisedPrices";
   "customer.booking.previewDiscountCode": "ReservationPricing.previewCode";
   "customer.booking.webQuote": "WebMcp.prepareQuote";
   "customer.teamTable.offerings": "teamTable.listOfferings";

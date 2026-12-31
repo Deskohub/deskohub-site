@@ -10,7 +10,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 
 | Group | Operations |
 | --- | --- |
-| `Account` | `completeProfile`, `customerLink`, `deleteAccount`, `lookupAresBusiness`, `savedLocalePreference`, `updateLocalePreference`, `updateProfile` |
+| `Account` | `agentConsent`, `agentSession`, `completeProfile`, `customerLink`, `deleteAccount`, `isSignedIn`, `lookupAresBusiness`, `page`, `reservationCheckout`, `savedLocalePreference`, `updateLocalePreference`, `updateProfile` |
 | `AccountDataExport` | `availability`, `snapshot` |
 | `AdminAccess` | `createStandaloneAccessCode`, `currentAccess`, `grantAdministrator`, `listAdministrators`, `revokeAdministrator` |
 | `AdminCampaigns` | `listDiscountGroups`, `listPublishedEmails`, `runOperation` |
@@ -41,7 +41,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `ReservationAvailability` | `activeReservations`, `calendarLimitations`, `faqOccupancy`, `meetingDates`, `meetingStartTimes`, `officeSeatCapacity`, `query`, `tableSlots`, `tables` |
 | `ReservationInvitees` | `add`, `resend` |
 | `ReservationInvoice` | `manage`, `state` |
-| `ReservationPricing` | `advertisement`, `calendarDefinitions`, `calendarDiscounts`, `calendarSales`, `previewCode` |
+| `ReservationPricing` | `advertisedPrices`, `advertisement`, `calendarDefinitions`, `calendarDiscounts`, `calendarSales`, `previewCode` |
 | `WebMcp` | `prepareQuote` |
 | `Withdrawals` | `quote`, `record` |
 

@@ -219,6 +219,7 @@ export const runCheckoutAction = <A>(
   locale: SupportedLocale,
   action: () => Promise<A>,
   path:
+    | "/reservation/cowork"
     | "/account"
     | "/admin/administrators"
     | "/admin/email-campaigns"

@@ -50,8 +50,8 @@
     and `unverified` as unavailable; after resolving, a session gone or a
     recheck `link-required` is signed out and a recheck `unverified-email`
     is unavailable. Don't merge those mappings into the module.
-  - Checkout's existing-customer load (`loadCheckoutAccount` in
-    `reservation-existing-customer.server.ts`) peeks first and resolves only
+  - Checkout's existing-customer load (`readReservationCheckoutAccount` in
+    the backend's `reservation-checkout-account-read.ts`) peeks first and resolves only
     an `unlinked` account whose marker is `absent`, so a linked account
     loads without the account lock. An `unlinked` account with an
     `unreadable` marker is unavailable there, since it might be a review
@@ -492,6 +492,11 @@ glossary defines the customer account, reservation author, and tombstone.
   call. Otherwise ask the bound API, which returns only a boolean. Never
   fall back to local authentication in that request. Each account read or
   action still checks its own authority.
+- The installed reservation form asks `Account.reservationCheckout` for the
+  session's contact, consent and last reservation for that family. The
+  website sends only the reservation kind and the caller's session. When
+  resolving a customer link changes cached data, the website revalidates the
+  returned tags. If the paired service fails, the form offers a retry.
 - `loadCustomerAccountPage` reads `Account.page` only in an installed preview.
   The website forwards the customer's session cookie and, when released,
   the remembered referral code. Without a session cookie it renders signed

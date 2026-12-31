@@ -377,6 +377,8 @@ const openPricingPreview = async (
           Effect.fail(new ReservationPricingUnavailable()),
         "ReservationPricing.previewCode": () =>
           Effect.fail(new ReservationPricingUnavailable()),
+        "ReservationPricing.advertisedPrices": () =>
+          Effect.fail(new ReservationPricingUnavailable()),
         "ReservationPricing.calendarSales": (payload) => {
           calls.push({ method: "calendarSales", payload });
           return (options.calendarSales ?? defaultSales)(payload);

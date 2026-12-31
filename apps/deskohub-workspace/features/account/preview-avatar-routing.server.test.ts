@@ -105,6 +105,8 @@ const openPreviewWithAccountApi = async (
       Effect.die("Unexpected assistant session read"),
     "Account.agentConsent": () =>
       Effect.die("Unexpected assistant consent read"),
+    "Account.reservationCheckout": () =>
+      Effect.die("Unexpected reservation checkout read"),
     "Account.page": () =>
       Effect.succeed({
         result: pageAnswer,

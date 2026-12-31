@@ -148,6 +148,8 @@ const openPreview = async (
       ]),
   });
   const handlers = ReservationPricingRpcs.toLayer({
+    "ReservationPricing.advertisedPrices": () =>
+      Effect.fail(new ReservationPricingUnavailable()),
     "ReservationPricing.advertisement": (input) =>
       answer(
         "advertisement",

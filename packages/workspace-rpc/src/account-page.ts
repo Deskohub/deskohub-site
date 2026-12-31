@@ -27,12 +27,19 @@ import { AccountAccessRefused } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext } from "./caller";
 
+const reservationFamily = Schema.Literals([
+  "cowork",
+  "meeting-room",
+  "office",
+  "table",
+]);
+
 // The website can rebook a Team Table, including its end time. The native
 // selection contract has no Team Table and must not silently lose that visit.
 const date = CustomerPlainDate.pipe(Schema.brand("PlainDate"));
 const bookedSelection = Schema.Struct({
   selection: Schema.Struct({
-    family: Schema.Literals(["cowork", "meeting-room", "office", "table"]),
+    family: reservationFamily,
     date,
     endDate: Schema.optionalKey(date),
     startTime: Schema.optionalKey(CustomerStartTime),
@@ -176,6 +183,62 @@ export const AccountPageRequest = Schema.Struct({
 });
 
 /**
+ * The reservation family whose form is opening. The session alone names the
+ * customer, so the request carries no account or customer ID.
+ */
+export const ReservationCheckoutAccountRequest = Schema.Struct({
+  kind: reservationFamily,
+});
+
+const reservationContact = Schema.Struct({
+  name: Schema.String,
+  email: Schema.String,
+  phone: Schema.NullOr(Schema.String),
+});
+
+/** The account a reservation form's contact step opens with. */
+const ReservationCheckoutAccount = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("signed-out") }),
+  Schema.Struct({
+    status: Schema.Literal("profile-missing"),
+    email: Schema.String,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("linked"),
+    customer: Schema.Struct({
+      contact: reservationContact,
+      hasMarketingConsent: Schema.Boolean,
+      lastReservation: Schema.optionalKey(
+        Schema.Union([
+          Schema.Struct({
+            kind: Schema.Literal("cowork"),
+            entryTier: CustomerBookableCoworkTier,
+            coffee: Schema.Boolean,
+            monitorOption: Schema.optionalKey(CustomerMonitorOption),
+          }),
+          Schema.Struct({
+            kind: Schema.Literal("meeting-room"),
+            duration: CustomerMeetingRoomDuration,
+          }),
+          Schema.Struct({
+            kind: Schema.Literal("office"),
+            dayCount: Schema.Int,
+            seats: Schema.Int,
+          }),
+          Schema.Struct({ kind: Schema.Literal("table"), seats: Schema.Int }),
+        ])
+      ),
+    }),
+  }),
+  Schema.Struct({ status: Schema.Literal("support-required") }),
+  Schema.Struct({ status: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    status: Schema.Literal("review-account"),
+    contact: reservationContact,
+  }),
+]);
+
+/**
  * The customer's assistant-connection session state, without exposing identity
  * or profile fields. Operational failures answer with `AccountAccessRefused`.
  */
@@ -236,6 +299,13 @@ export class AccountPageRpcs extends RpcGroup.make(
   Rpc.make("Account.page", {
     payload: AccountPageRequest,
     success: Mutation(AccountPage),
+    error: AccountAccessRefused,
+  }),
+  // Installed-only account read for a reservation form. It may link the
+  // session's account to its exact-email customer, as the account page does.
+  Rpc.make("Account.reservationCheckout", {
+    payload: ReservationCheckoutAccountRequest,
+    success: Mutation(ReservationCheckoutAccount),
     error: AccountAccessRefused,
   }),
   // Installed-only read-only session check for assistant connect and consent

@@ -214,6 +214,7 @@ const openInstalledPreview = async (
             }).pipe(Effect.orDie),
       "ReservationPricing.calendarDiscounts": () => Effect.succeed(source),
       "ReservationPricing.calendarSales": unexpected,
+      "ReservationPricing.advertisedPrices": unexpected,
       "ReservationPricing.calendarDefinitions": unexpected,
       "ReservationPricing.previewCode": unexpected,
     }),

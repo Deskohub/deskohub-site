@@ -2727,6 +2727,33 @@ const successValues = {
       administrator: "unavailable",
     },
   ] as const,
+  "Account.reservationCheckout": [
+    { result: { status: "signed-out" }, invalidated: [] },
+    {
+      result: {
+        status: "linked",
+        customer: {
+          contact: { name: "Synthetic Buyer", email: adminEmail, phone: null },
+          hasMarketingConsent: false,
+          lastReservation: { kind: "table", seats: 4 },
+        },
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: { status: "profile-missing", email: adminEmail },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: "review-account",
+        contact: { name: "Synthetic Buyer", email: adminEmail, phone: null },
+      },
+      invalidated: [],
+    },
+    { result: { status: "support-required" }, invalidated: [] },
+    { result: { status: "unavailable" }, invalidated: [] },
+  ],
   "Account.page": [
     { result: { kind: "unauthenticated" }, invalidated: [] },
     { result: { kind: "unavailable" }, invalidated: [] },
@@ -3576,6 +3603,17 @@ const successValues = {
     { status: "resent" },
   ],
   "Contact.submit": [undefined],
+  "ReservationPricing.advertisedPrices": [
+    [
+      {
+        kind: "cowork",
+        advertisedPriceToken: crypto.randomUUID(),
+        quote: { coffee: false },
+        summary: { sections: [] },
+      },
+      null,
+    ],
+  ],
   "ReservationPricing.advertisement": [
     { quote: clearPriceQuote, complete: true },
   ],
@@ -4135,6 +4173,11 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
+    case "Account.reservationCheckout":
+      return {
+        request: { kind: "table" },
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
     case "Account.page":
       return {
         request: { referralCode: "INVITE" },
@@ -4232,6 +4275,33 @@ const getCallSample = (tag: string) => {
       return {
         request: capabilityRequest,
         rejected: new CapabilityExchangeRejected(),
+      };
+    case "ReservationPricing.advertisedPrices":
+      return {
+        request: {
+          requests: [
+            {
+              locale: "en-US",
+              reservation: {
+                kind: "cowork",
+                details: {
+                  kind: "cowork",
+                  entryTier: "open-space",
+                  coffee: false,
+                  date: "2026-06-11",
+                },
+              },
+            },
+            {
+              locale: "cs-CZ",
+              reservation: {
+                kind: "table",
+                details: { kind: "table", seats: 4 },
+              },
+            },
+          ],
+        },
+        rejected: new ReservationPricingUnavailable(),
       };
     case "ReservationPricing.advertisement":
       return {
@@ -5071,7 +5141,20 @@ const getSamples = Effect.gen(function* () {
   return samples;
 }).pipe(Effect.provide(WorkspaceRpcSerialization));
 
-const samples = Effect.runSync(getSamples);
+// Preview-only methods have no older release to compare with. They still
+// exercise the request, reply and refusal frames used by the paired website.
+const allSamples = Effect.runSync(getSamples);
+const forInstalledForm = ({ tag }: WireSample) =>
+  tag === "Account.reservationCheckout" ||
+  tag === "ReservationPricing.advertisedPrices";
+const samples = allSamples.filter((sample) => !forInstalledForm(sample));
+describe("Installed reservation form wire format", () => {
+  for (const sample of allSamples.filter(forInstalledForm)) {
+    test(sample.name, () => {
+      expect(sample.readCandidate(sample.encoded)).toEqual(sample.expected);
+    });
+  }
+});
 const cacheSamples = Effect.runSync(
   Effect.gen(function* () {
     const { codecFor } = yield* RpcSerialization.RpcSerialization;

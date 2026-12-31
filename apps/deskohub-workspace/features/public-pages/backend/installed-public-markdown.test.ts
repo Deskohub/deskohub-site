@@ -172,6 +172,7 @@ const PublicReads = ReservationAvailabilityRpcs.omit(
   "ReservationAvailability.faqOccupancy"
 ).merge(
   ReservationPricingRpcs.omit(
+    "ReservationPricing.advertisedPrices",
     "ReservationPricing.previewCode",
     "ReservationPricing.calendarSales",
     "ReservationPricing.calendarDefinitions",

@@ -218,8 +218,15 @@ export const previewBookingFutureDate = () =>
     getCurrentWorkspaceDate().add({ days: 30 }).toString()
   );
 
-const prepareWebCheckout = (
-  input: PreviewOpenSpaceBookingInput,
+export const submitPreviewWebOffer = (
+  input: Pick<
+    PreviewOpenSpaceBookingInput,
+    | "locale"
+    | "withCustomerClient"
+    | "invoice"
+    | "contact"
+    | "advertisedPriceToken"
+  >,
   openSpaceSelection: {
     kind: "cowork";
     entryTier: "open-space";
@@ -253,10 +260,21 @@ const prepareWebCheckout = (
       )
     );
 
-    const prepareResponse = yield* input.withCustomerClient((client) =>
+    return yield* input.withCustomerClient((client) =>
       client.preparePayState({
         submission: encodedSubmission,
       })
+    );
+  });
+
+const prepareWebCheckout = (
+  input: PreviewOpenSpaceBookingInput,
+  openSpaceSelection: Parameters<typeof submitPreviewWebOffer>[1]
+) =>
+  Effect.gen(function* () {
+    const prepareResponse = yield* submitPreviewWebOffer(
+      input,
+      openSpaceSelection
     );
     expect(prepareResponse.invalidated).toContain(
       workspaceCacheTag(workspaceCacheTags.reservations)
