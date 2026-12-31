@@ -11,12 +11,18 @@ import {
   pilotCallbackOriginVariable, previewCallbackOriginFingerprint, previewCallbackOriginFingerprintVariable,
   previewQueueTopics, previewServiceAccounts, previewEnvironmentSecretId, previewSandboxProjectNumber, sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import { resolvePreviewFeatureFlags } from "./preview-release-settings.test-utils.ts";
 import { previewServiceHost } from "./preview-service-host.ts";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewCacheReceiver } from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.ts";
 import {
   frontendEnv, makeGoogleSigner, recordingExpiry,
 } from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.test-utils.ts";
+import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import {
+  CoworkPassesReleaseGate,
+  CoworkPassesReleaseGateForRun,
+} from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
 import { GoogleAccessToken } from "@deskohub/workspace-backend/shared/backend/google-cloud/google-access-token";
 import { PreviewTaskPublisher } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publisher";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
@@ -205,8 +211,14 @@ export async function installedHandler(env, providers, publication, useHttp) {
   ));
 }
 
-export async function taskWorker(mock, options, signer, startFrontend, installation, { paidFulfillment, reservationHoldCleanup, external, expiryFailure } = {}) {
+const coworkPassesGate = CoworkPassesReleaseGateForRun.pipe(
+  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+);
+
+export async function taskWorker(mock, options, signer, startFrontend, installation, activation = {}) {
   const {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime}=await publishedRuntime(mock,options,installation);
+  const { paidFulfillment, reservationHoldCleanup, external, expiryFailure } = activation;
+  const featureFlags = resolvePreviewFeatureFlags(activation, record);
   const events = recordingExpiry(expiryFailure);
   const { submit, submitted, take } = simulatedTasks(resources);
   const tokens = [];
@@ -222,6 +234,7 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
   const api = startFrontend && HttpRouter.toWebHandler(previewServiceHost({
     role: "api", env: apiEnv, databaseUrl: Redacted.make(apiEnv.DATABASE_URL),
     apiRoutes: publicationRoutes(orderId),
+    ...(featureFlags ? { featureFlags } : {}),
   }, publication("api")), {disableLogger:true});
   const expire = { expireTag: events.expireTag, expirePath: events.expirePath, googleIdentityKeys:signer.keys };
   const frontend = startFrontend?.({binding:record.slice(), env, databaseUrl}, {
@@ -246,14 +259,20 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
     ...(reservationHoldCleanup && { reservationHoldCleanup }),
   });
   const deliveries = [];
+  const coworkPasses = [];
   const consumers = Object.fromEntries(previewQueueTopics.filter(topic => topic !== cache).map(topic =>
-    [topic, (delivery, mode) => Effect.suspend(() => {
+    [topic, (delivery, mode) => Effect.gen(function* () {
       assert.equal(delivery.topic, topic);
       deliveries.push({topic, mode, payload: delivery.payload});
-      return handlers ? handlers[topic](delivery, mode) : Effect.succeed({ _tag:"Handled" });
+      const open = yield* CoworkPassesReleaseGate.isOpen.pipe(
+        Effect.provide(coworkPassesGate)
+      );
+      coworkPasses.push({ topic, open });
+      return handlers ? yield* handlers[topic](delivery, mode) : { _tag:"Handled" };
     })]));
   const providers = {
     ...(external && { external }),
+    ...(featureFlags ? { featureFlags } : {}),
     consumers,
     transport: {
     keys: signer.keys,
@@ -285,7 +304,7 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
   return {
     listener:worker.listener, api, frontend, take, tokens, pending:submitted, orderId, application:application?.state,
     expired:events.calls, sent, minted, origin, generation, fingerprint,
-    deliveries, dispose, publish, refused:(role, topic, message) => publish(role, topic, message, true),
+    deliveries, coworkPasses, featureFlags, dispose, publish, refused:(role, topic, message) => publish(role, topic, message, true),
     health: async () => (await handler(new Request("https://worker.invalid/healthz"))).status,
     unserved: () => Promise.all(["/rpc","/api/queues/workspace/fio-account-poll",
       "/api/queues/workspace/email-campaign-send"].map(async path =>

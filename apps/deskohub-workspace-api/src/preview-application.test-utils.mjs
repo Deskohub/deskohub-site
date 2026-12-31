@@ -6,6 +6,7 @@ import {
   previewApplicationSettingsVariable,
 } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import { ConfigProvider, Effect, Layer } from "effect";
+import { resolvePreviewFeatureFlags } from "./preview-release-settings.test-utils.ts";
 import { applicationRpcRoutes } from "./application-rpc.ts";
 import {
   installedHandler,
@@ -34,10 +35,12 @@ export async function publishedApplication(
   mock,
   options,
   installation,
-  { publishTasks = false, external, featureFlags } = {}
+  activation = {}
 ) {
   const { expected, record, env, databaseUrl, runtime, resources } =
     await publishedRuntime(mock, options, installation);
+  const { publishTasks = false, external } = activation;
+  const featureFlags = resolvePreviewFeatureFlags(activation, record);
   const api = runtime("api");
   const settings = previewSettings(api, resources);
   const signingKeys = await Effect.runPromise(
@@ -74,6 +77,7 @@ export async function publishedApplication(
   );
   return {
     ...server,
+    featureFlags,
     expected,
     frontend: { binding: record, env, databaseUrl },
     ...(tasks && {
