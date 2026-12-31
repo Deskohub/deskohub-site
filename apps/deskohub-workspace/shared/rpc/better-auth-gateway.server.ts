@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isIP } from "node:net";
+import { parseCookies } from "better-auth/cookies";
 import { Effect, Option } from "effect";
 import { authGatewayPolicy } from "@/features/account/backend/auth/auth-gateway-policy.server";
 import { logForwardedPreviewSignInEmail } from "@/features/account/backend/auth/send-magic-link-email";
@@ -18,15 +19,36 @@ import {
   workspaceRpcCaller,
 } from "./workspace-rpc-client.server";
 
+// Only prove absence. Leave even empty, legacy, secure, or chunked session
+// cookies to Better Auth. Expo sends its stored cookies in the same header.
+const sessionCookieName =
+  /^(?:__Secure-)?better-auth[.-]session_(?:token|data)(?:\.\d+)?$/;
+const hasSessionCredential = (headers: Headers) => {
+  if (headers.has("authorization")) return true;
+  const cookies = parseCookies(headers.get("cookie") ?? "");
+  return Array.from(cookies.keys()).some((name) =>
+    sessionCookieName.test(name)
+  );
+};
+
 const forward = Effect.fnUntraced(
   function* (request: Request, local: (request: Request) => Promise<Response>) {
     const url = new URL(request.url);
     const { transport, preview, publicOrigin } = yield* authBackend;
-    if (transport === "local") {
-      return yield* Effect.promise(async () => local(request));
-    }
     if (transport === "preview-rpc" && url.origin !== publicOrigin) {
       return new Response(null, { status: 403 });
+    }
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/auth/get-session" &&
+      !hasSessionCredential(request.headers)
+    ) {
+      return new Response("null", {
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (transport === "local") {
+      return yield* Effect.promise(async () => local(request));
     }
     const exchange = yield* exchangeRequest(
       request,

@@ -266,7 +266,9 @@ jobs:
     needs: [vercel-baseline, vercel-build]
     if: needs.vercel-baseline.outputs.backend-deploy == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Leaves room for a newly created log metric (up to ~12 min visibility wait)
+    # alongside image build and candidate staging within the 60-min GCP token.
+    timeout-minutes: 60
     environment: workspace-gcp-production
     permissions: *gcp-permissions
     env: *gcp-env
@@ -305,6 +307,8 @@ jobs:
           [[ "$status" == 204 ]]
 
       - name: Apply the foundation
+        # Covers the bounded log-metric visibility wait (~12 min) plus plan/apply.
+        timeout-minutes: 20
         working-directory: packages/workspace-infrastructure
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}

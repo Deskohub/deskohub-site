@@ -90,6 +90,10 @@ describe("classifyAgentTraffic", () => {
       "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)",
       { category: "other_bot" },
     ],
+    [
+      "Mozilla/5.0 (Linux; Android 11; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+      { category: "unclassified" },
+    ],
     [chromeOnMac, { category: "unclassified" }],
     [safariOnIphone, { category: "unclassified" }],
   ])("classifies %s", (userAgent, traffic) => {

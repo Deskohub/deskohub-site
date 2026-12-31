@@ -381,6 +381,23 @@ const activeReservationsRequest = {
   startsAt: "2026-06-10T00:00:00.000Z",
   endsAt: "2026-06-12T00:00:00.000Z",
 };
+const calendarSale = {
+  calendarId: "sales-calendar",
+  eventReference: "calendar-event",
+  occurrenceReference: "calendar-occurrence",
+  occurrenceDate: "2026-06-10",
+  discountId: "summer",
+  startsAt: "2026-06-09T22:00:00Z",
+  expiresAt: "2026-06-11T22:00:00Z",
+  countdownStartsAt: "2026-06-09T22:00:00Z",
+  lastDay: "2026-06-11",
+} as const;
+const calendarDefinition = {
+  id: "summer",
+  labels: { "cs-CZ": "Léto", "en-US": "Summer" },
+  adjustment: { kind: "percentage", basisPoints: 2000 },
+  products: [{ kind: "cowork", tier: "open-space" }],
+} as const;
 const calendarDiscountRequest = { bookingDate: "2026-06-10" };
 
 const dynamicDate = "2026-06-10";
@@ -3501,28 +3518,19 @@ const successValues = {
       durations: [{ duration: "hour:1", unavailableDates: [] }],
     },
   ],
+  "ReservationPricing.calendarSales": [
+    { complete: true, sales: [calendarSale] },
+  ],
+  "ReservationPricing.calendarDefinitions": [
+    { complete: true, definitions: [calendarDefinition] },
+  ],
   "ReservationPricing.calendarDiscounts": [
     {
       complete: true,
       sales: [
         {
-          sale: {
-            calendarId: "sales-calendar",
-            eventReference: "calendar-event",
-            occurrenceReference: "calendar-occurrence",
-            occurrenceDate: "2026-06-10",
-            discountId: "summer",
-            startsAt: "2026-06-09T22:00:00Z",
-            expiresAt: "2026-06-11T22:00:00Z",
-            countdownStartsAt: "2026-06-09T22:00:00Z",
-            lastDay: "2026-06-11",
-          },
-          definition: {
-            id: "summer",
-            labels: { "cs-CZ": "Léto", "en-US": "Summer" },
-            adjustment: { kind: "percentage", basisPoints: 2000 },
-            products: [{ kind: "cowork", tier: "open-space" }],
-          },
+          sale: calendarSale,
+          definition: calendarDefinition,
         },
       ],
     },
@@ -4103,6 +4111,12 @@ const getCallSample = (tag: string) => {
         request: promotionPreviewRequest,
         rejected: new ReservationPricingUnavailable(),
       };
+    case "ReservationPricing.calendarDefinitions":
+      return {
+        request: { ids: [calendarDefinition.id] },
+        rejected: new ReservationPricingUnavailable(),
+      };
+    case "ReservationPricing.calendarSales":
     case "ReservationPricing.calendarDiscounts":
       return {
         request: calendarDiscountRequest,

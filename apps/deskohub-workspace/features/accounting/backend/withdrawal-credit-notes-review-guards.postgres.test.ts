@@ -1075,9 +1075,11 @@ describe.skipIf(!database)(
         if (invId === withdrawalInvoice.id) {
           expect(rehydrated?.cause).toBe("customer_withdrawal");
           expect(rehydrated?.provenance.source).toBe("customer-withdrawal");
-          expect(rehydrated?.eventAt).toBe(
-            submittedAt.subtract({ hours: 48 }).toString()
-          );
+          expect(
+            rehydrated?.eventAt
+              ? Temporal.Instant.from(rehydrated.eventAt)
+              : undefined
+          ).toEqual(submittedAt.subtract({ hours: 48 }));
         } else {
           expect(rehydrated?.priorCorrectiveDocumentNumbers).toHaveLength(1);
         }
@@ -1229,9 +1231,11 @@ describe.skipIf(!database)(
         })(extendedWire.doc)
       );
       expect(decodedExtendedDoc.cause).toBe("customer_withdrawal");
-      expect(decodedExtendedDoc.eventAt).toBe(
-        submittedAt.subtract({ hours: 48 }).toString()
-      );
+      expect(
+        decodedExtendedDoc.eventAt
+          ? Temporal.Instant.from(decodedExtendedDoc.eventAt)
+          : undefined
+      ).toEqual(submittedAt.subtract({ hours: 48 }));
       for (const item of extendedWire.list) {
         const decodedInv = await Effect.runPromise(
           Schema.decodeUnknownEffect(invoiceRecordSchema)(item)

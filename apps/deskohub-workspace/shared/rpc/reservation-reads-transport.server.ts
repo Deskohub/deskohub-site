@@ -2,9 +2,14 @@ import "server-only";
 
 import { DotyposTableSchema } from "@deskohub/dotypos";
 import { baseLocale } from "@deskohub/i18n/locale-registry";
-import { CalendarSalesSourceSchema } from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
+import {
+  CalendarDefinitionsSchema,
+  CalendarSalesSchema,
+  CalendarSalesSourceSchema,
+} from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
 import { ReservationRecordSchema } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Effect, Layer, Option, Schema } from "effect";
+import { orWhenUnsupported } from "./backend-compatibility.server";
 import {
   type RemoteReservationReads,
   ReservationReadsBackend,
@@ -39,6 +44,20 @@ const remoteReservationReads = (
     calendarLimitations: (query) =>
       withWorkspaceRpcClient(caller, preview, (client) =>
         client.calendarLimitations(query)
+      ),
+    calendarSales: (bookingDate) =>
+      withWorkspaceRpcClient(caller, preview, (client) =>
+        client.calendarSales({ bookingDate })
+      ).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(CalendarSalesSchema)),
+        orWhenUnsupported(null)
+      ),
+    calendarDefinitions: (ids) =>
+      withWorkspaceRpcClient(caller, preview, (client) =>
+        client.calendarDefinitions({ ids })
+      ).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(CalendarDefinitionsSchema)),
+        orWhenUnsupported(null)
       ),
     calendarDiscounts: (bookingDate) =>
       withWorkspaceRpcClient(caller, preview, (client) =>

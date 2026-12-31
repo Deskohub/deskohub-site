@@ -1,6 +1,10 @@
 import type { DotyposTable } from "@deskohub/dotypos";
 import type { GoogleCalendarEventQuery } from "@deskohub/google-calendar";
-import type { CalendarSalesSourceResult } from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
+import type {
+  CalendarDefinitionsSchema,
+  CalendarSalesSchema,
+  CalendarSalesSourceResult,
+} from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
 import type { FaqOccupancyStats } from "@deskohub/workspace-backend/features/faq/backend/faq-occupancy";
 import type { WorkspaceCalendarLimitation } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
@@ -17,6 +21,19 @@ export interface RemoteReservationReads {
     query: GoogleCalendarEventQuery
   ) => Effect.Effect<
     readonly WorkspaceCalendarLimitation[],
+    Cause.YieldableError
+  >;
+  /** Null means this API revision only supports the combined read. */
+  readonly calendarSales: (
+    bookingDate: string
+  ) => Effect.Effect<
+    typeof CalendarSalesSchema.Type | null,
+    Cause.YieldableError
+  >;
+  readonly calendarDefinitions: (
+    ids: readonly string[]
+  ) => Effect.Effect<
+    typeof CalendarDefinitionsSchema.Type | null,
     Cause.YieldableError
   >;
   readonly calendarDiscounts: (

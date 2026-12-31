@@ -1050,6 +1050,14 @@ export const makeWorkspaceRpcClient = () =>
         ),
       previewDiscountCode: (payload: typeof ReservationPromotionPreview.Type) =>
         withBackendFailures(client("ReservationPricing.previewCode", payload)),
+      calendarSales: (payload: { readonly bookingDate: string }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarSales", payload)
+        ),
+      calendarDefinitions: (payload: { readonly ids: readonly string[] }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarDefinitions", payload)
+        ),
       calendarDiscounts: (payload: { readonly bookingDate: string }) =>
         withBackendFailures(
           client("ReservationPricing.calendarDiscounts", payload)
