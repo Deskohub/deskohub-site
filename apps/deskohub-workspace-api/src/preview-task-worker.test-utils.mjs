@@ -9,7 +9,7 @@ import { installedDatabaseValue, installedSettingsValue } from "../../../.github
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import {
   pilotCallbackOriginVariable, previewCallbackOriginFingerprint, previewCallbackOriginFingerprintVariable,
-  previewQueueTopics, previewServiceAccounts, previewEnvironmentSecretId, previewSandboxProjectNumber, sandboxSecretIdFromName,
+  previewQueueGrantProps, previewQueueTopics, previewServiceAccounts, previewEnvironmentSecretId, previewSandboxProjectNumber, sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { resolvePreviewFeatureFlags } from "./preview-release-settings.test-utils.ts";
 import { previewServiceHost } from "./preview-service-host.ts";
@@ -41,7 +41,7 @@ const invalidation = { tags: ["workspace-availability-tables"], paths: ["/en-US/
 
 // Capture the actual Cloud Tasks envelope. The queue determines the signing
 // account and audience from that envelope, independently of the worker.
-export function simulatedTasks(resources, { rememberNames = false } = {}) {
+export function simulatedTasks(resources, { rememberNames = false, queues, publisher } = {}) {
   const names = new Set();
   const duplicates = [];
   const submitted = [];
@@ -49,12 +49,28 @@ export function simulatedTasks(resources, { rememberNames = false } = {}) {
     const { task } = JSON.parse(await new Response(init.body).text());
     assert.equal(init.method, "POST");
     assert.equal(String(url), "https://cloudtasks.googleapis.com/v2/" + task.name.split("/tasks/")[0] + "/tasks");
+    // The shutdown suite reads this same queue through the provider inventory.
+    // Authorization is checked on every send, even a replay of a known name.
+    const queue = task.name.split("/tasks/")[0];
+    if (queues) {
+      const topic = previewQueueTopics.find(item => resources.queues[item] === queue.split("/").at(-1));
+      assert.ok(topic);
+      const grant = previewQueueGrantProps(resources, topic, publisher);
+      if (grant.name !== queue || !queues.holds(grant)) {
+        return Response.json({ error: { status: "PERMISSION_DENIED" } }, { status: 403 });
+      }
+    }
     if (rememberNames) {
       if (names.has(task.name)) {
         duplicates.push(task.name);
         return Response.json({ error: { status: "ALREADY_EXISTS" } }, { status: 409 });
       }
       names.add(task.name);
+    }
+    if (queues) {
+      const waiting = queues.tasks.get(queue)?.tasks ?? [];
+      queues.tasks.set(queue, { tasks: [...waiting, task] });
+      queues.replays.push({ queue, publisher, send: () => submit(url, { method: "POST", body: JSON.stringify({ task }) }) });
     }
     submitted.push(task);
     return Response.json({});
@@ -220,7 +236,9 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
   const { paidFulfillment, reservationHoldCleanup, external, expiryFailure } = activation;
   const featureFlags = resolvePreviewFeatureFlags(activation, record);
   const events = recordingExpiry(expiryFailure);
-  const { submit, submitted, take } = simulatedTasks(resources);
+  const { submit, submitted, take } = simulatedTasks(resources, {
+    queues: activation.queues, publisher: "worker",
+  });
   const tokens = [];
   const publication = role => startFrontend && ({
     access: {

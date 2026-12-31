@@ -34,6 +34,7 @@ import {
   verifySimulatedInvoiceEmails,
 } from "./preview-booking-invoice.test-utils";
 import type { makeGoogleSigner } from "./preview-cache-receiver.test-utils";
+import type { BookingQueues } from "./preview-customer-pair.test-utils";
 
 export const verifyPaidBookingState = async (input: {
   readonly database: WorkspacePostgresSuiteDatabase;
@@ -201,11 +202,26 @@ export type InstalledCallback = {
   readonly send: (request: Request) => Promise<Response>;
 };
 
+type PaidBooking = Awaited<ReturnType<typeof verifyPaidBookingState>>;
+type QueuedTask = PreviewOpenSpaceBookingResult["paidFulfillmentTask"];
+
+/** Lets a shutdown journey run its controllers between the deliveries. */
+export interface BookingDrain {
+  readonly queues: BookingQueues;
+  /** Book only after the workers are ready. Stop admission before delivery. */
+  readonly book: () => Promise<{
+    paid: PaidBooking;
+    close: () => Promise<void>;
+  }>;
+  /** The worker acknowledged `task` after queueing `next`. */
+  readonly settled: (task: QueuedTask, next?: QueuedTask) => Promise<void>;
+}
+
 // The booking comes from the real API. Each delivery uses a worker booted
 // from its own installed revision. Only external side effects are simulated.
 export async function fulfillPaidBooking(
   pair: InstalledPair,
-  booking: Awaited<ReturnType<typeof verifyPaidBookingState>>,
+  pending: PaidBooking | BookingDrain,
   database: WorkspacePostgresSuiteDatabase,
   origin: string,
   otherOrigin: string,
@@ -218,7 +234,12 @@ export async function fulfillPaidBooking(
     readonly buyerName: string;
     readonly expectedPrice: Money;
   }
-): Promise<{ readonly invoice?: IssuedPreviewInvoice }> {
+): Promise<{
+  readonly invoice?: IssuedPreviewInvoice;
+  readonly orderId: string;
+}> {
+  const drain = "book" in pending ? pending : undefined;
+  let expectedOrderId: string | undefined;
   const invoiceMode = invoiceOptions?.mode ?? "none";
   const invoiceLocale = invoiceOptions?.locale ?? "en-US";
   const buyerName = invoiceOptions?.buyerName ?? "Synthetic Coworker";
@@ -250,12 +271,18 @@ export async function fulfillPaidBooking(
   }: ReturnType<
     typeof import("../../../deskohub-workspace-api/src/preview-booking-worker.test-utils").bookingWorkers
   > = bookingWorkers({
-    orderId: booking.orderId,
+    // Email assertions need the actual order ID, which is not yet allocated
+    // when the queue consumers start.
+    get orderId() {
+      if (!expectedOrderId) throw new Error("Email before checkout");
+      return expectedOrderId;
+    },
     origin,
     sibling: otherOrigin,
     recipient,
   });
   const { signer, send } = receiver;
+  await using lifetime = new AsyncDisposableStack();
   const sibling = await taskWorker(
     pair.mock,
     pair.second.options,
@@ -280,6 +307,7 @@ export async function fulfillPaidBooking(
       {
         paidFulfillment: processor,
         reservationHoldCleanup,
+        queues: drain?.queues,
         external: { ...providers.first, paymentFinalization: "mock" },
       }
     );
@@ -302,6 +330,25 @@ export async function fulfillPaidBooking(
         if (!row) throw new Error("Missing cowork reservation.");
         return row;
       };
+      // A consumer can only start while its preview is published.
+      const disabled = await taskWorker(
+        pair.mock,
+        pair.first.options,
+        signer,
+        syntheticFrontend,
+        pair.firstVersion,
+        {
+          paidFulfillment: processor,
+          reservationHoldCleanup,
+          external: providers.first,
+        }
+      );
+      lifetime.defer(() => disabled.dispose());
+      const { paid: booking, close } =
+        "book" in pending
+          ? await pending.book()
+          : { paid: pending, close: undefined };
+      expectedOrderId = booking.orderId;
       const paid = booking.paidFulfillmentTask;
       const before = await current();
       expect(await worker.health()).toBe(200);
@@ -309,6 +356,8 @@ export async function fulfillPaidBooking(
       expect(worker.listener).not.toBe(sibling.listener);
       expect(new URL(worker.listener).hostname).toBe("127.0.0.1");
       expect(new URL(sibling.listener).hostname).toBe("127.0.0.1");
+      await close?.();
+      expect(await current()).toEqual(before);
       expect(await sibling.deliver(paid)).toBe(503);
       expect(await current()).toEqual(before);
       expect(messages).toHaveLength(0);
@@ -370,8 +419,10 @@ export async function fulfillPaidBooking(
         buyerName,
       });
       const callback = worker.take("workspace-cache-invalidation");
+      await drain?.settled(paid, callback);
       expect(await sibling.deliver(callback)).toBe(503);
       expect(await worker.deliver(callback)).toBe(204);
+      await drain?.settled(callback);
       // Delivery must expire the installed frontend, never the isolated
       // fallback receiver in the worker fixture.
       expect(worker.expired).toEqual([]);
@@ -399,27 +450,11 @@ export async function fulfillPaidBooking(
         booking.holdCleanupScheduleTime.add({ seconds: 1 })
       );
       try {
-        const disabled = await taskWorker(
-          pair.mock,
-          pair.first.options,
-          signer,
-          syntheticFrontend,
-          pair.firstVersion,
-          {
-            paidFulfillment: processor,
-            reservationHoldCleanup,
-            external: providers.first,
-          }
-        );
-        try {
-          // Correct queue and signer, but this consumer cannot build its payment
-          // verifier. Request a retry without touching the reservation.
-          expect(await disabled.deliver(booking.holdCleanupTask)).toBe(500);
-          expect(disabled.pending).toHaveLength(0);
-          expect(completed).toHaveLength(0);
-        } finally {
-          await disabled.dispose();
-        }
+        // Correct queue and signer, but this consumer cannot build its payment
+        // verifier. Request a retry without touching the reservation.
+        expect(await disabled.deliver(booking.holdCleanupTask)).toBe(500);
+        expect(disabled.pending).toHaveLength(0);
+        expect(completed).toHaveLength(0);
         expect(await sibling.deliver(booking.holdCleanupTask)).toBe(503);
         expect(completed).toEqual([]);
         expect(await worker.deliver(booking.holdCleanupTask)).toBe(200);
@@ -433,6 +468,7 @@ export async function fulfillPaidBooking(
       } finally {
         clock.mockRestore();
       }
+      await drain?.settled(booking.holdCleanupTask);
       expect(
         booking.dotypos.reservations.get(booking.dotyposReservationId)?.status
       ).toBe("CONFIRMED");
@@ -442,7 +478,10 @@ export async function fulfillPaidBooking(
       expect(sibling.pending).toHaveLength(0);
       expect(sibling.deliveries).toHaveLength(0);
       expect(sibling.expired).toEqual([]);
-      return { ...(issuedInvoice && { invoice: issuedInvoice }) };
+      return {
+        orderId: booking.orderId,
+        ...(issuedInvoice && { invoice: issuedInvoice }),
+      };
     } finally {
       await worker.dispose();
     }

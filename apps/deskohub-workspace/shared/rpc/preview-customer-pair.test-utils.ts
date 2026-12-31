@@ -4,7 +4,10 @@ import type * as BookingBackend from "@deskohub/workspace-backend/features/check
 import type { makeRecordingCloudinary } from "@deskohub/workspace-backend/shared/preview-media.test-utils";
 import {
   previewEnvironmentSecretId,
+  previewFrontendGrantProps,
+  type previewQueueGrantProps,
   previewSandboxProjectNumber,
+  previewServiceGrantProps,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewDatabaseEndpoint } from "@deskohub/workspace-cloud-run/preview-generation";
@@ -31,6 +34,7 @@ import { installedPair } from "./preview-frontend-application.test-utils";
 import { previewFrontendBootstrap } from "./preview-frontend-bootstrap";
 import { bootWorld } from "./preview-frontend-bootstrap.test-utils";
 import type { PreviewFrontendSession } from "./preview-frontend-session";
+import type { PreviewAccessPolicies } from "./preview-frontend-session.test-utils";
 import {
   afterPreviewResponse,
   expectApplicationCall,
@@ -61,7 +65,73 @@ const checkApplicationCalls = (
   };
 };
 
+/** What a journey did to the pair beyond serving its customers. */
+interface InstallationActivity {
+  /** The installed record each frontend start read, in order. */
+  readonly records: readonly string[];
+  readonly writes: number;
+}
+
 type ReleaseChoices = Readonly<Partial<Record<PostHogFeatureFlagKey, boolean>>>;
+
+type PolicyGrant =
+  | ReturnType<typeof previewFrontendGrantProps>
+  | ReturnType<typeof previewServiceGrantProps>
+  | ReturnType<typeof previewQueueGrantProps>;
+
+interface SandboxPolicy {
+  readonly bindings?: readonly {
+    readonly role: string;
+    readonly members?: readonly string[];
+    readonly condition?: unknown;
+  }[];
+}
+
+/**
+ * Decide access from the policies the simulated provider holds right now.
+ * Only the shutdown controllers' accepted writes can change an answer.
+ */
+const previewPolicies = (
+  sandbox: Awaited<ReturnType<typeof installedPair>>["mock"]
+) => {
+  const policyOf = ({ kind, name }: PolicyGrant): SandboxPolicy | undefined => {
+    const { invokerPolicies, queuePolicies } = sandbox.sandbox.queues;
+    if (kind === "run.service") return sandbox.running.get(name)?.policy;
+    if (kind === "cloudtasks.queue") return queuePolicies.get(name);
+    return invokerPolicies.get(name.split("/serviceAccounts/")[1]);
+  };
+  const holds = (grant: PolicyGrant) =>
+    (policyOf(grant)?.bindings ?? []).some(
+      ({ role, members, condition }) =>
+        role === grant.role &&
+        condition === undefined &&
+        (members ?? []).includes(grant.member)
+    );
+  const accessOf = (target: PreviewProofTarget): PreviewAccessPolicies => {
+    const identity = previewProofIdentity(target);
+    if (!identity) throw new Error("Missing preview identity");
+    const { resources } = identity.desired;
+    const mint = previewFrontendGrantProps(resources, target.deploymentId);
+    const invoke = previewServiceGrantProps(resources, "api");
+    return {
+      mayMint: (account) =>
+        mint.name.endsWith(`/serviceAccounts/${account}`) && holds(mint),
+      mayInvoke: (account) =>
+        holds({ ...invoke, member: `serviceAccount:${account}` }),
+    };
+  };
+  return { holds, policyOf, accessOf };
+};
+
+export interface BookingQueues {
+  readonly holds: (grant: PolicyGrant) => boolean;
+  readonly tasks: Map<string, { tasks: { readonly httpRequest: unknown }[] }>;
+  readonly replays: {
+    readonly queue: string;
+    readonly publisher: "api" | "worker";
+    readonly send: () => Promise<Response>;
+  }[];
+}
 
 const prepareCustomers = async (
   lifetime: AsyncDisposableStack,
@@ -70,7 +140,8 @@ const prepareCustomers = async (
     readonly website?: ReleaseChoices;
     readonly first?: ReleaseChoices;
     readonly second?: ReleaseChoices;
-  }
+  },
+  closing = false
 ) => {
   const {
     expectForeignProvidersRefused,
@@ -206,7 +277,8 @@ const prepareCustomers = async (
       phone: firstBookingContact.phone,
     },
   });
-  const secondCustomerLocalPart = `preview-app-locale-second-${run}`;
+  // Simulated payments accept only this form of synthetic address.
+  const secondCustomerLocalPart = `delivered+${run}-booking-second`;
   const secondDotypos = seedPreviewDotyposFixture({
     cloudId: `preview-cloud-2-${run}`,
     tableId: `preview-open-2-${run}`,
@@ -321,8 +393,15 @@ const prepareCustomers = async (
           },
         }
       : {};
+  const livePolicies = previewPolicies(sandbox);
+  const queues: BookingQueues = {
+    holds: livePolicies.holds,
+    tasks: sandbox.sandbox.queues.tasks,
+    replays: [],
+  };
   const one = await publishedApplication(sandbox, first.options, firstVersion, {
     publishTasks: true,
+    queues: closing ? queues : undefined,
     external: { ...firstProviders, checkoutPayment: "mock" },
     ...profile(0, releases.first),
   });
@@ -333,6 +412,7 @@ const prepareCustomers = async (
     secondVersion,
     {
       publishTasks: true,
+      queues: closing ? queues : undefined,
       external: { ...secondProviders, checkoutPayment: "mock" },
       ...profile(1, releases.second),
     }
@@ -444,6 +524,7 @@ const prepareCustomers = async (
       application.expected.deploymentId,
       application.frontend
     );
+    world.enforce(livePolicies.accessOf(application.expected));
     try {
       world.provider.answer = (request) => application.handler(request);
       const booking = await Effect.runPromise(
@@ -483,6 +564,8 @@ const prepareCustomers = async (
 
   return {
     pair,
+    livePolicies,
+    queues,
     run,
     firstSuite,
     secondSuite,
@@ -511,9 +594,12 @@ const prepareCustomers = async (
     revalidatedPaths,
     cacheCalls,
     countToolCalls: () => toolCalls,
-    checkIsolation: () => {
-      expect(records.reads).toEqual(versions);
-      expect(sandbox.writes).toHaveLength(before);
+    // By default each frontend starts once and nothing changes a provider.
+    checkIsolation: (
+      observed: InstallationActivity = { records: versions, writes: 0 }
+    ) => {
+      expect(records.reads).toEqual([...observed.records]);
+      expect(sandbox.writes).toHaveLength(before + observed.writes);
       expect(refusedConnections).toBe(0);
       expect(routedUrls.size).toBe(2);
     },
@@ -531,6 +617,19 @@ export const withInstalledCustomers = async (
   const prepared = await prepareCustomers(lifetime, backend, releases);
   await exercise(prepared);
   prepared.checkIsolation();
+};
+
+/**
+ * The same installed pair for a journey that closes one of them. It accounts
+ * for its own frontend starts and policy changes.
+ */
+export const withClosingCustomers = async (
+  backend: typeof BookingBackend,
+  exercise: (pair: InstalledCustomers) => Promise<InstallationActivity>
+) => {
+  await using lifetime = new AsyncDisposableStack();
+  const prepared = await prepareCustomers(lifetime, backend, {}, true);
+  prepared.checkIsolation(await exercise(prepared));
 };
 
 export const installedMedia = (

@@ -54,7 +54,9 @@ export async function publishedApplication(
       )
     )
   );
-  const tasks = publishTasks ? simulatedTasks(resources, { rememberNames: true }) : undefined;
+  const tasks = publishTasks ? simulatedTasks(resources, {
+    rememberNames: true, queues: activation.queues, publisher: "api",
+  }) : undefined;
   const tokens = [];
   const publication = tasks && {
     access: {

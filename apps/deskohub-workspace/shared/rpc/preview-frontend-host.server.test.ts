@@ -224,6 +224,26 @@ test("a different origin cannot start a cold deployment or obtain its identity",
   expect(requestRecord).not.toHaveBeenCalled();
 });
 
+test("a request that changes deployment during its record read cannot enter", async () => {
+  const opening = openHost();
+  const { host, request, requestRecord, world } = opening;
+  const read = holdRecordRead(opening);
+  const original = request();
+  const use = mock(async () => "entered");
+  const pending = host.run(original, use);
+  try {
+    await read.started;
+    Object.defineProperty(original, "url", { value: originOf(sibling) });
+  } finally {
+    read.release();
+  }
+  await expect(pending).rejects.toMatchObject(refusal);
+  expect(use).not.toHaveBeenCalled();
+  expect(world.envelopes).toEqual([]);
+  expect(await host.run(request(), use)).toBe("entered");
+  expect(requestRecord).toHaveBeenCalledTimes(1);
+});
+
 test("a replacement and a sibling serve overlapping requests apart and refuse each other's", async () => {
   const records = recordsFor(
     ...[own, updated, sibling].map((target) => bindingFor(target))
@@ -318,10 +338,15 @@ test("work left over from a finished request can't reach a backend or enter agai
   const { host, world, request } = openHost();
   const responded = Promise.withResolvers<void>();
   const reentered = mock(async () => "entered");
+  const cold = openHost();
 
   const { late } = await host.run(request(), async () => ({
     late: responded.promise.then(() =>
-      Promise.allSettled([unsubscribe("late"), host.run(request(), reentered)])
+      Promise.allSettled([
+        unsubscribe("late"),
+        host.run(request(), reentered),
+        cold.host.run(cold.request(), reentered),
+      ])
     ),
   }));
   responded.resolve();
@@ -329,6 +354,8 @@ test("work left over from a finished request can't reach a backend or enter agai
     expect(result).toMatchObject({ status: "rejected", reason: refusal });
   }
   expect(reentered).not.toHaveBeenCalled();
+  expect(cold.world.stages).toEqual([]);
+  expect(cold.requestRecord).not.toHaveBeenCalled();
   expect(world.api.unsubscribed).toEqual([]);
 
   expect(await host.run(request(), () => unsubscribe("next"))).toBe(
