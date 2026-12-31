@@ -6,7 +6,6 @@ import { ContainerDotypos } from "../../shared/container-dotypos";
 import { ContainerIgloohome } from "../../shared/container-igloohome";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
-import { CustomerAccountReservationOwnership } from "../account/backend/customer-account-reservation-ownership";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { ReviewSandboxHistory } from "../account/backend/customer-reservation-history.service";
 import { CustomerReservationHistoryWithAccessService } from "../account/backend/customer-reservation-history-with-access.service";
@@ -55,6 +54,7 @@ import {
   ContainerAccountContact,
   ContainerAccountSections,
   ContainerCurrentAccount,
+  ContainerReservationOwnership,
 } from "./container-customer-account";
 import {
   type CustomerContainerServices,
@@ -93,16 +93,10 @@ const reservationService = WorkspaceReservationService.Default.pipe(
   )
 );
 
-const reservationOwnership = CustomerAccountReservationOwnership.Default.pipe(
-  Layer.provide(
-    Layer.merge(ContainerCurrentAccount, CustomerAccountLinkRepository.Default)
-  )
-);
-
 const reservationAuthorization = ReservationAuthorizationService.Default.pipe(
   Layer.provide(
     Layer.mergeAll(
-      reservationOwnership,
+      ContainerReservationOwnership,
       WorkspaceReservationRepository.Default,
       ReviewSandbox.Default,
       ReservationInvitees.LiveOverDatabase

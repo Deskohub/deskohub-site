@@ -1,10 +1,11 @@
 import { getRuntimeMarketingPreferencesAccessUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
 import { backendRevisionHeader } from "@deskohub/workspace-cloud-run/preview-generation";
+import { getMarketingPreferencesAccessUrl } from "@deskohub/workspace-domain/features/legal/marketing-preferences-access-url";
 import {
   CampaignUnsubscribeRejected,
   CampaignUnsubscribeToken,
 } from "@deskohub/workspace-rpc";
-import { Effect, Match, Schema } from "effect";
+import { Effect, Match, Option, Schema } from "effect";
 import { NextResponse } from "next/server";
 import { CampaignUnsubscribeLinksService } from "@/features/email-campaigns/backend/campaign-unsubscribe-links.service";
 import { hasSignedClaimsEncoding } from "@/shared/backend/signed-claims";
@@ -12,6 +13,7 @@ import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,
 } from "@/shared/backend/workspace-route";
+import { activeScopedPreviewRedirect } from "@/shared/rpc/preview-frontend-redirect.server";
 import { emailPreferencesBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   withWorkspaceRpcClient,
@@ -96,10 +98,15 @@ const preferencesUrl = Effect.fn("emailPreferences.preferencesUrl")(function* (
         : error
     )
   );
-  const url = yield* getRuntimeMarketingPreferencesAccessUrl(
-    grant.accessToken,
-    caller.locale
-  );
+  const scoped = yield* activeScopedPreviewRedirect(preview);
+  const url = Option.isSome(scoped)
+    ? getMarketingPreferencesAccessUrl(grant.accessToken, scoped.value.origin, {
+        locale: caller.locale,
+      })
+    : yield* getRuntimeMarketingPreferencesAccessUrl(
+        grant.accessToken,
+        caller.locale
+      );
   return { url, backendRevision: preview?.commitSha };
 });
 

@@ -1,10 +1,11 @@
+import { startPreviewTestServer } from "./preview-service-server.test-utils.ts";
 import assert from "node:assert/strict";
-import { previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
+import { previewDatabaseEndpoint, previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
 import { previewApplicationSettingsVariable } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
-import { Effect, Redacted } from "effect";
+import { Effect, Layer, Logger, Redacted } from "effect";
 import { host } from "../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
-import { installedSettingsValue } from "../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
+import { installedDatabaseValue, installedSettingsValue } from "../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import {
   pilotCallbackOriginVariable, previewCallbackOriginFingerprint, previewCallbackOriginFingerprintVariable,
@@ -19,8 +20,9 @@ import {
 import { GoogleAccessToken } from "@deskohub/workspace-backend/shared/backend/google-cloud/google-access-token";
 import { PreviewTaskPublisher } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publisher";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
-import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
-import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
+import { paidFulfillmentTopic } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
+import { previewApplicationConsumers } from "./preview-application-consumers.ts";
+import { makeSyntheticDependencies } from "./preview-application-consumers.test-utils.ts";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { readPreviewRuntimeRecord } from "@deskohub/workspace-infrastructure/src/preview/preview-runtime-binding.mjs";
 import { revisionEnvironment } from "@deskohub/workspace-infrastructure/src/preview/preview-frontend.test-utils.ts";
@@ -33,12 +35,21 @@ const invalidation = { tags: ["workspace-availability-tables"], paths: ["/en-US/
 
 // Capture the actual Cloud Tasks envelope. The queue determines the signing
 // account and audience from that envelope, independently of the worker.
-function simulatedTasks(resources) {
+export function simulatedTasks(resources, { rememberNames = false } = {}) {
+  const names = new Set();
+  const duplicates = [];
   const submitted = [];
   const submit = Object.assign(async (url, init) => {
     const { task } = JSON.parse(await new Response(init.body).text());
     assert.equal(init.method, "POST");
     assert.equal(String(url), "https://cloudtasks.googleapis.com/v2/" + task.name.split("/tasks/")[0] + "/tasks");
+    if (rememberNames) {
+      if (names.has(task.name)) {
+        duplicates.push(task.name);
+        return Response.json({ error: { status: "ALREADY_EXISTS" } }, { status: 409 });
+      }
+      names.add(task.name);
+    }
     submitted.push(task);
     return Response.json({});
   }, { preconnect: globalThis.fetch.preconnect });
@@ -47,9 +58,12 @@ function simulatedTasks(resources) {
     const { name, httpRequest } = submitted.shift();
     const queue = name.split("/queues/")[1].split("/")[0];
     assert.equal(queue, resources.queues[topic]);
+    assert.ok(name.startsWith(
+      `projects/${resources.project}/locations/${resources.region}/queues/${queue}/tasks/`
+    ));
     return { topic, queue, target: httpRequest.url, httpRequest };
   };
-  return { submit, submitted, take };
+  return { submit, submitted, take, duplicates };
 }
 
 async function enqueue(input, resources, topic, message, refuse) {
@@ -68,15 +82,11 @@ async function enqueue(input, resources, topic, message, refuse) {
   return take(topic);
 }
 
-const paid = "workspace-paid-fulfillment";
-
 // Exercise the application publisher inside the API request context. No
 // payment or checkout provider participates in this synthetic mutation.
-function publicationRoutes(generation) {
+function publicationRoutes(orderId) {
   return path => HttpRouter.add("POST", path,
-    Effect.flatMap(QueuePublisher, queue => queue.publish({
-      topic: paid, message: { marker: generation }, options: { idempotencyKey: generation }
-    })).pipe(
+    paidFulfillmentTopic.publish({ orderId }).pipe(
       Effect.provide(ConfiguredCloudTasksPublisher),
       Effect.match({
         onFailure: () => HttpServerResponse.empty({ status:503 }),
@@ -86,27 +96,33 @@ function publicationRoutes(generation) {
   );
 }
 
-// Resolve the same template setting as Cloud Run. Keep application keys
-// out of frontend settings and deployment records, including after a push.
-function installedApplicationSettings(mock, resources, revision, role) {
-  const variable = previewApplicationSettingsVariable;
-  const pins = revision.containers[0].env.filter(({name}) => name === variable);
-  if (role === "scheduler-worker") {
-    assert.equal(pins.length, 0);
-    return {};
-  }
-  assert.equal(pins.length, 1);
-  assert.equal(Object.hasOwn(pins[0], "value"), false);
-  const pin = pins[0].valueSource.secretKeyRef;
-  const secret = previewEnvironmentSecretId(resources.environment_id, "settings");
-  assert.equal(pin.version, "1");
-  assert.equal(pin.secret.includes("/") ? sandboxSecretIdFromName(pin.secret) : pin.secret, secret);
+// Read each mounted value as the service account on this particular
+// revision. The frontend and the migration use separate connections.
+function mountedSettings(mock, resources, revision, role) {
   const account = resources.service_accounts[previewServiceAccounts[role].runtime];
   assert.equal(revision.serviceAccount, account);
-  const container = mock.sandbox.secrets.get(`projects/${previewSandboxProjectNumber}/secrets/${secret}`);
-  const settings = installedSettingsValue(container, account);
-  if (!settings) throw new Error("Missing preview application settings");
-  return { [variable]: settings };
+  const read = (variable, purpose, resolve) => {
+    const pins = revision.containers[0].env.filter(({name}) => name === variable);
+    assert.equal(pins.length, 1);
+    assert.equal(Object.hasOwn(pins[0], "value"), false);
+    const pin = pins[0].valueSource.secretKeyRef;
+    const secret = previewEnvironmentSecretId(resources.environment_id, purpose);
+    assert.equal(pin.version, "1");
+    assert.equal(pin.secret.includes("/") ? sandboxSecretIdFromName(pin.secret) : pin.secret, secret);
+    const container = mock.sandbox.secrets.get(`projects/${previewSandboxProjectNumber}/secrets/${secret}`);
+    const value = resolve(container, account);
+    if (!value) throw new Error("Missing mounted preview setting");
+    return value;
+  };
+  const database = read("DATABASE_URL", "database", installedDatabaseValue);
+  if (role === "scheduler-worker") {
+    assert.equal(revision.containers[0].env.some(({ name }) => name === previewApplicationSettingsVariable), false);
+    return { DATABASE_URL: database };
+  }
+  return {
+    DATABASE_URL: database,
+    [previewApplicationSettingsVariable]: read(previewApplicationSettingsVariable, "settings", installedSettingsValue),
+  };
 }
 
 export async function publishedRuntime(mock,options,installation) {
@@ -151,7 +167,9 @@ export async function publishedRuntime(mock,options,installation) {
       assert.deepEqual(installation.bytes,stored);
       return installation.bytes;
     });
-    return { ...env, ...installedApplicationSettings(mock, resources, revision, role) };
+    const settings = mountedSettings(mock, resources, revision, role);
+    assert.ok(previewDatabaseEndpoint(settings.DATABASE_URL) === expected.databaseEndpoint);
+    return { ...env, ...settings };
   };
   const fingerprint = runtime("tasks-worker")[previewCallbackOriginFingerprintVariable];
   assert.equal(fingerprint, previewCallbackOriginFingerprint(origin));
@@ -163,9 +181,33 @@ export async function publishedRuntime(mock,options,installation) {
   return {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime};
 }
 
-export async function taskWorker(mock, options, signer, startFrontend, installation) {
+// Keep the full application's request logs in the test process.
+function previewTestHandler(routes) {
+  const quiet = Logger.layer([]);
+  return HttpRouter.toWebHandler(
+    routes.pipe(Layer.provide(quiet), HttpRouter.provideRequest(quiet)),
+    { disableLogger: true }
+  );
+}
+
+// Keep routing-only tests in memory. The actual checkout crosses the socket
+// between the simulated frontend and each installed revision.
+export async function installedHandler(env, providers, publication, useHttp) {
+  if (useHttp) {
+    return startPreviewTestServer(
+      env,
+      { ...providers, publication }
+    );
+  }
+  return previewTestHandler(previewServiceHost(
+    { role: env.WORKSPACE_SERVICE_ROLE, databaseUrl: Redacted.make(env.DATABASE_URL), env, ...providers },
+    publication
+  ));
+}
+
+export async function taskWorker(mock, options, signer, startFrontend, installation, { paidFulfillment, reservationHoldCleanup, external, expiryFailure } = {}) {
   const {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime}=await publishedRuntime(mock,options,installation);
-  const events = recordingExpiry();
+  const events = recordingExpiry(expiryFailure);
   const { submit, submitted, take } = simulatedTasks(resources);
   const tokens = [];
   const publication = role => startFrontend && ({
@@ -175,9 +217,11 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
     },
     transport: submit,
   });
+  const orderId = crypto.randomUUID();
+  const apiEnv = startFrontend && runtime("api");
   const api = startFrontend && HttpRouter.toWebHandler(previewServiceHost({
-    role: "api", env: runtime("api"), databaseUrl,
-    apiRoutes: publicationRoutes(generation),
+    role: "api", env: apiEnv, databaseUrl: Redacted.make(apiEnv.DATABASE_URL),
+    apiRoutes: publicationRoutes(orderId),
   }, publication("api")), {disableLogger:true});
   const expire = { expireTag: events.expireTag, expirePath: events.expirePath, googleIdentityKeys:signer.keys };
   const frontend = startFrontend?.({binding:record.slice(), env, databaseUrl}, {
@@ -193,21 +237,23 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
     previewCacheReceiver({ expected, deployment, databaseUrl, env }, expire);
   const sent = [], minted = [];
   let replay;
+  // Transport-only fixtures exercise arbitrary message bodies. The installed
+  // frontend path uses the same topic handlers as the application routes.
+  const application = startFrontend && makeSyntheticDependencies({ invalidateOnWrite: true });
+  const handlers = application && previewApplicationConsumers({
+    ...application.dependencies,
+    ...(paidFulfillment && { paidFulfillment }),
+    ...(reservationHoldCleanup && { reservationHoldCleanup }),
+  });
   const deliveries = [];
   const consumers = Object.fromEntries(previewQueueTopics.filter(topic => topic !== cache).map(topic =>
-    [topic, (delivery, mode) => Effect.gen(function* () {
+    [topic, (delivery, mode) => Effect.suspend(() => {
       assert.equal(delivery.topic, topic);
       deliveries.push({topic, mode, payload: delivery.payload});
-      if (startFrontend && topic === paid) {
-        assert.equal(delivery.payload.marker, generation);
-        yield* Effect.flatMap(CacheInvalidation, cache => cache.invalidate(invalidation.tags))
-          .pipe(Effect.provide(WorkerCacheInvalidation));
-      }
-      return { _tag:"Handled" };
+      return handlers ? handlers[topic](delivery, mode) : Effect.succeed({ _tag:"Handled" });
     })]));
-  const routes = previewServiceHost({
-    role: "tasks-worker", databaseUrl,
-    env: runtime("tasks-worker"),
+  const providers = {
+    ...(external && { external }),
     consumers,
     transport: {
     keys: signer.keys,
@@ -224,15 +270,20 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
       return yield* receive(request);
     }),
     },
-  }, publication("tasks-worker"));
-  const worker = HttpRouter.toWebHandler(routes, {disableLogger:true});
+  };
+  const worker = await installedHandler(
+    runtime("tasks-worker"), providers, publication("tasks-worker"), Boolean(paidFulfillment)
+  );
   const { handler } = worker;
   const dispose = () => Promise.all([worker.dispose(), api?.dispose()]);
   const publish = (role, topic = cache, message = invalidation, refuse = false) =>
-    enqueue({role,expected,databaseUrl,env:runtime(role)}, resources, topic, message, refuse);
+    {
+      const env = runtime(role);
+      return enqueue({ role, expected, databaseUrl: Redacted.make(env.DATABASE_URL), env }, resources, topic, message, refuse);
+    };
   const status = async response => (await Effect.runPromise(response)).status;
   return {
-    api, frontend, take, tokens, pending:submitted,
+    listener:worker.listener, api, frontend, take, tokens, pending:submitted, orderId, application:application?.state,
     expired:events.calls, sent, minted, origin, generation, fingerprint,
     deliveries, dispose, publish, refused:(role, topic, message) => publish(role, topic, message, true),
     health: async () => (await handler(new Request("https://worker.invalid/healthz"))).status,

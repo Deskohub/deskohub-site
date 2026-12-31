@@ -1,0 +1,315 @@
+import { expect } from "bun:test";
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import {
+  type CreateCustomerCheckout,
+  type CustomerReservationOrderId,
+  customerApiClientHeader,
+  customerApiPathPrefix,
+  type SubmitCustomerCheckout,
+} from "@deskohub/workspace-customer-api";
+import {
+  makeCustomerAuthApiClient,
+  makeWorkspaceCustomerApiClientWithTeamTable,
+} from "@deskohub/workspace-customer-api/client";
+import { mobileAppVersionHeader } from "@deskohub/workspace-customer-api/mobile-version";
+import { nativeAppOrigin } from "@deskohub/workspace-domain/features/account/native-app";
+import type { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Effect } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { installedRecordsFor } from "./preview-frontend-bootstrap.test-utils";
+import type { PreviewAppRoutes } from "./preview-routes.test-utils";
+
+const { firstPreviewPair, publishPreviewPair } = await import(
+  new URL(
+    "../../../../packages/workspace-infrastructure/src/preview/first-preview-publication.test-utils.mjs",
+    import.meta.url
+  ).href
+);
+const { migrationSample } = await import(
+  new URL(
+    "../../../../packages/workspace-infrastructure/src/preview/verify-preview-migration.test-utils.mjs",
+    import.meta.url
+  ).href
+);
+
+export async function installedPair() {
+  const { original, sibling } = await publishPreviewPair(
+    firstPreviewPair({ installed: true })
+  );
+  const mock = original.sandbox;
+  const before = mock.writes.length;
+  const first = migrationSample(
+    original.publication.provisioned,
+    original.pr,
+    original.journal
+  );
+  const second = migrationSample(
+    sibling.publication.provisioned,
+    sibling.pr,
+    sibling.journal
+  );
+  const firstVersion = first.run.record;
+  const secondVersion = second.run.record;
+  return {
+    mock,
+    before,
+    first,
+    second,
+    firstVersion,
+    secondVersion,
+    records: installedRecordsFor(firstVersion, secondVersion),
+    versions: [firstVersion.identity.version, secondVersion.identity.version],
+    bindings: [
+      firstVersion.runtime.frontend(),
+      secondVersion.runtime.frontend(),
+    ],
+  };
+}
+
+type AppPlatform = "native" | "pwa";
+type LocaleRequest = {
+  readonly contract:
+    | { readonly kind: "native" }
+    | { readonly kind: "pwa"; readonly origin: string };
+  readonly clientHeader?: false;
+  readonly secFetchSite?: "cross-site";
+};
+type TransportSpec = {
+  readonly surface: "customer-api" | "better-auth";
+  readonly method: "GET" | "PUT" | "POST";
+  readonly pathname: string;
+  readonly platform: AppPlatform;
+  readonly origin?: string;
+  readonly clientHeader?: false;
+  readonly secFetchSite?: "cross-site";
+};
+
+// Exercise the mobile client's actual paths, request headers and response
+// schemas. Only the device/browser transport runs in memory.
+export const appAccount = (
+  routes: PreviewAppRoutes,
+  baseUrl: string,
+  cookie?: string
+) => {
+  const transport = (spec: TransportSpec) =>
+    HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const web = yield* HttpClientRequest.toWeb(request);
+        const url = new URL(web.url);
+        expect(url.origin).toBe(baseUrl);
+        expect(url.pathname).toBe(spec.pathname);
+        expect(web.method).toBe(spec.method);
+        expect(web.headers.get(customerApiClientHeader.name)).toBe(
+          customerApiClientHeader.value
+        );
+        if (spec.platform === "native" && spec.surface === "customer-api")
+          web.headers.set(mobileAppVersionHeader, "1/1");
+        if (cookie) web.headers.set("cookie", cookie);
+        if (spec.platform === "pwa") {
+          web.headers.set("sec-fetch-site", spec.secFetchSite ?? "same-origin");
+          if (spec.origin) web.headers.set("origin", spec.origin);
+        } else if (spec.surface === "better-auth") {
+          web.headers.set("expo-origin", nativeAppOrigin);
+        }
+        // Only the explicit rejection checks remove the mandatory client header.
+        if (spec.clientHeader === false)
+          web.headers.delete(customerApiClientHeader.name);
+        const result = yield* Effect.promise(() => routes[spec.surface](web));
+        return HttpClientResponse.fromWeb(request, result);
+      }).pipe(Effect.orDie)
+    );
+
+  const callCustomerApi = <A, E>(
+    spec: Omit<TransportSpec, "surface">,
+    use: (
+      api: Effect.Success<
+        ReturnType<typeof makeWorkspaceCustomerApiClientWithTeamTable>
+      >
+    ) => Effect.Effect<A, E>
+  ) =>
+    makeWorkspaceCustomerApiClientWithTeamTable({ baseUrl }).pipe(
+      Effect.flatMap(use),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        transport({ ...spec, surface: "customer-api" })
+      )
+    );
+
+  return {
+    updateLocale: (locale: SupportedLocale, options: LocaleRequest) =>
+      callCustomerApi(
+        {
+          method: "PUT",
+          pathname: `${customerApiPathPrefix}/account/locale`,
+          platform: options.contract.kind,
+          ...(options.contract.kind === "pwa" && {
+            origin: options.contract.origin,
+          }),
+          ...(options.clientHeader === false && {
+            clientHeader: false as const,
+          }),
+          ...(options.secFetchSite && { secFetchSite: options.secFetchSite }),
+        },
+        (api) => api.account.updateLocale({ payload: { locale } })
+      ),
+    listOfferings: (platform: AppPlatform, locale: SupportedLocale) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/booking/offerings`,
+          platform,
+        },
+        (api) => api.booking.listOfferings({ query: { locale } })
+      ),
+    getOpenSpaceAvailability: (
+      date: typeof plainDateStringSchema.Type,
+      platform: AppPlatform
+    ) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/booking/availability`,
+          platform,
+        },
+        (api) =>
+          api.booking.getAvailability({
+            query: {
+              kind: "cowork",
+              from: date,
+              to: date,
+              date,
+              entryTier: "open-space",
+            },
+            headers: {},
+          })
+      ),
+    getOpenSpaceQuote: (
+      date: typeof plainDateStringSchema.Type,
+      locale: SupportedLocale,
+      platform: AppPlatform
+    ) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/booking/quote`,
+          platform,
+        },
+        (api) =>
+          api.booking.getQuote({
+            query: {
+              family: "cowork",
+              tier: "open-space",
+              date,
+              coffee: "false",
+              locale,
+            },
+          })
+      ),
+    createCheckout: (platform: AppPlatform, payload: CreateCustomerCheckout) =>
+      callCustomerApi(
+        {
+          method: "POST",
+          pathname: `${customerApiPathPrefix}/booking/checkouts`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) => api.booking.createCheckout({ payload, headers: {} })
+      ),
+    submitCheckout: (
+      platform: AppPlatform,
+      payload: typeof SubmitCustomerCheckout.Type
+    ) =>
+      callCustomerApi(
+        {
+          method: "POST",
+          pathname: `${customerApiPathPrefix}/booking/checkouts/submit`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) => api.booking.submitCheckout({ payload, headers: {} })
+      ),
+    reopenPaymentPage: (
+      orderId: CustomerReservationOrderId,
+      platform: AppPlatform
+    ) =>
+      callCustomerApi(
+        {
+          method: "POST",
+          pathname: `${customerApiPathPrefix}/reservations/${orderId}/payment-page`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) =>
+          api.reservations.reopenPaymentPage({
+            params: { orderId },
+            payload: {
+              returnTarget: platform === "native" ? "native-app" : "web-app",
+            },
+          })
+      ),
+    retryPayment: (
+      orderId: CustomerReservationOrderId,
+      locale: SupportedLocale,
+      platform: AppPlatform
+    ) =>
+      callCustomerApi(
+        {
+          method: "POST",
+          pathname: `${customerApiPathPrefix}/reservations/${orderId}/payment-retry`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) =>
+          api.reservations.retryPayment({
+            params: { orderId },
+            payload: { locale },
+          })
+      ),
+    listReservations: (platform: AppPlatform, locale?: SupportedLocale) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/reservations`,
+          platform,
+        },
+        (api) =>
+          api.reservations.listReservations({
+            query: locale ? { locale } : {},
+          })
+      ),
+    getReservationStatus: (
+      orderId: CustomerReservationOrderId,
+      platform: AppPlatform
+    ) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/reservations/${orderId}/status`,
+          platform,
+        },
+        (api) => api.reservations.getReservationStatus({ params: { orderId } })
+      ),
+    recheckSession: (platform: AppPlatform) =>
+      makeCustomerAuthApiClient({ baseUrl }).pipe(
+        Effect.flatMap((api) => api.auth.getSession()),
+        Effect.map((parsed) =>
+          parsed === null
+            ? null
+            : {
+                accountId: parsed.user.id,
+                sessionUserId: parsed.session.userId,
+                locale: parsed.user.locale ?? null,
+              }
+        ),
+        Effect.provideService(
+          HttpClient.HttpClient,
+          transport({
+            surface: "better-auth",
+            method: "GET",
+            pathname: "/api/auth/get-session",
+            platform,
+          })
+        )
+      ),
+  };
+};

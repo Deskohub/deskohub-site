@@ -190,14 +190,13 @@ export const CheckoutAnalyticsDefault = Layer.effect(
   })
 );
 
-/** Resolve reservation ownership and consent on the serving host's database. */
-export const CheckoutAnalyticsOverDatabase = CheckoutAnalyticsDefault.pipe(
-  Layer.provide(
-    Layer.merge(
-      WorkspaceServerAnalyticsLayer,
-      ReservationAnalyticsPerson.OverDatabase
-    )
-  )
+/** Resolve ownership and consent through the caller's database and analytics. */
+export const CheckoutAnalyticsOverServices = CheckoutAnalyticsDefault.pipe(
+  Layer.provide(ReservationAnalyticsPerson.OverDatabase)
+);
+
+export const CheckoutAnalyticsOverDatabase = CheckoutAnalyticsOverServices.pipe(
+  Layer.provide(WorkspaceServerAnalyticsLayer)
 );
 
 export const CheckoutAnalyticsLive = CheckoutAnalyticsOverDatabase.pipe(

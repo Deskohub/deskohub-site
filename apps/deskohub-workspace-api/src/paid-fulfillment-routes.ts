@@ -1,4 +1,3 @@
-import { paidFulfillmentRedelivery } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-consumer";
 import { paidFulfillmentTopic } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import {
@@ -6,6 +5,7 @@ import {
   runStalledPaidFulfillmentReconciliation,
 } from "@deskohub/workspace-backend/workers/paid-fulfillment-triggers";
 import { Effect } from "effect";
+import { paidFulfillmentConsumer } from "./task-consumers";
 import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
 
 const paidFulfillmentBatchLimit = 25;
@@ -44,10 +44,6 @@ export const paidFulfillmentQueueRoute = (
   tasksQueueRoute({
     path: "/api/queues/workspace/paid-fulfillment",
     topic: paidFulfillmentTopic.topic,
-    consume: paidFulfillmentTopic.consume(
-      (message) =>
-        process(message).pipe(Effect.provide(WorkerCacheInvalidation)),
-      paidFulfillmentRedelivery
-    ),
+    consume: paidFulfillmentConsumer(process, WorkerCacheInvalidation),
     preview,
   });

@@ -22,6 +22,7 @@ import {
   previewServiceOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import {
   EmailPreferencesRpcs,
   MarketingManagementAccessToken,
@@ -31,6 +32,16 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcServer } from "effect/rpc";
 
+import {
+  generationOf,
+  originOf,
+} from "@/shared/rpc/preview-cache-receiver.test-utils";
+import { withPreviewFrontendSession } from "@/shared/rpc/preview-frontend-request.server";
+import { openScopedSession } from "@/shared/rpc/preview-frontend-request.test-utils";
+import {
+  frontendWorld,
+  own,
+} from "@/shared/rpc/preview-frontend-session.test-utils";
 import * as previewRouting from "@/shared/rpc/workspace-backend-preview.server";
 import {
   accountBackend,
@@ -102,17 +113,19 @@ mock.module("@vercel/oidc", () => ({
 // routing settings explicitly while keeping the real transport selection.
 const selectTransport = previewRouting.previewTransport;
 let probeSettings: Record<string, string | undefined> | undefined;
+let transportReads = 0;
 mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
   ...previewRouting,
-  previewTransport: Effect.suspend(() =>
-    probeSettings === undefined
+  previewTransport: Effect.suspend(() => {
+    transportReads += 1;
+    return probeSettings === undefined
       ? selectTransport
       : Effect.provideService(
           selectTransport,
           ConfigProvider.ConfigProvider,
           ConfigProvider.fromUnknown(probeSettings)
-        )
-  ),
+        );
+  }),
 }));
 
 const { GET, POST } = await import("../../email-campaigns/unsubscribe/route");
@@ -133,7 +146,7 @@ let proofResponse: (request: Request) => Response = () =>
     { headers: { ...proofHeaders, "x-upstream-only": "synthetic" } }
   );
 let rpcProofHeaders: HeadersInit = proofHeaders;
-let lastMintAudience: string | undefined;
+let lastMintRequest: unknown;
 let mintRequests = 0;
 
 const rpcServer = HttpRouter.toWebHandler(
@@ -202,8 +215,7 @@ beforeAll(() => {
             token_type: "Bearer",
           });
         case "https://iamcredentials.googleapis.com": {
-          const mint = await request.json();
-          lastMintAudience = mint.audience;
+          lastMintRequest = await request.json();
           mintRequests += 1;
           return Response.json({ token: idToken });
         }
@@ -280,7 +292,7 @@ test("routes GET and POST to the tagged revision and relays the verified SHA", a
 
   expect(getResponse.status).toBe(303);
   expect(postResponse.status).toBe(200);
-  expect(lastMintAudience).toBe(previewApiOrigin);
+  expect(lastMintRequest).toMatchObject({ audience: previewApiOrigin });
   expect(requests).toHaveLength(2);
   for (const request of requests) {
     expect(request.url).toBe(`${taggedOrigin}/rpc/preview`);
@@ -457,6 +469,7 @@ test("returns only matching proof and headers from the protected probe", async (
   });
   expect(requests).toHaveLength(1);
   const [request] = requests;
+  if (!request) throw new Error("Missing probe request");
   expect(request.url).toBe(`${taggedOrigin}/api/internal/backend-preview`);
   expect(request.cache).toBe("no-store");
   expect(request.redirect).toBe("manual");
@@ -597,3 +610,231 @@ test.each([
     }
   }
 );
+
+test("delegates authorized scoped probe to the active preview session without pilot config or ambient fetch", async () => {
+  const world = frontendWorld(own);
+  const { session, close } = await openScopedSession(world);
+  const priorMints = mintRequests;
+  const priorTransportReads = transportReads;
+  const scopedOrigin = originOf(own);
+  const scopedRequest = new Request(
+    `${scopedOrigin}/api/internal/backend-preview`,
+    { headers: authorizedHeaders }
+  );
+  try {
+    // Even with pilot transport disabled in config, the active scope delegates directly.
+    probeSettings = { ...previewEnv, WORKSPACE_API_ORIGIN: undefined };
+    const response = await withPreviewFrontendSession(
+      session,
+      scopedRequest,
+      () => probe(scopedRequest)
+    );
+
+    const expectedProof = previewProofIdentity(own);
+    if (!expectedProof) throw new Error("Missing expected synthetic proof");
+    const expectedWorkerTag = expectedProof.desired.version.revision_tag;
+    const expectedRevision = `${expectedProof.desired.resources.services.api}-${expectedWorkerTag}`;
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get(backendRevisionHeader)).toBe(own.commitSha);
+    expect(response.headers.get(cloudRunRevisionHeader)).toBe(expectedRevision);
+    expect(response.headers.get(previewGenerationHeader)).toBe(
+      generationOf(own)
+    );
+    const body = await response.json();
+    expect(body).toEqual({
+      commitSha: own.commitSha,
+      cloudRunRevision: expectedRevision,
+      generation: generationOf(own),
+      workerTag: expectedWorkerTag,
+    });
+    expect(body).not.toMatchObject({ cloudRunRevision });
+    expect(world.envelopes).toHaveLength(1);
+    expect(world.envelopes[0]).toMatchObject({
+      method: "GET",
+      bound: true,
+      privateRequest: true,
+      authorized: true,
+    });
+    expect(transportReads).toBe(priorTransportReads);
+    expect(mintRequests).toBe(priorMints);
+    expect(requests).toHaveLength(0);
+  } finally {
+    probeSettings = undefined;
+    await close();
+    await world.dispose();
+  }
+});
+
+test("requires bypass authorization before active-session handling in a scoped probe", async () => {
+  const world = frontendWorld(own);
+  const { session, close } = await openScopedSession(world);
+  const priorMints = mintRequests;
+  const priorTransportReads = transportReads;
+  const scopedOrigin = originOf(own);
+  const unauthorizedRequests = [
+    new Request(`${scopedOrigin}/api/internal/backend-preview`),
+    new Request(`${scopedOrigin}/api/internal/backend-preview`, {
+      headers: { "x-vercel-protection-bypass": "wrong-secret" },
+    }),
+    new Request(
+      `${scopedOrigin}/api/internal/backend-preview?x-vercel-protection-bypass=${testBypass}`
+    ),
+  ];
+  try {
+    for (const request of unauthorizedRequests) {
+      const response = await withPreviewFrontendSession(session, request, () =>
+        probe(request)
+      );
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toBe("");
+    }
+    expect(world.stages).toEqual([]);
+    expect(world.envelopes).toEqual([]);
+    expect(transportReads).toBe(priorTransportReads);
+    expect(mintRequests).toBe(priorMints);
+    expect(requests).toHaveLength(0);
+  } finally {
+    await close();
+    await world.dispose();
+  }
+});
+
+test("fails closed with 503 and never falls back to pilot when a scoped probe is denied or the scope closes", async () => {
+  const world = frontendWorld(own);
+  const { session, close } = await openScopedSession(world);
+  const priorMints = mintRequests;
+  const priorTransportReads = transportReads;
+  const scopedOrigin = originOf(own);
+  const validRequest = () =>
+    new Request(`${scopedOrigin}/api/internal/backend-preview`, {
+      headers: authorizedHeaders,
+    });
+
+  try {
+    // Unexpected query string is refused by the session probe without fallback.
+    const extraQuery = new Request(
+      `${scopedOrigin}/api/internal/backend-preview?extra=1`,
+      { headers: authorizedHeaders }
+    );
+    const badQueryResponse = await withPreviewFrontendSession(
+      session,
+      extraQuery,
+      () => probe(extraQuery)
+    );
+    expect(badQueryResponse.status).toBe(503);
+    expect(badQueryResponse.headers.get("cache-control")).toBe(
+      "private, no-store"
+    );
+    expect(await badQueryResponse.text()).toBe("");
+    expect(world.envelopes).toHaveLength(0);
+
+    // Scoped API rejection returns 503 without falling back to pilot.
+    const originalAnswer = world.provider.answer;
+    world.provider.answer = async () => new Response(null, { status: 401 });
+    try {
+      const deniedReq = validRequest();
+      const deniedResponse = await withPreviewFrontendSession(
+        session,
+        deniedReq,
+        () => probe(deniedReq)
+      );
+      expect(deniedResponse.status).toBe(503);
+      expect(deniedResponse.headers.get("cache-control")).toBe(
+        "private, no-store"
+      );
+      expect(await deniedResponse.text()).toBe("");
+    } finally {
+      world.provider.answer = originalAnswer;
+    }
+
+    // Escaped async callback after scope exit fails closed without calling session.probe or pilot.
+    const stagesBeforeEscape = world.stages.length;
+    let releaseEscape: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseEscape = resolve;
+    });
+    let escapedProbe: Promise<Response> | undefined;
+    let escapedUnauthorized: Promise<Response> | undefined;
+    await withPreviewFrontendSession(session, validRequest(), async () => {
+      escapedProbe = gate.then(() => probe(validRequest()));
+      escapedUnauthorized = gate.then(() =>
+        probe(new Request(`${scopedOrigin}/api/internal/backend-preview`))
+      );
+    });
+    releaseEscape?.();
+    if (!escapedProbe || !escapedUnauthorized) {
+      throw new Error("Expected escaped callbacks");
+    }
+    const escapedResponse = await escapedProbe;
+    expect(escapedResponse.status).toBe(503);
+    expect(escapedResponse.headers.get("cache-control")).toBe(
+      "private, no-store"
+    );
+    expect(await escapedResponse.text()).toBe("");
+    expect(world.stages).toHaveLength(stagesBeforeEscape);
+
+    // Missing authorization still returns 404 even on a closed scope.
+    const escapedUnauthorizedResponse = await escapedUnauthorized;
+    expect(escapedUnauthorizedResponse.status).toBe(404);
+    expect(escapedUnauthorizedResponse.headers.get("cache-control")).toBe(
+      "no-store"
+    );
+
+    // Mid-request session close fails closed without falling back to pilot.
+    const midCloseReq = validRequest();
+    const midCloseResponse = await withPreviewFrontendSession(
+      session,
+      midCloseReq,
+      async () => {
+        await close();
+        return probe(midCloseReq);
+      }
+    );
+    expect(midCloseResponse.status).toBe(503);
+    expect(midCloseResponse.headers.get("cache-control")).toBe(
+      "private, no-store"
+    );
+    expect(await midCloseResponse.text()).toBe("");
+    expect(world.stages).toHaveLength(stagesBeforeEscape);
+
+    expect(transportReads).toBe(priorTransportReads);
+    expect(mintRequests).toBe(priorMints);
+    expect(requests).toHaveLength(0);
+  } finally {
+    await close();
+    await world.dispose();
+  }
+});
+
+test("preserves interrupt-on-disconnect cancellation for a scoped probe", async () => {
+  const started = Promise.withResolvers<void>();
+  const exchange = Promise.withResolvers<Response>();
+  const world = frontendWorld(own, () =>
+    Effect.promise(() => {
+      started.resolve();
+      return exchange.promise;
+    })
+  );
+  const { session, close } = await openScopedSession(world);
+  const controller = new AbortController();
+  const scopedRequest = new Request(
+    `${originOf(own)}/api/internal/backend-preview`,
+    { headers: authorizedHeaders, signal: controller.signal }
+  );
+  try {
+    const pending = withPreviewFrontendSession(session, scopedRequest, () =>
+      probe(scopedRequest)
+    );
+    await started.promise;
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(world.stages).toEqual(["subject", "exchange"]);
+    expect(requests).toHaveLength(0);
+  } finally {
+    exchange.resolve(new Response(null, { status: 503 }));
+    await close();
+    await world.dispose();
+  }
+});

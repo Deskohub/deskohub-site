@@ -126,7 +126,7 @@ export interface PaymentChannel<AE, AR, PE = never, PR = never> {
 }
 
 /** The order payment handlers: reservations always, pass purchases if given. */
-const orderHandlers = <PE, PR>({
+export const orderPaymentHandlers = <PE = never, PR = never>({
   fulfillReservation,
   passPurchase,
 }: {
@@ -162,7 +162,7 @@ const orderHandlers = <PE, PR>({
 export const checkoutPaymentMode = (requested: PaymentProviderMode) =>
   Effect.map(checkoutPaymentSelection(requested), ({ mode }) => mode);
 
-const unavailableNexi = unavailablePaymentProvider(
+export const unavailablePreviewNexi = unavailablePaymentProvider(
   "nexi_hpp_create_unconfirmed",
   "Nexi is unavailable on an installed preview."
 );
@@ -177,7 +177,8 @@ export const getProviderRuntime = Effect.fnUntraced(function* (
     const providers = Layer.succeed(PaymentProviders, {
       activeProviders: ["mock"],
       selectForCustomer: () => Effect.succeed("mock"),
-      forAttempt: (provider) => (provider === "mock" ? mock : unavailableNexi),
+      forAttempt: (provider) =>
+        provider === "mock" ? mock : unavailablePreviewNexi,
     });
     return { providers, mode, timeout, installed };
   }
@@ -294,7 +295,7 @@ export const paymentFinalizationRuntime = <AE, AR, PE = never, PR = never>(
       timeout,
       installed: runtime.installed,
       layer: Layer.merge(
-        orderHandlers({
+        orderPaymentHandlers({
           fulfillReservation: channel.fulfillReservation,
           passPurchase: channel.passPurchase?.({
             installed: runtime.installed,

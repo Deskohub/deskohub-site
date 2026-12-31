@@ -76,8 +76,8 @@
     the standing over the request's authentication
     (`CustomerReservationLayers.currentAccount`, and the account services'
     `currentAccount` for every account, marketing, referral, avatar and
-    analytics consent endpoint); agents get it from
-    `customerAgentAccountServices`.
+    analytics consent endpoint). Agents get it from
+    `CustomerAgentCallServices` for the authenticated call.
   - The account state reads it through `AccountStateCapabilities`. When its
     link capabilities can't be built, `accountStateCapabilities` substitutes
     `CurrentCustomerAccount.LinksUnavailable`, so the session's sections
@@ -158,9 +158,12 @@
   so one build constructs each service once, whichever caller names it.
 - `CustomerAccountServices` (`backend/customer-account-services.ts`) merges
   the five account ones. A channel supplies its authentication once:
-  - Agent tools: `customerAgentAccountServices(accessToken)` provides the
+  - On the site, `customerAgentAccountServices(accessToken)` provides the
     token's `customerAuthenticationForAgent` to `CustomerAccountServices`
-    and outputs it too. `defineSignedInAgentTool` provides the caller's
+    and outputs it too. In the container, `AgentToolsGatewayContainer`
+    provides `CustomerAgentCallServices` with that authentication and the
+    host's account layers. Both paths check the grant again when reading
+    the current customer. `defineSignedInAgentTool` provides the caller's
     services with `local: true`, so they and every Layer the call provides
     inside are built in the call's own memo map. That is what keeps a
     signed-in tool from reading the browser session: the route's tool

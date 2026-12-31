@@ -64,6 +64,7 @@ import type { PaymentSessionInput } from "@/features/checkout/backend/payment/pa
 import {
   resetDeploymentConfig,
   setDeploymentConfig,
+  withTestDeploymentConfig,
 } from "@/shared/testing/deployment-config.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
@@ -156,7 +157,9 @@ describe.skipIf(!database)("Mock payments on disposable Postgres", () => {
   afterAll(() => database.close());
 
   const run = <A, E>(effect: Effect.Effect<A, E, WorkspaceDatabase>) =>
-    Effect.runPromise(effect.pipe(Effect.provide(database.layer)));
+    Effect.runPromise(
+      effect.pipe(Effect.provide(database.layer), withTestDeploymentConfig)
+    );
 
   const createSession = async () => {
     const adapter = await run(makeMockPaymentProvider);
