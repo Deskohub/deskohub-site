@@ -324,6 +324,12 @@ Run `preview-booking-invoice.postgres.test.ts` with the same disposable database
 
 Open both PDFs as the owner through the website and the customer API. Check the website CSV export, document contents and private cache policy. Try the same documents as a guest, another customer and a customer from the second preview. None may read the owner’s documents. Keep the existing bookings without an invoice request in the run and check that they produce no accounting documents. CLI and MCP hand off to Billing on the website, where the buyer signs in.
 
+#### Verify the customer directory and list exports on two installed previews
+
+Run `shared/rpc/preview-administration-customers.postgres.test.tsx` with the same setup as the buyer invoice test. Use different synthetic people with the same Dotypos customer ID. Give each a different booking history and promotion code. On each website check the rendered customer page, the search and breadcrumb, reservation history and activity, and the customer and reservation CSV files. Each should agree with that installation’s records.
+
+Check authorization again after revoking the administrator role. A signed-out visitor, an ordinary customer and an administrator from the other site must receive no rows or file. If the export cannot get a complete list, do not pass off a partial table as a download. See the [customer directory](../../deskohub-workspace-administration/references/dashboard.md#customer-directory) for the API and cache boundaries.
+
 #### Verify manual invoices on two installed previews
 
 Run `shared/rpc/preview-administration-invoice.postgres.test.ts` with the same setup as the buyer invoice test. Use synthetic customer directories and the installed website and API on both sides. Through the [invoice pages and Server Actions](../../deskohub-workspace-administration/references/dashboard.md#invoices), issue a paid invoice on one preview and an unpaid one on the other. Check the unpaid draft and issued document before recording payment. Neither may give real transfer instructions. Confirm a repeat issue, payment, resend or credit leaves just one effect in the issuing database. The audit trail distinguishes a replay from a new action.

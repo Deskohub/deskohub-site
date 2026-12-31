@@ -6,6 +6,7 @@ import { revalidateTag } from "next/cache";
 import { after } from "next/server";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import {
   calendarDiscountSourceTag,
   loadCalendarDiscountSource,
@@ -31,6 +32,8 @@ export const startCalendarDiscountSourceRefresh = (
 ) => {
   if (!discountMutationChangesCalendarSource(input)) return;
   revalidateTag(calendarDiscountSourceTag, { expire: 0 });
+  // A cache fill runs outside the installed request and would use the host's providers.
+  if (currentPreviewFrontendRequest() !== undefined) return;
   after(() =>
     primeCurrentCalendarDiscountSources().pipe(
       runWorkspaceEffect("discounts.calendar-source.prime")

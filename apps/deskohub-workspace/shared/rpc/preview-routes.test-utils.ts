@@ -44,6 +44,7 @@ export type PreviewRequestCalls =
   | 1
   | 2
   | 3
+  | "four-in-parallel"
   | "three-in-parallel"
   | "two-on-one-client";
 
@@ -57,8 +58,13 @@ export const expectApplicationCall = (
   const identity =
     before === 2 && calls !== 0 ? ["subject", "exchange", "identity"] : [];
   const expected = () => {
-    if (calls === "three-in-parallel")
-      return ["probe", "probe", "probe", "rpc", "rpc", "rpc"];
+    if (calls === "three-in-parallel" || calls === "four-in-parallel") {
+      const count = calls === "three-in-parallel" ? 3 : 4;
+      return [
+        ...Array.from({ length: count }, () => "probe"),
+        ...Array.from({ length: count }, () => "rpc"),
+      ];
+    }
     if (calls === "two-on-one-client") return ["probe", "rpc", "rpc"];
     return Array.from({ length: calls }, () => ["probe", "rpc"]).flat();
   };
@@ -89,6 +95,12 @@ export const loadPreviewRoutes = async () => {
   );
   const correctiveDocumentPdf = await import(
     "@/app/[locale]/(site)/(full-header)/account/invoices/[invoiceId]/corrective-document/route"
+  );
+  const adminCustomersExport = await import(
+    "@/app/[locale]/admin/customers/export/route"
+  );
+  const adminReservationsExport = await import(
+    "@/app/[locale]/admin/reservations/export/route"
   );
   const invoiceExport = await import(
     "@/app/[locale]/(site)/(full-header)/account/invoices/export/route"
@@ -186,6 +198,23 @@ export const loadPreviewRoutes = async () => {
               correctiveDocumentPdf.GET(request, {
                 params: Promise.resolve({ locale, invoiceId }),
               })
+            );
+          },
+          administrationExport: (
+            list: "customers" | "reservations",
+            locale: SupportedLocale,
+            date: string
+          ) => {
+            const url = new URL(`/${locale}/admin/${list}/export`, origin);
+            url.searchParams.set("from", date);
+            url.searchParams.set("to", date);
+            const request = new Request(url, { headers: accountHeaders() });
+            const route =
+              list === "customers"
+                ? adminCustomersExport
+                : adminReservationsExport;
+            return scoped(request, () =>
+              route.GET(request, { params: Promise.resolve({ locale }) })
             );
           },
           invoiceExport: (locale: SupportedLocale) => {

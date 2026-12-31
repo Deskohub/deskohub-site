@@ -18,7 +18,10 @@ import {
   reservationWithdrawalSettlementStandardSchema,
 } from "./contracts";
 import { customerSearchQuerySchema } from "./customer-search-query";
-import { searchAdministrationCustomers as searchCustomersWhereTransportPlaces } from "./customer-transport.server";
+import {
+  searchAdministrationCustomersRemote,
+  searchAdministrationCustomers as searchCustomersWhereTransportPlaces,
+} from "./customer-transport.server";
 import { m } from "./i18n";
 import { ReservationAccessAdministrationError } from "./reservation-access-administration.service";
 import { ReservationAdministrationError } from "./reservation-administration.service";
@@ -74,8 +77,9 @@ const searchAdministrationCustomersAction = defineAdministrationAction(
     schema: customerSearchQuerySchema,
     logInput: false,
     capabilities: Layer.empty,
-    publicFailure: (_, locale) =>
-      m.administrationCustomerSearchUnavailable({}, { locale }),
+    installed: ({ query }, _context, client) =>
+      searchAdministrationCustomersRemote(query)(client),
+    fallback: m.administrationCustomerSearchUnavailable,
   },
   ({ query }, { locale }) => searchCustomersWhereTransportPlaces(locale, query)
 );

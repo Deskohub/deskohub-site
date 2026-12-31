@@ -20,13 +20,20 @@ import {
 } from "./administration.service";
 import { bookingListQuery } from "./booking-list-query";
 import type { AdminDotyposCustomer } from "./customer-identity";
-import { customerListQuery } from "./customer-list-query";
+import {
+  type CustomerListQuery,
+  customerListQuery,
+} from "./customer-list-query";
 import { getAdministrationCustomerName } from "./customer-presentation";
 import {
   findAdministrationCustomer,
+  findAdministrationCustomerRemote,
   listAdministrationCustomers,
+  listAdministrationCustomersRemote,
   readAdministrationCustomerActivity,
+  readAdministrationCustomerActivityRemote,
   readAdministrationCustomerReservationActivity,
+  readAdministrationCustomerReservationActivityRemote,
 } from "./customer-transport.server";
 import { formatAdministrationDateTime } from "./formatters";
 import { operationListQuery } from "./operation-list-query";
@@ -296,58 +303,82 @@ export const loadAdministrationBookingBreadcrumbLabel = cache(
   }
 );
 
+const parseCustomerFilters = (searchParams: AdministrationSearchParams) =>
+  Effect.promise(() => searchParams).pipe(Effect.map(customerListQuery.parse));
+
 const getAdministrationCustomerListInput = (
   searchParams: AdministrationSearchParams
 ) =>
   runAdministrationPage(
     "administration.customers-input",
-    Effect.promise(() => searchParams).pipe(
-      Effect.map(customerListQuery.parse)
-    ),
+    parseCustomerFilters(searchParams),
     Layer.empty
   );
 
 const loadAdministrationCustomerList = async (
   input: ReturnType<typeof getAdministrationCustomerListInput>
 ) => {
-  const [resolvedInput, locale] = await Promise.all([
-    input,
-    getRequestLocale(),
-  ]);
-  return runAdministrationPage(
-    "administration.customers",
-    listAdministrationCustomers(locale, resolvedInput),
-    Layer.empty
+  const resolvedInput = await input;
+  return runAdministration("administration.customers", (locale) =>
+    listAdministrationCustomers(locale, resolvedInput)
   );
 };
+
+interface InstalledCustomersPage {
+  readonly input: CustomerListQuery;
+  readonly result: Effect.Success<
+    ReturnType<WorkspaceRpcClient["listAdministrationCustomers"]>
+  >;
+}
+
+/** The filters and rows of one protected read; the website reads neither itself. */
+const loadInstalledAdministrationCustomersPage = (
+  searchParams: AdministrationSearchParams
+) =>
+  runAdministration<InstalledCustomersPage, never>(
+    "administration.customers",
+    () => Effect.fail(new AdministrationRecordNotFound()),
+    Effect.fn(function* (client: WorkspaceRpcClient) {
+      const input = yield* parseCustomerFilters(searchParams);
+      const result = yield* listAdministrationCustomersRemote(input)(client);
+      return { input, result };
+    })
+  );
 
 export const loadAdministrationCustomersPage = (
   searchParams: AdministrationSearchParams
 ) => {
+  if (currentPreviewFrontendRequest() !== undefined) {
+    const loaded = loadInstalledAdministrationCustomersPage(searchParams);
+    const input = loaded.then(({ input }) => input);
+    const result = loaded.then(({ result }) => result);
+    // A caller that awaits only one projection must not leave the other's
+    // rejection unhandled. Both still reject when awaited.
+    void input.catch(() => undefined);
+    void result.catch(() => undefined);
+    return { input, result };
+  }
   const input = getAdministrationCustomerListInput(searchParams);
   return { input, result: loadAdministrationCustomerList(input) };
 };
 
 export const loadAdministrationCustomerActivity = cache(
-  async (customerId: DotyposCustomerId) => {
-    const locale = await getRequestLocale();
-    return runAdministrationPage(
+  (customerId: DotyposCustomerId) =>
+    runAdministration(
       "administration.customer-activity",
-      readAdministrationCustomerActivity(locale, customerId),
-      Layer.empty
-    );
-  }
+      (locale) => readAdministrationCustomerActivity(locale, customerId),
+      readAdministrationCustomerActivityRemote(customerId)
+    )
 );
 
 export const loadAdministrationCustomerReservationActivity = cache(
-  async (customerId: DotyposCustomerId) => {
-    const locale = await getRequestLocale();
-    return runAdministrationPage(
+  (customerId: DotyposCustomerId) =>
+    runAdministration(
       "administration.customer-reservation-activity",
-      readAdministrationCustomerReservationActivity(locale, customerId),
-      Layer.empty
-    );
-  }
+      (locale) =>
+        readAdministrationCustomerReservationActivity(locale, customerId),
+      readAdministrationCustomerReservationActivityRemote(customerId)
+    )
 );
 
 /** What the customer detail page and its breadcrumb know of one Dotypos customer. */
@@ -366,37 +397,48 @@ const unavailableCustomer: AdministrationCustomerLookup = {
   kind: "unavailable",
 };
 
+const toCustomerLookup = Option.match({
+  onNone: (): AdministrationCustomerLookup => ({ kind: "absent" }),
+  onSome: (customer: AdminDotyposCustomer): AdministrationCustomerLookup => ({
+    kind: "found",
+    customer,
+  }),
+});
+
+const customerUnavailable =
+  (customerId: DotyposCustomerId) =>
+  <E>(cause: E) =>
+    Effect.logWarning("Customer administration details unavailable", {
+      cause,
+      customerId,
+    }).pipe(Effect.as(unavailableCustomer));
+
 /**
  * One Dotypos customer, read once per request: the customer detail page and
  * its breadcrumb share the lookup. A failing read resolves to `unavailable`
- * rather than rejecting, so neither caller sees the other's failure.
+ * rather than rejecting, so neither caller sees the other's failure. In an
+ * installed preview only the paired API's own answer about its records does:
+ * a caller or connection it couldn't confirm still refuses the page.
  */
 export const loadAdministrationCustomer = cache(
-  async (customerId: DotyposCustomerId) => {
-    const locale = await getRequestLocale();
-    return runAdministrationPage(
+  (customerId: DotyposCustomerId) =>
+    runAdministration(
       "administration.customer",
-      findAdministrationCustomer(locale, customerId).pipe(
-        Effect.map(
-          Option.match({
-            onNone: (): AdministrationCustomerLookup => ({ kind: "absent" }),
-            onSome: (customer): AdministrationCustomerLookup => ({
-              kind: "found",
-              customer,
-            }),
-          })
+      (locale) =>
+        findAdministrationCustomer(locale, customerId).pipe(
+          Effect.map(toCustomerLookup),
+          // The lookup is unavailable even when the directory itself can't start.
+          Effect.catch(customerUnavailable(customerId))
         ),
-        // The lookup is unavailable even when the directory itself can't start.
-        Effect.catch((cause) =>
-          Effect.logWarning("Customer administration details unavailable", {
-            cause,
-            customerId,
-          }).pipe(Effect.as(unavailableCustomer))
+      (client) =>
+        findAdministrationCustomerRemote(customerId)(client).pipe(
+          Effect.map(toCustomerLookup),
+          Effect.catchTag(
+            "AdminCustomersUnavailable",
+            customerUnavailable(customerId)
+          )
         )
-      ),
-      Layer.empty
-    );
-  }
+    )
 );
 
 /** The customer's name for the breadcrumb, or none when the lookup found no customer. */

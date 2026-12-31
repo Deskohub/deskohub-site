@@ -1,12 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import * as backend from "@deskohub/workspace-backend/features/checkout/preview-booking.test-utils";
-import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
-import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { administrationActions, fioPaymentSettlements } from "@/db/schema";
 import { accountRoleGrants } from "@/db/schema/account-role-grants";
-import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
+import { seedAdministratorHistory } from "./preview-administration-history.test-utils";
 import { withInstalledCustomers } from "./preview-customer-pair.test-utils";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
@@ -60,42 +58,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   .database.db;
                 const locale = application === one ? "en-US" : "cs-CZ";
                 const website = actor.web(routes);
-                const fixtures = workspaceFixtures(db);
-                const day = getCurrentWorkspaceDate().subtract({ days: 1 });
-                const provider =
-                  application === one ? firstDotypos : secondDotypos;
-                const rows = yield* Effect.forEach(
-                  Array.from({ length: count }, (_, index) => index),
-                  Effect.fnUntraced(function* (index) {
-                    const startsAt = day
-                      .toZonedDateTime({
-                        timeZone: workspaceSiteConstants.location.timeZone,
-                        plainTime: "09:00",
-                      })
-                      .add({ hours: 2 * index });
-                    const booking = yield* provider.service.createReservation({
-                      customerId: firstBookingCustomerId,
-                      tableId: provider.tableId,
-                      startDate: new Date(startsAt.epochMilliseconds),
-                      endDate: new Date(
-                        startsAt.add({ hours: 1 }).epochMilliseconds
-                      ),
-                      status: "CONFIRMED",
-                      seats: 1,
-                    });
-                    return yield* fixtures.reservation({
-                      author: actor.accountId,
-                      customer: firstBookingCustomerId,
-                      stage: {
-                        reservation: "confirmed",
-                        payment: "paid",
-                        fulfillment: "fulfilled",
-                      },
-                      overrides: { dotyposReservationId: booking.id },
-                    });
-                  })
+                const { day, reservationIds } = yield* seedAdministratorHistory(
+                  {
+                    db,
+                    provider:
+                      application === one ? firstDotypos : secondDotypos,
+                    count,
+                    author: actor.accountId,
+                    customerId: firstBookingCustomerId,
+                  }
                 );
-                const reservationIds = rows.map((row) => row.id).sort();
                 const unmatched = () =>
                   loadAdministrationFioQueue("unmatched", undefined);
                 const settlements = yield* db

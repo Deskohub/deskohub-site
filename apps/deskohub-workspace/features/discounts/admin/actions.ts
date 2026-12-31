@@ -4,12 +4,16 @@ import { Effect, Layer } from "effect";
 import { administrationRpcChange } from "@/features/admin-cli/administration-action-record.server";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
+import type { Locale } from "@/features/i18n";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
 import {
   type DiscountAdminMutation,
   discountAdminMutationStandardSchema,
 } from "./contracts";
-import { mutateDiscounts } from "./discount-admin-transport.server";
+import {
+  mutateDiscounts,
+  mutateDiscountsFromBackend,
+} from "./discount-admin-transport.server";
 import { discountOperationSettlements } from "./discount-operations.service";
 import { getDiscountMutationFailureMessage } from "./mutation-error-message";
 
@@ -42,6 +46,19 @@ const discountAdminMutationNotices = {
   typeof m.discountsNoticeDiscountCreated
 >;
 
+const toActionResult = (
+  { kind }: DiscountAdminMutation,
+  {
+    createdDiscountId,
+  }: Effect.Success<ReturnType<typeof mutateDiscountsFromBackend>>,
+  locale: Locale
+) => ({
+  ...(createdDiscountId && { createdDiscountId }),
+  notice: discountAdminMutationNotices[kind]({}, { locale }),
+});
+
+const { refreshes, revalidates } = discountOperationSettlements.mutateDiscounts;
+
 const discountAdminMutationAction = defineAdministrationAction(
   {
     operation: "discount-administration.mutate",
@@ -51,16 +68,16 @@ const discountAdminMutationAction = defineAdministrationAction(
     schema: discountAdminMutationStandardSchema,
     capabilities: Layer.empty,
     publicFailure: getDiscountMutationFailureMessage,
-    ...discountOperationSettlements.mutateDiscounts,
+    installed: (input, { locale }, client) =>
+      mutateDiscountsFromBackend(client, input).pipe(
+        Effect.map((result) => toActionResult(input, result, locale))
+      ),
+    refreshes,
+    revalidates,
   },
   (input, { locale }) =>
     mutateDiscounts(locale, input).pipe(
-      Effect.map((result) => ({
-        ...(result.createdDiscountId && {
-          createdDiscountId: result.createdDiscountId,
-        }),
-        notice: discountAdminMutationNotices[input.kind]({}, { locale }),
-      }))
+      Effect.map((result) => toActionResult(input, result, locale))
     )
 );
 
