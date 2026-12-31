@@ -112,6 +112,13 @@ export class RememberedReferral extends Context.Service<
     );
 
   /**
+   * `remember` for browser storage alone, when the API accepted the code. It
+   * needs only the release decision, not the referral or account services.
+   */
+  static rememberInStorage = (jar: ReferralCodeJar) =>
+    rememberCode(jar, ReferralReleaseGate.isOpen);
+
+  /**
    * A client application that keeps the remembered code itself and sends it
    * with each request, such as the native app through the customer HTTP API.
    * `code` is the value the client sent, checked like a cookie value; reads
@@ -283,13 +290,7 @@ export function makeRememberedReferral(
           code: canonicalPromotionCodeSchema.make(availableCode),
         } satisfies RememberedReferralForBooking;
       }, keepOnFailure(none)),
-      remember: Effect.fn("RememberedReferral.remember")(function* (
-        code: CanonicalPromotionCode
-      ) {
-        if (!(yield* release.isOpen)) return;
-        const referralCode = decodeReferralCode(code);
-        if (referralCode !== undefined) yield* jar.write(referralCode);
-      }),
+      remember: rememberCode(jar, release.isOpen),
       forgetIfSettled: Effect.fn("RememberedReferral.forgetIfSettled")(
         function* (booker: Booker) {
           if (yield* isRememberedCodeSettled(booker)) yield* jar.clear;
@@ -316,6 +317,18 @@ const readRememberedCode = <R>(
         : Effect.undefined
     )
   );
+
+const rememberCode = <R>(
+  jar: ReferralCodeJar,
+  isOpen: Effect.Effect<boolean, never, R>
+) =>
+  Effect.fn("RememberedReferral.remember")(function* (
+    code: CanonicalPromotionCode
+  ) {
+    if (!(yield* isOpen)) return;
+    const referralCode = decodeReferralCode(code);
+    if (referralCode !== undefined) yield* jar.write(referralCode);
+  });
 
 const keepRememberedCodeOnFailure = <B>(
   recover: typeof catchRecoverableCause,
