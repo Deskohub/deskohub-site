@@ -47,11 +47,14 @@ type PaymentsClient = Pick<
 >;
 
 const remoteCalls: unknown[] = [];
-let remoteResult: Effect.Effect<unknown, unknown> = Effect.die("unset");
+let remoteResults: Partial<{
+  [K in keyof PaymentsClient]: ReturnType<PaymentsClient[K]>;
+}> = {};
 const answer =
-  (name: string) => (payload: Readonly<Record<string, string | number>>) => {
+  <K extends keyof PaymentsClient>(name: K) =>
+  (payload: Parameters<PaymentsClient[K]>[0]) => {
     remoteCalls.push({ name, payload });
-    return remoteResult;
+    return remoteResults[name] ?? Effect.die(`Unexpected call to ${name}`);
   };
 const remote = mock(
   (
@@ -77,9 +80,13 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
 
 const {
   listPaymentOperations,
+  listPaymentOperationsRemote,
   listPaymentOrders,
+  listPaymentOrdersRemote,
   loadPaymentOperation,
+  loadPaymentOperationRemote,
   loadPaymentOrder,
+  loadPaymentOrderRemote,
 } = await import("./payment-administration-transport.server");
 
 const orderId = NexiOrderIdSchema.make("synthetic-nexi-order");
@@ -158,6 +165,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, AdministrationService>) =>
   Effect.runPromise(Effect.provide(effect, local));
 
 beforeEach(() => {
+  remoteResults = {};
   transport = "rpc";
   remoteCalls.length = 0;
   localCalls.length = 0;
@@ -183,7 +191,7 @@ describe("payment administration transport", () => {
   });
 
   test("reads orders from the backend with identifiers restored", async () => {
-    remoteResult = Effect.succeed({
+    remoteResults.listStaffOrders = Effect.succeed({
       items: [order],
       providerAvailable: true,
       truncated: true,
@@ -195,7 +203,7 @@ describe("payment administration transport", () => {
       providerAvailable: true,
       truncated: true,
     });
-    remoteResult = Effect.succeed(order);
+    remoteResults.loadStaffOrder = Effect.succeed(order);
     expect(await run(loadPaymentOrder("en-US", orderId))).toEqual(order);
     expect(remoteCalls).toEqual([
       { name: "listStaffOrders", payload: range },
@@ -210,7 +218,7 @@ describe("payment administration transport", () => {
       linkedReservationId: reservationId,
       linkedPassId: null,
     };
-    remoteResult = Effect.succeed({
+    remoteResults.listStaffOperations = Effect.succeed({
       items: [linked],
       providerAvailable: false,
       truncated: false,
@@ -226,11 +234,11 @@ describe("payment administration transport", () => {
       operationId,
       operation: null,
       providerAvailable: true,
-      providerStatus: "not_found",
+      providerStatus: "not_found" as const,
       linkedReservationId: null,
       linkedPassId: null,
     };
-    remoteResult = Effect.succeed(detail);
+    remoteResults.loadStaffOperation = Effect.succeed(detail);
     expect(await run(loadPaymentOperation("en-US", operationId))).toEqual(
       detail
     );
@@ -241,11 +249,11 @@ describe("payment administration transport", () => {
   });
 
   test("reads pass orders, and an older backend's answer without them", async () => {
-    remoteResult = Effect.succeed(passOrder);
+    remoteResults.loadStaffOrder = Effect.succeed(passOrder);
     expect(await run(loadPaymentOrder("en-US", orderId))).toEqual(passOrder);
 
     const { passLink: _, ...olderOrder } = passOrder;
-    remoteResult = Effect.succeed(olderOrder);
+    remoteResults.loadStaffOrder = Effect.succeed(olderOrder);
     expect(await run(loadPaymentOrder("en-US", orderId))).toEqual({
       ...olderOrder,
       passLink: null,
@@ -257,7 +265,7 @@ describe("payment administration transport", () => {
       linkedPassId: passId,
     };
     const olderOperation = { ...operation, linkedReservationId: null };
-    remoteResult = Effect.succeed({
+    remoteResults.listStaffOperations = Effect.succeed({
       items: [linked, olderOperation],
       providerAvailable: true,
       truncated: false,
@@ -267,7 +275,12 @@ describe("payment administration transport", () => {
   });
 
   test("sends an unfiltered window without the absent keys", async () => {
-    remoteResult = Effect.succeed({
+    remoteResults.listStaffOrders = Effect.succeed({
+      items: [],
+      providerAvailable: true,
+      truncated: false,
+    });
+    remoteResults.listStaffOperations = Effect.succeed({
       items: [],
       providerAvailable: true,
       truncated: false,
@@ -291,11 +304,78 @@ describe("payment administration transport", () => {
   });
 
   test("passes a backend refusal through", async () => {
-    remoteResult = Effect.fail(new AdminPaymentsUnavailable());
+    remoteResults.loadStaffOrder = Effect.fail(new AdminPaymentsUnavailable());
 
     const failure = await Effect.runPromise(
       Effect.flip(Effect.provide(loadPaymentOrder("en-US", orderId), local))
     );
     expect(failure).toBeInstanceOf(AdminPaymentsUnavailable);
+  });
+
+  test("exports reusable typed remote callbacks for orders and operations", async () => {
+    const { withAdministrationBackend } = await import(
+      "@/shared/rpc/administration-transport.server"
+    );
+
+    remoteResults.listStaffOrders = Effect.succeed({
+      items: [order],
+      providerAvailable: false,
+      truncated: false,
+    });
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          listPaymentOrdersRemote({ maxRecords: 50 })
+        )
+      )
+    ).toEqual({
+      items: [order],
+      providerAvailable: false,
+      truncated: false,
+    });
+
+    remoteResults.loadStaffOrder = Effect.succeed(order);
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend("en-US", loadPaymentOrderRemote(orderId))
+      )
+    ).toEqual(order);
+
+    remoteResults.listStaffOperations = Effect.succeed({
+      items: [],
+      providerAvailable: false,
+      truncated: false,
+    });
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          listPaymentOperationsRemote({ maxRecords: 100 })
+        )
+      )
+    ).toEqual({
+      items: [],
+      providerAvailable: false,
+      truncated: false,
+    });
+
+    const detail = {
+      operationId,
+      operation: null,
+      providerAvailable: false,
+      providerStatus: "unavailable" as const,
+      linkedReservationId: null,
+      linkedPassId: null,
+    };
+    remoteResults.loadStaffOperation = Effect.succeed(detail);
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          loadPaymentOperationRemote(operationId)
+        )
+      )
+    ).toEqual(detail);
   });
 });

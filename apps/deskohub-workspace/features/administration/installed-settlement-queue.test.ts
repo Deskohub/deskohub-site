@@ -767,12 +767,14 @@ describe("installed dashboard stored settlement queue", () => {
     expectNoLocalWebsiteTouches();
   });
 
-  test("keeps order movement reads and manual refund actions refused inside installed previews", async () => {
+  test("keeps order movement reads and manual refund actions refused when unauthorized or failing on the paired API", async () => {
+    let hasGrant = false;
     const preview = await openInstalledPaymentsPreview(own, {
       getSession: async (headers) =>
         headers.get("cookie") === syntheticSessionCookie
           ? { user: syntheticAdministratorUser }
           : null,
+      hasGrant: () => Effect.succeed(hasGrant),
       listForStaff: () => Effect.succeed([installedPendingRefund]),
     });
 
@@ -781,22 +783,43 @@ describe("installed dashboard stored settlement queue", () => {
       throw new Error("Expected synthetic refund fixture to have an orderId");
     }
 
-    const [movementsOutcome, refundResult] = await runInstalledQueueRequest(
-      preview,
-      async () => [
-        await pageOutcome(() => loadAdministrationFioMovements(orderId)),
-        await recordFioManualRefund({
-          settlementId: installedPendingRefund.id,
-        }),
-      ],
-      { cookie: syntheticSessionCookie }
-    );
+    const [unauthorizedMovements, unauthorizedRefund] =
+      await runInstalledQueueRequest(
+        preview,
+        async () => [
+          await pageOutcome(() => loadAdministrationFioMovements(orderId)),
+          await recordFioManualRefund({
+            settlementId: installedPendingRefund.id,
+          }),
+        ],
+        { cookie: syntheticSessionCookie }
+      );
 
-    expect(movementsOutcome).toEqual({ kind: "not-found" });
-    expect(refundResult).toHaveProperty("serverError");
-    expect(refundResult).not.toHaveProperty("data");
+    expect(unauthorizedMovements).toEqual({ kind: "not-found" });
+    expect(unauthorizedRefund).toHaveProperty("serverError");
+    expect(unauthorizedRefund).not.toHaveProperty("data");
     expect(preview.api.queueCalls).toEqual([]);
     expect(preview.api.actionLog.actions()).toEqual([]);
+
+    hasGrant = true;
+    await expect(
+      runInstalledQueueRequest(
+        preview,
+        () => loadAdministrationFioMovements(orderId),
+        { cookie: syntheticSessionCookie }
+      )
+    ).rejects.toBeDefined();
+    const unavailableRefund = await runInstalledQueueRequest(
+      preview,
+      () =>
+        recordFioManualRefund({
+          settlementId: installedPendingRefund.id,
+        }),
+      { cookie: syntheticSessionCookie }
+    );
+    expect(unavailableRefund).toHaveProperty("serverError");
+    expect(unavailableRefund).not.toHaveProperty("data");
+    expect(preview.api.queueCalls).toEqual([]);
     expectNoLocalWebsiteTouches();
   });
 

@@ -30,14 +30,20 @@ import {
   getReservationCancellationErrorMessage,
   getReservationRestorationErrorMessage,
 } from "./reservation-error-messages";
-
 import {
+  cancelAdministrationReservationRemote,
   cancelAdministrationReservation as cancelReservationWhereTransportPlaces,
   mutateAdministrationReservationAccess as mutateAccessWhereTransportPlaces,
+  mutateAdministrationReservationAccessRemote,
+  restoreAdministrationReservationRemote,
   restoreAdministrationReservation as restoreReservationWhereTransportPlaces,
+  settleAdministrationReservationWithdrawalRemote,
   settleAdministrationReservationWithdrawal as settleWithdrawalWhereTransportPlaces,
 } from "./reservation-mutations-transport.server";
-import { findAdministrationReservationId } from "./reservation-reads-transport.server";
+import {
+  findAdministrationReservationId,
+  findAdministrationReservationIdRemote,
+} from "./reservation-reads-transport.server";
 
 const failureCopy: WorkspaceActionFailureCopy = {
   timeout: m.administrationActionTimedOut,
@@ -53,6 +59,11 @@ const getAdministrationReservationAction = defineAdministrationAction(
     schema: reservationLookupStandardSchema,
     logInput: false,
     capabilities: Layer.empty,
+    installed: ({ identifier }, _context, client) =>
+      Effect.map(
+        findAdministrationReservationIdRemote(identifier)(client),
+        (reservationId) => ({ reservationId })
+      ),
     fallback: m.administrationReservationLookupUnavailable,
   },
   ({ identifier }, { locale }) =>
@@ -104,6 +115,8 @@ const cancelAdministrationReservationAction = defineAdministrationAction(
     failureCopy,
     schema: reservationCancellationStandardSchema,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      cancelAdministrationReservationRemote(input)(client),
     publicFailure: (cause, locale) =>
       cause instanceof ReservationAdministrationError
         ? getReservationCancellationErrorMessage(cause.reason, locale)
@@ -129,6 +142,8 @@ const settleAdministrationReservationWithdrawalAction =
       failureCopy,
       schema: reservationWithdrawalSettlementStandardSchema,
       capabilities: Layer.empty,
+      installed: (input, _context, client) =>
+        settleAdministrationReservationWithdrawalRemote(input)(client),
       publicFailure: (cause, locale) => {
         if (cause instanceof ReservationWithdrawalNotFoundError) {
           return m.administrationWithdrawalRetryNotFound({}, { locale });
@@ -164,6 +179,8 @@ const restoreAdministrationReservationAction = defineAdministrationAction(
     failureCopy,
     schema: reservationRestorationStandardSchema,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      restoreAdministrationReservationRemote(input)(client),
     publicFailure: (cause, locale) =>
       cause instanceof ReservationAdministrationError
         ? getReservationRestorationErrorMessage(
@@ -211,6 +228,8 @@ const mutateReservationAccessAction = defineAdministrationAction(
     failureCopy,
     schema: reservationAccessMutationSchema,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      mutateAdministrationReservationAccessRemote(input)(client),
     publicFailure: (cause, locale) =>
       cause instanceof ReservationAccessAdministrationError
         ? getReservationAccessErrorMessage(cause.reason, locale)

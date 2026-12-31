@@ -224,6 +224,7 @@ export const runCheckoutAction = <A>(
     | "/admin/email-campaigns/library"
     | "/admin/access-codes"
     | "/admin/customers"
+    | "/admin/reservations"
     | "/admin/invoices"
     | "/admin/cli/sessions"
     | "/admin/cli/authenticate" = "/account",

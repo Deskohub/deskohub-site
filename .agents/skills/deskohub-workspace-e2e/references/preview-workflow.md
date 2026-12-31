@@ -338,6 +338,12 @@ Run `shared/rpc/preview-administration-library.postgres.test.ts` to create, edit
 
 For both pages, test a guest, a customer without a staff grant and a session from the other site. Revoke the grant after a successful operation and verify that the next page load and submission are refused.
 
+#### Verify staff booking changes and payment records on two installed previews
+
+Run `shared/rpc/preview-administration-bookings.postgres.test.ts` with independent databases, sessions and simulated Dotypos stores. Use distinct reservation and settlement IDs. Check each staff member's booking list, reservation lookup, linked orders and unavailable provider operations. A copied identifier or session from the other site must give no access.
+
+Cancel a paid reservation. Restoration must refuse a booking whose provider hours differ from the accepted stay. On a matching cowork day, restore the reservation and reissue access. Check only the grant state. Record a synthetic Fio discrepancy as refunded and repeat the same action. Its original refund time and the other preview's records must stay unchanged. Revoke the grant and verify that the next read and action fail. Never contact a bank, real lock, payment service or analytics project during this check.
+
 #### Verify manual invoices on two installed previews
 
 Run `shared/rpc/preview-administration-invoice.postgres.test.ts` with the same setup as the buyer invoice test. Use synthetic customer directories and the installed website and API on both sides. Through the [invoice pages and Server Actions](../../deskohub-workspace-administration/references/dashboard.md#invoices), issue a paid invoice on one preview and an unpaid one on the other. Check the unpaid draft and issued document before recording payment. Neither may give real transfer instructions. Confirm a repeat issue, payment, resend or credit leaves just one effect in the issuing database. The audit trail distinguishes a replay from a new action.

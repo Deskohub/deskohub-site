@@ -10,6 +10,27 @@ import {
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer, Option, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
+import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
+import { dotyposEnvironment } from "../../shared/backend/config/dotypos.config.test-utils";
+import { previewTaskPublication } from "../../shared/backend/queue/preview-task-publication";
+import { previewExternalProviders } from "../../shared/preview-external-providers";
+import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
+import {
+  allPreviewMarkerCases,
+  forgedProviders,
+  forgedPublication,
+  untypedPublication,
+  validTaskPublicationFor,
+} from "../../shared/preview-host-markers.test-utils";
+import {
+  bindingFor,
+  observingConfig,
+  runtimeFor,
+  runtimeSettingsFor,
+  type Settings,
+  withAmbientEnv,
+} from "../../shared/preview-runtime.test-utils";
 import { inMemoryAdministrationActionLog } from "../../shared/testing/administration-action-log-fixtures";
 import {
   capturedCloudLog,
@@ -29,10 +50,17 @@ import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repos
 import { WithdrawalService } from "../withdrawal/backend/withdrawal.service";
 import { WithdrawalUnavailableError } from "../withdrawal/backend/withdrawal-recording";
 import {
+  AdminReservationsRpcHandlers,
   adminReservationsRpcHandlersOver,
-  postHogHistoryConfig,
 } from "./admin-reservations-rpc-handlers";
 import { AdministrationReservationReads } from "./administration-reservation-reads.service";
+import {
+  historyReservationRow,
+  makeRecordingTransport,
+  usablePostHogSettings,
+  withForbiddenGlobalFetch,
+} from "./posthog-history.test-utils";
+import { postHogHistoryConfig } from "./posthog-history-config";
 import { PostHogHistoryRuntimeConfig } from "./posthog-reservation-history";
 import {
   ReservationAccessAdministration,
@@ -479,4 +507,339 @@ test("refuses a reservation write from a customer", async () => {
   );
   expect(result).toMatchObject({ failure: { _tag: "CallerForbidden" } });
   expect(calls).toEqual([]);
+});
+
+type RealCaller = "administrator" | "customer" | "anonymous";
+
+const runRealGetReservation = async (options: {
+  readonly caller?: RealCaller;
+  readonly hostServices?: Layer.Layer<never>;
+  readonly settings?: Settings;
+  readonly transport: Layer.Layer<never>;
+}) => {
+  const caller = options.caller ?? "administrator";
+  const database = await makeRecordingWorkspaceDatabase((text) => {
+    if (text.includes('"account_role_grants"')) {
+      return caller === "administrator" ? [["synthetic-actor"]] : [];
+    }
+    if (
+      text.includes('"workspace_reservations"') &&
+      text.includes('"checkout_session_key"')
+    ) {
+      return [historyReservationRow(reservationId)];
+    }
+    return [];
+  });
+  const config = options.settings ? observingConfig(options.settings) : null;
+  const log = capturedCloudLog();
+  const session = Layer.succeed(WorkspaceSessionAuthority, {
+    getSession: async () =>
+      caller === "anonymous"
+        ? null
+        : {
+            user: {
+              id: customerAccountIdSchema.make("synthetic-actor"),
+              email: testEmailAddress("reservations-rpc-actor"),
+              emailVerified: true,
+              name: "Synthetic administrator",
+              createdAt: new Date(0),
+              updatedAt: new Date(0),
+              deletionRequestedAt: null,
+            },
+          },
+  });
+  const host = Layer.mergeAll(
+    database.layer,
+    makeRecordingAdvisoryLock().layer,
+    config ? config.layer : Layer.empty,
+    options.hostServices ?? Layer.empty,
+    options.transport
+  );
+  const layer = Layer.mergeAll(
+    AdminReservationsRpcHandlers.pipe(Layer.provide(host)),
+    CallerContextLive.pipe(
+      Layer.provide(
+        Layer.merge(
+          session,
+          Layer.mock(ReviewAccounts)({
+            isReviewAccount: () => Effect.succeed(false),
+          })
+        )
+      )
+    ),
+    layerCallerContextClient({
+      correlationId: crypto.randomUUID(),
+      locale: "cs-CZ",
+      clientAddress: Option.none(),
+      userAgent: Option.none(),
+      cookie: "__Secure-better-auth.session_token=synthetic-session",
+    })
+  );
+  const result = await Effect.runPromise(
+    makeClient().pipe(
+      Effect.flatMap((client) =>
+        Effect.result(
+          client("AdminReservations.getReservation", { reservationId })
+        )
+      ),
+      Effect.scoped,
+      Effect.provide(Layer.merge(layer, log.layer))
+    )
+  );
+  return {
+    result,
+    observedConfigKeys: config ? [...config.observedConfigKeys] : [],
+    lines: log.lines,
+  };
+};
+
+test("postHogHistoryConfig skips PostHog credentials on every installed preview marker while preserving ordinary reads", async () => {
+  const runtime = runtimeFor(1878, "api");
+  const markers = allPreviewMarkerCases(runtime);
+
+  await withAmbientEnv(usablePostHogSettings, async () => {
+    // Warm an ordinary config read first in the same process.
+    const ordinaryBefore = await Effect.service(
+      PostHogHistoryRuntimeConfig
+    ).pipe(Effect.provide(postHogHistoryConfig), Effect.runPromise);
+    expect(ordinaryBefore).toMatchObject({
+      apiKey: "synthetic-posthog-key",
+      environment: "production",
+      host: "https://eu.posthog.test",
+      projectId: "42",
+      serviceName: "deskohub-workspace",
+    });
+
+    for (const marker of markers) {
+      const observed = observingConfig({
+        ...usablePostHogSettings,
+        ...runtimeSettingsFor(runtime),
+      });
+      const explicitConfig = await Effect.service(
+        PostHogHistoryRuntimeConfig
+      ).pipe(
+        Effect.provide(
+          postHogHistoryConfig.pipe(
+            Layer.provide(Layer.merge(marker.layer, observed.layer))
+          )
+        ),
+        Effect.runPromise
+      );
+      expect(explicitConfig.apiKey, marker.name).toBeUndefined();
+      expect(explicitConfig.host, marker.name).toBeUndefined();
+      expect(explicitConfig.projectId, marker.name).toBeUndefined();
+      expect(
+        [...observed.observedConfigKeys].filter((key) =>
+          key.includes("POSTHOG")
+        ),
+        marker.name
+      ).toEqual([]);
+
+      // Also without an explicit ConfigProvider layer (ambient process.env usable).
+      const ambientConfig = await Effect.service(
+        PostHogHistoryRuntimeConfig
+      ).pipe(
+        Effect.provide(postHogHistoryConfig.pipe(Layer.provide(marker.layer))),
+        Effect.runPromise
+      );
+      expect(ambientConfig.apiKey, `${marker.name} (ambient)`).toBeUndefined();
+      expect(ambientConfig.host, `${marker.name} (ambient)`).toBeUndefined();
+      expect(
+        ambientConfig.projectId,
+        `${marker.name} (ambient)`
+      ).toBeUndefined();
+    }
+  });
+});
+
+test("AdminReservations.getReservation enforces unavailable PostHog history and zero credential reads on installed previews while preserving ordinary behavior and authority", async () => {
+  const runtime = runtimeFor(1878, "api");
+  const transport = makeRecordingTransport();
+  const ambientSettings: Settings = {
+    ...dotyposEnvironment,
+    ...usablePostHogSettings,
+    NEXI_API_ORIGIN: "https://nexi.invalid",
+    NEXI_API_KEY: "synthetic-nexi-key",
+  };
+
+  await withForbiddenGlobalFetch(async () => {
+    await withAmbientEnv(ambientSettings, async () => {
+      // Warm an ordinary AdminReservations.getReservation first in the same process.
+      const ordinary = await runRealGetReservation({
+        settings: ambientSettings,
+        transport: transport.layer,
+      });
+      expect(Result.isSuccess(ordinary.result)).toBe(true);
+      expect(
+        Result.isSuccess(ordinary.result) &&
+          ordinary.result.success?.timeline.map((item) => item.title)
+      ).toContain("Payment started");
+      expect(transport.postHogRequests).toHaveLength(1);
+      expect(transport.postHogRequests[0]?.authorization).toBe(
+        "Bearer synthetic-posthog-key"
+      );
+
+      const requestsAfterOrdinary = transport.requests.length;
+      const apiProviders = previewExternalProviders({
+        binding: bindingFor(runtime),
+        role: "api",
+        dotypos: makePreviewHarness("rpc-preview").dotypos,
+        checkoutPayment: "mock",
+      });
+      const fullPreview = Layer.merge(
+        apiProviders,
+        validTaskPublicationFor(runtime, "api")
+      );
+
+      for (const [label, marker] of [
+        ["PreviewExternalProviders alone", apiProviders],
+        ["full installed preview", fullPreview],
+      ] as const) {
+        const installed = await runRealGetReservation({
+          settings: {
+            ...ambientSettings,
+            ...runtimeSettingsFor(runtime),
+          },
+          hostServices: marker,
+          transport: transport.layer,
+        });
+        expect(Result.isSuccess(installed.result), label).toBe(true);
+        const detail = Result.isSuccess(installed.result)
+          ? installed.result.success
+          : null;
+        expect(detail, label).not.toBeNull();
+        expect(
+          detail?.timeline.map((item) => item.title),
+          label
+        ).not.toContain("Payment started");
+        expect(
+          installed.observedConfigKeys.filter((key) => key.includes("POSTHOG")),
+          label
+        ).toEqual([]);
+        expect(transport.requests.length, label).toBe(requestsAfterOrdinary);
+      }
+
+      // PreviewTaskPublication-only and malformed PreviewExternalProviders fail closed
+      // without reading PostHog credentials or touching the transport.
+      for (const marker of [
+        validTaskPublicationFor(runtime, "api"),
+        previewTaskPublication(undefined),
+        untypedPublication({ binding: bindingFor(runtime), role: "api" }),
+        forgedPublication(undefined),
+        previewExternalProviders(undefined),
+        forgedProviders(undefined),
+      ]) {
+        const failed = await runRealGetReservation({
+          settings: {
+            ...ambientSettings,
+            ...runtimeSettingsFor(runtime),
+          },
+          hostServices: marker,
+          transport: transport.layer,
+        });
+        expect(failed.result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "AdminReservationsUnavailable" },
+        });
+        expect(
+          failed.observedConfigKeys.filter((key) => key.includes("POSTHOG"))
+        ).toEqual([]);
+        expect(transport.requests.length).toBe(requestsAfterOrdinary);
+      }
+
+      // Misconfigured production stage on an installed preview fails closed
+      // without reading PostHog credentials or touching the transport.
+      const misconfiguredStage = await runRealGetReservation({
+        settings: {
+          ...runtimeSettingsFor(runtime),
+          ...ambientSettings,
+        },
+        hostServices: fullPreview,
+        transport: transport.layer,
+      });
+      expect(misconfiguredStage.result).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "AdminReservationsUnavailable" },
+      });
+      expect(
+        misconfiguredStage.observedConfigKeys.filter((key) =>
+          key.includes("POSTHOG")
+        )
+      ).toEqual([]);
+      expect(transport.requests.length).toBe(requestsAfterOrdinary);
+
+      // Ambient-only installed preview (no explicit ConfigProvider layer) also
+      // never falls back to ambient PostHog credentials or contacts PostHog.
+      const ambientOnlyPreview = await runRealGetReservation({
+        hostServices: fullPreview,
+        transport: transport.layer,
+      });
+      expect(ambientOnlyPreview.result).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "AdminReservationsUnavailable" },
+      });
+      expect(transport.requests.length).toBe(requestsAfterOrdinary);
+
+      // Authority is preserved on installed previews (no runtime permission expansion).
+      const customer = await runRealGetReservation({
+        caller: "customer",
+        settings: {
+          ...ambientSettings,
+          ...runtimeSettingsFor(runtime),
+        },
+        hostServices: fullPreview,
+        transport: transport.layer,
+      });
+      expect(customer.result).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "CallerForbidden" },
+      });
+      expect(customer.observedConfigKeys).toEqual([]);
+      expect(transport.requests.length).toBe(requestsAfterOrdinary);
+
+      const anonymous = await runRealGetReservation({
+        caller: "anonymous",
+        settings: {
+          ...ambientSettings,
+          ...runtimeSettingsFor(runtime),
+        },
+        hostServices: fullPreview,
+        transport: transport.layer,
+      });
+      expect(anonymous.result).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "CallerUnauthenticated" },
+      });
+      expect(anonymous.observedConfigKeys).toEqual([]);
+      expect(transport.requests.length).toBe(requestsAfterOrdinary);
+
+      // Ordinary host without PostHog credentials succeeds with durable timeline and zero PostHog fetches.
+      const unconfigured = await runRealGetReservation({
+        settings: {
+          ...dotyposEnvironment,
+          NEXI_API_ORIGIN: "https://nexi.invalid",
+          NEXI_API_KEY: "synthetic-nexi-key",
+        },
+        transport: transport.layer,
+      });
+      expect(Result.isSuccess(unconfigured.result)).toBe(true);
+      expect(
+        Result.isSuccess(unconfigured.result) &&
+          unconfigured.result.success?.timeline.map((item) => item.title)
+      ).not.toContain("Payment started");
+      expect(transport.postHogRequests).toHaveLength(1);
+
+      // Ordinary host with PostHog credentials still fetches after installed preview runs.
+      const ordinaryAfter = await runRealGetReservation({
+        settings: ambientSettings,
+        transport: transport.layer,
+      });
+      expect(Result.isSuccess(ordinaryAfter.result)).toBe(true);
+      expect(
+        Result.isSuccess(ordinaryAfter.result) &&
+          ordinaryAfter.result.success?.timeline.map((item) => item.title)
+      ).toContain("Payment started");
+      expect(transport.postHogRequests).toHaveLength(2);
+    });
+  });
 });

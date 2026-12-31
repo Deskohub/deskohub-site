@@ -49,6 +49,15 @@ const fromWire = (
       : Temporal.Instant.from(settlement.refundedAt),
 });
 
+/** The FIO movements recorded against one order read from a connected Workspace backend client. */
+export const listFioOrderMovementsFromBackend = (
+  client: WorkspaceRpcClient,
+  orderId: OrderId
+) =>
+  client
+    .listFioOrderMovements({ orderId })
+    .pipe(Effect.map((rows) => rows.map(fromWire)));
+
 /** The FIO movements recorded against one order. */
 export const listFioOrderMovements = (
   locale: SupportedLocale,
@@ -59,10 +68,7 @@ export const listFioOrderMovements = (
     Effect.flatMap(FioPaymentSettlementRepository, (settlements) =>
       settlements.listForOrder(orderId)
     ).pipe(Effect.provide(administrationFioSettlements)),
-    (client) =>
-      client
-        .listFioOrderMovements({ orderId })
-        .pipe(Effect.map((rows) => rows.map(fromWire)))
+    (client) => listFioOrderMovementsFromBackend(client, orderId)
   );
 
 /** One page of a staff FIO queue read from a connected Workspace backend client. */
@@ -88,6 +94,29 @@ export const listFioSettlementQueue = (
   );
 
 /**
+ * Records a manual FIO refund through a connected Workspace backend client. A
+ * remote refusal comes back as the local error, so the action's copy reads both
+ * alike, and the backend's cache tags expire here.
+ */
+export const recordFioManualRefundFromBackend = (
+  client: WorkspaceRpcClient,
+  settlementId: string
+) =>
+  client.recordFioManualRefund({ settlementId }).pipe(
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map((result) => ({
+      orderId:
+        result.orderId === undefined
+          ? null
+          : orderIdSchema.make(result.orderId),
+      refundedAt: result.refundedAt,
+    })),
+    Effect.catchTag("FioRefundUnavailable", () =>
+      Effect.fail(new FioRefundUnavailable())
+    )
+  );
+
+/**
  * Records a manual FIO refund where the transport places it. A remote
  * refusal comes back as the local error, so the action's copy reads both
  * alike, and the backend's cache tags expire here.
@@ -101,18 +130,5 @@ export const recordFioManualRefund = (
     recordLocalFioManualRefund(settlementId).pipe(
       Effect.provide(administrationFioSettlements)
     ),
-    (client) =>
-      client.recordFioManualRefund({ settlementId }).pipe(
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.map((result) => ({
-          orderId:
-            result.orderId === undefined
-              ? null
-              : orderIdSchema.make(result.orderId),
-          refundedAt: result.refundedAt,
-        })),
-        Effect.catchTag("FioRefundUnavailable", () =>
-          Effect.fail(new FioRefundUnavailable())
-        )
-      )
+    (client) => recordFioManualRefundFromBackend(client, settlementId)
   );

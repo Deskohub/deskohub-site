@@ -18,7 +18,7 @@ import {
   type AdministrationReservationListInput,
   AdministrationService,
 } from "./administration.service";
-import { bookingListQuery } from "./booking-list-query";
+import { type BookingListQuery, bookingListQuery } from "./booking-list-query";
 import type { AdminDotyposCustomer } from "./customer-identity";
 import {
   type CustomerListQuery,
@@ -36,13 +36,20 @@ import {
   readAdministrationCustomerReservationActivityRemote,
 } from "./customer-transport.server";
 import { formatAdministrationDateTime } from "./formatters";
-import { operationListQuery } from "./operation-list-query";
-import { orderListQuery } from "./order-list-query";
+import {
+  type OperationListQuery,
+  operationListQuery,
+} from "./operation-list-query";
+import { type OrderListQuery, orderListQuery } from "./order-list-query";
 import {
   listPaymentOperations,
+  listPaymentOperationsRemote,
   listPaymentOrders,
+  listPaymentOrdersRemote,
   loadPaymentOperation,
+  loadPaymentOperationRemote,
   loadPaymentOrder,
+  loadPaymentOrderRemote,
 } from "./payment-administration-transport.server";
 import {
   type ReservationListQuery,
@@ -53,12 +60,17 @@ import {
   countAdministrationReservationsNeedingStaff,
   countAdministrationReservationsNeedingStaffRemote,
   listAdministrationBookings,
+  listAdministrationBookingsRemote,
   listAdministrationReservations,
   listAdministrationReservationsRemote,
   loadAdministrationBookingBreadcrumb,
+  loadAdministrationBookingBreadcrumbRemote,
   loadAdministrationBookingDetail,
+  loadAdministrationBookingDetailRemote,
   loadAdministrationReservationDetail,
+  loadAdministrationReservationDetailRemote,
   loadAdministrationReservationProduct,
+  loadAdministrationReservationProductRemote,
   readAdministrationOverview,
   readAdministrationOverviewRemote,
   readAdministrationReservationActivity,
@@ -99,14 +111,36 @@ const runAdministrationService = <A, E>(
     A,
     E | AdministrationRecordNotFound,
     AdministrationService | CurrentAdministrator
-  >
-) => runAdministrationPage(operation, read, AdministrationService.Live);
+  >,
+  installed?: {
+    readonly locale: Locale;
+    readonly query: (
+      client: WorkspaceRpcClient
+    ) => Effect.Effect<NoInfer<A>, unknown>;
+  }
+) =>
+  runAdministrationPage(operation, read, AdministrationService.Live, installed);
 
 /** Fails as not found where a read answers null. */
 const found = <A>(value: A | null) =>
   value === null
     ? Effect.fail(new AdministrationRecordNotFound())
     : Effect.succeed(value);
+
+/**
+ * Splits a single guarded installed list read into separate filter and result
+ * promises so awaiting only one projection does not surface an unhandled
+ * rejection on the sibling while both still reject when awaited.
+ */
+const splitInstalledPage = <Q, R>(
+  loaded: Promise<{ readonly query: Q; readonly result: R }>
+) => {
+  const query = loaded.then((page) => page.query);
+  const result = loaded.then((page) => page.result);
+  void query.catch(() => undefined);
+  void result.catch(() => undefined);
+  return { query, result };
+};
 
 /** The Overview's local source, read once per request. */
 const loadAdministrationOverviewSource = cache(() =>
@@ -238,6 +272,12 @@ export const loadAdministrationReservation = cache((id: string) =>
       return yield* found(
         yield* loadAdministrationReservationDetail(locale, reservationId)
       );
+    }),
+    Effect.fn(function* (client) {
+      const reservationId = yield* decodeWorkspaceReservationRouteId(id);
+      return yield* found(
+        yield* loadAdministrationReservationDetailRemote(reservationId)(client)
+      );
     })
   )
 );
@@ -249,11 +289,18 @@ export const loadAdministrationReservationBreadcrumbLabel = cache(
       (requestLocale) =>
         Effect.flatMap(decodeWorkspaceReservationRouteId(id), (reservationId) =>
           loadAdministrationReservationProduct(requestLocale, reservationId)
+        ),
+      (client) =>
+        Effect.flatMap(decodeWorkspaceReservationRouteId(id), (reservationId) =>
+          loadAdministrationReservationProductRemote(reservationId)(client)
         )
     );
     return product && getAdministrationReservationProductTitle(product, locale);
   }
 );
+
+const parseBookingFilters = (searchParams: AdministrationSearchParams) =>
+  Effect.promise(() => searchParams).pipe(Effect.map(bookingListQuery.parse));
 
 const getAdministrationBookingListInput = async (
   searchParams: AdministrationSearchParams
@@ -268,9 +315,35 @@ const loadAdministrationBookingList = async (
   );
 };
 
+interface InstalledBookingsPage {
+  readonly query: BookingListQuery;
+  readonly result: Effect.Success<
+    ReturnType<WorkspaceRpcClient["listAdministrationBookings"]>
+  >;
+}
+
+const loadInstalledAdministrationBookingsPage = (
+  searchParams: AdministrationSearchParams
+) =>
+  runAdministration<InstalledBookingsPage, never>(
+    "administration.bookings",
+    () => Effect.fail(new AdministrationRecordNotFound()),
+    Effect.fn(function* (client: WorkspaceRpcClient) {
+      const query = yield* parseBookingFilters(searchParams);
+      const result = yield* listAdministrationBookingsRemote(query)(client);
+      return { query, result };
+    })
+  );
+
 export const loadAdministrationBookingsPage = (
   searchParams: AdministrationSearchParams
 ) => {
+  if (currentPreviewFrontendRequest() !== undefined) {
+    const { query: input, result } = splitInstalledPage(
+      loadInstalledAdministrationBookingsPage(searchParams)
+    );
+    return { input, result };
+  }
   const input = getAdministrationBookingListInput(searchParams);
   return { input, result: loadAdministrationBookingList(input) };
 };
@@ -283,6 +356,12 @@ export const loadAdministrationBooking = cache((id: string) =>
       return yield* found(
         yield* loadAdministrationBookingDetail(locale, bookingId)
       );
+    }),
+    Effect.fn(function* (client) {
+      const bookingId = yield* decodeDotyposReservationRouteId(id);
+      return yield* found(
+        yield* loadAdministrationBookingDetailRemote(bookingId)(client)
+      );
     })
   )
 );
@@ -294,6 +373,10 @@ export const loadAdministrationBookingBreadcrumbLabel = cache(
       (requestLocale) =>
         Effect.flatMap(decodeDotyposReservationRouteId(id), (bookingId) =>
           loadAdministrationBookingBreadcrumb(requestLocale, bookingId)
+        ),
+      (client) =>
+        Effect.flatMap(decodeDotyposReservationRouteId(id), (bookingId) =>
+          loadAdministrationBookingBreadcrumbRemote(bookingId)(client)
         )
     );
     return breadcrumb
@@ -456,6 +539,9 @@ export const loadAdministrationCustomerBreadcrumbLabel = cache(
   }
 );
 
+const parseOrderRange = (searchParams: AdministrationSearchParams) =>
+  Effect.promise(() => searchParams).pipe(Effect.map(orderListQuery.parse));
+
 const getAdministrationOrderRange = async (
   searchParams: AdministrationSearchParams
 ) => orderListQuery.parse(await searchParams);
@@ -475,9 +561,39 @@ const loadAdministrationOrderList = async (
   );
 };
 
+interface InstalledOrdersPage {
+  readonly query: OrderListQuery;
+  readonly result: Effect.Success<
+    ReturnType<ReturnType<typeof listPaymentOrdersRemote>>
+  >;
+}
+
+const loadInstalledAdministrationOrdersPage = (
+  searchParams: AdministrationSearchParams
+) =>
+  runAdministration<InstalledOrdersPage, never>(
+    "administration.orders",
+    () => Effect.fail(new AdministrationRecordNotFound()),
+    Effect.fn(function* (client: WorkspaceRpcClient) {
+      const query = yield* parseOrderRange(searchParams);
+      const result = yield* listPaymentOrdersRemote({
+        fromTime: query.fromTime,
+        toTime: query.toTime,
+        maxRecords: 50,
+      })(client);
+      return { query, result };
+    })
+  );
+
 export const loadAdministrationOrdersPage = (
   searchParams: AdministrationSearchParams
 ) => {
+  if (currentPreviewFrontendRequest() !== undefined) {
+    const { query: range, result } = splitInstalledPage(
+      loadInstalledAdministrationOrdersPage(searchParams)
+    );
+    return { range, result };
+  }
   const range = getAdministrationOrderRange(searchParams);
   return { range, result: loadAdministrationOrderList(range) };
 };
@@ -488,9 +604,19 @@ export const loadAdministrationOrder = cache(async (orderId: string) => {
     "administration.order",
     Effect.flatMap(decodeNexiOrderRouteId(orderId), (decodedOrderId) =>
       loadPaymentOrder(locale, decodedOrderId)
-    )
+    ),
+    {
+      locale,
+      query: (client) =>
+        Effect.flatMap(decodeNexiOrderRouteId(orderId), (decodedOrderId) =>
+          loadPaymentOrderRemote(decodedOrderId)(client)
+        ),
+    }
   );
 });
+
+const parseOperationFilters = (searchParams: AdministrationSearchParams) =>
+  Effect.promise(() => searchParams).pipe(Effect.map(operationListQuery.parse));
 
 const getAdministrationOperationListInput = async (
   searchParams: AdministrationSearchParams
@@ -513,9 +639,41 @@ const loadAdministrationOperationList = async (
   );
 };
 
+interface InstalledOperationsPage {
+  readonly query: OperationListQuery;
+  readonly result: Effect.Success<
+    ReturnType<ReturnType<typeof listPaymentOperationsRemote>>
+  >;
+}
+
+const loadInstalledAdministrationOperationsPage = (
+  searchParams: AdministrationSearchParams
+) =>
+  runAdministration<InstalledOperationsPage, never>(
+    "administration.operations",
+    () => Effect.fail(new AdministrationRecordNotFound()),
+    Effect.fn(function* (client: WorkspaceRpcClient) {
+      const query = yield* parseOperationFilters(searchParams);
+      const result = yield* listPaymentOperationsRemote({
+        fromTime: query.fromTime,
+        toTime: query.toTime,
+        maxRecords: 100,
+        channel: query.channel,
+        operationType: query.operationType,
+      })(client);
+      return { query, result };
+    })
+  );
+
 export const loadAdministrationOperationsPage = (
   searchParams: AdministrationSearchParams
 ) => {
+  if (currentPreviewFrontendRequest() !== undefined) {
+    const { query: criteria, result } = splitInstalledPage(
+      loadInstalledAdministrationOperationsPage(searchParams)
+    );
+    return { criteria, result };
+  }
   const criteria = getAdministrationOperationListInput(searchParams);
   return { criteria, result: loadAdministrationOperationList(criteria) };
 };
@@ -528,7 +686,16 @@ export const loadAdministrationOperation = cache(
       Effect.flatMap(
         decodeNexiOperationRouteId(operationId),
         (decodedOperationId) => loadPaymentOperation(locale, decodedOperationId)
-      )
+      ),
+      {
+        locale,
+        query: (client) =>
+          Effect.flatMap(
+            decodeNexiOperationRouteId(operationId),
+            (decodedOperationId) =>
+              loadPaymentOperationRemote(decodedOperationId)(client)
+          ),
+      }
     );
   }
 );

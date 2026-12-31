@@ -1,4 +1,3 @@
-import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
 import { AdministrationInvoiceId } from "@deskohub/workspace-admin-api";
 import { AdministrationListSourceUnavailableError } from "@deskohub/workspace-domain/features/administration/provider-read-policy";
 import {
@@ -9,8 +8,7 @@ import {
   AdminReservationsUnavailable,
   AdminReservationWithdrawalNotFound,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer } from "effect";
 import { answerUnavailable } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -30,10 +28,7 @@ import {
 import { getAdministrationReservationOverview } from "./administration-overview-reads";
 import { currentAdministrationProvenance } from "./administration-provenance";
 import { AdministrationReservationReads } from "./administration-reservation-reads.service";
-import {
-  PostHogHistoryRuntimeConfig,
-  PostHogReservationHistory,
-} from "./posthog-reservation-history";
+import { postHogReservationHistory } from "./posthog-history-config";
 import {
   ReservationAccessAdministration,
   ReservationAccessAdministrationError,
@@ -47,52 +42,12 @@ import {
   retryReservationWithdrawal,
 } from "./reservation-withdrawal-settlement";
 
-/** PostHog history settings, each optional: without them history reads as unavailable. */
-export const postHogHistoryConfig = Layer.effect(
-  PostHogHistoryRuntimeConfig,
-  Effect.gen(function* () {
-    const optional = (name: string) =>
-      Config.option(Config.String(name)).pipe(
-        Config.map(Option.getOrUndefined)
-      );
-    const { apiKey, host, projectId, stage, vercelEnvironment, serviceName } =
-      yield* Config.all({
-        apiKey: optional("POSTHOG_API_KEY"),
-        host: optional("POSTHOG_API_HOST"),
-        projectId: Config.option(
-          Config.schema(PostHogProjectId, "POSTHOG_PROJECT_ID")
-        ).pipe(Config.map(Option.getOrUndefined)),
-        // The stage the container serves, else Vercel's, as telemetry names it.
-        stage: Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-          Config.withDefault("")
-        ),
-        vercelEnvironment: Config.String("VERCEL_ENV").pipe(
-          Config.withDefault("")
-        ),
-        serviceName: Config.String("POSTHOG_SERVICE_NAME").pipe(
-          Config.withDefault("deskohub-workspace")
-        ),
-      });
-    return {
-      environment: stage || vercelEnvironment || "development",
-      serviceName,
-      ...(apiKey !== undefined && { apiKey }),
-      ...(host !== undefined && { host }),
-      ...(projectId !== undefined && { projectId }),
-    };
-  })
-);
-
 /** Everything the reads need beyond the database, built on each call. */
 export const administrationReservationReadSources =
   AdministrationReservationReads.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        PostHogReservationHistory.Default.pipe(
-          Layer.provide(
-            Layer.merge(postHogHistoryConfig, FetchHttpClient.layer)
-          )
-        ),
+        postHogReservationHistory,
         paymentAdministrationPerCall,
         ReservationAuthorDirectory.Default,
         WorkspaceReservationRepository.Default,

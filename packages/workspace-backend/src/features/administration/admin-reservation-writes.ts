@@ -1,9 +1,9 @@
 import { Effect, Layer } from "effect";
 import { WorkspaceServerAnalyticsLayer } from "../../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceEmailLayer } from "../../shared/backend/config/email.config";
-import { WorkspaceIgloohomeLayer } from "../../shared/backend/config/igloohome.config";
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { ContainerIgloohome } from "../../shared/container-igloohome";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { CustomerAccountContactService } from "../account/backend/customer-account-contact.service";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
@@ -103,7 +103,7 @@ const reservationAccess = ReservationAccessService.Default.pipe(
   Layer.provide(
     Layer.merge(
       ReservationAccessRepository.WithSecureRandom,
-      WorkspaceIgloohomeLayer
+      ContainerIgloohome
     )
   )
 );

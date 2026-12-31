@@ -329,12 +329,14 @@ AdministrationService.Live = Layer.effect(
 
 const {
   loadAdministrationReservationsPage,
-  loadAdministrationBookingsPage,
   loadAdministrationOverview,
   loadAdministrationReservationActivity,
   loadAdministrationReservationAttention,
   loadAdministrationReservationOverview,
 } = await import("./page-data.server");
+const { runAdministrationPage } = await import(
+  "@/features/administrators/server/administration-request.server"
+);
 
 const pageOutcome = async <A>(load: () => Promise<A>) => {
   try {
@@ -826,10 +828,14 @@ describe("installed administration overview reads", () => {
     const preview = await openAdminPreview();
     const nonOptedIn = await runInInstalledPreview(
       preview,
-      "/en-US/admin/bookings",
+      `/en-US/admin/orders/${reservationId}`,
       () =>
-        pageOutcome(
-          () => loadAdministrationBookingsPage(Promise.resolve({})).result
+        pageOutcome(() =>
+          runAdministrationPage(
+            "administration.overview",
+            Effect.succeed(localOverview),
+            Layer.empty
+          )
         )
     );
     expect(nonOptedIn).toEqual({ kind: "not-found" });

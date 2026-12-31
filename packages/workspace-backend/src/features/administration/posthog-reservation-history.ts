@@ -10,6 +10,7 @@ import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features
 import { parseInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { previewHostConfiguration } from "../../shared/preview-host-configuration";
 import type { AdministrationTimelineItem } from "./administration-reservation-reads";
 
 const lifecycleEventSchema = Schema.Literals(reservationLifecycleEvents);
@@ -87,6 +88,10 @@ export type ReservationHistoryResult =
     }
   | { readonly kind: "unavailable" };
 
+const unavailableReservationHistory: ReservationHistoryResult = {
+  kind: "unavailable",
+};
+
 export type PostHogHistoryConfig = {
   readonly apiKey?: string;
   readonly environment: string;
@@ -130,73 +135,81 @@ export class PostHogReservationHistory extends Context.Service<
     ) => Effect.Effect<ReservationHistoryResult>;
   }
 >()("@deskohub-workspace/administration/PostHogReservationHistory") {
+  /** Always answers unavailable without reading credentials or contacting PostHog. */
+  static Unavailable = Layer.succeed(this, {
+    load: () => Effect.succeed(unavailableReservationHistory),
+  });
+
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
+      const installedAtBuild =
+        previewHostConfiguration(yield* Effect.context<never>()) !== undefined;
       const config = yield* PostHogHistoryRuntimeConfig;
       const httpClient = yield* HttpClient.HttpClient;
 
-      const load = Effect.fn("PostHogReservationHistory.load")(
-        (workspaceReservationId: WorkspaceReservationId) => {
-          if (!config.apiKey || !config.host || !config.projectId) {
-            return Effect.succeed({
-              kind: "unavailable",
-            } as const satisfies ReservationHistoryResult);
-          }
-
-          const request = HttpClientRequest.post(
-            `${config.host.replace(/\/$/, "")}/api/projects/${encodeURIComponent(config.projectId)}/query/`
-          ).pipe(
-            HttpClientRequest.setHeaders({
-              Authorization: `Bearer ${config.apiKey}`,
-              "Content-Type": "application/json",
-            }),
-            HttpClientRequest.bodyJsonUnsafe({
-              query: {
-                kind: "HogQLQuery",
-                query: reservationHistoryQuery,
-                values: {
-                  environment: config.environment,
-                  reservationId: workspaceReservationId,
-                  serviceName: config.serviceName,
-                },
-              },
-              refresh: "blocking",
-            })
-          );
-
-          return httpClient.execute(request).pipe(
-            Effect.flatMap(HttpClientResponse.filterStatusOk),
-            Effect.flatMap(
-              HttpClientResponse.schemaBodyJson(postHogHistoryResponseSchema)
-            ),
-            Effect.map(({ results }) => ({
-              kind: "available" as const,
-              items: results.flatMap(([event, occurredAt, uuid]) =>
-                normalizePostHogTimestamp(occurredAt).pipe(
-                  Option.map((normalizedTime) => ({
-                    id: `posthog-${uuid}`,
-                    ...eventPresentation[event],
-                    occurredAt: normalizedTime,
-                  })),
-                  Option.toArray
-                )
-              ),
-            })),
-            Effect.timeout("5 seconds"),
-            Effect.catch((cause) =>
-              Effect.logWarning("Additional reservation history unavailable", {
-                cause,
-                workspaceReservationId,
-              }).pipe(
-                Effect.as({
-                  kind: "unavailable",
-                } as const satisfies ReservationHistoryResult)
-              )
-            )
-          );
+      const load = Effect.fn("PostHogReservationHistory.load")(function* (
+        workspaceReservationId: WorkspaceReservationId
+      ) {
+        if (
+          installedAtBuild ||
+          previewHostConfiguration(yield* Effect.context<never>()) !==
+            undefined ||
+          !config.apiKey ||
+          !config.host ||
+          !config.projectId
+        ) {
+          return unavailableReservationHistory;
         }
-      );
+
+        const request = HttpClientRequest.post(
+          `${config.host.replace(/\/$/, "")}/api/projects/${encodeURIComponent(config.projectId)}/query/`
+        ).pipe(
+          HttpClientRequest.setHeaders({
+            Authorization: `Bearer ${config.apiKey}`,
+            "Content-Type": "application/json",
+          }),
+          HttpClientRequest.bodyJsonUnsafe({
+            query: {
+              kind: "HogQLQuery",
+              query: reservationHistoryQuery,
+              values: {
+                environment: config.environment,
+                reservationId: workspaceReservationId,
+                serviceName: config.serviceName,
+              },
+            },
+            refresh: "blocking",
+          })
+        );
+
+        return yield* httpClient.execute(request).pipe(
+          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap(
+            HttpClientResponse.schemaBodyJson(postHogHistoryResponseSchema)
+          ),
+          Effect.map(({ results }) => ({
+            kind: "available" as const,
+            items: results.flatMap(([event, occurredAt, uuid]) =>
+              normalizePostHogTimestamp(occurredAt).pipe(
+                Option.map((normalizedTime) => ({
+                  id: `posthog-${uuid}`,
+                  ...eventPresentation[event],
+                  occurredAt: normalizedTime,
+                })),
+                Option.toArray
+              )
+            ),
+          })),
+          Effect.timeout("5 seconds"),
+          Effect.catch((cause) =>
+            Effect.logWarning("Additional reservation history unavailable", {
+              cause,
+              workspaceReservationId,
+            }).pipe(Effect.as(unavailableReservationHistory))
+          )
+        );
+      });
 
       return { load };
     })

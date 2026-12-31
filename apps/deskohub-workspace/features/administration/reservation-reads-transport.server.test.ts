@@ -2,7 +2,10 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposReservationIdSchema,
+} from "@deskohub/dotypos";
 import {
   AdminReservationListRequest,
   AdminReservationsUnavailable,
@@ -50,6 +53,12 @@ type ReservationReadsClient = Pick<
   | "countAdministrationReservationsNeedingRefund"
   | "getAdministrationReservationActivity"
   | "listAdministrationReservations"
+  | "getAdministrationReservation"
+  | "getAdministrationReservationProduct"
+  | "findAdministrationReservationId"
+  | "listAdministrationBookings"
+  | "getAdministrationBooking"
+  | "getAdministrationBookingBreadcrumb"
 >;
 
 const remoteCalls: Array<{
@@ -122,6 +131,33 @@ const fakeClient: ReservationReadsClient = {
       payload: validated,
     });
     return remoteList;
+  },
+  getAdministrationReservation: (payload) => {
+    remoteCalls.push({ name: "getAdministrationReservation", payload });
+    return Effect.succeed(null);
+  },
+  getAdministrationReservationProduct: (payload) => {
+    remoteCalls.push({ name: "getAdministrationReservationProduct", payload });
+    return Effect.succeed({ kind: "meeting-room" as const });
+  },
+  findAdministrationReservationId: (payload) => {
+    remoteCalls.push({ name: "findAdministrationReservationId", payload });
+    return Effect.succeed(reservationId);
+  },
+  listAdministrationBookings: (payload) => {
+    remoteCalls.push({ name: "listAdministrationBookings", payload });
+    return Effect.succeed({ items: [], page: 1, pageCount: 1, total: 0 });
+  },
+  getAdministrationBooking: (payload) => {
+    remoteCalls.push({ name: "getAdministrationBooking", payload });
+    return Effect.succeed(null);
+  },
+  getAdministrationBookingBreadcrumb: (payload) => {
+    remoteCalls.push({ name: "getAdministrationBookingBreadcrumb", payload });
+    return Effect.succeed({
+      startsAt: "2026-08-11T09:00:00Z",
+      tableName: "Desk 1",
+    });
   },
 };
 
@@ -288,8 +324,14 @@ AdministrationService.Live = Layer.effect(
 const {
   countAdministrationReservationsNeedingStaff,
   countAdministrationReservationsNeedingStaffRemote,
+  findAdministrationReservationIdRemote,
+  listAdministrationBookingsRemote,
   listAdministrationReservations,
   listAdministrationReservationsRemote,
+  loadAdministrationBookingBreadcrumbRemote,
+  loadAdministrationBookingDetailRemote,
+  loadAdministrationReservationDetailRemote,
+  loadAdministrationReservationProductRemote,
   readAdministrationOverview,
   readAdministrationOverviewRemote,
   readAdministrationReservationActivity,
@@ -515,5 +557,55 @@ describe("reservation reads transport", () => {
         )
       )
     ).toEqual(reservationPageFixture);
+
+    const bookingId = DotyposReservationIdSchema.make("booking-transport-1");
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          loadAdministrationReservationDetailRemote(reservationId)
+        )
+      )
+    ).toBeNull();
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          loadAdministrationReservationProductRemote(reservationId)
+        )
+      )
+    ).toEqual({ kind: "meeting-room" });
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          findAdministrationReservationIdRemote("lookup-id")
+        )
+      )
+    ).toBe(reservationId);
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          listAdministrationBookingsRemote({ date: "2026-08-11" })
+        )
+      )
+    ).toEqual({ items: [], page: 1, pageCount: 1, total: 0 });
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          loadAdministrationBookingDetailRemote(bookingId)
+        )
+      )
+    ).toBeNull();
+    expect(
+      await Effect.runPromise(
+        withAdministrationBackend(
+          "en-US",
+          loadAdministrationBookingBreadcrumbRemote(bookingId)
+        )
+      )
+    ).toEqual({ startsAt: "2026-08-11T09:00:00Z", tableName: "Desk 1" });
   });
 });

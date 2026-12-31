@@ -133,6 +133,22 @@ export const exportAdministrationReservations = (
     (client) => client.exportAdministrationReservations(input)
   );
 
+/** Remote read for one reservation with everything its page shows; null when absent. */
+export const loadAdministrationReservationDetailRemote =
+  (reservationId: WorkspaceReservationId) => (client: WorkspaceRpcClient) =>
+    client.getAdministrationReservation({ reservationId }).pipe(
+      Effect.map(
+        (detail) =>
+          detail && {
+            ...detail,
+            dotyposCancellation: detail.dotyposCancellation ?? null,
+            restorationOwed: detail.restorationOwed ?? null,
+            unsettledPayments: detail.unsettledPayments ?? [],
+            orders: detail.orders.map(orderFromWire),
+          }
+      )
+    );
+
 /** One reservation with everything its page shows; null when absent. */
 export const loadAdministrationReservationDetail = (
   locale: SupportedLocale,
@@ -141,20 +157,13 @@ export const loadAdministrationReservationDetail = (
   withAdministrationTransport(
     locale,
     locally((administration) => administration.loadReservation(reservationId)),
-    (client) =>
-      client.getAdministrationReservation({ reservationId }).pipe(
-        Effect.map(
-          (detail) =>
-            detail && {
-              ...detail,
-              dotyposCancellation: detail.dotyposCancellation ?? null,
-              restorationOwed: detail.restorationOwed ?? null,
-              unsettledPayments: detail.unsettledPayments ?? [],
-              orders: detail.orders.map(orderFromWire),
-            }
-        )
-      )
+    loadAdministrationReservationDetailRemote(reservationId)
   );
+
+/** Remote read for the product a reservation's breadcrumb names; null when absent. */
+export const loadAdministrationReservationProductRemote =
+  (reservationId: WorkspaceReservationId) => (client: WorkspaceRpcClient) =>
+    client.getAdministrationReservationProduct({ reservationId });
 
 /** The product a reservation's breadcrumb names; null when absent. */
 export const loadAdministrationReservationProduct = (
@@ -166,8 +175,13 @@ export const loadAdministrationReservationProduct = (
     locally((administration) =>
       administration.loadReservationProduct(reservationId)
     ),
-    (client) => client.getAdministrationReservationProduct({ reservationId })
+    loadAdministrationReservationProductRemote(reservationId)
   );
+
+/** Remote read for the reservation an administrator's identifier names; null when none. */
+export const findAdministrationReservationIdRemote =
+  (identifier: string) => (client: WorkspaceRpcClient) =>
+    client.findAdministrationReservationId({ identifier });
 
 /** The reservation an administrator's identifier names; null when none. */
 export const findAdministrationReservationId = (
@@ -177,8 +191,13 @@ export const findAdministrationReservationId = (
   withAdministrationTransport(
     locale,
     locally((administration) => administration.findReservationId(identifier)),
-    (client) => client.findAdministrationReservationId({ identifier })
+    findAdministrationReservationIdRemote(identifier)
   );
+
+/** Remote read for one page of a day's Dotypos bookings. */
+export const listAdministrationBookingsRemote =
+  (input: AdministrationBookingListInput) => (client: WorkspaceRpcClient) =>
+    client.listAdministrationBookings(input);
 
 /** One page of a day's Dotypos bookings. */
 export const listAdministrationBookings = (
@@ -188,8 +207,13 @@ export const listAdministrationBookings = (
   withAdministrationTransport(
     locale,
     locally((administration) => administration.listBookings(input)),
-    (client) => client.listAdministrationBookings(input)
+    listAdministrationBookingsRemote(input)
   );
+
+/** Remote read for one Dotypos booking; null when absent. */
+export const loadAdministrationBookingDetailRemote =
+  (bookingId: DotyposReservationId) => (client: WorkspaceRpcClient) =>
+    client.getAdministrationBooking({ bookingId });
 
 /** One Dotypos booking; null when absent. */
 export const loadAdministrationBookingDetail = (
@@ -199,8 +223,13 @@ export const loadAdministrationBookingDetail = (
   withAdministrationTransport(
     locale,
     locally((administration) => administration.loadBooking(bookingId)),
-    (client) => client.getAdministrationBooking({ bookingId })
+    loadAdministrationBookingDetailRemote(bookingId)
   );
+
+/** Remote read for what a booking's breadcrumb names it by; null when absent. */
+export const loadAdministrationBookingBreadcrumbRemote =
+  (bookingId: DotyposReservationId) => (client: WorkspaceRpcClient) =>
+    client.getAdministrationBookingBreadcrumb({ bookingId });
 
 /** What a booking's breadcrumb names it by; null when absent. */
 export const loadAdministrationBookingBreadcrumb = (
@@ -212,5 +241,5 @@ export const loadAdministrationBookingBreadcrumb = (
     locally((administration) =>
       administration.loadBookingBreadcrumb(bookingId)
     ),
-    (client) => client.getAdministrationBookingBreadcrumb({ bookingId })
+    loadAdministrationBookingBreadcrumbRemote(bookingId)
   );

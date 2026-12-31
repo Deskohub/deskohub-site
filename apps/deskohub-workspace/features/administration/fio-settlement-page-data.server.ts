@@ -8,6 +8,7 @@ import { orderIdSchema } from "@/features/order/order";
 import {
   type FioStaffQueue,
   listFioOrderMovements,
+  listFioOrderMovementsFromBackend,
   listFioSettlementQueue,
   listFioSettlementQueueFromBackend,
 } from "./fio-settlement-transport.server";
@@ -23,7 +24,12 @@ export const loadAdministrationFioMovements = cache(async (id: string) => {
   return runAdministrationPage(
     "administration.fio-order-movements",
     listFioOrderMovements(locale, orderId.value),
-    Layer.empty
+    Layer.empty,
+    {
+      locale,
+      query: (client) =>
+        listFioOrderMovementsFromBackend(client, orderId.value),
+    }
   );
 });
 
