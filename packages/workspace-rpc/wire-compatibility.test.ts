@@ -2698,6 +2698,49 @@ const successValues = {
   ],
   "Account.savedLocalePreference": ["en-US", null],
   "Account.isSignedIn": [true, false],
+  "Account.page": [
+    { result: { kind: "unauthenticated" }, invalidated: [] },
+    { result: { kind: "unavailable" }, invalidated: [] },
+    {
+      result: {
+        kind: "linked",
+        email: adminEmail,
+        profile: {
+          firstName: "Fixture",
+          lastName: null,
+          phone: null,
+          billing: null,
+        },
+        avatar: { kind: "hidden" },
+        deletion: "offered",
+        referralsEnabled: false,
+        localePreference: "cs-CZ",
+        history: {
+          kind: "available",
+          groups: {
+            current: [
+              {
+                id: "fixture-visit",
+                product: { kind: "table" },
+                status: "confirmed",
+                startsAt: "2099-03-04T15:00:00Z",
+                endsAt: "2099-03-04T18:00:00Z",
+                seats: 4,
+                settlement: "paid",
+                withdrawal: {
+                  eligible: true,
+                  periodEndsAt: "2099-03-04T14:00:00Z",
+                },
+              },
+            ],
+            past: [],
+            unavailable: [],
+          },
+        },
+      },
+      invalidated: [],
+    },
+  ],
   "AccountDataExport.availability": [undefined],
   "AccountDataExport.snapshot": [
     {
@@ -4052,6 +4095,11 @@ const getCallSample = (tag: string) => {
     case "Account.savedLocalePreference":
       return {
         request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "Account.page":
+      return {
+        request: { referralCode: "INVITE" },
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
     case "AccountDataExport.availability":

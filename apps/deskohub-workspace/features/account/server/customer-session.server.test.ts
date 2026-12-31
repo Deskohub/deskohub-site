@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
@@ -28,10 +28,11 @@ import {
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
 import { APIError } from "better-auth";
-import { Effect, Layer, Logger, Predicate, Redacted } from "effect";
+import { Effect, Fiber, Layer, Logger, Predicate, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { RpcServer } from "effect/rpc";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { createElement } from "react";
 import { prerender } from "react-dom/static";
 import {
@@ -135,6 +136,13 @@ mock.module("@/features/account/server/auth.server", () => ({
   },
 }));
 
+mock.module("@/features/mobile-distribution/install-bar", () => ({
+  InstallBar: ({ locale, placement }: { locale: string; placement: string }) =>
+    createElement("aside", { "data-offer": `${locale}-${placement}` }),
+}));
+const { SignedInInstallBar } = await import(
+  "@/features/mobile-distribution/signed-in-install-bar"
+);
 const { isCustomerSignedIn } = await import("./customer-session.server");
 const { openBootSession, disposables } = requestFixtures();
 const workspaceLogs = captureWorkspaceLogs();
@@ -666,11 +674,35 @@ test("times out a stalled installed preview API at its deadline and answers sign
   const stalled = await openInstalledAccountPreview(own, {
     getSession: async () => ({ user: verifiedUser }),
   });
+  const posted = Promise.withResolvers<void>();
   const baseAnswer = stalled.world.provider.answer;
-  stalled.world.provider.answer = (request) =>
-    request.method === "POST"
-      ? new Promise<Response>(() => {})
-      : baseAnswer(request);
+  stalled.world.provider.answer = (request) => {
+    if (request.method !== "POST") return baseAnswer(request);
+    posted.resolve();
+    return new Promise<Response>(() => {});
+  };
+
+  // Keep the real page runner. Advance only this request's clock and only
+  // once the authenticated call has reached the stalled API.
+  const runtime = await import("@/shared/backend/workspace-effect");
+  const run = runtime.runWorkspaceEffect;
+  const timed = spyOn(runtime, "runWorkspaceEffect").mockImplementationOnce(
+    (operation, options) =>
+      <A, E>(effect: Effect.Effect<A, E>) =>
+        run(
+          operation,
+          options
+        )(
+          Effect.gen(function* () {
+            const pending = yield* Effect.forkChild(effect);
+            yield* Effect.promise(() => posted.promise);
+            yield* TestClock.adjust("2999 millis");
+            expect(pending.pollUnsafe()).toBeUndefined();
+            yield* TestClock.adjust("1 millis");
+            return yield* Fiber.join(pending);
+          }).pipe(Effect.provide(TestClock.layer()))
+        )
+  );
 
   workspaceLogs.reset();
   const signedIn = await withPreviewFrontendSession(
@@ -680,7 +712,7 @@ test("times out a stalled installed preview API at its deadline and answers sign
       withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
         isCustomerSignedIn()
       )
-  );
+  ).finally(() => timed.mockRestore());
 
   expect(signedIn).toBe(false);
   expect(localGetSession).not.toHaveBeenCalled();
@@ -707,7 +739,8 @@ test("memoizes isCustomerSignedIn per React request across header, install bar, 
       "main",
       null,
       createElement(HeaderProbe),
-      createElement(LayoutProbe)
+      createElement(LayoutProbe),
+      createElement(SignedInInstallBar, { locale: "en-US", placement: "page" })
     );
   }
 
@@ -730,6 +763,7 @@ test("memoizes isCustomerSignedIn per React request across header, install bar, 
   expect(reactCacheRegistrations).toBeGreaterThanOrEqual(1);
   const firstHtml = await renderOnce();
   expect(firstHtml).toContain('data-header="true"');
+  expect(firstHtml).toContain('data-offer="en-US-page"');
   expect(firstHtml).toContain('data-layout="true"');
   expect(preview.accountApi.forwardedCookies).toHaveLength(1);
   expect(localGetSession).not.toHaveBeenCalled();
@@ -737,6 +771,7 @@ test("memoizes isCustomerSignedIn per React request across header, install bar, 
   signedInNow = false;
   const secondHtml = await renderOnce();
   expect(secondHtml).toContain('data-header="false"');
+  expect(secondHtml).not.toContain("data-offer=");
   expect(secondHtml).toContain('data-layout="false"');
   expect(preview.accountApi.forwardedCookies).toHaveLength(2);
   expect(localGetSession).not.toHaveBeenCalled();

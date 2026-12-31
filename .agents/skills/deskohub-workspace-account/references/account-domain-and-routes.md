@@ -484,6 +484,17 @@ glossary defines the customer account, reservation author, and tombstone.
   call. Otherwise ask the bound API, which returns only a boolean. Never
   fall back to local authentication in that request. Each account read or
   action still checks its own authority.
+- `loadCustomerAccountPage` reads `Account.page` only in an installed preview.
+  The website forwards the customer's session cookie and, when released,
+  the remembered referral code. Without a session cookie it renders signed
+  out without calling the API. A failed or stale response renders the
+  unavailable state. Never retry these reads on the website database.
+- The API checks its installation and role, authenticates the session and
+  loads the profile and visits using that installation's database and
+  providers. The call can complete an account link or retry a referral.
+  Apply the returned invalidations on the requesting website. Keep
+  reservation access codes behind their separate authorized request.
+  The ordinary website keeps its existing account loaders.
 - The header's Admin entry (button and mobile-menu button) follows
   the same pattern: an uncached `isCurrentAccountAdministrator` promise
   (`features/administrators/server`) checks the verified session's account

@@ -2,8 +2,10 @@ import { expect, mock } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import { Effect } from "effect";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
+import type { CustomerReservationHistory } from "@/features/account/contracts";
 import { m } from "@/features/i18n";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import type { PreviewRoutes } from "./preview-routes.test-utils";
@@ -231,3 +233,32 @@ export const runCheckoutAction = <A>(
       2
     )
   );
+
+export const checkInstalledHistory = (
+  history: CustomerReservationHistory,
+  locale: SupportedLocale,
+  status: "confirmed" | "cancelled",
+  canWithdraw: boolean
+) =>
+  Effect.promise(async () => {
+    const { ReservationHistory } = await import(
+      "@/features/account/components/reservation-history"
+    );
+    const body = renderToStaticMarkup(
+      createElement(ReservationHistory, { history, locale })
+    );
+    // Keep the customer view out of assertion failures.
+    expect(body.includes(`data-account-reservation-status="${status}"`)).toBe(
+      true
+    );
+    const label =
+      status === "confirmed"
+        ? m.reservationStatusConfirmed({}, { locale })
+        : m.reservationStatusCancelled({}, { locale });
+    expect(body.includes(renderToStaticMarkup(label))).toBe(true);
+    expect(
+      body.includes(
+        renderToStaticMarkup(m.reservationWithdrawalAction({}, { locale }))
+      )
+    ).toBe(canWithdraw);
+  });

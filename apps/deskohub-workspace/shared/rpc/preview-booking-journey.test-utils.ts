@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import type * as BookingBackend from "@deskohub/workspace-backend/features/checkout/preview-booking.test-utils";
+import { backendRevisionHeader } from "@deskohub/workspace-cloud-run/preview-generation";
 import {
   CustomerRequestRejected,
   CustomerSessionRequired,
@@ -329,9 +330,10 @@ export const exerciseInstalledBooking = async (
               locales.pwa
             );
 
-            const { loadInstalledPage } = yield* Effect.promise(
-              () => import("./preview-checkout-page.test-utils")
-            );
+            const { loadInstalledPage, checkInstalledHistory } =
+              yield* Effect.promise(
+                () => import("./preview-checkout-page.test-utils")
+              );
             const { isCustomerSignedIn } = yield* Effect.promise(
               () => import("@/features/account/server/customer-session.server")
             );
@@ -348,6 +350,39 @@ export const exerciseInstalledBooking = async (
             expect(yield* signedIn(siblingCustomer.web(routes))).toBe(false);
             expect(yield* signedIn(routes.web(""), 0)).toBe(false);
             expect(yield* signedIn(web)).toBe(true);
+            const { loadCustomerAccountPage } = yield* Effect.promise(
+              () => import("@/features/account/page-data.server")
+            );
+            const account = (browser: typeof web, calls: 0 | 1 = 1) =>
+              loadInstalledPage(
+                browser,
+                locales.web,
+                loadCustomerAccountPage,
+                calls
+              );
+            const accountState = yield* account(web);
+            expect(accountState.kind).toBe("linked");
+            if (accountState.kind !== "linked")
+              return yield* Effect.die("Not linked");
+            expect(accountState.localePreference).toBe(locales.pwa);
+            expect(accountState.history.kind).toBe("available");
+            if (accountState.history.kind !== "available")
+              return yield* Effect.die("No history");
+            expect(accountState.history.groups).toEqual({
+              current: [],
+              past: [],
+              unavailable: [],
+            });
+            expect(yield* account(siblingCustomer.web(routes))).toEqual({
+              kind: "unauthenticated",
+            });
+            expect(yield* account(routes.web(""), 0)).toEqual({
+              kind: "unauthenticated",
+            });
+            expect((yield* account(bystander.web(routes))).kind).toBe(
+              "completion-required"
+            );
+            expect((yield* account(web)).kind).toBe("linked");
 
             const catalog = yield* readAppOpenSpaceCatalog({
               date,
@@ -447,6 +482,59 @@ export const exerciseInstalledBooking = async (
               "tag:workspace-reservation-records",
             ]);
             const interval = yield* status("fulfilled");
+            const afterPayment = yield* account(web);
+            expect(afterPayment.kind).toBe("linked");
+            if (
+              afterPayment.kind !== "linked" ||
+              afterPayment.history.kind !== "available"
+            ) {
+              return yield* Effect.die("Missing account history");
+            }
+            expect(afterPayment.history.groups.current).toHaveLength(1);
+            const [current] = afterPayment.history.groups.current;
+            expect(current?.workspaceReservationId).toBe(bookingResult.orderId);
+            expect(current?.status).toBe("confirmed");
+            expect(current?.settlement).toBe("paid");
+            expect(current?.product).toMatchObject({
+              kind: "cowork",
+              tier: "open-space",
+            });
+            yield* checkInstalledHistory(
+              afterPayment.history,
+              reservations.locale,
+              "confirmed",
+              firstDecision === "approved"
+            );
+            expect(current?.todayAccess === undefined).toBe(true);
+            expect(current?.withdrawal?.eligible).toBe(
+              firstDecision === "approved" ? true : undefined
+            );
+            expect(current?.bookedSelection?.selection.family).toBe("cowork");
+            expect((yield* account(bystander.web(routes))).kind).toBe(
+              "completion-required"
+            );
+            expect((yield* account(siblingCustomer.web(routes))).kind).toBe(
+              "unauthenticated"
+            );
+            // A successful response for another deployment must not supply
+            // this page, or leave it signed out on the next correct request.
+            const answer = world.provider.answer;
+            world.provider.answer = async (request) => {
+              const reply = await answer(request);
+              if (request.method !== "POST") return reply;
+              const headers = new Headers(reply.headers);
+              headers.set(backendRevisionHeader, "0".repeat(40));
+              return new Response(reply.body, {
+                status: reply.status,
+                headers,
+              });
+            };
+            try {
+              expect((yield* account(web)).kind).toBe("unavailable");
+            } finally {
+              world.provider.answer = answer;
+            }
+            expect((yield* account(web)).kind).toBe("linked");
             const { checkInstalledStatusPage } = yield* Effect.promise(
               () => import("./preview-checkout-page.test-utils")
             );
@@ -530,6 +618,30 @@ export const exerciseInstalledBooking = async (
                   },
                 }),
               });
+              const withdrawn = yield* account(web);
+              if (
+                withdrawn.kind !== "linked" ||
+                withdrawn.history.kind !== "available"
+              ) {
+                return yield* Effect.die(
+                  "Missing account history after the withdrawal"
+                );
+              }
+              const { current: upcoming, past } = withdrawn.history.groups;
+              expect(upcoming).toHaveLength(0);
+              expect(past).toHaveLength(1);
+              expect(past[0]?.workspaceReservationId).toBe(
+                bookingResult.orderId
+              );
+              expect(past[0]?.status).toBe("cancelled");
+              expect(past[0]?.withdrawal?.eligible).not.toBe(true);
+              expect(past[0]?.onSite === undefined).toBe(true);
+              yield* checkInstalledHistory(
+                withdrawn.history,
+                reservations.locale,
+                "cancelled",
+                false
+              );
             } else {
               yield* insertContractWithdrawal(database.db, {
                 contractId: bookingResult.orderId,

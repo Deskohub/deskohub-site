@@ -14,6 +14,11 @@ export {
   AccountDataExportUnavailable,
 } from "./account-data-export";
 export {
+  type AccountPage,
+  AccountPageRequest,
+  AccountPageRpcs,
+} from "./account-page";
+export {
   AdminAccessRpcs,
   AdminCliSessionRpcs,
   AdministrationAccessRpcs,

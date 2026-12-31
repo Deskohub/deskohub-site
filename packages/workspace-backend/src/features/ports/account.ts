@@ -11,7 +11,10 @@ export type AccountJourneys = {
   "customer.session.read": "auth.getSession" | "Account.isSignedIn";
   "customer.session.signIn": "auth.googleSignInStatus";
   "customer.session.signOut": "auth.signOut";
-  "customer.profile.read": "Account.customerLink" | "account.getAccount";
+  "customer.profile.read":
+    | "Account.customerLink"
+    | "account.getAccount"
+    | "Account.page";
   "customer.profile.complete":
     | "Account.completeProfile"
     | "account.completeProfile";

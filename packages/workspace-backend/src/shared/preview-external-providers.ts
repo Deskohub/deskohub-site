@@ -6,7 +6,10 @@ import { verifyPreviewRuntime } from "@deskohub/workspace-cloud-run/preview-envi
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { type Config, Context, Effect, Layer, Option, Predicate } from "effect";
 import { CalendarResourceConfig } from "./calendar-resource-config";
-import { configurationSourceError } from "./env/inherited-configuration";
+import {
+  configurationSourceError,
+  explicitConfiguration,
+} from "./env/inherited-configuration";
 import {
   isPreviewApplicationRole,
   type PreviewApplicationRole,
@@ -153,6 +156,18 @@ class PreviewExternalProviderTarget {
     );
   }
 
+  static verifyApi(target: PreviewExternalProviderTarget) {
+    const settings = PreviewExternalProviderTarget.#readSettings(target);
+    if (settings?.role !== "api") {
+      return Effect.fail(
+        configurationSourceError("An installed preview API is required.")
+      );
+    }
+    return Effect.asVoid(
+      PreviewExternalProviderTarget.resolve(target, "dotypos")
+    );
+  }
+
   /**
    * Resolve the preview checkout payment capability under the active runtime's
    * `ConfigProvider`. Only the installed `api` role with an explicit
@@ -206,6 +221,27 @@ export class PreviewExternalProviders extends Context.Service<
   PreviewExternalProviders,
   PreviewExternalProviderTarget
 >()("@deskohub-workspace/PreviewExternalProviders") {}
+
+/**
+ * Run a customer read only with the installed API's own database binding
+ * and customer provider. Verify before resolving a session's linked data.
+ * Absent host settings must never be supplied by the process.
+ */
+export const onPreviewCustomerApi = Effect.fnUntraced(function* <A, E, R>(
+  read: Effect.Effect<A, E, R>
+) {
+  const services = yield* Effect.context<never>();
+  const preview = Context.getOption(services, PreviewExternalProviders);
+  if (Option.isNone(preview)) {
+    return yield* Effect.fail(
+      configurationSourceError("An installed preview API is required.")
+    );
+  }
+  return yield* PreviewExternalProviderTarget.verifyApi(preview.value).pipe(
+    Effect.andThen(read),
+    Effect.provide(explicitConfiguration(services))
+  );
+});
 
 /**
  * Wraps an ordinary container provider layer so it resolves exclusively from

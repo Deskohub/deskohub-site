@@ -42,7 +42,10 @@ import {
   ContainerCustomerProfile,
 } from "./container-customer-account";
 import { CustomerAccountLayers } from "./customer-account-layers";
-import { customerContainerServices } from "./customer-container-services";
+import {
+  type CustomerContainerServices,
+  customerContainerServices,
+} from "./customer-container-services";
 
 /**
  * The authentication the request's session middleware read, as the
@@ -64,6 +67,45 @@ const requestAuthentication = Layer.unwrap(
 );
 
 /**
+ * The account state's services over the container's providers, for the
+ * session `authentication` reads. Better Auth's passkey and assistant
+ * readers come from the caller, which knows the request's headers.
+ */
+export const containerAccountStateServices = (
+  container: Layer.Layer<CustomerContainerServices>,
+  authentication: Layer.Layer<CustomerAuthentication>
+) => ({
+  currentAccount: ContainerCurrentAccount.pipe(Layer.provide(container)),
+  profile: ContainerCustomerProfile.pipe(Layer.provide(container)),
+  avatar: CustomerAvatarService.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ContainerCustomerAvatarSettings,
+        WorkspaceCloudinaryFromConfig,
+        ContainerAccountSections
+      )
+    ),
+    Layer.provide(authentication),
+    Layer.provide(container)
+  ),
+  reviewAccounts: container,
+  referrals: ReferralService.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        CustomerAccountLinkRepository.Default,
+        ContainerAccountSections,
+        ContainerDotypos
+      )
+    ),
+    Layer.provide(authentication),
+    Layer.provide(container)
+  ),
+  signupIntents: ReferralSignupIntentRepository.Default.pipe(
+    Layer.provide(container)
+  ),
+});
+
+/**
  * The account Layers the API container serves the customer API from: the
  * backend's own services over the container's providers, each built lazily
  * from configuration when a request first needs it. The database, its
@@ -81,34 +123,11 @@ export const CustomerAccountContainerLayers = Layer.effect(
     const links = CustomerAccountLinkRepository.Default;
     return CustomerAccountLayers.of({
       services: {
-        currentAccount: ContainerCurrentAccount.pipe(Layer.provide(container)),
-        profile: ContainerCustomerProfile.pipe(Layer.provide(container)),
-        avatar: CustomerAvatarService.Default.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              ContainerCustomerAvatarSettings,
-              WorkspaceCloudinaryFromConfig,
-              ContainerAccountSections
-            )
-          ),
-          Layer.provide(requestAuthentication),
-          Layer.provide(container)
-        ),
+        ...containerAccountStateServices(container, requestAuthentication),
         passkeys: Layer.succeed(CustomerPasskeys, yield* CustomerPasskeys),
         assistants: Layer.succeed(
           CustomerAgentConnections,
           yield* CustomerAgentConnections
-        ),
-        reviewAccounts: container,
-        referrals: ReferralService.Default.pipe(
-          Layer.provide(
-            Layer.mergeAll(links, ContainerAccountSections, ContainerDotypos)
-          ),
-          Layer.provide(requestAuthentication),
-          Layer.provide(container)
-        ),
-        signupIntents: ReferralSignupIntentRepository.Default.pipe(
-          Layer.provide(container)
         ),
         marketingPreferences: MarketingPreferences.AccountScopedDefault.pipe(
           Layer.provide(
