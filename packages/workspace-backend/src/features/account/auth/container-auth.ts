@@ -1,4 +1,5 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { deploymentStageSchema } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { authGatewayScreeningHeader } from "@deskohub/workspace-rpc";
@@ -18,6 +19,7 @@ import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { drizzleAuthTables } from "../../../db/schema/auth";
 import { currentRequestHeaders } from "../../../shared/backend/workspace-request-context";
+import { containerWebHandlerHost } from "../../../shared/container-web-handler";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { AnalyticsConsentLedger } from "../../legal/backend/analytics-consent-ledger";
@@ -129,6 +131,45 @@ class AuthScreeningRefused extends Data.TaggedError("AuthScreeningRefused") {}
 
 const authConfigurationInvalid = () => new ContainerAuthConfigurationInvalid();
 
+/**
+ * Captures the container's narrow host context (configuration, optional
+ * preview providers and task publication, loggers, minimum log level, and
+ * tracer) together with its database and advisory lock for Better Auth's
+ * detached `beforeDelete` hook. No caller request, identity, parent span, or
+ * ambient preview fallback is retained.
+ */
+export const makeContainerDeleteAccount = Effect.fnUntraced(function* (
+  deletion: Layer.Layer<
+    CustomerAccountDeletionService,
+    unknown,
+    WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock
+  > = containerAccountDeletion
+) {
+  const host = yield* containerWebHandlerHost;
+  const database = yield* WorkspaceDatabase;
+  const lock = yield* WorkspaceDatabaseAdvisoryLock;
+  const environment = Layer.mergeAll(
+    host.layer,
+    host.configuration,
+    Layer.succeed(WorkspaceDatabase, database),
+    Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock)
+  );
+  const request = (accountId: CustomerAccountId) =>
+    Effect.flatMap(CustomerAccountDeletionService, (service) =>
+      service.requestDeletion(accountId)
+    ).pipe(Effect.provide(deletion));
+  return (accountId: CustomerAccountId) =>
+    request(accountId).pipe(
+      Effect.tapCause(() =>
+        Effect.logWarning("Workspace account deletion hook failed", {
+          code: "account.deletion.provider-expiration",
+        })
+      ),
+      Effect.withSpan("account.deletion.provider-expiration", { root: true }),
+      Effect.provide(environment)
+    );
+});
+
 export const ContainerAuthLive = Layer.effectContext(
   Effect.gen(function* () {
     const configuredOrigin = yield* Config.option(
@@ -201,6 +242,7 @@ export const ContainerAuthLive = Layer.effectContext(
 
     const database = yield* WorkspaceDatabase;
     const lock = yield* WorkspaceDatabaseAdvisoryLock;
+    const deleteAccount = yield* makeContainerDeleteAccount();
     const pool = yield* acquireContainerAuthDatabasePool(config.databaseUrl);
 
     const analyticsConsentLedger = AnalyticsConsentLedger.Default.pipe(
@@ -254,26 +296,7 @@ export const ContainerAuthLive = Layer.effectContext(
           ...input,
           source: "sign_in_mirror",
         }).pipe(Effect.asVoid, Effect.provide(analyticsConsentLedger)),
-      deleteAccount: (accountId) =>
-        Effect.flatMap(CustomerAccountDeletionService, (deletion) =>
-          deletion.requestDeletion(accountId)
-        ).pipe(
-          Effect.provide(
-            containerAccountDeletion.pipe(
-              Layer.provide(
-                Layer.merge(
-                  Layer.succeed(WorkspaceDatabase, database),
-                  Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock)
-                )
-              )
-            )
-          ),
-          Effect.tapCause(() =>
-            Effect.logWarning("Workspace account deletion hook failed", {
-              code: "account.deletion.provider-expiration",
-            })
-          )
-        ),
+      deleteAccount,
     });
 
     const clientDirectory = yield* CustomerAgentClientDirectory.pipe(

@@ -445,6 +445,16 @@ export const appAccount = (
         },
         (api) => api.reservations.getReservationStatus({ params: { orderId } })
       ),
+    requestDeletion: (platform: AppPlatform) =>
+      callCustomerApi(
+        {
+          method: "POST",
+          pathname: `${customerApiPathPrefix}/account/deletion`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) => api.account.requestDeletion({ payload: { confirmed: true } })
+      ),
     recheckSession: (platform: AppPlatform) =>
       makeCustomerAuthApiClient({ baseUrl }).pipe(
         Effect.flatMap((api) => api.auth.getSession()),

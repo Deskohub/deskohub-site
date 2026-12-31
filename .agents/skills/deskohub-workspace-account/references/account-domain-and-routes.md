@@ -615,6 +615,19 @@ glossary defines the customer account, reservation author, and tombstone.
 
 ## Deletion
 
+In a synthetic installed preview, the detached Better Auth hook needs the API’s
+database, advisory lock, configuration and preview services. Capture these
+when constructing the hook. Verify the host before acquiring providers. Do
+not carry the request, caller or parent span into the hook. Resolve the
+preview’s own media and Dotypos services and refuse any operation that
+would need real Nexi settlement or contract deactivation.
+
+A synthetic preview has no ordinary PostHog person to erase. Validate the
+account identifier in forwarded responses. Keep deletion and analytics
+consent withdrawal inside the installation even after a request closes.
+Skip ordinary privacy configuration, analytics ledger reads and
+after-response work there. Keep the ordinary website’s privacy work intact.
+
 Better Auth's public delete endpoint is the only identity-deletion path:
 
 1. The UI requires explicit destructive confirmation.

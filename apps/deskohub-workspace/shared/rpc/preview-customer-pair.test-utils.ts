@@ -281,12 +281,16 @@ const prepareCustomers = async (
     mock.module("next/cache", () => cache);
   });
   type InvalidationProfile = Parameters<typeof nextCache.revalidateTag>[1];
+  const revalidatedPaths: Parameters<typeof nextCache.revalidatePath>[] = [];
   const websiteInvalidations: Array<{
     readonly tag: string;
     readonly profile?: InvalidationProfile;
   }> = [];
   mock.module("next/cache", () => ({
     ...nextCache,
+    revalidatePath: (...args: Parameters<typeof nextCache.revalidatePath>) => {
+      revalidatedPaths.push(args);
+    },
     updateTag: (tag: string) => {
       websiteInvalidations.push({ tag });
     },
@@ -503,6 +507,7 @@ const prepareCustomers = async (
     mcpAgents,
     withFrontend,
     websiteInvalidations,
+    revalidatedPaths,
     countToolCalls: () => toolCalls,
     checkIsolation: () => {
       expect(records.reads).toEqual(versions);
