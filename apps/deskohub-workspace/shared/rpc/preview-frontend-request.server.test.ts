@@ -7,6 +7,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { commandOutput } from "@/scripts/shared/command";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { orWhenUnsupported } from "./backend-compatibility.server";
 import {
@@ -860,7 +861,7 @@ test("a finished request or closed session stays refused in every server copy", 
 
 // The shared state lasts as long as its process, so these need fresh ones.
 const inFreshProcess = async (script: string) => {
-  const child = Bun.spawn(
+  const output = await commandOutput(
     [
       process.execPath,
       "--no-env-file",
@@ -885,15 +886,8 @@ const inFreshProcess = async (script: string) => {
     ],
     {
       cwd: `${import.meta.dir}/../..`,
-      stdout: "pipe",
-      stderr: "ignore",
     }
   );
-  const [output, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    child.exited,
-  ]);
-  expect(exitCode).toBe(0);
   return JSON.parse(output);
 };
 
