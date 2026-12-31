@@ -197,8 +197,19 @@ const exercisePassCheckout = async (
         contractId: orderId,
         accountId: firstCustomer.accountId,
         kind: kind === "entry-pack" ? "entry-pack" : "unlimited-pass",
+        amount: {
+          value: kind === "entry-pack" ? 12_905 : 14_423,
+          currency: "CZK",
+          exponent: 2,
+        },
       });
-      yield* checkInstalledStatusPage(web, locale, orderId, "withdrawn");
+      yield* checkInstalledStatusPage(
+        web,
+        locale,
+        orderId,
+        "withdrawn",
+        kind === "entry-pack" ? "CZK\u00a0129.05" : "CZK\u00a0144.23"
+      );
       yield* checkInstalledStatusPage(
         firstBystander.web(routes),
         locale,

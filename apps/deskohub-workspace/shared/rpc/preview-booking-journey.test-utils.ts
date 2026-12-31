@@ -485,12 +485,14 @@ export const exerciseInstalledBooking = async (
             yield* insertContractWithdrawal(database.db, {
               contractId: bookingResult.orderId,
               accountId: customer.accountId,
+              amount: { value: 6_723, currency: "CZK", exponent: 2 },
             });
             yield* checkInstalledStatusPage(
               web,
               reservations.locale,
               bookingResult.orderId,
-              "reservation-withdrawn"
+              "reservation-withdrawn",
+              "CZK\u00a067.23"
             );
             yield* checkInstalledStatusPage(
               bystander.web(routes),

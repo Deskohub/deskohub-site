@@ -57,15 +57,17 @@ export const checkInstalledStatusPage = (
   web: ReturnType<PreviewRoutes["web"]>,
   locale: SupportedLocale,
   orderId: string,
-  expected:
-    | "paid"
-    | "withdrawn"
-    | "forbidden"
-    | "sign-in"
-    | "fulfilled"
-    | "missing"
-    | "reservation-sign-in"
-    | "reservation-withdrawn"
+  ...[expected, formattedAmount]:
+    | [
+        expected:
+          | "paid"
+          | "forbidden"
+          | "sign-in"
+          | "fulfilled"
+          | "missing"
+          | "reservation-sign-in",
+      ]
+    | [expected: "withdrawn" | "reservation-withdrawn", formattedAmount: string]
 ) =>
   Effect.promise(() =>
     web.request(
@@ -98,6 +100,15 @@ export const checkInstalledStatusPage = (
             expect(
               hasTitle(m.checkoutStatusWithdrawnTitle({}, { locale }))
             ).toBe(expected === "reservation-withdrawn");
+            if (formattedAmount !== undefined) {
+              const message =
+                expected === "withdrawn"
+                  ? m.passStatusWithdrawalRefund
+                  : m.checkoutStatusWithdrawnLead;
+              expect(
+                hasTitle(message({ amount: formattedAmount }, { locale }))
+              ).toBe(true);
+            }
             expect(confirmed).toBe(expected === "fulfilled");
             expect(
               hasTitle(m.checkoutStatusNotFoundTitle({}, { locale }))
