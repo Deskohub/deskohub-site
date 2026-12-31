@@ -718,6 +718,10 @@ describe("previewServiceServer fails closed on invalid input and mismatches", ()
       ["api", { ...w.api(), external: { binding: new Uint8Array() } }],
       ["api", { ...w.api(), external: { role: "api" } }],
       ["api", { ...w.api(), external: { dotypos: {} } }],
+      ["api", { ...w.api(), external: { cloudinary: undefined } }],
+      ["api", { ...w.api(), external: { cloudinary: {} } }],
+      ["tasks-worker", { ...w.tasks(), external: { cloudinary: Layer.empty } }],
+      ["scheduler-worker", { external: { cloudinary: Layer.empty } }],
       ["tasks-worker", { ...w.tasks(), external: { calendar: false } }],
       [
         "tasks-worker",

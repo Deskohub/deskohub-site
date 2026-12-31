@@ -1,3 +1,4 @@
+import { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import { DotyposService } from "@deskohub/dotypos";
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
@@ -5,6 +6,7 @@ import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/p
 import { verifyPreviewRuntime } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { type Config, Context, Effect, Layer, Option, Predicate } from "effect";
+import { PreviewTaskPublication } from "./backend/queue/preview-task-publication";
 import { CalendarResourceConfig } from "./calendar-resource-config";
 import {
   configurationSourceError,
@@ -20,6 +22,7 @@ const providerKeys = {
   dotypos: DotyposService,
   calendarResources: CalendarResourceConfig,
   calendar: GoogleCalendarService,
+  cloudinary: CloudinaryService,
 };
 
 export type PreviewExternalProviderName = keyof typeof providerKeys;
@@ -63,8 +66,11 @@ export const previewExternalLayers = (
   const layers = Predicate.isObject(input) && ownDataFields(input);
   if (
     !layers ||
+    !isPreviewApplicationRole(role) ||
     !Object.entries(layers).every(isExternalLayerEntry) ||
-    (role !== "api" && Object.hasOwn(layers, "checkoutPayment")) ||
+    (role !== "api" &&
+      (Object.hasOwn(layers, "cloudinary") ||
+        Object.hasOwn(layers, "checkoutPayment"))) ||
     (role !== "tasks-worker" && Object.hasOwn(layers, "paymentFinalization"))
   )
     return;
@@ -82,6 +88,7 @@ interface ExternalProviderServiceMap {
   readonly dotypos: DotyposService;
   readonly calendarResources: CalendarResourceConfig;
   readonly calendar: GoogleCalendarService;
+  readonly cloudinary: CloudinaryService;
 }
 
 interface ExternalProviderSettings {
@@ -147,7 +154,11 @@ class PreviewExternalProviderTarget {
   > {
     const settings = PreviewExternalProviderTarget.#readSettings(target);
     const layer = settings?.providers[provider];
-    if (!settings || !layer)
+    if (
+      !settings ||
+      !layer ||
+      (provider === "cloudinary" && settings.role !== "api")
+    )
       return Effect.fail(disabledProviderError(provider));
     return PreviewExternalProviderTarget.#verifyRuntime(
       settings,
@@ -213,7 +224,7 @@ class PreviewExternalProviderTarget {
 }
 
 /**
- * Per-PR Dotypos, Calendar and mock payment dependencies. When
+ * Per-PR Dotypos, Calendar, Cloudinary and mock payment dependencies. When
  * present, the container provider layers resolve exclusively through it and
  * refuse omitted, invalid, or unverified providers without ambient fallback.
  */
@@ -245,8 +256,9 @@ export const onPreviewCustomerApi = Effect.fnUntraced(function* <A, E, R>(
 
 /**
  * Wraps an ordinary container provider layer so it resolves exclusively from
- * `PreviewExternalProviders` when that capability is installed, and falls back
- * to `ordinary` only when the capability is absent.
+ * `PreviewExternalProviders` when an installed preview host is present
+ * (marked by either `PreviewExternalProviders` or `PreviewTaskPublication`),
+ * and falls back to `ordinary` only when neither marker is present.
  */
 export const withPreviewExternalProvider = <
   Provider extends PreviewExternalProviderName,
@@ -262,12 +274,23 @@ export const withPreviewExternalProvider = <
     ExternalProviderServiceMap[Provider],
     E | Config.ConfigError
   >;
-  const select = Effect.serviceOption(PreviewExternalProviders).pipe(
+  const select = Effect.context<never>().pipe(
     Effect.flatMap(
-      (preview): Effect.Effect<ResolvedLayer, Config.ConfigError> =>
-        Option.isSome(preview)
-          ? PreviewExternalProviderTarget.resolve(preview.value, provider)
-          : Effect.succeed(ordinary)
+      (services): Effect.Effect<ResolvedLayer, Config.ConfigError> => {
+        const preview = Context.getOption(services, PreviewExternalProviders);
+        if (Option.isSome(preview)) {
+          return PreviewExternalProviderTarget.resolve(
+            preview.value,
+            provider
+          ).pipe(Effect.provide(explicitConfiguration(services)));
+        }
+        if (
+          Option.isSome(Context.getOption(services, PreviewTaskPublication))
+        ) {
+          return Effect.fail(disabledProviderError(provider));
+        }
+        return Effect.succeed(ordinary);
+      }
     )
   );
   return Layer.unwrap(select);
@@ -366,6 +389,7 @@ const snapshot = (
     dotypos,
     calendarResources,
     calendar,
+    cloudinary,
     checkoutPayment,
     paymentFinalization,
   } = layers;
@@ -388,6 +412,9 @@ const snapshot = (
       calendar:
         calendar &&
         narrowProviderLayer(providerKeys.calendar, "calendar", calendar),
+      cloudinary:
+        cloudinary &&
+        narrowProviderLayer(providerKeys.cloudinary, "cloudinary", cloudinary),
     }),
   });
 };
