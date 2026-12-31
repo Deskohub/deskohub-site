@@ -3,6 +3,7 @@ import {
   type OrderId,
   orderIdSchema,
 } from "@deskohub/workspace-domain/features/order/order";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { PassesRpcs, PassesUnavailable } from "@deskohub/workspace-rpc";
 import { Data, Effect, Layer } from "effect";
@@ -18,6 +19,7 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { onPreviewCustomerApi } from "../../shared/preview-external-providers";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { orAccountAccessRefused } from "../account/account-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
@@ -35,6 +37,7 @@ import {
   readAccountEntryPackHoldings,
   readAccountUnlimitedPassHoldings,
 } from "./backend/account-pass-holdings";
+import { loadCoworkCustomerPasses } from "./backend/customer-cowork-passes";
 import { resolveEntryPackGiftInvitation } from "./backend/entry-pack-gift";
 import { queueCurrentBuyerGiftResend } from "./backend/entry-pack-gift-resend";
 import { cancelSessionUnlimitedAutoRenewal } from "./backend/unlimited-auto-renewal-management";
@@ -149,6 +152,17 @@ export const makePassesRpcHandlers = ({
               Effect.provide(Layer.merge(currentAccount, inventory))
             )
           )
+        ),
+      "Passes.coworkBookingPasses": ({ restored }) =>
+        passesUnavailable(
+          loadCoworkCustomerPasses(
+            restored && {
+              passId: orderIdSchema.make(restored.passId),
+              reservationId: workspaceReservationIdSchema.make(
+                restored.reservationId
+              ),
+            }
+          ).pipe(Effect.provide(currentAccount), onPreviewCustomerApi)
         ),
       "Passes.unlimitedStartDates": Effect.fnUntraced(function* ({ startsOn }) {
         // A buyer's own unfinished purchases don't block them; anyone else

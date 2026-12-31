@@ -34,7 +34,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `Gallery` | `images` |
 | `Legal` | `analyticsPreference`, `clearMarketingManagement`, `confirmMarketingManagement`, `marketingPreferences`, `recordDeviceAnalyticsConsent`, `resolveSilentAnalyticsGrant`, `saveAnalyticsPreference`, `saveMarketingPreferences` |
 | `Mobile` | `androidRelease`, `androidReleaseVersions`, `latestAndroidRelease`, `manifest`, `publish` |
-| `Passes` | `accountEntryPacks`, `accountUnlimitedPasses`, `cancelUnlimitedAutoRenewal`, `resendEntryPackInvitation`, `resolveEntryPackGiftInvitation`, `unlimitedStartDates` |
+| `Passes` | `accountEntryPacks`, `accountUnlimitedPasses`, `cancelUnlimitedAutoRenewal`, `coworkBookingPasses`, `resendEntryPackInvitation`, `resolveEntryPackGiftInvitation`, `unlimitedStartDates` |
 | `PassesCheckout` | `beginEntryPack`, `beginUnlimited`, `pay`, `refreshPurchaseStatus`, `reprice` |
 | `Referrals` | `accountSummary`, `acknowledgeSignupNotice` |
 | `ReservationAccess` | `state`, `unlimitedState` |

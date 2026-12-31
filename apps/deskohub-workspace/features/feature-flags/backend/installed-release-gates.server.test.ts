@@ -1,6 +1,6 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { own } from "@/shared/rpc/preview-frontend-session.test-utils";
 import {
   inventoryPreviews,
@@ -35,6 +35,9 @@ const { loadSharedPriceList, loadVisitorPriceList } = await import(
   "@/features/pricing/backend/price-list.server"
 );
 const { loadGlobalRelease } = await import("./global-release.server");
+const { readLiveWorkspaceFeatureFlagConstantValue } = await import(
+  "./feature-flag-evaluation-mode.server"
+);
 const open = inventoryPreviews();
 const sales = () =>
   Effect.runPromise(getActivePublicSales({ locale: "en-US" }));
@@ -84,4 +87,28 @@ test("a finished request no longer reads release settings for sales or prices", 
     expect(settingsReads).toBe(0);
     expect(nextCache.calls).toEqual([]);
   });
+});
+
+test("live release checks follow the request that runs them, including after a preview ends", async () => {
+  const preview = await open({ target: own });
+  const readOffice = () =>
+    readLiveWorkspaceFeatureFlagConstantValue("office_page");
+  const startedOutside = readOffice();
+  expect(settingsReads).toBe(0);
+
+  const startedInside = await runInInstalledPreview(preview, "/", async () => {
+    expect(await Effect.runPromise(startedOutside)).toEqual(Option.some(true));
+    return readOffice();
+  });
+
+  await runInStalePreviewContinuation(preview, "/", async () => {
+    settingsReads = 0;
+    for (const read of [startedOutside, startedInside, readOffice()]) {
+      expect(await Effect.runPromise(read)).toEqual(Option.some(false));
+    }
+    expect(settingsReads).toBe(0);
+  });
+
+  expect(await Effect.runPromise(startedInside)).toEqual(Option.some(true));
+  expect(nextCache.calls).toEqual([]);
 });

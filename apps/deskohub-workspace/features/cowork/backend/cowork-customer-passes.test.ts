@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { HeldEntryPack } from "@deskohub/workspace-backend/features/passes/backend/held-entry-packs";
 import { Effect, Layer } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
 import { testCustomerSession } from "@/features/account/backend/account-operations.test-utils";
 import {
   CurrentCustomerAccount,
@@ -8,17 +8,15 @@ import {
 } from "@/features/account/backend/current-customer-account";
 import { customerAccountUnavailable } from "@/features/account/customer-account";
 import { orderIdSchema } from "@/features/order";
-import type { HeldEntryPack } from "@/features/passes/backend/held-entry-packs";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
+import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 
-type HeldUnlimitedPass = Effect.Success<
-  ReturnType<
-    typeof import("@/features/passes/backend/held-unlimited-passes").listHeldUnlimitedPasses
-  >
->[number];
-
-class PassReadFailure extends Error {}
+import {
+  type HeldUnlimitedPass,
+  unlimitedPass as heldPass,
+  PassReadFailure,
+} from "./cowork-customer-passes.test-utils";
 
 let heldUnlimitedPasses: Effect.Effect<
   readonly HeldUnlimitedPass[],
@@ -32,55 +30,52 @@ let unlimitedCoverage: Effect.Effect<readonly never[], PassReadFailure> =
   Effect.succeed([]);
 
 const heldUnlimitedPassReads = await import(
-  "@/features/passes/backend/held-unlimited-passes"
+  "@deskohub/workspace-backend/features/passes/backend/held-unlimited-passes"
 );
-mock.module("@/features/passes/backend/held-unlimited-passes", () => ({
-  ...heldUnlimitedPassReads,
-  listHeldUnlimitedPasses,
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/passes/backend/held-unlimited-passes",
+  () => ({
+    ...heldUnlimitedPassReads,
+    listHeldUnlimitedPasses,
+  })
+);
 const heldEntryPackReads = await import(
-  "@/features/passes/backend/held-entry-packs"
+  "@deskohub/workspace-backend/features/passes/backend/held-entry-packs"
 );
-mock.module("@/features/passes/backend/held-entry-packs", () => ({
-  ...heldEntryPackReads,
-  listHeldEntryPacks,
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/passes/backend/held-entry-packs",
+  () => ({
+    ...heldEntryPackReads,
+    listHeldEntryPacks,
+  })
+);
 const unlimitedPassWindows = await import(
-  "@/features/passes/backend/unlimited-pass-window"
+  "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-window"
 );
-mock.module("@/features/passes/backend/unlimited-pass-window", () => ({
-  ...unlimitedPassWindows,
-  listUnlimitedPassCoverageWindows: () => unlimitedCoverage,
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/passes/backend/unlimited-pass-window",
+  () => ({
+    ...unlimitedPassWindows,
+    listUnlimitedPassCoverageWindows: () => unlimitedCoverage,
+  })
+);
 const entryPackGifts = await import(
-  "@/features/passes/backend/entry-pack-gift"
+  "@deskohub/workspace-backend/features/passes/backend/entry-pack-gift-states"
 );
-mock.module("@/features/passes/backend/entry-pack-gift", () => ({
-  ...entryPackGifts,
-  recoverEntryPackGiftClaims: () => Effect.void,
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/passes/backend/entry-pack-gift-states",
+  () => ({
+    ...entryPackGifts,
+    recoverEntryPackGiftClaims: () => Effect.void,
+  })
+);
 
 const { loadCoworkCustomerPasses, unreadCoworkCustomerPasses } = await import(
   "./cowork-customer-passes"
 );
 
-const unlimitedPass = (
-  overrides: Partial<HeldUnlimitedPass>
-): HeldUnlimitedPass => ({
-  orderId: orderIdSchema.make(crypto.randomUUID()),
-  tier: "open-space",
-  buyerAccountId: testCustomerSession.accountId,
-  validFrom: plainDateStringSchema.make("2099-07-20"),
-  validUntil: plainDateStringSchema.make("2099-08-19"),
-  accessEndsOn: null,
-  status: "active",
-  paidAt: Temporal.Instant.from("2099-07-01T10:00:00Z"),
-  grantedAt: Temporal.Instant.from("2099-07-01T10:00:00Z"),
-  paymentState: "paid",
-  renewalOverlaps: false,
-  autoRenewalInProgress: false,
-  ...overrides,
-});
+const unlimitedPass = (overrides: Partial<HeldUnlimitedPass>) =>
+  heldPass({ buyerAccountId: testCustomerSession.accountId, ...overrides });
 
 const heldEntryPack: HeldEntryPack = {
   id: orderIdSchema.make("b53b3c15-9799-45d2-95b5-20f3ef69f3d2"),
@@ -99,6 +94,7 @@ const heldEntryPack: HeldEntryPack = {
   giftPaymentIsUsable: true,
 };
 
+const database = await makeRecordingWorkspaceDatabase();
 const load = (
   requireActive: Effect.Success<
     typeof CurrentCustomerAccount
@@ -107,7 +103,7 @@ const load = (
   loadCoworkCustomerPasses(undefined).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(WorkspaceDatabase, {}),
+        database.layer,
         Layer.mock(CurrentCustomerAccount, { requireActive })
       )
     ),

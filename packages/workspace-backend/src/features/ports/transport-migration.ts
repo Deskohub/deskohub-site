@@ -76,7 +76,9 @@ type Migrated = Bind<
       "customer.passes.holdings":
         | "Passes.accountEntryPacks"
         | "passes.listPasses";
-      "customer.passes.redeem": "passes.getPassBookingOptions";
+      "customer.passes.redeem":
+        | "passes.getPassBookingOptions"
+        | "Passes.coworkBookingPasses";
       "customer.passes.funding": "passes.getReservationPassFunding";
       "customer.passes.access":
         | "ReservationAccess.unlimitedState"

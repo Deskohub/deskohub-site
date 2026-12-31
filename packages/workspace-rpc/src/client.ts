@@ -144,6 +144,7 @@ import type {
 } from "./legal";
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
 import type {
+  CoworkBookingPassesRequest,
   EntryPackGiftInvitationRequest,
   PassOrderRequest,
   UnlimitedStartDatesRequest,
@@ -447,6 +448,8 @@ const withBackendFailures = <A, E, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      coworkBookingPasses: (payload: typeof CoworkBookingPassesRequest.Type) =>
+        withBackendFailures(client("Passes.coworkBookingPasses", payload)),
       accountEntryPacks: () =>
         withBackendFailures(client("Passes.accountEntryPacks", {})),
       accountUnlimitedPasses: () =>

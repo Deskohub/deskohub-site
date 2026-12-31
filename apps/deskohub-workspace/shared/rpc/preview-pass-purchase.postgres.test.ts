@@ -126,9 +126,10 @@ const exercisePassCheckout = async (
       if (!("status" in quote))
         expect(quote).toMatchObject({ orderId, product });
 
-      const { checkInstalledStatusPage } = yield* Effect.promise(
-        () => import("./preview-checkout-page.test-utils")
-      );
+      const { checkInstalledStatusPage, loadInstalledPage } =
+        yield* Effect.promise(
+          () => import("./preview-checkout-page.test-utils")
+        );
       // Interleave the same order identifier on a sibling with no release choices.
       yield* Effect.promise(() =>
         withFrontend(two, ({ routes, origin }) =>
@@ -251,6 +252,32 @@ const exercisePassCheckout = async (
       const readUnlimited =
         holdings.accountUnlimitedPassHoldingsWithTransport(locale);
       const otherWeb = firstBystander.web(routes);
+      const { loadCoworkFormPasses } = yield* Effect.promise(
+        () => import("@/features/cowork/backend/cowork-passes-transport.server")
+      );
+      const readForm = () =>
+        loadCoworkFormPasses({ locale, restored: undefined });
+      expect(yield* loadInstalledPage(web, locale, readForm)).toMatchObject({
+        bookingPasses: {
+          packs:
+            kind === "entry-pack"
+              ? [{ id: orderId, entriesLeft: 5, tier: "open-space" }]
+              : [],
+        },
+        passPurchaseOffered: kind === "entry-pack",
+      });
+      for (const other of [
+        otherWeb,
+        secondCustomer.web(routes),
+        routes.web(""),
+      ]) {
+        expect(yield* loadInstalledPage(other, locale, readForm)).toMatchObject(
+          {
+            bookingPasses: { packs: [] },
+            passPurchaseOffered: true,
+          }
+        );
+      }
       expect(yield* Effect.promise(() => web.listPasses(locale))).toMatchObject(
         {
           passes: [{ pass_id: orderId, kind, status: heldStatus }],

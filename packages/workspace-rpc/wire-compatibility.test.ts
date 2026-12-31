@@ -2304,6 +2304,29 @@ const successValues = {
     },
     { result: { status: "name_required" }, invalidated: [] },
   ],
+  "Passes.coworkBookingPasses": [
+    {
+      bookingPasses: { packs: [], claimedDates: [] },
+      passPurchaseOffered: true,
+    },
+    {
+      bookingPasses: {
+        packs: [
+          {
+            id: passOrderId,
+            tier: "open-space",
+            entryCount: 10,
+            entriesLeft: 4,
+            validFrom: "2026-06-01",
+            validUntil: "2026-12-01",
+            unavailableDates: ["2026-06-20"],
+          },
+        ],
+        claimedDates: ["2026-07-01"],
+      },
+      passPurchaseOffered: false,
+    },
+  ],
   "Passes.accountEntryPacks": [
     {
       result: {
@@ -3959,6 +3982,13 @@ const getCallSample = (tag: string) => {
         request: {},
         rejected: new AvatarUnavailable({ reason: "namespace" }),
       };
+    case "Passes.coworkBookingPasses":
+      return {
+        request: {
+          restored: { passId: passOrderId, reservationId: "restored-cowork" },
+        },
+        rejected: new PassesUnavailable(),
+      };
     case "Passes.accountEntryPacks":
     case "Passes.accountUnlimitedPasses":
       return { request: {}, rejected: new PassesUnavailable() };
@@ -5145,6 +5175,7 @@ const getSamples = Effect.gen(function* () {
 // exercise the request, reply and refusal frames used by the paired website.
 const allSamples = Effect.runSync(getSamples);
 const forInstalledForm = ({ tag }: WireSample) =>
+  tag === "Passes.coworkBookingPasses" ||
   tag === "Account.reservationCheckout" ||
   tag === "ReservationPricing.advertisedPrices";
 const samples = allSamples.filter((sample) => !forInstalledForm(sample));
