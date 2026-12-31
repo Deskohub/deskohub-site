@@ -4,17 +4,18 @@ import type {
   AccountAgentConsentRequest,
 } from "@deskohub/workspace-rpc";
 import { Effect, Option } from "effect";
+import type { WorkspaceDatabase } from "../../db/database.service";
 import { catchRecoverableCause } from "../../shared/recoverable-cause";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { administratorAccessFor } from "../administrators/backend/current-administrator";
 import { ContainerAccountReaders } from "./auth/container-auth";
+import { registeredAgentClient } from "./auth/registered-agent-client";
 import { callerSession } from "./auth/rpc-session";
-import { CustomerAgentClientDirectory } from "./backend/auth/customer-agent-client-directory.service";
 
 const readClientFromHost = Effect.fnUntraced(function* (
   readers: ContainerAccountReaders["Service"],
   clientId: string
-): Effect.fn.Return<AccountAgentConsent["client"]> {
+): Effect.fn.Return<AccountAgentConsent["client"], never, WorkspaceDatabase> {
   if (readers === null) {
     yield* Effect.logWarning(
       "Customer agent client directory is not configured in the API.",
@@ -22,10 +23,7 @@ const readClientFromHost = Effect.fnUntraced(function* (
     );
     return { status: "unavailable" };
   }
-  return yield* Effect.flatMap(CustomerAgentClientDirectory, (directory) =>
-    directory.find(clientId)
-  ).pipe(
-    Effect.provide(readers),
+  return yield* registeredAgentClient(clientId).pipe(
     Effect.map((found): AccountAgentConsent["client"] =>
       Option.match(found, {
         onNone: () => ({ status: "unknown" }),
@@ -47,7 +45,7 @@ const readClientFromHost = Effect.fnUntraced(function* (
 /**
  * The signed-in customer's assistant-consent decision reads on the installed
  * API: re-verifies the authenticated caller first, then reads only the public
- * client display fields from this host's directory and (only when
+ * client display fields from this host's database and (only when
  * administration is requested) whether this account holds the administrator
  * grant in this API's database.
  */

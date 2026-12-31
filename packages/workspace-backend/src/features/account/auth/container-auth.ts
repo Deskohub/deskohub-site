@@ -68,12 +68,10 @@ export class ContainerAuthGateway extends Context.Service<
   WorkspaceAuthGateway | null
 >()("@deskohub/workspace-backend/ContainerAuthGateway") {}
 
-/** Account readers available together whenever Better Auth is configured. */
+/** Both readers are available together whenever Better Auth is configured. */
 export class ContainerAccountReaders extends Context.Service<
   ContainerAccountReaders,
-  Layer.Layer<
-    CustomerPasskeys | CustomerAgentConnections | CustomerAgentClientDirectory
-  > | null
+  Layer.Layer<CustomerPasskeys | CustomerAgentConnections> | null
 >()("@deskohub/workspace-backend/ContainerAccountReaders") {
   static fromAuthority = (
     api: {
@@ -92,9 +90,7 @@ export class ContainerAccountReaders extends Context.Service<
         currentRequestHeaders,
         (headers) => api.getOAuthConsents({ headers })
       ).pipe(
-        Layer.provideMerge(
-          Layer.succeed(CustomerAgentClientDirectory, directory)
-        )
+        Layer.provide(Layer.succeed(CustomerAgentClientDirectory, directory))
       )
     );
 }

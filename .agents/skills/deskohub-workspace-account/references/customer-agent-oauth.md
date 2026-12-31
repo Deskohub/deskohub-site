@@ -206,8 +206,12 @@ document); refresh them when a client changes its document.
   data and performs no account linking or referral writes. Ordinary sites
   continue to read the local session.
 - On an installed preview, the consent page then uses `Account.agentConsent`
-  to look up the assistant's public name and host in the same API. The
-  API checks the session again, so a sign-out or deletion request between
+  to read the public name and host of an enabled client already stored
+  in that installation. For a URL client require a matching CIMD record
+  validated within the provider's 24-hour limit. Refuse missing, expired
+  or invalidated metadata. Only authorization resolves the document here.
+  Viewing the page must never fetch, register or refresh it.
+  The API checks the session again, so a sign-out or deletion request between
   reads takes effect before the page asks for consent. It checks the
   current administrator grant only for an administration request, using
   the ordinary website rule. Review accounts cannot hold that role, even

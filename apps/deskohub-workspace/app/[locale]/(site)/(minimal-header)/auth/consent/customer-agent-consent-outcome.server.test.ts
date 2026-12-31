@@ -1,3 +1,7 @@
+import {
+  type DirectoryOutcome,
+  recordRegisteredClients,
+} from "@deskohub/workspace-backend/features/account/auth/registered-agent-client.test-utils";
 import "@/shared/testing/workspace-test-env";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
@@ -10,13 +14,8 @@ import {
 } from "@deskohub/workspace-backend";
 import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@deskohub/workspace-backend/db/recording-database.test-utils";
-import { ContainerAccountReaders } from "@deskohub/workspace-backend/features/account/auth/container-auth";
 import type { AuthoritySession } from "@deskohub/workspace-backend/features/account/auth/customer-account-session";
 import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
-import {
-  CustomerAgentAuthorizationError,
-  customerAgentClientIdSchema,
-} from "@deskohub/workspace-backend/features/account/backend/auth/customer-agent-authorization.service";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
@@ -34,10 +33,8 @@ import {
   Effect,
   Layer,
   Logger,
-  Option,
   Predicate,
   Redacted,
-  Schema,
 } from "effect";
 import { HttpRouter } from "effect/http";
 import { RpcServer } from "effect/rpc";
@@ -71,9 +68,6 @@ const sessionCookie = "__Secure-better-auth.session_token=synthetic-session";
 const otherSessionCookie = "__Secure-better-auth.session_token=other-session";
 const noisyCookies = `${sessionCookie}; NEXT_LOCALE=cs-CZ; ph_synthetic_posthog=synthetic`;
 const agentClientId = "https://agent.example/oauth/client.json";
-const brandedClientId = Schema.decodeSync(customerAgentClientIdSchema)(
-  agentClientId
-);
 
 const verifiedUser = {
   id: "synthetic-account-1",
@@ -229,15 +223,9 @@ const attributeOf = (markup: string, attribute: string) =>
 
 const noticeOf = (markup: string) => attributeOf(markup, "data-notice");
 
-type DirectoryOption =
-  | { readonly kind: "found"; readonly name: string; readonly host?: string }
-  | { readonly kind: "missing" }
-  | { readonly kind: "unavailable" }
-  | { readonly kind: "unconfigured" };
-
 interface InstalledConsentApiOptions {
   readonly getSession: (headers: Headers) => Promise<AuthoritySession>;
-  readonly directory?: DirectoryOption;
+  readonly directory?: DirectoryOutcome;
   readonly administrator?: boolean;
   readonly grantFails?: boolean;
   readonly review?: boolean;
@@ -250,60 +238,25 @@ const serveInstalledConsentApi = async (
 ) => {
   const forwardedCookies: Array<string | null> = [];
   const rawResponses: string[] = [];
-  const directoryLookups: string[] = [];
-  const database = await makeRecordingWorkspaceDatabase((sql) => {
+  const directoryOption: DirectoryOutcome = options.directory ?? {
+    kind: "found",
+    name: "Preview Host Agent",
+    host: "agent.example",
+  };
+  const { directoryLookups, query, readersLayer } = recordRegisteredClients(
+    directoryOption,
+    agentClientId
+  );
+  const database = await makeRecordingWorkspaceDatabase((sql, params) => {
     if (sql.includes('"account_role_grants"')) {
       if (options.grantFails) {
         throw new Error("Synthetic grant lookup failure");
       }
       return options.administrator ? [[verifiedUser.id]] : [];
     }
-    return [];
+    return query(sql, params);
   });
   const lock = makeRecordingAdvisoryLock();
-
-  const directoryOption: DirectoryOption = options.directory ?? {
-    kind: "found",
-    name: "Preview Host Agent",
-    host: "agent.example",
-  };
-  const readersLayer =
-    directoryOption.kind === "unconfigured"
-      ? Layer.succeed(ContainerAccountReaders, null)
-      : Layer.succeed(
-          ContainerAccountReaders,
-          ContainerAccountReaders.fromAuthority(
-            {
-              listPasskeys: () => Promise.resolve([]),
-              getOAuthConsents: () => Promise.resolve([]),
-            },
-            {
-              find: (clientId) =>
-                Effect.suspend(() => {
-                  directoryLookups.push(clientId);
-                  if (directoryOption.kind === "unavailable") {
-                    return Effect.fail(
-                      new CustomerAgentAuthorizationError({
-                        reason: "unavailable",
-                      })
-                    );
-                  }
-                  if (directoryOption.kind === "missing") {
-                    return Effect.succeed(Option.none());
-                  }
-                  return Effect.succeed(
-                    Option.some({
-                      clientId: brandedClientId,
-                      name: directoryOption.name,
-                      ...(directoryOption.host !== undefined && {
-                        host: directoryOption.host,
-                      }),
-                    })
-                  );
-                }),
-            }
-          )
-        );
 
   const env = apiEnv(expected);
   const handlersLayer = Layer.mergeAll(
@@ -439,7 +392,7 @@ describe("CustomerAgentConsentPage preview routing", () => {
     expect(localAdminRead).toHaveBeenCalledTimes(1);
   });
 
-  test("renders installed preview client and skips DB when administration is not requested, with no local reads or sensitive wire data", async () => {
+  test("reads only the installed client when administration is not requested, with no local reads or sensitive wire data", async () => {
     const preview = await openInstalledConsentPreview(own, {
       getSession: async (headers) =>
         headers.get("cookie") === sessionCookie ? { user: verifiedUser } : null,
@@ -473,7 +426,8 @@ describe("CustomerAgentConsentPage preview routing", () => {
       sessionCookie,
     ]);
     expect(preview.api.directoryLookups).toEqual([agentClientId]);
-    expect(preview.api.database.statements).toEqual([]);
+    expect(preview.api.database.statements).toHaveLength(1);
+    expect(preview.api.database.statements[0]?.sql).toContain('"oauth_client"');
     expect(preview.api.rawResponses).toHaveLength(2);
     for (const wireBody of preview.api.rawResponses) {
       expect(wireBody).not.toContain(verifiedUser.email);
@@ -828,72 +782,90 @@ describe("CustomerAgentConsentPage preview routing", () => {
     expectNoLocalCalls();
   });
 
-  test("isolates host client directory and grants across two installed preview deployments", async () => {
-    const ownPreview = await openInstalledConsentPreview(own, {
-      getSession: async (headers) =>
-        headers.get("cookie") === sessionCookie ? { user: verifiedUser } : null,
-      directory: {
-        kind: "found",
-        name: "Own Preview Agent",
-        host: "own-agent.example",
-      },
-      administrator: true,
-    });
-    const siblingPreview = await openInstalledConsentPreview(sibling, {
-      getSession: async (headers) =>
-        headers.get("cookie") === otherSessionCookie
-          ? { user: verifiedUser }
-          : null,
-      directory: {
-        kind: "found",
-        name: "Sibling Preview Agent",
-        host: "sibling-agent.example",
-      },
-      administrator: false,
-    });
+  test.each([
+    {
+      kind: "registered",
+      clientId: "local-agent",
+      ownHost: "own-agent.example",
+      siblingHost: "sibling-agent.example",
+    },
+    {
+      kind: "metadata",
+      clientId: agentClientId,
+      ownHost: "agent.example",
+      siblingHost: "agent.example",
+    },
+  ])(
+    "isolates $kind clients and grants across two installed preview deployments",
+    async ({ clientId, ownHost, siblingHost }) => {
+      const ownPreview = await openInstalledConsentPreview(own, {
+        getSession: async (headers) =>
+          headers.get("cookie") === sessionCookie
+            ? { user: verifiedUser }
+            : null,
+        directory: {
+          kind: "found",
+          name: "Own Preview Agent",
+          host: "own-agent.example",
+        },
+        administrator: true,
+      });
+      const siblingPreview = await openInstalledConsentPreview(sibling, {
+        getSession: async (headers) =>
+          headers.get("cookie") === otherSessionCookie
+            ? { user: verifiedUser }
+            : null,
+        directory: {
+          kind: "found",
+          name: "Sibling Preview Agent",
+          host: "sibling-agent.example",
+        },
+        administrator: false,
+      });
 
-    const [ownMarkup, siblingMarkup] = await Promise.all([
-      withPreviewFrontendSession(
-        ownPreview.session,
-        new Request(`${ownPreview.origin}/en-US/auth/consent`),
-        () =>
-          withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
-            renderConsentPage(
-              consentQuery({
-                scope: "reservations:read administration offline_access",
-              })
+      const [ownMarkup, siblingMarkup] = await Promise.all([
+        withPreviewFrontendSession(
+          ownPreview.session,
+          new Request(`${ownPreview.origin}/en-US/auth/consent`),
+          () =>
+            withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+              renderConsentPage(
+                consentQuery({
+                  client_id: clientId,
+                  scope: "reservations:read administration offline_access",
+                })
+              )
             )
-          )
-      ),
-      withPreviewFrontendSession(
-        siblingPreview.session,
-        new Request(`${siblingPreview.origin}/en-US/auth/consent`),
-        () =>
-          withRequestHeaders(new Headers({ cookie: otherSessionCookie }), () =>
-            renderConsentPage(
-              consentQuery({
-                scope: "reservations:read administration offline_access",
-              })
+        ),
+        withPreviewFrontendSession(
+          siblingPreview.session,
+          new Request(`${siblingPreview.origin}/en-US/auth/consent`),
+          () =>
+            withRequestHeaders(
+              new Headers({ cookie: otherSessionCookie }),
+              () =>
+                renderConsentPage(
+                  consentQuery({
+                    client_id: clientId,
+                    scope: "reservations:read administration offline_access",
+                  })
+                )
             )
-          )
-      ),
-    ]);
+        ),
+      ]);
 
-    expect(attributeOf(ownMarkup, "data-client")).toBe("Own Preview Agent");
-    expect(attributeOf(ownMarkup, "data-client-host")).toBe(
-      "own-agent.example"
-    );
-    expect(attributeOf(ownMarkup, "data-administration")).toBe("true");
+      expect(attributeOf(ownMarkup, "data-client")).toBe("Own Preview Agent");
+      expect(attributeOf(ownMarkup, "data-client-host")).toBe(ownHost);
+      expect(attributeOf(ownMarkup, "data-administration")).toBe("true");
 
-    expect(attributeOf(siblingMarkup, "data-client")).toBe(
-      "Sibling Preview Agent"
-    );
-    expect(attributeOf(siblingMarkup, "data-client-host")).toBe(
-      "sibling-agent.example"
-    );
-    expect(attributeOf(siblingMarkup, "data-administration")).toBe("false");
-    expectNoLocalCalls();
-  });
+      expect(attributeOf(siblingMarkup, "data-client")).toBe(
+        "Sibling Preview Agent"
+      );
+      expect(attributeOf(siblingMarkup, "data-client-host")).toBe(siblingHost);
+      expect(attributeOf(siblingMarkup, "data-administration")).toBe("false");
+      expectNoLocalCalls();
+    }
+  );
 
   test("fails closed as unavailable with no local fallback on host, scope, revision, HTTP, or missing-header failures", async () => {
     // 1. Host guard failure (worker host instead of api)

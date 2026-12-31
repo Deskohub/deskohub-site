@@ -81,14 +81,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 const current = app === one ? hostNames[0] : hostNames[1];
                 const siblingName = app === one ? hostNames[1] : hostNames[0];
                 yield* db.insert(authOauthClient).values(registration(current));
-                const decision = (administration: boolean, web = own) =>
+                const decision = (
+                  administration: boolean,
+                  web = own,
+                  requestedId = clientId
+                ) =>
                   loadInstalledPage(
                     web,
                     "cs-CZ",
                     async () => {
                       const page = await ConsentPage({
                         searchParams: Promise.resolve({
-                          client_id: clientId,
+                          client_id: requestedId,
                           redirect_uri: "https://agent.example/return",
                           scope: administration
                             ? "reservations:read administration offline_access"
@@ -113,6 +117,56 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   sibling: false,
                   administrator: false,
                 };
+                const urlId = "https://agent.example/oauth/client.json";
+                const record = () =>
+                  db
+                    .select({
+                      clientId: authOauthClient.clientId,
+                      name: authOauthClient.name,
+                      updatedAt: authOauthClient.updatedAt,
+                      disabled: authOauthClient.disabled,
+                    })
+                    .from(authOauthClient)
+                    .where(eq(authOauthClient.clientId, urlId));
+                const absent = { ...ordinary, registered: false };
+                const show = () => decision(false, own, urlId);
+                expect(yield* show()).toEqual(absent);
+                expect(yield* record()).toEqual([]);
+                const stale = new Date(Date.now() - 25 * 60 * 60 * 1000);
+                yield* db.insert(authOauthClient).values({
+                  ...registration(current),
+                  id: "url-reader",
+                  clientId: urlId,
+                  clientDiscoveryId: "cimd",
+                  createdAt: stale,
+                  updatedAt: stale,
+                });
+                const initial = yield* record();
+                expect(initial).toHaveLength(1);
+                expect(yield* show()).toEqual(absent);
+                expect(yield* record()).toEqual(initial);
+                yield* db
+                  .update(authOauthClient)
+                  .set({ updatedAt: new Date() })
+                  .where(eq(authOauthClient.clientId, urlId));
+                const refreshed = yield* record();
+                expect(yield* show()).toEqual(ordinary);
+                expect(yield* record()).toEqual(refreshed);
+                for (const invalid of [
+                  { updatedAt: new Date(0) },
+                  { updatedAt: null },
+                  { updatedAt: new Date(Date.now() + 3600_000) },
+                  { updatedAt: new Date(), clientDiscoveryId: null },
+                  { clientDiscoveryId: "cimd", disabled: true },
+                ]) {
+                  yield* db
+                    .update(authOauthClient)
+                    .set(invalid)
+                    .where(eq(authOauthClient.clientId, urlId));
+                  const invalidRecord = yield* record();
+                  expect(yield* show()).toEqual(absent);
+                  expect(yield* record()).toEqual(invalidRecord);
+                }
                 if (app === one) {
                   yield* db.insert(accountRoleGrants).values({
                     accountId: customer.accountId,

@@ -3,15 +3,7 @@ import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { Caller } from "@deskohub/workspace-rpc";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import {
-  Cause,
-  Effect,
-  Layer,
-  Logger,
-  Option,
-  References,
-  Schema,
-} from "effect";
+import { Cause, Effect, Layer, Logger, Option, References } from "effect";
 import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { previewExternalProviders } from "../../shared/preview-external-providers";
@@ -23,18 +15,14 @@ import {
   runtimeSettingsFor,
 } from "../../shared/preview-runtime.test-utils";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import { ContainerAccountReaders } from "./auth/container-auth";
-import { WorkspaceSessionAuthority } from "./auth/rpc-session";
 import {
-  CustomerAgentAuthorizationError,
-  customerAgentClientIdSchema,
-} from "./backend/auth/customer-agent-authorization.service";
+  type DirectoryOutcome,
+  recordRegisteredClients,
+} from "./auth/registered-agent-client.test-utils";
+import { WorkspaceSessionAuthority } from "./auth/rpc-session";
 
 const createdAt = new Date("2026-01-01T00:00:00Z");
 export const agentClientId = "https://agent.example/oauth/client.json";
-const brandedClientId = Schema.decodeSync(customerAgentClientIdSchema)(
-  agentClientId
-);
 
 export const sessionCookie = (login: string) =>
   `__Secure-better-auth.session_token=${login}`;
@@ -64,12 +52,6 @@ export const caller = (
 export const signedIn = (login: string) =>
   caller({ cookie: sessionCookie(login) });
 
-type DirectoryOutcome =
-  | { readonly kind: "found"; readonly name: string; readonly host?: string }
-  | { readonly kind: "missing" }
-  | { readonly kind: "unavailable" }
-  | { readonly kind: "unconfigured" };
-
 export type HostOptions = {
   readonly email?: string;
   readonly emailVerified?: boolean;
@@ -95,18 +77,22 @@ export const installedHost = async (
   const adminAccountIds = new Set(
     (options.administratorLogins ?? []).map((login) => `account-${login}`)
   );
+  const directoryOutcome: DirectoryOutcome = options.directory ?? {
+    kind: "unconfigured",
+  };
+  const { directoryLookups, query, readersLayer } = recordRegisteredClients(
+    directoryOutcome,
+    agentClientId
+  );
   const database = await makeRecordingWorkspaceDatabase((sql, params) => {
     if (sql.includes('"account_role_grants"')) {
+      if (options.grantQueryFails)
+        throw new Error("Synthetic grant lookup failure");
       const accountId = String(params[0] ?? "");
       return adminAccountIds.has(accountId) ? [[accountId]] : [];
     }
-    return [];
+    return query(sql, params);
   });
-  if (options.grantQueryFails)
-    database.failNextQueriesWith(
-      new Error("Synthetic grant lookup failure"),
-      1
-    );
   const lock = makeRecordingAdvisoryLock();
   const role = options.role === "tasks-worker" ? "tasks-worker" : "api";
   const runtime = runtimeFor(prNumber, role);
@@ -123,7 +109,7 @@ export const installedHost = async (
   );
 
   let sessionReads = 0;
-  const directoryLookups: string[] = [];
+
   const logged: unknown[] = [];
   const logger = Logger.make(({ logLevel, message, fiber }) => {
     if (logLevel === "Warn" || logLevel === "Error") {
@@ -131,48 +117,6 @@ export const installedHost = async (
       logged.push({ logLevel, message, annotations });
     }
   });
-
-  const directoryOutcome: DirectoryOutcome = options.directory ?? {
-    kind: "unconfigured",
-  };
-
-  const readersLayer =
-    directoryOutcome.kind === "unconfigured"
-      ? Layer.succeed(ContainerAccountReaders, null)
-      : Layer.succeed(
-          ContainerAccountReaders,
-          ContainerAccountReaders.fromAuthority(
-            {
-              listPasskeys: () => Promise.resolve([]),
-              getOAuthConsents: () => Promise.resolve([]),
-            },
-            {
-              find: (clientId) =>
-                Effect.suspend(() => {
-                  directoryLookups.push(clientId);
-                  if (directoryOutcome.kind === "unavailable") {
-                    return Effect.fail(
-                      new CustomerAgentAuthorizationError({
-                        reason: "unavailable",
-                      })
-                    );
-                  }
-                  if (directoryOutcome.kind === "missing") {
-                    return Effect.succeed(Option.none());
-                  }
-                  return Effect.succeed(
-                    Option.some({
-                      clientId: brandedClientId,
-                      name: directoryOutcome.name,
-                      ...(directoryOutcome.host !== undefined && {
-                        host: directoryOutcome.host,
-                      }),
-                    })
-                  );
-                }),
-            }
-          )
-        );
 
   const authorityLayer = options.omitAuthority
     ? Layer.empty

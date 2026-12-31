@@ -52,7 +52,7 @@ export const customerAgentRefreshTokenReuseSeconds = 30;
  * grant, and only delays picking up a changed or withdrawn document; the
  * token, consent, and account are still checked on every request.
  */
-const customerAgentMetadataStaleSeconds = 24 * 60 * 60;
+export const customerAgentMetadataStaleSeconds = 24 * 60 * 60;
 
 /**
  * Why an agent's metadata document gave no client, and whether the stored

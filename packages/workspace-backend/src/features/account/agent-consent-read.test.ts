@@ -7,7 +7,7 @@ import {
   layerCallerContextClient,
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
-import { APIError } from "better-auth";
+import { APIError, betterAuth } from "better-auth";
 import { Effect, Layer, Schema } from "effect";
 import { RpcSerialization, RpcTest } from "effect/rpc";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
@@ -25,6 +25,9 @@ import {
   userOf,
 } from "./agent-read.test-utils";
 import { ContainerAccountReaders } from "./auth/container-auth";
+
+import { makeCustomerAgentAuthorizationPlugins } from "./auth/customer-agent-authorization-server";
+import { CustomerAgentClientDirectory } from "./backend/auth/customer-agent-client-directory.service";
 
 forbidCheckoutNetwork();
 
@@ -74,8 +77,17 @@ const requestAgentConsent = (
     )
   );
 
+const expectOneClientRead = (
+  host: Awaited<ReturnType<typeof installedHost>>
+) => {
+  expect(host.database.statements).toHaveLength(1);
+  const statement = host.database.statements[0]?.sql;
+  expect(statement).toMatch(/^select .*"oauth_client"/i);
+  expect(statement).not.toContain("account_role_grants");
+  expect(statement).not.toContain("client_secret");
+};
 describe("Account.agentConsent", () => {
-  test("returns only public display fields without DB or Dotypos queries when administration is not requested", async () => {
+  test("reads only stored public client metadata when administration is not requested", async () => {
     const host = await installedHost(1971, { administratorLogins: ["ada"] });
     const result = await requestAgentConsent(host, signedIn("ada"), {
       clientId: agentClientId,
@@ -96,7 +108,7 @@ describe("Account.agentConsent", () => {
     });
     expect(host.sessionReads()).toBe(1);
     expect(host.directoryLookups).toEqual([agentClientId]);
-    expect(host.database.statements).toEqual([]);
+    expectOneClientRead(host);
     expect(host.dotyposRequests).toEqual([]);
     expect(host.logged).toEqual([]);
     if (result._tag === "Success") {
@@ -113,7 +125,10 @@ describe("Account.agentConsent", () => {
     const host = await installedHost(1972, {
       directory: { kind: "found", name: "Named Assistant" },
     });
-    const result = await requestAgentConsent(host, signedIn("ada"));
+    const result = await requestAgentConsent(host, signedIn("ada"), {
+      clientId: "local-agent",
+      administration: false,
+    });
 
     expect(result).toMatchObject({
       _tag: "Success",
@@ -199,7 +214,7 @@ describe("Account.agentConsent", () => {
         },
       },
     });
-    expect(host.database.statements).toEqual([]);
+    expectOneClientRead(host);
     expect(host.logged).toEqual([]);
   });
 
@@ -311,7 +326,7 @@ describe("Account.agentConsent", () => {
         },
       },
     });
-    expect(noAdminHost.database.statements).toEqual([]);
+    expectOneClientRead(noAdminHost);
     expect(noAdminHost.logged).toEqual([]);
   });
 
@@ -549,3 +564,88 @@ describe("Account.agentConsent", () => {
     });
   });
 });
+
+test.each(["missing", "stale"] as const)(
+  "reading a %s URL client never resolves or saves its metadata",
+  async (state) => {
+    let requests = 0;
+    const auth = betterAuth({
+      baseURL: "https://site.example",
+      secret: crypto.randomUUID(),
+      logger: { disabled: true },
+      plugins: [
+        ...makeCustomerAgentAuthorizationPlugins({
+          resource: "https://site.example/api/mcp",
+          clientMetadataTransport: async () => {
+            requests += 1;
+            return Response.json({
+              client_id: agentClientId,
+              client_name: "Synthetic",
+              redirect_uris: ["https://agent.example/return"],
+              token_endpoint_auth_method: "none",
+              grant_types: ["authorization_code", "refresh_token"],
+              response_types: ["code"],
+            });
+          },
+        }),
+      ],
+    });
+    const { adapter } = await auth.$context;
+    const model = "oauthClient";
+    if (state === "stale") {
+      await adapter.create({
+        model,
+        data: {
+          clientId: agentClientId,
+          clientDiscoveryId: "cimd",
+          name: "Old name",
+          redirectUris: ["https://agent.example/return"],
+          disabled: false,
+          createdAt: new Date(0),
+          updatedAt: new Date(0),
+        },
+      });
+    }
+    const before = structuredClone(await adapter.findMany({ model }));
+    expect(before).toHaveLength(state === "missing" ? 0 : 1);
+    const resolvingDirectory = Effect.runSync(
+      CustomerAgentClientDirectory.pipe(
+        Effect.provide(
+          CustomerAgentClientDirectory.fromAuthority({
+            findPublicClient: (clientId) =>
+              auth.api.findCustomerAgentClient({
+                body: { clientId },
+                headers: new Headers({ host: "site.example" }),
+              }),
+          })
+        )
+      )
+    );
+    const readers = ContainerAccountReaders.fromAuthority(
+      { listPasskeys: async () => [], getOAuthConsents: async () => [] },
+      resolvingDirectory
+    );
+    const host = await installedHost(1971, { directory: { kind: "missing" } });
+    const result = await requestAgentConsent(
+      {
+        ...host,
+        layer: Layer.merge(
+          host.layer,
+          Layer.succeed(ContainerAccountReaders, readers)
+        ),
+      },
+      signedIn("ada")
+    );
+    expect(requests).toBe(0);
+    expect(await adapter.findMany({ model })).toEqual(before);
+    expect(result).toMatchObject({
+      _tag: "Success",
+      success: {
+        decoded: {
+          client: { status: "unknown" },
+          administrator: false,
+        },
+      },
+    });
+  }
+);
