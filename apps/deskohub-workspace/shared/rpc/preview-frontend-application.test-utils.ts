@@ -171,6 +171,25 @@ export const appAccount = (
     });
 
   return {
+    tableCalendar: (platform: AppPlatform, seats: number) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/booking/team-table/availability`,
+          platform,
+        },
+        (api) =>
+          api.teamTable.getAvailability({ query: { seats }, headers: {} })
+      ),
+    tableSlots: (platform: AppPlatform, date: string, seats: number) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/booking/team-table/slots`,
+          platform,
+        },
+        (api) => api.teamTable.getSlots({ query: { date, seats }, headers: {} })
+      ),
     passes: (platform: AppPlatform) =>
       callCustomerApi(
         {

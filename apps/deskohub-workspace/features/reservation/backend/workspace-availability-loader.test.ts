@@ -1,30 +1,25 @@
+import { DotyposReservationIdSchema } from "@deskohub/dotypos";
+import { checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposUnavailable } from "@deskohub/dotypos";
-import { testEmailAddress } from "@deskohub/test-email";
-import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/normalized-reservation-order";
+import { LocalAvailability } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability-loads";
 import { ReservationAvailabilityQueryRejected } from "@deskohub/workspace-rpc";
-import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { CheckoutUnavailableError } from "@/features/checkout/backend/checkout/checkout-unavailable";
-import {
-  buildSignedPayState,
-  type SignedPayState,
-  sealPayState,
-} from "@/features/checkout/backend/checkout/pay-state";
+import type { SignedPayState } from "@/features/checkout/backend/checkout/pay-state";
+import { sealSyntheticCoworkReplacement } from "@/features/checkout/backend/checkout/pay-state.test-utils";
 import type {
-  PayableCheckout,
   PayableCheckoutReadError,
   PayableReservation,
 } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { PayableCheckoutMock } from "@/features/checkout/backend/checkout/payable-checkout.service.mock";
-import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import type {
   WorkspaceAvailability,
   WorkspaceAvailabilityQuery,
 } from "@/features/reservation/workspace-availability";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
-import { instantStringSchema } from "@/shared/utils/temporal";
 import {
   type IWorkspaceAvailabilityService,
   WorkspaceAvailabilityService,
@@ -103,7 +98,7 @@ const confirm = mock(
 );
 
 const testLayer = Layer.mergeAll(
-  Layer.succeed(WorkspaceAvailabilityService, {
+  Layer.mock(WorkspaceAvailabilityService, {
     getAvailability,
     ensureAvailable: () => Effect.void,
   }),
@@ -111,12 +106,12 @@ const testLayer = Layer.mergeAll(
   TestSealedStateKeys
 );
 
-const run = <A, E>(
-  effect: Effect.Effect<A, E, WorkspaceAvailabilityService | PayableCheckout>
-) => {
+const run = <A, E>(effect: Effect.Effect<A, E, LocalAvailability>) => {
   getAvailability.mockClear();
   confirm.mockClear();
-  return Effect.runPromise(effect.pipe(Effect.provide(testLayer)));
+  return Effect.runPromise(
+    effect.pipe(Effect.provide(LocalAvailability.over(testLayer)))
+  );
 };
 
 const remoteAvailability = mock(
@@ -172,42 +167,13 @@ const rpcProduction = ConfigProvider.layer(
   })
 );
 
-const replacementToken = await Effect.runPromise(
-  Effect.gen(function* () {
-    const reservation = Schema.decodeUnknownSync(
-      normalizedCoworkReservationOrderSchema
-    )({
-      kind: "cowork",
-      entryTier: "open-space",
-      date: "2099-06-20",
-      coffee: false,
-      name: "Ada Lovelace",
-      email: testEmailAddress("ada"),
-      phone: "+420777000111",
-    });
-    const state = yield* buildSignedPayState({
-      locale: "en-US",
-      reservation,
-      quote: yield* buildCoworkReservationQuote({
-        kind: "cowork",
-        entryTier: reservation.entryTier,
-        date: reservation.date,
-        coffee: reservation.coffee,
-      }),
-      orderId: "reservation-id",
-      bookedAt: Schema.decodeUnknownSync(instantStringSchema)(
-        "2099-06-01T10:00:00Z"
-      ),
-      holdExpiresAt: Schema.decodeUnknownSync(instantStringSchema)(
-        "2099-06-01T10:10:00Z"
-      ),
-      checkoutSessionId: "session-id",
-    });
-    return yield* sealPayState(state);
-  }).pipe(Effect.provide(TestSealedStateKeys))
-);
+const replacementToken = await sealSyntheticCoworkReplacement();
 
-const exclusion = { dotyposReservationId: "dotypos-reservation-1" };
+const exclusion = {
+  dotyposReservationId: DotyposReservationIdSchema.make(
+    "dotypos-reservation-1"
+  ),
+};
 
 describe("loadAvailability", () => {
   test("excludes the verified current hold of a same-kind replacement", async () => {
@@ -216,8 +182,8 @@ describe("loadAvailability", () => {
     expect(confirm.mock.calls).toEqual([
       [
         expect.objectContaining({
-          orderId: "reservation-id",
-          checkoutSessionId: "session-id",
+          orderId: workspaceReservationIdSchema.make("reservation-id"),
+          checkoutSessionId: checkoutSessionIdSchema.make("session-id"),
         }),
       ],
     ]);

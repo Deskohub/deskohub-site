@@ -91,10 +91,11 @@ export const previewCaller = {
   userAgent: Option.none(),
 } satisfies typeof Caller.Service;
 
-const callerLayer = Layer.succeed(CallerContext)((effect, { headers }) =>
-  decodeCallerHeaders(headers).pipe(
-    Effect.flatMap((value) => Effect.provideService(effect, Caller, value))
-  )
+export const previewCallerLayer = Layer.succeed(CallerContext)(
+  (effect, { headers }) =>
+    decodeCallerHeaders(headers).pipe(
+      Effect.flatMap((value) => Effect.provideService(effect, Caller, value))
+    )
 );
 
 /**
@@ -130,7 +131,11 @@ export const servePreviewApi = (
         disableFatalDefects: true,
       }).pipe(
         Layer.provide(
-          Layer.mergeAll(callerLayer, handlers, WorkspaceRpcSerialization)
+          Layer.mergeAll(
+            previewCallerLayer,
+            handlers,
+            WorkspaceRpcSerialization
+          )
         )
       )
   );

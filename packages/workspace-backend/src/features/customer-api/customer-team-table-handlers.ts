@@ -41,6 +41,7 @@ import {
   TeamTableAvailabilityClosed,
   WorkspaceAvailabilityService,
 } from "../reservation/backend/workspace-availability.service";
+import { LocalAvailability } from "../reservation/backend/workspace-availability-loads";
 import { addAuthorizedReservationInvitees } from "../reservation-invitees/backend/add-reservation-invitees";
 import { loadTeamTableOfferings } from "../team-table/backend/team-table-offerings";
 import { TeamTableReleaseGate } from "../team-table/backend/team-table-release-gate";
@@ -76,6 +77,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
       releases,
       teamTableRelease,
     } = yield* CustomerBookingCatalogLayers;
+    const localReads = LocalAvailability.over(availability);
     const createCheckout = yield* customerTeamTableCheckout;
     const reservations = yield* CustomerReservationLayers;
     const authentication = Layer.succeed(
@@ -142,7 +144,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
                   headers[customerAvailabilityReplacementHeader],
               })
               .pipe(
-                Effect.provide(availability),
+                Effect.provide(localReads),
                 answerTeamTableAvailabilityFailure(
                   "customerApi.getTeamTableAvailability"
                 )
@@ -172,7 +174,7 @@ export const CustomerTeamTableApiHandlers = HttpApiBuilder.group(
                   headers[customerAvailabilityReplacementHeader],
               })
               .pipe(
-                Effect.provide(availability),
+                Effect.provide(localReads),
                 answerTeamTableAvailabilityFailure(
                   "customerApi.getTeamTableSlots"
                 )
