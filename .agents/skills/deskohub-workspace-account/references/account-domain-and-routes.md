@@ -390,7 +390,15 @@ glossary defines the customer account, reservation author, and tombstone.
   history (a promise with `status: "fulfilled"`), because a pending one keeps
   a synchronous `act` rerender from committing. See the checkout skill's
   accounting-documents reference for the invoice rules.
-- Billing's saved payment methods: `AccountSections` hands `AccountPage` a
+- Installed PR previews use mock checkout without a Nexi card vault. Hide
+  saved cards in Billing and checkout even if the visitor’s release setting
+  is on. The API still authenticates each request. It returns an empty disabled
+  list, refuses enrollment and removal, and cannot settle a verification.
+  Refuse card actions and provider callbacks before opening ordinary website
+  services. Keep the existing app return links that redirect without reading
+  an account. Ordinary sandbox and production enrollments can still finish
+  when the release setting changes.
+- On hosts with a card vault, `AccountSections` hands `AccountPage` a
   `loadSavedCards` callback (`loadCustomerSavedCards`,
   `features/account/saved-cards.server.ts`), which admits only a linked
   account without a pending review from its stored link

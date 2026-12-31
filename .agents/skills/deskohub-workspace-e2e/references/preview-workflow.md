@@ -267,6 +267,8 @@ Supply `WorkspaceDatabase` and `WorkspaceDatabaseAdvisoryLock` together from the
 
 Supply `checkoutPayment: "mock"` only to the installed API through `previewExternalProviders`. Use the preview stage and the same verified installation as Dotypos and Calendar. The worker cannot select a checkout provider. Use only synthetic customers. Missing settings, an incompatible payment mode or an existing Nexi attempt must never route a payment to an external provider.
 
+On an installed mock preview, check Billing, checkout and the native and PWA payment-method screens with `saved_payment_methods` both on and off. No card vault is available. The website must keep the controls hidden, including when a request outlives its installation. The signed-in app must see a disabled list. Verify that enrollment, removal, settlement and website callbacks cannot open another environment’s accounts or payment services. Leave ordinary Nexi sandbox checkouts and returning customers’ unfinished enrollments on their existing paths.
+
 Test the hosted payment page, its decision and the webhook with an existing mock session. A valid payment link alone is insufficient. The API must verify that its own installation still allows mock payments before reading or changing the session.
 
 Run `preview-pass-checkout.postgres.test.ts` with two installed previews. Use the same order ID on both. Start and reprice an entry pack, then check Unlimited on the web and through the customer API. Check consent, the buyer's session and the payment link's origin. Both MCP clients must send a repeat request to the same order. The CLI hands payment to the buyer on that preview.

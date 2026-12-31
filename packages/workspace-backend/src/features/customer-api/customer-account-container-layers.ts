@@ -23,6 +23,10 @@ import { ContainerCustomerAvatarSettings } from "../account/backend/customer-ava
 import { CustomerInvoiceService } from "../account/backend/customer-invoice.service";
 import { CustomerInvoiceRecords } from "../account/backend/customer-invoice-records";
 import { CustomerLocalePreference } from "../account/backend/customer-locale-preference.service";
+import {
+  isInstalledPreviewSavedCardHost,
+  withPreviewDisabledSavedCards,
+} from "../account/backend/saved-card/preview-saved-card";
 import { SavedCardService } from "../account/backend/saved-card/saved-card.service";
 import { SavedCardContractRepository } from "../account/backend/saved-card/saved-card-contract.repository";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
@@ -116,6 +120,9 @@ export const CustomerAccountContainerLayers = Layer.effect(
   CustomerAccountLayers,
   Effect.gen(function* () {
     const container = yield* customerContainerServices;
+    const installedPreviewAtBuild = isInstalledPreviewSavedCardHost(
+      yield* Effect.context<never>()
+    );
     const accountDeletion = yield* Layer.build(
       ContainerAccountDeletionEndpoint
     ).pipe(Effect.scoped);
@@ -157,15 +164,18 @@ export const CustomerAccountContainerLayers = Layer.effect(
           ),
           Layer.provide(container)
         ),
-        savedCards: SavedCardService.Default.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              WorkspaceNexiLayer,
-              SavedCardContractRepository.Default,
-              ContainerAccountSections
-            )
+        savedCards: withPreviewDisabledSavedCards(
+          SavedCardService.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                WorkspaceNexiLayer,
+                SavedCardContractRepository.Default,
+                ContainerAccountSections
+              )
+            ),
+            Layer.provide(container)
           ),
-          Layer.provide(container)
+          installedPreviewAtBuild
         ),
         companyLookup: CompanyLookupService.ForCurrentAccount,
         localePreference: CustomerLocalePreference.Default.pipe(
@@ -188,6 +198,7 @@ export const CustomerAccountContainerLayers = Layer.effect(
       host: {
         avatarUploadsDirectly: Effect.succeed(false),
         callbackOrigin: workspaceCallbackOriginConfig,
+        savedCardsSupported: Effect.succeed(!installedPreviewAtBuild),
       },
       releases: {
         referralRelease: ReferralReleaseGateForRun.pipe(

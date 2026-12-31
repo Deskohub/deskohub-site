@@ -7,6 +7,7 @@ import { WorkspaceNexiLayer } from "@/shared/backend/config/nexi.config";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import type { SavedCardView } from "../contracts";
 import type { CustomerAccountId } from "../customer-account";
+import { hasInstalledPreviewWithoutSavedCards } from "../preview-saved-cards.server";
 import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAccountSections } from "./customer-account-sections";
 import { peekLinkedCustomerAccount } from "./linked-customer-account";
@@ -43,32 +44,33 @@ export class SavedCardService extends Capability {
  */
 export const loadCheckoutCards = (
   author: CustomerAccountId,
-  cards: Layer.Layer<
-    SavedCardContractRepository,
-    unknown
-  > = SavedCardContractRepository.Live,
-  account: Layer.Layer<
-    CurrentCustomerAccount,
-    unknown
-  > = CurrentCustomerAccount.Live
+  cards?: Layer.Layer<SavedCardContractRepository, unknown>,
+  account?: Layer.Layer<CurrentCustomerAccount, unknown>
 ): Promise<readonly SavedCardView[]> =>
-  Effect.gen(function* () {
-    const { accountId } = yield* peekLinkedCustomerAccount;
-    if (accountId !== author) return [];
-    const repository = yield* SavedCardContractRepository;
-    const active = yield* repository.listActiveContracts(accountId);
-    return active.map(
-      ({ providerContractId, displayCircuit, displaySuffix }) => ({
-        contractId: providerContractId,
-        ...(displayCircuit && { circuit: displayCircuit }),
-        ...(displaySuffix && { suffix: displaySuffix }),
-      })
-    );
-  }).pipe(
-    Effect.provide(Layer.merge(cards, account)),
-    runWorkspaceEffectOrElse("checkout.saved-cards", {
-      boundary: "page",
-      failureCode: "checkout.saved-cards",
-      orElse: () => [],
-    })
-  );
+  hasInstalledPreviewWithoutSavedCards()
+    ? Promise.resolve([])
+    : Effect.gen(function* () {
+        const { accountId } = yield* peekLinkedCustomerAccount;
+        if (accountId !== author) return [];
+        const repository = yield* SavedCardContractRepository;
+        const active = yield* repository.listActiveContracts(accountId);
+        return active.map(
+          ({ providerContractId, displayCircuit, displaySuffix }) => ({
+            contractId: providerContractId,
+            ...(displayCircuit && { circuit: displayCircuit }),
+            ...(displaySuffix && { suffix: displaySuffix }),
+          })
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            cards ?? SavedCardContractRepository.Live,
+            account ?? CurrentCustomerAccount.Live
+          )
+        ),
+        runWorkspaceEffectOrElse("checkout.saved-cards", {
+          boundary: "page",
+          failureCode: "checkout.saved-cards",
+          orElse: () => [],
+        })
+      );
