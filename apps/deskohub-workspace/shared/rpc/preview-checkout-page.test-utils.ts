@@ -221,11 +221,13 @@ export const runCheckoutAction = <A>(
   path:
     | "/account"
     | "/admin/administrators"
+    | "/admin/email-campaigns/library"
+    | "/admin/access-codes"
     | "/admin/customers"
     | "/admin/invoices"
     | "/admin/cli/sessions"
     | "/admin/cli/authenticate" = "/account",
-  calls: 2 | 3 = 2
+  calls: 1 | 2 | 3 = 2
 ) =>
   Effect.promise(() =>
     web.request(

@@ -330,6 +330,14 @@ Run `shared/rpc/preview-administration-customers.postgres.test.tsx` with the sam
 
 Check authorization again after revoking the administrator role. A signed-out visitor, an ordinary customer and an administrator from the other site must receive no rows or file. If the export cannot get a complete list, do not pass off a partial table as a download. See the [customer directory](../../deskohub-workspace-administration/references/dashboard.md#customer-directory) for the API and cache boundaries.
 
+#### Verify the staff access form and email library on two installed previews
+
+Run `shared/rpc/preview-administration-entrance.postgres.test.ts` with the installed pair. Open the form as a current administrator, submit the same intent twice and inspect only the event kinds and actor in each database. Only the first submission on that installation may create access. Each preview has its own attempt history. The installed API must verify its binding and use its simulated lock, even with conflicting process settings. Never include a returned code in diagnostics.
+
+Run `shared/rpc/preview-administration-library.postgres.test.ts` to create, edit, render and publish separate reusable emails. A published version belongs to its own library. Check that the other preview cannot open it, that each preview renders its own localized text and that neither schedules delivery. This proves library editing only. Uploads and sending require separate verification.
+
+For both pages, test a guest, a customer without a staff grant and a session from the other site. Revoke the grant after a successful operation and verify that the next page load and submission are refused.
+
 #### Verify manual invoices on two installed previews
 
 Run `shared/rpc/preview-administration-invoice.postgres.test.ts` with the same setup as the buyer invoice test. Use synthetic customer directories and the installed website and API on both sides. Through the [invoice pages and Server Actions](../../deskohub-workspace-administration/references/dashboard.md#invoices), issue a paid invoice on one preview and an unpaid one on the other. Check the unpaid draft and issued document before recording payment. Neither may give real transfer instructions. Confirm a repeat issue, payment, resend or credit leaves just one effect in the issuing database. The audit trail distinguishes a replay from a new action.

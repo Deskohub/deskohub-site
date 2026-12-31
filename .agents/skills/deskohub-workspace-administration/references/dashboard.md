@@ -152,6 +152,8 @@ The detail (`AdministrationService.loadReservation`, contract `AdministrationRes
 
 ## Standalone access codes
 
+On an installed preview the website checks current administrator access through the paired API before showing the form. The API checks the acting account again on submission. A missing or invalid preview binding must never select the ordinary lock provider. The simulated lock and the attempt ledger are local to the installation.
+
 `/admin/access-codes` is creation-only. Route every surface through `StandaloneAccessCodeAdministration` (`features/access-codes/backend/standalone-access-code-administration.service.ts`).
 
 - Each creation intent has one client-generated attempt ID. The form keeps it across retries of an unchanged window and generates a new one when any field changes.
