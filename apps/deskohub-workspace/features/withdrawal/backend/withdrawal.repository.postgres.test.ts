@@ -8,35 +8,21 @@ import type { CustomerAccountId } from "@/features/account/customer-account";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   WithdrawalRepository,
   withdrawalSettlementSteps,
 } from "./withdrawal.repository";
 
-const testDatabase = await connectWorkspacePostgresTestDatabase();
+// claimDue takes the oldest withdrawals across all customers.
+const testDatabase =
+  await createWorkspacePostgresSuiteDatabase("withdrawal_retries");
+afterAll(() => testDatabase?.close());
 
 describe.skipIf(!testDatabase)(
   "WithdrawalRepository on disposable Postgres",
   () => {
     if (!testDatabase) return;
-    const contractIds: string[] = [];
-    const accountIds: CustomerAccountId[] = [];
-
-    afterAll(async () => {
-      await testDatabase.pool.query(
-        "delete from contract_withdrawals where contract_id = any($1)",
-        [contractIds]
-      );
-      await testDatabase.pool.query(
-        "delete from workspace_reservations where id = any($1)",
-        [contractIds]
-      );
-      await testDatabase.pool.query(
-        "delete from customer_accounts where id = any($1)",
-        [accountIds]
-      );
-    });
 
     const run = <A, E>(
       operation: (
@@ -63,7 +49,6 @@ describe.skipIf(!testDatabase)(
         (await Effect.runPromise(
           workspaceFixtures(testDatabase.db).customerAccount()
         ));
-      if (!existingAccountId) accountIds.push(accountId);
       const { id: contractId } = await Effect.runPromise(
         workspaceFixtures(testDatabase.db).reservation({
           author: accountId,
@@ -74,7 +59,6 @@ describe.skipIf(!testDatabase)(
           },
         })
       );
-      contractIds.push(contractId);
       return {
         contract: { kind: "reservation" as const, id: contractId },
         accountId,
