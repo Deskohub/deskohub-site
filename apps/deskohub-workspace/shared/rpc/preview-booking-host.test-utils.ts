@@ -14,6 +14,10 @@ import {
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
+  connectPassCustomerMcp,
+  type PassConnectionOptions,
+} from "./preview-connected-passes.test-utils";
+import {
   connectReadOnlyCustomerMcp,
   type PreviewOAuthDiscovery,
   type SyntheticPreviewOAuthAgent,
@@ -183,6 +187,29 @@ export async function signedInPreviewCustomer(
       headers.set("cookie", cookie);
       return send(new Request(request, { headers }));
     },
+    sameOriginAuth: (send: PreviewRoutes["auth"]) => (request: Request) => {
+      if (new URL(request.url).origin !== origin) {
+        throw new Error("Cannot send a customer session to another preview.");
+      }
+      const headers = new Headers(request.headers);
+      headers.set("origin", origin);
+      headers.set("cookie", cookie);
+      return send(new Request(request, { headers }));
+    },
+    foreignAuth:
+      (send: PreviewRoutes["auth"], targetOrigin: string) =>
+      (request: Request) => {
+        if (targetOrigin === origin) {
+          throw new Error("Expected a foreign preview origin.");
+        }
+        if (new URL(request.url).origin !== targetOrigin) {
+          throw new Error("Unexpected foreign preview auth request origin.");
+        }
+        const headers = new Headers(request.headers);
+        headers.set("origin", targetOrigin);
+        headers.set("cookie", cookie);
+        return send(new Request(request, { headers }));
+      },
     connectReadOnlyMcp: (
       origin: string,
       routes: Pick<PreviewRoutes, "auth" | "mcp">,
@@ -195,6 +222,21 @@ export async function signedInPreviewCustomer(
         routes,
         cookie,
         agent,
+      }),
+    connectPassMcp: (
+      origin: string,
+      routes: Pick<PreviewRoutes, "auth" | "mcp">,
+      discovery: PreviewOAuthDiscovery,
+      agent: SyntheticPreviewOAuthAgent,
+      options?: PassConnectionOptions
+    ) =>
+      connectPassCustomerMcp({
+        origin,
+        discovery,
+        routes,
+        cookie,
+        agent,
+        ...options,
       }),
     withClient: <A, E>(
       session: PreviewFrontendSession,

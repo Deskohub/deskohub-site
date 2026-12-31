@@ -1,11 +1,13 @@
 import { expect } from "bun:test";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import {
+  type BeginCustomerPassPurchase,
   type CreateCustomerCheckout,
   type CustomerReservationOrderId,
   customerApiClientHeader,
   customerApiPathPrefix,
   type SubmitCustomerCheckout,
+  type SubmitCustomerPassPurchase,
 } from "@deskohub/workspace-customer-api";
 import {
   makeCustomerAuthApiClient,
@@ -136,6 +138,55 @@ export const appAccount = (
     );
 
   return {
+    passes: (platform: AppPlatform) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/passes`,
+          platform,
+        },
+        (api) => api.passes.listPasses({ query: { locale: "en-US" } })
+      ),
+    beginPass: (platform: AppPlatform, payload: BeginCustomerPassPurchase) =>
+      callCustomerApi(
+        {
+          method: "POST",
+          pathname: `${customerApiPathPrefix}/passes/purchases`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) => api.passes.beginPassPurchase({ payload })
+      ),
+    submitPass: (
+      platform: AppPlatform,
+      orderId: BeginCustomerPassPurchase["orderId"],
+      payload: SubmitCustomerPassPurchase
+    ) =>
+      callCustomerApi(
+        {
+          method: "POST",
+          pathname: `${customerApiPathPrefix}/passes/purchases/${orderId}/payment`,
+          platform,
+          ...(platform === "pwa" && { origin: baseUrl }),
+        },
+        (api) => api.passes.submitPassPurchase({ params: { orderId }, payload })
+      ),
+    passStatus: (
+      platform: AppPlatform,
+      orderId: BeginCustomerPassPurchase["orderId"]
+    ) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/passes/purchases/${orderId}`,
+          platform,
+        },
+        (api) =>
+          api.passes.getPassPurchaseStatus({
+            params: { orderId },
+            query: { locale: "en-US" },
+          })
+      ),
     updateLocale: (locale: SupportedLocale, options: LocaleRequest) =>
       callCustomerApi(
         {

@@ -355,9 +355,14 @@ const reservationDestination = (
   return `${input.deploymentOrigin}/${input.locale}/reservation/status/${orderId}`;
 };
 
-const settleMockPayment = (input: {
-  readonly booking: PreviewOpenSpaceBookingInput;
-  readonly orderId: WorkspaceReservationId;
+export const settlePreviewPayment = (input: {
+  readonly booking: Pick<
+    PreviewOpenSpaceBookingInput,
+    "deploymentOrigin" | "locale" | "routes"
+  >;
+  readonly expectedDestination: string;
+  readonly passReturnTarget?: "web-app" | "native-app";
+  readonly orderId: string;
   readonly redirectUrl: string;
   readonly decision: "approved" | "declined";
   readonly eventId: string;
@@ -395,9 +400,16 @@ const settleMockPayment = (input: {
     expect(decided.headers.get("cache-control")).toContain("no-store");
     const returnUrl = decided.headers.get("location");
     if (!returnUrl) throw new Error("Missing hosted payment return.");
-    expect(returnUrl).toBe(
-      `${input.booking.deploymentOrigin}/${input.booking.locale}/checkout/pay/return/${input.orderId}`
+    const expectedReturn = new URL(
+      `/${input.booking.locale}/checkout/pay/return/${input.orderId}`,
+      deploymentOrigin
     );
+    if (input.passReturnTarget)
+      expectedReturn.searchParams.set(
+        "passReturnTarget",
+        input.passReturnTarget
+      );
+    expect(returnUrl).toBe(expectedReturn.href);
 
     const returned = yield* Effect.promise(() =>
       input.booking.routes.paymentReturn(
@@ -408,9 +420,7 @@ const settleMockPayment = (input: {
     );
     expect(returned.status).toBe(307);
     expect(returned.headers.get("cache-control")).toContain("no-store");
-    expect(returned.headers.get("location")).toBe(
-      reservationDestination(input.booking, input.orderId)
-    );
+    expect(returned.headers.get("location")).toBe(input.expectedDestination);
 
     const url = new URL("/api/preview-payments/mock-payment", deploymentOrigin);
     const body = JSON.stringify({ ...capability, eventId: input.eventId });
@@ -431,6 +441,18 @@ const settleMockPayment = (input: {
       });
     yield* notify("accepted");
     return { paymentId: capability.paymentId, replay: notify("duplicate") };
+  });
+
+const settleMockPayment = (input: {
+  readonly booking: PreviewOpenSpaceBookingInput;
+  readonly orderId: WorkspaceReservationId;
+  readonly redirectUrl: string;
+  readonly decision: "approved" | "declined";
+  readonly eventId: string;
+}) =>
+  settlePreviewPayment({
+    ...input,
+    expectedDestination: reservationDestination(input.booking, input.orderId),
   });
 
 const assertReopenPaymentPageOpened = (

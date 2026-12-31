@@ -308,6 +308,16 @@ Run `preview-installed-frontend.test.ts`, `preview-frontend-application.postgres
 
 These are local installations. Live deployment protection, concurrent PRs and an update to only one PR still need a separate rollout check.
 
+#### Verify pass purchases on two installed previews
+
+Run `preview-pass-purchase.postgres.test.ts` and `preview-pass-consent.postgres.test.ts` with the same disposable database setup. Give the first website and its API separate matching `cowork_passes` settings. Pass the API setting through `previewServiceServer` with the binding for that deployment. Leave the second preview closed. Check that the closed host refuses the same order ID and has no payment attempt.
+
+1. Buy an entry pack and an Unlimited pass through each of the website checkout transport, native app and PWA. Verify that declining the terms stops checkout. An Unlimited pass starting in three days needs separate early-start consent. Without it, each client must receive a fresh disclosure before creating a payment.
+2. Approve only the synthetic payment. Check the return destination and replay the notification. Verify the paid order and its owner’s holdings on the website, in both app clients and through the browser assistant. The sibling preview and a different signed-in customer must not see the purchase.
+3. Exercise the connected assistant through OAuth. Deny consent first, then grant only `passes:manage`. A reservation read grant cannot start a pass purchase. Repeating the same request must hand off a single order to the owner on the correct website. Payment starts only when that owner accepts the terms there. Check the paid status and revoke access.
+
+These checks exercise the installed handlers and transports. They do not prove that the rendered Next.js pages can run without a frontend database. Check the page entry points, the status route and the CLI handoff separately before a live rollout.
+
 #### Check the shared sandbox setup
 
 The owner sets up the shared bucket and federation once with `scripts/preview-sandbox.mjs`. A PR stack needs its state store before it runs, and closing that PR must leave the store and federation intact for siblings. Alchemy beta.87's bucket resource cannot request enforced public access prevention and its pool resource cannot explicitly set the immutable federation mode. The per-PR Alchemy stacks own the repository and application resources.

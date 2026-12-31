@@ -34,7 +34,7 @@ export async function publishedApplication(
   mock,
   options,
   installation,
-  { publishTasks = false, external } = {}
+  { publishTasks = false, external, featureFlags } = {}
 ) {
   const { expected, record, env, databaseUrl, runtime, resources } =
     await publishedRuntime(mock, options, installation);
@@ -67,7 +67,10 @@ export async function publishedApplication(
     Layer.succeed(AgentToolViewDocuments, new Map())
   );
   const server = await installedHandler(
-    api, { apiRoutes, ...(external && { external }) }, publication, publishTasks
+    api,
+    { apiRoutes, ...(external && { external }), ...(featureFlags && { featureFlags }) },
+    publication,
+    publishTasks
   );
   return {
     ...server,

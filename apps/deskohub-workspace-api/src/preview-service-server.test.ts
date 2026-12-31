@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { CoworkPassesReleaseGateForReminders } from "@deskohub/workspace-backend/features/email-campaigns/automation/backend/pass-reminder-release";
+import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import {
+  CoworkPassesReleaseGate,
+  CoworkPassesReleaseGateForRun,
+} from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
+import { CurrentWorkspaceRequestHeaders } from "@deskohub/workspace-backend/shared/backend/workspace-request-context";
 import {
   CalendarResourceConfig,
   salesCalendarIdSchema,
@@ -370,6 +377,58 @@ describe("previewServiceServer serves over ephemeral IPv4 loopback HTTP", () => 
     expect(await response.text()).toBe("installed");
     expect((await check()()).status).toBe(503);
     expect(built).toEqual(["installed"]);
+  });
+
+  test("the API and task listener apply only the release map for their installation", async () => {
+    const w = world();
+    const featureFlags = {
+      binding: recordFor(),
+      overrides: { cowork_passes: true },
+    };
+    const apiRoutes = (path: typeof previewRpcPath) =>
+      HttpRouter.add(
+        "POST",
+        path,
+        CoworkPassesReleaseGate.isOpen.pipe(
+          Effect.provide(
+            CoworkPassesReleaseGateForRun.pipe(
+              Layer.provide(StandaloneFeatureFlagSourcesLayer)
+            )
+          ),
+          Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
+          Effect.map((open) =>
+            HttpServerResponse.empty({ status: open ? 204 : 403 })
+          )
+        )
+      );
+    const releases: boolean[] = [];
+    const consume: QueueConsumer<never> = () =>
+      CoworkPassesReleaseGate.isOpen.pipe(
+        Effect.provide(CoworkPassesReleaseGateForReminders),
+        Effect.tap((open) => Effect.sync(() => releases.push(open))),
+        Effect.as({ _tag: "Handled" } as const)
+      );
+    const api = await startServer(revisionEnv("api"), {
+      apiRoutes,
+      featureFlags,
+    });
+    const tasks = await startServer(revisionEnv("tasks-worker"), {
+      ...w.tasks(),
+      consumers: { ...w.consumers, [paid]: consume },
+      featureFlags,
+    });
+    featureFlags.overrides.cowork_passes = false;
+    expect((await httpRpc(api.origin, identityOf(own).generation)).status).toBe(
+      204
+    );
+    expect((await httpTask(tasks.origin, paid)).status).toBe(200);
+    expect(releases).toEqual([true]);
+
+    const other = await startServer(revisionEnv("api", sibling), {
+      apiRoutes,
+      featureFlags,
+    });
+    expect((await httpGet(other.origin, "/healthz")).status).toBe(503);
   });
 
   test("handles API publication only when explicitly supplied", async () => {

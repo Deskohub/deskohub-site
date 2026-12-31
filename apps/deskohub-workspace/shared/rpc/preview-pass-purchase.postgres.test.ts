@@ -1,0 +1,266 @@
+import "@/shared/testing/workspace-test-env";
+
+import { describe, expect, test } from "bun:test";
+import * as bookingBackend from "@deskohub/workspace-backend/features/checkout/preview-booking.test-utils";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+
+import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
+import { Effect } from "effect";
+import { orders, paymentAttempts } from "@/db/schema";
+import { settlePreviewPayment } from "./preview-booking.postgres.test-utils";
+import {
+  type InstalledCustomers,
+  withInstalledCustomers,
+} from "./preview-customer-pair.test-utils";
+import {
+  offerFor,
+  type PassKind,
+  websitePassCheckout,
+} from "./preview-pass-checkout.test-utils";
+
+const surfaces = ["web", "native", "pwa"] as const;
+type Surface = (typeof surfaces)[number];
+
+const exercisePassCheckout = async (
+  surface: Surface,
+  kind: PassKind,
+  {
+    one,
+    two,
+    firstCustomer,
+    firstBookingContact,
+    secondCustomer,
+    firstBystander,
+    firstSuite,
+    secondSuite,
+    run,
+    withFrontend,
+    websiteInvalidations,
+  }: InstalledCustomers
+) => {
+  const orderId = orderIdSchema.make(crypto.randomUUID());
+  const locale = "en-US";
+  const product = offerFor(kind);
+  const begin = { orderId, locale, product } as const;
+  const platform = surface === "web" ? "native" : surface;
+  const db = firstSuite.database.db;
+  const attempts = () =>
+    db
+      .select({
+        id: paymentAttempts.orderId,
+        provider: paymentAttempts.provider,
+        state: paymentAttempts.state,
+      })
+      .from(paymentAttempts);
+  await withFrontend(one, ({ routes, origin }) =>
+    Effect.gen(function* () {
+      const owner = firstCustomer.app(routes.app, origin);
+      const foreign = secondCustomer.app(routes.app, origin);
+      const bystander = firstBystander.app(routes.app, origin);
+      expect(
+        yield* foreign.beginPass(platform, begin).pipe(Effect.flip)
+      ).toMatchObject({ _tag: "CustomerSessionRequired" });
+      expect(yield* db.select({ id: orders.id }).from(orders)).toEqual([]);
+      const web = firstCustomer.web(routes);
+      const checkout = yield* websitePassCheckout(
+        web,
+        { locale, orderId, buyerEmail: firstBookingContact.email },
+        product
+      );
+      const quote =
+        surface === "web"
+          ? yield* checkout.begin
+          : yield* owner.beginPass(platform, begin);
+      if (!("status" in quote))
+        expect(quote).toMatchObject({ orderId, product });
+
+      // Interleave the same order identifier on a sibling with no release choices.
+      yield* Effect.promise(() =>
+        withFrontend(two, ({ routes, origin }) =>
+          Effect.gen(function* () {
+            const sibling = secondCustomer.app(routes.app, origin);
+            expect(
+              yield* sibling.beginPass(platform, begin).pipe(Effect.flip)
+            ).toMatchObject({ _tag: "CustomerPassesUnavailable" });
+            expect(
+              yield* secondSuite.database.db
+                .select({ id: orders.id })
+                .from(orders)
+            ).toEqual([]);
+          })
+        )
+      );
+      expect(
+        yield* bystander.passStatus(platform, orderId).pipe(Effect.flip)
+      ).toMatchObject({ _tag: "CustomerPassNotFound" });
+      const payWeb = (accepted: boolean, earlyStart = accepted) =>
+        checkout.pay(web, quote.price.fingerprint, accepted, earlyStart);
+      const submitApp = (accepted: boolean, earlyStart = accepted) => {
+        if ("status" in quote) throw new Error("Missing app quote");
+        return owner.submitPass(platform, orderId, {
+          productKind: product.kind,
+          accepted,
+          ...(quote.disclosure.earlyStartRequest !== undefined && {
+            unlimitedEarlyStartAccepted: earlyStart,
+          }),
+          acceptedDocuments: accepted
+            ? quote.disclosure.documents.map(({ key, hash }) => ({ key, hash }))
+            : [],
+          displayedPriceFingerprint: quote.price.fingerprint,
+          billing: { purpose: "personal", invoice: "none" },
+          returnTarget: platform === "native" ? "native-app" : "web-app",
+        });
+      };
+      if (surface === "web") {
+        expect(yield* payWeb(false)).toMatchObject({
+          status: "purchase_error",
+          reason: "consent-required",
+        });
+      } else {
+        expect(yield* submitApp(false).pipe(Effect.flip)).toMatchObject({
+          _tag: "CustomerPassPurchaseRefused",
+          reason: "consent-required",
+        });
+      }
+      expect(yield* attempts()).toEqual([]);
+      if (kind === "unlimited") {
+        const noEarlyStart =
+          surface === "web"
+            ? yield* payWeb(true, false)
+            : yield* submitApp(true, false);
+        expect(noEarlyStart).toMatchObject({
+          status: "terms_changed",
+          disclosure:
+            surface === "web"
+              ? { earlyStartRequired: true }
+              : { earlyStartRequest: expect.any(String) },
+        });
+        expect(yield* attempts()).toEqual([]);
+      }
+      const payment =
+        surface === "web" ? yield* payWeb(true) : yield* submitApp(true);
+      if (payment.status !== "hosted")
+        throw new Error(
+          `Expected a hosted pass payment, received ${payment.status}`
+        );
+      const path = `passes/purchases/${orderId}?after=payment`;
+      const expectedDestination = {
+        web: `${origin}/${locale}/reservation/status/${orderId}`,
+        native: `deskohub://${path}`,
+        pwa: `${origin}/app/${path}`,
+      }[surface];
+      expect(payment.statusUrl).toBe(
+        surface === "web"
+          ? `/${locale}/reservation/status/${orderId}`
+          : expectedDestination
+      );
+      const { replay } = yield* settlePreviewPayment({
+        booking: { deploymentOrigin: origin, locale, routes },
+        orderId,
+        redirectUrl: payment.redirectUrl,
+        expectedDestination,
+        ...(surface !== "web" && {
+          passReturnTarget:
+            platform === "native"
+              ? ("native-app" as const)
+              : ("web-app" as const),
+        }),
+        decision: "approved",
+        eventId: `installed-pass-${run}`,
+      });
+      yield* replay;
+      if (kind === "unlimited") {
+        expect(websiteInvalidations).toContainEqual({
+          tag: workspaceCacheTags.reservationRecords,
+          profile: { expire: 0 },
+        });
+      }
+      expect(yield* attempts()).toEqual([
+        { id: orderId, provider: "mock", state: "paid" },
+      ]);
+      expect(yield* db.select({ id: orders.id }).from(orders)).toEqual([
+        { id: orderId },
+      ]);
+      expect(yield* checkout.status).toMatchObject({ status: "paid" });
+      const heldStatus = kind === "entry-pack" ? "active" : "upcoming";
+      const holdings = yield* Effect.promise(
+        () => import("@/features/passes/backend/passes-transport.server")
+      );
+      const readPacks = holdings.accountEntryPackHoldingsWithTransport(locale);
+      const readUnlimited =
+        holdings.accountUnlimitedPassHoldingsWithTransport(locale);
+      const otherWeb = firstBystander.web(routes);
+      expect(yield* Effect.promise(() => web.listPasses(locale))).toMatchObject(
+        {
+          passes: [{ pass_id: orderId, kind, status: heldStatus }],
+        }
+      );
+      expect(
+        yield* Effect.promise(() => otherWeb.listPasses(locale))
+      ).toMatchObject({ passes: [] });
+      expect(
+        yield* Effect.promise(() => web.request(readPacks, "GET"))
+      ).toMatchObject({
+        held:
+          kind === "entry-pack"
+            ? [{ orderId, entriesLeft: 5, status: "active" }]
+            : [],
+        boughtForOthers: [],
+      });
+      expect(
+        yield* Effect.promise(() => otherWeb.request(readPacks, "GET"))
+      ).toEqual({ held: [], boughtForOthers: [] });
+      expect(
+        yield* Effect.promise(() => web.request(readUnlimited, "GET"))
+      ).toMatchObject(
+        kind === "unlimited" ? [{ orderId, status: "upcoming" }] : []
+      );
+      expect(
+        yield* Effect.promise(() => otherWeb.request(readUnlimited, "GET"))
+      ).toEqual([]);
+      for (const client of ["native", "pwa"] as const) {
+        expect(yield* owner.passStatus(client, orderId)).toMatchObject({
+          orderId,
+          productKind: kind,
+          status: "paid",
+        });
+        const { held } = yield* owner.passes(client);
+        expect(held).toHaveLength(1);
+        expect(held[0]).toMatchObject({
+          passId: orderId,
+          kind: product.kind,
+          status: heldStatus,
+        });
+        expect(yield* bystander.passes(client)).toMatchObject({ held: [] });
+        expect(yield* foreign.passes(client).pipe(Effect.flip)).toMatchObject({
+          _tag: "CustomerSessionRequired",
+        });
+      }
+    })
+  );
+  expect(
+    await Effect.runPromise(
+      secondSuite.database.db.select({ id: orders.id }).from(orders)
+    )
+  ).toEqual([]);
+};
+
+describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
+  "Pass checkout on two installed previews",
+  () => {
+    for (const kind of ["entry-pack", "unlimited"] as const)
+      test.each(surfaces)(
+        `keeps %s ${kind} purchases, payment and access with the preview that offers passes`,
+        (surface) =>
+          withInstalledCustomers(
+            bookingBackend,
+            (pair) => exercisePassCheckout(surface, kind, pair),
+            {
+              website: { cowork_passes: true },
+              first: { cowork_passes: true },
+            }
+          ),
+        120_000
+      );
+  }
+);

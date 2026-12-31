@@ -1,14 +1,26 @@
-import { expect } from "bun:test";
+import { expect, spyOn } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   baseLocale,
   type SupportedLocale,
 } from "@deskohub/i18n/locale-registry";
 import { backendRevisionHeader } from "@deskohub/workspace-cloud-run/preview-generation";
-import { type Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import { withPreviewFrontendSession } from "./preview-frontend-request.server";
 import type { PreviewFrontendSession } from "./preview-frontend-session";
+
+// The simulated Next.js host drains each response's callbacks while that
+// installation is still open, even when requests share a process.
+type AfterResponse = () => unknown;
+const responseTasks = new AsyncLocalStorage<AfterResponse[]>();
+
+export const afterPreviewResponse = (task: AfterResponse) => {
+  const tasks = responseTasks.getStore();
+  if (!tasks) throw new Error("Missing preview request for after()");
+  tasks.push(task);
+};
 
 type Route = (request: Request) => Promise<Response>;
 
@@ -55,6 +67,10 @@ export const loadPreviewRoutes = async () => {
     "@/app/.well-known/oauth-authorization-server/api/auth/route"
   );
   const mcp = await import("@/app/api/mcp/route");
+  const browserMcp = await import("@/app/api/mcp/web/route");
+  const { callSessionTool } = await import(
+    "@/features/agent-tools/webmcp/agent-tool-mcp-client"
+  );
   const { saveLocalePreferenceWithTransport } = await import(
     "@/features/account/backend/account-transport.server"
   );
@@ -70,11 +86,26 @@ export const loadPreviewRoutes = async () => {
     origin: string,
     stages: readonly string[]
   ) => {
-    const scoped = async <A>(request: Request, use: () => Promise<A>) => {
+    const scoped = async <A>(
+      request: Request,
+      use: () => Promise<A>,
+      expected: "backend" | "guest-session" = "backend"
+    ) => {
       expect(new URL(request.url).origin).toBe(origin);
       const before = stages.length;
-      const response = await withPreviewFrontendSession(session, request, use);
-      expectApplicationCall(stages, before);
+      const tasks: AfterResponse[] = [];
+      const response = await responseTasks.run(tasks, async () => {
+        try {
+          return await withPreviewFrontendSession(session, request, use);
+        } finally {
+          for (const task of tasks) await task();
+        }
+      });
+      if (expected === "guest-session") {
+        expect(stages.slice(before)).toEqual([]);
+      } else {
+        expectApplicationCall(stages, before);
+      }
       return response;
     };
     const bind = (handler: Route) => (request: Request) =>
@@ -96,12 +127,39 @@ export const loadPreviewRoutes = async () => {
         ) => {
           const request = new Request(origin, { method, headers: { cookie } });
           return scoped(request, () =>
-            runWorkspaceEffect("test.preview.webPreference")(
+            runWorkspaceEffect("test.preview.webRequest")(
               effect.pipe(withWorkspaceRequestContext(request.headers))
             )
           );
         };
         return {
+          request: run,
+          listPasses: async (locale: SupportedLocale) => {
+            const send = (
+              input: Parameters<typeof fetch>[0],
+              init?: RequestInit
+            ) => {
+              if (input !== "/api/mcp/web")
+                throw new Error("Unexpected browser tool request");
+              const request = new Request(new URL(input, origin), init);
+              request.headers.set("origin", origin);
+              request.headers.set("cookie", cookie);
+              return bind(browserMcp.POST)(request);
+            };
+            const transport = spyOn(globalThis, "fetch").mockImplementationOnce(
+              Object.assign(send, { preconnect: globalThis.fetch.preconnect })
+            );
+            try {
+              const response = await Effect.runPromise(
+                callSessionTool("list_passes", { locale })
+              );
+              if (response.isError)
+                throw new Error("Expected browser list_passes to succeed");
+              return response.structuredContent;
+            } finally {
+              transport.mockRestore();
+            }
+          },
           read: () => run(savedLocalePreference, "GET"),
           save: (locale: SupportedLocale) =>
             run(saveLocalePreferenceWithTransport(locale, baseLocale), "POST"),
@@ -124,7 +182,19 @@ export const loadPreviewRoutes = async () => {
         );
       },
       app: {
-        "better-auth": bind(auth.GET),
+        "better-auth": (request: Request) => {
+          expect(request.method).toBe("GET");
+          expect(new URL(request.url).pathname).toBe("/api/auth/get-session");
+          // Only a request without credentials can skip the backend session check.
+          const guest =
+            !request.headers.has("cookie") &&
+            !request.headers.has("authorization");
+          return scoped(
+            request,
+            () => auth.GET(request),
+            guest ? "guest-session" : "backend"
+          );
+        },
         "customer-api": bind((request) => {
           if (request.method === "POST") return customer.POST(request);
           if (request.method === "PUT") return customer.PUT(request);

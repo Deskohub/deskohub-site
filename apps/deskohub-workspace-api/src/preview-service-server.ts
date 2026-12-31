@@ -1,6 +1,5 @@
 import { createServer } from "node:http";
 import type { PreviewTaskPublicationInput } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
-import type { PreviewExternalLayers } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
 import type { previewRpcPath } from "@deskohub/workspace-cloud-run/preview-generation";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -9,7 +8,10 @@ import { HttpRouter } from "effect/http";
 import { workspaceHttpRouterOptions } from "./http-server";
 import type { PreviewCacheTaskTransport } from "./preview-cache-task";
 import { previewHealthRoutes } from "./preview-environment-routes";
-import { previewServiceHost } from "./preview-service-host";
+import {
+  type PreviewServiceHostInput,
+  previewServiceHost,
+} from "./preview-service-host";
 import type { previewTaskWorker } from "./preview-task-worker";
 
 type PreviewTaskConsumers = Parameters<typeof previewTaskWorker>[2];
@@ -19,29 +21,35 @@ export type PreviewServiceServerPublication = Pick<
   "access" | "transport"
 >;
 
+// The server supplies the role, env and database. Let startup own the
+// application-only dependencies and their deployment checks.
+type PreviewApplicationOptions = Pick<
+  Extract<PreviewServiceHostInput, { role: "api" }>,
+  "external" | "featureFlags"
+> & {
+  readonly publication?: PreviewServiceServerPublication | undefined;
+};
+
 export type PreviewServiceServerDependencies<E = never, R = never> =
-  | {
+  | (PreviewApplicationOptions & {
       readonly apiRoutes: (
         path: typeof previewRpcPath
       ) => Layer.Layer<never, E, R | HttpRouter.HttpRouter>;
-      readonly publication?: PreviewServiceServerPublication | undefined;
-      readonly external?: PreviewExternalLayers;
       readonly consumers?: never;
       readonly transport?: never;
-    }
-  | {
+    })
+  | (PreviewApplicationOptions & {
       readonly consumers: PreviewTaskConsumers;
       readonly transport: PreviewCacheTaskTransport;
-      readonly publication?: PreviewServiceServerPublication | undefined;
-      readonly external?: PreviewExternalLayers;
       readonly apiRoutes?: never;
-    }
+    })
   | {
       readonly apiRoutes?: never;
       readonly consumers?: never;
       readonly transport?: never;
       readonly publication?: never;
       readonly external?: never;
+      readonly featureFlags?: never;
     };
 
 // A publisher is optional, but a broken publisher must not turn into a
@@ -94,10 +102,17 @@ export const previewServiceServerRoutes = <E = never, R = never>(
         ? previewServiceHost({ ...runtime, role })
         : previewHealthRoutes(false);
 
-    const { publication: supplied, external, ...providers } = fields;
-    const host = Object.hasOwn(fields, "external")
-      ? { ...runtime, external }
-      : runtime;
+    const {
+      publication: supplied,
+      external,
+      featureFlags,
+      ...providers
+    } = fields;
+    const host = {
+      ...runtime,
+      ...(Object.hasOwn(fields, "external") && { external }),
+      ...(Object.hasOwn(fields, "featureFlags") && { featureFlags }),
+    };
     const publication =
       supplied === undefined ? undefined : publisher(supplied);
     if (supplied !== undefined && !publication)
