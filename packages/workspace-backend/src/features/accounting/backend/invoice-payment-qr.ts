@@ -5,6 +5,7 @@ import {
   type WorkspaceCurrencyCode,
 } from "@deskohub/workspace-domain/shared/money/currencies";
 import { BigDecimal, Data, Effect } from "effect";
+import { previewHostConfiguration } from "../../../shared/preview-host-configuration";
 import type { InvoiceDocument } from "../invoice-document-schema";
 import {
   getInvoiceEffectiveTotal,
@@ -39,6 +40,9 @@ export const getInvoicePaymentRequest = Effect.fn("getInvoicePaymentRequest")(
     recordedPayment: RecordedInvoicePayment | null,
     partialCredits: readonly InvoicePartialCreditAdjustment[] = []
   ) {
+    if (previewHostConfiguration(yield* Effect.context<never>()) !== undefined)
+      return null;
+
     const settlement = getInvoiceSettlement(
       document,
       recordedPayment,
