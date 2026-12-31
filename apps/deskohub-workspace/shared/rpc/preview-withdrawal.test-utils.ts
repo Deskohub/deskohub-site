@@ -1,17 +1,10 @@
 import { expect } from "bun:test";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
-import {
-  dhwVersionHeader,
-  digestCliAuthenticationSecret,
-  makeCliAuthenticationSecret,
-} from "@deskohub/workspace-admin-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { NodeCrypto } from "@effect/platform-node";
-import { Effect, Redacted } from "effect";
+import { Effect, type Redacted } from "effect";
 import {
-  cliSessions,
   contractWithdrawals,
   passPurchases,
   workspaceReservations,
@@ -27,6 +20,10 @@ import {
   checkInstalledStatusPage,
   runCheckoutAction,
 } from "./preview-checkout-page.test-utils";
+import {
+  callInstalledCli,
+  seedSyntheticCliSession,
+} from "./preview-cli-session.test-utils";
 import type { appAccount } from "./preview-frontend-application.test-utils";
 import type { PreviewRoutes } from "./preview-routes.test-utils";
 
@@ -36,7 +33,6 @@ type Contract =
   | { kind: "reservation"; orderId: WorkspaceReservationId }
   | { kind: "unlimited-pass" | "entry-pack"; orderId: OrderId };
 
-const cliVersion = "1.0.0";
 const operatorSession = Effect.fnUntraced(function* (
   database: WorkspacePostgresSuiteDatabase,
   isAdmin: boolean
@@ -45,17 +41,14 @@ const operatorSession = Effect.fnUntraced(function* (
   const actor = yield* workspaceFixtures(db).account(crypto.randomUUID(), {
     roles: isAdmin ? ["administrator"] : [],
   });
-  const credential = yield* makeCliAuthenticationSecret();
-  yield* db.insert(cliSessions).values({
-    approvedByAccountId: actor.accountId,
-    approvedByAccountEmail: actor.email,
-    tokenHash: yield* digestCliAuthenticationSecret(credential),
-    clientName: "Synthetic operator",
-    cliVersion,
-    buildTarget: "development",
-  });
-  return Redacted.make(credential);
-}, Effect.provide(NodeCrypto.layer));
+  const session = yield* seedSyntheticCliSession(
+    db,
+    actor.accountId,
+    actor.email,
+    "Synthetic operator"
+  );
+  return session.credential;
+});
 
 interface Administration {
   readonly routes: PreviewRoutes;
@@ -75,27 +68,17 @@ const retryUnlimited = Effect.fnUntraced(function* (
   const call = (
     session: Redacted.Redacted<string> | undefined,
     operation: "list" | "retry"
-  ) =>
-    Effect.promise(async () => {
-      const path =
-        operation === "list"
-          ? "held-withdrawals"
-          : `${orderId}/withdrawal/retry`;
-      const headers = new Headers({
-        [dhwVersionHeader]: cliVersion,
-        accept: "application/json",
-      });
-      if (session)
-        headers.set("authorization", `Bearer ${Redacted.value(session)}`);
-      const res = await routes.cli(
-        new Request(new URL(`/api/v1/cli/passes/${path}`, origin), {
-          method: operation === "list" ? "GET" : "POST",
-          headers,
-        })
-      );
-      expect(res.headers.get("cache-control")).toBe("private, no-store");
-      return res;
-    });
+  ) => {
+    const path =
+      operation === "list" ? "held-withdrawals" : `${orderId}/withdrawal/retry`;
+    return callInstalledCli(
+      routes,
+      origin,
+      session,
+      `passes/${path}`,
+      operation === "list" ? "GET" : "POST"
+    );
+  };
   const held = yield* call(admin, "list");
   expect(held.status).toBe(200);
   const prior = yield* Effect.promise(() => held.json());
