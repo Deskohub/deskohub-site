@@ -16,7 +16,6 @@ import {
   Logger,
   Option,
   References,
-  Tracer,
 } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
@@ -53,18 +52,16 @@ import { CustomerAccountDeletionService } from "../backend/customer-account-dele
 
 import { makeWorkspaceAuth } from "./auth-server";
 import { makeContainerDeleteAccount } from "./container-auth";
+import {
+  detachedRunEffect,
+  detachedRunEffectOrElse,
+  OuterIdentity,
+  OuterRequest,
+  recordSpans,
+} from "./container-auth.test-utils";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
-import type { RunAuthEffect, RunAuthEffectOrElse } from "./run-auth-effect";
 
 forbidCheckoutNetwork();
-
-class OuterRequest extends Context.Service<OuterRequest, string>()(
-  "test/ContainerAuthOuterRequest"
-) {}
-
-class OuterIdentity extends Context.Service<OuterIdentity, string>()(
-  "test/ContainerAuthOuterIdentity"
-) {}
 
 const accountId = customerAccountIdSchema.make("container-auth-delete-account");
 const accountEmail = testEmailAddress("container-auth-delete");
@@ -87,37 +84,6 @@ const syntheticDotyposSettings: Settings = {
   DOTYPOS_CLOUD_ID: "1",
   DOTYPOS_EMPLOYEE_ID: "1",
   DOTYPOS_REFRESH_TOKEN: "synthetic-refresh",
-};
-
-/** Mirrors ContainerAuthLive's detached Effect.runPromise runner. */
-const detachedRunEffect: RunAuthEffect = (operation) => (effect) =>
-  Effect.runPromise(effect.pipe(Effect.withSpan(operation)));
-
-const detachedRunEffectOrElse: RunAuthEffectOrElse =
-  (operation, { orElse }) =>
-  (effect) =>
-    Effect.runPromise(
-      effect.pipe(
-        Effect.catchCause((cause) => Effect.succeed(orElse(cause))),
-        Effect.withSpan(operation)
-      )
-    );
-
-const recordSpans = () => {
-  const recorded: Array<{
-    readonly name: string;
-    readonly hasParent: boolean;
-  }> = [];
-  const tracer = Tracer.make({
-    span(options) {
-      recorded.push({
-        name: options.name,
-        hasParent: Option.isSome(options.parent),
-      });
-      return new Tracer.NativeSpan(options);
-    },
-  });
-  return { recorded, layer: Layer.succeed(Tracer.Tracer, tracer) };
 };
 
 const makeAuthWithDeleteAccount = (
