@@ -46,6 +46,11 @@ import {
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Schema } from "effect";
+import {
+  type PreviewInvoiceMode,
+  previewBillingSelection,
+  syntheticInvoiceAddress,
+} from "./preview-booking-invoice.test-utils";
 import type { appAccount } from "./preview-frontend-application.test-utils";
 import type { PreviewFrontendSession } from "./preview-frontend-session";
 import { previewCaller } from "./preview-frontend-startup.test-utils";
@@ -94,6 +99,7 @@ interface PreviewOpenSpaceBookingInput {
   readonly ownApp: AppClient;
   readonly bystanderApp: AppClient;
   readonly firstDecision: "approved" | "declined";
+  readonly invoice?: PreviewInvoiceMode;
   readonly signedOutApps: readonly AppClient[];
   readonly withBystanderClient: CheckoutClient;
   readonly withSiblingClient: CheckoutClient;
@@ -222,6 +228,7 @@ const prepareWebCheckout = (
   }
 ) =>
   Effect.gen(function* () {
+    const billing = previewBillingSelection(input.invoice ?? "none");
     const submission = yield* Schema.decodeEffect(payStateSubmissionSchema, {
       onExcessProperty: "error",
     })({
@@ -235,7 +242,7 @@ const prepareWebCheckout = (
         name: input.contact.name,
         email: input.contact.email,
         phone: input.contact.phone,
-        billing: { purpose: "personal", invoice: "none" },
+        billing,
       },
     });
     const encodedSubmission = yield* Schema.encodeEffect(
@@ -294,6 +301,7 @@ const prepareAppCheckout = (
 ) =>
   Effect.gen(function* () {
     const { ownApp, locale, date, advertisedPriceToken, contact } = input;
+    const billing = previewBillingSelection(input.invoice ?? "none");
     const checkout = yield* ownApp.createCheckout(platform, {
       locale,
       advertisedPriceToken,
@@ -306,7 +314,7 @@ const prepareAppCheckout = (
         email: contact.email,
         phone: contact.phone,
       },
-      billing: { purpose: "personal", invoice: "none" },
+      billing,
     });
     if (checkout.status !== "ready")
       throw new Error("The app checkout did not open.");
@@ -708,7 +716,14 @@ const resubmitPayment = (
           name: input.contact.name,
           email: input.contact.email,
         },
-        billing: { purpose: "personal", invoice: "none" },
+        billing:
+          input.invoice === "requested"
+            ? {
+                purpose: "personal",
+                invoice: "requested",
+                city: syntheticInvoiceAddress.city,
+              }
+            : { purpose: "personal", invoice: "none" },
       });
       const returnTarget =
         input.platform === "native" ? "native-app" : "web-app";

@@ -73,6 +73,15 @@ export const loadPreviewRoutes = async () => {
   );
   const mcp = await import("@/app/api/mcp/route");
   const browserMcp = await import("@/app/api/mcp/web/route");
+  const invoicePdf = await import(
+    "@/app/[locale]/(site)/(full-header)/account/invoices/[invoiceId]/pdf/route"
+  );
+  const correctiveDocumentPdf = await import(
+    "@/app/[locale]/(site)/(full-header)/account/invoices/[invoiceId]/corrective-document/route"
+  );
+  const invoiceExport = await import(
+    "@/app/[locale]/(site)/(full-header)/account/invoices/export/route"
+  );
   const { callSessionTool } = await import(
     "@/features/agent-tools/webmcp/agent-tool-mcp-client"
   );
@@ -137,8 +146,48 @@ export const loadPreviewRoutes = async () => {
             expectedCalls
           );
         };
+        const accountHeaders = (): HeadersInit => (cookie ? { cookie } : {});
         return {
           request: run,
+          invoicePdf: (locale: SupportedLocale, invoiceId: string) => {
+            const request = new Request(
+              new URL(`/${locale}/account/invoices/${invoiceId}/pdf`, origin),
+              { headers: accountHeaders() }
+            );
+            return scoped(request, () =>
+              invoicePdf.GET(request, {
+                params: Promise.resolve({ locale, invoiceId }),
+              })
+            );
+          },
+          correctiveDocumentPdf: (
+            locale: SupportedLocale,
+            invoiceId: string
+          ) => {
+            const request = new Request(
+              new URL(
+                `/${locale}/account/invoices/${invoiceId}/corrective-document`,
+                origin
+              ),
+              { headers: accountHeaders() }
+            );
+            return scoped(request, () =>
+              correctiveDocumentPdf.GET(request, {
+                params: Promise.resolve({ locale, invoiceId }),
+              })
+            );
+          },
+          invoiceExport: (locale: SupportedLocale) => {
+            const request = new Request(
+              new URL(`/${locale}/account/invoices/export`, origin),
+              { headers: accountHeaders() }
+            );
+            return scoped(request, () =>
+              invoiceExport.GET(request, {
+                params: Promise.resolve({ locale }),
+              })
+            );
+          },
           listPasses: async (locale: SupportedLocale) => {
             const send = (
               input: Parameters<typeof fetch>[0],

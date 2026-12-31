@@ -310,6 +310,12 @@ Run `preview-installed-frontend.test.ts`, `preview-frontend-application.postgres
 
 These are local installations. Live deployment protection, concurrent PRs and an update to only one PR still need a separate rollout check.
 
+#### Verify buyer invoices on two installed previews
+
+Run `preview-booking-invoice.postgres.test.ts` with the same disposable database setup. Start the booking separately on the website, native app and PWA. Request an invoice during checkout and follow the payment and fulfillment tasks. Check the stored billing snapshot, simulated invoice email and the buyer’s history. Withdraw the booking and verify the corrective document alongside the original invoice.
+
+Open both PDFs as the owner through the website and the customer API. Check the website CSV export, document contents and private cache policy. Try the same documents as a guest, another customer and a customer from the second preview. None may read the owner’s documents. Keep the existing bookings without an invoice request in the run and check that they produce no accounting documents. CLI and MCP hand off to Billing on the website, where the buyer signs in.
+
 #### Verify pass purchases on two installed previews
 
 Run `preview-pass-purchase.postgres.test.ts` and `preview-pass-consent.postgres.test.ts` with the same disposable database setup. Give the first website and its API separate matching `cowork_passes` settings. Pass the API setting through `previewServiceServer` with the binding for that deployment. Leave the second preview closed. Check that the closed host refuses the same order ID and has no payment attempt.

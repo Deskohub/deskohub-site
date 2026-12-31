@@ -3,6 +3,7 @@ import {
   DotyposCloudIdSchema,
   type DotyposCustomerId,
   DotyposCustomerSchema,
+  DotyposRejected,
   DotyposTableIdSchema,
   DotyposTableSchema,
   FindCustomerResult,
@@ -147,6 +148,33 @@ export const previewProviders = (
             return customer
               ? FindCustomerResult.Matched({ customer, matches })
               : FindCustomerResult.NotFound({ matches: [] });
+          }),
+        updateCustomerBillingDetails: (customerId, details) =>
+          Effect.suspend(() => {
+            const stored = dotypos.customers.get(customerId);
+            if (!stored) {
+              return Effect.fail(
+                new DotyposRejected({
+                  operation: "updateCustomerBillingDetails",
+                  request: "customer.version",
+                  reason: "not-found",
+                  message: "The in-memory Dotypos holds no such record.",
+                })
+              );
+            }
+            const updated = {
+              ...stored,
+              addressLine1: details.addressLine1,
+              addressLine2: details.addressLine2,
+              city: details.city,
+              zip: details.zip,
+              country: details.country,
+              companyName: details.companyName,
+              companyId: details.companyId,
+              vatId: details.vatId,
+            };
+            dotypos.customers.set(customerId, updated);
+            return Effect.succeed(updated);
           }),
       })
     ),

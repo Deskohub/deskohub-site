@@ -1,10 +1,12 @@
 import { expect, spyOn } from "bun:test";
 import type { DotyposCustomerId, DotyposTableId } from "@deskohub/dotypos";
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import type {
   InMemoryDotyposFixture,
   PreviewProviders,
 } from "@deskohub/workspace-backend/features/checkout/preview-booking.test-utils";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { Effect } from "effect";
 import {
   accountingDocumentSnapshots,
@@ -24,6 +26,13 @@ import type {
   PreviewTaskQueue,
 } from "./preview-booking.postgres.test-utils";
 import type { InstalledPair } from "./preview-booking-host.test-utils";
+import {
+  type IssuedPreviewInvoice,
+  type PreviewInvoiceMode,
+  verifyIssuedInvoiceState,
+  verifyNoAccountingRows,
+  verifySimulatedInvoiceEmails,
+} from "./preview-booking-invoice.test-utils";
 import type { makeGoogleSigner } from "./preview-cache-receiver.test-utils";
 
 export const verifyPaidBookingState = async (input: {
@@ -162,6 +171,8 @@ export const verifyPaidBookingState = async (input: {
     new Set(snapshots.map((snapshot) => snapshot.paymentAttemptId))
   ).toEqual(new Set(attempts.map(({ id }) => id)));
 
+  await verifyNoAccountingRows(input.database);
+
   expect(input.dotypos.reservations.size).toBe(1);
   const dotyposReservation = reservation.dotyposReservationId
     ? input.dotypos.reservations.get(reservation.dotyposReservationId)
@@ -173,7 +184,10 @@ export const verifyPaidBookingState = async (input: {
 
   return {
     orderId: input.booking.orderId,
+    paidAttemptId: paidAttempt.id,
+    dotyposCustomerId: input.dotyposCustomerId,
     dotyposReservationId: reservation.dotyposReservationId,
+    expectedPrice: input.booking.expectedPrice,
     holdExpiresAt: input.booking.holdExpiresAt,
     holdCleanupTask: input.booking.holdCleanupTask,
     holdCleanupScheduleTime: input.booking.holdCleanupScheduleTime,
@@ -197,8 +211,17 @@ export async function fulfillPaidBooking(
   otherOrigin: string,
   recipient: string,
   receiver: InstalledCallback,
-  providers: { first: PreviewProviders; second: PreviewProviders }
-) {
+  providers: { first: PreviewProviders; second: PreviewProviders },
+  invoiceOptions?: {
+    readonly mode: PreviewInvoiceMode;
+    readonly locale: SupportedLocale;
+    readonly buyerName: string;
+    readonly expectedPrice: Money;
+  }
+): Promise<{ readonly invoice?: IssuedPreviewInvoice }> {
+  const invoiceMode = invoiceOptions?.mode ?? "none";
+  const invoiceLocale = invoiceOptions?.locale ?? "en-US";
+  const buyerName = invoiceOptions?.buyerName ?? "Synthetic Coworker";
   const { taskWorker } = await import(
     new URL(
       "../../../deskohub-workspace-api/src/preview-task-worker.test-utils.mjs",
@@ -220,6 +243,8 @@ export async function fulfillPaidBooking(
   const {
     processor,
     messages,
+    invoiceEmails,
+    getNonInvoicePdfAttachments,
     reservationHoldCleanup,
     completed,
   }: ReturnType<
@@ -287,7 +312,29 @@ export async function fulfillPaidBooking(
       expect(await sibling.deliver(paid)).toBe(503);
       expect(await current()).toEqual(before);
       expect(messages).toHaveLength(0);
+      await verifyNoAccountingRows(database);
+      const beforeCustomer = booking.dotypos.customers.get(
+        booking.dotyposCustomerId
+      );
+      if (!beforeCustomer) {
+        throw new Error("Expected synthetic Dotypos customer before delivery.");
+      }
+      const beforeContact = {
+        firstName: beforeCustomer.firstName,
+        lastName: beforeCustomer.lastName,
+        email: beforeCustomer.email,
+        phone: beforeCustomer.phone,
+      };
       expect(await worker.deliver(paid)).toBe(200);
+      const afterCustomer = booking.dotypos.customers.get(
+        booking.dotyposCustomerId
+      );
+      expect({
+        firstName: afterCustomer?.firstName,
+        lastName: afterCustomer?.lastName,
+        email: afterCustomer?.email,
+        phone: afterCustomer?.phone,
+      }).toEqual(beforeContact);
       const after = await current();
       expect(after.reservation).toBe("confirmed");
       expect(after.payment).toBe("paid");
@@ -304,6 +351,24 @@ export async function fulfillPaidBooking(
       expect(messages).not.toContainEqual(
         expect.objectContaining({ foreign: true })
       );
+      expect(getNonInvoicePdfAttachments()).toBe(0);
+      const issuedInvoice = await verifyIssuedInvoiceState({
+        mode: invoiceMode,
+        database,
+        orderId: booking.orderId,
+        paidAttemptId: booking.paidAttemptId,
+        dotyposCustomerId: booking.dotyposCustomerId,
+        dotypos: booking.dotypos,
+        buyerName,
+      });
+      await verifySimulatedInvoiceEmails({
+        mode: invoiceMode,
+        locale: invoiceLocale,
+        invoice: issuedInvoice,
+        invoiceEmails,
+        expectedPrice: invoiceOptions?.expectedPrice ?? booking.expectedPrice,
+        buyerName,
+      });
       const callback = worker.take("workspace-cache-invalidation");
       expect(await sibling.deliver(callback)).toBe(503);
       expect(await worker.deliver(callback)).toBe(204);
@@ -311,8 +376,22 @@ export async function fulfillPaidBooking(
       // fallback receiver in the worker fixture.
       expect(worker.expired).toEqual([]);
       const sent = messages.length;
+      const sentInvoices = invoiceEmails.length;
       expect(await worker.deliver(paid)).toBe(200);
       expect(worker.pending).toHaveLength(0);
+      expect(messages).toHaveLength(sent);
+      expect(invoiceEmails).toHaveLength(sentInvoices);
+      expect(getNonInvoicePdfAttachments()).toBe(0);
+      const afterDuplicate = await verifyIssuedInvoiceState({
+        mode: invoiceMode,
+        database,
+        orderId: booking.orderId,
+        paidAttemptId: booking.paidAttemptId,
+        dotyposCustomerId: booking.dotyposCustomerId,
+        dotypos: booking.dotypos,
+        buyerName,
+      });
+      expect(afterDuplicate).toEqual(issuedInvoice);
 
       // The API scheduled cleanup before checkout. The task is still due,
       // but it must leave the paid order and Dotypos reservation alone.
@@ -363,6 +442,7 @@ export async function fulfillPaidBooking(
       expect(sibling.pending).toHaveLength(0);
       expect(sibling.deliveries).toHaveLength(0);
       expect(sibling.expired).toEqual([]);
+      return { ...(issuedInvoice && { invoice: issuedInvoice }) };
     } finally {
       await worker.dispose();
     }
@@ -414,6 +494,7 @@ export const verifySiblingUntouched = async (input: {
         .from(accountingDocumentSnapshots)
     )
   ).toEqual([]);
+  await verifyNoAccountingRows(input.database);
   expect(input.dotypos.reservations.size).toBe(0);
   expect(input.tasks.submitted).toEqual([]);
   expect(input.tasks.tokens).toEqual([]);

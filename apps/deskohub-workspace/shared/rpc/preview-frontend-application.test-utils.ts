@@ -3,6 +3,7 @@ import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import {
   type BeginCustomerPassPurchase,
   type CreateCustomerCheckout,
+  type CustomerInvoiceId,
   type CustomerReservationOrderId,
   customerApiClientHeader,
   customerApiPathPrefix,
@@ -76,6 +77,11 @@ type LocaleRequest = {
   readonly clientHeader?: false;
   readonly secFetchSite?: "cross-site";
 };
+type GuardOptions = {
+  readonly origin?: string;
+  readonly clientHeader?: false;
+  readonly secFetchSite?: "cross-site";
+};
 type TransportSpec = {
   readonly surface: "customer-api" | "better-auth";
   readonly method: "GET" | "PUT" | "POST";
@@ -84,6 +90,7 @@ type TransportSpec = {
   readonly origin?: string;
   readonly clientHeader?: false;
   readonly secFetchSite?: "cross-site";
+  readonly onResponse?: (response: Response) => void;
 };
 
 // Exercise the mobile client's actual paths, request headers and response
@@ -117,6 +124,7 @@ export const appAccount = (
         if (spec.clientHeader === false)
           web.headers.delete(customerApiClientHeader.name);
         const result = yield* Effect.promise(() => routes[spec.surface](web));
+        spec.onResponse?.(result);
         return HttpClientResponse.fromWeb(request, result);
       }).pipe(Effect.orDie)
     );
@@ -136,6 +144,30 @@ export const appAccount = (
         transport({ ...spec, surface: "customer-api" })
       )
     );
+
+  const downloadInvoicePdf = <E>(
+    pathname: string,
+    platform: AppPlatform,
+    use: (
+      api: Effect.Success<
+        ReturnType<typeof makeWorkspaceCustomerApiClientWithTeamTable>
+      >
+    ) => Effect.Effect<Uint8Array, E>
+  ) =>
+    Effect.suspend(() => {
+      let headers = new Headers();
+      return callCustomerApi(
+        {
+          method: "GET",
+          pathname,
+          platform,
+          onResponse: (response) => {
+            headers = new Headers(response.headers);
+          },
+        },
+        use
+      ).pipe(Effect.map((bytes) => ({ bytes, headers })));
+    });
 
   return {
     passes: (platform: AppPlatform) =>
@@ -186,6 +218,43 @@ export const appAccount = (
             params: { orderId },
             query: { locale: "en-US" },
           })
+      ),
+    listInvoices: (
+      platform: AppPlatform,
+      locale?: SupportedLocale,
+      options?: GuardOptions
+    ) =>
+      callCustomerApi(
+        {
+          method: "GET",
+          pathname: `${customerApiPathPrefix}/invoices`,
+          platform,
+          ...(options?.origin && { origin: options.origin }),
+          ...(options?.clientHeader === false && {
+            clientHeader: false as const,
+          }),
+          ...(options?.secFetchSite && { secFetchSite: options.secFetchSite }),
+        },
+        (api) =>
+          api.invoices.listInvoices({
+            query: locale ? { locale } : {},
+          })
+      ),
+    getInvoicePdf: (invoiceId: CustomerInvoiceId, platform: AppPlatform) =>
+      downloadInvoicePdf(
+        `${customerApiPathPrefix}/invoices/${invoiceId}/pdf`,
+        platform,
+        (api) => api.invoices.getInvoicePdf({ params: { invoiceId } })
+      ),
+    getCorrectiveDocumentPdf: (
+      invoiceId: CustomerInvoiceId,
+      platform: AppPlatform
+    ) =>
+      downloadInvoicePdf(
+        `${customerApiPathPrefix}/invoices/${invoiceId}/corrective-document/pdf`,
+        platform,
+        (api) =>
+          api.invoices.getCorrectiveDocumentPdf({ params: { invoiceId } })
       ),
     updateLocale: (locale: SupportedLocale, options: LocaleRequest) =>
       callCustomerApi(

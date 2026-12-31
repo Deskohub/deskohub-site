@@ -7,6 +7,7 @@ import {
   CustomerSessionRequired,
 } from "@deskohub/workspace-customer-api";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { toAgentToolMoney } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-money";
 import {
   AccountAccessRefused,
@@ -36,7 +37,15 @@ import {
   deploymentOriginOf,
   preferences,
   type SignedInPreviewCustomer,
+  signedInPreviewCustomer,
 } from "./preview-booking-host.test-utils";
+import {
+  checkEmptyInstalledInvoices,
+  checkInstalledInvoiceAccess,
+  type IssuedPreviewInvoice,
+  type PreviewInvoiceMode,
+  verifyCancelledInvoiceState,
+} from "./preview-booking-invoice.test-utils";
 import { withInstalledCustomers } from "./preview-customer-pair.test-utils";
 import { appAccount } from "./preview-frontend-application.test-utils";
 import { withPreviewFrontendSession } from "./preview-frontend-request.server";
@@ -46,7 +55,8 @@ import { previewPublicDiscovery } from "./preview-public-discovery.test-utils";
 export const exerciseInstalledBooking = async (
   platform: "web" | "native" | "pwa",
   firstDecision: "approved" | "declined",
-  backend: typeof BookingBackend
+  backend: typeof BookingBackend,
+  options?: { readonly invoice?: PreviewInvoiceMode }
 ) =>
   withInstalledCustomers(
     backend,
@@ -78,7 +88,19 @@ export const exerciseInstalledBooking = async (
       withFrontend,
       countToolCalls,
     }) => {
+      const invoiceMode: PreviewInvoiceMode = options?.invoice ?? "none";
       const { readConsentWithdrawnAt, readUserLocalePreference } = backend;
+      const firstCrossBuyer =
+        invoiceMode === "requested"
+          ? await signedInPreviewCustomer(backend.loginPreviewCustomer, {
+              sandbox: pair.mock,
+              options: pair.first.options,
+              version: pair.firstVersion,
+              database: firstSuite.database,
+              localPart: `preview-app-invoice-cross-buyer-${run}`,
+              linkedCustomer: bystanderCustomerId,
+            })
+          : undefined;
       type ExerciseReservations =
         | {
             readonly kind: "book-and-verify";
@@ -93,12 +115,13 @@ export const exerciseInstalledBooking = async (
               booking: PreviewOpenSpaceBookingResult,
               database: WorkspacePostgresSuiteDatabase,
               receiver: InstalledCallback
-            ) => Promise<void>;
+            ) => Promise<{ readonly invoice?: IssuedPreviewInvoice }>;
           }
         | {
             readonly kind: "expect-empty";
             readonly foreignOrderId: PreviewOpenSpaceBookingResult["orderId"];
             readonly expectedPrice: PreviewOpenSpaceBookingResult["expectedPrice"];
+            readonly foreignInvoiceId?: InvoiceId;
           };
 
       // Both discovery calls and the actual checkout must use the same
@@ -408,6 +431,14 @@ export const exerciseInstalledBooking = async (
                 signedOut: [guestApp, siblingApp],
                 empty: [ownApp, bystanderApp],
               });
+              yield* checkEmptyInstalledInvoices({
+                locale: "en-US",
+                web,
+                ownApp,
+                ...(reservations.foreignInvoiceId && {
+                  foreignInvoiceId: reservations.foreignInvoiceId,
+                }),
+              });
               const siblingMcp = yield* readReservations(
                 customer,
                 "Synthetic Preview Sibling Reader"
@@ -429,6 +460,7 @@ export const exerciseInstalledBooking = async (
               routes,
               platform,
               firstDecision,
+              invoice: invoiceMode,
               signedOutApps: [guestApp, siblingApp],
               withBystanderClient: (use) =>
                 bystander.withClient(session, reservations.locale, use),
@@ -469,7 +501,7 @@ export const exerciseInstalledBooking = async (
               bookingResult.paidTaskName,
             ]);
             expect(application.tasks.submitted).toHaveLength(0);
-            yield* Effect.promise(() =>
+            const fulfilled = yield* Effect.promise(() =>
               reservations.fulfill(bookingResult, database, {
                 signer,
                 send: (request) =>
@@ -559,6 +591,53 @@ export const exerciseInstalledBooking = async (
               empty: [bystanderApp],
               signedOut: [guestApp, siblingApp],
             });
+            const documents = yield* Effect.gen(function* () {
+              if (invoiceMode === "none") {
+                yield* checkEmptyInstalledInvoices({
+                  locale: reservations.locale,
+                  web,
+                  ownApp,
+                });
+                return undefined;
+              }
+              if (!fulfilled.invoice || !firstCrossBuyer) {
+                return yield* Effect.die(
+                  "Expected issued invoice and linked cross-buyer."
+                );
+              }
+              const readers = {
+                locale: reservations.locale,
+                ownOrigin,
+                siblingOrigin,
+                date,
+                orderId: bookingResult.orderId,
+                expectedPrice: bookingResult.expectedPrice,
+                buyerName: reservations.contact.name,
+                invoice: fulfilled.invoice,
+                owner: { web, app: ownApp },
+                crossBuyer: {
+                  web: firstCrossBuyer.web(routes),
+                  app: firstCrossBuyer.app(routes.app, ownOrigin),
+                },
+                bystander: {
+                  web: bystander.web(routes),
+                  app: bystanderApp,
+                },
+                siblingCustomer: {
+                  web: siblingCustomer.web(routes),
+                  app: siblingApp,
+                },
+                guest: {
+                  web: routes.web(""),
+                  app: guestApp,
+                },
+              };
+              const priorInvoicePdfText = yield* checkInstalledInvoiceAccess({
+                ...readers,
+                phase: "issued",
+              });
+              return { readers, priorInvoicePdfText };
+            });
             const ownerMcp = yield* readReservations(
               customer,
               "Synthetic Preview Owner Reader"
@@ -642,6 +721,21 @@ export const exerciseInstalledBooking = async (
                 "cancelled",
                 false
               );
+              if (documents) {
+                const { readers, priorInvoicePdfText } = documents;
+                const { correctiveDocumentNumber } = yield* Effect.promise(() =>
+                  verifyCancelledInvoiceState({
+                    database,
+                    invoice: readers.invoice,
+                  })
+                );
+                yield* checkInstalledInvoiceAccess({
+                  ...readers,
+                  phase: "cancelled",
+                  correctiveDocumentNumber,
+                  priorInvoicePdfText,
+                });
+              }
             } else {
               yield* insertContractWithdrawal(database.db, {
                 contractId: bookingResult.orderId,
@@ -668,7 +762,7 @@ export const exerciseInstalledBooking = async (
               bookingResult.orderId,
               "reservation-sign-in"
             );
-            return bookingResult;
+            return { ...bookingResult, invoice: fulfilled.invoice };
           })
         );
       };
@@ -703,7 +797,7 @@ export const exerciseInstalledBooking = async (
             expect(paidBookingContinuation.paidFulfillmentTask.topic).toBe(
               "workspace-paid-fulfillment"
             );
-            await fulfillPaidBooking(
+            return fulfillPaidBooking(
               pair,
               paidBookingContinuation,
               database,
@@ -711,7 +805,13 @@ export const exerciseInstalledBooking = async (
               secondBinding.deployment.origin,
               firstBookingContact.email,
               receiver,
-              { first: firstProviders, second: secondProviders }
+              { first: firstProviders, second: secondProviders },
+              {
+                mode: invoiceMode,
+                locale: "en-US",
+                buyerName: firstBookingContact.name,
+                expectedPrice: booking.expectedPrice,
+              }
             );
           },
         }
@@ -782,6 +882,9 @@ export const exerciseInstalledBooking = async (
           kind: "expect-empty",
           foreignOrderId: firstBooking.orderId,
           expectedPrice: firstBooking.expectedPrice,
+          ...(firstBooking.invoice && {
+            foreignInvoiceId: firstBooking.invoice.id,
+          }),
         }
       );
 
