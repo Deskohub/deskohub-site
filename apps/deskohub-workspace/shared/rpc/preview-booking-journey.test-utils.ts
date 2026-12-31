@@ -14,6 +14,7 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
 import { seedCampaignSend } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import type { WorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   expectAppReservations,
@@ -426,6 +427,15 @@ export const exerciseInstalledBooking = async (
               "tag:workspace-reservation-records",
             ]);
             const interval = yield* status("fulfilled");
+            const { checkInstalledStatusPage } = yield* Effect.promise(
+              () => import("./preview-checkout-page.test-utils")
+            );
+            yield* checkInstalledStatusPage(
+              web,
+              reservations.locale,
+              bookingResult.orderId,
+              "fulfilled"
+            );
             yield* expectHiddenCheckout(bookingResult.orderId, (use) =>
               bystander.withClient(session, reservations.locale, use)
             );
@@ -472,6 +482,28 @@ export const exerciseInstalledBooking = async (
               bookingResult.paidTaskName,
             ]);
             expect(application.tasks.submitted).toHaveLength(0);
+            yield* insertContractWithdrawal(database.db, {
+              contractId: bookingResult.orderId,
+              accountId: customer.accountId,
+            });
+            yield* checkInstalledStatusPage(
+              web,
+              reservations.locale,
+              bookingResult.orderId,
+              "reservation-withdrawn"
+            );
+            yield* checkInstalledStatusPage(
+              bystander.web(routes),
+              reservations.locale,
+              bookingResult.orderId,
+              "missing"
+            );
+            yield* checkInstalledStatusPage(
+              routes.web(""),
+              reservations.locale,
+              bookingResult.orderId,
+              "reservation-sign-in"
+            );
             return bookingResult;
           })
         );

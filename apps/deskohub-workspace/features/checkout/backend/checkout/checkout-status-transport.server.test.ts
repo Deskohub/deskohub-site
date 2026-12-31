@@ -5,14 +5,18 @@ import { getBookedSelection } from "@deskohub/workspace-backend/features/reserva
 import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
+  type CheckoutStatusPageRequest,
   CheckoutStatusUnavailable,
   type RefreshReservationStatusRequest,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { Effect, Exit, Layer, Option, Schema } from "effect";
+import { referralCodeCookieName } from "@/features/referrals/referral-code-cookie";
+import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { getStoredRebookingSelection } from "@/features/reservation/backend/booking-selection";
 import { makeMemoryQueue } from "@/shared/backend/queue/memory-queue.test-utils";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
+import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 
 const orderId = workspaceReservationIdSchema.make(
   "72823c14-d2de-4a19-94ec-8b70ad590242"
@@ -21,7 +25,7 @@ const attempt = {
   id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
   workspaceReservationId: orderId,
   provider: "nexi" as const,
-  amount: { value: 45000, exponent: 2, currency: "CZK" },
+  amount: { value: 45000, exponent: 2, currency: "CZK" } as const,
 };
 const paidFulfillment = {
   topic: "workspace-paid-fulfillment" as const,
@@ -41,7 +45,7 @@ const tableSource = {
   details: { kind: "table", seats: 2, durationMinutes: 60 },
   seats: 2,
   ...timing,
-};
+} as const;
 const failedTableStatus = {
   orderId,
   returnOutcome: "unknown",
@@ -58,13 +62,17 @@ const failedTableStatus = {
     seats: 2,
     durationMinutes: 60,
   },
-};
-const notFound = { orderId, returnOutcome: "success", status: "not_found" };
+} as const;
+const notFound = {
+  orderId,
+  returnOutcome: "success",
+  status: "not_found",
+} as const;
 
 type StatusReply = {
   readonly result: {
     readonly authorized: boolean;
-    readonly status: typeof checkoutStatusSnapshotSchema.Encoded;
+    readonly status: typeof Schema.JsonObject.Type;
     readonly analytics: ReadonlyArray<{
       readonly kind: "completed";
       readonly attempt: typeof attempt;
@@ -78,6 +86,9 @@ type StatusReply = {
   readonly invalidated: readonly string[];
 };
 type StatusClient = {
+  readonly checkoutStatusPage: (
+    payload: typeof CheckoutStatusPageRequest.Type
+  ) => Effect.Effect<StatusReply, CheckoutStatusUnavailable>;
   readonly refreshReservationStatus: (
     payload: typeof RefreshReservationStatusRequest.Type
   ) => Effect.Effect<StatusReply, CheckoutStatusUnavailable>;
@@ -98,6 +109,13 @@ let reply: Effect.Effect<StatusReply, CheckoutStatusUnavailable> = Effect.fail(
 );
 
 mock.module("server-only", () => ({}));
+const browser = await mockWorkspaceActionRequest();
+let released = true;
+mock.module("@/features/referrals/referral-release-gate.server", () => ({
+  ReferralReleaseGateRequest: Layer.unwrap(
+    Effect.sync(() => ReferralReleaseGate.fromDecision(released))
+  ),
+}));
 const cache = await import("next/cache");
 mock.module("next/cache", () => ({ ...cache, revalidateTag }));
 const afterResponse: Array<() => Promise<void>> = [];
@@ -169,6 +187,14 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     ) => Effect.Effect<StatusReply, CheckoutStatusUnavailable>
   ) =>
     call({
+      checkoutStatusPage: (payload) =>
+        Effect.suspend(() => {
+          payloads.push(payload);
+          return Effect.map(reply, ({ result, invalidated }) => ({
+            result: { ...result, kind: "reservation", signInRequired: false },
+            invalidated,
+          }));
+        }),
       refreshReservationStatus: (payload) =>
         Effect.suspend(() => {
           payloads.push(payload);
@@ -177,9 +203,8 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
     }),
 }));
 
-const { loadCheckoutStatusRemotely } = await import(
-  "./checkout-status-transport.server"
-);
+const { loadCheckoutStatusRemotely, loadInstalledCheckoutStatus } =
+  await import("./checkout-status-transport.server");
 
 const load = () =>
   Effect.runPromiseExit(
@@ -207,6 +232,8 @@ const respond = (
 };
 
 beforeEach(() => {
+  browser.reset();
+  released = true;
   queue = makeMemoryQueue();
   revalidateTag.mockClear();
   afterResponse.length = 0;
@@ -332,3 +359,64 @@ test("fails the load on a status the domain schema rejects, and still refreshes 
     [workspaceCacheTags.reservations, "max"],
   ]);
 });
+
+test.each([
+  { name: "normalized", code: " rfl12345 ", open: true, expected: "RFL12345" },
+  { name: "invalid", code: "not a code", open: true },
+  { name: "missing", code: undefined, open: true },
+  { name: "unreleased", code: "RFL12345", open: false },
+])(
+  "installed status preserves referral rules, analytics and cache invalidation for a remembered code ($name)",
+  async ({ code, open, expected }) => {
+    browser.setCookie(referralCodeCookieName, code);
+    released = open;
+    respond(
+      {
+        authorized: true,
+        status: failedTableStatus,
+        analytics: [
+          { kind: "completed", attempt, timestamp: "2099-07-01T09:30:00Z" },
+        ],
+      },
+      [workspaceCacheTags.reservations]
+    );
+    const page = await Effect.runPromise(
+      loadInstalledCheckoutStatus(
+        {
+          requestHeaders: new Headers(),
+          orderId,
+          locale: "cs-CZ",
+          returnOutcome: "success",
+        },
+        {
+          installed: true,
+          commitSha: "a".repeat(40),
+          branchTag: "pr-1878",
+          generation: "test-generation",
+        }
+      )
+    );
+    expect(page).toMatchObject({
+      kind: "reservation",
+      status: { status: "payment_failed" },
+      forgetReferral: false,
+    });
+    expect(payloads).toEqual([
+      {
+        orderId,
+        returnOutcome: "success",
+        provider: "nexi",
+        ...(expected !== undefined && { referralCode: expected }),
+      },
+    ]);
+    expect(browser.cookieWrites()).toEqual([]);
+    expect(sandboxLookups).toEqual([]);
+    expect(queue.published()).toEqual([]);
+    expect(recordedAnalytics).toEqual(["completed"]);
+    expect(revalidateTag).not.toHaveBeenCalled();
+    for (const callback of afterResponse) await callback();
+    expect(revalidateTag.mock.calls).toEqual([
+      [workspaceCacheTags.reservations, "max"],
+    ]);
+  }
+);

@@ -91,6 +91,8 @@ import {
 import { Effect, Layer, Logger, Option, Schema } from "effect";
 import { RpcTest } from "effect/rpc";
 import { callSessionTool } from "@/features/agent-tools/webmcp/agent-tool-mcp-client";
+import type { Money } from "@/shared/money/money";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
@@ -364,12 +366,40 @@ const host = async (
         billing: { purpose: "personal", invoice: "none" },
       })
     );
-  const status = (orderId: string, provider: "mock" | "nexi" | "fallback") =>
-    run((rpc) =>
-      rpc("PassesCheckout.refreshPurchaseStatus", {
-        orderId,
-        provider,
-        viewer: "site",
+  const status = (
+    orderId: string,
+    provider: "mock" | "nexi" | "fallback",
+    options?: {
+      readonly viewer?: "buyer" | "site";
+      readonly includeRecordedWithdrawal?: true;
+      readonly session?: string;
+      readonly enabled?: boolean;
+    }
+  ) =>
+    run(
+      (rpc) =>
+        rpc("PassesCheckout.refreshPurchaseStatus", {
+          orderId,
+          provider,
+          viewer: options?.viewer ?? "site",
+          ...(options?.includeRecordedWithdrawal && {
+            includeRecordedWithdrawal: true,
+          }),
+        }),
+      options?.session ?? cookie,
+      options?.enabled ?? true
+    );
+  const recordWithdrawal = (
+    contractId: string,
+    kind: "entry-pack" | "unlimited-pass",
+    amount: Money
+  ) =>
+    Effect.runPromise(
+      insertContractWithdrawal(database.db, {
+        contractId,
+        kind,
+        accountId,
+        amount,
       })
     );
   const webPacks = () => run((rpc) => rpc("Passes.accountEntryPacks", {}));
@@ -687,6 +717,7 @@ const host = async (
     decide,
     notify,
     readOrder,
+    recordWithdrawal,
     accountId,
     reads,
     begin,
@@ -1280,6 +1311,91 @@ postgres(
           content: { passes: [{ pass_id: id, status: "active" }] },
         });
       }
+    }),
+  45000
+);
+postgres(
+  "installed site status returns an owner's recorded pass withdrawal refund even with the offer gate closed",
+  () =>
+    withPreviewPair(async (a, b) => {
+      const id = orderIdSchema.make(crypto.randomUUID());
+      const entryRefund = { value: 45_000, exponent: 2, currency: "CZK" };
+      const unlimitedRefund = { value: 120_000, exponent: 2, currency: "CZK" };
+      await Promise.all(
+        (
+          [
+            [a, b, "entry-pack", "entry-pack", entryRefund],
+            [b, a, "unlimited", "unlimited-pass", unlimitedRefund],
+          ] as const
+        ).map(async ([self, foreign, kind, contractKind, refund]) => {
+          const link = await startOnWeb(self, id, kind);
+          await complete(self, foreign, id, kind, link, "notify-first");
+          await self.recordWithdrawal(id, contractKind, refund);
+
+          const withWithdrawal = await self.status(id, "mock", {
+            viewer: "site",
+            includeRecordedWithdrawal: true,
+            enabled: false,
+          });
+          expect(withWithdrawal).toMatchObject({
+            _tag: "Success",
+            success: {
+              result: {
+                status: { status: "paid" },
+                recordedRefund: refund,
+              },
+            },
+          });
+          if (withWithdrawal._tag === "Success") {
+            expect(
+              Object.keys(
+                withWithdrawal.success.result.recordedRefund ?? {}
+              ).toSorted()
+            ).toEqual(["currency", "exponent", "value"]);
+          }
+
+          const withoutOptIn = await self.status(id, "mock", {
+            viewer: "site",
+            enabled: false,
+          });
+          expect(withoutOptIn).toMatchObject({
+            _tag: "Success",
+            success: { result: { status: { status: "paid" } } },
+          });
+          if (withoutOptIn._tag === "Success") {
+            expect("recordedRefund" in withoutOptIn.success.result).toBe(false);
+          }
+
+          const buyerMode = await self.status(id, "mock", {
+            viewer: "buyer",
+            includeRecordedWithdrawal: true,
+            enabled: false,
+          });
+          expect(buyerMode).toMatchObject({
+            _tag: "Success",
+            success: { result: { status: { status: "paid" } } },
+          });
+          if (buyerMode._tag === "Success") {
+            expect("recordedRefund" in buyerMode.success.result).toBe(false);
+          }
+
+          const foreignCaller = await self.status(id, "mock", {
+            viewer: "site",
+            includeRecordedWithdrawal: true,
+            session: foreign.cookie,
+            enabled: false,
+          });
+          expect(foreignCaller).toMatchObject({
+            _tag: "Success",
+            success: { result: { status: { status: "sign_in" } } },
+          });
+          if (foreignCaller._tag === "Success") {
+            expect("recordedRefund" in foreignCaller.success.result).toBe(
+              false
+            );
+          }
+        })
+      );
     }),
   45000
 );

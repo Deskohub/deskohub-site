@@ -15,6 +15,12 @@ import { ConfigProvider, Effect, Layer, Option } from "effect";
 import { orderIdSchema } from "@/features/order";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
+import {
+  registerPreviewFrontendSession,
+  runWithPreviewFrontendRequest,
+} from "@/shared/rpc/preview-frontend-request-scope.server";
+import type { PreviewFrontendSession } from "@/shared/rpc/preview-frontend-session";
+import type { WorkspacePreviewBinding } from "@/shared/rpc/workspace-backend-preview.server";
 
 const analytics = await import("@/features/checkout/backend/analytics");
 const captureAnalytics = mock(() => Effect.die("Analytics unavailable"));
@@ -433,5 +439,314 @@ test("the status page refreshes its tags after the response", async () => {
   expect(revalidateTag.mock.calls).toEqual([
     [workspaceCacheTags.reservations, "max"],
     [workspaceCacheTags.reservationRecords, "max"],
+  ]);
+});
+
+const recordedRefund = { value: 45_000, exponent: 2, currency: "CZK" };
+const staleRefund = { value: 12_000, exponent: 2, currency: "CZK" };
+const previewOrigin = "https://deskohub-synthetic-1878.vercel.app";
+const installedPreview: WorkspacePreviewBinding = {
+  installed: true,
+  commitSha: "95b954a79f1c5aa87ad2fcff3e50b89beea59922",
+  branchTag: "pr-1878",
+  generation: "gen-1878",
+};
+const nonInstalledPreview: WorkspacePreviewBinding = {
+  commitSha: "95b954a79f1c5aa87ad2fcff3e50b89beea59922",
+  branchTag: "pr-1878",
+  generation: "gen-1878",
+};
+
+const paidEntryPackWire = {
+  orderId,
+  tier: "open-space" as const,
+  entryCount: 5 as const,
+  status: "paid" as const,
+  paidAt: "2026-06-10T08:00:00Z",
+  validFrom: "2026-06-10",
+  validUntil: "2026-12-10",
+};
+
+const cancelledUnlimitedWire = {
+  orderId,
+  tier: "reserved-desk" as const,
+  entryCount: null,
+  status: "cancelled" as const,
+};
+
+const withInstalledPreviewRequest = async <A>(runRequest: () => Promise<A>) => {
+  const session: PreviewFrontendSession = {
+    probe: async () => new Response(null, { status: 204 }),
+    receive: () => Effect.succeed(new Response(null, { status: 204 })),
+    withClient: () => Effect.die("unused in test"),
+  };
+  registerPreviewFrontendSession(session, {
+    probeAuthorized: () => true,
+    mockCheckout: true,
+    isActive: () => true,
+    publicOrigin: previewOrigin,
+    binding: installedPreview,
+  });
+  const pending = runWithPreviewFrontendRequest(
+    session,
+    new Request(`${previewOrigin}/en-US/reservation/status/${orderId}`),
+    runRequest
+  );
+  if (!pending) throw new Error("Expected installed preview request scope");
+  return pending;
+};
+
+test("only the installed preview site loader opts in and forwards recordedRefund on eligible statuses", async () => {
+  refresh.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: {
+        status: paidEntryPackWire,
+        recordedRefund,
+        ...noEffects,
+      },
+      invalidated: [],
+    })
+  );
+
+  const installedSite = await run(
+    loadPassPurchaseStatusRemotely(orderId, "site", "en-US", installedPreview)
+  );
+  expect(refresh).toHaveBeenCalledWith({
+    orderId,
+    viewer: "site",
+    provider: "nexi",
+    includeRecordedWithdrawal: true,
+  });
+  expect(installedSite).toEqual({
+    ...paidEntryPackWire,
+    recordedRefund,
+  });
+
+  // Ordinary RPC, non-installed preview, and installed buyer mode never opt in
+  // and never forward recordedRefund even if returned unexpectedly.
+  for (const [viewer, preview] of [
+    ["site", undefined],
+    ["site", nonInstalledPreview],
+    ["buyer", installedPreview],
+  ] as const) {
+    refresh.mockClear();
+    refresh.mockImplementationOnce(() =>
+      Effect.succeed({
+        result: {
+          status: paidEntryPackWire,
+          recordedRefund,
+          ...noEffects,
+        },
+        invalidated: [],
+      })
+    );
+    const result = await run(
+      loadPassPurchaseStatusRemotely(orderId, viewer, "en-US", preview)
+    );
+    expect(refresh).toHaveBeenCalledWith({
+      orderId,
+      viewer,
+      provider: "nexi",
+    });
+    expect(result).toEqual(paidEntryPackWire);
+    expect("recordedRefund" in result).toBe(false);
+  }
+
+  // Ineligible statuses never forward recordedRefund even on installed site.
+  refresh.mockClear();
+  refresh.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: {
+        status: { status: "sign_in" },
+        recordedRefund,
+        ...noEffects,
+      },
+      invalidated: [],
+    })
+  );
+  const ineligible = await run(
+    loadPassPurchaseStatusRemotely(orderId, "site", "en-US", installedPreview)
+  );
+  expect(ineligible).toEqual({ status: "sign_in" });
+  expect("recordedRefund" in ineligible).toBe(false);
+});
+
+test("forwards recordedRefund from the final refresh after settling fulfillments", async () => {
+  // First refresh has stale recordedRefund and triggers delivery; final omits it.
+  refresh
+    .mockImplementationOnce(() =>
+      Effect.succeed({
+        result: {
+          status: paidEntryPackWire,
+          recordedRefund: staleRefund,
+          analytics: [],
+          fulfillments: [orderId],
+        },
+        invalidated: [workspaceCacheTag(workspaceCacheTags.reservations)],
+      })
+    )
+    .mockImplementationOnce(() =>
+      Effect.succeed({
+        result: {
+          status: paidEntryPackWire,
+          ...noEffects,
+        },
+        invalidated: [],
+      })
+    );
+
+  const withoutFinalRefund = await run(
+    loadPassPurchaseStatusRemotely(orderId, "site", "en-US", installedPreview)
+  );
+  expect(withoutFinalRefund).toEqual(paidEntryPackWire);
+  expect("recordedRefund" in withoutFinalRefund).toBe(false);
+
+  // First refresh omits recordedRefund and triggers delivery; final includes it.
+  refresh.mockReset();
+  refresh
+    .mockImplementationOnce(() =>
+      Effect.succeed({
+        result: {
+          status: paidEntryPackWire,
+          analytics: [],
+          fulfillments: [orderId],
+        },
+        invalidated: [],
+      })
+    )
+    .mockImplementationOnce(() =>
+      Effect.succeed({
+        result: {
+          status: cancelledUnlimitedWire,
+          recordedRefund,
+          ...noEffects,
+        },
+        invalidated: [workspaceCacheTag(workspaceCacheTags.reservationRecords)],
+      })
+    );
+
+  const withFinalRefund = await run(
+    loadPassPurchaseStatusRemotely(orderId, "site", "en-US", installedPreview)
+  );
+  expect(withFinalRefund).toEqual({
+    ...cancelledUnlimitedWire,
+    recordedRefund,
+  });
+  await respond();
+  expect(revalidateTag.mock.calls).toEqual([
+    [workspaceCacheTags.reservations, "max"],
+    [workspaceCacheTags.reservationRecords, "max"],
+  ]);
+});
+
+test("loadEntryPackStatusPage returns domain status plus recordedRefund for installed preview only", async () => {
+  const { loadEntryPackStatusPage } = await import("./entry-pack-status");
+
+  // Installed preview with paid entry-pack + recordedRefund
+  refresh.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: {
+        status: paidEntryPackWire,
+        recordedRefund,
+        ...noEffects,
+      },
+      invalidated: [workspaceCacheTag(workspaceCacheTags.reservations)],
+    })
+  );
+  const installedPaid = await withInstalledPreviewRequest(() =>
+    loadEntryPackStatusPage(orderId, new Headers(), "en-US")
+  );
+  expect(refresh).toHaveBeenCalledWith({
+    orderId,
+    viewer: "site",
+    provider: "mock",
+    includeRecordedWithdrawal: true,
+  });
+  expect(installedPaid).toEqual({
+    orderId,
+    tier: "open-space",
+    entryCount: 5,
+    status: "paid",
+    paidAt: Temporal.Instant.from("2026-06-10T08:00:00Z"),
+    validFrom: plainDateStringSchema.make("2026-06-10"),
+    validUntil: plainDateStringSchema.make("2026-12-10"),
+    gift: false,
+    recordedRefund,
+  });
+
+  // Installed preview with cancelled unlimited pass + recordedRefund
+  refresh.mockClear();
+  refresh.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: {
+        status: cancelledUnlimitedWire,
+        recordedRefund,
+        ...noEffects,
+      },
+      invalidated: [],
+    })
+  );
+  const installedCancelled = await withInstalledPreviewRequest(() =>
+    loadEntryPackStatusPage(orderId, new Headers(), "en-US")
+  );
+  expect(installedCancelled).toEqual({
+    orderId,
+    tier: "reserved-desk",
+    entryCount: null,
+    status: "cancelled",
+    retryPath: undefined,
+    recordedRefund,
+  });
+
+  // Installed preview without recorded withdrawal omits recordedRefund
+  refresh.mockClear();
+  refresh.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: {
+        status: cancelledUnlimitedWire,
+        ...noEffects,
+      },
+      invalidated: [],
+    })
+  );
+  const installedWithoutRefund = await withInstalledPreviewRequest(() =>
+    loadEntryPackStatusPage(orderId, new Headers(), "en-US")
+  );
+  expect("recordedRefund" in installedWithoutRefund).toBe(false);
+
+  // Ordinary RPC transport never opts in and never forwards recordedRefund
+  const previous = process.env.WORKSPACE_PASSES_TRANSPORT;
+  process.env.WORKSPACE_PASSES_TRANSPORT = "rpc";
+  refresh.mockClear();
+  refresh.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: {
+        status: paidEntryPackWire,
+        recordedRefund,
+        ...noEffects,
+      },
+      invalidated: [],
+    })
+  );
+  try {
+    const ordinary = await loadEntryPackStatusPage(
+      orderId,
+      new Headers(),
+      "en-US"
+    );
+    expect(refresh).toHaveBeenCalledWith({
+      orderId,
+      viewer: "site",
+      provider: "nexi",
+    });
+    expect("recordedRefund" in ordinary).toBe(false);
+  } finally {
+    if (previous === undefined) delete process.env.WORKSPACE_PASSES_TRANSPORT;
+    else process.env.WORKSPACE_PASSES_TRANSPORT = previous;
+  }
+
+  await respond();
+  expect(revalidateTag.mock.calls).toEqual([
+    [workspaceCacheTags.reservations, "max"],
   ]);
 });

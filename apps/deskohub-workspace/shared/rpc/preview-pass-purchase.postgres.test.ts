@@ -7,6 +7,7 @@ import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect } from "effect";
 import { orders, paymentAttempts } from "@/db/schema";
+import { insertContractWithdrawal } from "@/shared/testing/contract-withdrawal-row.test-utils";
 import { settlePreviewPayment } from "./preview-booking.postgres.test-utils";
 import {
   type InstalledCustomers,
@@ -74,11 +75,20 @@ const exercisePassCheckout = async (
       if (!("status" in quote))
         expect(quote).toMatchObject({ orderId, product });
 
+      const { checkInstalledStatusPage } = yield* Effect.promise(
+        () => import("./preview-checkout-page.test-utils")
+      );
       // Interleave the same order identifier on a sibling with no release choices.
       yield* Effect.promise(() =>
         withFrontend(two, ({ routes, origin }) =>
           Effect.gen(function* () {
             const sibling = secondCustomer.app(routes.app, origin);
+            yield* checkInstalledStatusPage(
+              secondCustomer.web(routes),
+              locale,
+              orderId,
+              "missing"
+            );
             expect(
               yield* sibling.beginPass(platform, begin).pipe(Effect.flip)
             ).toMatchObject({ _tag: "CustomerPassesUnavailable" });
@@ -182,6 +192,25 @@ const exercisePassCheckout = async (
         { id: orderId },
       ]);
       expect(yield* checkout.status).toMatchObject({ status: "paid" });
+      yield* checkInstalledStatusPage(web, locale, orderId, "paid");
+      yield* insertContractWithdrawal(db, {
+        contractId: orderId,
+        accountId: firstCustomer.accountId,
+        kind: kind === "entry-pack" ? "entry-pack" : "unlimited-pass",
+      });
+      yield* checkInstalledStatusPage(web, locale, orderId, "withdrawn");
+      yield* checkInstalledStatusPage(
+        firstBystander.web(routes),
+        locale,
+        orderId,
+        "forbidden"
+      );
+      yield* checkInstalledStatusPage(
+        routes.web(""),
+        locale,
+        orderId,
+        "sign-in"
+      );
       const heldStatus = kind === "entry-pack" ? "active" : "upcoming";
       const holdings = yield* Effect.promise(
         () => import("@/features/passes/backend/passes-transport.server")

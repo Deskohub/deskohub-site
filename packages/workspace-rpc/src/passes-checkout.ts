@@ -440,9 +440,14 @@ export class PassesCheckoutRpcs extends RpcGroup.make(
       orderId,
       viewer: Schema.Literals(["buyer", "site"]),
       provider: Schema.Literals(["nexi", "mock", "fallback"]),
+      includeRecordedWithdrawal: Schema.optionalKey(Schema.Literal(true)),
     }),
     success: Mutation(
-      Schema.Struct({ status: PassPurchaseStatus, ...PassPaymentEffects })
+      Schema.Struct({
+        status: PassPurchaseStatus,
+        recordedRefund: Schema.optionalKey(Money),
+        ...PassPaymentEffects,
+      })
     ),
     error: PassCheckoutRefused,
   })

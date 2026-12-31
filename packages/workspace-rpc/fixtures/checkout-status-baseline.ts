@@ -20,6 +20,41 @@ const paymentAnalyticsAttempt = Schema.Struct({
   amount: money,
 });
 
+const analytics = Schema.Array(
+  Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literals(["started", "completed"]),
+      attempt: paymentAnalyticsAttempt,
+      timestamp: Schema.NonEmptyString,
+    }),
+    Schema.Struct({
+      kind: Schema.Literal("failed"),
+      attempt: paymentAnalyticsAttempt,
+      timestamp: Schema.NonEmptyString,
+      failureReason: Schema.TemplateLiteral([
+        Schema.Literals(["nexi", "mock"]),
+        "_",
+        Schema.String,
+      ]),
+    }),
+  ])
+);
+const page = Schema.Struct({
+  result: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal("pass-purchase") }),
+    Schema.Struct({
+      kind: Schema.Literal("reservation"),
+      status: Schema.JsonObject,
+      analytics,
+      signInRequired: Schema.Boolean,
+      forgetReferral: Schema.optionalKey(Schema.Literal(true)),
+      reviewSandbox: Schema.optionalKey(Schema.Literal(true)),
+      recordedRefund: Schema.optionalKey(money),
+    }),
+  ]),
+  invalidated: Schema.Array(Schema.String),
+});
+
 const schemas = {
   request: Schema.Struct({
     orderId: Schema.String,
@@ -27,30 +62,13 @@ const schemas = {
     includeSupportContact: Schema.optionalKey(Schema.Boolean),
     provider: Schema.Literals(["nexi", "mock", "fallback"]),
     release: Schema.optionalKey(Schema.Struct({ seatingMap: Schema.Boolean })),
+    referralCode: Schema.optionalKey(Schema.String),
   }),
   success: Schema.Struct({
     result: Schema.Struct({
       authorized: Schema.Boolean,
       status: Schema.JsonObject,
-      analytics: Schema.Array(
-        Schema.Union([
-          Schema.Struct({
-            kind: Schema.Literals(["started", "completed"]),
-            attempt: paymentAnalyticsAttempt,
-            timestamp: Schema.NonEmptyString,
-          }),
-          Schema.Struct({
-            kind: Schema.Literal("failed"),
-            attempt: paymentAnalyticsAttempt,
-            timestamp: Schema.NonEmptyString,
-            failureReason: Schema.TemplateLiteral([
-              Schema.Literals(["nexi", "mock"]),
-              "_",
-              Schema.String,
-            ]),
-          }),
-        ])
-      ),
+      analytics,
       publications,
     }),
     invalidated: Schema.Array(Schema.String),
@@ -68,15 +86,16 @@ export const readCheckoutStatusBaseline = Effect.runSync(
     ) => Schema.decodeUnknownSync(codecFor(schema));
 
     return (
-      _tag: string,
+      tag: string,
       kind: Parameters<typeof readBaseline>[1],
       bytes: Uint8Array
     ): unknown => {
+      const success = tag === "Checkout.statusPage" ? page : schemas.success;
       switch (kind) {
         case "request-payload":
           return decode(schemas.request)(bytes);
         case "success":
-          return decode(schemas.success)(bytes);
+          return decode(success)(bytes);
         case "rejected":
           return decode(schemas.error)(bytes);
         case "invalid-caller":
@@ -103,9 +122,9 @@ export const readCheckoutStatusBaseline = Effect.runSync(
           if (message._tag !== "Exit")
             throw new Error("Expected a baseline exit");
           const failure = Schema.Union([schemas.error, InvalidCaller]);
-          const exit = decode(
-            Schema.Exit(schemas.success, failure, Schema.Defect())
-          )(message.exit);
+          const exit = decode(Schema.Exit(success, failure, Schema.Defect()))(
+            message.exit
+          );
           return {
             _tag: message._tag,
             requestId: message.requestId,

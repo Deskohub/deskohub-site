@@ -146,3 +146,31 @@ test("CheckoutStatusReferralCodeSettlement returns null for an unpaid status", a
     await CheckoutStatusReferralCodeSettlement({ status: "pending" })
   ).toBeNull();
 });
+
+test("the browser only forgets a remembered code after the installed API confirms a paid settlement", async () => {
+  const { CheckoutStatusReferralCodeSettlement } = await import(
+    "./checkout-status-referral-code-settlement"
+  );
+  const { ForgetRememberedReferralCode } = await import(
+    "@/features/referrals/forget-remembered-referral-code"
+  );
+  for (const status of ["pending", "not_found"] as const) {
+    expect(
+      await CheckoutStatusReferralCodeSettlement({
+        status,
+        settledByBackend: true,
+      })
+    ).toBeNull();
+  }
+  expect(
+    await CheckoutStatusReferralCodeSettlement({
+      status: "fulfilled",
+      settledByBackend: false,
+    })
+  ).toBeNull();
+  const settled = await CheckoutStatusReferralCodeSettlement({
+    status: "fulfilled",
+    settledByBackend: true,
+  });
+  expect(settled?.type).toBe(ForgetRememberedReferralCode);
+});

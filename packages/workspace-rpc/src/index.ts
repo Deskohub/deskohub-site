@@ -263,6 +263,7 @@ export {
 } from "./capabilities";
 export {
   CheckoutRpcs,
+  CheckoutStatusPageRequest,
   CheckoutStatusUnavailable,
   ContinueReservationPaymentRequest,
   MockPaymentCapability,

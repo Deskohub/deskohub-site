@@ -14,19 +14,13 @@ import { Effect, Layer, Ref, Schema } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import {
-  checkoutAccountAuthentication,
-  checkoutReferralService,
-} from "../checkout/checkout-discount-runtime";
-import { ReferralRelease } from "../referrals/referral.service";
-import { ReferralReleaseGate } from "../referrals/referral-release-gate";
-import { ReferralReleaseGateForRun } from "../referrals/referral-release-gate-run";
+import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
+import { callerReferrals } from "../referrals/caller-referrals";
 import {
   makeRememberedReferral,
   RememberedReferral,
 } from "../referrals/remembered-referral.service";
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
-import { decideReleaseForCaller } from "./auth/caller-release";
 import { RpcAccountDeletionEndpoint } from "./auth/container-account-deletion-endpoint";
 import { saveAccountLocalePreference } from "./auth/customer-locale-preference";
 import { callerSession } from "./auth/rpc-session";
@@ -76,22 +70,8 @@ const invalidProfile = answerFailure(
   () => true
 );
 
-/** The referral release for the caller, decided once per save. */
-const referralRelease = Layer.unwrap(
-  Effect.map(
-    decideReleaseForCaller(
-      ReferralReleaseGate.isOpen.pipe(Effect.provide(ReferralReleaseGateForRun))
-    ),
-    (open) =>
-      Layer.merge(
-        ReferralReleaseGate.fromDecision(open),
-        Layer.succeed(ReferralRelease, Effect.succeed(open))
-      )
-  )
-);
-
 const profileLayer = Layer.mergeAll(
-  rpcCurrentCustomerAccount,
+  callerReferrals,
   CustomerProfileService.Default.pipe(
     Layer.provide(CustomerAccountSections.Default),
     Layer.provide(CustomerAccountLinkRepository.Default),
@@ -99,9 +79,8 @@ const profileLayer = Layer.mergeAll(
     Layer.provide(CustomerDotyposAdapter.Default),
     Layer.provide(ContainerDotypos)
   ),
-  checkoutReferralService.pipe(Layer.provide(ContainerDotypos)),
   ReferralSignupIntentRepository.Default
-).pipe(Layer.provideMerge(referralRelease));
+);
 
 /**
  * The website keeps the remembered referral cookie: the code arrives in the

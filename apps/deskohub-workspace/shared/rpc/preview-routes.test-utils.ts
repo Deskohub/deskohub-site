@@ -89,7 +89,7 @@ export const loadPreviewRoutes = async () => {
     const scoped = async <A>(
       request: Request,
       use: () => Promise<A>,
-      expected: "backend" | "guest-session" = "backend"
+      expected: "backend" | "guest-session" | "pass-status" = "backend"
     ) => {
       expect(new URL(request.url).origin).toBe(origin);
       const before = stages.length;
@@ -104,7 +104,11 @@ export const loadPreviewRoutes = async () => {
       if (expected === "guest-session") {
         expect(stages.slice(before)).toEqual([]);
       } else {
-        expectApplicationCall(stages, before);
+        // A pass needs both the order lookup and its own buyer-authorized read.
+        if (expected === "pass-status") {
+          expectApplicationCall(stages.slice(0, -2), before);
+          expect(stages.slice(-2)).toEqual(["probe", "rpc"]);
+        } else expectApplicationCall(stages, before);
       }
       return response;
     };
@@ -123,13 +127,17 @@ export const loadPreviewRoutes = async () => {
       web: (cookie: string) => {
         const run = <A, E>(
           effect: Effect.Effect<A, E>,
-          method: "GET" | "POST"
+          method: "GET" | "POST",
+          expected: "backend" | "pass-status" = "backend"
         ) => {
           const request = new Request(origin, { method, headers: { cookie } });
-          return scoped(request, () =>
-            runWorkspaceEffect("test.preview.webRequest")(
-              effect.pipe(withWorkspaceRequestContext(request.headers))
-            )
+          return scoped(
+            request,
+            () =>
+              runWorkspaceEffect("test.preview.webRequest")(
+                effect.pipe(withWorkspaceRequestContext(request.headers))
+              ),
+            expected
           );
         };
         return {

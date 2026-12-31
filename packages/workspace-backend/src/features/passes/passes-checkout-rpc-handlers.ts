@@ -54,6 +54,7 @@ import {
 import { suppliedPaymentDocuments } from "../legal/supplied-payment-documents";
 import { ReferralRelease } from "../referrals/referral.service";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
+import { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
 import { CoworkPassesReleaseGate } from "./backend/cowork-passes-release-gate";
 import { makeEntryPackOrderPaymentHandler } from "./backend/entry-pack-order-payment-handler";
 import {
@@ -67,6 +68,7 @@ import {
   repricePassCheckout,
 } from "./backend/pass-checkout";
 import { passCheckoutServices } from "./pass-checkout-services";
+import { readPassStatusRecordedRefund } from "./pass-status-withdrawal";
 
 type CheckoutRequest = typeof PassCheckoutRequests.reprice.Type;
 
@@ -417,34 +419,44 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
       orderId: id,
       viewer,
       provider,
+      includeRecordedWithdrawal,
     }) {
       const effects = makeEffects();
       return yield* refused(
         collectCacheInvalidation(
           Effect.gen(function* () {
             const status = yield* loadEntryPackStatus(orderId(id), viewer);
+            const recordedRefund = yield* readPassStatusRecordedRefund({
+              status,
+              viewer,
+              includeRecordedWithdrawal,
+            });
             return {
               status: toWireStatus(status),
+              ...(recordedRefund !== undefined && { recordedRefund }),
               ...websiteEffects(effects),
             };
           }).pipe(
             Effect.provide(
-              passCheckoutRuntime(
-                {
-                  provider,
-                  // A status read starts no purchase, and it reads only the
-                  // order's own documents.
-                  release: {
-                    coworkPasses: true,
-                    calendarSales: false,
-                    customerDiscounts: false,
-                    discountCodes: false,
-                    referrals: false,
-                    unlimitedAutoRenewal: false,
+              Layer.merge(
+                passCheckoutRuntime(
+                  {
+                    provider,
+                    // A status read starts no purchase, and it reads only the
+                    // order's own documents.
+                    release: {
+                      coworkPasses: true,
+                      calendarSales: false,
+                      customerDiscounts: false,
+                      discountCodes: false,
+                      referrals: false,
+                      unlimitedAutoRenewal: false,
+                    },
+                    terms: [],
                   },
-                  terms: [],
-                },
-                effects
+                  effects
+                ),
+                WithdrawalRepository.Default
               )
             ),
             Effect.tap(() => publishStepMessages(effects))

@@ -25,7 +25,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `AnalyticsWarehouse` | `dotyposCustomers` |
 | `Avatar` | `commitUpload`, `prepareUpload`, `remove` |
 | `Capabilities` | `exchange` |
-| `Checkout` | `applyDiscountCode`, `authorizeMockPayment`, `clearDiscountCode`, `continueReservationPayment`, `decideMockPayment`, `openPayState`, `paymentReturnDestination`, `preparePayState`, `preparePaymentRetry`, `processMockPaymentWebhook`, `processNexiWebhook`, `refreshReservationStatus`, `reissuePayState`, `reopenPaymentPage`, `submitReservation` |
+| `Checkout` | `applyDiscountCode`, `authorizeMockPayment`, `clearDiscountCode`, `continueReservationPayment`, `decideMockPayment`, `openPayState`, `paymentReturnDestination`, `preparePayState`, `preparePaymentRetry`, `processMockPaymentWebhook`, `processNexiWebhook`, `refreshReservationStatus`, `reissuePayState`, `reopenPaymentPage`, `statusPage`, `submitReservation` |
 | `Contact` | `submit` |
 | `CustomerInvoices` | `correctiveDocument`, `invoice`, `list`, `partialCreditDocument` |
 | `EdgeGateway` | `forward`, `forwardStream` |

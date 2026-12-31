@@ -2086,6 +2086,38 @@ const successValues = {
     { result: { status: "removed" }, invalidated: [] },
     { result: { status: "retryable" }, invalidated: [] },
   ],
+  "Checkout.statusPage": [
+    { result: { kind: "pass-purchase" }, invalidated: [] },
+    {
+      result: {
+        kind: "reservation",
+        status: {
+          orderId: preparedPayState.orderId,
+          status: "reservation_cancelled",
+          paymentStatus: "paid",
+          returnOutcome: "success",
+        },
+        analytics: [],
+        signInRequired: false,
+        forgetReferral: true,
+        recordedRefund: { value: 12100, exponent: 2, currency: "CZK" },
+      },
+      invalidated: [workspaceCacheTags.reservationRecords],
+    },
+    {
+      result: {
+        kind: "reservation",
+        status: {
+          orderId: preparedPayState.orderId,
+          status: "not_found",
+          returnOutcome: "success",
+        },
+        analytics: [],
+        signInRequired: true,
+      },
+      invalidated: [],
+    },
+  ],
   "Checkout.refreshReservationStatus": [
     {
       result: {
@@ -2581,6 +2613,20 @@ const successValues = {
     {
       result: {
         status: { status: "sign_in" },
+        analytics: [],
+        fulfillments: [],
+      },
+      invalidated: [],
+    },
+    {
+      result: {
+        status: {
+          status: "refunded",
+          orderId: passOrderId,
+          tier: "reserved-desk",
+          entryCount: null,
+        },
+        recordedRefund: passMoney(32_000),
         analytics: [],
         fulfillments: [],
       },
@@ -3719,6 +3765,7 @@ const getCallSample = (tag: string) => {
           analytics: [],
         }),
       };
+    case "Checkout.statusPage":
     case "Checkout.refreshReservationStatus":
       return {
         request: {
@@ -3726,6 +3773,7 @@ const getCallSample = (tag: string) => {
           returnOutcome: "success",
           includeSupportContact: true,
           provider: "mock",
+          ...(tag === "Checkout.statusPage" && { referralCode: "RFL12345" }),
         },
         rejected: new CheckoutStatusUnavailable(),
       };
@@ -4786,6 +4834,7 @@ const getSamples = Effect.gen(function* () {
       tag === "ReservationInvoice.manage" ||
       tag === "Checkout.reopenPaymentPage" ||
       tag === "Checkout.refreshReservationStatus" ||
+      tag === "Checkout.statusPage" ||
       tag === "Checkout.preparePaymentRetry";
     const expectedHeaders = protectedRead
       ? { ...baselineHeaders, cookie: protectedCookie }
@@ -4855,6 +4904,21 @@ const getSamples = Effect.gen(function* () {
     add("payload", "request-payload", payloadBytes, request, (bytes) =>
       decode(rpc.payloadSchema)(bytes)
     );
+    if (tag === "PassesCheckout.refreshPurchaseStatus") {
+      const siteRequest = {
+        orderId: passOrderId,
+        viewer: "site",
+        provider: "mock",
+        includeRecordedWithdrawal: true,
+      };
+      add(
+        "payload/recorded-withdrawal",
+        "request-payload",
+        binary(encode(rpc.payloadSchema)(siteRequest)),
+        siteRequest,
+        (bytes) => decode(rpc.payloadSchema)(bytes)
+      );
+    }
     const requestFrame = {
       _tag: "Request" as const,
       id: requestId,
@@ -5903,7 +5967,10 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readCheckoutWebhookBaseline;
       } else if (sample.tag === "Checkout.reopenPaymentPage") {
         reader = readReopenPaymentPageBaseline;
-      } else if (sample.tag === "Checkout.refreshReservationStatus") {
+      } else if (
+        sample.tag === "Checkout.refreshReservationStatus" ||
+        sample.tag === "Checkout.statusPage"
+      ) {
         reader = readCheckoutStatusBaseline;
       } else if (sample.tag === "Checkout.paymentReturnDestination") {
         reader = readPaymentReturnBaseline;

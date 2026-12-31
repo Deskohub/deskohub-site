@@ -3,7 +3,12 @@ import type {
   CheckoutStatusSnapshot,
 } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
 import type { ReservationSelection } from "@deskohub/workspace-domain/features/reservation/selection-path";
-import type { RebookingSelection } from "../reservation/backend/booking-selection";
+import { Option } from "effect";
+import {
+  getStoredRebookingSelection,
+  type RebookingSelection,
+} from "../reservation/backend/booking-selection";
+import { getBookedSelection } from "../reservation/booked-selection";
 
 export type BookedSelectionSource = typeof bookedSelectionSourceSchema.Type;
 
@@ -29,3 +34,30 @@ type WithBookedSelections<Status> = Status extends {
 /** An order's checkout status as its pages show it, with reservation links. */
 export type CheckoutStatusViewModel =
   WithBookedSelections<CheckoutStatusSnapshot>;
+const toBookedSelectionInput = (source: BookedSelectionSource) => ({
+  details: source.details,
+  booked: { seats: Option.fromNullishOr(source.seats) },
+  timing: {
+    reservedFrom: source.reservedFrom,
+    reservedUntil: source.reservedUntil,
+  },
+});
+
+/** Adds the reservation-page links a status's booked selections open. */
+export const withBookedSelections = (
+  status: CheckoutStatusSnapshot
+): CheckoutStatusViewModel => {
+  if (status.status === "not_found") return status;
+  const { retrySelectionSource, bookedSelectionSource, ...view } = status;
+  const retrySelection =
+    retrySelectionSource &&
+    getBookedSelection(toBookedSelectionInput(retrySelectionSource));
+  const bookedSelection =
+    bookedSelectionSource &&
+    getStoredRebookingSelection(toBookedSelectionInput(bookedSelectionSource));
+  return {
+    ...view,
+    ...(retrySelection && { retrySelection }),
+    ...(bookedSelection && { bookedSelection }),
+  };
+};

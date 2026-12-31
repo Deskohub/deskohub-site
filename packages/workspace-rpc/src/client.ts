@@ -97,6 +97,7 @@ import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
   ApplyCheckoutDiscountCodeRequest,
+  CheckoutStatusPageRequest,
   ClearCheckoutDiscountCodeRequest,
   ContinueReservationPaymentRequest,
   MockPaymentCapability,
@@ -478,6 +479,7 @@ export const makeWorkspaceRpcClient = () =>
         readonly orderId: string;
         readonly viewer: "buyer" | "site";
         readonly provider: "nexi" | "mock" | "fallback";
+        readonly includeRecordedWithdrawal?: true;
       }) =>
         withBackendFailures(
           client("PassesCheckout.refreshPurchaseStatus", payload)
@@ -905,6 +907,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminAccess.createStandaloneAccessCode", payload)
         ),
+      checkoutStatusPage: (payload: typeof CheckoutStatusPageRequest.Type) =>
+        withBackendFailures(client("Checkout.statusPage", payload)),
       refreshReservationStatus: (
         payload: typeof RefreshReservationStatusRequest.Type
       ) =>

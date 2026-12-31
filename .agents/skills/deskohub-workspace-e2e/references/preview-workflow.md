@@ -316,7 +316,9 @@ Run `preview-pass-purchase.postgres.test.ts` and `preview-pass-consent.postgres.
 2. Approve only the synthetic payment. Check the return destination and replay the notification. Verify the paid order and its owner’s holdings on the website, in both app clients and through the browser assistant. The sibling preview and a different signed-in customer must not see the purchase.
 3. Exercise the connected assistant through OAuth. Deny consent first, then grant only `passes:manage`. A reservation read grant cannot start a pass purchase. Repeating the same request must hand off a single order to the owner on the correct website. Payment starts only when that owner accepts the terms there. Check the paid status and revoke access.
 
-These checks exercise the installed handlers and transports. They do not prove that the rendered Next.js pages can run without a frontend database. Check the page entry points, the status route and the CLI handoff separately before a live rollout.
+4. Render the web status route on the installed host. Check the fulfilled reservation and both paid pass types before and after a recorded withdrawal. Keep the website database unavailable. A signed-in bystander must see no order details, and signing in must take the buyer back to the requested order and outcome.
+
+These tests render the status page with synthetic Next.js request and navigation services. Check the other page entry points, the CLI handoff and a deployed browser session separately before a live rollout.
 
 #### Check the shared sandbox setup
 

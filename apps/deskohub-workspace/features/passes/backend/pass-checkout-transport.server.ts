@@ -14,6 +14,8 @@ import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-b
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { isPassWithdrawalStatus } from "@deskohub/workspace-domain/features/passes/pass-checkout";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -378,6 +380,32 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
 
 export type PassPurchaseStatusViewer = "buyer" | "site";
 
+type WirePassPurchaseStatus = typeof PassCheckoutResults.purchaseStatus.Type;
+
+export type RemotePassPurchaseStatus = WirePassPurchaseStatus & {
+  readonly recordedRefund?: Money;
+};
+
+const withRecordedRefund = (
+  reply: {
+    readonly status: WirePassPurchaseStatus;
+    readonly recordedRefund?: Money;
+  },
+  includeRecordedWithdrawal: boolean
+): RemotePassPurchaseStatus =>
+  includeRecordedWithdrawal &&
+  reply.recordedRefund !== undefined &&
+  isPassWithdrawalStatus(reply.status)
+    ? {
+        ...reply.status,
+        recordedRefund: {
+          value: reply.recordedRefund.value,
+          exponent: reply.recordedRefund.exponent,
+          currency: reply.recordedRefund.currency,
+        },
+      }
+    : reply.status;
+
 /**
  * The pass purchase status through `PassesCheckout.refreshPurchaseStatus`.
  * Refreshing it can settle a payment, which the backend leaves here to
@@ -392,6 +420,8 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
 ) {
   const headers = yield* currentRequestHeaders;
   const provider = yield* checkoutPaymentProviderMode;
+  const includeRecordedWithdrawal =
+    viewer === "site" && preview?.installed === true;
   const refresh = withWorkspaceRpcClient(
     RequestCaller.customer(headers, locale),
     preview,
@@ -400,15 +430,18 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
         orderId,
         viewer,
         provider,
+        ...(includeRecordedWithdrawal && { includeRecordedWithdrawal: true }),
       }),
     "protected-reservation"
   ).pipe(revalidateInvalidatedTagsAfterResponse);
   const first = yield* refresh;
   yield* deliverPaymentEffects(first);
-  if (first.fulfillments.length === 0) return first.status;
+  if (first.fulfillments.length === 0) {
+    return withRecordedRefund(first, includeRecordedWithdrawal);
+  }
   // The refresh settled a payment that this deployment just delivered, so
   // the status page reads the delivered purchase.
   const delivered = yield* refresh;
   yield* deliverPaymentEffects(delivered);
-  return delivered.status;
+  return withRecordedRefund(delivered, includeRecordedWithdrawal);
 });
