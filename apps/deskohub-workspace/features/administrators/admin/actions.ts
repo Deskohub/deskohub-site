@@ -7,7 +7,9 @@ import { m } from "@/features/administration/i18n";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
 import { AdministratorRoster } from "../backend/administrator-roster.service";
 import {
+  grantAdministratorRemotely,
   grantAdministrator as grantRosterAdministrator,
+  revokeAdministratorRemotely,
   revokeAdministrator as revokeRosterAdministrator,
 } from "../backend/administrator-roster-transport.server";
 import { defineAdministrationAction } from "../server/administration-request.server";
@@ -36,6 +38,8 @@ const grantAdministratorAction = defineAdministrationAction(
     // A missing grant and every other failure read as the operation failing.
     fallback: m.administratorsGrantFailed,
     capabilities: AdministratorRoster.Live,
+    installed: (input, _context, client) =>
+      grantAdministratorRemotely(client, input.email),
     publicFailure: (cause, locale) => {
       if (Predicate.isTagged(cause, "AdministratorAccountNotFoundError")) {
         return m.administratorsGrantAccountNotFound({}, { locale });
@@ -66,6 +70,8 @@ const revokeAdministratorAction = defineAdministrationAction(
     failureCopy,
     fallback: m.administratorsRevokeFailed,
     capabilities: AdministratorRoster.Live,
+    installed: (input, _context, client) =>
+      revokeAdministratorRemotely(client, input.accountId),
     publicFailure: (cause, locale) =>
       Predicate.isTagged(cause, "AdministratorSelfRevocationError")
         ? m.administratorsRevokeSelf({}, { locale })

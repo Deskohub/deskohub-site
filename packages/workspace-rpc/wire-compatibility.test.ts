@@ -5,6 +5,7 @@ import {
   Effect,
   Exit,
   Option,
+  Predicate,
   Redacted,
   Schema,
   SchemaAST,
@@ -5953,6 +5954,76 @@ test.each([
     expect<unknown>(readOlder(tag, "success", bytes)).toEqual(recorded);
   }
 );
+
+test("an administrator roster entry marks the acting account, which older websites drop", () => {
+  const tag = "AdminAccess.listAdministrators";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing administrator roster RPC");
+  const recordedEntry = successValues[tag][1]?.[0];
+  if (!recordedEntry) throw new Error("Missing administrator roster fixture");
+  const otherEmail = ["other-operator", "example.test"].join(
+    String.fromCharCode(64)
+  );
+  const before = [
+    recordedEntry,
+    {
+      accountId: "synthetic-other-administrator",
+      email: otherEmail,
+      grantedBy: { accountId: adminAccountId, email: adminEmail },
+      grantedAt: "2026-09-11T09:00:00.000Z",
+    },
+  ];
+  const reporting = [
+    { ...before[0], isCurrentAccount: true },
+    { ...before[1], isCurrentAccount: false },
+  ];
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const codec = codecFor(rpc.successSchema);
+  const bytes = binary(Schema.encodeUnknownSync(codec)(reporting));
+  expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(reporting);
+  // A reader from before the field drops it.
+  expect<unknown>(readAdminAccessBaseline(tag, "success", bytes)).toEqual(
+    before
+  );
+
+  // Full RPC Exit envelope preserves both explicit true and explicit false.
+  const exitCodec = codecFor(Rpc.exitSchema(rpc));
+  const encodedExit = Schema.encodeUnknownSync(exitCodec)(
+    Exit.succeed(reporting)
+  );
+  const decodedExit = Schema.decodeUnknownSync(exitCodec)(encodedExit);
+  expect<unknown>(Exit.isSuccess(decodedExit) && decodedExit.value).toEqual(
+    reporting
+  );
+
+  // An older backend reply decodes with isCurrentAccount unambiguously absent.
+  const recordedHex = baseline[`${tag}/success/1`];
+  if (!recordedHex) throw new Error("Missing administrator roster baseline");
+  const fromOlderBackend = Schema.decodeUnknownSync(codec)(
+    Buffer.from(recordedHex, "hex")
+  );
+  expect<unknown>(fromOlderBackend).toEqual([recordedEntry]);
+  if (
+    !Array.isArray(fromOlderBackend) ||
+    !Predicate.isObject(fromOlderBackend[0])
+  ) {
+    throw new Error("Expected decoded administrator roster entry");
+  }
+  expect(Object.hasOwn(fromOlderBackend[0], "isCurrentAccount")).toBe(false);
+
+  // Explicit undefined or non-boolean values cannot impersonate absence or a flag.
+  for (const invalid of [undefined, null, "true", 1]) {
+    expect(() =>
+      Schema.decodeUnknownSync(rpc.successSchema)([
+        { ...recordedEntry, isCurrentAccount: invalid },
+      ])
+    ).toThrow();
+  }
+});
 
 describe("Account.agentSession SchemaBinary contract", () => {
   test("round-trips request, state literals, and refusals without touching recorded baselines", () => {

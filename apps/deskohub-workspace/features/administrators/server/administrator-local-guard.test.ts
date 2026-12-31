@@ -13,6 +13,11 @@ import {
 import { testEmailAddress } from "@deskohub/test-email";
 import { inMemoryAdministrationActionLog } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { reportVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
+import {
+  CallerAuthenticationUnavailable,
+  CallerForbidden,
+  CallerUnauthenticated,
+} from "@deskohub/workspace-rpc";
 import { Context, Effect, Exit, Layer, Predicate, Schema } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
@@ -158,9 +163,11 @@ mock.module(
 
 const { authorizeAdministratorPage, requireAdministratorAuthorization } =
   await import("./administrator-authorization.server");
-const { defineAdministrationAction, runAdministrationPage } = await import(
-  "./administration-request.server"
-);
+const {
+  AdministrationRecordNotFound,
+  defineAdministrationAction,
+  runAdministrationPage,
+} = await import("./administration-request.server");
 const { loadSecrets } = await import("@/features/secrets/admin/secrets.server");
 
 class LocalHostCapability extends Context.Service<
@@ -490,5 +497,148 @@ describe("installed preview local administration guard", () => {
     expect(headerReads).toBe(1);
     expect(sessionReads).toBe(1);
     expect(grantReads).toBe(0);
+  });
+});
+
+describe("operations enabled on an installed administration API", () => {
+  const page =
+    <E>(read: Effect.Effect<string, E>) =>
+    () =>
+      runAdministrationPage(
+        "test.installed-roster",
+        Effect.gen(function* () {
+          queryRuns++;
+          const service = yield* LocalHostCapability;
+          return service.read();
+        }),
+        localHostCapabilityLive,
+        { locale: "cs-CZ", query: () => read }
+      );
+
+  const mutate = defineAdministrationAction(
+    {
+      operation: "test.installed-change",
+      change: ({ reservationId }) =>
+        administrationRpcChange("AdminReservations.settleWithdrawal", {
+          reservationId,
+        }),
+      schema: actionSchema,
+      failureCopy,
+      capabilities: localHostCapabilityLive,
+      installed: ({ reservationId }, { locale }) =>
+        Effect.gen(function* () {
+          if (reservationId === "guest")
+            return yield* new CallerUnauthenticated();
+          if (reservationId === "denied") return yield* new CallerForbidden();
+          return { result: reservationId, locale };
+        }),
+      unauthorizedResult: { result: "refused", locale: "en-US" as const },
+      revalidates: () => [administrationHref("/[locale]/admin/administrators")],
+      refreshes: ({ reservationId }) => {
+        refreshedIds.push(reservationId);
+      },
+    },
+    ({ reservationId }, { locale }) =>
+      Effect.gen(function* () {
+        handlerRuns++;
+        yield* LocalHostCapability;
+        yield* reportVerdict("changed");
+        return { result: reservationId, locale };
+      })
+  );
+
+  test("returns the paired page result and handles each caller refusal without the local administrator", async () => {
+    const preview = await openInstalledPreview();
+    await runInInstalledPreview(
+      preview,
+      "/cs-CZ/admin/administrators",
+      async () => {
+        expect(await page(Effect.succeed("paired"))()).toBe("paired");
+        expect(
+          await pageOutcome(page(Effect.fail(new CallerUnauthenticated())))
+        ).toEqual({
+          kind: "redirect",
+          location: `/cs-CZ/auth/sign-in?returnTo=${encodeURIComponent("/cs-CZ/admin/secrets")}`,
+        });
+        expect(
+          await pageOutcome(page(Effect.fail(new CallerForbidden())))
+        ).toEqual({ kind: "not-found" });
+        expect(
+          await pageOutcome(
+            page(Effect.fail(new AdministrationRecordNotFound()))
+          )
+        ).toEqual({ kind: "not-found" });
+        await expect(
+          page(Effect.fail(new CallerAuthenticationUnavailable()))()
+        ).rejects.toBeDefined();
+      }
+    );
+    expect(connectionCalls).toBe(5);
+    expect(queryRuns).toBe(0);
+    expect(capabilityBuilds).toBe(0);
+    expect(accessLayerBuilds).toBe(0);
+    expect(grantReads).toBe(0);
+    expect(sessionReads).toBe(0);
+  });
+
+  test("validates before a paired action, settles a success once and never uses local audit or refreshes after a refusal", async () => {
+    const preview = await openInstalledPreview();
+    await runInInstalledPreview(
+      preview,
+      "/cs-CZ/admin/administrators",
+      async () => {
+        expect(await mutate({ reservationId: "" })).toHaveProperty(
+          "validationErrors"
+        );
+        expect(await mutate({ reservationId: "paired" })).toEqual({
+          data: { result: "paired", locale: "en-US" },
+        });
+        for (const reservationId of ["guest", "denied"]) {
+          expect(await mutate({ reservationId })).toEqual({
+            data: { result: "refused", locale: "en-US" },
+          });
+        }
+      }
+    );
+    expect(actionLog.actions()).toEqual([]);
+    expect(revalidatedPaths).toEqual(["/admin/administrators"]);
+    expect(refreshedIds).toEqual(["paired"]);
+    expect(handlerRuns).toBe(0);
+    expect(capabilityBuilds).toBe(0);
+    expect(accessLayerBuilds).toBe(0);
+    expect(grantReads).toBe(0);
+    expect(sessionReads).toBe(0);
+  });
+
+  test("a closed preview can never invoke an installed callback or inherit a website actor", async () => {
+    const preview = await openInstalledPreview();
+    let callbackRuns = 0;
+    await runInInstalledPreview(
+      preview,
+      "/cs-CZ/admin/administrators",
+      async () => {
+        await preview.close();
+        await expect(
+          page(
+            Effect.sync(() => {
+              callbackRuns++;
+              return "late";
+            })
+          )()
+        ).rejects.toBeDefined();
+        const action = await mutate({ reservationId: "late" });
+        expect(action).toHaveProperty("serverError");
+        expect(action).not.toHaveProperty("data");
+      }
+    );
+    expect(callbackRuns).toBe(0);
+    expect(queryRuns).toBe(0);
+    expect(handlerRuns).toBe(0);
+    expect(sessionReads).toBe(0);
+    expect(accessLayerBuilds).toBe(0);
+    expect(capabilityBuilds).toBe(0);
+    expect(actionLog.actions()).toEqual([]);
+    expect(revalidatedPaths).toEqual([]);
+    expect(refreshedIds).toEqual([]);
   });
 });

@@ -23,7 +23,7 @@ export class AdministratorUnauthorizedError extends Data.TaggedError(
   readonly message: string;
 }> {}
 
-const unauthorized = () =>
+export const administratorUnauthorized = () =>
   new AdministratorUnauthorizedError({
     message: "Administrator authentication is required.",
   });
@@ -54,21 +54,23 @@ export const requireAdministratorAuthorization: Effect.Effect<
   Effect.flatMap((access) =>
     access.kind === "administrator"
       ? Effect.succeed(access.actor)
-      : Effect.fail(unauthorized())
+      : Effect.fail(administratorUnauthorized())
   ),
   Effect.withSpan("Administrator.requireAuthorization")
 );
 
-const signInPathForRequest = async () => {
+export const redirectToAdministratorSignIn = async (): Promise<never> => {
   const returnPath = parseSameOriginPath(
     (await headers()).get(administrationRequestPathHeader)
   );
   const [firstSegment] = (returnPath ?? "").split("/").slice(1, 2);
-  return getAccountSignInPath(
-    firstSegment !== undefined && isLocale(firstSegment)
-      ? firstSegment
-      : defaultLocale,
-    returnPath
+  return redirect(
+    getAccountSignInPath(
+      firstSegment !== undefined && isLocale(firstSegment)
+        ? firstSegment
+        : defaultLocale,
+      returnPath
+    )
   );
 };
 
@@ -85,7 +87,7 @@ export const authorizeAdministratorPage = cache(
     );
 
     if (access.kind === "signed-out") {
-      redirect(await signInPathForRequest());
+      return redirectToAdministratorSignIn();
     }
     if (access.kind === "not-administrator") {
       notFound();

@@ -23,7 +23,7 @@ const active = () => {
   return context;
 };
 
-class Navigation extends Error {
+export class Navigation extends Error {
   constructor(readonly location?: string) {
     super("Status page navigation");
   }
@@ -217,7 +217,8 @@ export const loadInstalledPage = <A>(
 export const runCheckoutAction = <A>(
   web: ReturnType<PreviewRoutes["web"]>,
   locale: SupportedLocale,
-  action: () => Promise<A>
+  action: () => Promise<A>,
+  path: "/account" | "/admin/administrators" = "/account"
 ) =>
   Effect.promise(() =>
     web.request(
@@ -226,7 +227,7 @@ export const runCheckoutAction = <A>(
         const input = new Headers(headers);
         input.set(
           "referer",
-          `https://workspace.example.invalid/${locale}/account`
+          `https://workspace.example.invalid/${locale}${path}`
         );
         return yield* Effect.promise(() =>
           request.run({ locale, headers: input }, action)
