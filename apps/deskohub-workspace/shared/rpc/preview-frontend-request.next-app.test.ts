@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { withNextAppFixture } from "@/shared/testing/next-app-fixture.test-utils";
 
-// The fixture supplies a verified deployment and a synthetic photo API. The
+// Startup reads a synthetic deployment record and contacts a simulated API. The
 // startup and the requests run in separate bundles of one Next.js server.
 const files = {
   "next.config.mjs": `
@@ -45,26 +45,94 @@ const files = {
     }
   `,
   "deployment.js": `
-    import {
-      currentPreviewFrontendRequest, registerPreviewFrontendSession,
-    } from "@/shared/rpc/preview-frontend-request-scope.server";
+    import { bootWorld, recordsFor } from "@/shared/rpc/preview-frontend-bootstrap.test-utils";
+    import { own } from "@/shared/rpc/preview-frontend-session.test-utils";
+    import { bindingFor, previewCaller } from "@/shared/rpc/preview-frontend-startup.test-utils";
+    import { CampaignUnsubscribeToken } from "@deskohub/workspace-rpc";
+    import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+    import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
+    import { createPreviewFrontendHost } from "@/shared/rpc/preview-frontend-host.server";
 
     export function boot() {
-      const session = Object.freeze({});
-      const publicOrigin = "https://installed.example.test";
-      registerPreviewFrontendSession(session, {
-        isActive: () => true,
-        publicOrigin,
-        binding: Object.freeze({ installed: true }),
-        mockCheckout: false,
-        probeAuthorized: () => false,
+      const records = recordsFor(bindingFor(own));
+      const world = bootWorld(own, records);
+      const waiting = Promise.withResolvers();
+      const reading = Promise.withResolvers();
+      const published = Promise.withResolvers();
+      let reads = 0;
+      let entered = 0;
+      const locations = new Set();
+      const host = createPreviewFrontendHost(world.input, {
+        ...world.dependencies,
+        requestRecord: async (url, init) => {
+          reads++;
+          if (reads === 1) return new Response(null, { status: 404 });
+          reading.resolve();
+          await published.promise;
+          return records.requestRecord(url, init);
+        }
       });
+      const publicOrigin = new URL(world.probe().url).origin;
+      const counts = () => ({ reads, entered, sent: world.envelopes.map(({ method }) => method) });
       globalThis.installedWebsite = {
-        session,
-        publicOrigin,
+        publicOrigin, counts,
         current: currentPreviewFrontendRequest,
         settled: Promise.withResolvers(),
+        run(request, use) {
+          locations.add(new URL(request.url).pathname);
+          if (locations.has("/") && locations.has("/read")) waiting.resolve();
+          return host.run(request, () => {
+            entered++;
+            return use();
+          });
+        },
+        async publish() {
+          await Promise.all([waiting.promise, reading.promise]);
+          const before = counts();
+          published.resolve();
+          return before;
+        },
+        async probe() {
+          const request = world.probe();
+          return this.run(request, async () => {
+            const active = currentPreviewFrontendRequest();
+            return active.record.session.probe(request);
+          }).catch((error) => {
+            if (error?._tag !== "PreviewBackendUnavailable") throw error;
+            return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
+          });
+        },
+        async unsubscribe() {
+          const active = currentPreviewFrontendRequest();
+          if (!active?.isActive()) throw Error("missing scope");
+          const token = "local-unsubscribe";
+          return runWorkspaceEffect("test.previewAction")(
+            active.record.session.withClient(previewCaller, (client) =>
+              client.unsubscribeOneClick({ token: CampaignUnsubscribeToken.make(token) })
+            )
+          );
+        },
+        saved: () => world.api.unsubscribed.length,
+        async close() {
+          await host.close();
+          await world.dispose();
+        }
       };
+    }
+  `,
+  "app/fixture/[operation]/route.js": `
+    import { connection } from "next/server";
+    export async function GET(_, { params }) {
+      await connection();
+      const site = globalThis.installedWebsite;
+      switch ((await params).operation) {
+        case "counts": return Response.json(site.counts());
+        case "probe": return site.probe();
+        case "publish": return Response.json(await site.publish());
+        case "saved": return Response.json(site.saved());
+        case "close": await site.close(); return Response.json(site.counts());
+        default: return new Response(null, { status: 404 });
+      }
     }
   `,
   "app/layout.jsx": `
@@ -76,14 +144,26 @@ const files = {
   "app/page.jsx": `
     import { connection } from "next/server";
     import {
-      currentPreviewFrontendRequest, runWithPreviewFrontendRequest,
+      currentPreviewFrontendRequest,
     } from "@/shared/rpc/preview-frontend-request-scope.server";
+
+    import { redirect } from "next/navigation";
+
+    async function unsubscribe() {
+      "use server";
+      const site = globalThis.installedWebsite;
+      const request = new Request(site.publicOrigin, { method: "POST" });
+      return site.run(request, async () => {
+        await site.unsubscribe();
+        redirect("/saved");
+      });
+    }
 
     async function read() {
       await connection();
       const host = globalThis.installedWebsite;
       const request = new Request(host.publicOrigin);
-      return runWithPreviewFrontendRequest(host.session, request, async () => {
+      return host.run(request, async () => {
         const caller = currentPreviewFrontendRequest();
         if (!caller?.isActive() || caller !== host.current()) throw Error("missing scope");
         return "paired";
@@ -93,7 +173,9 @@ const files = {
       return { title: "Website " + await read() };
     }
     export default async function Page() {
-      return <main data-site={await read()} />;
+      return <main data-site={await read()}>
+        <form action={unsubscribe}><button type="submit">Unsubscribe</button></form>
+      </main>;
     }
   `,
   "app/runtime.d.ts": `/// <reference path="${Bun.resolveSync("@types/bun/index.d.ts", process.cwd())}" />`,
@@ -129,21 +211,20 @@ const files = {
   `,
   "app/photos/route.js": `
     import { connection } from "next/server";
-    import { runWithPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
     import { getCloudinaryImages } from "@/features/gallery/backend/get-cloudinary-images.server";
 
     export async function GET() {
       await connection();
       const host = globalThis.installedWebsite;
       const read = async () => (await getCloudinaryImages({ tags: ["gallery"] }))[0]?.public_id;
-      const preview = () => runWithPreviewFrontendRequest(host.session, new Request(host.publicOrigin), read);
+      const preview = () => host.run(new Request(host.publicOrigin), read);
       return Response.json([await read(), await preview(), await preview(), await read()]);
     }
   `,
   "app/read/route.js": `
     import { after, connection } from "next/server";
     import {
-      currentPreviewFrontendRequest, runWithPreviewFrontendRequest,
+      currentPreviewFrontendRequest,
     } from "@/shared/rpc/preview-frontend-request-scope.server";
 
     export async function GET() {
@@ -151,7 +232,7 @@ const files = {
       const host = globalThis.installedWebsite;
       if (!host) return Response.json({ problem: "startup" });
       const request = new Request(host.publicOrigin + "/read");
-      const reply = runWithPreviewFrontendRequest(host.session, request, async () => {
+      return host.run(request, async () => {
         const startup = host.current();
         const caller = currentPreviewFrontendRequest();
         after(() => {
@@ -162,10 +243,9 @@ const files = {
         });
         return Response.json({
           active: caller?.isActive(),
-          matched: caller?.record.session === host.session && caller === startup,
+          matched: caller?.record.session === startup?.record.session && caller === startup,
         });
       });
-      return reply ?? Response.json({ problem: "unregistered" });
     }
   `,
   "app/result/route.js": `
@@ -206,6 +286,47 @@ test("the page, metadata and route use the startup session and close access befo
         expect(response.status).toBe(200);
         return response.json();
       };
+      const probe = async () => {
+        const response = await fetch(url + "/fixture/probe", {
+          signal: AbortSignal.timeout(10_000),
+        });
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        await response.body?.cancel();
+        return response.status;
+      };
+      // The server can become ready before the deployment record exists.
+      expect(await read("/fixture/counts")).toEqual({
+        reads: 0,
+        entered: 0,
+        sent: [],
+      });
+      expect(await probe()).toBe(503);
+      expect(await read("/fixture/counts")).toEqual({
+        reads: 1,
+        entered: 0,
+        sent: [],
+      });
+      // Hold the next read until the page and route have both requested it.
+      const [page, route, pending] = await Promise.all([
+        fetch(url, { signal: AbortSignal.timeout(10_000) }),
+        read("/read"),
+        read("/fixture/publish"),
+      ]);
+      expect(pending).toEqual({ reads: 2, entered: 0, sent: [] });
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain("<title>Website paired</title>");
+      expect(html).toContain('<main data-site="paired"');
+      expect(route).toEqual({ active: true, matched: true });
+      expect(await read("/result")).toEqual({
+        newRequest: true,
+        late: { startup: false, route: false },
+      });
+      expect(await probe()).toBe(200);
+      expect(await read("/fixture/counts")).toMatchObject({
+        reads: 2,
+        sent: ["GET"],
+      });
       // Only the ordinary website can reuse a previous gallery response.
       expect(await read("/photos")).toEqual([
         "ordinary-1",
@@ -213,16 +334,37 @@ test("the page, metadata and route use the startup session and close access befo
         "preview-2",
         "ordinary-1",
       ]);
-      const page = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-      expect(page.status).toBe(200);
-      const html = await page.text();
-      expect(html).toContain("<title>Website paired</title>");
-      expect(html).toContain('<main data-site="paired"');
-      expect(await read("/read")).toEqual({ active: true, matched: true });
-      expect(await read("/result")).toEqual({
-        newRequest: true,
-        late: { startup: false, route: false },
+      // Submit the rendered form with JavaScript disabled. Use Next's own
+      // hidden fields so the request goes through the generated Server Action.
+      const fields = new FormData();
+      await new HTMLRewriter()
+        .on('form input[type="hidden"][name]', {
+          element(element) {
+            const name = element.getAttribute("name");
+            if (name) fields.append(name, element.getAttribute("value") ?? "");
+          },
+        })
+        .transform(new Response(html))
+        .text();
+      expect(await read("/fixture/saved")).toBe(0);
+      const submitted = await fetch(url, {
+        method: "POST",
+        headers: { origin: new URL(url).origin },
+        body: fields,
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
       });
+      expect(submitted.status).toBe(303);
+      expect(submitted.headers.get("location")).toBe("/saved");
+      expect(await read("/fixture/saved")).toBe(1);
+      const atShutdown = await read("/fixture/close");
+      // The action verifies its RPC target immediately before writing.
+      expect(atShutdown).toMatchObject({
+        reads: 2,
+        sent: ["GET", "GET", "POST"],
+      });
+      expect(await probe()).toBe(503);
+      expect(await read("/fixture/counts")).toEqual(atShutdown);
     }
   );
 });

@@ -158,6 +158,33 @@ export const previewOperationActive = (session: PreviewFrontendSession) => {
   return (request ?? record).isActive;
 };
 
+// A cold host can reject a request for another deployment before it asks
+// for an identity. Check the URL again against the verified session on entry.
+export const matchesPreviewFrontendRequest = (
+  request: Request,
+  publicOrigin: string | undefined
+) => {
+  if (!publicOrigin) return false;
+  const parent = currentPreviewFrontendRequest();
+  if (
+    parent &&
+    (!parent.isActive() || parent.record.publicOrigin !== publicOrigin)
+  )
+    return false;
+  try {
+    if (!(request instanceof Request)) return false;
+    const url = URL.parse(request.url);
+    return (
+      url?.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      url.origin === publicOrigin
+    );
+  } catch {
+    return false;
+  }
+};
+
 /** Only a registered, open session on its own deployment can enter. */
 export const runWithPreviewFrontendRequest = <A>(
   session: PreviewFrontendSession,
@@ -171,23 +198,10 @@ export const runWithPreviewFrontendRequest = <A>(
     !state ||
     !record?.isActive() ||
     !Predicate.isFunction(run) ||
-    (parent && (parent.record !== record || !parent.isActive()))
+    (parent && parent.record !== record) ||
+    !matchesPreviewFrontendRequest(request, record.publicOrigin)
   )
     return;
-  try {
-    if (!(request instanceof Request)) return;
-    const url = URL.parse(request.url);
-    if (
-      url?.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      url.origin !== record.publicOrigin
-    )
-      return;
-  } catch {
-    return;
-  }
-
   // Async work can outlive a response. Keep a closed scope visible to it
   // so a late call cannot use a different backend from ambient config.
   let open = true;
