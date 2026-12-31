@@ -61,11 +61,11 @@ export class ReservationAnalyticsPerson extends Context.Service<
     })
   );
 
-  static Live = this.Default.pipe(
+  static OverDatabase = this.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        WorkspaceReservationRepository.Live,
-        AnalyticsConsentLedger.Live
+        WorkspaceReservationRepository.Default,
+        AnalyticsConsentLedger.Default
       )
     )
   );

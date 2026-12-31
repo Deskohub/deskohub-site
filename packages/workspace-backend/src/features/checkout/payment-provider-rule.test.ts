@@ -3,11 +3,11 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import { unusedWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import { PaymentProviders } from "./backend/payment/payment-provider";
+import { checkoutProviderLookup } from "./checkout-payment-lookup";
 import {
   checkoutPaymentMode,
   getProviderRuntime,
 } from "./checkout-payment-runtime";
-import { checkoutProviderLookup } from "./reopen-payment-page-rpc";
 
 const atStage = <A, E>(
   stage: string | undefined,

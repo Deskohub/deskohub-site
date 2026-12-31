@@ -2,11 +2,13 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   CallerDeletionPending,
   CallerEmailUnverified,
   CallerForbidden,
   CallerUnauthenticated,
+  workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Layer, Option } from "effect";
@@ -104,14 +106,16 @@ mock.module("@/features/referrals/remembered-referral.service", () => ({
 const handlersModule = await import(
   "@/features/checkout/backend/payment/order-payment-handlers.service"
 );
-const fulfill = mock((_orderIds: readonly string[]) =>
-  Effect.gen(function* () {
+const deliverPaidPasses = handlersModule.fulfillPassPurchases;
+const fulfill = mock<typeof deliverPaidPasses>((orderIds) => {
+  if (orderIds.length === 0) return deliverPaidPasses(orderIds);
+  return Effect.gen(function* () {
     // A settled pass needs delivery, without another queue publisher.
     expect(Option.isNone(yield* Effect.serviceOption(QueuePublisher))).toBe(
       true
     );
-  })
-);
+  });
+});
 mock.module(
   "@/features/checkout/backend/payment/order-payment-handlers.service",
   () => ({ ...handlersModule, fulfillPassPurchases: fulfill })
@@ -131,7 +135,7 @@ const rpcTransport = ConfigProvider.layer(
     WORKSPACE_PASSES_TRANSPORT: "rpc",
   })
 );
-const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+const run = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.runPromise(
     effect.pipe(
       Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
@@ -153,7 +157,7 @@ const steps = {
       locale: "en-US",
       selection: {
         tier: "reserved-desk",
-        startDate: "2026-06-10",
+        startDate: plainDateStringSchema.make("2026-06-10"),
       },
       buyerEmail: testEmailAddress("pass-buyer"),
     }),
@@ -173,6 +177,9 @@ const steps = {
       acceptedDocuments: [],
     }),
 };
+const checkoutSteps: readonly (() => Effect.Effect<unknown, unknown>)[] =
+  Object.values(steps);
+
 const refuseEveryStep = (
   error:
     | CallerUnauthenticated
@@ -206,7 +213,7 @@ test.each([
   new CallerEmailUnverified(),
 ])("answers every step refused with $_tag as signed out", async (error) => {
   refuseEveryStep(error);
-  for (const step of Object.values(steps)) {
+  for (const step of checkoutSteps) {
     expect(await run(step())).toEqual({ status: "signed_out" });
   }
   expect(updateTag).not.toHaveBeenCalled();
@@ -232,6 +239,14 @@ test("answers a review account as this deployment's purchase does", async () => 
     status: "purchase_error",
     reason: "unavailable",
   });
+});
+
+test("shows a pass paid by the API without configuring local delivery", async () => {
+  const checkout = { status: "paid", statusUrl: "/passes/status" } as const;
+  pay.mockImplementationOnce(() =>
+    Effect.succeed({ result: { checkout, ...noEffects }, invalidated: [] })
+  );
+  expect(await run(steps.pay())).toEqual(checkout);
 });
 
 test("delivers paid passes when analytics capture fails", async () => {
@@ -274,7 +289,7 @@ const settledRefresh = {
     ...noEffects,
     fulfillments: [orderId],
   },
-  invalidated: [workspaceCacheTags.reservations],
+  invalidated: [workspaceCacheTag(workspaceCacheTags.reservations)],
 };
 
 test("re-reads the status after delivering a settled payment", async () => {
@@ -283,7 +298,7 @@ test("re-reads the status after delivering a settled payment", async () => {
     .mockImplementationOnce(() =>
       Effect.succeed({
         result: { status: { status: "sign_in" }, ...noEffects },
-        invalidated: [workspaceCacheTags.reservationRecords],
+        invalidated: [workspaceCacheTag(workspaceCacheTags.reservationRecords)],
       })
     );
   const status = await run(
@@ -344,8 +359,8 @@ test("reads the status once when no payment settled", async () => {
 test("updates the tags every step invalidated", async () => {
   const checkout = { status: "paid", statusUrl: "/passes/status" } as const;
   const invalidated = [
-    workspaceCacheTags.reservations,
-    workspaceCacheTags.reservationRecords,
+    workspaceCacheTag(workspaceCacheTags.reservations),
+    workspaceCacheTag(workspaceCacheTags.reservationRecords),
   ];
   beginEntryPack.mockImplementationOnce(() =>
     Effect.succeed({
@@ -368,7 +383,7 @@ test("updates the tags every step invalidated", async () => {
   pay.mockImplementationOnce(() =>
     Effect.succeed({ result: { checkout, ...noEffects }, invalidated })
   );
-  for (const step of Object.values(steps)) {
+  for (const step of checkoutSteps) {
     updateTag.mockClear();
     await run(step());
     expect(updateTag.mock.calls).toEqual(invalidated.map((tag) => [tag]));
@@ -383,7 +398,7 @@ test("updates a payment's tags even when its delivery fails", async () => {
         analytics: [],
         fulfillments: [paidOrderId],
       },
-      invalidated: [workspaceCacheTags.reservations],
+      invalidated: [workspaceCacheTag(workspaceCacheTags.reservations)],
     })
   );
   fulfill.mockImplementationOnce(() => Effect.die("Delivery unavailable"));
@@ -398,8 +413,8 @@ test("the status page refreshes its tags after the response", async () => {
     Effect.succeed({
       result: { status: { status: "not_found" }, ...noEffects },
       invalidated: [
-        workspaceCacheTags.reservations,
-        workspaceCacheTags.reservationRecords,
+        workspaceCacheTag(workspaceCacheTags.reservations),
+        workspaceCacheTag(workspaceCacheTags.reservationRecords),
       ],
     })
   );

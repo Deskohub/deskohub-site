@@ -256,6 +256,26 @@ payment on the backend all get the mock adapter from `testPaymentProvider`,
 which applies it, so a production, development or unnamed stage has none. The
 website also needs its bypass secret and the configured mode.
 
+An installed preview binds its API to the simulated provider through
+`previewExternalProviders`. `checkoutPaymentSelection` requires the preview
+stage and checks an explicit mode against the installation. Keep
+`checkoutProviderLookup` on that provider for both reopening and retry.
+An old Nexi attempt is inactive here, even with sandbox credentials present.
+No connection fallback may start a second payment for an unresolved attempt.
+
+Entry-pack and Unlimited checkout setup and repricing take no provider
+from the caller. Use `websiteHostPaymentChannel` to select the installed
+API’s mock provider. Ordinary hosts keep Nexi for these steps. Payment and
+status requests name their mode explicitly and still use
+`websitePaymentChannel`. Keep the internal `hostPaymentProvider` symbol
+out of the RPC schema.
+
+An installed preview fulfills a paid pass on the buyer's own API, including
+a fully discounted purchase. The return and the webhook can arrive in either
+order. Use the same fulfillment service for both. The checkout already has
+the buyer's terms and calendar. The webhook supplies its recovery versions.
+Ordinary web checkout still returns order IDs for the website to fulfill.
+
 Website and app checkout, payment status, hold cleanup and pass purchases
 settle through `paymentFinalizationRuntime` in `checkout-payment-runtime.ts`.
 Give a new surface a `PaymentChannel` there instead of assembling payment

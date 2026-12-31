@@ -1,6 +1,6 @@
 import "@/shared/testing/workspace-test-env";
 
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer } from "effect";
@@ -19,8 +19,33 @@ mock.module(
   () => ({ ...orderKindModule, findOrderKind })
 );
 
-const { handleCheckoutPaymentReturn } = await import(
+const { checkoutPaymentReturnGet, handleCheckoutPaymentReturn } = await import(
   "./checkout-payment-return-route.server"
+);
+
+const originalDatabase = WorkspaceDatabase.Default;
+const originalReservations = WorkspaceReservationRepository.Live;
+
+afterEach(() => {
+  WorkspaceDatabase.Default = originalDatabase;
+  WorkspaceReservationRepository.Live = originalReservations;
+});
+
+const unusedDatabase: Layer.Layer<WorkspaceDatabase> = Layer.effect(
+  WorkspaceDatabase,
+  Effect.sync(() => ({
+    get db(): never {
+      throw new Error(
+        "Synthetic payment return test must not read WorkspaceDatabase.db."
+      );
+    },
+    transaction: () =>
+      Effect.die(
+        new Error(
+          "Synthetic payment return test must not open a database transaction."
+        )
+      ),
+  }))
 );
 
 const passOrderId = crypto.randomUUID();
@@ -62,9 +87,7 @@ const invoke = async (
     ),
     { params: Promise.resolve(params) }
   ).pipe(
-    Effect.provide(
-      Layer.merge(reservations, Layer.mock(WorkspaceDatabase, {}))
-    ),
+    Effect.provide(Layer.merge(reservations, unusedDatabase)),
     Effect.runPromise
   );
   return { response, lookups };
@@ -111,10 +134,13 @@ describe("checkout pay return route", () => {
   });
 
   test.each([
-    ["native-app", () => "deskohub://reservations/order-id?after=payment"],
+    [
+      "native-app",
+      (): string => "deskohub://reservations/order-id?after=payment",
+    ],
     [
       "web-app",
-      () =>
+      (): string =>
         expect.stringMatching(
           /^https?:\/\/[^/?]+\/app\/reservations\/order-id\?after=payment$/
         ),
@@ -134,11 +160,11 @@ describe("checkout pay return route", () => {
   test.each([
     [
       "native-app",
-      () => `deskohub://passes/purchases/${passOrderId}?after=payment`,
+      (): string => `deskohub://passes/purchases/${passOrderId}?after=payment`,
     ],
     [
       "web-app",
-      () =>
+      (): string =>
         expect.stringMatching(
           new RegExp(
             `^https?://[^/?]+/app/passes/purchases/${passOrderId}\\?after=payment$`
@@ -206,4 +232,60 @@ describe("checkout pay return route", () => {
       expect(lookups).toEqual([]);
     }
   });
+});
+
+test("the local return route opens its own database and repository for each lookup", async () => {
+  let databaseBuilds = 0;
+  let repositoryBuilds = 0;
+  const lookups: string[] = [];
+  let storedTarget: PaymentReturnTarget | undefined = "native-app";
+  WorkspaceDatabase.Default = Layer.unwrap(
+    Effect.sync(() => {
+      databaseBuilds += 1;
+      return unusedDatabase;
+    })
+  );
+  WorkspaceReservationRepository.Live = Layer.unwrap(
+    Effect.sync(() => {
+      repositoryBuilds += 1;
+      return Layer.mock(WorkspaceReservationRepository, {
+        findPaymentReturnTarget: (orderId) =>
+          Effect.sync(() => {
+            lookups.push(orderId);
+            return storedTarget;
+          }),
+      });
+    })
+  );
+  findOrderKind.mockImplementation(() => Effect.undefined);
+
+  const appResponse = await checkoutPaymentReturnGet(
+    new Request(
+      "https://deskohub.test/en-US/checkout/pay/return/order-id?outcome=success"
+    ),
+    { params: Promise.resolve({ locale: "en-US", orderId: "order-id" }) }
+  );
+
+  expectReturnHeaders(appResponse);
+  expect(appResponse.headers.get("location")).toBe(
+    "deskohub://reservations/order-id?after=payment"
+  );
+  expect(databaseBuilds).toBe(1);
+  expect(repositoryBuilds).toBe(1);
+  expect(lookups).toEqual(["order-id"]);
+
+  storedTarget = undefined;
+  const webFallback = await checkoutPaymentReturnGet(
+    new Request(
+      "https://deskohub.test/en-US/checkout/pay/return/order-id?outcome=cancelled"
+    ),
+    { params: Promise.resolve({ locale: "en-US", orderId: "order-id" }) }
+  );
+
+  expectReturnHeaders(webFallback);
+  expect(webFallback.headers.get("location")).toBe(
+    "https://deskohub.test/en-US/reservation/status/order-id?outcome=cancelled"
+  );
+  expect(databaseBuilds).toBe(2);
+  expect(repositoryBuilds).toBe(2);
 });

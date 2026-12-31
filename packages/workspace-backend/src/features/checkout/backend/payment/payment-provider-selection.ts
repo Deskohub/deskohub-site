@@ -35,6 +35,8 @@ export const selectCheckoutPaymentProvider = (
 
 const paymentProviderModeSchema = Schema.Literals(["nexi", "mock", "fallback"]);
 
+export const isPaymentProviderMode = Schema.is(paymentProviderModeSchema);
+
 /**
  * The running deployment's payment provider settings: whether it is a
  * protected preview that may take mock payments, the configured provider, and
