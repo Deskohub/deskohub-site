@@ -4,7 +4,16 @@ import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/
 import { Effect } from "effect";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
 import { type GlobalRelease, globalRelease } from "./global-release";
+import { installedReleaseChoices } from "./installed-release.server";
 import { WorkspaceFeatureFlagService } from "./workspace-feature-flag.service";
+
+export async function loadGlobalRelease(
+  flag: PostHogFeatureFlagKey
+): Promise<GlobalRelease> {
+  const installed = installedReleaseChoices();
+  if (installed) return installed[flag] ? "on" : "off";
+  return await loadSharedRelease(flag);
+}
 
 /**
  * Whether the flag is released for every visitor, read without the request,
@@ -14,7 +23,7 @@ import { WorkspaceFeatureFlagService } from "./workspace-feature-flag.service";
  * `minutes` keeps it in the route's App Shell, which needs a `stale` of at
  * least five minutes, while it still revalidates every minute.
  */
-export async function loadGlobalRelease(
+async function loadSharedRelease(
   flag: PostHogFeatureFlagKey
 ): Promise<GlobalRelease> {
   "use cache";
