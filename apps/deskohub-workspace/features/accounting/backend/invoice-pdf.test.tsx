@@ -5,6 +5,8 @@ import {
   getLocaleDefinition,
   supportedLocales,
 } from "@deskohub/i18n/locale-registry";
+import { makePreviewHosts } from "@deskohub/workspace-backend/features/accounting/backend/preview-invoice-hosts.test-utils";
+import type { WorkspaceCurrencyCode } from "@deskohub/workspace-domain/shared/money/currencies";
 import { Effect } from "effect";
 import { m } from "@/features/i18n";
 import { extractPdfText } from "@/shared/testing/pdf-text.test-utils";
@@ -288,7 +290,163 @@ describe("invoice PDF", () => {
     expect(text).toContain("0.00 CZK");
     expect(text).not.toContain("Payment details");
   });
+
+  test("suppresses payment instructions in due invoice PDFs on installed preview hosts while keeping balances, due dates, and ordinary output unchanged", async () => {
+    const document = makeTestManualInvoiceDocument("cs-CZ", "1000.00");
+    const presentation = getInvoicePresentation(document, null, [
+      partialCredit,
+    ]);
+    const dueDateFact = presentation.factColumns
+      .flat()
+      .find(
+        (fact) =>
+          fact?.label === m.invoiceManualDueDate({}, { locale: "cs-CZ" })
+      );
+    expect(dueDateFact !== undefined).toBe(true);
+
+    const { installedHosts, container, schedule } = await makePreviewHosts();
+    const ordinaryBeforeBuffer = await Effect.runPromise(
+      renderInvoicePdf(document, null, [partialCredit])
+    );
+    const ordinaryBefore = await extractPdfText(ordinaryBeforeBuffer);
+    expectSinglePagePdf(ordinaryBeforeBuffer, ordinaryBefore.pageCount);
+    expect(
+      hasPaymentInstructions(ordinaryBefore.text, "cs-CZ", document.currency)
+    ).toBe(true);
+    expect(hasEmbeddedImage(ordinaryBeforeBuffer)).toBe(true);
+
+    const expectSuppressedDueDocument = (buffer: Buffer, text: string) => {
+      expect(hasPaymentInstructions(text, "cs-CZ", document.currency)).toBe(
+        false
+      );
+      expect(hasEmbeddedImage(buffer)).toBe(false);
+      expect(text.includes(document.invoiceNumber)).toBe(true);
+      expect(text.includes("One-off space rental")).toBe(true);
+      expect(
+        text.includes(
+          m
+            .invoiceManualUnpaid({}, { locale: "cs-CZ" })
+            .toLocaleUpperCase("cs-CZ")
+        )
+      ).toBe(true);
+      expect(
+        text.includes(
+          m
+            .invoiceManualDueDate({}, { locale: "cs-CZ" })
+            .toLocaleUpperCase("cs-CZ")
+        )
+      ).toBe(true);
+      expect(dueDateFact != null && text.includes(dueDateFact.value)).toBe(
+        true
+      );
+      expect(text.includes("1000.00 CZK")).toBe(true);
+      expect(text.includes(partialCredit.documentNumber)).toBe(true);
+      expect(text.includes("−300.00 CZK")).toBe(true);
+      expect(
+        text.includes(
+          `${m.invoiceManualTotalDue({}, { locale: "cs-CZ" })} 700.00 CZK`
+        )
+      ).toBe(true);
+    };
+
+    const plainDueDocument = makeTestManualInvoiceDocument("cs-CZ");
+    const plainDueBuffer = await Effect.runPromise(
+      renderInvoicePdf(plainDueDocument, null).pipe(Effect.provide(container))
+    );
+    const plainDue = await extractPdfText(plainDueBuffer);
+    expectSinglePagePdf(plainDueBuffer, plainDue.pageCount);
+    expect(
+      hasPaymentInstructions(plainDue.text, "cs-CZ", plainDueDocument.currency)
+    ).toBe(false);
+    expect(hasEmbeddedImage(plainDueBuffer)).toBe(false);
+    expect(plainDue.text.includes(plainDueDocument.invoiceNumber)).toBe(true);
+    expect(
+      plainDue.text.includes(
+        m
+          .invoiceManualUnpaid({}, { locale: "cs-CZ" })
+          .toLocaleUpperCase("cs-CZ")
+      )
+    ).toBe(true);
+    expect(
+      dueDateFact != null && plainDue.text.includes(dueDateFact.value)
+    ).toBe(true);
+    expect(
+      plainDue.text.includes(
+        `${m.invoiceManualTotalDue({}, { locale: "cs-CZ" })} 450.00 CZK`
+      )
+    ).toBe(true);
+
+    for (const host of installedHosts) {
+      const buffer = await Effect.runPromise(
+        renderInvoicePdf(document, null, [partialCredit]).pipe(
+          Effect.provide(host)
+        )
+      );
+      const parsed = await extractPdfText(buffer);
+      expectSinglePagePdf(buffer, parsed.pageCount);
+      expectSuppressedDueDocument(buffer, parsed.text);
+    }
+
+    const interleaved = await Promise.all(
+      schedule.map(async (entry) => {
+        const buffer = await Effect.runPromise(
+          renderInvoicePdf(document, null, [partialCredit]).pipe(
+            Effect.provide(entry.layer)
+          )
+        );
+        const parsed = await extractPdfText(buffer);
+        return { installed: entry.installed, buffer, parsed };
+      })
+    );
+
+    for (const entry of interleaved) {
+      expectSinglePagePdf(entry.buffer, entry.parsed.pageCount);
+      if (entry.installed) {
+        expectSuppressedDueDocument(entry.buffer, entry.parsed.text);
+      } else {
+        expect(entry.parsed.text === ordinaryBefore.text).toBe(true);
+        expect(
+          hasPaymentInstructions(entry.parsed.text, "cs-CZ", document.currency)
+        ).toBe(true);
+        expect(hasEmbeddedImage(entry.buffer)).toBe(true);
+      }
+    }
+
+    const ordinaryAfterBuffer = await Effect.runPromise(
+      renderInvoicePdf(document, null, [partialCredit])
+    );
+    const ordinaryAfter = await extractPdfText(ordinaryAfterBuffer);
+    expectSinglePagePdf(ordinaryAfterBuffer, ordinaryAfter.pageCount);
+    expect(ordinaryAfter.text === ordinaryBefore.text).toBe(true);
+    expect(
+      hasPaymentInstructions(ordinaryAfter.text, "cs-CZ", document.currency)
+    ).toBe(true);
+    expect(hasEmbeddedImage(ordinaryAfterBuffer)).toBe(true);
+  });
 });
+
+const hasPaymentInstructions = (
+  text: string,
+  locale: "cs-CZ" | "en-US",
+  currency: WorkspaceCurrencyCode
+) => {
+  const account = findInvoicePaymentAccount(currency);
+  const heading = m.invoicePaymentRequestHeading({}, { locale });
+  const accountLabel = `${m.invoicePaymentRequestAccount({}, { locale })}:`;
+  const ibanLabel = `${m.invoicePaymentRequestIban({}, { locale })}:`;
+  return (
+    text.includes(heading) ||
+    text.includes(accountLabel) ||
+    text.includes(ibanLabel) ||
+    text.includes("BIC:") ||
+    (account !== undefined &&
+      (text.includes(account.accountNumber) ||
+        text.includes(account.iban) ||
+        text.includes(account.bic)))
+  );
+};
+
+const hasEmbeddedImage = (buffer: Buffer) => buffer.includes("/Subtype /Image");
 
 const expectSinglePagePdf = (buffer: Buffer, pageCount: number) => {
   expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
