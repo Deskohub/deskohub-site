@@ -196,6 +196,8 @@ For offline validation, the trusted installer can give the API and tasks worker 
 
 The installer owns agreement between the maps. Each host checks its own binding and ignores ambient flag overrides. Never source release choices from a request, browser session or website response. Live delivery and verification of those settings remain rollout requirements.
 
+Run `shared/rpc/preview-release-settings.test.ts` from the Workspace app to check these settings together. Use `createPreviewReleaseSettings` before classifying a simulated website build. Its map closes every omitted key. Pass its `websiteEnv` to the website and the same selection as `{ release }` to the simulated application and task worker. After a push, bind to the updated deployment. Use `{ featureFlags }` with the previous bound profile to verify that both services reject stale settings. Check the original sibling's website, quotes, signed tasks and callback again after the update. These local checks leave the live website and service configuration untouched.
+
 Before the first frontend request or initial provisioning, require complete empty listings for both stack prefixes. Check both again around the live decision before replacing a previous unused approval. A record row or lease alone blocks that replacement. Never treat a failed or partial listing as an empty stage.
 
 The first deployment simulation verifies the installed record in its own stack alongside the foundation. The ordinary standalone inventory still rejects extra secrets. Before activation, prove that each update preserves the right grants and versions and that the controller retires the old record only after its callbacks and services finish. Never register the service revision until its own pin can be resolved.
