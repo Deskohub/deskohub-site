@@ -2487,6 +2487,19 @@ const successValues = {
   ],
   "Passes.resendEntryPackInvitation": ["queued", "unavailable"],
   "Passes.cancelUnlimitedAutoRenewal": ["cancelled", "unavailable"],
+  "PassesCheckout.readPage": [
+    { result: { kind: "order-locale", locale: "en-US" }, invalidated: [] },
+    {
+      result: { kind: "unlimited", buyer: { kind: "signed-out" } },
+      invalidated: [],
+    },
+    {
+      result: { kind: "entry-pack", buyer: { kind: "unavailable" } },
+      invalidated: [],
+    },
+    { result: { kind: "unlimited-continuation" }, invalidated: [] },
+    { result: { kind: "unlimited-renewal" }, invalidated: [] },
+  ],
   "PassesCheckout.beginEntryPack": [
     {
       result: {
@@ -4015,6 +4028,15 @@ const getCallSample = (tag: string) => {
         request: { orderId: passOrderId },
         rejected: new AccountAccessRefused({ reason: "unauthenticated" }),
       };
+    case "PassesCheckout.readPage":
+      return {
+        request: {
+          kind: "order-locale",
+          product: "entry-pack",
+          orderId: passOrderId,
+        },
+        rejected: new PassCheckoutRefused(),
+      };
     case "PassesCheckout.beginEntryPack":
       return {
         request: {
@@ -5175,11 +5197,12 @@ const getSamples = Effect.gen(function* () {
 // exercise the request, reply and refusal frames used by the paired website.
 const allSamples = Effect.runSync(getSamples);
 const forInstalledForm = ({ tag }: WireSample) =>
+  tag === "PassesCheckout.readPage" ||
   tag === "Passes.coworkBookingPasses" ||
   tag === "Account.reservationCheckout" ||
   tag === "ReservationPricing.advertisedPrices";
 const samples = allSamples.filter((sample) => !forInstalledForm(sample));
-describe("Installed reservation form wire format", () => {
+describe("Installed checkout form wire format", () => {
   for (const sample of allSamples.filter(forInstalledForm)) {
     test(sample.name, () => {
       expect(sample.readCandidate(sample.encoded)).toEqual(sample.expected);

@@ -71,6 +71,7 @@ type Migrated = Bind<
         | "passes.updatePassPurchasePrice";
       "customer.passes.pay": "PassesCheckout.pay" | "passes.submitPassPurchase";
       "customer.passes.status":
+        | "PassesCheckout.readPage"
         | "PassesCheckout.refreshPurchaseStatus"
         | "passes.getPassPurchaseStatus";
       "customer.passes.holdings":

@@ -114,6 +114,25 @@ const exercisePassCheckout = async (
       ).toMatchObject({ _tag: "CustomerSessionRequired" });
       expect(yield* db.select({ id: orders.id }).from(orders)).toEqual([]);
       const web = firstCustomer.web(routes);
+      if (product.kind === "unlimited") {
+        const { runCheckoutAction } = yield* Effect.promise(
+          () => import("./preview-checkout-page.test-utils")
+        );
+        const { getUnlimitedCheckoutAvailability } = yield* Effect.promise(
+          () => import("@/features/passes/entry-pack-checkout-actions")
+        );
+        const availability = yield* runCheckoutAction(
+          web,
+          locale,
+          () =>
+            getUnlimitedCheckoutAvailability({
+              locale,
+              startsOn: product.selection.startDate,
+            }),
+          "/passes/unlimited"
+        );
+        expect(availability.data).toMatchObject({ status: "ready" });
+      }
       const checkout = yield* websitePassCheckout(
         web,
         { locale, orderId, buyerEmail: firstBookingContact.email },
@@ -130,6 +149,100 @@ const exercisePassCheckout = async (
         yield* Effect.promise(
           () => import("./preview-checkout-page.test-utils")
         );
+      const passPages = yield* Effect.promise(
+        () => import("@/features/passes/backend/pass-page-transport.server")
+      );
+      const orderLocale = passPages.readPassOrderLocale(orderId, kind);
+      expect(yield* Effect.promise(() => web.request(orderLocale, "GET"))).toBe(
+        locale
+      );
+      for (const other of [
+        firstBystander.web(routes),
+        secondCustomer.web(routes),
+        routes.web(""),
+      ]) {
+        expect(
+          yield* Effect.promise(() => other.request(orderLocale, "GET"))
+        ).toBeUndefined();
+      }
+      if (product.kind === "entry-pack") {
+        const read = passPages.readEntryPackPage({
+          order: { orderId, step: "details" },
+          handoffToken: undefined,
+        });
+        expect(
+          yield* Effect.promise(() => web.request(read, "GET"))
+        ).toMatchObject({
+          buyer: { kind: "linked" },
+          draft: { kind: "draft", locale, product },
+        });
+        expect(
+          yield* Effect.promise(() =>
+            firstBystander.web(routes).request(read, "GET")
+          )
+        ).toMatchObject({
+          draft: { kind: "missing" },
+        });
+      } else {
+        const read = passPages.readUnlimitedContinuation(orderId, "draft");
+        expect(
+          yield* Effect.promise(() => web.request(read, "GET"))
+        ).toMatchObject({
+          kind: "details",
+          locale,
+          selection: product.selection,
+        });
+        expect(
+          yield* Effect.promise(() =>
+            firstBystander.web(routes).request(read, "GET")
+          )
+        ).toBeUndefined();
+      }
+      // Continue each client’s order through the real payment page on its website.
+      const searchParams = Promise.resolve({ order: orderId, step: "pay" });
+      const price = {
+        total: quote.price.total,
+        fingerprint: quote.price.fingerprint,
+      };
+      if (product.kind === "entry-pack") {
+        const { default: EntryPack } = yield* Effect.promise(
+          () =>
+            import(
+              "@/app/[locale]/(site)/(minimal-header)/passes/entry-pack/page"
+            )
+        );
+        const payment = yield* loadInstalledPage(web, locale, async () => {
+          const content = (await EntryPack({ searchParams })).props.children;
+          const checkout = await content.type(content.props);
+          return checkout.props.initialPayment;
+        });
+        expect(payment).toMatchObject({
+          orderId,
+          state: { status: "ready", product, price },
+        });
+      } else {
+        const { default: Unlimited } = yield* Effect.promise(
+          () =>
+            import(
+              "@/app/[locale]/(site)/(minimal-header)/passes/unlimited/page"
+            )
+        );
+        const payment = yield* loadInstalledPage(
+          web,
+          locale,
+          async () => {
+            const content = (await Unlimited({ searchParams })).props.children;
+            const checkout = await content.type(content.props);
+            return checkout.props.children.props.initialPayment;
+          },
+          { concurrentReads: 2 }
+        );
+        expect(payment).toMatchObject({
+          orderId,
+          selection: product.selection,
+          state: { price },
+        });
+      }
       // Interleave the same order identifier on a sibling with no release choices.
       yield* Effect.promise(() =>
         withFrontend(two, ({ routes, origin }) =>

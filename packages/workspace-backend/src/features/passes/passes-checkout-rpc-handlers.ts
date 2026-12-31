@@ -20,6 +20,7 @@ import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/config
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { configurationSourceError } from "../../shared/env/inherited-configuration";
 import { makePassPurchaseOrderPaymentHandler } from "../../workers/pass-purchase-order-payment-handler";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
@@ -38,6 +39,7 @@ import {
 import {
   type CheckoutPaymentSource,
   hostPaymentProvider,
+  onPaymentHost,
 } from "../checkout/checkout-payment-lookup";
 import {
   websiteHostPaymentChannel,
@@ -68,7 +70,21 @@ import {
   repricePassCheckout,
 } from "./backend/pass-checkout";
 import { passCheckoutServices } from "./pass-checkout-services";
+import { readPassPage } from "./pass-page-read";
 import { readPassStatusRecordedRefund } from "./pass-status-withdrawal";
+
+/**
+ * What a read of the buyer's own orders runs with. It starts no purchase, and
+ * it reads only the order's own documents.
+ */
+const orderReadRelease: PassCheckoutRelease = {
+  coworkPasses: true,
+  calendarSales: false,
+  customerDiscounts: false,
+  discountCodes: false,
+  referrals: false,
+  unlimitedAutoRenewal: false,
+};
 
 type CheckoutRequest = typeof PassCheckoutRequests.reprice.Type;
 
@@ -415,6 +431,45 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
         )
       ).pipe(sendPaymentAnalytics(effects.analytics));
     }),
+    "PassesCheckout.readPage": Effect.fnUntraced(function* (request) {
+      const effects = makeEffects();
+      return yield* refused(
+        // Prove the installation before the session or an order is read.
+        onPaymentHost(
+          Effect.fnUntraced(function* (host) {
+            if (host !== "installed") {
+              return yield* Effect.fail(
+                configurationSourceError(
+                  "Pass pages are read only on an installed preview."
+                )
+              );
+            }
+            // Only a continued Unlimited purchase discloses a renewal, which
+            // needs its release and the documents the website shows.
+            const offer =
+              request.kind === "unlimited-continuation"
+                ? {
+                    release: yield* decideReleaseForCaller(
+                      decidePassCheckoutRelease
+                    ),
+                    terms: request.terms,
+                  }
+                : { release: orderReadRelease, terms: [] };
+            return yield* collectCacheInvalidation(
+              readPassPage(request).pipe(
+                Effect.provide(
+                  passCheckoutRuntime(
+                    { ...offer, provider: hostPaymentProvider },
+                    effects
+                  )
+                ),
+                Effect.tap(() => publishStepMessages(effects))
+              )
+            );
+          })
+        )
+      ).pipe(sendPaymentAnalytics(effects.analytics));
+    }),
     "PassesCheckout.refreshPurchaseStatus": Effect.fnUntraced(function* ({
       orderId: id,
       viewer,
@@ -442,16 +497,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 passCheckoutRuntime(
                   {
                     provider,
-                    // A status read starts no purchase, and it reads only the
-                    // order's own documents.
-                    release: {
-                      coworkPasses: true,
-                      calendarSales: false,
-                      customerDiscounts: false,
-                      discountCodes: false,
-                      referrals: false,
-                      unlimitedAutoRenewal: false,
-                    },
+                    release: orderReadRelease,
                     terms: [],
                   },
                   effects

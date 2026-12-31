@@ -15,6 +15,7 @@ const passTier = Schema.Literals([
   "reserved-desk-workstation",
 ]);
 const productKind = Schema.Literals(["entry-pack", "unlimited"]);
+const handoffToken = Schema.NonEmptyString.check(Schema.isMaxLength(1024));
 const promotionCode = Schema.String.check(Schema.isMaxLength(160));
 
 const Money = Schema.Struct({
@@ -387,6 +388,173 @@ const PassPaymentEffects = {
   fulfillments: Schema.Array(orderId),
 };
 
+/**
+ * One read behind a pass purchase page. The caller's session names the buyer,
+ * so a request carries only what the page's link does.
+ */
+export const PassPageRequest = Schema.Union([
+  /** The language an order was issued in, which only its buyer reads. */
+  Schema.Struct({
+    kind: Schema.Literal("order-locale"),
+    orderId,
+    product: productKind,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("entry-pack"),
+    order: Schema.optionalKey(
+      Schema.Struct({ orderId, step: Schema.Literals(["details", "pay"]) })
+    ),
+    handoffToken: Schema.optionalKey(handoffToken),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("unlimited"),
+    handoffToken: Schema.optionalKey(handoffToken),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("unlimited-continuation"),
+    orderId,
+    mode: Schema.Literals(["draft", "submitted", "payment"]),
+    /** The website's documents decide whether a renewal can be disclosed. */
+    terms: PassCheckoutTerms,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("unlimited-renewal"),
+    passId: orderId,
+    resumePending: Schema.Boolean,
+  }),
+]);
+
+const PassPageBuyer = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("signed-out") }),
+  Schema.Struct({ kind: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    kind: Schema.Literal("profile-required"),
+    email: Schema.String,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("linked"),
+    name: Schema.String,
+    email: Schema.String,
+  }),
+]);
+
+const EntryPackSelection = Schema.Struct({
+  kind: Schema.Literal("entry-pack"),
+  tier: passTier,
+  size: Schema.Literals([5, 10]),
+});
+
+/** A sealed checkout link, without the account and referral it seals. */
+const PassPageHandoff = Schema.Struct({
+  orderId,
+  product: Schema.Union([
+    EntryPackSelection,
+    Schema.Struct({
+      kind: Schema.Literal("unlimited"),
+      selection: UnlimitedSelection,
+    }),
+  ]),
+  holderEmail: Schema.optionalKey(Schema.NonEmptyString),
+  predecessorOrderIds: Schema.optionalKey(Schema.Array(orderId)),
+  statusPath: Schema.optionalKey(Schema.NonEmptyString),
+});
+
+const entryPackPayment = {
+  locale,
+  product: EntryPackSelection,
+  /** The billing the buyer chose, in its domain JSON encoding. */
+  billing: Schema.JsonObject,
+  price: Price,
+  validFrom: plainDate,
+  validUntil: plainDate,
+  holderEmail: Schema.optionalKey(Schema.NonEmptyString),
+};
+
+const EntryPackDraft = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("missing") }),
+  Schema.Struct({ kind: Schema.Literal("expired") }),
+  Schema.Struct({
+    kind: Schema.Literal("status"),
+    locale: Schema.optionalKey(locale),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("draft"),
+    locale,
+    product: EntryPackSelection,
+    validUntil: plainDate,
+    holderEmail: Schema.optionalKey(Schema.NonEmptyString),
+  }),
+  Schema.Struct({ kind: Schema.Literal("ready"), ...entryPackPayment }),
+  Schema.Struct({
+    kind: Schema.Literal("retry"),
+    ...entryPackPayment,
+    priorPaymentAttemptId: Schema.NonEmptyString,
+  }),
+]);
+
+const unlimitedDraft = {
+  locale,
+  selection: UnlimitedSelection,
+  renewsPassId: Schema.NullOr(orderId),
+  holderEmail: Schema.optionalKey(Schema.NonEmptyString),
+  autoRenew: Schema.optionalKey(Schema.Literal(true)),
+};
+
+const UnlimitedContinuation = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("status"), locale }),
+  Schema.Struct({ kind: Schema.Literal("details"), ...unlimitedDraft }),
+  Schema.Struct({
+    kind: Schema.Literal("pay"),
+    ...unlimitedDraft,
+    payment: Schema.Struct({
+      /** The billing the buyer chose, in its domain JSON encoding. */
+      billing: Schema.JsonObject,
+      price: Price,
+      earlyStartRequired: Schema.Boolean,
+      renewal: Disclosure.fields.renewal,
+      priorPaymentAttemptId: Schema.optionalKey(Schema.NonEmptyString),
+      validFrom: plainDate,
+      lastUsableDate: plainDate,
+    }),
+  }),
+]);
+
+const UnlimitedRenewal = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("in-progress") }),
+  Schema.Struct({
+    kind: Schema.Literal("open"),
+    selection: UnlimitedSelection,
+    pendingOrderId: Schema.optionalKey(orderId),
+  }),
+]);
+
+/** A page read's answer, of its request's kind. An absent part isn't the buyer's. */
+const PassPage = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("order-locale"),
+    locale: Schema.optionalKey(locale),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("entry-pack"),
+    buyer: PassPageBuyer,
+    handoff: Schema.optionalKey(PassPageHandoff),
+    draft: Schema.optionalKey(EntryPackDraft),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("unlimited"),
+    buyer: PassPageBuyer,
+    handoff: Schema.optionalKey(PassPageHandoff),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("unlimited-continuation"),
+    continuation: Schema.optionalKey(UnlimitedContinuation),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("unlimited-renewal"),
+    renewal: Schema.optionalKey(UnlimitedRenewal),
+  }),
+]);
+
 export class PassCheckoutRefused extends Schema.TaggedError<PassCheckoutRefused>()(
   "PassCheckoutRefused",
   {}
@@ -399,6 +567,7 @@ export const PassCheckoutResults = {
   reprice: RepricePassCheckoutResult,
   pay: PayPassCheckoutResult,
   purchaseStatus: PassPurchaseStatus,
+  readPage: PassPage,
 };
 
 export const PassCheckoutRequests = {
@@ -406,6 +575,7 @@ export const PassCheckoutRequests = {
   beginUnlimited: BeginUnlimitedCheckoutRequest,
   reprice: RepricePassCheckoutRequest,
   pay: PayPassCheckoutRequest,
+  readPage: PassPageRequest,
 };
 
 export class PassesCheckoutRpcs extends RpcGroup.make(
@@ -435,6 +605,12 @@ export class PassesCheckoutRpcs extends RpcGroup.make(
     ),
     error: PassCheckoutRefused,
   }).middleware(RequireCustomer),
+  /** Only an installed preview answers; a signed-out visitor may ask. */
+  Rpc.make("PassesCheckout.readPage", {
+    payload: PassPageRequest,
+    success: Mutation(PassPage),
+    error: PassCheckoutRefused,
+  }),
   Rpc.make("PassesCheckout.refreshPurchaseStatus", {
     payload: Schema.Struct({
       orderId,

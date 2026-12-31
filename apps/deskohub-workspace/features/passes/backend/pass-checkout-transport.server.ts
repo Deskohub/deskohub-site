@@ -39,7 +39,6 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { defaultPhoneRegion } from "@/features/i18n";
-import { listPublishedPaymentDocuments } from "@/features/legal/published-payment-documents.server";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
@@ -56,11 +55,8 @@ import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
-import {
-  CoworkUnlimitedAutoRenewalReleaseGate,
-  CoworkUnlimitedAutoRenewalReleaseGateForRun,
-} from "./cowork-unlimited-auto-renewal-release-gate";
 import { PassCheckoutLocalLive } from "./pass-checkout-runtime.server";
+import { passCheckoutDocuments } from "./pass-checkout-terms.server";
 
 /**
  * Pass checkout through `WORKSPACE_PASSES_TRANSPORT`: on this deployment
@@ -141,23 +137,6 @@ const browserReferralCode = Effect.map(RememberedReferral.browserCode, (code) =>
   )
 ).pipe(Effect.provide(ReferralReleaseGateRequest));
 
-/**
- * The documents every backend step reads: the ones this website shows, which
- * the buyer accepts. The backend decides what it may offer under them.
- */
-const shownDocuments = CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
-  Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun),
-  Effect.map((unlimitedAutoRenewalEnabled) => ({
-    terms: listPublishedPaymentDocuments(unlimitedAutoRenewalEnabled).map(
-      ({ locale, termsAndConditions, operatingRules }) => ({
-        locale,
-        termsAndConditions,
-        operatingRules,
-      })
-    ),
-  }))
-);
-
 const customerCaller = (locale: BeginEntryPackCheckoutInput["locale"]) =>
   Effect.map(currentRequestHeaders, (headers) =>
     RequestCaller.customer(headers, locale)
@@ -235,7 +214,7 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const documents = yield* shownDocuments;
+  const documents = yield* passCheckoutDocuments;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
   const result: BeginEntryPackResult = yield* withWorkspaceRpcClient(
@@ -271,7 +250,7 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const documents = yield* shownDocuments;
+  const documents = yield* passCheckoutDocuments;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
   const result: BeginUnlimitedResult = yield* withWorkspaceRpcClient(
@@ -310,7 +289,7 @@ export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const documents = yield* shownDocuments;
+  const documents = yield* passCheckoutDocuments;
   const result: RepriceResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(locale),
     preview,
@@ -342,7 +321,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     );
     return local;
   }
-  const documents = yield* shownDocuments;
+  const documents = yield* passCheckoutDocuments;
   const {
     locale,
     billing,

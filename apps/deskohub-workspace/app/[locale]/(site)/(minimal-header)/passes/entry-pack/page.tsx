@@ -1,30 +1,18 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import { getAccountSignInPath } from "@/features/account/routes";
-import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
-import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
-import { LatePaymentVerificationService } from "@/features/checkout/backend/payment/late-payment-verification.service";
 import { getDiscountCodeEntryEnabled } from "@/features/discounts/discount-code-entry.server";
 import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
-import { PublishedPaymentDocumentsLive } from "@/features/legal/published-payment-documents.server";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
-import { readOwnedPassPurchaseOrderLocale } from "@/features/passes/backend/entry-pack-order";
 import {
-  displayPassPurchasePrice,
-  readEntryPackCheckoutDraft,
-  readEntryPackCheckoutPayment,
-  readEntryPackPaymentDisclosure,
-} from "@/features/passes/backend/entry-pack-purchase";
-import { readPassCheckoutHandoffForPage } from "@/features/passes/backend/pass-checkout-handoff";
-import { readPassPurchaseBuyer } from "@/features/passes/backend/pass-purchase-buyer";
+  readEntryPackPage,
+  readPassOrderLocale,
+} from "@/features/passes/backend/pass-page-transport.server";
 import { EntryPackCheckout } from "@/features/passes/components/entry-pack-checkout";
 import {
   getEntryPackDetailsPath,
@@ -39,8 +27,6 @@ import {
 } from "@/features/passes/pass-offer";
 import { getPassCheckoutHandoffPath } from "@/features/passes/routes";
 import { reservationStatusPath } from "@/features/reservation/routes";
-import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
-import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { currentInstant } from "@/shared/utils/temporal";
 
@@ -57,10 +43,7 @@ type Query = {
 
 const readOrderLocale = cache(async (orderId: OrderId) => {
   await connection();
-  return readOwnedPassPurchaseOrderLocale(orderId, "entry-pack").pipe(
-    Effect.provide(
-      Layer.mergeAll(WorkspaceDatabase.Default, CurrentCustomerAccount.Live)
-    ),
+  return readPassOrderLocale(orderId, "entry-pack").pipe(
     runWorkspaceEffectOrElse("passes.entry-pack-order-locale", {
       failureCode: "entry_pack_page_unavailable",
       orElse: () => undefined,
@@ -144,50 +127,13 @@ async function EntryPackPageContent({
     })(
       Effect.gen(function* () {
         const now = yield* currentInstant;
-        const buyer = yield* readPassPurchaseBuyer();
-        const handoff =
-          handoffToken && buyer.kind !== "signed-out"
-            ? yield* readPassCheckoutHandoffForPage(
-                handoffToken,
-                "entry-pack"
-              ).pipe(Effect.provide(SealedStateKeys.Default))
-            : undefined;
-        const draft =
-          orderId &&
-          (buyer.kind === "linked" || buyer.kind === "profile-required")
-            ? yield* Effect.gen(function* () {
-                if (!isPaymentStep)
-                  return yield* readEntryPackCheckoutDraft(orderId);
-                const payment = yield* readEntryPackCheckoutPayment(
-                  orderId
-                ).pipe(
-                  Effect.provide(
-                    Layer.mergeAll(
-                      AccountingDocumentSnapshots.Default.pipe(
-                        Layer.provide(
-                          Layer.mergeAll(
-                            WorkspaceDatabase.Default,
-                            AccountingSnapshotKeyService.Default
-                          )
-                        )
-                      ),
-                      LatePaymentVerificationService.Live
-                    ).pipe(Layer.provide(VercelQueuePublisher))
-                  )
-                );
-                if (payment.kind !== "ready" && payment.kind !== "retry")
-                  return payment;
-                const disclosure = yield* readEntryPackPaymentDisclosure(
-                  payment.locale,
-                  payment.billing.purpose === "personal"
-                );
-                return { ...payment, disclosure };
-              }).pipe(
-                Effect.catchTag("EntryPackPurchaseError", () =>
-                  Effect.succeed({ kind: "missing" as const })
-                )
-              )
-            : undefined;
+        const { buyer, handoff, draft } = yield* readEntryPackPage({
+          order: orderId && {
+            orderId,
+            step: isPaymentStep ? "pay" : "details",
+          },
+          handoffToken,
+        });
         const validity = Object.fromEntries(
           entryPackOffers
             .filter(({ product }) => product.tier === "open-space")
@@ -203,16 +149,7 @@ async function EntryPackPageContent({
             Effect.orElseSucceed(() => false)
           );
         return { buyer, validity, draft, handoff, discountCodeEntryEnabled };
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            WorkspaceDatabase.Default,
-            CurrentCustomerAccount.Live,
-            CustomerAccountContactService.Live,
-            PublishedPaymentDocumentsLive
-          )
-        )
-      )
+      })
     );
   if (handoffToken !== undefined) {
     if (buyer.kind === "signed-out") {
@@ -235,7 +172,7 @@ async function EntryPackPageContent({
     }
     if (draft?.kind !== "retry" && draft?.kind !== "ready") {
       redirect(
-        `/${draft?.kind === "status" && "locale" in draft ? draft.locale : locale}${reservationStatusPath}/${orderId}`
+        `/${(draft?.kind === "status" && "locale" in draft && draft.locale) || locale}${reservationStatusPath}/${orderId}`
       );
     }
     if (draft.kind === "ready" && buyer.kind === "profile-required") {
@@ -295,7 +232,7 @@ async function EntryPackPageContent({
               state: {
                 status: "ready",
                 product: draft.product,
-                price: displayPassPurchasePrice(draft.quote),
+                price: draft.price,
                 validFrom: draft.validFrom.toString(),
                 lastUsableDate: getEntryPackLastUsableDate(
                   draft.validUntil

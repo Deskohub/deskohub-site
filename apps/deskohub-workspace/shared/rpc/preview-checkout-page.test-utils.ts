@@ -220,6 +220,7 @@ export const runCheckoutAction = <A>(
   action: () => Promise<A>,
   path:
     | "/reservation/cowork"
+    | "/passes/unlimited"
     | "/account"
     | "/admin/administrators"
     | "/admin/email-campaigns"

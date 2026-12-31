@@ -471,6 +471,9 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Passes.cancelUnlimitedAutoRenewal", payload)
         ),
+      readPassCheckoutPage: (
+        payload: typeof PassCheckoutRequests.readPage.Type
+      ) => withBackendFailures(client("PassesCheckout.readPage", payload)),
       beginEntryPackCheckout: (
         payload: typeof PassCheckoutRequests.beginEntryPack.Type
       ) =>

@@ -49,6 +49,8 @@ Read them once per payment request and pass that copy on: `CheckoutService` reco
 
 ## Page preload
 
+On an installed preview, Entry Pack and Unlimited pages use `PassesCheckout.readPage` on the paired API to resolve the buyer, handoff, order language, checkout draft and renewal. The API checks the installation before reading the session. A missing order or a different buyer grants no access. Keep the website’s displayed payment documents aligned with the API when continuing an Unlimited order. The Unlimited start date action checks the release before opening the availability reader. Only the local transport opens booking services on the website.
+
 Reservation pages (cowork, meeting room, office, Team Table) stream every advertised price and the initial availability with the content, so no price or availability skeleton appears or resizes afterward. Each page loads both in parallel inside the existing content Suspense boundary, without `"use cache"`.
 
 - The page factory skips only the initial availability preload for `search_crawler`, `ai_search_crawler`, `ai_training_crawler`, and `other_bot`. Classify the page request headers with `classifyAgentTraffic`. Automation, user-triggered agents and unclassified visitors keep the preload. Prices and structured offerings load for everyone. Missing availability follows the usual client fetch path.

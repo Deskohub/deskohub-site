@@ -1,11 +1,8 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache, Suspense } from "react";
-import { WorkspaceDatabase } from "@/db/database.service";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import {
   getAccountSectionPath,
   getAccountSignInPath,
@@ -16,13 +13,12 @@ import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
 import { isCoworkUnlimitedAutoRenewalOpenAfterConnection } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server";
-import { readOwnedPassPurchaseOrderLocale } from "@/features/passes/backend/entry-pack-order";
-import { readPassCheckoutHandoffForPage } from "@/features/passes/backend/pass-checkout-handoff";
-import { readPassPurchaseBuyer } from "@/features/passes/backend/pass-purchase-buyer";
 import {
-  loadUnlimitedCheckoutContinuation,
-  readUnlimitedCheckoutRenewal,
-} from "@/features/passes/backend/unlimited-pass-purchase";
+  readPassOrderLocale,
+  readUnlimitedContinuation,
+  readUnlimitedPage,
+  readUnlimitedRenewal,
+} from "@/features/passes/backend/pass-page-transport.server";
 import { UnlimitedPassCheckout } from "@/features/passes/components/unlimited-pass-checkout";
 import { passCheckoutHandoffTokenSchema } from "@/features/passes/entry-pack-checkout";
 import { unlimitedPassDays } from "@/features/passes/pass-offer";
@@ -50,7 +46,6 @@ import { createNoindexedPageMetadata } from "@/features/public-pages/page-metada
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { reservationStatusPath } from "@/features/reservation/routes";
 import { getWorkspaceAvailabilityRange } from "@/features/reservation/workspace-availability";
-import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { QueryProvider } from "@/shared/components/query-provider";
 import { formatCount } from "@/shared/utils/number";
@@ -73,19 +68,12 @@ type Query = Parameters<typeof readUnlimitedPassSelection>[0] & {
   readonly handoff?: string | string[];
 };
 
-const customerServices = Layer.mergeAll(
-  WorkspaceDatabase.Default,
-  CurrentCustomerAccount.Live,
-  CustomerAccountContactService.Live
-);
-
 const workspaceDate = (instant: Temporal.Instant) =>
   plainDateStringSchema.make(getCurrentWorkspaceDate(instant).toString());
 
 const readContinuation = cache(
   (orderId: OrderId, mode: "draft" | "submitted" | "payment") =>
-    loadUnlimitedCheckoutContinuation(orderId, mode).pipe(
-      Effect.provide(customerServices),
+    readUnlimitedContinuation(orderId, mode).pipe(
       runWorkspaceEffectOrElse("passes.unlimited-checkout-continuation", {
         failureCode: "unlimited_checkout_unavailable",
         orElse: () => undefined,
@@ -95,8 +83,7 @@ const readContinuation = cache(
 
 const readOwnedLocale = cache(async (orderId: OrderId) => {
   await connection();
-  return readOwnedPassPurchaseOrderLocale(orderId, "unlimited").pipe(
-    Effect.provide(customerServices),
+  return readPassOrderLocale(orderId, "unlimited").pipe(
     runWorkspaceEffectOrElse("passes.unlimited-checkout-order-locale", {
       failureCode: "unlimited_checkout_unavailable",
       orElse: () => undefined,
@@ -105,8 +92,7 @@ const readOwnedLocale = cache(async (orderId: OrderId) => {
 });
 
 const readRenewal = (passId: OrderId, resumePending: boolean) =>
-  readUnlimitedCheckoutRenewal(passId, resumePending).pipe(
-    Effect.provide(customerServices),
+  readUnlimitedRenewal(passId, resumePending).pipe(
     runWorkspaceEffectOrElse("passes.unlimited-checkout-renewal", {
       failureCode: "unlimited_checkout_unavailable",
       orElse: () => undefined,
@@ -311,23 +297,13 @@ async function UnlimitedPassPageContent({
   };
   const [checkout, continuation] = await Promise.all([
     Effect.gen(function* () {
-      const checkout = yield* Effect.all({
-        buyer: readPassPurchaseBuyer(),
-        today: currentInstant.pipe(Effect.map(workspaceDate)),
-        discountCodeEntryEnabled: getDiscountCodeEntryEnabled.pipe(
-          Effect.orElseSucceed(() => false)
-        ),
-      });
-      const handoff =
-        handoffToken && checkout.buyer.kind !== "signed-out"
-          ? yield* readPassCheckoutHandoffForPage(
-              handoffToken,
-              "unlimited"
-            ).pipe(Effect.provide(SealedStateKeys.Default))
-          : undefined;
-      return { ...checkout, handoff };
+      const page = yield* readUnlimitedPage(handoffToken);
+      const today = workspaceDate(yield* currentInstant);
+      const discountCodeEntryEnabled = yield* getDiscountCodeEntryEnabled.pipe(
+        Effect.orElseSucceed(() => false)
+      );
+      return { ...page, today, discountCodeEntryEnabled };
     }).pipe(
-      Effect.provide(customerServices),
       runWorkspaceEffectOrElse("passes.unlimited-checkout-page", {
         failureCode: "unlimited_checkout_unavailable",
         orElse: () => ({
