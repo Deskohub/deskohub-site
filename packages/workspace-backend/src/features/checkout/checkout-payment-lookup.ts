@@ -54,27 +54,36 @@ export const checkoutPaymentSelection = Effect.fnUntraced(function* (
   return { stage, mode, installed: false } as const;
 });
 
-/** Only an ordinary host may use its process settings. An installation must
- * prove its mock payment selection on the API for this exact deployment. */
-export const onPaymentHost = Effect.fnUntraced(function* <A, E, R>(
-  run: (host: "ordinary" | "installed") => Effect.Effect<A, E, R>
-) {
+/**
+ * Only an ordinary host may use process settings. An installation must prove
+ * its API and mock payment binding before session lookup or order access.
+ */
+export const paymentHostConfiguration = Effect.gen(function* () {
   const configuration = previewHostConfiguration(
     yield* Effect.context<never>()
   );
-  if (configuration === undefined) return yield* run("ordinary");
-  return yield* Effect.gen(function* () {
-    const selection = yield* checkoutPaymentSelection(hostPaymentProvider);
-    if (!selection.installed) {
-      return yield* Effect.fail(
-        configurationSourceError(
-          "Preview external providers are disabled for this runtime."
-        )
-      );
-    }
-    return yield* run("installed");
-  }).pipe(Effect.provide(configuration));
+  if (configuration === undefined) return undefined;
+  const selection = yield* checkoutPaymentSelection(hostPaymentProvider).pipe(
+    Effect.provide(configuration)
+  );
+  if (!selection.installed) {
+    return yield* Effect.fail(
+      configurationSourceError(
+        "Preview external providers are disabled for this runtime."
+      )
+    );
+  }
+  return configuration;
 });
+
+export const onPaymentHost = <A, E, R>(
+  run: (host: "ordinary" | "installed") => Effect.Effect<A, E, R>
+) =>
+  Effect.flatMap(paymentHostConfiguration, (configuration) =>
+    configuration === undefined
+      ? run("ordinary")
+      : run("installed").pipe(Effect.provide(configuration))
+  );
 
 /** A verified installation must still pass the ordinary test-payment gate. */
 export const installedMockPaymentProvider = Effect.flatMap(

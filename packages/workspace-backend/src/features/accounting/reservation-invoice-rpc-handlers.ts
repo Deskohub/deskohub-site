@@ -2,6 +2,7 @@ import { postOrderInvoiceAddressFormSchema } from "@deskohub/workspace-domain/fe
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   Caller,
+  RequireReservationInvoiceHost,
   type ReservationInvoiceManageRequest,
   ReservationInvoiceRpcs,
   ReservationInvoiceUnavailable,
@@ -11,7 +12,10 @@ import {
   answerFailure,
   answerUnavailable,
 } from "../../shared/answer-unavailable";
-import { onPaymentHost } from "../checkout/checkout-payment-lookup";
+import {
+  onPaymentHost,
+  paymentHostConfiguration,
+} from "../checkout/checkout-payment-lookup";
 import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import {
   findWorkspaceReservationById,
@@ -77,6 +81,19 @@ export const manageReservationInvoiceOver = <E, R>(
     )
   );
 
+const reservationInvoiceHost = Layer.succeed(
+  RequireReservationInvoiceHost,
+  (call) =>
+    paymentHostConfiguration.pipe(
+      answerFailure(() => new ReservationInvoiceUnavailable()),
+      Effect.flatMap((configuration) =>
+        configuration === undefined
+          ? call
+          : call.pipe(Effect.provide(configuration))
+      )
+    )
+);
+
 /** The API reads invoice state and creates or resends the invoice. */
 export const ReservationInvoiceRpcHandlers = ReservationInvoiceRpcs.toLayer(
   Effect.gen(function* () {
@@ -98,7 +115,6 @@ export const ReservationInvoiceRpcHandlers = ReservationInvoiceRpcs.toLayer(
           );
           return state;
         },
-        (read) => onPaymentHost(() => read),
         answerFailure(() => new ReservationInvoiceUnavailable())
       ),
       "ReservationInvoice.manage": manageReservationInvoiceOver(
@@ -108,5 +124,6 @@ export const ReservationInvoiceRpcHandlers = ReservationInvoiceRpcs.toLayer(
   })
 ).pipe(
   Layer.provide(AccountingDocumentSnapshots.Default),
-  Layer.provide(AccountingSnapshotKeyService.Default)
+  Layer.provide(AccountingSnapshotKeyService.Default),
+  Layer.merge(reservationInvoiceHost)
 );

@@ -1,5 +1,7 @@
 import { expect } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer } from "effect";
+import type { RecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
 import {
   PreviewTaskPublication,
   previewTaskPublication,
@@ -17,7 +19,9 @@ import {
   type Settings,
   withAmbientEnv,
 } from "../../shared/preview-runtime.test-utils";
+import { WorkspaceSessionAuthority } from "../account/auth/rpc-session";
 import { refusedCheckoutProviders } from "../checkout/checkout-payment-host.test-utils";
+import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 
 /** Each caller must reject even when process settings would let an ordinary host run. */
 export const checkRefusedInvoiceHosts = async (
@@ -170,4 +174,37 @@ export const checkRefusedInvoiceHosts = async (
   expect(partialHarness.builds.dotypos).toBe(0);
   expect(unconfiguredHarness.builds.dotypos).toBe(0);
   expect(shadowedHarness.builds.dotypos).toBe(0);
+};
+
+export const invoiceCustomerEmail = testEmailAddress("customer-invoices-host");
+const sessionCookie = "__Secure-better-auth.session_token=ada";
+const createdAt = new Date("2026-01-01T00:00:00Z");
+
+/** A real review lookup shares the caller's recording database. */
+export const invoiceCaller = (database: RecordingWorkspaceDatabase) => {
+  let reads = 0;
+  const session = Layer.succeed(WorkspaceSessionAuthority, {
+    getSession: async () => {
+      reads += 1;
+      return {
+        user: {
+          id: "account-ada",
+          email: invoiceCustomerEmail,
+          emailVerified: true,
+          name: "Synthetic Customer",
+          createdAt,
+          updatedAt: createdAt,
+          deletionRequestedAt: null,
+        },
+      };
+    },
+  });
+  return {
+    cookie: sessionCookie,
+    reads: () => reads,
+    layer: Layer.merge(
+      session,
+      ReviewAccounts.Default.pipe(Layer.provide(database.layer))
+    ),
+  };
 };

@@ -303,6 +303,7 @@ export {
   CustomerPartialCreditRequest,
   customerInvoiceRecordFormatHeader,
   extendedCustomerInvoiceRecordFormat,
+  RequireCustomerInvoiceHost,
 } from "./customer-invoices";
 export {
   authGatewayScreeningHeader,
@@ -398,6 +399,7 @@ export {
   ReservationInviteesAddition,
 } from "./reservation-invitees";
 export {
+  RequireReservationInvoiceHost,
   ReservationInvoiceManageOutcome,
   ReservationInvoiceManageRequest,
   ReservationInvoiceRpcs,

@@ -58,7 +58,10 @@ import {
   encodeStoredAccountingDocumentSnapshot,
 } from "./accounting-document-snapshot-schema";
 import { ReservationInvoiceService } from "./backend/reservation-invoice.service";
-import { checkRefusedInvoiceHosts } from "./installed-invoice-host.test-utils";
+import {
+  checkRefusedInvoiceHosts,
+  invoiceCaller,
+} from "./installed-invoice-host.test-utils";
 import { workspaceAccountingSupplier } from "./reservation-accounting-snapshot";
 import {
   manageReservationInvoiceOver,
@@ -242,12 +245,17 @@ const makeInvoiceClient = () => RpcTest.makeClient(ReservationInvoiceRpcs);
 const runInvoiceRpc = async <A, E>(options: {
   readonly host: Layer.Layer<never>;
   readonly cookie?: string;
+  readonly signedIn?: boolean;
   readonly locale?: "cs-CZ" | "en-US";
   readonly call: (
     client: Effect.Success<ReturnType<typeof makeInvoiceClient>>
   ) => Effect.Effect<A, E>;
 }) => {
   const database = await makeInvoiceStateDatabase();
+  const caller = invoiceCaller(database);
+  const cookie = options.signedIn
+    ? [options.cookie, caller.cookie].filter(Boolean).join("; ")
+    : options.cookie;
   const log = capturedCloudLog();
   const result = await Effect.runPromise(
     makeInvoiceClient().pipe(
@@ -263,16 +271,16 @@ const runInvoiceRpc = async <A, E>(options: {
             locale: options.locale ?? "cs-CZ",
             clientAddress: Option.none(),
             userAgent: Option.none(),
-            ...(options.cookie !== undefined && { cookie: options.cookie }),
+            ...(cookie !== undefined && { cookie }),
           })
         ).pipe(
-          Layer.provide(database.layer),
+          Layer.provide(Layer.merge(database.layer, caller.layer)),
           Layer.provideMerge(Layer.merge(options.host, log.layer))
         )
       )
     )
   );
-  return { result, database, log };
+  return { result, database, log, sessionReads: caller.reads() };
 };
 
 const manage = (
@@ -404,6 +412,7 @@ describe("installed preview invoice host checks", () => {
       async ({ label, host }) => {
         const stateRun = await runInvoiceRpc({
           host,
+          signedIn: true,
           cookie,
           call: (client) => client["ReservationInvoice.state"]({ orderId }),
         });
@@ -411,6 +420,7 @@ describe("installed preview invoice host checks", () => {
           _tag: "Failure",
           failure: { _tag: "ReservationInvoiceUnavailable" },
         });
+        expect(stateRun.sessionReads, `state session: ${label}`).toBe(0);
         expect(
           stateRun.database.statements,
           `state must not query DB: ${label}`
@@ -485,6 +495,7 @@ describe("installed preview invoice host checks", () => {
 
         const rpcManage = await runInvoiceRpc({
           host,
+          signedIn: true,
           cookie,
           call: (client) =>
             client["ReservationInvoice.manage"]({
@@ -496,6 +507,7 @@ describe("installed preview invoice host checks", () => {
           _tag: "Failure",
           failure: { _tag: "ReservationInvoiceUnavailable" },
         });
+        expect(rpcManage.sessionReads, `manage session: ${label}`).toBe(0);
         expect(
           rpcManage.database.statements,
           `rpc manage must not query DB: ${label}`
@@ -516,10 +528,15 @@ describe("installed preview invoice host checks", () => {
 
     const stateRun = await runInvoiceRpc({
       host,
+      signedIn: true,
       cookie,
       locale: "cs-CZ",
       call: (client) => client["ReservationInvoice.state"]({ orderId }),
     });
+    expect(stateRun.sessionReads).toBe(1);
+    expect(
+      stateRun.database.statements.some(({ sql }) => sql.includes('"review"'))
+    ).toBe(true);
     expect(stateRun.result, stateRun.log.lines.join("\n")).toEqual(
       Result.succeed("create")
     );

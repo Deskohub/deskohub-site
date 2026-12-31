@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
-import { testEmailAddress } from "@deskohub/test-email";
 import {
   CustomerInvoicesRpcs,
   layerCallerContextClient,
@@ -32,13 +31,14 @@ import {
   expectNothingPersonal,
 } from "../../shared/testing/cloud-log-fixtures";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
-import { checkRefusedInvoiceHosts } from "../accounting/installed-invoice-host.test-utils";
+import {
+  checkRefusedInvoiceHosts,
+  invoiceCaller,
+  invoiceCustomerEmail,
+} from "../accounting/installed-invoice-host.test-utils";
 import { forbidCheckoutNetwork } from "../checkout/checkout-payment-host.test-utils";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import {
-  RequireCustomerLive,
-  WorkspaceSessionAuthority,
-} from "./auth/rpc-session";
+import { RequireCustomerLive } from "./auth/rpc-session";
 import { CustomerInvoicesRpcHandlers } from "./customer-invoices-rpc-handlers";
 
 forbidCheckoutNetwork();
@@ -115,9 +115,6 @@ const signedOut = <A, E>(
   );
 
 const customerId = DotyposCustomerIdSchema.make("60111");
-const customerEmail = testEmailAddress("customer-invoices-host");
-const sessionCookie = "__Secure-better-auth.session_token=ada";
-const createdAt = new Date("2026-01-01T00:00:00Z");
 
 type CustomerInvoiceClient = Effect.Success<typeof invoicesClient>;
 
@@ -161,28 +158,13 @@ const runCustomerInvoices = async <A, E>(options: {
       return selected.includes('"dotypos_customer_id"') ? [[customerId]] : [];
     }
     if (from.startsWith(' from "auth"."user"')) {
-      return [[customerEmail, null]];
+      return [[invoiceCustomerEmail, null]];
     }
     return [];
   });
   const lock = makeRecordingAdvisoryLock();
   const log = capturedCloudLog();
-  const session = Layer.succeed(WorkspaceSessionAuthority, {
-    getSession: async () => ({
-      user: {
-        id: "account-ada",
-        email: customerEmail,
-        emailVerified: true,
-        name: "Synthetic Customer",
-        createdAt,
-        updatedAt: createdAt,
-        deletionRequestedAt: null,
-      },
-    }),
-  });
-  const reviews = Layer.mock(ReviewAccounts)({
-    isReviewAccount: () => Effect.succeed(false),
-  });
+  const caller = invoiceCaller(database);
 
   const result = await Effect.runPromise(
     invoicesClient.pipe(
@@ -199,18 +181,18 @@ const runCustomerInvoices = async <A, E>(options: {
             locale: "cs-CZ",
             clientAddress: Option.none(),
             userAgent: Option.none(),
-            ...(options.signedIn !== false && { cookie: sessionCookie }),
+            ...(options.signedIn !== false && { cookie: caller.cookie }),
           })
         ).pipe(
           Layer.provide(
-            Layer.mergeAll(database.layer, lock.layer, reviews, session)
+            Layer.mergeAll(database.layer, lock.layer, caller.layer)
           ),
           Layer.provideMerge(Layer.merge(options.host, log.layer))
         )
       )
     )
   );
-  return { result, database, log };
+  return { result, database, log, sessionReads: caller.reads() };
 };
 
 test("refuses a signed-out invoice list at the customer middleware", async () => {
@@ -267,6 +249,10 @@ describe("installed preview customer invoice host checks", () => {
             },
           });
           expect(
+            run.sessionReads,
+            `${method} must not resolve the session: ${label}`
+          ).toBe(0);
+          expect(
             run.database.statements,
             `${method} must not query DB: ${label}`
           ).toEqual([]);
@@ -304,6 +290,7 @@ describe("installed preview customer invoice host checks", () => {
             code: "account.authority",
           },
         });
+        expect(run.sessionReads, method).toBe(0);
         expect(run.database.statements, `${method} DB`).toEqual([]);
         expect(run.log.lines).toHaveLength(1);
         expect(run.log.lines[0]).toContain('"severity":"ERROR"');
@@ -331,6 +318,10 @@ describe("installed preview customer invoice host checks", () => {
       call: (client) => client["CustomerInvoices.list"](),
     });
     expect(listRun.result).toEqual(Result.succeed([]));
+    expect(listRun.sessionReads).toBeGreaterThan(0);
+    expect(
+      listRun.database.statements.some(({ sql }) => sql.includes('"review"'))
+    ).toBe(true);
     expect(listRun.database.statements.length).toBeGreaterThan(0);
     expect(
       listRun.log.lines.filter((line) => line.includes('"severity":"ERROR"'))
