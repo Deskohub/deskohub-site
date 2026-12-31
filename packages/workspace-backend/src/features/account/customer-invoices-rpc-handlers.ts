@@ -21,6 +21,7 @@ import {
   legacyInvoiceRecordSchema,
   toLegacyInvoiceRecord,
 } from "../accounting/invoice-record-schema";
+import { onPaymentHost } from "../checkout/checkout-payment-lookup";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import {
   type CustomerInvoiceLoadFailureCode,
@@ -139,6 +140,7 @@ export const CustomerInvoicesRpcHandlers = CustomerInvoicesRpcs.toLayer(
           )
         ),
         Effect.provide(customerInvoiceRecords),
+        (read) => onPaymentHost(() => read),
         orRefusal
       );
     },
@@ -149,6 +151,7 @@ export const CustomerInvoicesRpcHandlers = CustomerInvoicesRpcs.toLayer(
       ).pipe(
         Effect.flatMap((invoice) => encodeInvoice(invoice, extended)),
         Effect.provide(customerInvoiceRecords),
+        (read) => onPaymentHost(() => read),
         orDocumentRefusal
       );
     },
@@ -161,6 +164,7 @@ export const CustomerInvoicesRpcHandlers = CustomerInvoicesRpcs.toLayer(
           encodeCorrectiveDocument(document, extended)
         ),
         Effect.provide(customerInvoiceRecords),
+        (read) => onPaymentHost(() => read),
         orDocumentRefusal
       );
     },
@@ -170,6 +174,7 @@ export const CustomerInvoicesRpcHandlers = CustomerInvoicesRpcs.toLayer(
       ).pipe(
         Effect.flatMap((document) => encodeCorrectiveDocument(document, true)),
         Effect.provide(customerInvoiceRecords),
+        (read) => onPaymentHost(() => read),
         orDocumentRefusal
       ),
   })

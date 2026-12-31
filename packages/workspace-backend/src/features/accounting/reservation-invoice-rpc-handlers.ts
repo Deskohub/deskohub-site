@@ -11,6 +11,7 @@ import {
   answerFailure,
   answerUnavailable,
 } from "../../shared/answer-unavailable";
+import { onPaymentHost } from "../checkout/checkout-payment-lookup";
 import { callerAccessCookie } from "../reservation/backend/caller-access-cookie";
 import {
   findWorkspaceReservationById,
@@ -65,6 +66,7 @@ export const manageReservationInvoiceOver = <E, R>(
       return yield* service.createPostOrderInvoice({ ...access, address });
     },
     Effect.provide(management),
+    (resolve) => onPaymentHost(() => resolve),
     answerUnavailable(
       () => new ReservationInvoiceUnavailable(),
       (failure) =>
@@ -96,6 +98,7 @@ export const ReservationInvoiceRpcHandlers = ReservationInvoiceRpcs.toLayer(
           );
           return state;
         },
+        (read) => onPaymentHost(() => read),
         answerFailure(() => new ReservationInvoiceUnavailable())
       ),
       "ReservationInvoice.manage": manageReservationInvoiceOver(

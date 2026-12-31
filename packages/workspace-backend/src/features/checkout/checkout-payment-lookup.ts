@@ -2,6 +2,7 @@ import { NexiRuntimeConfig, NexiService } from "@deskohub/nexi";
 import { Config, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { configurationSourceError } from "../../shared/env/inherited-configuration";
 import { previewCheckoutPaymentProvider } from "../../shared/preview-external-providers";
+import { previewHostConfiguration } from "../../shared/preview-host-configuration";
 import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
 import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
 import {
@@ -51,6 +52,28 @@ export const checkoutPaymentSelection = Effect.fnUntraced(function* (
       ? requested
       : "nexi";
   return { stage, mode, installed: false } as const;
+});
+
+/** Only an ordinary host may use its process settings. An installation must
+ * prove its mock payment selection on the API for this exact deployment. */
+export const onPaymentHost = Effect.fnUntraced(function* <A, E, R>(
+  run: (host: "ordinary" | "installed") => Effect.Effect<A, E, R>
+) {
+  const configuration = previewHostConfiguration(
+    yield* Effect.context<never>()
+  );
+  if (configuration === undefined) return yield* run("ordinary");
+  return yield* Effect.gen(function* () {
+    const selection = yield* checkoutPaymentSelection(hostPaymentProvider);
+    if (!selection.installed) {
+      return yield* Effect.fail(
+        configurationSourceError(
+          "Preview external providers are disabled for this runtime."
+        )
+      );
+    }
+    return yield* run("installed");
+  }).pipe(Effect.provide(configuration));
 });
 
 /** A verified installation must still pass the ordinary test-payment gate. */

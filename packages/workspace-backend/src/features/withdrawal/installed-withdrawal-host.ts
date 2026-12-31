@@ -5,13 +5,8 @@ import {
   CurrentVisitorIdentity,
   CurrentWorkspaceRequestHeaders,
 } from "../../shared/backend/workspace-request-context";
-import { configurationSourceError } from "../../shared/env/inherited-configuration";
-import { previewHostConfiguration } from "../../shared/preview-host-configuration";
 import { requireAccountFeature } from "../account/backend/account-feature-withheld";
-import {
-  checkoutPaymentSelection,
-  hostPaymentProvider,
-} from "../checkout/checkout-payment-lookup";
+import { onPaymentHost } from "../checkout/checkout-payment-lookup";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import {
   CoworkPassesReleaseGate,
@@ -47,32 +42,19 @@ const released = Effect.fnUntraced(function* (
  * settle here. Each installed host reads its own release settings, even if a
  * different preview or the ordinary process already evaluated these flags.
  */
-export const onWithdrawalHost = Effect.fnUntraced(function* <A, E, R>(
+export const onWithdrawalHost = <A, E, R>(
   contract: WithdrawableContractRef,
   run: (host: "ordinary" | "installed") => Effect.Effect<A, E, R>
-) {
-  const configuration = previewHostConfiguration(
-    yield* Effect.context<never>()
-  );
-  if (configuration === undefined) return yield* run("ordinary");
-  return yield* Effect.gen(function* () {
-    const selection = yield* checkoutPaymentSelection(hostPaymentProvider);
-    if (!selection.installed) {
-      return yield* Effect.fail(
-        configurationSourceError(
-          "Preview external providers are disabled for this runtime."
-        )
-      );
-    }
-    yield* released(contract);
-    return yield* run("installed");
-  }).pipe(
-    Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
-    Effect.provideService(
-      CurrentVisitorIdentity,
-      Option.some(anonymousVisitor)
-    ),
-    Effect.provideService(CurrentFeatureFlagAccount, undefined),
-    Effect.provide(configuration)
-  );
-});
+) =>
+  onPaymentHost((host) => {
+    if (host === "ordinary") return run(host);
+    return released(contract).pipe(
+      Effect.andThen(() => run(host)),
+      Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
+      Effect.provideService(
+        CurrentVisitorIdentity,
+        Option.some(anonymousVisitor)
+      ),
+      Effect.provideService(CurrentFeatureFlagAccount, undefined)
+    );
+  });
