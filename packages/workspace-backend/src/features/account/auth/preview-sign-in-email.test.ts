@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as m from "@deskohub/i18n/paraglide/messages";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
+import { savedConsentCookie } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { authGatewayScreeningHeader } from "@deskohub/workspace-rpc";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import {
@@ -523,7 +525,7 @@ describe("installed preview container sign-in email isolation", () => {
     expect(logs.entries.length).toBe(0);
   });
 
-  test("refuses every partial or invalid marked preview host without querying DB, reading EMAIL_API_KEY, calling Resend, or emitting authorized lines", async () => {
+  test("refuses both sign-in callbacks on every partial or invalid marked preview host without querying DB, reading EMAIL_API_KEY, calling Resend, or emitting authorized lines", async () => {
     const explicitValidWithKey: Settings = {
       ...runtimeSettingsFor(validRuntime),
       EMAIL_API_KEY: "synthetic-explicit-resend-key",
@@ -790,19 +792,38 @@ describe("installed preview container sign-in email isolation", () => {
           const logs = recordLogs();
           const spans = recordSpans();
 
-          const sendMagicLink = await Effect.runPromise(
-            makeContainerSendMagicLink(entry.stage ?? "preview").pipe(
-              Effect.provide(
-                Layer.mergeAll(
-                  database.layer,
-                  logs.layer,
-                  spans.layer,
-                  entry.host
+          const { sendMagicLink, mirrorAnalyticsConsent } =
+            await Effect.runPromise(
+              makeContainerSignIn(entry.stage ?? "preview").pipe(
+                Effect.provide(
+                  Layer.mergeAll(
+                    database.layer,
+                    logs.layer,
+                    spans.layer,
+                    entry.host
+                  )
                 )
               )
+            );
+          spans.recorded.length = 0;
+
+          const mirrored = await Effect.runPromise(
+            Effect.exit(
+              mirrorAnalyticsConsent({
+                accountId: customerAccountIdSchema.make(
+                  "preview-sign-in-refused"
+                ),
+                cookieHeader: savedConsentCookie({
+                  categories: ["necessary", "analytics"],
+                  lastConsentTimestamp: "2026-11-02T09:30:00.000Z",
+                  languageCode: "en-US",
+                }),
+                locale: "cs-CZ",
+              })
             )
           );
-          spans.recorded.length = 0;
+          expect(mirrored._tag, entry.label).toBe("Failure");
+          expect(database.statements.length, entry.label).toBe(0);
 
           for (const recipient of [nonTestRecipient, syntheticE2ERecipient]) {
             const delivered = await capturePreviewAuthDelivery(() =>
