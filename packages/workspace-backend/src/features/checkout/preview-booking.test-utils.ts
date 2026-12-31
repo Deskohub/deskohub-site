@@ -33,6 +33,7 @@ import {
 } from "../../shared/calendar-resource-config";
 
 export { loginPreviewCustomer } from "../account/auth/preview-customer-session.test-utils";
+export { resolveFeatureFlagOverrides } from "../feature-flags/backend/feature-flag-overrides";
 
 interface BookingDatabase {
   readonly db: RootDatabaseClient;

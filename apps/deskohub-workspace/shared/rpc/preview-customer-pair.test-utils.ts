@@ -250,10 +250,7 @@ const prepareCustomers = async (
     const websiteConfig = {
       ...(await import("@/shared/backend/config/posthog.config")),
     };
-    const { resolveFeatureFlagOverrides } = await import(
-      "@deskohub/workspace-backend/features/feature-flags/backend/feature-flag-overrides"
-    );
-    const featureFlagOverrides = resolveFeatureFlagOverrides(
+    const featureFlagOverrides = backend.resolveFeatureFlagOverrides(
       Object.fromEntries(
         postHogFeatureFlags.keys.map((key) => [
           key,

@@ -156,11 +156,13 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
                   // Start an entry-pack purchase through OAuth MCP: must hand off
                   // a pay_url on this preview for the owner without starting payment.
-                  const started = yield* ownerPassMcp.startPassPurchase({
+                  const request = {
                     locale,
                     purchaseRequestId,
                     product,
-                  });
+                  } as const;
+                  const started =
+                    yield* ownerPassMcp.startPassPurchase(request);
                   if (!("pay_url" in started)) {
                     throw new Error("Expected pay_url handoff before payment");
                   }
@@ -187,11 +189,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   // Retrying with the same request ID is idempotent and still creates
                   // no automatic payment attempt.
                   expect(
-                    yield* ownerPassMcp.startPassPurchase({
-                      locale,
-                      purchaseRequestId,
-                      product,
-                    })
+                    yield* ownerPassMcp.startPassPurchase(request)
                   ).toEqual(started);
                   expect(yield* readPurchases(firstDb)).toEqual(persisted);
                   expect(yield* readAttempts(firstDb)).toEqual([]);
@@ -208,11 +206,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     passes: [],
                   });
                   const bystanderStarted =
-                    yield* bystanderPassMcp.startPassPurchase({
-                      locale,
-                      purchaseRequestId,
-                      product,
-                    });
+                    yield* bystanderPassMcp.startPassPurchase(request);
                   if (!("pay_url" in bystanderStarted)) {
                     throw new Error(
                       "Expected details handoff URL for bystander"
@@ -281,18 +275,15 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
                   // Once payment has started, repeating start_pass_purchase hands off
                   // the status_url on the same website instead of pay_url.
-                  expect(
-                    yield* ownerPassMcp.startPassPurchase({
-                      locale,
-                      purchaseRequestId,
-                      product,
-                    })
-                  ).toEqual({
+                  const statusHandoff = {
                     status_url: new URL(
                       getPassPurchaseStatusPath(locale, orderId),
                       firstOrigin
                     ).href,
-                  });
+                  };
+                  expect(
+                    yield* ownerPassMcp.startPassPurchase(request)
+                  ).toEqual(statusHandoff);
 
                   // Complete payment through the hosted mock checkout & webhook.
                   const expectedDestination = `${firstOrigin}/${locale}/reservation/status/${orderId}`;
@@ -335,6 +326,45 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   expect(yield* bystanderPassMcp.listPasses(locale)).toEqual({
                     passes: [],
                   });
+
+                  // The same buyer and request ID on a different OAuth client
+                  // start a separate order. Revocation affects only that client.
+                  const otherClient = yield* firstCustomer.connectPassMcp(
+                    firstOrigin,
+                    { auth: firstRoutes.auth, mcp: firstRoutes.mcp },
+                    firstDiscovery,
+                    mcpAgents.register(
+                      "Synthetic Preview Second Pass Assistant"
+                    )
+                  );
+                  const otherHandoff =
+                    yield* otherClient.startPassPurchase(request);
+                  const drafts = (yield* readPurchases(firstDb)).filter(
+                    (purchase) => purchase.id !== orderId
+                  );
+                  expect(drafts).toEqual([
+                    expect.objectContaining({
+                      buyerAccountId: firstCustomer.accountId,
+                      holderAccountId: firstCustomer.accountId,
+                      status: "pending_payment",
+                    }),
+                  ]);
+                  const [other] = drafts;
+                  if (!other)
+                    throw new Error("Missing second assistant's order");
+                  expect(otherHandoff).toEqual({
+                    pay_url: new URL(
+                      getEntryPackPayPath(locale, other.id),
+                      firstOrigin
+                    ).href,
+                  });
+                  yield* otherClient.disconnect();
+                  expect(
+                    yield* ownerPassMcp.startPassPurchase(request)
+                  ).toEqual(statusHandoff);
+                  expect(yield* readAttempts(firstDb)).toEqual([
+                    { id: orderId, provider: "mock", state: "paid" },
+                  ]);
 
                   // Verify cross-preview token and session rejection plus release
                   // isolation against the sibling preview (cowork_passes off).
