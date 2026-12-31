@@ -103,6 +103,8 @@ const openPreviewWithAccountApi = async (
   const handlers = AccountPageRpcs.toLayer({
     "Account.agentSession": () =>
       Effect.die("Unexpected assistant session read"),
+    "Account.agentConsent": () =>
+      Effect.die("Unexpected assistant consent read"),
     "Account.page": () =>
       Effect.succeed({
         result: pageAnswer,

@@ -205,6 +205,15 @@ document); refresh them when a client changes its document.
   lookup stays unavailable. The read returns no identity or permission
   data and performs no account linking or referral writes. Ordinary sites
   continue to read the local session.
+- On an installed preview, the consent page then uses `Account.agentConsent`
+  to look up the assistant's public name and host in the same API. The
+  API checks the session again, so a sign-out or deletion request between
+  reads takes effect before the page asks for consent. It checks the
+  current administrator grant only for an administration request, using
+  the ordinary website rule. Review accounts cannot hold that role, even
+  with a stale grant row. A failed lookup never falls back to the
+  website's own database. This read neither grants consent nor authorizes
+  an administrator operation.
 - `/auth/connect` uses `resolveCustomerAgentConnectStep` for the next step:
   signed out, or asked to sign in again (`prompt=login` or `create`,
   `max_age`), the customer goes to the existing sign-in page with the

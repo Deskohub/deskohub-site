@@ -33,7 +33,9 @@ export type AccountJourneys = {
   "customer.security.listPasskeys": "account.listPasskeys";
   "customer.security.renamePasskey": "auth.updatePasskey";
   "customer.security.removePasskey": "auth.deletePasskey";
-  "customer.assistants.list": "account.listAssistantConnections";
+  "customer.assistants.list":
+    | "account.listAssistantConnections"
+    | "Account.agentConsent";
   "customer.assistants.disconnect": "auth.deleteConsent";
   "customer.invoices.list": "CustomerInvoices.list" | "invoices.listInvoices";
   "customer.invoices.download":

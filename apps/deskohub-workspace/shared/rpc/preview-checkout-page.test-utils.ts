@@ -195,7 +195,7 @@ export const loadInstalledPage = <A>(
   web: ReturnType<PreviewRoutes["web"]>,
   locale: SupportedLocale,
   read: () => Promise<A>,
-  calls: 0 | 1 = 1
+  calls: 0 | 1 | 2 = 1
 ) =>
   Effect.promise(() =>
     web.request(

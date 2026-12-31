@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { readAccountPage } from "./account-page-read";
 import { orAccountAccessRefused } from "./account-rpc-handlers";
+import { readAgentConsent } from "./agent-consent-read";
 import { readAgentSession } from "./agent-session-read";
 import { accountPageHost } from "./profile-host";
 
@@ -15,5 +16,7 @@ export const AccountPageRpcHandlers = AccountPageRpcs.toLayer(
         orAccountAccessRefused
       ),
     "Account.agentSession": () => readAgentSession.pipe(orAccountAccessRefused),
+    "Account.agentConsent": (request) =>
+      readAgentConsent(request).pipe(orAccountAccessRefused),
   })
 ).pipe(Layer.merge(accountPageHost));

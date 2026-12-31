@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { DotyposService } from "@deskohub/dotypos";
-import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
-import { testEmailAddress } from "@deskohub/test-email";
 import {
   AccountPageRpcs,
   Caller,
@@ -9,174 +6,21 @@ import {
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
 import { APIError } from "better-auth";
-import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import {
-  Cause,
-  Effect,
-  Layer,
-  Logger,
-  Option,
-  References,
-  Schema,
-} from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { RpcSerialization, RpcTest } from "effect/rpc";
-import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
-import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
-import { previewExternalProviders } from "../../shared/preview-external-providers";
-import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
-import {
-  bindingFor,
-  configured,
-  runtimeFor,
-  runtimeSettingsFor,
-} from "../../shared/preview-runtime.test-utils";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { forbidCheckoutNetwork } from "../checkout/checkout-payment-host.test-utils";
-import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { AccountPageRpcHandlers } from "./account-page-rpc-handlers";
+import {
+  caller,
+  installedHost,
+  sessionCookie,
+  signedIn,
+  userOf,
+} from "./agent-read.test-utils";
 import { readAgentSession } from "./agent-session-read";
-import { ContainerAccountReaders } from "./auth/container-auth";
-import { WorkspaceSessionAuthority } from "./auth/rpc-session";
 
 forbidCheckoutNetwork();
-
-const createdAt = new Date("2026-01-01T00:00:00Z");
-
-const sessionCookie = (login: string) =>
-  `__Secure-better-auth.session_token=${login}`;
-
-const loginOf = (headers: Headers) =>
-  headers.get("cookie")?.split("session_token=")[1]?.split(";")[0] ?? "";
-
-const userOf = (login: string) => ({
-  id: `account-${login}`,
-  email: testEmailAddress(`agent-session-${login}`),
-  emailVerified: true,
-  name: `Synthetic ${login}`,
-  createdAt,
-  updatedAt: createdAt,
-});
-
-const caller = (
-  overrides: Partial<typeof Caller.Service> = {}
-): typeof Caller.Service => ({
-  correlationId: crypto.randomUUID(),
-  locale: "cs-CZ",
-  clientAddress: Option.none(),
-  userAgent: Option.none(),
-  ...overrides,
-});
-
-const signedIn = (login: string) => caller({ cookie: sessionCookie(login) });
-
-type HostOptions = {
-  readonly email?: string;
-  readonly emailVerified?: boolean;
-  readonly deletionRequested?: boolean;
-  readonly deletionRequestedByLogin?: Readonly<Record<string, boolean>>;
-  readonly review?: boolean;
-  readonly reviewFails?: boolean;
-  readonly stale?: boolean;
-  readonly sessionFailure?: unknown;
-  readonly omitAuthority?: boolean;
-  readonly dotypos?: false;
-  readonly role?: "ordinary" | "api" | "tasks-worker";
-  readonly runtimePr?: number;
-};
-
-const installedHost = async (prNumber: number, options: HostOptions = {}) => {
-  const database = await makeRecordingWorkspaceDatabase(() => []);
-  const lock = makeRecordingAdvisoryLock();
-  const role = options.role === "tasks-worker" ? "tasks-worker" : "api";
-  const runtime = runtimeFor(prNumber, role);
-  const { calendar, calendarResources } = makePreviewHarness(`pr-${prNumber}`);
-  const dotyposRequests: string[] = [];
-  const { service } = makeInMemoryDotypos(
-    {},
-    {
-      onRequest: ({ operation }) =>
-        Effect.sync(() => {
-          dotyposRequests.push(operation);
-        }),
-    }
-  );
-  let sessionReads = 0;
-  const logged: unknown[] = [];
-  const logger = Logger.make(({ logLevel, message, fiber }) => {
-    if (logLevel === "Warn" || logLevel === "Error") {
-      const annotations = fiber.getRef(References.CurrentLogAnnotations);
-      logged.push({ logLevel, message, annotations });
-    }
-  });
-
-  const authorityLayer = options.omitAuthority
-    ? Layer.empty
-    : Layer.succeed(WorkspaceSessionAuthority, {
-        getSession: async ({ headers }) => {
-          sessionReads += 1;
-          if (options.sessionFailure !== undefined) {
-            throw options.sessionFailure;
-          }
-          if (options.stale) return null;
-          const login = loginOf(headers);
-          if (!login) return null;
-          const deletionRequested =
-            options.deletionRequestedByLogin?.[login] ??
-            options.deletionRequested ??
-            false;
-          return {
-            user: {
-              ...userOf(login),
-              ...(options.email !== undefined && { email: options.email }),
-              emailVerified: options.emailVerified ?? true,
-              deletionRequestedAt: deletionRequested ? createdAt : null,
-            },
-          };
-        },
-      });
-
-  const layer = Layer.mergeAll(
-    database.layer,
-    lock.layer,
-    authorityLayer,
-    Layer.mock(ReviewAccounts)({
-      isReviewAccount: () =>
-        options.reviewFails
-          ? Effect.fail(
-              new EffectDrizzleQueryError({
-                query: "select 1",
-                params: [],
-                cause: Cause.fail(new Error("Synthetic review lookup failure")),
-              })
-            )
-          : Effect.succeed(options.review ?? false),
-    }),
-    Layer.succeed(ContainerAccountReaders, null),
-    Logger.layer([logger]),
-    options.role === "ordinary"
-      ? Layer.empty
-      : previewExternalProviders({
-          binding: bindingFor(runtime),
-          role,
-          calendar,
-          calendarResources,
-          ...(options.dotypos !== false && {
-            dotypos: Layer.succeed(DotyposService, service),
-          }),
-        }),
-    configured({
-      ...runtimeSettingsFor(runtimeFor(options.runtimePr ?? prNumber, role)),
-    })
-  );
-
-  return {
-    database,
-    dotyposRequests,
-    layer,
-    logged,
-    sessionReads: () => sessionReads,
-  };
-};
 
 const agentSessionCodec = () => {
   const rpc = AccountPageRpcs.requests.get("Account.agentSession");

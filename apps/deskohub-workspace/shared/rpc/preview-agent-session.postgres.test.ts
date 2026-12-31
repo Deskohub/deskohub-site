@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import * as backend from "@deskohub/workspace-backend/features/checkout/preview-booking.test-utils";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { authUser } from "@/db/schema/auth";
+import { renderToStaticMarkup } from "react-dom/server";
+import { customerAccounts } from "@/db/schema";
+import { accountRoleGrants } from "@/db/schema/account-role-grants";
+import { authOauthClient, authUser } from "@/db/schema/auth";
 import { withInstalledCustomers } from "./preview-customer-pair.test-utils";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
@@ -15,7 +18,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           one,
           two,
           firstSuite,
+          secondSuite,
           firstCustomer,
+          firstBystander,
           secondCustomer,
           withFrontend,
         }) => {
@@ -25,6 +30,24 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           const { readCustomerAgentSession } = await import(
             "@/features/account/components/customer-agent-session.server"
           );
+          const { default: ConsentPage } = await import(
+            "@/app/[locale]/(site)/(minimal-header)/auth/consent/page"
+          );
+          const clientId = "installed-assistant";
+          const hostNames = ["Garden Reader", "Meadow Reader"] as const;
+          const registration = (name: string) => ({
+            id: "local-reader",
+            clientId,
+            name,
+            uri: "https://agent.example",
+            redirectUris: ["https://agent.example/return"],
+            scopes: ["reservations:read", "administration", "offline_access"],
+            grantTypes: ["authorization_code"],
+            responseTypes: ["code"],
+            requirePKCE: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          });
           const check = (
             app: typeof one,
             customer: typeof firstCustomer,
@@ -54,6 +77,94 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   "signed-out"
                 );
                 expect(yield* read(own, consent)).toBe("signed-in");
+                const db = (app === one ? firstSuite : secondSuite).database.db;
+                const current = app === one ? hostNames[0] : hostNames[1];
+                const siblingName = app === one ? hostNames[1] : hostNames[0];
+                yield* db.insert(authOauthClient).values(registration(current));
+                const decision = (administration: boolean, web = own) =>
+                  loadInstalledPage(
+                    web,
+                    "cs-CZ",
+                    async () => {
+                      const page = await ConsentPage({
+                        searchParams: Promise.resolve({
+                          client_id: clientId,
+                          redirect_uri: "https://agent.example/return",
+                          scope: administration
+                            ? "reservations:read administration offline_access"
+                            : "reservations:read offline_access",
+                          exp: String(Math.floor(Date.now() / 1000) + 600),
+                          sig: "synthetic",
+                        }),
+                      });
+                      const html = renderToStaticMarkup(page);
+                      return {
+                        registered: html.includes(current),
+                        sibling: html.includes(siblingName),
+                        administrator: html.includes(
+                          "customer-agent-consent-administration"
+                        ),
+                      };
+                    },
+                    2
+                  );
+                const ordinary = {
+                  registered: true,
+                  sibling: false,
+                  administrator: false,
+                };
+                if (app === one) {
+                  yield* db.insert(accountRoleGrants).values({
+                    accountId: customer.accountId,
+                    role: "administrator",
+                  });
+                  expect(yield* decision(true)).toEqual({
+                    ...ordinary,
+                    administrator: true,
+                  });
+                  expect(yield* decision(false)).toEqual(ordinary);
+                  const setDisabled = (disabled: boolean) =>
+                    db
+                      .update(authOauthClient)
+                      .set({ disabled })
+                      .where(eq(authOauthClient.clientId, clientId))
+                      .returning({ disabled: authOauthClient.disabled });
+                  expect(yield* setDisabled(true)).toEqual([
+                    { disabled: true },
+                  ]);
+                  expect(yield* decision(true)).toEqual({
+                    ...ordinary,
+                    registered: false,
+                  });
+                  expect(yield* setDisabled(false)).toEqual([
+                    { disabled: false },
+                  ]);
+                  expect(yield* decision(true)).toEqual({
+                    ...ordinary,
+                    administrator: true,
+                  });
+                  const reviewer = firstBystander.accountId;
+                  yield* db
+                    .insert(customerAccounts)
+                    .values({ id: reviewer, review: true })
+                    .onConflictDoUpdate({
+                      target: customerAccounts.id,
+                      set: { review: true },
+                    });
+                  yield* db.insert(accountRoleGrants).values({
+                    accountId: reviewer,
+                    role: "administrator",
+                  });
+                  expect(
+                    yield* decision(true, firstBystander.web(routes))
+                  ).toEqual(ordinary);
+                  const removed = yield* db
+                    .delete(accountRoleGrants)
+                    .where(eq(accountRoleGrants.accountId, customer.accountId))
+                    .returning({ role: accountRoleGrants.role });
+                  expect(removed).toEqual([{ role: "administrator" }]);
+                }
+                expect(yield* decision(true)).toEqual(ordinary);
                 if (app === one) {
                   const setAccount = (changes: {
                     deletionRequestedAt: Date | null;

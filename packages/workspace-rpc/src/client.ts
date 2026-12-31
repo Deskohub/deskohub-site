@@ -25,7 +25,10 @@ import type {
   AccountProfileCompletionRequest,
   AccountProfileUpdateRequest,
 } from "./account";
-import type { AccountPageRequest } from "./account-page";
+import type {
+  AccountAgentConsentRequest,
+  AccountPageRequest,
+} from "./account-page";
 import type {
   GrantAdministratorRequest,
   RevokeAdministratorRequest,
@@ -845,6 +848,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.page", payload)),
       accountAgentSession: () =>
         withBackendFailures(client("Account.agentSession", undefined)),
+      accountAgentConsent: (payload: typeof AccountAgentConsentRequest.Type) =>
+        withBackendFailures(client("Account.agentConsent", payload)),
       accountIsSignedIn: () =>
         withBackendFailures(client("Account.isSignedIn", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>

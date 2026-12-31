@@ -187,6 +187,43 @@ export const AccountAgentSession = Schema.Literals([
 
 export type AccountAgentSession = typeof AccountAgentSession.Type;
 
+export const AccountAgentConsentRequest = Schema.Struct({
+  clientId: Schema.String,
+  administration: Schema.Boolean,
+});
+
+export type AccountAgentConsentRequest = typeof AccountAgentConsentRequest.Type;
+
+/**
+ * The public display fields of an AI assistant client shown on the consent
+ * page. Never carries client secrets, tokens, or caller identity.
+ */
+export const AccountAgentConsentClient = Schema.Struct({
+  name: Schema.NonEmptyString,
+  host: Schema.optionalKey(Schema.NonEmptyString),
+});
+
+export type AccountAgentConsentClient = typeof AccountAgentConsentClient.Type;
+
+/**
+ * The signed-in customer's consent-page decision inputs, read over the
+ * installed API's host directory and (when requested) administrator grants,
+ * without returning identity, credentials, or grant authority.
+ */
+export const AccountAgentConsent = Schema.Struct({
+  client: Schema.Union([
+    Schema.Struct({
+      status: Schema.Literal("found"),
+      client: AccountAgentConsentClient,
+    }),
+    Schema.Struct({ status: Schema.Literal("unknown") }),
+    Schema.Struct({ status: Schema.Literal("unavailable") }),
+  ]),
+  administrator: Schema.Union([Schema.Boolean, Schema.Literal("unavailable")]),
+});
+
+export type AccountAgentConsent = typeof AccountAgentConsent.Type;
+
 /** Authenticate the API host before CallerContext reads the customer's session. */
 export class RequireAccountPageHost extends RpcMiddleware.Service<RequireAccountPageHost>()(
   "@deskohub/workspace-rpc/RequireAccountPageHost",
@@ -205,6 +242,14 @@ export class AccountPageRpcs extends RpcGroup.make(
   // pages: preserves deletion-pending and operational failures distinctly.
   Rpc.make("Account.agentSession", {
     success: AccountAgentSession,
+    error: AccountAccessRefused,
+  }),
+  // Installed-only read-only consent decision reads for the assistant consent
+  // page: re-checks the authenticated caller and reads the host client
+  // directory and (only when requested) the caller's administrator grant.
+  Rpc.make("Account.agentConsent", {
+    payload: AccountAgentConsentRequest,
+    success: AccountAgentConsent,
     error: AccountAccessRefused,
   })
 )
