@@ -503,11 +503,14 @@ glossary defines the customer account, reservation author, and tombstone.
   Apply the returned invalidations on the requesting website. Keep
   reservation access codes behind their separate authorized request.
   The ordinary website keeps its existing account loaders.
-- The header's Admin entry (button and mobile-menu button) follows
-  the same pattern: an uncached `isCurrentAccountAdministrator` promise
-  (`features/administrators/server`) checks the verified session's account
-  against `AccountRoleGrants` on every request, renders nothing while pending,
-  and reads any failure as not an administrator.
+- The header checks `isCurrentAccountAdministrator` on every request.
+  Both the desktop button and the mobile menu hide Admin while the check
+  is pending and on any failure. An installed preview asks its paired API
+  for `AdminAccess.currentAccess` using the customer's session. Without
+  a credential it hides the entry immediately. Never fall back to a
+  website session or its database on a failed preview check. Ordinary
+  sites keep the local session and grant check. The link gives no authority
+  to open a page or run an action.
 - Keep sign-in completion and sign-out as document navigations so the header
   re-reads the session. The `/account` redirect for signed-out visitors stays
   only for direct or stale navigations, and it is a document navigation too,

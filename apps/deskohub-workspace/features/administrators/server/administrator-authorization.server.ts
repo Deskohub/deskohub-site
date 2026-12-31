@@ -9,6 +9,7 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { getAccountSignInPath } from "@/features/account/routes";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { parseSameOriginPath } from "@/shared/utils/same-origin-path";
 import type { AdministratorAccountActor } from "../account-role";
 import { administrationRequestPathHeader } from "../administration-request-path";
@@ -27,8 +28,12 @@ const unauthorized = () =>
     message: "Administrator authentication is required.",
   });
 
-const administratorAccess = currentAdministratorAccess.pipe(
-  Effect.provide(administratorAccessLayer)
+// The website's local services cannot use an installed preview's grant.
+// A closed request stays in scope, so a late callback also refuses.
+const administratorAccess = Effect.suspend(() =>
+  currentPreviewFrontendRequest() === undefined
+    ? currentAdministratorAccess.pipe(Effect.provide(administratorAccessLayer))
+    : Effect.succeed({ kind: "not-administrator" } as const)
 );
 
 /**

@@ -8,7 +8,10 @@ import { prerender } from "react-dom/static";
 import type { CustomerReservationHistory } from "@/features/account/contracts";
 import { m } from "@/features/i18n";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
-import type { PreviewRoutes } from "./preview-routes.test-utils";
+import type {
+  PreviewRequestCalls,
+  PreviewRoutes,
+} from "./preview-routes.test-utils";
 
 const request = new AsyncLocalStorage<{
   locale: SupportedLocale;
@@ -195,7 +198,7 @@ export const loadInstalledPage = <A>(
   web: ReturnType<PreviewRoutes["web"]>,
   locale: SupportedLocale,
   read: () => Promise<A>,
-  calls: 0 | 1 | 2 = 1
+  calls: PreviewRequestCalls = 1
 ) =>
   Effect.promise(() =>
     web.request(

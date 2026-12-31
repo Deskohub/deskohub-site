@@ -39,18 +39,22 @@ const decodeAuthorizationServerDiscovery = Schema.decodeUnknownSync(
   })
 );
 
+export type PreviewRequestCalls = 0 | 1 | 2 | 3 | "three-in-parallel";
+
 // Each RPC probes the active installation, including the follow-up
 // calls a status page or a Server Action makes on the same request.
 export const expectApplicationCall = (
   stages: readonly string[],
   before: number,
-  calls: 0 | 1 | 2 | 3 = 1
+  calls: PreviewRequestCalls = 1
 ) => {
   const identity =
     before === 2 && calls !== 0 ? ["subject", "exchange", "identity"] : [];
   expect(stages.slice(before)).toEqual([
     ...identity,
-    ...Array.from({ length: calls }, () => ["probe", "rpc"]).flat(),
+    ...(calls === "three-in-parallel"
+      ? ["probe", "probe", "probe", "rpc", "rpc", "rpc"]
+      : Array.from({ length: calls }, () => ["probe", "rpc"]).flat()),
   ]);
 };
 
@@ -103,7 +107,7 @@ export const loadPreviewRoutes = async () => {
     const scoped = async <A>(
       request: Request,
       use: () => Promise<A>,
-      expectedCalls: 0 | 1 | 2 | 3 = 1
+      expectedCalls: PreviewRequestCalls = 1
     ) => {
       expect(new URL(request.url).origin).toBe(origin);
       const before = stages.length;
@@ -134,7 +138,7 @@ export const loadPreviewRoutes = async () => {
         const run = <A, E>(
           effect: Effect.Effect<A, E>,
           method: "GET" | "POST",
-          expectedCalls: 0 | 1 | 2 | 3 = 1
+          expectedCalls: PreviewRequestCalls = 1
         ) => {
           const request = new Request(origin, { method, headers: { cookie } });
           return scoped(
