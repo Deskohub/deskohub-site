@@ -98,10 +98,12 @@ export function ComposerSaveButton({
  * published version or can't happen once archived, with the save controls.
  */
 export function AutomatedEmailBar({
+  allowPublishing,
   children,
   locale,
   readOnly,
 }: {
+  readonly allowPublishing: boolean;
   /** The save state and button. */
   readonly children: ReactNode;
   readonly locale: Locale;
@@ -109,11 +111,13 @@ export function AutomatedEmailBar({
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border border-navy-blue/10 bg-white px-5 py-4">
-      <p className="max-w-2xl text-navy-blue/70 text-sm">
-        {readOnly
-          ? m.emailAutomationsEmailArchivedNote({}, { locale })
-          : m.emailAutomationsEmailUnpublishedNote({}, { locale })}
-      </p>
+      {(readOnly || allowPublishing) && (
+        <p className="max-w-2xl text-navy-blue/70 text-sm">
+          {readOnly
+            ? m.emailAutomationsEmailArchivedNote({}, { locale })
+            : m.emailAutomationsEmailUnpublishedNote({}, { locale })}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3">{children}</div>
     </div>
   );

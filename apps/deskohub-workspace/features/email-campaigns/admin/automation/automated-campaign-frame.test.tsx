@@ -172,10 +172,7 @@ describe("AutomatedCampaignFrame", () => {
     {
       name: "draft",
       automation: automationDetailFixture({ status: "draft" }),
-      expectedLink: m.emailAutomationActivationPreviewAndActivate(
-        {},
-        { locale }
-      ),
+      expectedLink: m.emailAutomationActivationPreviewChanges({}, { locale }),
     },
     {
       name: "active with pending changes",
@@ -209,7 +206,16 @@ describe("AutomatedCampaignFrame", () => {
       );
 
       expect(view.queryAllByRole("button")).toHaveLength(0);
-      expect(sectionLinks(view)).toHaveLength(4);
+      const links = sectionLinks(view);
+      expect(links).toHaveLength(4);
+      expect(links[2]?.textContent).toBe(
+        m.emailCampaignsEmailPreviewHeading({}, { locale })
+      );
+      expect(
+        view.queryByRole("link", {
+          name: m.emailAutomationActivationPreviewAndActivate({}, { locale }),
+        })
+      ).toBeNull();
       if (expectedLink) {
         expect(
           view

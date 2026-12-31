@@ -63,13 +63,12 @@ export function AutomationLifecycleActions({
   });
   const { campaignId, status } = automation;
   if (status === "archived") return null;
-  const showPreviewAndActivate = status === "draft";
-  const showPreviewChanges = status !== "draft" && automation.pendingChanges;
-  if (
-    !allowExecutionStateChanges &&
+  const showPreviewAndActivate =
+    allowExecutionStateChanges && status === "draft";
+  const showPreviewChanges =
     !showPreviewAndActivate &&
-    !showPreviewChanges
-  ) {
+    (status === "draft" || automation.pendingChanges);
+  if (!allowExecutionStateChanges && !showPreviewChanges) {
     return null;
   }
   const previewHref = administrationHref(

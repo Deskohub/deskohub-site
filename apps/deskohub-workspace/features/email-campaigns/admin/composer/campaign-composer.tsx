@@ -83,7 +83,7 @@ export function CampaignComposer({
   templates,
 }: {
   readonly adminInbox: string | null;
-  /** Presentation toggle for one-off test-send and send controls. Grants no authority. */
+  /** Show sending controls and guidance about publishing an automated email. */
   readonly allowSending?: boolean;
   readonly audiences: readonly AudienceOption[];
   readonly campaign: CampaignComposerCampaign | undefined;
@@ -201,7 +201,11 @@ export function CampaignComposer({
   return (
     <Form {...form}>
       {campaign?.delivery === "automated" ? (
-        <AutomatedEmailBar locale={routeLocale} readOnly={campaign.readOnly}>
+        <AutomatedEmailBar
+          allowPublishing={allowSending}
+          locale={routeLocale}
+          readOnly={campaign.readOnly}
+        >
           {saveState}
           {saveButton}
         </AutomatedEmailBar>

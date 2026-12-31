@@ -315,6 +315,34 @@ test("holds the form while a new campaign is created and its page opens", async 
   expect(operations.requests("createCampaign")).toHaveLength(1);
 });
 
+test.each(["en-US", "cs-CZ"] as const)(
+  "keeps the automated email save control without activation instructions on an installed site in %s",
+  async (locale) => {
+    const view = await renderComposer("automated", locale, {
+      allowSending: false,
+    });
+    expect(
+      view.getByRole("button", {
+        name: m.emailAutomationsEmailSave({}, { locale }),
+      })
+    ).toBeTruthy();
+    expect(
+      view.queryByText(
+        m.emailAutomationsEmailUnpublishedNote({}, { locale })
+      ) === null
+    ).toBe(true);
+  }
+);
+
+test("explains ordinary automated email publication without changing the saved draft", async () => {
+  const view = await renderComposer("automated", "en-US");
+  expect(
+    view.queryByText(
+      m.emailAutomationsEmailUnpublishedNote({}, { locale: "en-US" })
+    ) !== null
+  ).toBe(true);
+});
+
 test("hides test-send and send controls when allowSending is false while keeping recipient preview, save, and delete", async () => {
   operations.install();
   const locale: Locale = "en-US";

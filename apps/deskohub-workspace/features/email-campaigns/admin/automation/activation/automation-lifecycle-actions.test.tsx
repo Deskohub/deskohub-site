@@ -139,7 +139,7 @@ describe("AutomationLifecycleActions", () => {
     expect(buttonNames(draft)).toEqual([]);
     expect(
       draft
-        .getByRole("link", { name: label.previewAndActivate })
+        .getByRole("link", { name: label.previewChanges })
         .getAttribute("href")
     ).toBe(previewHref);
     expect(draft.queryByRole("alert")).toBeNull();

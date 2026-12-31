@@ -68,13 +68,15 @@ type SaveFailure = { readonly message: string; readonly code?: string };
 /**
  * The automation's flow as vertical cards (D19): the trigger, then each
  * step, with "+" insert points on the connectors and the send step last.
- * It edits the working copy only; previews and activation publish it.
+ * It edits the working copy. Only a separate activation can publish it.
  */
 export function AutomationFlowBuilder({
+  allowExecutionStateChanges = true,
   campaign,
   automation,
   data,
 }: {
+  readonly allowExecutionStateChanges?: boolean;
   readonly campaign: AdministrationCampaignDetail;
   readonly automation: AutomationDetail;
   readonly data: AutomationFlowBuilderData;
@@ -168,6 +170,7 @@ export function AutomationFlowBuilder({
       })}
     >
       <FlowToolbar
+        allowExecutionStateChanges={allowExecutionStateChanges}
         campaignId={campaign.id}
         automation={automation}
         dirty={form.formState.isDirty}
@@ -297,6 +300,7 @@ const flowSaveState = ({
  * version.
  */
 function FlowToolbar({
+  allowExecutionStateChanges,
   campaignId,
   automation,
   dirty,
@@ -305,6 +309,7 @@ function FlowToolbar({
   error,
   onDiscard,
 }: {
+  readonly allowExecutionStateChanges: boolean;
   readonly campaignId: string;
   readonly automation: AutomationDetail;
   readonly dirty: boolean;
@@ -342,22 +347,25 @@ function FlowToolbar({
                 m.emailAutomationFlowStatusArchived({}, { locale }),
               unsaved: () => m.emailAutomationFlowStatusUnsaved({}, { locale }),
               empty: () => m.emailAutomationFlowStatusEmpty({}, { locale }),
-              pending: () => (
-                <Interpolate
-                  string={m.emailAutomationFlowStatusPending({}, { locale })}
-                  mapping={{
-                    link: (
-                      <AdministrationLink
-                        href={administrationHref(
-                          "/[locale]/admin/email-campaigns/[campaignId]/preview",
-                          { campaignId }
-                        )}
-                        className="font-semibold text-burned-orange underline-offset-4 hover:underline"
-                      />
-                    ),
-                  }}
-                />
-              ),
+              pending: () =>
+                allowExecutionStateChanges ? (
+                  <Interpolate
+                    string={m.emailAutomationFlowStatusPending({}, { locale })}
+                    mapping={{
+                      link: (
+                        <AdministrationLink
+                          href={administrationHref(
+                            "/[locale]/admin/email-campaigns/[campaignId]/preview",
+                            { campaignId }
+                          )}
+                          className="font-semibold text-burned-orange underline-offset-4 hover:underline"
+                        />
+                      ),
+                    }}
+                  />
+                ) : (
+                  m.emailsLibraryDraftSaved({}, { locale })
+                ),
               published: () =>
                 m.emailAutomationFlowStatusPublished({}, { locale }),
             }[state]()}

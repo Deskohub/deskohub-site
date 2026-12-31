@@ -101,7 +101,9 @@ export async function AutomatedCampaignFrame({
                   "/[locale]/admin/email-campaigns/[campaignId]/preview",
                   params
                 ),
-                m.emailAutomationsSectionPreview,
+                allowExecutionStateChanges
+                  ? m.emailAutomationsSectionPreview
+                  : m.emailCampaignsEmailPreviewHeading,
               ],
               [
                 "runs",
