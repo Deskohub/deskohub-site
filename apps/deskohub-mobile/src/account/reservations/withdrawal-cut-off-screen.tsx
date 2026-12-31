@@ -9,6 +9,7 @@ import { useBackFallback } from "../../routing/back-fallback";
 import { Button } from "../../ui/controls";
 import { EmptyState } from "../../ui/empty-state";
 import { FocusedStatusBar } from "../../ui/focused-status-bar";
+import { ScreenShown } from "../../ui/screen-shown";
 import { color, space } from "../../ui/tokens";
 import { WithdrawalCutOffContext } from "./withdrawal-cut-off";
 import { useWithdrawalEmail } from "./withdrawal-email";
@@ -61,6 +62,7 @@ function CutOffNotice() {
       ]}
     >
       <FocusedStatusBar style="dark" />
+      <ScreenShown />
       <EmptyState
         icon={CircleAlert}
         title={title}

@@ -13,6 +13,7 @@ import { FocusedStatusBar } from "../ui/focused-status-bar";
 import { Icon } from "../ui/icon";
 import { useLiveRegionAnnouncement } from "../ui/live-announcement";
 import { LogoMark } from "../ui/logo-mark";
+import { ScreenShown } from "../ui/screen-shown";
 import { Text } from "../ui/text";
 import { color, radius, shadow, space, typeScale } from "../ui/tokens";
 import { useViewport } from "../ui/viewport";
@@ -100,6 +101,7 @@ export function AuthPhotoSheet({
   // Remounting the passkey option would interrupt an in-progress ceremony.
   return (
     <View style={[styles.page, isWide && styles.photoPage]}>
+      <ScreenShown />
       {isWide && <AuthPhotoBackdrop expanded={isExpanded} />}
       <ScrollView
         style={[styles.scroll, isWide && { marginTop: insets.top }]}

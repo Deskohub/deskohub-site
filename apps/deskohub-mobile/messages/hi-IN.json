@@ -307,6 +307,7 @@
   "update_error": "अपडेट नहीं हो सका। फिर से कोशिश करें।",
   "update_browser": "ब्राउज़र में डाउनलोड करें",
   "update_launching": "अपडेट हो रहा है…",
+  "launch_preparing": "ऐप तैयार हो रहा है…",
   "update_ready": "ऐप का अपडेट तैयार है। रीस्टार्ट करने पर यह लागू होगा।",
   "native_update_available": "ऐप का नया वर्ज़न {versionName} उपलब्ध है।",
   "update_prompt_dismiss": "अभी नहीं",

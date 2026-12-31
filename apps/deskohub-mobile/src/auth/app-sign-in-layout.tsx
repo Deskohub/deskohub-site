@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { useKeyboardResizedViewport } from "../ui/keyboard-viewport";
+import { ScreenShown } from "../ui/screen-shown";
 import { Text } from "../ui/text";
 import { color, space } from "../ui/tokens";
 
@@ -49,6 +50,7 @@ export function AppSignInLayout({
         },
       ]}
     >
+      <ScreenShown />
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"

@@ -311,6 +311,7 @@
   "update_error": "Aktualizácia sa nepodarila. Skús to znova.",
   "update_browser": "Stiahnuť v prehliadači",
   "update_launching": "Aktualizujeme…",
+  "launch_preparing": "Pripravujeme aplikáciu…",
   "update_ready": "Aktualizácia aplikácie je pripravená. Prejaví sa po reštarte.",
   "native_update_available": "K dispozícii je nová verzia aplikácie {versionName}.",
   "update_prompt_dismiss": "Teraz nie",

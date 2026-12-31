@@ -30,6 +30,7 @@ import {
   useFocusedFieldScroll,
 } from "./focused-field-scroll";
 import { LoadingIndicator } from "./loading-indicator";
+import { ScreenShown } from "./screen-shown";
 import { color, radius, shadow, space } from "./tokens";
 import { type ContentWidth, useContentColumn, useViewport } from "./viewport";
 
@@ -396,6 +397,7 @@ export function ScrollScreen({
           </View>
         </View>
       )}
+      <ScreenShown />
     </SafeAreaView>
   );
 }

@@ -1,5 +1,6 @@
 import { GoogleCalendarService } from "@deskohub/google-calendar";
 import { DiscountProviderError } from "@deskohub/workspace-domain/features/discounts/discount-provider-error";
+import type { StoredDiscountId } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import { Effect, Option, Schema } from "effect";
 import type { SalesCalendarId } from "../../shared/calendar-resource-config";
 import {
@@ -41,51 +42,43 @@ export const CalendarSalesSourceSchema = Schema.Struct({
   complete: Schema.Boolean,
 });
 
-const loadDiscountDefinitions = Effect.fn(
-  "CalendarDiscountSource.loadDiscountDefinitions"
-)((input: { readonly sales: readonly CalendarSale[] }) =>
-  DiscountDefinitionRepository.pipe(
-    Effect.flatMap((discountDefinitions) =>
-      Effect.forEach(
-        [...new Set(input.sales.map(({ discountId }) => discountId))],
-        (discountId) =>
-          discountDefinitions.loadById({ discountId }).pipe(
-            Effect.mapError(toDiscountDefinitionProviderError),
-            Effect.matchEffect({
-              onFailure: (cause) =>
-                logDiscountFailure({
-                  cause,
-                  reason: cause.reason,
-                  operation: "load_definition",
-                  provider: "calendar",
-                }).pipe(
-                  Effect.as({
-                    definition: Option.none<DiscountDefinition>(),
-                    failed: true,
-                  })
-                ),
-              onSuccess: (definition) =>
-                Effect.succeed({
-                  definition: Option.some(definition),
-                  failed: false,
-                }),
-            })
-          )
-      )
-    ),
-    Effect.map((results) => ({
-      definitions: new Map(
-        results
-          .map(({ definition }) => definition)
-          .filter(Option.isSome)
-          .map(({ value }) => [value.id, value])
-      ),
-      hasFailures: results.some(({ failed }) => failed),
-    }))
-  )
-);
+export const CalendarSalesSchema = Schema.Struct({
+  sales: Schema.Array(CalendarSaleSchema),
+  complete: Schema.Boolean,
+});
 
-export const loadCalendarSalesSource = Effect.fn("CalendarDiscountSource.load")(
+export const CalendarDefinitionsSchema = Schema.Struct({
+  definitions: Schema.Array(DiscountDefinitionSchema),
+  complete: Schema.Boolean,
+});
+
+/** A stable key even when Google changes the order or number of occurrences. */
+export const calendarDiscountIds = (sales: readonly CalendarSale[]) =>
+  [...new Set(sales.map(({ discountId }) => discountId))].sort();
+
+export const loadCalendarDefinitions = Effect.fn(
+  "CalendarDiscountSource.loadDefinitions"
+)(function* (ids: readonly StoredDiscountId[]) {
+  const repository = yield* DiscountDefinitionRepository;
+  const results = yield* Effect.forEach(ids, (discountId) =>
+    repository.loadById({ discountId }).pipe(
+      Effect.mapError(toDiscountDefinitionProviderError),
+      Effect.map(Option.some),
+      Effect.catch((cause) =>
+        logDiscountFailure({
+          cause,
+          reason: cause.reason,
+          operation: "load_definition",
+          provider: "calendar",
+        }).pipe(Effect.as(Option.none<DiscountDefinition>()))
+      )
+    )
+  );
+  const definitions = results.flatMap(Option.toArray);
+  return { definitions, complete: definitions.length === ids.length };
+});
+
+export const loadCalendarSales = Effect.fn("CalendarDiscountSource.loadSales")(
   function* (input: CalendarSalesSourceInput) {
     const calendar = yield* GoogleCalendarService;
     const events = yield* calendar
@@ -107,19 +100,37 @@ export const loadCalendarSalesSource = Effect.fn("CalendarDiscountSource.load")(
       events,
       bookingDate: input.bookingDate,
     });
-    const definitionResolution = yield* loadDiscountDefinitions({
-      sales: normalization.sales,
-    });
+    return { sales: normalization.sales, complete: !normalization.hasFailures };
+  }
+);
 
-    return {
-      sales: normalization.sales.flatMap((sale) => {
-        const definition = definitionResolution.definitions.get(
-          sale.discountId
-        );
+export const resolveCalendarSales = (
+  calendar: typeof CalendarSalesSchema.Type,
+  source: typeof CalendarDefinitionsSchema.Type
+): CalendarSalesSourceResult => {
+  const byId = new Map(
+    source.definitions.map((definition) => [definition.id, definition])
+  );
+  const sales = calendar.sales.flatMap((sale) => {
+    const definition = byId.get(sale.discountId);
+    return definition ? [{ sale, definition }] : [];
+  });
+  return {
+    sales,
+    complete:
+      calendar.complete &&
+      source.complete &&
+      sales.length === calendar.sales.length,
+  };
+};
 
-        return definition ? [{ sale, definition }] : [];
-      }),
-      complete: !normalization.hasFailures && !definitionResolution.hasFailures,
-    } satisfies CalendarSalesSourceResult;
+/** Live reads for affirmation and for websites using the original RPC. */
+export const loadCalendarSalesSource = Effect.fn("CalendarDiscountSource.load")(
+  function* (input: CalendarSalesSourceInput) {
+    const calendar = yield* loadCalendarSales(input);
+    const definitions = yield* loadCalendarDefinitions(
+      calendarDiscountIds(calendar.sales)
+    );
+    return resolveCalendarSales(calendar, definitions);
   }
 );

@@ -87,7 +87,18 @@ test("the cookie banner leaves an open booking calendar open on a first visit", 
 }) => {
   await preparePublicLegalBrowser(context);
   // The banner waits for the session, so holding the answer opens the
-  // calendar first.
+  // calendar first. It gives up after five seconds, which a slow page can
+  // exceed, so that one timer is put off past the end of the test.
+  await page.addInitScript((putOffMs) => {
+    window.setTimeout = new Proxy(window.setTimeout, {
+      apply: (setTimer, self, [handler, delay, ...values]) =>
+        Reflect.apply(setTimer, self, [
+          handler,
+          delay === 5000 ? putOffMs : delay,
+          ...values,
+        ]),
+    });
+  }, workspaceE2ETimeouts.browserNavigation);
   const session = Promise.withResolvers<void>();
   await page.route("**/api/auth/get-session*", async (route) => {
     await session.promise;
