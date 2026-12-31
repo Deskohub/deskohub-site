@@ -277,7 +277,7 @@ const prepareCustomers = async (
   const { recordNextCache } = await import(
     "@/shared/testing/next-cache-recorder.test-utils"
   );
-  const { module: nextCache } = recordNextCache();
+  const { module: nextCache, calls: cacheCalls } = recordNextCache();
   lifetime.defer(() => {
     mock.module("next/cache", () => cache);
   });
@@ -509,6 +509,7 @@ const prepareCustomers = async (
     withFrontend,
     websiteInvalidations,
     revalidatedPaths,
+    cacheCalls,
     countToolCalls: () => toolCalls,
     checkIsolation: () => {
       expect(records.reads).toEqual(versions);
