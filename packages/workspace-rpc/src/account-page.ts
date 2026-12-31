@@ -175,6 +175,18 @@ export const AccountPageRequest = Schema.Struct({
   referralCode: Schema.optionalKey(Schema.String),
 });
 
+/**
+ * The customer's assistant-connection session state, without exposing identity
+ * or profile fields. Operational failures answer with `AccountAccessRefused`.
+ */
+export const AccountAgentSession = Schema.Literals([
+  "signed-out",
+  "signed-in",
+  "deletion-pending",
+]);
+
+export type AccountAgentSession = typeof AccountAgentSession.Type;
+
 /** Authenticate the API host before CallerContext reads the customer's session. */
 export class RequireAccountPageHost extends RpcMiddleware.Service<RequireAccountPageHost>()(
   "@deskohub/workspace-rpc/RequireAccountPageHost",
@@ -187,6 +199,12 @@ export class AccountPageRpcs extends RpcGroup.make(
   Rpc.make("Account.page", {
     payload: AccountPageRequest,
     success: Mutation(AccountPage),
+    error: AccountAccessRefused,
+  }),
+  // Installed-only read-only session check for assistant connect and consent
+  // pages: preserves deletion-pending and operational failures distinctly.
+  Rpc.make("Account.agentSession", {
+    success: AccountAgentSession,
     error: AccountAccessRefused,
   })
 )

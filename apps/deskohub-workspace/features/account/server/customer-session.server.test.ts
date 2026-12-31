@@ -2,8 +2,10 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { DotyposService } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
+  AccountPageRpcHandlers,
   AccountRpcHandlers,
   CallerContextLive,
   RequireCustomerLive,
@@ -14,9 +16,11 @@ import {
   databasePostgresLayer,
 } from "@deskohub/workspace-backend/db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
+import { ContainerAccountReaders } from "@deskohub/workspace-backend/features/account/auth/container-auth";
 import type { AuthoritySession } from "@deskohub/workspace-backend/features/account/auth/customer-account-session";
 import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
+import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import {
   backendRevisionHeader,
@@ -24,11 +28,22 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import {
+  AccountPageRpcs,
   AccountRpcs,
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
 import { APIError } from "better-auth";
-import { Effect, Fiber, Layer, Logger, Predicate, Redacted } from "effect";
+import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
+import {
+  Cause,
+  ConfigProvider,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Predicate,
+  Redacted,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { RpcServer } from "effect/rpc";
 import { SqlClient } from "effect/sql";
@@ -143,16 +158,17 @@ mock.module("@/features/mobile-distribution/install-bar", () => ({
 const { SignedInInstallBar } = await import(
   "@/features/mobile-distribution/signed-in-install-bar"
 );
+const { readCustomerAgentSession } = await import(
+  "@/features/account/components/customer-agent-session.server"
+);
 const { isCustomerSignedIn } = await import("./customer-session.server");
 const { openBootSession, disposables } = requestFixtures();
 const workspaceLogs = captureWorkspaceLogs();
 
-const reportedReadFailures = () =>
+const reportedReadFailures = (code = "account.session.signed-in.read") =>
   workspaceLogs
     .records()
-    .filter((record) =>
-      JSON.stringify(record).includes("account.session.signed-in.read")
-    );
+    .filter((record) => JSON.stringify(record).includes(code));
 
 const withRequestHeaders = <A>(
   headers: Headers | (() => Promise<Headers>),
@@ -163,7 +179,7 @@ const withRequestHeaders = <A>(
     run
   );
 
-// A pool that never connects: Account.isSignedIn never touches the database.
+// A pool that never connects: neither session read should touch the accounts database.
 const untouchedDatabase = Layer.merge(
   Layer.effect(
     WorkspaceDatabase,
@@ -188,6 +204,7 @@ const untouchedDatabase = Layer.merge(
 interface InstalledAccountApiOptions {
   readonly getSession: (headers: Headers) => Promise<AuthoritySession>;
   readonly review?: boolean;
+  readonly reviewFails?: boolean;
 }
 
 const serveInstalledAccountApi = (
@@ -196,10 +213,12 @@ const serveInstalledAccountApi = (
 ) => {
   const forwardedCookies: Array<string | null> = [];
   const rawResponses: string[] = [];
+  const env = apiEnv(expected);
   const handlersLayer = Layer.mergeAll(
     AccountRpcHandlers,
-    CallerContextLive,
     RequireCustomerLive,
+    AccountPageRpcHandlers,
+    CallerContextLive,
     WorkspaceRpcSerialization,
     Logger.layer([])
   ).pipe(
@@ -213,20 +232,43 @@ const serveInstalledAccountApi = (
           },
         }),
         Layer.mock(ReviewAccounts)({
-          isReviewAccount: () => Effect.succeed(options.review ?? false),
-        })
+          isReviewAccount: () =>
+            options.reviewFails
+              ? Effect.fail(
+                  new EffectDrizzleQueryError({
+                    query: "select 1",
+                    params: [],
+                    cause: Cause.fail(
+                      new Error("Synthetic review lookup failure")
+                    ),
+                  })
+                )
+              : Effect.succeed(options.review ?? false),
+        }),
+        Layer.succeed(ContainerAccountReaders, null),
+        previewExternalProviders({
+          binding: bindingFor(expected),
+          role: "api",
+          dotypos: Layer.mock(DotyposService)({}),
+        }),
+        ConfigProvider.layer(
+          ConfigProvider.fromEnvRecord({
+            ...env,
+            DATABASE_URL: syntheticDatabaseUrl,
+          })
+        )
       )
     )
   );
   const routes = previewApiRoutes(
     {
       expected,
-      env: apiEnv(expected),
+      env,
       databaseUrl: Redacted.make(syntheticDatabaseUrl),
     },
     (path) =>
       RpcServer.layerHttp({
-        group: AccountRpcs,
+        group: AccountRpcs.merge(AccountPageRpcs),
         path,
         protocol: "http",
         disableFatalDefects: true,
@@ -776,3 +818,485 @@ test("memoizes isCustomerSignedIn per React request across header, install bar, 
   expect(preview.accountApi.forwardedCookies).toHaveLength(2);
   expect(localGetSession).not.toHaveBeenCalled();
 });
+
+test("uses local customer authentication for assistant sessions outside previews", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+  await expect(
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      readCustomerAgentSession("account.agent-connect")
+    )
+  ).resolves.toBe("signed-in");
+  expect(localGetSession).toHaveBeenCalledTimes(1);
+
+  localGetSessionImpl = async () => ({
+    user: { ...verifiedUser, deletionRequestedAt: new Date(0) },
+  });
+  await expect(
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      readCustomerAgentSession("account.agent-consent")
+    )
+  ).resolves.toBe("deletion-pending");
+
+  localGetSessionImpl = async () => ({
+    user: { ...verifiedUser, emailVerified: false },
+  });
+  await expect(
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      readCustomerAgentSession("account.agent-connect")
+    )
+  ).resolves.toBe("signed-out");
+
+  localGetSessionImpl = async () => null;
+  await expect(
+    withRequestHeaders(new Headers(), () =>
+      readCustomerAgentSession("account.agent-connect")
+    )
+  ).resolves.toBe("signed-out");
+
+  localGetSessionImpl = async () => {
+    throw new Error("Local authority failed");
+  };
+  await expect(
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      readCustomerAgentSession("account.agent-connect")
+    )
+  ).resolves.toBe("unavailable");
+  expect(
+    reportedReadFailures("customer_agent_session_unavailable")
+  ).toHaveLength(1);
+});
+
+test("asks the installed preview API for signed-in state, forwarding only the session cookie without local reads or PII", async () => {
+  // Local authority disagrees (anonymous) while installed API has a verified user.
+  localGetSessionImpl = async () => null;
+  const preview = await openInstalledAccountPreview(own, {
+    getSession: async (headers) =>
+      headers.get("cookie") === sessionCookie ? { user: verifiedUser } : null,
+  });
+
+  const state = await withPreviewFrontendSession(
+    preview.session,
+    new Request(`${preview.origin}/en-US/auth/connect`),
+    () =>
+      withRequestHeaders(new Headers({ cookie: noisyCookies }), () =>
+        readCustomerAgentSession("account.agent-connect")
+      )
+  );
+
+  expect(state).toBe("signed-in");
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(preview.accountApi.forwardedCookies).toEqual([sessionCookie]);
+  expect(preview.world.envelopes.map(({ method }) => method)).toEqual([
+    "GET",
+    "POST",
+  ]);
+  expect(
+    preview.world.envelopes.every(
+      (e) => e.bound && e.authorized && e.privateRequest
+    )
+  ).toBe(true);
+  expect(preview.accountApi.rawResponses).toHaveLength(1);
+  const [wireBody] = preview.accountApi.rawResponses;
+  expect(wireBody).not.toContain(verifiedUser.email);
+  expect(wireBody).not.toContain(verifiedUser.id);
+  expect(wireBody).not.toContain(verifiedUser.name);
+});
+
+test("isolates agent session state across two installed preview deployments", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+  const ownPreview = await openInstalledAccountPreview(own, {
+    getSession: async (headers) =>
+      headers.get("cookie") === sessionCookie
+        ? { user: { ...verifiedUser, deletionRequestedAt: new Date(0) } }
+        : null,
+  });
+  const siblingPreview = await openInstalledAccountPreview(sibling, {
+    getSession: async (headers) =>
+      headers.get("cookie") === otherSessionCookie
+        ? { user: verifiedUser }
+        : null,
+  });
+
+  const [ownState, siblingState] = await Promise.all([
+    withPreviewFrontendSession(
+      ownPreview.session,
+      new Request(`${ownPreview.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    ),
+    withPreviewFrontendSession(
+      siblingPreview.session,
+      new Request(`${siblingPreview.origin}/cs-CZ/auth/consent`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-consent")
+        )
+    ),
+  ]);
+
+  expect(ownState).toBe("deletion-pending");
+  expect(siblingState).toBe("signed-out");
+  expect(localGetSession).not.toHaveBeenCalled();
+});
+
+test("preserves deletion-pending, review, unverified, and stale semantics on installed preview without falling back locally", async () => {
+  // Local authority always reports signed in so any fallback would mask preview state.
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+
+  const deletionPreview = await openInstalledAccountPreview(own, {
+    getSession: async () => ({
+      user: { ...verifiedUser, deletionRequestedAt: new Date(0) },
+    }),
+  });
+  await expect(
+    withPreviewFrontendSession(
+      deletionPreview.session,
+      new Request(`${deletionPreview.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("deletion-pending");
+
+  const reviewPreview = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+    review: true,
+  });
+  await expect(
+    withPreviewFrontendSession(
+      reviewPreview.session,
+      new Request(`${reviewPreview.origin}/cs-CZ/auth/consent`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-consent")
+        )
+    )
+  ).resolves.toBe("signed-in");
+
+  const unverifiedPreview = await openInstalledAccountPreview(own, {
+    getSession: async () => ({
+      user: { ...verifiedUser, emailVerified: false },
+    }),
+  });
+  await expect(
+    withPreviewFrontendSession(
+      unverifiedPreview.session,
+      new Request(`${unverifiedPreview.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("signed-out");
+
+  const stalePreview = await openInstalledAccountPreview(own, {
+    getSession: async () => null,
+  });
+  await expect(
+    withPreviewFrontendSession(
+      stalePreview.session,
+      new Request(`${stalePreview.origin}/cs-CZ/auth/consent`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-consent")
+        )
+    )
+  ).resolves.toBe("signed-out");
+
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(reportedReadFailures("customer_agent_session_unavailable")).toEqual(
+    []
+  );
+});
+
+test("treats guests without a session cookie as signed out under installed preview without calling the API or local auth", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+  const preview = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+
+  for (const cookieHeader of ["", "guest=synthetic; NEXT_LOCALE=cs-CZ"]) {
+    const state = await withPreviewFrontendSession(
+      preview.session,
+      new Request(`${preview.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(
+          cookieHeader ? new Headers({ cookie: cookieHeader }) : new Headers(),
+          () => readCustomerAgentSession("account.agent-connect")
+        )
+    );
+    expect(state).toBe("signed-out");
+  }
+
+  expect(preview.world.envelopes).toEqual([]);
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(reportedReadFailures("customer_agent_session_unavailable")).toEqual(
+    []
+  );
+});
+
+test("fails closed as unavailable with no local fallback on API errors, inactive scopes, stale revisions, unsupported methods, or missing headers", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+
+  // 1. Throwing session authority on installed API
+  const throwingSession = await openInstalledAccountPreview(own, {
+    getSession: async () => {
+      throw new Error("Synthetic session read failure");
+    },
+  });
+  await expect(
+    withPreviewFrontendSession(
+      throwingSession.session,
+      new Request(`${throwingSession.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("unavailable");
+
+  // 2. Denied Better Auth APIError on installed API
+  const deniedSession = await openInstalledAccountPreview(own, {
+    getSession: async () => {
+      throw new APIError("FORBIDDEN", { code: "DENIED" });
+    },
+  });
+  await expect(
+    withPreviewFrontendSession(
+      deniedSession.session,
+      new Request(`${deniedSession.origin}/cs-CZ/auth/consent`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-consent")
+        )
+    )
+  ).resolves.toBe("unavailable");
+
+  // 3. Failing review lookup on installed API
+  const reviewFailure = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+    reviewFails: true,
+  });
+  await expect(
+    withPreviewFrontendSession(
+      reviewFailure.session,
+      new Request(`${reviewFailure.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("unavailable");
+
+  // 4. Mid-closed installed session
+  const midClosed = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  await withPreviewFrontendSession(
+    midClosed.session,
+    new Request(`${midClosed.origin}/cs-CZ/auth/connect`),
+    async () => {
+      await midClosed.close();
+      await expect(
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+      ).resolves.toBe("unavailable");
+    }
+  );
+  expect(midClosed.world.envelopes).toEqual([]);
+
+  // 5. Escaped callback after scope closes
+  const escaped = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  let runAfterScope: (() => Promise<string>) | undefined;
+  await withPreviewFrontendSession(
+    escaped.session,
+    new Request(`${escaped.origin}/cs-CZ/auth/connect`),
+    async () => {
+      const gate = Promise.withResolvers<void>();
+      const pending = gate.promise.then(() =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+      );
+      runAfterScope = () => {
+        gate.resolve();
+        return pending;
+      };
+    }
+  );
+  expect(await runAfterScope?.()).toBe("unavailable");
+  expect(escaped.world.envelopes).toEqual([]);
+
+  // 6. Denied identity provider
+  const deniedProvider = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  deniedProvider.world.provider.enabled = false;
+  await expect(
+    withPreviewFrontendSession(
+      deniedProvider.session,
+      new Request(`${deniedProvider.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("unavailable");
+
+  // 7. Stale / mismatched revision header on RPC response
+  const staleRevision = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  const realAnswer = staleRevision.world.provider.answer;
+  staleRevision.world.provider.answer = async (request) => {
+    const response = await realAnswer(request);
+    if (request.method !== "POST") return response;
+    const tampered = new Headers(response.headers);
+    tampered.set(backendRevisionHeader, "0".repeat(40));
+    tampered.set(
+      previewGenerationHeader,
+      response.headers.get(previewGenerationHeader) ?? ""
+    );
+    return new Response(response.body, {
+      status: response.status,
+      headers: tampered,
+    });
+  };
+  await expect(
+    withPreviewFrontendSession(
+      staleRevision.session,
+      new Request(`${staleRevision.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("unavailable");
+
+  // 8. Missing / unsupported RPC method on installed API (only serves EmailPreferencesRpcs)
+  const records = recordsFor(bindingFor(own));
+  const unsupportedWorld = bootWorld(own, records);
+  const { session: unsupportedSession } = await openBootSession(
+    unsupportedWorld,
+    unsupportedWorld.dependencies,
+    conflictingAmbientConfig
+  );
+  await expect(
+    withPreviewFrontendSession(
+      unsupportedSession,
+      new Request(`${originOf(own)}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("unavailable");
+
+  // 9. HTTP 500 from installed API
+  const failingApi = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  const baseAnswer = failingApi.world.provider.answer;
+  failingApi.world.provider.answer = (request) =>
+    request.method === "POST"
+      ? Promise.resolve(new Response("boom", { status: 500 }))
+      : baseAnswer(request);
+  await expect(
+    withPreviewFrontendSession(
+      failingApi.session,
+      new Request(`${failingApi.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("unavailable");
+
+  // 10. Request headers unavailable inside installed preview
+  const missingHeaders = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  await expect(
+    withPreviewFrontendSession(
+      missingHeaders.session,
+      new Request(`${missingHeaders.origin}/cs-CZ/auth/connect`),
+      () =>
+        withRequestHeaders(
+          () => Promise.reject(new Error("Synthetic missing headers")),
+          () => readCustomerAgentSession("account.agent-connect")
+        )
+    )
+  ).resolves.toBe("unavailable");
+
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(
+    reportedReadFailures("customer_agent_session_unavailable").length
+  ).toBeGreaterThanOrEqual(10);
+  expect(
+    JSON.stringify(reportedReadFailures("customer_agent_session_unavailable"))
+  ).not.toContain(sessionCookie);
+  expect(
+    JSON.stringify(reportedReadFailures("customer_agent_session_unavailable"))
+  ).not.toContain(verifiedUser.email);
+});
+
+test("times out a stalled installed preview API at its deadline and answers unavailable without local fallback", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+  const stalled = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  const posted = Promise.withResolvers<void>();
+  const baseAnswer = stalled.world.provider.answer;
+  stalled.world.provider.answer = (request) => {
+    if (request.method !== "POST") return baseAnswer(request);
+    posted.resolve();
+    return new Promise<Response>(() => {});
+  };
+
+  // Keep the real page fallback runner. Advance only this request's clock and
+  // only once the authenticated call has reached the stalled API.
+  const runtime = await import("@/shared/backend/workspace-effect");
+  const run = runtime.runWorkspaceEffectOrElse;
+  const timed = spyOn(
+    runtime,
+    "runWorkspaceEffectOrElse"
+  ).mockImplementationOnce(
+    (operation, options) =>
+      <A, E>(effect: Effect.Effect<A, E>) =>
+        run(
+          operation,
+          options
+        )(
+          Effect.gen(function* () {
+            const pending = yield* Effect.forkChild(effect);
+            yield* Effect.promise(() => posted.promise);
+            yield* TestClock.adjust("2999 millis");
+            expect(pending.pollUnsafe()).toBeUndefined();
+            yield* TestClock.adjust("1 millis");
+            return yield* Fiber.join(pending);
+          }).pipe(Effect.provide(TestClock.layer()))
+        )
+  );
+
+  workspaceLogs.reset();
+  const state = await withPreviewFrontendSession(
+    stalled.session,
+    new Request(`${stalled.origin}/cs-CZ/auth/connect`),
+    () =>
+      withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+        readCustomerAgentSession("account.agent-connect")
+      )
+  ).finally(() => timed.mockRestore());
+
+  expect(state).toBe("unavailable");
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(
+    reportedReadFailures("customer_agent_session_unavailable")
+  ).toHaveLength(1);
+}, 10_000);

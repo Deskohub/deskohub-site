@@ -293,6 +293,7 @@ const baseline: Readonly<Record<string, string>> = {
 
 const requestId = "17";
 const streamTag = "EdgeGateway.forwardStream";
+const agentSessionTag = "Account.agentSession";
 const webhookAttempt = {
   id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
   workspaceReservationId: "72823c14-d2de-4a19-94ec-8b70ad590242",
@@ -2698,6 +2699,7 @@ const successValues = {
   ],
   "Account.savedLocalePreference": ["en-US", null],
   "Account.isSignedIn": [true, false],
+  [agentSessionTag]: ["signed-out", "signed-in", "deletion-pending"],
   "Account.page": [
     { result: { kind: "unauthenticated" }, invalidated: [] },
     { result: { kind: "unavailable" }, invalidated: [] },
@@ -4093,6 +4095,7 @@ const getCallSample = (tag: string) => {
     case "Account.customerLink":
     case "Account.isSignedIn":
     case "Account.savedLocalePreference":
+    case agentSessionTag:
       return {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
@@ -4869,7 +4872,7 @@ const getSamples = Effect.gen(function* () {
   const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
 
   for (const [tag, successes] of Object.entries(successValues)) {
-    if (tag === streamTag) continue;
+    if (tag === streamTag || tag === agentSessionTag) continue;
     const rpc = WorkspaceRpcs.requests.get(tag);
     if (!rpc) throw new Error(`Missing RPC: ${tag}`);
     const protectedRead =
@@ -5916,6 +5919,125 @@ test.each([
     expect<unknown>(readOlder(tag, "success", bytes)).toEqual(recorded);
   }
 );
+
+describe("Account.agentSession SchemaBinary contract", () => {
+  test("round-trips request, state literals, and refusals without touching recorded baselines", () => {
+    const rpc = WorkspaceRpcs.requests.get(agentSessionTag);
+    if (!rpc) throw new Error("Missing Account.agentSession RPC");
+    const { makeUnsafe, codecFor } = Effect.runSync(
+      RpcSerialization.RpcSerialization.pipe(
+        Effect.provide(WorkspaceRpcSerialization)
+      )
+    );
+    const encode = <
+      S extends Schema.Top & { readonly EncodingServices: never },
+    >(
+      schema: S
+    ) => Schema.encodeUnknownSync(codecFor(schema));
+    const decode = <
+      S extends Schema.Top & { readonly DecodingServices: never },
+    >(
+      schema: S
+    ) => Schema.decodeUnknownSync(codecFor(schema));
+    const frame = (value: BinaryEnvelope) => binary(makeUnsafe().encode(value));
+    const decodeFrame = (bytes: Uint8Array) => {
+      const parser = makeUnsafe();
+      const midpoint = Math.floor(bytes.length / 2);
+      const frames = [
+        ...parser.decode(bytes.subarray(0, midpoint)),
+        ...parser.decode(bytes.subarray(midpoint)),
+      ];
+      expect(frames).toHaveLength(1);
+      const message = Schema.decodeUnknownSync(RpcMessage.EncodedSchema)(
+        frames[0]
+      );
+      if (message._tag === "Request") {
+        expect(
+          Schema.decodeUnknownSync(CallerHeaders)(
+            Headers.fromInput(message.headers)
+          )
+        ).toEqual({
+          ...baselineHeaders,
+          "x-deskohub-user-agent": Option.getOrThrow(caller.userAgent),
+        });
+        return {
+          ...message,
+          payload: decode(rpc.payloadSchema)(message.payload),
+        };
+      }
+      if (message._tag !== "Exit") throw new Error("Expected an exit frame");
+      const exit = decode(Rpc.exitSchema(rpc))(message.exit);
+      return {
+        _tag: message._tag,
+        requestId: message.requestId,
+        exit: Exit.isSuccess(exit)
+          ? { _tag: "Success", value: exit.value }
+          : {
+              _tag: "Failure",
+              error: Option.getOrThrow(Cause.findErrorOption(exit.cause))._tag,
+            },
+      };
+    };
+
+    const payloadBytes = binary(encode(rpc.payloadSchema)(undefined));
+    expect(decode(rpc.payloadSchema)(payloadBytes)).toBeUndefined();
+
+    const candidateHeaders = Object.entries(
+      Effect.runSync(encodeCallerHeaders(caller))
+    );
+    const requestFrameBytes = frame({
+      _tag: "Request",
+      id: requestId,
+      tag: agentSessionTag,
+      headers: candidateHeaders,
+      payload: payloadBytes,
+    });
+    expect(decodeFrame(requestFrameBytes)).toEqual({
+      _tag: "Request",
+      id: requestId,
+      tag: agentSessionTag,
+      headers: Object.entries(baselineHeaders),
+      payload: undefined,
+    });
+
+    for (const state of successValues[agentSessionTag]) {
+      const encoded = binary(encode(rpc.successSchema)(state));
+      expect(decode(rpc.successSchema)(encoded)).toBe(state);
+      const exitBytes = frame({
+        _tag: "Exit",
+        requestId,
+        exit: binary(encode(Rpc.exitSchema(rpc))(Exit.succeed(state))),
+      });
+      expect(decodeFrame(exitBytes)).toEqual({
+        _tag: "Exit",
+        requestId,
+        exit: { _tag: "Success", value: state },
+      });
+    }
+
+    expect(() =>
+      Schema.decodeUnknownSync(rpc.successSchema)("unavailable")
+    ).toThrow();
+
+    for (const [schema, error] of [
+      [rpc.errorSchema, new AccountAccessRefused({ reason: "unavailable" })],
+      [InvalidCallerHeaders, new InvalidCallerHeaders()],
+    ] as const) {
+      const encoded = binary(encode(schema)(error));
+      expect(errorFields(decode(schema)(encoded))).toEqual(errorFields(error));
+      const exitBytes = frame({
+        _tag: "Exit",
+        requestId,
+        exit: binary(encode(Rpc.exitSchema(rpc))(Exit.fail(error))),
+      });
+      expect(decodeFrame(exitBytes)).toEqual({
+        _tag: "Exit",
+        requestId,
+        exit: { _tag: "Failure", error: error._tag },
+      });
+    }
+  });
+});
 
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {

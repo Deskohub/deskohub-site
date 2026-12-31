@@ -14,6 +14,7 @@ export {
   AccountDataExportUnavailable,
 } from "./account-data-export";
 export {
+  AccountAgentSession,
   type AccountPage,
   AccountPageRequest,
   AccountPageRpcs,

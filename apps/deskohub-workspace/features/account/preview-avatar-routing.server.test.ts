@@ -101,6 +101,8 @@ const openPreviewWithAccountApi = async (
   let pageAnswer: AccountPage = { kind: "unavailable" };
 
   const handlers = AccountPageRpcs.toLayer({
+    "Account.agentSession": () =>
+      Effect.die("Unexpected assistant session read"),
     "Account.page": () =>
       Effect.succeed({
         result: pageAnswer,

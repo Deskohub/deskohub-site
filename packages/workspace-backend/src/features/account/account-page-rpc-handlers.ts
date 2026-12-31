@@ -3,6 +3,7 @@ import { Layer } from "effect";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { readAccountPage } from "./account-page-read";
 import { orAccountAccessRefused } from "./account-rpc-handlers";
+import { readAgentSession } from "./agent-session-read";
 import { accountPageHost } from "./profile-host";
 
 // Account loading can link the session's account or retry a referral.
@@ -13,5 +14,6 @@ export const AccountPageRpcHandlers = AccountPageRpcs.toLayer(
       collectCacheInvalidation(readAccountPage(request)).pipe(
         orAccountAccessRefused
       ),
+    "Account.agentSession": () => readAgentSession.pipe(orAccountAccessRefused),
   })
 ).pipe(Layer.merge(accountPageHost));

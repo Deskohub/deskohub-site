@@ -8,7 +8,10 @@ export type AccountJourneys = {
     | "account.startSavedCardEnrollment"
     | "account.verifySavedCardEnrollment";
   "customer.paymentMethods.remove": "account.removeSavedCard";
-  "customer.session.read": "auth.getSession" | "Account.isSignedIn";
+  "customer.session.read":
+    | "auth.getSession"
+    | "Account.isSignedIn"
+    | "Account.agentSession";
   "customer.session.signIn": "auth.googleSignInStatus";
   "customer.session.signOut": "auth.signOut";
   "customer.profile.read":
