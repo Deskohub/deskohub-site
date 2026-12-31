@@ -221,6 +221,8 @@ export const runCheckoutAction = <A>(
   path:
     | "/account"
     | "/admin/administrators"
+    | "/admin/email-campaigns"
+    | "/admin/email-audiences"
     | "/admin/email-campaigns/library"
     | "/admin/access-codes"
     | "/admin/customers"

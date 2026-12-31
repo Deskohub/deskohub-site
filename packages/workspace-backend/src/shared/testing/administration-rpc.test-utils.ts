@@ -5,6 +5,7 @@ import {
   RequireAdministratorLive,
   WorkspaceSessionAuthority,
 } from "../../features/account/auth/rpc-session";
+import { AdministrationAccessRpcHandlers } from "../../features/administrators/administration-access-rpc-handlers";
 import { AccountRoleGrants } from "../../features/administrators/backend/account-role-grants.service";
 import { ReviewAccounts } from "../../features/review-accounts/backend/review-accounts.repository";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
@@ -32,6 +33,12 @@ export const recordAdministratorAccess = (
     WorkspaceSessionAuthority["Service"]["getSession"]
   >[0]["query"][] = [];
   const actionLog = inMemoryAdministrationActionLog();
+  const grants = Layer.mock(AccountRoleGrants)({
+    has: (key) => {
+      grantLookups.push(key);
+      return options.hasGrant?.(key) ?? Effect.succeed(true);
+    },
+  });
   const layer = Layer.merge(RequireAdministratorLive, CallerContextLive).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -46,15 +53,20 @@ export const recordAdministratorAccess = (
           isReviewAccount: () =>
             options.isReviewAccount?.() ?? Effect.succeed(false),
         }),
-        Layer.mock(AccountRoleGrants)({
-          has: (key) => {
-            grantLookups.push(key);
-            return options.hasGrant?.(key) ?? Effect.succeed(true);
-          },
-        }),
+        grants,
         actionLog.layer
       )
     )
   );
-  return { layer, forwardedCookies, grantLookups, sessionQueries, actionLog };
+  const currentAccess = AdministrationAccessRpcHandlers.pipe(
+    Layer.provide(grants)
+  );
+  return {
+    layer,
+    currentAccess,
+    forwardedCookies,
+    grantLookups,
+    sessionQueries,
+    actionLog,
+  };
 };

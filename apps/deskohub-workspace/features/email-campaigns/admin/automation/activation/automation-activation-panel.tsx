@@ -20,12 +20,14 @@ import {
  * or superseded dry run's notice, and the dry run and Activate buttons.
  */
 export function AutomationActivationPanel({
+  allowExecutionControls,
   automation,
   locale,
   settled,
 }: {
   readonly automation: AutomationDetail;
   readonly locale: Locale;
+  readonly allowExecutionControls: boolean;
   /** The failed or superseded dry run the page shows instead of results. */
   readonly settled: AutomationDryRun | undefined;
 }) {
@@ -38,9 +40,28 @@ export function AutomationActivationPanel({
           { locale }
         )
       : "";
+  // A paired preview may have saved results, but no worker to run or publish a forecast.
+  if (!allowExecutionControls && settled) {
+    return (
+      <AdministrationAlert
+        status={settled.status === "failed" ? "error" : "warning"}
+      >
+        {settled.status === "failed"
+          ? m.emailAutomationActivationJobFailed({}, { locale })
+          : m.emailAutomationActivationRequired({}, { locale })}
+      </AdministrationAlert>
+    );
+  }
   return (
     <>
-      <p className="sr-only" role="status">
+      <p
+        className={
+          allowExecutionControls || activation._tag !== "Ready"
+            ? "sr-only"
+            : "text-sm"
+        }
+        role="status"
+      >
         {running
           ? progress
           : {
@@ -65,12 +86,16 @@ export function AutomationActivationPanel({
             progress={progress}
           />
         )}
-        <ActivationReadiness automation={automation} locale={locale} />
-        <AutomationPreviewControls
-          automation={automation}
-          locale={locale}
-          settled={settled}
-        />
+        {(allowExecutionControls || activation._tag === "Published") && (
+          <ActivationReadiness automation={automation} locale={locale} />
+        )}
+        {(allowExecutionControls || automation.status === "archived") && (
+          <AutomationPreviewControls
+            automation={automation}
+            locale={locale}
+            settled={settled}
+          />
+        )}
       </div>
     </>
   );

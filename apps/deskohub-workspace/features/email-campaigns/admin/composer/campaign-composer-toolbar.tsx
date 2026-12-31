@@ -125,6 +125,7 @@ export function AutomatedEmailBar({
  */
 export function ComposerPageHeader({
   adminInbox,
+  allowSending = true,
   campaign,
   delivery,
   locale,
@@ -134,6 +135,8 @@ export function ComposerPageHeader({
   unsavedChanges,
 }: {
   readonly adminInbox: string | null;
+  /** Presentation toggle for one-off test-send and send controls. Grants no authority. */
+  readonly allowSending?: boolean;
   readonly campaign: CampaignComposerCampaign | undefined;
   readonly delivery: CampaignDelivery;
   readonly locale: Locale;
@@ -171,6 +174,7 @@ export function ComposerPageHeader({
           {savedOnce && (
             <CampaignSendControls
               adminInbox={adminInbox}
+              allowSending={allowSending}
               campaignId={savedOnce.id}
               contentLocales={savedOnce.contentLocales}
               unsavedChanges={unsavedChanges}

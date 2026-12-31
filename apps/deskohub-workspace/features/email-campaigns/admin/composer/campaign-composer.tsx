@@ -75,6 +75,7 @@ export type CampaignComposerCampaign = {
 
 export function CampaignComposer({
   adminInbox,
+  allowSending = true,
   audiences,
   campaign,
   initialFields,
@@ -82,6 +83,8 @@ export function CampaignComposer({
   templates,
 }: {
   readonly adminInbox: string | null;
+  /** Presentation toggle for one-off test-send and send controls. Grants no authority. */
+  readonly allowSending?: boolean;
   readonly audiences: readonly AudienceOption[];
   readonly campaign: CampaignComposerCampaign | undefined;
   readonly initialFields: CampaignComposerFields;
@@ -205,6 +208,7 @@ export function CampaignComposer({
       ) : (
         <ComposerPageHeader
           adminInbox={adminInbox}
+          allowSending={allowSending}
           campaign={campaign}
           delivery={delivery}
           locale={routeLocale}

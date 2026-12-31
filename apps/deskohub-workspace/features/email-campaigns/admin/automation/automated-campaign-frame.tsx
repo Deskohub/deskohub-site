@@ -10,6 +10,7 @@ import { m } from "@/features/administration/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { Badge } from "@/shared/components/ui/badge";
 import { cn } from "@/shared/utils";
+import { areCampaignExecutionControlsAvailable } from "../installed-campaign-controls.server";
 import { AutomationLifecycleActions } from "./activation/automation-lifecycle-actions";
 import { AutomationStateNotice } from "./activation/automation-state-notice";
 import type { AutomatedCampaign } from "./automated-campaign.server";
@@ -32,10 +33,16 @@ export async function AutomatedCampaignFrame({
 }) {
   const locale = await getRequestLocale();
   const params = { campaignId: campaign.id };
+  const allowExecutionStateChanges = areCampaignExecutionControlsAvailable();
   return (
     <AdministrationPage>
       <AdministrationPageHeader
-        actions={<AutomationLifecycleActions automation={automation} />}
+        actions={
+          <AutomationLifecycleActions
+            allowExecutionStateChanges={allowExecutionStateChanges}
+            automation={automation}
+          />
+        }
         eyebrow={m.emailAutomationsEyebrow({}, { locale })}
         title={campaign.title}
       />

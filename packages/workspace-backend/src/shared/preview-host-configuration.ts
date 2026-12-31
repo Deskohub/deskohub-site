@@ -1,8 +1,9 @@
-import { Context, Option } from "effect";
+import { Context, Effect, Option } from "effect";
 import { PreviewTaskPublication } from "./backend/queue/preview-task-publication";
 import {
   type Configuration,
   explicitConfiguration,
+  inheritedConfiguration,
 } from "./env/inherited-configuration";
 import { PreviewExternalProviders } from "./preview-external-providers";
 
@@ -21,3 +22,18 @@ export const previewHostConfiguration = (
 
   return explicitConfiguration(services);
 };
+
+/**
+ * Carry the host's provider choices into work that connects later. An
+ * incomplete preview keeps its markers and never inherits process settings.
+ */
+export const inheritedProviderHost = Effect.gen(function* () {
+  const services = yield* Effect.context<never>();
+  const configuration =
+    previewHostConfiguration(services) ?? (yield* inheritedConfiguration);
+  const providers = Context.pick(
+    PreviewExternalProviders,
+    PreviewTaskPublication
+  )(services);
+  return { configuration, providers };
+});

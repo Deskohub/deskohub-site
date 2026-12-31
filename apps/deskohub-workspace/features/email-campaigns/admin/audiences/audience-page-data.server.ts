@@ -3,10 +3,7 @@ import "server-only";
 import type { AdministrationCampaignAudienceType } from "@deskohub/workspace-admin-api";
 import { Effect } from "effect";
 import { formatAdministrationDateTime } from "@/features/administration/formatters";
-import {
-  AdministrationRecordNotFound,
-  runAdministrationPage,
-} from "@/features/administrators/server/administration-request.server";
+import { AdministrationRecordNotFound } from "@/features/administrators/server/administration-request.server";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import {
@@ -16,9 +13,9 @@ import {
 import type { CampaignAudienceId } from "../../campaign-identifiers";
 import { describeAudienceFilter } from "../audience-filter-summary";
 import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../campaign-operation-query.server";
+  isInstalledOperationNotFound,
+  runCampaignPage,
+} from "../installed-campaigns.server";
 import { loadAudienceValueLookups } from "./audience-value-lookups.server";
 
 /** An audience a campaign can select. */
@@ -50,10 +47,8 @@ export type AudienceEditorData = {
 
 /** Every audience, archived ones included. */
 const listAudiences = () =>
-  runAdministrationPage(
-    "email-campaigns.admin.list-audiences",
-    invokeCampaignOperation("listCampaignAudiences", {}),
-    campaignOperationCapabilities
+  runCampaignPage("email-campaigns.admin.list-audiences", (invoke) =>
+    invoke("listCampaignAudiences", {})
   );
 
 const byTitle = (left: { title: string }, right: { title: string }) =>
@@ -111,18 +106,16 @@ export const loadAudienceOptions = async (): Promise<
 export const loadAudienceEditor = (
   audienceId: CampaignAudienceId
 ): Promise<AudienceEditorData> =>
-  runAdministrationPage(
-    "email-campaigns.admin.load-audience",
-    invokeCampaignOperation("getCampaignAudience", { audienceId }).pipe(
+  runCampaignPage("email-campaigns.admin.load-audience", (invoke) =>
+    invoke("getCampaignAudience", { audienceId }).pipe(
       Effect.map(({ id, title, filter, archivedAt }) => ({
         id,
         title,
         filter,
         archived: archivedAt !== null,
       })),
-      Effect.catchTag("OperationNotFound", () =>
+      Effect.catchIf(isInstalledOperationNotFound, () =>
         Effect.fail(new AdministrationRecordNotFound())
       )
-    ),
-    campaignOperationCapabilities
+    )
   );

@@ -6,15 +6,13 @@ import type {
 } from "@deskohub/workspace-admin-api";
 import { Effect } from "effect";
 import { cache } from "react";
-import {
-  AdministrationRecordNotFound,
-  runAdministrationPage,
-} from "@/features/administrators/server/administration-request.server";
+import { AdministrationRecordNotFound } from "@/features/administrators/server/administration-request.server";
 import type { CampaignId } from "../../campaign-identifiers";
 import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../campaign-operation-query.server";
+  type CampaignPageInvoker,
+  isInstalledOperationNotFound,
+  runCampaignPage,
+} from "../installed-campaigns.server";
 
 /** An automated campaign with its automation, as its admin pages show it. */
 export interface AutomatedCampaign {
@@ -22,30 +20,31 @@ export interface AutomatedCampaign {
   readonly automation: AutomationDetail;
 }
 
+const readAutomatedCampaign = Effect.fn("loadAutomatedCampaign")(
+  function* <R>(invoke: CampaignPageInvoker<R>, campaignId: CampaignId) {
+    const campaign = yield* invoke("getCampaign", {
+      campaignId,
+    });
+    if (campaign.delivery !== "automated") {
+      return yield* new AdministrationRecordNotFound();
+    }
+    const automation = yield* invoke("getAutomation", {
+      campaignId,
+    });
+    return { campaign, automation };
+  },
+  Effect.catchIf(isInstalledOperationNotFound, () =>
+    Effect.fail(new AdministrationRecordNotFound())
+  )
+);
+
 /**
  * The automated campaign an automation route shows, or the not-found page
  * for a missing or one-off campaign.
  */
 export const loadAutomatedCampaign = cache(
   (campaignId: CampaignId): Promise<AutomatedCampaign> =>
-    runAdministrationPage(
-      "email-campaigns.admin.load-automated-campaign",
-      Effect.gen(function* () {
-        const campaign = yield* invokeCampaignOperation("getCampaign", {
-          campaignId,
-        });
-        if (campaign.delivery !== "automated") {
-          return yield* new AdministrationRecordNotFound();
-        }
-        const automation = yield* invokeCampaignOperation("getAutomation", {
-          campaignId,
-        });
-        return { campaign, automation };
-      }).pipe(
-        Effect.catchTag("OperationNotFound", () =>
-          Effect.fail(new AdministrationRecordNotFound())
-        )
-      ),
-      campaignOperationCapabilities
+    runCampaignPage("email-campaigns.admin.load-automated-campaign", (invoke) =>
+      readAutomatedCampaign(invoke, campaignId)
     )
 );

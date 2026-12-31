@@ -8,6 +8,10 @@ import {
   campaignOperations,
 } from "@deskohub/workspace-admin-api";
 import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
+import {
+  forgedProviders,
+  forgedPublication,
+} from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Effect, Layer, Schema } from "effect";
 import type { CampaignRow } from "@/db/schema";
@@ -56,6 +60,7 @@ const campaignRow = (overrides: Partial<CampaignRow> = {}): CampaignRow => ({
 });
 
 type Overrides = {
+  readonly installedAtBuild?: boolean;
   readonly isAdministrator?: boolean;
   readonly campaigns?: Partial<CampaignService["Service"]>;
   readonly audiences?: Partial<CampaignAudienceService["Service"]>;
@@ -74,24 +79,27 @@ const runOperations = <A, E>(
     Effect.flatMap(operation),
     Effect.provideService(CurrentAdministrator, administrator),
     Effect.provide(
-      overrides.ledger
-        ? Layer.succeed(OperationRequestLedger, overrides.ledger)
-        : OperationRequestLedger.unscoped
-    ),
-    Effect.provide(
-      CampaignOperations.Default.pipe(
-        Layer.provide(calendarExpressionPhrasingLayer),
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(AccountRoleGrants, {
-              has: () => Effect.succeed(overrides.isAdministrator ?? true),
-            }),
-            Layer.mock(CampaignService, overrides.campaigns ?? {}),
-            Layer.mock(CampaignAudienceService, overrides.audiences ?? {}),
-            Layer.mock(CampaignRecipientService, overrides.recipients ?? {}),
-            Layer.mock(CampaignSendService, overrides.sending ?? {}),
-            Layer.mock(CampaignSendStatusService, {}),
-            automationServiceStubs()
+      Layer.merge(
+        overrides.ledger
+          ? Layer.succeed(OperationRequestLedger, overrides.ledger)
+          : OperationRequestLedger.unscoped,
+        CampaignOperations.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              calendarExpressionPhrasingLayer,
+              overrides.installedAtBuild
+                ? forgedProviders(undefined)
+                : Layer.empty,
+              Layer.mock(AccountRoleGrants, {
+                has: () => Effect.succeed(overrides.isAdministrator ?? true),
+              }),
+              Layer.mock(CampaignService, overrides.campaigns ?? {}),
+              Layer.mock(CampaignAudienceService, overrides.audiences ?? {}),
+              Layer.mock(CampaignRecipientService, overrides.recipients ?? {}),
+              Layer.mock(CampaignSendService, overrides.sending ?? {}),
+              Layer.mock(CampaignSendStatusService, {}),
+              automationServiceStubs()
+            )
           )
         )
       )
@@ -111,6 +119,47 @@ const failureOf = <A, E>(
   );
 
 describe("CampaignOperations.invoke", () => {
+  test.each(["construction", "invocation"] as const)(
+    "prevents test mail on a preview marked only at %s, after checking the caller and the input",
+    async (stage) => {
+      const deliveries: string[] = [];
+      const input = { campaignId, recipients: [] };
+      const readFailure = (isAdministrator: boolean, value: typeof input) =>
+        failureOf(
+          (operations) => {
+            const result = operations.invoke("testSendCampaign", value);
+            return stage === "invocation"
+              ? result.pipe(Effect.provide(forgedPublication(undefined)))
+              : result;
+          },
+          {
+            isAdministrator,
+            installedAtBuild: stage === "construction",
+            sending: {
+              testSend: () =>
+                Effect.sync(() => deliveries.push("test")).pipe(
+                  Effect.andThen(Effect.die("unexpected delivery"))
+                ),
+            },
+          }
+        );
+      const invalid = { ...input, unexpected: true };
+      expect(await readFailure(false, invalid)).toMatchObject({
+        _tag: "OperationUnauthorized",
+        code: "administrator-required",
+      });
+      expect(await readFailure(true, invalid)).toMatchObject({
+        _tag: "OperationInputInvalid",
+        code: "input-invalid",
+      });
+      expect(await readFailure(true, input)).toMatchObject({
+        _tag: "OperationUnavailable",
+        code: "preview-operation-unavailable",
+      });
+      expect(deliveries).toEqual([]);
+    }
+  );
+
   test("re-reads the administrator grant and refuses a revoked one before the handler runs", async () => {
     const calls: string[] = [];
     const error = await failureOf(

@@ -338,6 +338,12 @@ Run `shared/rpc/preview-administration-library.postgres.test.ts` to create, edit
 
 For both pages, test a guest, a customer without a staff grant and a session from the other site. Revoke the grant after a successful operation and verify that the next page load and submission are refused.
 
+#### Check campaign drafts on paired sites
+
+Run `shared/rpc/preview-administration-campaigns.postgres.test.ts` with two installed previews. Use separate synthetic staff, customer accounts and audience names. Create and read a draft on each site. Check that the other site cannot see it, that a guest or customer cannot act as staff, and that removing the staff grant takes effect on the next action. Neither outbox should change.
+
+In the campaign page tests, check that the installed site still shows the recipient list and delivery history without suggesting or offering a send, retry or activation. Test the same actions directly against the paired API and the shared campaign service. An installed host must refuse execution even when the preview binding is visible only during construction or only when the caller invokes the service. An ordinary site must retain its controls.
+
 #### Verify staff booking changes and payment records on two installed previews
 
 Run `shared/rpc/preview-administration-bookings.postgres.test.ts` with independent databases, sessions and simulated Dotypos stores. Use distinct reservation and settlement IDs. Check each staff member's booking list, reservation lookup, linked orders and unavailable provider operations. A copied identifier or session from the other site must give no access.

@@ -18,6 +18,10 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import {
+  createInstalledPreviewScope,
+  withManualPreviewEnv,
+} from "../installed-campaign-controls.test-utils";
+import {
   activeVersionFixture,
   automatedCampaignFixture,
   automationDetailFixture,
@@ -42,6 +46,7 @@ registerWorkspaceComponentTestEnv();
 const { AutomatedCampaignFrame } = await import("./automated-campaign-frame");
 
 const title = "Synthetic welcome series";
+const previewScope = createInstalledPreviewScope();
 
 const renderFrame = async (
   automation: AutomationDetail,
@@ -79,7 +84,10 @@ describe("AutomatedCampaignFrame", () => {
       isExecuting: false,
     }));
   });
-  afterEach(() => cleanup());
+  afterEach(async () => {
+    cleanup();
+    await previewScope.dispose();
+  });
   afterAll(() => unregisterWorkspaceComponentTestEnv());
 
   test("links every section of the campaign and marks the current one", async () => {
@@ -158,5 +166,107 @@ describe("AutomatedCampaignFrame", () => {
     expect(
       view.queryByText(m.emailAutomationsNeverActivated({}, { locale }))
     ).toBeNull();
+  });
+
+  test.each([
+    {
+      name: "draft",
+      automation: automationDetailFixture({ status: "draft" }),
+      expectedLink: m.emailAutomationActivationPreviewAndActivate(
+        {},
+        { locale }
+      ),
+    },
+    {
+      name: "active with pending changes",
+      automation: automationDetailFixture({
+        status: "active",
+        activeVersion: activeVersionFixture(),
+        versionCount: 1,
+        pendingChanges: true,
+        activation: { _tag: "Published" },
+      }),
+      expectedLink: m.emailAutomationActivationPreviewChanges({}, { locale }),
+    },
+    {
+      name: "paused",
+      automation: automationDetailFixture({
+        status: "paused",
+        pausedAt: "2026-10-04T08:00:00.000Z",
+        activeVersion: activeVersionFixture(),
+        versionCount: 1,
+        activation: { _tag: "Published" },
+      }),
+      expectedLink: null,
+    },
+  ])(
+    "hides execution-state buttons for a $name automation on a verified installed preview while preserving navigation",
+    async ({ automation, expectedLink }) => {
+      const preview = await previewScope.open();
+      const view = await preview.run(
+        `/${locale}/admin/email-campaigns/${fixtureCampaignId}`,
+        () => renderFrame(automation)
+      );
+
+      expect(view.queryAllByRole("button")).toHaveLength(0);
+      expect(sectionLinks(view)).toHaveLength(4);
+      if (expectedLink) {
+        expect(
+          view
+            .getAllByRole("link", { name: expectedLink })
+            .map((link) => link.getAttribute("href"))
+        ).toContain(
+          `/${locale}/admin/email-campaigns/${fixtureCampaignId}/preview`
+        );
+      }
+      expect(view.getByTestId("section-content")).toBeTruthy();
+    }
+  );
+
+  test("keeps execution-state buttons hidden on stale and closed installed preview continuations", async () => {
+    const active = automationDetailFixture({
+      status: "active",
+      activeVersion: activeVersionFixture(),
+      versionCount: 1,
+      activation: { _tag: "Published" },
+    });
+    const preview = await previewScope.open();
+
+    const stale = await preview.runInStaleContinuation(
+      `/${locale}/admin/email-campaigns/${fixtureCampaignId}`,
+      () => renderFrame(active)
+    );
+    expect(stale.queryAllByRole("button")).toHaveLength(0);
+    cleanup();
+
+    const closed = await preview.runAfterClose(
+      `/${locale}/admin/email-campaigns/${fixtureCampaignId}`,
+      () => renderFrame(active)
+    );
+    expect(closed.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  test("keeps lifecycle controls on ordinary hosts including manual preview env", async () => {
+    const view = await withManualPreviewEnv(() =>
+      renderFrame(
+        automationDetailFixture({
+          status: "active",
+          activeVersion: activeVersionFixture(),
+          versionCount: 1,
+          activation: { _tag: "Published" },
+        })
+      )
+    );
+
+    expect(
+      view.getByRole("button", {
+        name: m.emailAutomationActivationPause({}, { locale }),
+      })
+    ).toBeTruthy();
+    expect(
+      view.getByRole("button", {
+        name: m.emailAutomationActivationArchive({}, { locale }),
+      })
+    ).toBeTruthy();
   });
 });

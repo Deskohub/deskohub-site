@@ -10,6 +10,7 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 import { formatCount } from "@/shared/utils/number";
 import { campaignIdSchema } from "../../campaign-identifiers";
+import { createInstalledPreviewScope } from "../installed-campaign-controls.test-utils";
 import type { RecipientPreview } from "./recipient-preview.server";
 
 const locale = "en-US";
@@ -29,6 +30,7 @@ mock.module("./recipient-preview.server", () => ({ loadRecipientPreview }));
 registerWorkspaceComponentTestEnv();
 
 const { RecipientPreviewPage } = await import("./recipient-preview-page");
+const previewScope = createInstalledPreviewScope();
 
 const campaign: RecipientPreview["campaign"] = {
   id: campaignId,
@@ -76,9 +78,10 @@ const factsOf = (view: Awaited<ReturnType<typeof renderPage>>) =>
   );
 
 describe("RecipientPreviewPage", () => {
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
     loadRecipientPreview.mockClear();
+    await previewScope.dispose();
   });
   afterAll(() => unregisterWorkspaceComponentTestEnv());
 
@@ -169,6 +172,52 @@ describe("RecipientPreviewPage", () => {
       [
         m.emailCampaignsRecipientPreviewSharedEmails({}, { locale }),
         formatCount(1, locale),
+      ],
+    ]);
+  });
+
+  test("preserves recipient review and safe navigation on a verified installed preview", async () => {
+    preview = {
+      kind: "resolved",
+      campaign,
+      ...audience,
+      resolution: {
+        recipients: [
+          {
+            customerId: customerId("101"),
+            locale: "cs-CZ",
+            email: email("101"),
+          },
+        ],
+        exclusions: [],
+        duplicates: [],
+      },
+    };
+    const installed = await previewScope.open();
+    const view = await installed.run(
+      `/${locale}/admin/email-campaigns/${campaignId}/recipients`,
+      () => renderPage()
+    );
+
+    expect(
+      linkHref(
+        view,
+        m.emailCampaignsRecipientPreviewBackToCampaign({}, { locale })
+      )
+    ).toBe(`/${locale}/admin/email-campaigns/${campaignId}`);
+    expect(view.getAllByText(email("101")).length).toBeGreaterThan(0);
+    expect(factsOf(view)).toEqual([
+      [
+        m.emailCampaignsRecipientPreviewRecipients({}, { locale }),
+        formatCount(1, locale),
+      ],
+      [
+        m.emailCampaignsRecipientPreviewExcluded({}, { locale }),
+        formatCount(0, locale),
+      ],
+      [
+        m.emailCampaignsRecipientPreviewSharedEmails({}, { locale }),
+        formatCount(0, locale),
       ],
     ]);
   });
