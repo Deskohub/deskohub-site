@@ -9,6 +9,7 @@ import {
   type FioStaffQueue,
   listFioOrderMovements,
   listFioSettlementQueue,
+  listFioSettlementQueueFromBackend,
 } from "./fio-settlement-transport.server";
 
 export type { FioStaffQueue };
@@ -36,10 +37,15 @@ export const loadAdministrationFioQueue = async (
 ) => {
   const beforeId = Option.getOrUndefined(decodeCursor(cursor));
   const locale = await getRequestLocale();
+  const input = { kind, ...(beforeId && { beforeId }) };
   const movements = await runAdministrationPage(
     "administration.fio-settlement-queue",
-    listFioSettlementQueue(locale, { kind, ...(beforeId && { beforeId }) }),
-    Layer.empty
+    listFioSettlementQueue(locale, input),
+    Layer.empty,
+    {
+      locale,
+      query: (client) => listFioSettlementQueueFromBackend(client, input),
+    }
   );
   return {
     movements,

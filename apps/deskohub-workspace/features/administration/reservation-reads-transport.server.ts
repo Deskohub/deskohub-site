@@ -6,6 +6,7 @@ import type { ReservationListInput } from "@deskohub/workspace-backend/features/
 import { Effect } from "effect";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import {
   type AdministrationBookingListInput,
   type AdministrationOverviewSource,
@@ -24,6 +25,10 @@ const locally = <A, E>(
     Effect.provide(AdministrationService.Live)
   );
 
+/** Remote read for the Overview: reservation counts and the last week's customers. */
+export const readAdministrationOverviewRemote = (client: WorkspaceRpcClient) =>
+  client.getAdministrationOverview();
+
 /**
  * The Overview: reservation counts and the last week's customers. Locally it
  * counts over `source`, which a request shares with the reservation overview.
@@ -37,8 +42,13 @@ export const readAdministrationOverview = <E>(
     Effect.flatMap(source, (loaded) =>
       locally((administration) => administration.loadOverview(loaded))
     ),
-    (client) => client.getAdministrationOverview()
+    readAdministrationOverviewRemote
   );
+
+/** Remote read for the Overview's reservation counts alone. */
+export const readAdministrationReservationOverviewRemote = (
+  client: WorkspaceRpcClient
+) => client.getAdministrationReservationOverview();
 
 /** The Overview's reservation counts alone, locally over the request's `source`. */
 export const readAdministrationReservationOverview = <E>(
@@ -48,7 +58,19 @@ export const readAdministrationReservationOverview = <E>(
   withAdministrationTransport(
     locale,
     Effect.map(source, getAdministrationReservationOverview),
-    (client) => client.getAdministrationReservationOverview()
+    readAdministrationReservationOverviewRemote
+  );
+
+/** Remote read for how many reservations the two work queues staff act on hold. */
+export const countAdministrationReservationsNeedingStaffRemote = (
+  client: WorkspaceRpcClient
+) =>
+  Effect.all(
+    {
+      attention: client.countAdministrationReservationsNeedingAttention(),
+      refunds: client.countAdministrationReservationsNeedingRefund(),
+    },
+    { concurrency: "unbounded" }
   );
 
 /** How many reservations the two work queues staff act on hold. */
@@ -66,15 +88,13 @@ export const countAdministrationReservationsNeedingStaff = (
         { concurrency: "unbounded" }
       )
     ),
-    (client) =>
-      Effect.all(
-        {
-          attention: client.countAdministrationReservationsNeedingAttention(),
-          refunds: client.countAdministrationReservationsNeedingRefund(),
-        },
-        { concurrency: "unbounded" }
-      )
+    countAdministrationReservationsNeedingStaffRemote
   );
+
+/** Remote read for reservations per day over the activity range. */
+export const readAdministrationReservationActivityRemote = (
+  client: WorkspaceRpcClient
+) => client.getAdministrationReservationActivity();
 
 /** Reservations per day over the activity range. */
 export const readAdministrationReservationActivity = (
@@ -83,8 +103,13 @@ export const readAdministrationReservationActivity = (
   withAdministrationTransport(
     locale,
     locally((administration) => administration.loadReservationActivity()),
-    (client) => client.getAdministrationReservationActivity()
+    readAdministrationReservationActivityRemote
   );
+
+/** Remote read for one page of the reservation list. */
+export const listAdministrationReservationsRemote =
+  (input: ReservationListInput) => (client: WorkspaceRpcClient) =>
+    client.listAdministrationReservations(input);
 
 /** One page of the reservation list. */
 export const listAdministrationReservations = (
@@ -94,7 +119,7 @@ export const listAdministrationReservations = (
   withAdministrationTransport(
     locale,
     locally((administration) => administration.listReservations(input)),
-    (client) => client.listAdministrationReservations(input)
+    listAdministrationReservationsRemote(input)
   );
 
 /** Every reservation the list's filters match, for the CSV export. */

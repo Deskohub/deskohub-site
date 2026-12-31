@@ -39,10 +39,16 @@ const decodeAuthorizationServerDiscovery = Schema.decodeUnknownSync(
   })
 );
 
-export type PreviewRequestCalls = 0 | 1 | 2 | 3 | "three-in-parallel";
+export type PreviewRequestCalls =
+  | 0
+  | 1
+  | 2
+  | 3
+  | "three-in-parallel"
+  | "two-on-one-client";
 
-// Each RPC probes the active installation, including the follow-up
-// calls a status page or a Server Action makes on the same request.
+// Every new client probes the active installation. The dashboard reads
+// both staff counts on one client. Each RPC still reaches the API.
 export const expectApplicationCall = (
   stages: readonly string[],
   before: number,
@@ -50,12 +56,13 @@ export const expectApplicationCall = (
 ) => {
   const identity =
     before === 2 && calls !== 0 ? ["subject", "exchange", "identity"] : [];
-  expect(stages.slice(before)).toEqual([
-    ...identity,
-    ...(calls === "three-in-parallel"
-      ? ["probe", "probe", "probe", "rpc", "rpc", "rpc"]
-      : Array.from({ length: calls }, () => ["probe", "rpc"]).flat()),
-  ]);
+  const expected = () => {
+    if (calls === "three-in-parallel")
+      return ["probe", "probe", "probe", "rpc", "rpc", "rpc"];
+    if (calls === "two-on-one-client") return ["probe", "rpc", "rpc"];
+    return Array.from({ length: calls }, () => ["probe", "rpc"]).flat();
+  };
+  expect(stages.slice(before)).toEqual([...identity, ...expected()]);
 };
 
 // Load the ordinary Next.js route exports only after the test installs the

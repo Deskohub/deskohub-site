@@ -18,7 +18,7 @@ import {
   CallerForbidden,
   CallerUnauthenticated,
 } from "@deskohub/workspace-rpc";
-import { Context, Effect, Exit, Layer, Predicate, Schema } from "effect";
+import { Context, Effect, Exit, Layer, Schema } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -37,6 +37,7 @@ import {
   frontendWorld,
   own,
 } from "@/shared/rpc/preview-frontend-session.test-utils";
+import { pageOutcome } from "@/shared/testing/page-outcome.test-utils";
 import { AccountRoleGrants } from "../backend/account-role-grants.service";
 import { CurrentAdministrator } from "../backend/current-administrator";
 
@@ -251,23 +252,6 @@ const runLocalPage = () =>
     }),
     localHostCapabilityLive
   );
-
-const pageOutcome = async <A>(load: () => Promise<A>) => {
-  try {
-    return { kind: "ok" as const, value: await load() };
-  } catch (signal) {
-    const digest = Predicate.hasProperty(signal, "digest")
-      ? signal.digest
-      : undefined;
-    if (!Predicate.isString(digest)) throw signal;
-    const redirect = /^NEXT_REDIRECT;\w+;(.*);\d+;$/.exec(digest);
-    if (redirect) return { kind: "redirect" as const, location: redirect[1] };
-    if (digest === "NEXT_HTTP_ERROR_FALLBACK;404") {
-      return { kind: "not-found" as const };
-    }
-    throw signal;
-  }
-};
 
 const disposables: (() => Promise<void>)[] = [];
 const ambientFetch = spyOn(globalThis, "fetch").mockImplementation(

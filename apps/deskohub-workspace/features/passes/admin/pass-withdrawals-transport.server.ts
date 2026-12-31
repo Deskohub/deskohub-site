@@ -17,6 +17,7 @@ import {
   orWhenUnsupported,
   withAdministrationTransport,
 } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 
 export { PassWithdrawalNotFoundError };
 
@@ -34,6 +35,11 @@ export class PassWithdrawalAdministration extends PassWithdrawals {
   );
 }
 
+/** Reads held-up pass withdrawals from the Workspace backend. */
+export const listAdministrationHeldPassWithdrawalsFromBackend = (
+  client: WorkspaceRpcClient
+) => client.listAdministrationHeldPassWithdrawals();
+
 /** The oldest held-up pass withdrawals, and how many there are. */
 export const listAdministrationHeldPassWithdrawals = (
   locale: SupportedLocale
@@ -43,7 +49,7 @@ export const listAdministrationHeldPassWithdrawals = (
     listHeldPassWithdrawalSummaries().pipe(
       Effect.provide(WorkspaceDatabase.Default)
     ),
-    (client) => client.listAdministrationHeldPassWithdrawals()
+    listAdministrationHeldPassWithdrawalsFromBackend
   ).pipe(orWhenUnsupported({ total: 0, withdrawals: [] }));
 
 /**

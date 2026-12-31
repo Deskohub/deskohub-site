@@ -15,11 +15,17 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { type OrderId, orderIdSchema } from "@/features/order/order";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import { administrationFioSettlements } from "./fio-settlement-layer.server";
 
 export { FioRefundUnavailable };
 
 export type FioStaffQueue = "unmatched" | "refund_required";
+
+export interface FioSettlementQueueInput {
+  readonly kind: FioStaffQueue;
+  readonly beforeId?: string;
+}
 
 const fromWire = (
   settlement: typeof FioStaffSettlementWire.Type
@@ -59,20 +65,26 @@ export const listFioOrderMovements = (
         .pipe(Effect.map((rows) => rows.map(fromWire)))
   );
 
+/** One page of a staff FIO queue read from a connected Workspace backend client. */
+export const listFioSettlementQueueFromBackend = (
+  client: WorkspaceRpcClient,
+  input: FioSettlementQueueInput
+) =>
+  client
+    .listFioSettlementQueue(input)
+    .pipe(Effect.map((rows) => rows.map(fromWire)));
+
 /** One page of a staff FIO queue, before the given settlement. */
 export const listFioSettlementQueue = (
   locale: SupportedLocale,
-  input: { readonly kind: FioStaffQueue; readonly beforeId?: string }
+  input: FioSettlementQueueInput
 ) =>
   withAdministrationTransport(
     locale,
     Effect.flatMap(FioPaymentSettlementRepository, (settlements) =>
       settlements.listForStaff(input)
     ).pipe(Effect.provide(administrationFioSettlements)),
-    (client) =>
-      client
-        .listFioSettlementQueue(input)
-        .pipe(Effect.map((rows) => rows.map(fromWire)))
+    (client) => listFioSettlementQueueFromBackend(client, input)
   );
 
 /**

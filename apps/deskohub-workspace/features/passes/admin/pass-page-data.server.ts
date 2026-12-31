@@ -14,7 +14,9 @@ import type { WorkspaceReservationId } from "@/features/reservation/persistence-
 import { isAdminPassViewsOpen } from "./pass-admin-access.server";
 import {
   listAdministrationHeldPassChanges,
+  listAdministrationHeldPassChangesFromBackend,
   listAdministrationUnreleasedPasses,
+  listAdministrationUnreleasedPassesFromBackend,
 } from "./pass-change-transport.server";
 import {
   listAdministrationPasses,
@@ -22,7 +24,10 @@ import {
   readAdministrationPass,
   readAdministrationReservationPassLinks,
 } from "./pass-reads-transport.server";
-import { listAdministrationHeldPassWithdrawals } from "./pass-withdrawals-transport.server";
+import {
+  listAdministrationHeldPassWithdrawals,
+  listAdministrationHeldPassWithdrawalsFromBackend,
+} from "./pass-withdrawals-transport.server";
 
 const requireAdminPassViews = async () => {
   if (!(await isAdminPassViewsOpen())) notFound();
@@ -64,31 +69,37 @@ export const loadAdminPass = cache(async (id: string) => {
 });
 
 /** The pass changes held up now, whether or not the pass pages are open. */
-export const loadHeldPassChanges = cache(async () =>
-  runAdministrationPage(
+export const loadHeldPassChanges = cache(async () => {
+  const locale = await getRequestLocale();
+  return runAdministrationPage(
     "administration.held-pass-changes",
-    listAdministrationHeldPassChanges(await getRequestLocale()),
-    Layer.empty
-  )
-);
+    listAdministrationHeldPassChanges(locale),
+    Layer.empty,
+    { locale, query: listAdministrationHeldPassChangesFromBackend }
+  );
+});
 
 /** The ended passes that still have bookings. Can wait for Dotypos. */
-export const loadUnreleasedPasses = cache(async () =>
-  runAdministrationPage(
+export const loadUnreleasedPasses = cache(async () => {
+  const locale = await getRequestLocale();
+  return runAdministrationPage(
     "administration.unreleased-passes",
-    listAdministrationUnreleasedPasses(await getRequestLocale()),
-    Layer.empty
-  )
-);
+    listAdministrationUnreleasedPasses(locale),
+    Layer.empty,
+    { locale, query: listAdministrationUnreleasedPassesFromBackend }
+  );
+});
 
 /** The pass withdrawals held up now, whether or not the pass pages are open. */
-export const loadHeldPassWithdrawals = cache(async () =>
-  runAdministrationPage(
+export const loadHeldPassWithdrawals = cache(async () => {
+  const locale = await getRequestLocale();
+  return runAdministrationPage(
     "administration.held-pass-withdrawals",
-    listAdministrationHeldPassWithdrawals(await getRequestLocale()),
-    Layer.empty
-  )
-);
+    listAdministrationHeldPassWithdrawals(locale),
+    Layer.empty,
+    { locale, query: listAdministrationHeldPassWithdrawalsFromBackend }
+  );
+});
 
 export const loadAdminCustomerPasses = async (customerId: DotyposCustomerId) =>
   (await isAdminPassViewsOpen())

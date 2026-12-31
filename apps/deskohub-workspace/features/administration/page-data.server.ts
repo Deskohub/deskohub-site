@@ -11,6 +11,8 @@ import {
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { isAdminPassViewsOpen } from "@/features/passes/admin/pass-admin-access.server";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import type { SearchParamsRecord } from "@/shared/utils/search-params";
 import {
   type AdministrationReservationListInput,
@@ -35,19 +37,27 @@ import {
   loadPaymentOperation,
   loadPaymentOrder,
 } from "./payment-administration-transport.server";
-import { reservationListQuery } from "./reservation-list-query";
+import {
+  type ReservationListQuery,
+  reservationListQuery,
+} from "./reservation-list-query";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import {
   countAdministrationReservationsNeedingStaff,
+  countAdministrationReservationsNeedingStaffRemote,
   listAdministrationBookings,
   listAdministrationReservations,
+  listAdministrationReservationsRemote,
   loadAdministrationBookingBreadcrumb,
   loadAdministrationBookingDetail,
   loadAdministrationReservationDetail,
   loadAdministrationReservationProduct,
   readAdministrationOverview,
+  readAdministrationOverviewRemote,
   readAdministrationReservationActivity,
+  readAdministrationReservationActivityRemote,
   readAdministrationReservationOverview,
+  readAdministrationReservationOverviewRemote,
 } from "./reservation-reads-transport.server";
 import {
   decodeDotyposReservationRouteId,
@@ -63,10 +73,16 @@ const runAdministration = <A, E>(
   operation: string,
   read: (
     locale: Locale
-  ) => Effect.Effect<A, E | AdministrationRecordNotFound, CurrentAdministrator>
+  ) => Effect.Effect<A, E | AdministrationRecordNotFound, CurrentAdministrator>,
+  installed?: (client: WorkspaceRpcClient) => Effect.Effect<NoInfer<A>, unknown>
 ) =>
   getRequestLocale().then((locale) =>
-    runAdministrationPage(operation, read(locale), Layer.empty)
+    runAdministrationPage(
+      operation,
+      read(locale),
+      Layer.empty,
+      installed ? { locale, query: installed } : undefined
+    )
   );
 
 /** Runs a read whose local side needs the administration service provided. */
@@ -98,27 +114,38 @@ const loadAdministrationOverviewSource = cache(() =>
 const overviewSource = Effect.promise(() => loadAdministrationOverviewSource());
 
 export const loadAdministrationOverview = () =>
-  runAdministration("administration.overview", (locale) =>
-    readAdministrationOverview(locale, overviewSource)
+  runAdministration(
+    "administration.overview",
+    (locale) => readAdministrationOverview(locale, overviewSource),
+    readAdministrationOverviewRemote
   );
 
 export const loadAdministrationReservationAttention = cache(() =>
   runAdministration(
     "administration.reservation-attention",
-    countAdministrationReservationsNeedingStaff
+    countAdministrationReservationsNeedingStaff,
+    countAdministrationReservationsNeedingStaffRemote
   )
 );
 
 export const loadAdministrationReservationActivity = cache(() =>
   runAdministration(
     "administration.reservation-activity",
-    readAdministrationReservationActivity
+    readAdministrationReservationActivity,
+    readAdministrationReservationActivityRemote
   )
 );
 
 export const loadAdministrationReservationOverview = () =>
-  runAdministration("administration.reservation-overview", (locale) =>
-    readAdministrationReservationOverview(locale, overviewSource)
+  runAdministration(
+    "administration.reservation-overview",
+    (locale) => readAdministrationReservationOverview(locale, overviewSource),
+    readAdministrationReservationOverviewRemote
+  );
+
+const parseReservationFilters = (searchParams: AdministrationSearchParams) =>
+  Effect.promise(() => searchParams).pipe(
+    Effect.map(reservationListQuery.parse)
   );
 
 const getAdministrationReservationListInput = (
@@ -126,9 +153,7 @@ const getAdministrationReservationListInput = (
 ) =>
   runAdministrationPage(
     "administration.reservations-input",
-    Effect.promise(() => searchParams).pipe(
-      Effect.map(reservationListQuery.parse)
-    ),
+    parseReservationFilters(searchParams),
     Layer.empty
   );
 
@@ -147,9 +172,53 @@ const loadAdministrationReservationList = async (
   );
 };
 
+interface InstalledReservationsPage {
+  readonly input: ReservationListQuery;
+  readonly result: Effect.Success<
+    ReturnType<WorkspaceRpcClient["listAdministrationReservations"]>
+  >;
+}
+
+const loadInstalledAdministrationReservationsPage = async (
+  searchParams: AdministrationSearchParams
+) => {
+  const locale = await getRequestLocale();
+  // Only the protected list RPC can release the filters as well as the results.
+  // Losing the installation must never expose an unverified local query.
+  const unavailable: Effect.Effect<
+    InstalledReservationsPage,
+    AdministrationRecordNotFound
+  > = Effect.fail(new AdministrationRecordNotFound());
+  return runAdministrationPage(
+    "administration.reservations",
+    unavailable,
+    Layer.empty,
+    {
+      locale,
+      query: Effect.fn(function* (client: WorkspaceRpcClient) {
+        const input = yield* parseReservationFilters(searchParams);
+        const result =
+          yield* listAdministrationReservationsRemote(input)(client);
+        return { input, result };
+      }),
+    }
+  );
+};
+
 export const loadAdministrationReservationsPage = (
   searchParams: AdministrationSearchParams
 ) => {
+  if (currentPreviewFrontendRequest() !== undefined) {
+    const loaded = loadInstalledAdministrationReservationsPage(searchParams);
+    const input = loaded.then(({ input }) => input);
+    const result = loaded.then(({ result }) => result);
+    // Both projections reflect one guarded backend read; mark each projection
+    // handled so a caller awaiting only one does not surface an unhandled
+    // rejection on the sibling while both still reject when awaited.
+    void input.catch(() => undefined);
+    void result.catch(() => undefined);
+    return { input, result };
+  }
   const input = getAdministrationReservationListInput(searchParams);
   return { input, result: loadAdministrationReservationList(input) };
 };
