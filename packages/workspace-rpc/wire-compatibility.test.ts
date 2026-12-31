@@ -2699,7 +2699,7 @@ const successValues = {
   ],
   "Account.savedLocalePreference": ["en-US", null],
   "Account.isSignedIn": [true, false],
-  [agentSessionTag]: ["signed-out", "signed-in", "deletion-pending"],
+  [agentSessionTag]: ["signed-out", "signed-in", "deletion-pending"] as const,
   "Account.page": [
     { result: { kind: "unauthenticated" }, invalidated: [] },
     { result: { kind: "unavailable" }, invalidated: [] },
