@@ -213,12 +213,18 @@ export const loadInstalledPage = <A>(
     )
   );
 
-/** One account action reads the saved locale, then invokes its authenticated RPC. */
+/** Redirecting CLI forms resolve the locale once more for the destination. */
 export const runCheckoutAction = <A>(
   web: ReturnType<PreviewRoutes["web"]>,
   locale: SupportedLocale,
   action: () => Promise<A>,
-  path: "/account" | "/admin/administrators" | "/admin/invoices" = "/account"
+  path:
+    | "/account"
+    | "/admin/administrators"
+    | "/admin/invoices"
+    | "/admin/cli/sessions"
+    | "/admin/cli/authenticate" = "/account",
+  calls: 2 | 3 = 2
 ) =>
   Effect.promise(() =>
     web.request(
@@ -234,7 +240,7 @@ export const runCheckoutAction = <A>(
         );
       }),
       "POST",
-      2
+      calls
     )
   );
 

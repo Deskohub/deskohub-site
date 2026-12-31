@@ -330,6 +330,12 @@ Run `shared/rpc/preview-administration-invoice.postgres.test.ts` with the same s
 
 Verify the buyer’s PDFs and credit notes independently on web, native and PWA. Check the CSV export on the website. Archiving takes the invoice out of the administrator’s view while the buyer can still download the credit note. A missing grant, wrong session or inaccessible record must never fall through to website providers. This exercise runs offline and does not replace the hosted administrator flows.
 
+#### Verify staff sign-in on two installed previews
+
+Run `shared/rpc/preview-administration-cli.postgres.test.ts` with the same disposable database setup. Start a CLI request on each preview. Use the paired website to inspect and approve it, exchange the grant from the CLI, rename the session on the site and revoke it. The CLI must then receive HTTP 401. Check that the other preview’s session rows stay unchanged. Keep approval links, codes and credentials out of test output.
+
+Run `shared/rpc/preview-administration-agent-tools.postgres.test.ts` to check the connected assistant and CLI against the same grant. Inspect the assistant’s proposed revocation before decoding its fields. It must leave the session active until confirmed. Remove the administrator grant and verify that the next staff request fails on both clients while the account’s ordinary customer permissions and the other preview’s grant still work.
+
 #### Verify pass purchases on two installed previews
 
 Run `preview-pass-purchase.postgres.test.ts` and `preview-pass-consent.postgres.test.ts` with the same disposable database setup. Give the first website and its API separate matching `cowork_passes` settings. Pass the API setting through `previewServiceServer` with the binding for that deployment. Leave the second preview closed. Check that the closed host refuses the same order ID and has no payment attempt.

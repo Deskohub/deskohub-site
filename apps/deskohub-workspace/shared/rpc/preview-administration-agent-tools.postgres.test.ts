@@ -9,7 +9,7 @@ import {
 } from "@deskohub/workspace-domain/features/account/agent-scopes";
 import type { Tool } from "@modelcontextprotocol/client";
 import { asc, eq } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   administrationActions,
@@ -550,15 +550,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     { signal }
                   );
                   assertToolCallSucceeded(revokeSessionTool, previewReply);
-                  const preview = decodeRevokePreview(
-                    previewReply.structuredContent
-                  );
+                  const reply = previewReply.structuredContent;
+                  expect(
+                    Predicate.hasProperty(reply, "input") &&
+                      Predicate.hasProperty(reply.input, "confirm")
+                  ).toBe(false);
+                  const preview = decodeRevokePreview(reply);
                   expect(preview.outcome).toBe("confirmation-required");
                   expect(preview.operation).toBe(revokeSessionTool);
                   expect(preview.input).toEqual({
                     sessionId: firstAdminSession.id,
                   });
-                  expect("confirm" in preview.input).toBe(false);
                   expect(preview.current[revokePreviewRead].items).toEqual(
                     sessions.items
                   );
@@ -773,9 +775,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                               revokeSessionTool,
                               previewReply
                             );
-                            const preview = decodeRevokePreview(
-                              previewReply.structuredContent
-                            );
+                            const reply = previewReply.structuredContent;
+                            expect(
+                              Predicate.hasProperty(reply, "input") &&
+                                Predicate.hasProperty(reply.input, "confirm")
+                            ).toBe(false);
+                            const preview = decodeRevokePreview(reply);
                             expect(preview.outcome).toBe(
                               "confirmation-required"
                             );

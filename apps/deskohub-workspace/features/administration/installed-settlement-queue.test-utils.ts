@@ -1,3 +1,5 @@
+import "@/shared/polyfills/temporal";
+
 import { testEmailAddress } from "@deskohub/test-email";
 import type { FioStaffSettlement } from "@deskohub/workspace-backend/features/checkout/backend/repositories/fio-payment-settlement.repository";
 import type { AdministratorSessionOptions } from "@deskohub/workspace-backend/shared/testing/administration-rpc.test-utils";

@@ -15,6 +15,7 @@ import { administrationHref } from "@/features/administration/administration-hre
 import { m } from "@/features/administration/i18n";
 import { administrationHeaders } from "@/features/administration/installed-administration.test-utils";
 import { getReservationCancellationErrorMessage } from "@/features/administration/reservation-error-messages";
+import { monitorWebsiteProviders } from "@/features/administration/website-providers.test-utils";
 import { mockAdministratorAccess } from "@/features/administrators/server/administrator-access.test-utils";
 import { own, sibling } from "@/shared/rpc/preview-frontend-session.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
@@ -37,7 +38,6 @@ import {
   installedRecordTag,
   installedReservationTag,
   installedRetryResultFixture,
-  monitorWebsiteInvoiceProviders,
   syntheticAdminUser,
   syntheticCreditNoteId,
   syntheticInvoiceId,
@@ -90,7 +90,7 @@ mock.module("@/features/i18n/server/revalidate-localized-path", () => ({
   },
 }));
 
-const expectNoWebsiteProviders = await monitorWebsiteInvoiceProviders();
+const expectNoWebsiteProviders = await monitorWebsiteProviders();
 
 const { AdministrationActionLog } = await import(
   "@/features/admin-cli/administration-action-log.service"

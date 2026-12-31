@@ -14,6 +14,7 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { InvoiceSettlement } from "@/features/accounting/invoice-settlement";
 import { m } from "@/features/administration/i18n";
 import { administrationHeaders } from "@/features/administration/installed-administration.test-utils";
+import { monitorWebsiteProviders } from "@/features/administration/website-providers.test-utils";
 import { mockAdministratorAccess } from "@/features/administrators/server/administrator-access.test-utils";
 import type { Locale } from "@/features/i18n";
 import { originOf } from "@/shared/rpc/preview-cache-receiver.test-utils";
@@ -38,7 +39,6 @@ import {
   installedPredecessorDetailFixture,
   installedPreviewPdfFixture,
   installedUnreadableRowFixture,
-  monitorWebsiteInvoiceProviders,
   syntheticAdminUser,
   syntheticCreditNoteId,
   syntheticHiddenReplacementId,
@@ -87,7 +87,7 @@ mock.module("next/root-params", () => ({
   locale: () => Promise.resolve(currentLocale),
 }));
 
-const expectNoWebsiteProviders = await monitorWebsiteInvoiceProviders();
+const expectNoWebsiteProviders = await monitorWebsiteProviders();
 
 const localDetail = invoiceAdministrationDetail({
   id: syntheticInvoiceId,
