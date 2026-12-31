@@ -3,40 +3,36 @@ import "@/shared/testing/workspace-test-env";
 import { afterAll, describe, expect, test } from "bun:test";
 import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import {
+  type WorkspaceReservationId,
+  workspaceReservationIdSchema,
+} from "@/features/reservation/persistence-contracts";
 import type { Money } from "@/shared/money/money";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   WithdrawalRepository,
   withdrawalSettlementSteps,
 } from "./withdrawal.repository";
 
-const testDatabase = await connectWorkspacePostgresTestDatabase();
+// claimDue takes the oldest withdrawals across all customers.
+const testDatabase =
+  await createWorkspacePostgresSuiteDatabase("withdrawal_retries");
+afterAll(() => testDatabase?.close());
 
 describe.skipIf(!testDatabase)(
   "WithdrawalRepository on disposable Postgres",
   () => {
     if (!testDatabase) return;
-    const contractIds: string[] = [];
-    const accountIds: CustomerAccountId[] = [];
 
-    afterAll(async () => {
-      await testDatabase.pool.query(
-        "delete from contract_withdrawals where contract_id = any($1)",
-        [contractIds]
-      );
-      await testDatabase.pool.query(
-        "delete from workspace_reservations where id = any($1)",
-        [contractIds]
-      );
-      await testDatabase.pool.query(
-        "delete from customer_accounts where id = any($1)",
-        [accountIds]
-      );
-    });
+    const withdrawals = WithdrawalRepository.Default.pipe(
+      Layer.provide(testDatabase.layer)
+    );
+    const reservations = WorkspaceReservationRepository.Default.pipe(
+      Layer.provide(testDatabase.layer)
+    );
 
     const run = <A, E>(
       operation: (
@@ -46,10 +42,7 @@ describe.skipIf(!testDatabase)(
       Effect.runPromise(
         Effect.gen(function* () {
           return yield* operation(yield* WithdrawalRepository);
-        }).pipe(
-          Effect.provide(WithdrawalRepository.Default),
-          Effect.provide(testDatabase.layer)
-        )
+        }).pipe(Effect.provide(withdrawals))
       );
 
     const paid: Money = { value: 300_000, exponent: 2, currency: "CZK" };
@@ -63,7 +56,6 @@ describe.skipIf(!testDatabase)(
         (await Effect.runPromise(
           workspaceFixtures(testDatabase.db).customerAccount()
         ));
-      if (!existingAccountId) accountIds.push(accountId);
       const { id: contractId } = await Effect.runPromise(
         workspaceFixtures(testDatabase.db).reservation({
           author: accountId,
@@ -74,7 +66,6 @@ describe.skipIf(!testDatabase)(
           },
         })
       );
-      contractIds.push(contractId);
       return {
         contract: { kind: "reservation" as const, id: contractId },
         accountId,
@@ -104,10 +95,7 @@ describe.skipIf(!testDatabase)(
             id,
             staleCancellingBefore: Temporal.Now.instant(),
           });
-        }).pipe(
-          Effect.provide(WorkspaceReservationRepository.Default),
-          Effect.provide(testDatabase.layer)
-        )
+        }).pipe(Effect.provide(reservations))
       );
 
     test("serializes operator cancellation and recording a withdrawal", async () => {
@@ -402,7 +390,7 @@ describe.skipIf(!testDatabase)(
 
       const missing = await claimNow(now, {
         kind: "reservation",
-        id: `reservation-${crypto.randomUUID()}`,
+        id: workspaceReservationIdSchema.make("missing-reservation"),
       });
       expect(Option.isNone(missing)).toBe(true);
     });
@@ -469,18 +457,10 @@ describe.skipIf(!testDatabase)(
         },
       ]);
 
-      const overLimit = await Effect.runPromise(
-        Effect.gen(function* () {
-          const repository = yield* WithdrawalRepository;
-          return yield* repository.listRecordsForAccount({
-            accountId: older.accountId,
-            limit: 1,
-          });
-        }).pipe(
-          Effect.provide(WithdrawalRepository.Default),
-          Effect.provide(testDatabase.layer),
-          Effect.flip
-        )
+      const overLimit = await run((repository) =>
+        repository
+          .listRecordsForAccount({ accountId: older.accountId, limit: 1 })
+          .pipe(Effect.flip)
       );
       expect(overLimit).toMatchObject({ _tag: "ReadLimitExceededError" });
     });
