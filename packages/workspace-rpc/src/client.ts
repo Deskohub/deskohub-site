@@ -713,6 +713,8 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminReservationAccessMutationRequest.Type
       ) =>
         withBackendFailures(client("AdminReservations.mutateAccess", payload)),
+      administrationPassesOpen: () =>
+        withBackendFailures(client("AdminPasses.getAvailability", undefined)),
       listAdministrationPasses: (payload: typeof AdminPassListRequest.Type) =>
         withBackendFailures(client("AdminPasses.listPasses", payload)),
       getAdministrationPass: (payload: typeof AdminPassRequest.Type) =>

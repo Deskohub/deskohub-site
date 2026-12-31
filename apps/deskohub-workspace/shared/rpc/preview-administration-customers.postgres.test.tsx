@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { prerender } from "react-dom/static";
 import { administrationActions } from "@/db/schema";
 import { accountRoleGrants } from "@/db/schema/account-role-grants";
+import { m } from "@/features/administration/i18n";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { parseCsv } from "@/shared/testing/csv.test-utils";
 import { seedAdministratorHistory } from "./preview-administration-history.test-utils";
@@ -294,8 +295,13 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     );
                     return new Response(prelude).text();
                   },
-                  "four-in-parallel"
+                  // The customer detail reads the profile first. The passes and
+                  // reservation links each check their own access before reading.
+                  { parallelBatches: first ? [4, 2, 2] : [4, 2] }
                 );
+                expect(
+                  rendered.includes(m.passActionsGrant({}, { locale }))
+                ).toBe(first);
                 expect(rendered.includes(code)).toBe(true);
                 expect(rendered.includes(contact.lastName)).toBe(true);
                 expect(rendered.includes(foreign.lastName)).toBe(false);
@@ -316,7 +322,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           await check(one, firstBystander, firstCustomer, secondBystander);
           await check(two, secondBystander, secondCustomer, firstBystander);
         },
-        { website: {} }
+        {
+          first: { cowork_passes: true },
+          second: { cowork_passes: false },
+          website: { cowork_passes: false },
+        }
       );
     }, 120_000);
   }

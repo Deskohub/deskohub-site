@@ -8,7 +8,10 @@ import { defineAdministrationAction } from "@/features/administrators/server/adm
 import { passActionInputSchema } from "./pass-action-input";
 import { PassChangeRefused } from "./pass-change-records";
 import { describePassChangeRefusal } from "./pass-change-refusal";
-import { changeAdministrationPass } from "./pass-change-transport.server";
+import {
+  changeAdministrationPass,
+  changeAdministrationPassFromBackend,
+} from "./pass-change-transport.server";
 
 const action = defineAdministrationAction(
   {
@@ -22,6 +25,8 @@ const action = defineAdministrationAction(
       unexpected: m.administrationActionFailedUnexpectedly,
     },
     capabilities: Layer.empty,
+    installed: (input, { locale }, client) =>
+      changeAdministrationPassFromBackend(client, locale, input),
     revalidates: ({ requestId, change }) => [
       administrationHref("/[locale]/admin/passes"),
       administrationHref("/[locale]/admin/passes/[passId]", {

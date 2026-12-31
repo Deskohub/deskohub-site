@@ -52,6 +52,19 @@ export const listAdministrationHeldPassWithdrawals = (
     listAdministrationHeldPassWithdrawalsFromBackend
   ).pipe(orWhenUnsupported({ total: 0, withdrawals: [] }));
 
+/** Settles a pass's customer withdrawal now on the Workspace backend. */
+export const retryAdministrationPassWithdrawalFromBackend = (
+  client: Pick<WorkspaceRpcClient, "retryAdministrationPassWithdrawal">,
+  passId: OrderId
+) =>
+  client.retryAdministrationPassWithdrawal({ passId }).pipe(
+    Effect.flatMap(updateInvalidatedTags),
+    Effect.map(({ outcome }) => ({ outcome })),
+    Effect.catchTag("AdminPassWithdrawalNotFound", () =>
+      Effect.fail(new PassWithdrawalNotFoundError())
+    )
+  );
+
 /**
  * Settles a pass's customer withdrawal now where the transport places it. The
  * page then reads the pass again, so only the outcome comes back.
@@ -68,12 +81,5 @@ export const retryAdministrationPassWithdrawal = (
       Effect.map(({ outcome }) => ({ outcome })),
       Effect.provide(PassWithdrawalAdministration.Live)
     ),
-    (client) =>
-      client.retryAdministrationPassWithdrawal({ passId }).pipe(
-        Effect.flatMap(updateInvalidatedTags),
-        Effect.map(({ outcome }) => ({ outcome })),
-        Effect.catchTag("AdminPassWithdrawalNotFound", () =>
-          Effect.fail(new PassWithdrawalNotFoundError())
-        )
-      )
+    (client) => retryAdministrationPassWithdrawalFromBackend(client, passId)
   );

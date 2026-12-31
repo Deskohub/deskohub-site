@@ -398,7 +398,7 @@ const describeInstalledListExport = ({
       }
     });
 
-    test("sends the list's filters, order and dates, without its page or pass days", async () => {
+    test("sends unpaged filters, order and dates and lets the paired API decide pass visibility", async () => {
       const preview = await openPreview();
       for (const { query } of queries) {
         const response = await exportInstalled(preview, { query });

@@ -171,7 +171,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   website,
                   locale,
                   loadAudienceList,
-                  "three-in-parallel"
+                  { parallelBatches: [3] }
                 );
                 expect(audiences.map((a) => a.title)).toContain(audienceTitle);
                 const form = <A>(run: () => Promise<A>, calls: 1 | 2 = 2) =>

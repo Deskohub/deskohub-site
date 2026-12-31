@@ -878,7 +878,7 @@ describe("installed administration overview reads", () => {
 });
 
 describe("installed administration reservation list", () => {
-  test("parses search params, runs a single protected list RPC without pass days, and shares the result across input and result", async () => {
+  test("shares a single protected list read and leaves pass days to the paired API", async () => {
     routeLocale = "cs-CZ";
     globalReleaseState = "on";
     const preview = await openAdminPreview();

@@ -78,6 +78,7 @@ const reservationId = workspaceReservationIdSchema.make(
 );
 
 type Scenario = {
+  readonly host?: Layer.Layer<never>;
   readonly caller?: "administrator" | "customer";
   readonly failing?: "dotypos" | "export-source" | "defect";
   readonly refusing?: boolean;
@@ -125,15 +126,17 @@ const run = (
       calls.push({ find: identifier });
       return Effect.succeed(reservationId);
     },
-    exportReservations: () =>
-      scenario.failing === "export-source"
+    exportReservations: (input) => {
+      calls.push({ export: input });
+      return scenario.failing === "export-source"
         ? Effect.fail(
             new AdministrationListSourceUnavailableError({
               source: "booking-details",
               cause: databaseFailure(),
             })
           )
-        : Effect.succeed([]),
+        : Effect.succeed([]);
+    },
   });
   const writes = {
     administration: Layer.mock(ReservationAdministrationService)({
@@ -207,7 +210,9 @@ const run = (
     }),
   });
   const layer = Layer.mergeAll(
-    adminReservationsRpcHandlersOver(reads, writes),
+    adminReservationsRpcHandlersOver(reads, writes).pipe(
+      Layer.provide(scenario.host ?? Layer.empty)
+    ),
     RequireAdministratorLive.pipe(
       Layer.provide(
         Layer.merge(
@@ -266,6 +271,54 @@ test("lists reservations with the requested criteria and flags", async () => {
   expect(calls).toEqual([
     { list: { page: 2, status: "needs_attention", includePassDays: true } },
   ]);
+});
+
+test("the paired API includes pass days in both lists and exports only while its release is open", async () => {
+  const cases = [true, false, undefined] as const;
+  const responses = await Promise.all(
+    cases.map(async (released, index) => {
+      const runtime = runtimeFor(1878 + index, "api");
+      const host = Layer.merge(
+        validTaskPublicationFor(runtime, "api"),
+        observingConfig({
+          ...runtimeSettingsFor(runtime),
+          POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+            cowork_passes: released,
+          }),
+        }).layer
+      );
+      const answer = await run({ host }, (client) =>
+        Effect.gen(function* () {
+          yield* client("AdminReservations.listReservations", {
+            page: 2,
+            status: "needs_attention",
+          });
+          yield* client("AdminReservations.exportReservations", {
+            status: "needs_attention",
+          });
+          yield* client("AdminReservations.listReservations", {
+            includePassDays: !released,
+          });
+          yield* client("AdminReservations.exportReservations", {
+            includePassDays: !released,
+          });
+        })
+      );
+      expect(Result.isSuccess(answer.result)).toBe(true);
+      return answer.calls;
+    })
+  );
+  expect(responses).toEqual(
+    cases.map((released) => {
+      const flag = released ? { includePassDays: true } : {};
+      return [
+        { list: { page: 2, status: "needs_attention", ...flag } },
+        { export: { status: "needs_attention", ...flag } },
+        { list: flag },
+        { export: flag },
+      ];
+    })
+  );
 });
 
 test("answers an unknown reservation as null", async () => {

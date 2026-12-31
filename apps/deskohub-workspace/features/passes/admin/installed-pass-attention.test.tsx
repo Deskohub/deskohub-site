@@ -21,7 +21,6 @@ import {
   backendRevisionHeader,
   previewGenerationHeader,
 } from "@deskohub/workspace-cloud-run/preview-generation";
-import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import {
   AdminPassesRpcs,
   AdminPassesUnavailable,
@@ -45,12 +44,11 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 import { RpcGroup, RpcServer } from "effect/rpc";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import {
-  administrationHeaders,
-  administrationPreviewFixtures,
-} from "@/features/administration/installed-administration.test-utils";
+import { m } from "@/features/administration/i18n";
+import { administrationHeaders } from "@/features/administration/installed-administration.test-utils";
 import { mockAdministratorAccess } from "@/features/administrators/server/administrator-access.test-utils";
 import type { Locale } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
@@ -71,11 +69,11 @@ import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-
 import {
   heldChangesFixture,
   heldWithdrawalsFixture,
-  type InstalledPassAttentionApiOptions,
+  installedPassPreviews,
   localHeldChangesFixture,
   localHeldWithdrawalsFixture,
   localUnreleasedPassesFixture,
-  serveInstalledPassAttentionApi,
+  passDetailFixture,
   syntheticNoisyCookies,
   syntheticPreviewAdminUser,
   syntheticSessionCookie,
@@ -95,6 +93,16 @@ let localHeldWithdrawalsCalls = 0;
 let localUnreleasedCalls = 0;
 
 const requestHeaders = administrationHeaders("/cs-CZ/admin");
+
+const router = {
+  bfcacheId: "synthetic-passes",
+  back: () => undefined,
+  forward: () => undefined,
+  refresh: () => undefined,
+  push: () => undefined,
+  replace: () => undefined,
+  prefetch: () => undefined,
+};
 
 mock.module("server-only", () => ({}));
 const nextServer = await import("next/server");
@@ -205,28 +213,16 @@ const {
 const { listAdministrationHeldPassWithdrawals } = await import(
   "./pass-withdrawals-transport.server"
 );
+const { AdminPassDetailScreen } = await import("./pass-detail-screen");
 const { PassChangeAttention, UnreleasedPassAttention } = await import(
   "./pass-change-attention"
 );
 const { PassWithdrawalAttention } = await import("./pass-withdrawal-attention");
 
-const { openBootSession, disposables, openAdministrationPreview } =
-  administrationPreviewFixtures();
+const { openBootSession, disposables, openInstalledPassPreview } =
+  installedPassPreviews(recordAdministratorAccess);
 const workspaceLogs = captureWorkspaceLogs();
 
-const openInstalledPassPreview = (
-  target: PreviewProofTarget,
-  options: InstalledPassAttentionApiOptions
-) => {
-  const access = recordAdministratorAccess({
-    ...options,
-    isReviewAccount: () => Effect.succeed(options.review ?? false),
-  });
-  return openAdministrationPreview(
-    target,
-    serveInstalledPassAttentionApi(target, options, access, disposables)
-  );
-};
 type InstalledPassPreview = Awaited<
   ReturnType<typeof openInstalledPassPreview>
 >;
@@ -684,7 +680,7 @@ describe("installed preview read-only pass attention loaders", () => {
     expectLogsExcludeCredentials();
   });
 
-  test("keeps non-attention pass loaders closed on installed previews without touching local flags or paired RPCs", async () => {
+  test("checks the paired release flag before loading pass views without reading the staff inbox or local flags", async () => {
     globalReleaseState = "on";
     const preview = await openInstalledPassPreview(own, {
       getSession: async () => ({ user: syntheticPreviewAdminUser }),
@@ -710,10 +706,111 @@ describe("installed preview read-only pass attention loaders", () => {
       expect(await loadReservationPassLinks([reservationId])).toBeUndefined();
     });
 
-    expect(preview.world.envelopes).toEqual([]);
-    expect(preview.api.handlerCalls).toEqual([]);
+    expect(new Set(preview.api.handlerCalls.map(({ rpc }) => rpc))).toEqual(
+      new Set(["AdminPasses.getAvailability"])
+    );
     expect(preview.api.unexpectedRpcCalls).toEqual([]);
     expectNoLocalExecution();
+  });
+
+  test("opens the pass views from the paired API once its passes are released", async () => {
+    currentLocale = "en-US";
+    globalReleaseState = "off";
+    access.set("signed-out");
+    let granted = true;
+    const preview = await openInstalledPassPreview(own, {
+      getSession: async (headers) =>
+        headers.get("cookie") === syntheticSessionCookie
+          ? { user: syntheticPreviewAdminUser }
+          : null,
+      hasGrant: () => Effect.succeed(granted),
+      passesOpen: () => Effect.succeed(true),
+      views: {
+        listPasses: () =>
+          Effect.succeed({
+            passes: [passDetailFixture.pass],
+            total: 1,
+            hasNextPage: false,
+            searchIncomplete: false,
+          }),
+        getPass: ({ passId }) =>
+          Effect.succeed(
+            passId === passDetailFixture.pass.id
+              ? { kind: "found", pass: passDetailFixture }
+              : { kind: "absent" }
+          ),
+        listCustomerPasses: () =>
+          Effect.succeed({
+            held: [passDetailFixture.pass],
+            boughtForOthers: [],
+            spent: [],
+          }),
+        listReservationPassLinks: ({ reservationIds }) =>
+          Effect.succeed(
+            reservationIds.map((reservationId) => ({
+              reservationId,
+              product: "entry-pack" as const,
+              passId: passDetailFixture.pass.id,
+            }))
+          ),
+      },
+    });
+    const { id } = passDetailFixture.pass;
+    const customerId = Schema.decodeUnknownSync(
+      AdministrationDotyposCustomerId
+    )("synthetic-customer-1");
+    const reservationId = Schema.decodeUnknownSync(
+      AdministrationWorkspaceReservationId
+    )("synthetic-res-1");
+    const open = <A,>(run: () => Promise<A>, cookie = syntheticSessionCookie) =>
+      runInInstalledPreview(
+        preview,
+        new Headers({
+          cookie,
+          "x-deskohub-administration-path": "/en-US/admin/passes",
+        }),
+        run,
+        "/en-US/admin/passes"
+      );
+
+    const html = await open(async () => {
+      expect((await loadAdminPasses()).total).toBe(1);
+      expect((await loadAdminCustomerPasses(customerId))?.held).toHaveLength(1);
+      expect(await loadReservationPassLinks([reservationId])).toEqual(
+        new Map([[reservationId, { product: "entry-pack", passId: id }]])
+      );
+      expect(
+        await pageOutcome(() => loadAdminPass(crypto.randomUUID()))
+      ).toEqual({ kind: "not-found" });
+      const nodes = await Promise.all([
+        AdminPassDetailScreen({ params: Promise.resolve({ passId: id }) }),
+        PassChangeAttention({ locale: "en-US" }),
+      ]);
+      return renderToStaticMarkup(
+        <RouteLocaleProvider locale="en-US">
+          <AppRouterContext.Provider value={router}>
+            {nodes}
+          </AppRouterContext.Provider>
+        </RouteLocaleProvider>
+      );
+    });
+    // The controls, the staff history, and the attention links all come back.
+    expect(html).toContain(m.passActionsCancel({}, { locale: "en-US" }));
+    expect(html).toContain("Synthetic staff reason");
+    expect(html).toContain(
+      "/admin/passes/00000000-0000-4000-8000-000000000011"
+    );
+
+    expect(await open(() => pageOutcome(loadAdminPasses), "")).toMatchObject({
+      kind: "redirect",
+    });
+    granted = false;
+    expect(await open(() => pageOutcome(loadAdminPasses))).toEqual({
+      kind: "not-found",
+    });
+    expect(preview.api.unexpectedRpcCalls).toEqual([]);
+    expectNoLocalExecution();
+    expectLogsExcludeCredentials();
   });
 
   test("renders the three read-only attention widgets from the paired API without enabling pass detail links", async () => {
@@ -837,6 +934,7 @@ describe("ordinary non-installed pass attention behavior", () => {
     );
     const supportedHandlers = AdminPassesRpcs.toLayer(
       AdminPassesRpcs.of({
+        "AdminPasses.getAvailability": () => Effect.die("unused"),
         "AdminPasses.listPasses": () => Effect.die("unused"),
         "AdminPasses.getPass": () => Effect.die("unused"),
         "AdminPasses.listCustomerPasses": () => Effect.die("unused"),

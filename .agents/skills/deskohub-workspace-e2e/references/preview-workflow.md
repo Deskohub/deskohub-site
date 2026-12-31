@@ -338,6 +338,12 @@ Run `shared/rpc/preview-administration-library.postgres.test.ts` to create, edit
 
 For both pages, test a guest, a customer without a staff grant and a session from the other site. Revoke the grant after a successful operation and verify that the next page load and submission are refused.
 
+#### Check pass administration on paired sites
+
+Run `shared/rpc/preview-administration-passes.postgres.test.ts` with the website flag off, the first API open for passes and the second closed. Grant a complimentary pack and repeat the same request. Verify a single pass in the issuing database. Extend its validity, refuse a stale correction, transfer it and cancel it. Check the actor on each recorded change. A different site's session, a customer and an administrator whose grant has been revoked must not be able to inspect or change the pass.
+
+Test direct API reads with the release closed. Check the list and CSV with a conflicting request for pass days and keep held changes and withdrawal follow-up visible. The CLI and assistant retain their existing held-item and withdrawal commands. App users reach the protected website for pass management.
+
 #### Check campaign drafts on paired sites
 
 Run `shared/rpc/preview-administration-campaigns.postgres.test.ts` with two installed previews. Use separate synthetic staff, customer accounts and audience names. Create and read a draft on each site. Check that the other site cannot see it, that a guest or customer cannot act as staff, and that removing the staff grant takes effect on the next action. Neither outbox should change.

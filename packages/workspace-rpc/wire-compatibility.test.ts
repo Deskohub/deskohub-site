@@ -1489,6 +1489,7 @@ const successValues = {
       invalidated: [],
     },
   ],
+  "AdminPasses.getAvailability": [true, false],
   "AdminPasses.listPasses": [
     { passes: [], total: 0, hasNextPage: false, searchIncomplete: true },
     {
@@ -4345,6 +4346,7 @@ const getCallSample = (tag: string) => {
         },
         rejected: new AdminPassChangeRefused({ reason: "refund-limit" }),
       };
+    case "AdminPasses.getAvailability":
     case "AdminPasses.listHeldChanges":
     case "AdminPasses.listUnreleased":
     case "AdminPasses.listHeldWithdrawals":

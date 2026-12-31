@@ -134,7 +134,7 @@ const runInInstalledPreview = async <A>(
 };
 
 describe("isAdminPassViewsOpen", () => {
-  test("suppresses pass navigation on active installed preview scopes before local authorization or local flags", async () => {
+  test("keeps pass navigation closed without local authorization or flags when the paired API cannot answer", async () => {
     const preview = await openInstalledPreview();
 
     const result = await runInInstalledPreview(
@@ -144,10 +144,9 @@ describe("isAdminPassViewsOpen", () => {
     );
 
     expect(result).toEqual({ kind: "ok", open: false });
-    expect(connectionCalls).toBe(0);
+    expect(connectionCalls).toBe(1);
     expect(access.reads()).toBe(0);
     expect(globalReleaseReads).toBe(0);
-    expect(headerReads).toBe(0);
   });
 
   test("suppresses pass navigation on expired and late-running installed preview scopes without failing or contacting local host", async () => {

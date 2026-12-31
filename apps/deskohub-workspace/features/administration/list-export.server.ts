@@ -3,11 +3,9 @@ import "server-only";
 import {
   AdminCustomerExportUnavailable,
   AdminReservationExportUnavailable,
-  CallerAuthenticationUnavailable,
-  CallerForbidden,
-  CallerUnauthenticated,
 } from "@deskohub/workspace-rpc";
 import { Effect, Match } from "effect";
+import { installedAdministrationRouteFailure } from "@/features/administrators/server/administration-route-failure.server";
 import { requireAdministratorAuthorization } from "@/features/administrators/server/administrator-authorization.server";
 import { isLocale, type Locale } from "@/features/i18n";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
@@ -59,17 +57,9 @@ const notFound = (cause: unknown) =>
     cause,
   });
 
-// The paired API refused the caller or couldn't check them, or the request may
-// no longer reach that API. The website's own guard answers all of these alike.
-const toInstalledExportFailure = Match.type<unknown>().pipe(
-  Match.whenOr(
-    Match.instanceOf(CallerUnauthenticated),
-    Match.instanceOf(CallerForbidden),
-    Match.instanceOf(CallerAuthenticationUnavailable),
-    { _tag: "PreviewBackendUnavailable", reason: "authorization" },
-    notFound
-  ),
-  Match.orElse(toExportFailure)
+const toInstalledExportFailure = installedAdministrationRouteFailure(
+  notFound,
+  toExportFailure
 );
 
 /**

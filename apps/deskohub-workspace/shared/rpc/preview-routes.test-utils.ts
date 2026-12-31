@@ -5,7 +5,7 @@ import {
   type SupportedLocale,
 } from "@deskohub/i18n/locale-registry";
 import { backendRevisionHeader } from "@deskohub/workspace-cloud-run/preview-generation";
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import { withPreviewFrontendSession } from "./preview-frontend-request.server";
@@ -44,8 +44,7 @@ export type PreviewRequestCalls =
   | 1
   | 2
   | 3
-  | "four-in-parallel"
-  | "three-in-parallel"
+  | { readonly parallelBatches: readonly [number, ...number[]] }
   | "two-on-one-client";
 
 // Every new client probes the active installation. The dashboard reads
@@ -58,12 +57,11 @@ export const expectApplicationCall = (
   const identity =
     before === 2 && calls !== 0 ? ["subject", "exchange", "identity"] : [];
   const expected = () => {
-    if (calls === "three-in-parallel" || calls === "four-in-parallel") {
-      const count = calls === "three-in-parallel" ? 3 : 4;
-      return [
+    if (Predicate.isObject(calls)) {
+      return calls.parallelBatches.flatMap((count) => [
         ...Array.from({ length: count }, () => "probe"),
         ...Array.from({ length: count }, () => "rpc"),
-      ];
+      ]);
     }
     if (calls === "two-on-one-client") return ["probe", "rpc", "rpc"];
     return Array.from({ length: calls }, () => ["probe", "rpc"]).flat();

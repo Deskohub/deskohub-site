@@ -15,8 +15,7 @@ export const maxDuration = 300;
 
 const exportReservations = defineAdministrationListExportRoute({
   columns: getAdministrationReservationExportColumns,
-  // Like the installed list, without pass days: the website's release flag
-  // doesn't speak for the paired API.
+  // The paired API decides whether to include pass days in both the list and the export.
   installed: (client, params) =>
     client.exportAdministrationReservations(
       reservationListQuery.parseExport(params)

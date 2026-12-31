@@ -508,7 +508,6 @@
   "features/passes/admin/apply-pass-adjustment.ts",
   "features/passes/admin/complete-pass-change.ts",
   "features/passes/admin/pass-action-input.ts",
-  "features/passes/admin/pass-administration-actions.server.tsx",
   "features/passes/admin/pass-change-records.ts",
   "features/passes/admin/pass-change-transport.server.ts",
   "features/passes/admin/pass-reads-transport.server.ts",

@@ -52,7 +52,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 const see = (
                   web: ReturnType<typeof routes.web>,
                   expected: boolean,
-                  calls: 0 | "three-in-parallel" = "three-in-parallel"
+                  calls: 0 | 3 = 3
                 ) =>
                   loadInstalledPage(
                     web,
@@ -79,7 +79,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     },
                     // Outside React’s request cache, the account link and locale picker each
                     // read sign-in state alongside the administrator check.
-                    calls
+                    calls === 0 ? 0 : { parallelBatches: [calls] }
                   );
                 const own = customer.web(routes);
                 yield* see(own, false);

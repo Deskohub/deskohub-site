@@ -20,9 +20,13 @@ import {
 } from "./pass-change-transport.server";
 import {
   listAdministrationPasses,
+  listAdministrationPassesFromBackend,
   readAdministrationCustomerPasses,
+  readAdministrationCustomerPassesFromBackend,
   readAdministrationPass,
+  readAdministrationPassFromBackend,
   readAdministrationReservationPassLinks,
+  readAdministrationReservationPassLinksFromBackend,
 } from "./pass-reads-transport.server";
 import {
   listAdministrationHeldPassWithdrawals,
@@ -39,9 +43,26 @@ export const loadAdminPasses = async () => {
   return runAdministrationPage(
     "administration.passes",
     listAdministrationPasses(locale, {}),
-    Layer.empty
+    Layer.empty,
+    {
+      locale,
+      query: (client) => listAdministrationPassesFromBackend(client, {}),
+    }
   );
 };
+
+type FoundPass = Effect.Success<ReturnType<typeof readAdministrationPass>>;
+
+const requirePass = Effect.fnUntraced(function* (found: FoundPass) {
+  if (Option.isNone(found)) return yield* new AdministrationRecordNotFound();
+  const detail = found.value;
+  return {
+    ...detail,
+    deskLabels: new Map(
+      detail.deskLabels.map(({ tableId, label }) => [tableId, label])
+    ),
+  };
+});
 
 export const loadAdminPass = cache(async (id: string) => {
   await requireAdminPassViews();
@@ -52,19 +73,16 @@ export const loadAdminPass = cache(async (id: string) => {
   const locale = await getRequestLocale();
   return runAdministrationPage(
     "administration.pass",
-    Effect.gen(function* () {
-      const found = yield* readAdministrationPass(locale, passId);
-      if (Option.isNone(found))
-        return yield* new AdministrationRecordNotFound();
-      const detail = found.value;
-      return {
-        ...detail,
-        deskLabels: new Map(
-          detail.deskLabels.map(({ tableId, label }) => [tableId, label])
+    Effect.flatMap(readAdministrationPass(locale, passId), requirePass),
+    Layer.empty,
+    {
+      locale,
+      query: (client) =>
+        Effect.flatMap(
+          readAdministrationPassFromBackend(client, passId),
+          requirePass
         ),
-      };
-    }),
-    Layer.empty
+    }
   );
 });
 
@@ -101,22 +119,36 @@ export const loadHeldPassWithdrawals = cache(async () => {
   );
 });
 
-export const loadAdminCustomerPasses = async (customerId: DotyposCustomerId) =>
-  (await isAdminPassViewsOpen())
-    ? runAdministrationPage(
-        "administration.customer-passes",
-        readAdministrationCustomerPasses(await getRequestLocale(), customerId),
-        Layer.empty
-      )
-    : null;
+export const loadAdminCustomerPasses = async (
+  customerId: DotyposCustomerId
+) => {
+  if (!(await isAdminPassViewsOpen())) return null;
+  const locale = await getRequestLocale();
+  return runAdministrationPage(
+    "administration.customer-passes",
+    readAdministrationCustomerPasses(locale, customerId),
+    Layer.empty,
+    {
+      locale,
+      query: (client) =>
+        readAdministrationCustomerPassesFromBackend(client, customerId),
+    }
+  );
+};
 
 export const loadReservationPassLinks = async (
   ids: readonly WorkspaceReservationId[]
-) =>
-  ids.length > 0 && (await isAdminPassViewsOpen())
-    ? runAdministrationPage(
-        "administration.reservation-pass-links",
-        readAdministrationReservationPassLinks(await getRequestLocale(), ids),
-        Layer.empty
-      )
-    : undefined;
+) => {
+  if (ids.length === 0 || !(await isAdminPassViewsOpen())) return undefined;
+  const locale = await getRequestLocale();
+  return runAdministrationPage(
+    "administration.reservation-pass-links",
+    readAdministrationReservationPassLinks(locale, ids),
+    Layer.empty,
+    {
+      locale,
+      query: (client) =>
+        readAdministrationReservationPassLinksFromBackend(client, ids),
+    }
+  );
+};

@@ -18,6 +18,7 @@ import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { changePass } from "@deskohub/workspace-backend/features/passes/admin/change-pass";
+import { readPassActions } from "@deskohub/workspace-backend/features/passes/admin/pass-action-data";
 import {
   PassReservationCancellationFailed,
   PassReservationCanceller,
@@ -26,7 +27,7 @@ import { CoworkPassesReleaseGate } from "@deskohub/workspace-backend/features/pa
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
@@ -42,8 +43,8 @@ import {
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
+import { passActionInputSchema } from "./pass-action-input";
 import { getPassShorteningRefund, passValidityEnd } from "./pass-adjustments";
-import { readPassActionData } from "./pass-administration-actions.server";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "changes the pass page offers on disposable PostgreSQL",
@@ -59,10 +60,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     /** Whether Dotypos refuses the next request for an operation. */
     let refuses = (_operation: DotyposOperation) => false;
     /** What happens while Dotypos handles an operation, before it's done. */
-    let meanwhile = (
-      _operation: DotyposOperation
-    ): Effect.Effect<void, DotyposVersionConflict> => Effect.void;
-    /** What happens to the answer once Dotypos did what was asked. */
+    let meanwhile = (_operation: DotyposOperation): Effect.Effect<void> =>
+      Effect.void;
+    let reassignmentConflicts = (_operation: DotyposOperation) => false;
+    /** A reservation may be created even if the answer never arrives. */
     let answering = (
       _operation: DotyposOperation
     ): Effect.Effect<void, DotyposUncertain> => Effect.void;
@@ -70,6 +71,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     let bookingsCancel = true;
     beforeEach(() => {
       refuses = () => false;
+      reassignmentConflicts = () => false;
       meanwhile = () => Effect.void;
       answering = () => Effect.void;
       bookingsCancel = true;
@@ -92,14 +94,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       operation: DotyposOperation,
       answer: Effect.Effect<A, E>
     ) =>
-      Effect.suspend(() =>
-        refuses(operation)
-          ? Effect.fail(new DotyposUnavailable({ operation, reason: "server" }))
-          : meanwhile(operation).pipe(
-              Effect.andThen(answer),
-              Effect.tap(() => answering(operation))
-            )
-      );
+      Effect.gen(function* () {
+        if (refuses(operation))
+          return yield* new DotyposUnavailable({ operation, reason: "server" });
+        yield* meanwhile(operation);
+        return yield* answer;
+      });
     const { service } = provider;
     const dotypos = DotyposServiceMock({
       ...service,
@@ -119,13 +119,24 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           })
         ),
       createReservation: (input) =>
-        unlessRefused("createReservation", service.createReservation(input)),
+        unlessRefused(
+          "createReservation",
+          service.createReservation(input)
+        ).pipe(Effect.tap(() => answering("createReservation"))),
       listReservations: (input) =>
         unlessRefused("listReservations", service.listReservations(input)),
       reassignReservationCustomerIfMatches: (input) =>
         unlessRefused(
           "reassignReservationCustomerIfMatches",
-          service.reassignReservationCustomerIfMatches(input)
+          Effect.gen(function* () {
+            const operation = "reassignReservationCustomerIfMatches";
+            if (reassignmentConflicts(operation))
+              return yield* new DotyposVersionConflict({
+                operation,
+                message: "Synthetic",
+              });
+            return yield* service.reassignReservationCustomerIfMatches(input);
+          })
         ),
       setReservationStatusIf: (input) =>
         unlessRefused(
@@ -151,38 +162,35 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     afterAll(async () => database?.close());
 
-    const run = (effect) =>
-      Effect.runPromise(
-        effect.pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              database.layer,
-              WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
-              Layer.succeed(CurrentAdministrator, operator),
-              dotypos,
-              CoworkPassesReleaseGate.fromDecision(true),
-              WorkspaceReservationRepository.Default.pipe(
-                Layer.provide(database.layer)
-              ),
-              Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
-                listLimitations: () => Effect.succeed([]),
-              }),
-              Layer.succeed(PassReservationCanceller, {
-                cancel: () =>
-                  Effect.suspend(() =>
-                    bookingsCancel
-                      ? Effect.void
-                      : Effect.fail(
-                          new PassReservationCancellationFailed({
-                            cause: "Synthetic refusal",
-                          })
-                        )
-                  ),
-              })
-            )
-          )
-        )
+    const services = () =>
+      Layer.mergeAll(
+        database.layer,
+        WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
+        Layer.succeed(CurrentAdministrator, operator),
+        dotypos,
+        CoworkPassesReleaseGate.fromDecision(true),
+        WorkspaceReservationRepository.Default.pipe(
+          Layer.provide(database.layer)
+        ),
+        Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
+          listLimitations: () => Effect.succeed([]),
+        }),
+        Layer.succeed(PassReservationCanceller, {
+          cancel: () =>
+            Effect.suspend(() =>
+              bookingsCancel
+                ? Effect.void
+                : Effect.fail(
+                    new PassReservationCancellationFailed({
+                      cause: "Synthetic refusal",
+                    })
+                  )
+            ),
+        })
       );
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof services>>>
+    ) => Effect.runPromise(Effect.provide(effect, services()));
 
     const seedHolder = async () => {
       const id = customerAccountIdSchema.make(crypto.randomUUID());
@@ -248,7 +256,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       const reservation = await Effect.runPromise(
         workspaceFixtures(database.db).reservation({
           stage: { reservation: "draft" },
-          author: holder,
+          author: customerAccountIdSchema.make(holder),
         })
       );
       await database.pool.query(
@@ -263,12 +271,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         [attemptId, value]
       );
 
-    const offered = async (passId: string) =>
-      (await run(readPassActionData(passId))).adjustment;
+    const offered = async (passId: string) => {
+      const { adjustment } = Option.getOrThrow(
+        await run(readPassActions(orderIdSchema.make(passId)))
+      );
+      if (!adjustment) throw new Error("Missing pass adjustment");
+      return adjustment;
+    };
 
     /** What the form suggests for a new last day, from what the page gives it. */
     const suggested = async (passId: string, lastDay: string) => {
       const pass = await offered(passId);
+      if (pass.paidValue === null) throw new Error("Missing paid amount");
       return Math.min(
         pass.refundLimit,
         getPassShorteningRefund({
@@ -285,15 +299,16 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       failure: { _tag: "PassChangeRefused", reason },
     });
 
-    const change = (input) =>
+    const requestFor = Schema.decodeUnknownSync(passActionInputSchema);
+    const change = (input: (typeof passActionInputSchema.Encoded)["change"]) =>
       run(
         Effect.result(
           changePass(
-            {
+            requestFor({
               requestId: crypto.randomUUID(),
               reason: "Fixture change",
               change: input,
-            },
+            }),
             "en-US"
           )
         )
@@ -307,7 +322,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         selection: { tier: "open-space", startDate: day(from), coffee: false },
       });
       expect(granted).toMatchObject({ success: { status: "completed" } });
-      return granted.success.passId;
+      return Result.getOrThrow(granted).passId;
     };
 
     test("a refund made in Nexi leaves only the rest of the unused share to suggest", async () => {
@@ -498,7 +513,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           expectedHolderAccountId: holder.id,
           expectedHolderVersion: 0,
         },
-      ]) {
+      ] as const) {
         expect(await change({ passId, ...attempt })).toMatchObject(
           refusalOf("successor-present")
         );
@@ -548,10 +563,12 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           email: recipient.email,
           selection: { tier: "open-space", startDate: day(12), coffee: false },
         },
-      ]) {
-        expect(await change({ passId, ...attempt })).toMatchObject(
-          refusalOf("overlapping-pass")
-        );
+      ] as const) {
+        expect(
+          await change(
+            attempt._tag === "grant" ? attempt : { passId, ...attempt }
+          )
+        ).toMatchObject(refusalOf("overlapping-pass"));
       }
     });
 
@@ -583,15 +600,15 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         );
         return id;
       };
-      const pack = { kind: "entry-pack", tier: "open-space", size: 5 };
+      const pack = { kind: "entry-pack", tier: "open-space", size: 5 } as const;
 
       /** Changes staff may ask for with an address, each refused. */
       const refusedChanges = {
         "an Unlimited grant without a free desk": async () => ({
           reason: "capacity",
           change: {
-            _tag: "grant",
-            selection: { tier: "reserved-desk", startDate: day(5) },
+            _tag: "grant" as const,
+            selection: { tier: "reserved-desk" as const, startDate: day(5) },
             recipientName: "Synthetic Recipient",
           },
         }),
@@ -606,7 +623,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           return {
             reason: "first-use",
             change: {
-              _tag: "reassign",
+              _tag: "reassign" as const,
               passId,
               expectedHolderAccountId: holder.id,
               expectedHolderVersion: 0,
@@ -623,7 +640,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           return {
             reason: "changed",
             change: {
-              _tag: "reassign",
+              _tag: "reassign" as const,
               passId,
               expectedHolderAccountId: holder.id,
               expectedHolderVersion: 7,
@@ -665,7 +682,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           recipientName: "Synthetic Recipient",
         });
         expect(granted).toMatchObject({ success: { status: "completed" } });
-        const { passId } = granted.success;
+        const { passId } = Result.getOrThrow(granted);
         const holderOf = async () =>
           (
             await database.pool.query(
@@ -690,7 +707,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
       test("is shared by two grants to the same address at once", async () => {
         const email = newAddress();
         const grant = {
-          _tag: "grant",
+          _tag: "grant" as const,
           email,
           selection: pack,
           recipientName: "Synthetic Recipient",
@@ -706,7 +723,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
              from pass_purchases pass
              join pass_administration_changes record on record.pass_id = pass.id
              where pass.id = $1`,
-            [result.success.passId]
+            [Result.getOrThrow(result).passId]
           );
           expect(rows).toEqual([{ id: logins[0]?.id, named: logins[0]?.id }]);
         }
@@ -764,7 +781,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             reason: "Fixture change",
             change: { ...(await arrange()), email },
           };
-          const send = () => run(Effect.result(changePass(request, "en-US")));
+          const send = () =>
+            run(Effect.result(changePass(requestFor(request), "en-US")));
           const both = await overlapNewLogins(database.pool, () =>
             Promise.all([send(), send()])
           );
@@ -786,7 +804,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
     describe("what the record of a pass change says", () => {
       /** One request, which staff may repeat; each run answers its record. */
-      const recordedChange = (input) => {
+      const recordedChange = (
+        input: (typeof passActionInputSchema.Encoded)["change"]
+      ) => {
         const requestId = crypto.randomUUID();
         return async (at = Temporal.Now.instant()) =>
           (
@@ -797,7 +817,11 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   `AdminPasses.changePass.${input._tag}`,
                   operator,
                   changePass(
-                    { requestId, reason: "Fixture change", change: input },
+                    requestFor({
+                      requestId,
+                      reason: "Fixture change",
+                      change: input,
+                    }),
                     "en-US"
                   )
                 );
@@ -981,16 +1005,13 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
 
       test("a reassignment one day's booking conflicts with is pending until it is undone", async () => {
         const { holder, passId, reassign } = await reassigning();
-        const conflicts = after(3, "reassignReservationCustomerIfMatches");
-        meanwhile = (operation) =>
-          conflicts(operation)
-            ? Effect.fail(
-                new DotyposVersionConflict({ operation, message: "Synthetic" })
-              )
-            : Effect.void;
+        reassignmentConflicts = after(
+          3,
+          "reassignReservationCustomerIfMatches"
+        );
         expect(await reassign()).toBe("pending");
         expect(await storedChange(passId)).toEqual(undoing);
-        meanwhile = () => Effect.void;
+        reassignmentConflicts = () => false;
         expect(await reassign()).toBe(failed);
         expect((await storedChange(passId)).status).toBe("failed");
         expect((await passOf(passId)).holder).toBe(holder.id);
@@ -1279,7 +1300,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
             expectedHolderAccountId: holder.id,
             expectedHolderVersion: 0,
           },
-        ]) {
+        ] as const) {
           const change = recordedChange({ passId, ...input });
           expect(await change()).toBe("succeeded");
           expect((await storedChange(passId)).status).toBe("completed");

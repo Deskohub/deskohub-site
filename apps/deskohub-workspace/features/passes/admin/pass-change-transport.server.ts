@@ -44,6 +44,23 @@ const passChangeServices = () =>
   ).pipe(Layer.provide(VercelQueuePublisher));
 
 /**
+ * Changes a pass on the Workspace backend. A change it refuses keeps its
+ * reason.
+ */
+export const changeAdministrationPassFromBackend = (
+  client: Pick<WorkspaceRpcClient, "changeAdministrationPass">,
+  locale: SupportedLocale,
+  input: typeof passActionInputSchema.Type
+) =>
+  client
+    .changeAdministrationPass({ ...input, locale })
+    .pipe(
+      Effect.catchTag("AdminPassChangeRefused", ({ reason }) =>
+        Effect.fail(new PassChangeRefused({ reason }))
+      )
+    );
+
+/**
  * Changes a pass here or on the Workspace backend, as the current
  * administrator. A change the backend refuses keeps its reason, so both
  * places word it the same.
@@ -55,14 +72,7 @@ export const changeAdministrationPass = (
   withAdministrationTransport(
     locale,
     changePass(input, locale).pipe(Effect.provide(passChangeServices())),
-    (client) =>
-      client
-        .changeAdministrationPass({ ...input, locale })
-        .pipe(
-          Effect.catchTag("AdminPassChangeRefused", ({ reason }) =>
-            Effect.fail(new PassChangeRefused({ reason }))
-          )
-        )
+    (client) => changeAdministrationPassFromBackend(client, locale, input)
   );
 
 /** Reads held-up pass changes from the Workspace backend. */
