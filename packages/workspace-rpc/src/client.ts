@@ -840,6 +840,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       accountSavedLocalePreference: () =>
         withBackendFailures(client("Account.savedLocalePreference", undefined)),
+      accountIsSignedIn: () =>
+        withBackendFailures(client("Account.isSignedIn", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
         withBackendFailures(client("AdminCli.describeApproval", payload)),
       approveCliAuthentication: (

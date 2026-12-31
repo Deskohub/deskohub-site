@@ -237,5 +237,19 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         ),
         Effect.orElseSucceed(() => null)
       ),
+    // Pending deletion and review sessions are still signed in. Authorize
+    // account actions separately with the authoritative session.
+    "Account.isSignedIn": () =>
+      callerSession.pipe(
+        Effect.map((session) => session !== null),
+        Effect.catchTag("CallerEmailUnverified", () => Effect.succeed(false)),
+        Effect.tapError(() =>
+          Effect.logWarning(
+            "The customer sign-in state could not be read; treating caller as signed out.",
+            { code: "account.session.signed-in.read" }
+          )
+        ),
+        Effect.orElseSucceed(() => false)
+      ),
   })
 );

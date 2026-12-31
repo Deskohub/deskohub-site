@@ -188,6 +188,26 @@ export const checkInstalledStatusPage = (
     )
   );
 
+/** Run a cached page read inside the installed Next.js request. */
+export const loadInstalledPage = <A>(
+  web: ReturnType<PreviewRoutes["web"]>,
+  locale: SupportedLocale,
+  read: () => Promise<A>,
+  calls: 0 | 1 = 1
+) =>
+  Effect.promise(() =>
+    web.request(
+      Effect.gen(function* () {
+        const headers = yield* currentRequestHeaders;
+        return yield* Effect.promise(() =>
+          request.run({ locale, headers }, read)
+        );
+      }),
+      "GET",
+      calls
+    )
+  );
+
 /** One account action reads the saved locale, then invokes its authenticated RPC. */
 export const runCheckoutAction = <A>(
   web: ReturnType<PreviewRoutes["web"]>,

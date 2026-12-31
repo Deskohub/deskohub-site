@@ -4,15 +4,8 @@ import "@/shared/testing/workspace-test-env";
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
-import { desiredPreviewEnvironment } from "@deskohub/workspace-cloud-run/preview-environment";
-import {
-  backendRevisionHeader,
-  previewBackendBranchTag,
-} from "@deskohub/workspace-cloud-run/preview-generation";
-import {
-  deskohubRepositoryId,
-  type PreviewProofTarget,
-} from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { backendRevisionHeader } from "@deskohub/workspace-cloud-run/preview-generation";
+import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import {
   type AnonymousCaller,
   Caller,
@@ -44,7 +37,7 @@ import {
   requestFixtures,
 } from "./preview-frontend-request.test-utils";
 import { own, sibling, updated } from "./preview-frontend-session.test-utils";
-import { bindingFor } from "./preview-frontend-startup.test-utils";
+import { apiEnv, bindingFor } from "./preview-frontend-startup.test-utils";
 import {
   PreviewBackendUnavailable,
   type WorkspacePreviewBinding,
@@ -113,31 +106,6 @@ const callerLayer = Layer.succeed(CallerContext)((effect, { headers }) =>
     Effect.flatMap((value) => Effect.provideService(effect, Caller, value))
   )
 );
-
-const apiEnvFor = (expected: PreviewProofTarget) => {
-  const { resources, version } = desiredPreviewEnvironment({
-    repository_id: deskohubRepositoryId,
-    pr_number: expected.prNumber,
-    head_ref: expected.headRef,
-    head_sha: expected.commitSha,
-  });
-  const tag = version.revision_tag;
-  const service = resources.services.api;
-  return {
-    K_SERVICE: service,
-    K_REVISION: `${service}-${tag}`,
-    WORKSPACE_SERVICE_ROLE: "api",
-    WORKSPACE_DEPLOYMENT_STAGE: "preview",
-    WORKSPACE_PREVIEW_COMMIT_SHA: expected.commitSha,
-    WORKSPACE_PREVIEW_DEPLOYMENT_ID: expected.deploymentId,
-    WORKSPACE_PREVIEW_BRANCH_TAG: previewBackendBranchTag(expected.headRef),
-    WORKSPACE_PREVIEW_NEON_BRANCH_ID: expected.neonBranchId,
-    WORKSPACE_PREVIEW_DATABASE_ENDPOINT: expected.databaseEndpoint,
-    WORKSPACE_PREVIEW_WORKER_ORIGIN: resources.service_origins[
-      "tasks-worker"
-    ].replace("https://", `https://${tag}---`),
-  };
-};
 
 interface RedirectRpcBehavior {
   paymentReturn: (
@@ -209,7 +177,7 @@ const openRedirectSession = async (
     previewApiRoutes(
       {
         expected,
-        env: apiEnvFor(expected),
+        env: apiEnv(expected),
         databaseUrl: Redacted.make(syntheticDatabaseUrl),
       },
       (path) =>

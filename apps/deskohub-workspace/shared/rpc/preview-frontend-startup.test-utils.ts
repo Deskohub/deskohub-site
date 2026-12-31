@@ -64,7 +64,7 @@ export const apiCallerOf = (expected: PreviewProofTarget) => {
 };
 
 /** The container env the per-PR stack declares for the API revision. */
-const apiEnv = (expected: PreviewProofTarget) => {
+export const apiEnv = (expected: PreviewProofTarget) => {
   const { resources, version } = desiredFor(expected);
   const tag = version.revision_tag;
   const service = resources.services.api;

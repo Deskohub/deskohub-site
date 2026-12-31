@@ -478,7 +478,12 @@ glossary defines the customer account, reservation author, and tombstone.
   `/account` for signed-in customers. Its href is an uncached
   `isCustomerSignedIn` promise that the header resolves with `use()` inside
   `Suspense`, with the sign-in href as fallback. Keep the static shell
-  independent of the session; a failed session check reads as signed out.
+  independent of the session. A failed session check reads as signed out.
+  In an installed preview the header, install bar and layout share the
+  request's `Account.isSignedIn` result. With no session cookie, skip the
+  call. Otherwise ask the bound API, which returns only a boolean. Never
+  fall back to local authentication in that request. Each account read or
+  action still checks its own authority.
 - The header's Admin entry (button and mobile-menu button) follows
   the same pattern: an uncached `isCurrentAccountAdministrator` promise
   (`features/administrators/server`) checks the verified session's account

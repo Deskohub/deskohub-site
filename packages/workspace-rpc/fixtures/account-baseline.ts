@@ -111,6 +111,8 @@ const schemasFor = (tag: string) => {
           dotyposCustomerId: Schema.NullOr(Schema.String),
         }),
       };
+    case "Account.isSignedIn":
+      return { request: Schema.Void, success: Schema.Boolean };
     case "Account.savedLocalePreference":
       return {
         request: Schema.Void,

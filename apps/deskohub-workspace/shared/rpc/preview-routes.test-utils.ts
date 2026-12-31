@@ -125,7 +125,7 @@ export const loadPreviewRoutes = async () => {
         const run = <A, E>(
           effect: Effect.Effect<A, E>,
           method: "GET" | "POST",
-          expectedCalls: 1 | 2 | 3 = 1
+          expectedCalls: 0 | 1 | 2 | 3 = 1
         ) => {
           const request = new Request(origin, { method, headers: { cookie } });
           return scoped(

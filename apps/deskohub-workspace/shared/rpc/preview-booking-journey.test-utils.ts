@@ -329,6 +329,26 @@ export const exerciseInstalledBooking = async (
               locales.pwa
             );
 
+            const { loadInstalledPage } = yield* Effect.promise(
+              () => import("./preview-checkout-page.test-utils")
+            );
+            const { isCustomerSignedIn } = yield* Effect.promise(
+              () => import("@/features/account/server/customer-session.server")
+            );
+            const signedIn = (browser: typeof web, calls: 0 | 1 = 1) =>
+              loadInstalledPage(
+                browser,
+                locales.web,
+                isCustomerSignedIn,
+                calls
+              );
+            // Requests alternate so a stale hint cannot authorize a different
+            // visitor, or survive a change of preview.
+            expect(yield* signedIn(web)).toBe(true);
+            expect(yield* signedIn(siblingCustomer.web(routes))).toBe(false);
+            expect(yield* signedIn(routes.web(""), 0)).toBe(false);
+            expect(yield* signedIn(web)).toBe(true);
+
             const catalog = yield* readAppOpenSpaceCatalog({
               date,
               locale:

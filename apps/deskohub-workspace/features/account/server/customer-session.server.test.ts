@@ -1,0 +1,743 @@
+import "@/shared/testing/workspace-test-env";
+
+import { afterEach, expect, mock, test } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { testEmailAddress } from "@deskohub/test-email";
+import {
+  AccountRpcHandlers,
+  CallerContextLive,
+  RequireCustomerLive,
+} from "@deskohub/workspace-backend";
+import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
+import {
+  databaseClient,
+  databasePostgresLayer,
+} from "@deskohub/workspace-backend/db/database-client";
+import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
+import type { AuthoritySession } from "@deskohub/workspace-backend/features/account/auth/customer-account-session";
+import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
+import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-accounts/backend/review-accounts.repository";
+import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
+import {
+  backendRevisionHeader,
+  previewGenerationHeader,
+} from "@deskohub/workspace-cloud-run/preview-generation";
+import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import {
+  AccountRpcs,
+  WorkspaceRpcSerialization,
+} from "@deskohub/workspace-rpc";
+import { APIError } from "better-auth";
+import { Effect, Layer, Logger, Predicate, Redacted } from "effect";
+import { HttpRouter } from "effect/http";
+import { RpcServer } from "effect/rpc";
+import { SqlClient } from "effect/sql";
+import { createElement } from "react";
+import { prerender } from "react-dom/static";
+import {
+  originOf,
+  syntheticDatabaseUrl,
+} from "@/shared/rpc/preview-cache-receiver.test-utils";
+import {
+  bootWorld,
+  recordsFor,
+} from "@/shared/rpc/preview-frontend-bootstrap.test-utils";
+import { withPreviewFrontendSession } from "@/shared/rpc/preview-frontend-request.server";
+import {
+  conflictingAmbientConfig,
+  requestFixtures,
+} from "@/shared/rpc/preview-frontend-request.test-utils";
+import { own, sibling } from "@/shared/rpc/preview-frontend-session.test-utils";
+import {
+  apiEnv,
+  bindingFor,
+} from "@/shared/rpc/preview-frontend-startup.test-utils";
+import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
+
+const sessionCookie = "__Secure-better-auth.session_token=synthetic-session";
+const otherSessionCookie = "__Secure-better-auth.session_token=other-session";
+const noisyCookies = `${sessionCookie}; NEXT_LOCALE=cs-CZ; ph_synthetic_posthog=synthetic; __Host-workspace-marketing-pending=1`;
+
+const verifiedUser = {
+  id: "synthetic-account",
+  email: testEmailAddress("customer-session"),
+  emailVerified: true,
+  name: "Synthetic Customer",
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  deletionRequestedAt: null,
+};
+
+let connectionCalls = 0;
+let connectionError: Error | undefined;
+const requestHeadersStore = new AsyncLocalStorage<() => Promise<Headers>>();
+const reactRequestToken = new AsyncLocalStorage<object>();
+let reactCacheRegistrations = 0;
+
+// Bun loads the default client React build where `React.cache` is a pass-through.
+// Model React Server's per-request cache so tests prove `isCustomerSignedIn`
+// actually uses `cache(...)` and memoizes within a request without leaking across requests.
+const reactModule = await import("react");
+mock.module("react", () => ({
+  ...reactModule,
+  cache: <Args extends readonly unknown[], Result>(
+    fn: (...args: Args) => Result
+  ) => {
+    reactCacheRegistrations += 1;
+    const perRequest = new WeakMap<object, Result>();
+    return (...args: Args): Result => {
+      const token = reactRequestToken.getStore();
+      if (!token || args.length > 0) return fn(...args);
+      if (perRequest.has(token)) {
+        const cached = perRequest.get(token);
+        if (cached !== undefined) return cached;
+      }
+      const value = fn(...args);
+      perRequest.set(token, value);
+      return value;
+    };
+  },
+}));
+
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({
+  ...nextServer,
+  connection: async () => {
+    connectionCalls += 1;
+    if (connectionError) throw connectionError;
+  },
+}));
+
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: () => {
+    const read = requestHeadersStore.getStore();
+    if (!read) {
+      throw new Error("Missing test request headers");
+    }
+    return read();
+  },
+}));
+
+let localGetSessionImpl: (input: {
+  readonly headers: Headers;
+}) => Promise<AuthoritySession> = async () => null;
+const localGetSession = mock((input: { readonly headers: Headers }) =>
+  localGetSessionImpl(input)
+);
+
+mock.module("@/features/account/server/auth.server", () => ({
+  auth: {
+    api: {
+      getSession: localGetSession,
+    },
+  },
+}));
+
+const { isCustomerSignedIn } = await import("./customer-session.server");
+const { openBootSession, disposables } = requestFixtures();
+const workspaceLogs = captureWorkspaceLogs();
+
+const reportedReadFailures = () =>
+  workspaceLogs
+    .records()
+    .filter((record) =>
+      JSON.stringify(record).includes("account.session.signed-in.read")
+    );
+
+const withRequestHeaders = <A>(
+  headers: Headers | (() => Promise<Headers>),
+  run: () => Promise<A>
+) =>
+  requestHeadersStore.run(
+    Predicate.isFunction(headers) ? headers : async () => headers,
+    run
+  );
+
+// A pool that never connects: Account.isSignedIn never touches the database.
+const untouchedDatabase = Layer.merge(
+  Layer.effect(
+    WorkspaceDatabase,
+    Effect.map(databaseClient, WorkspaceDatabase.make)
+  ),
+  Layer.effect(
+    WorkspaceDatabaseAdvisoryLock,
+    Effect.map(SqlClient.SqlClient, (client) =>
+      WorkspaceDatabaseAdvisoryLock.make({ client, maxConnections: 1 })
+    )
+  )
+).pipe(
+  Layer.provide(
+    databasePostgresLayer({
+      connectionString: "postgres://synthetic@127.0.0.1:1/synthetic",
+      maxConnections: 1,
+      applicationName: "customer-session-server-test",
+    })
+  )
+);
+
+interface InstalledAccountApiOptions {
+  readonly getSession: (headers: Headers) => Promise<AuthoritySession>;
+  readonly review?: boolean;
+}
+
+const serveInstalledAccountApi = (
+  expected: PreviewProofTarget,
+  options: InstalledAccountApiOptions
+) => {
+  const forwardedCookies: Array<string | null> = [];
+  const rawResponses: string[] = [];
+  const handlersLayer = Layer.mergeAll(
+    AccountRpcHandlers,
+    CallerContextLive,
+    RequireCustomerLive,
+    WorkspaceRpcSerialization,
+    Logger.layer([])
+  ).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        untouchedDatabase,
+        Layer.succeed(WorkspaceSessionAuthority, {
+          getSession: async ({ headers }) => {
+            forwardedCookies.push(headers.get("cookie"));
+            return await options.getSession(headers);
+          },
+        }),
+        Layer.mock(ReviewAccounts)({
+          isReviewAccount: () => Effect.succeed(options.review ?? false),
+        })
+      )
+    )
+  );
+  const routes = previewApiRoutes(
+    {
+      expected,
+      env: apiEnv(expected),
+      databaseUrl: Redacted.make(syntheticDatabaseUrl),
+    },
+    (path) =>
+      RpcServer.layerHttp({
+        group: AccountRpcs,
+        path,
+        protocol: "http",
+        disableFatalDefects: true,
+      }).pipe(Layer.provide(handlersLayer))
+  );
+  const server = HttpRouter.toWebHandler(routes, { disableLogger: true });
+  disposables.push(() => server.dispose());
+  return {
+    forwardedCookies,
+    rawResponses,
+    answer: async (request: Request) => {
+      const response = await server.handler(request);
+      if (request.method === "POST") {
+        const clone = response.clone();
+        rawResponses.push(await clone.text());
+      }
+      return response;
+    },
+  };
+};
+
+const openInstalledAccountPreview = async (
+  target: PreviewProofTarget,
+  options: InstalledAccountApiOptions
+) => {
+  const records = recordsFor(bindingFor(own), bindingFor(sibling));
+  const world = bootWorld(target, records);
+  const accountApi = serveInstalledAccountApi(target, options);
+  world.provider.answer = accountApi.answer;
+  const { session, close } = await openBootSession(
+    world,
+    world.dependencies,
+    conflictingAmbientConfig
+  );
+  return {
+    world,
+    accountApi,
+    session,
+    close,
+    origin: originOf(target),
+  };
+};
+
+afterEach(() => {
+  connectionCalls = 0;
+  connectionError = undefined;
+  localGetSession.mockClear();
+  localGetSessionImpl = async () => null;
+  workspaceLogs.reset();
+});
+
+test("retains ordinary local CustomerAuthentication behavior outside installed preview", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+  const signedIn = await withRequestHeaders(
+    new Headers({ cookie: sessionCookie }),
+    () => isCustomerSignedIn()
+  );
+  expect(signedIn).toBe(true);
+  expect(connectionCalls).toBe(1);
+  expect(localGetSession).toHaveBeenCalledTimes(1);
+
+  localGetSessionImpl = async () => ({
+    user: { ...verifiedUser, deletionRequestedAt: new Date(0) },
+  });
+  await expect(
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      isCustomerSignedIn()
+    )
+  ).resolves.toBe(true);
+
+  localGetSessionImpl = async () => ({
+    user: { ...verifiedUser, emailVerified: false },
+  });
+  await expect(
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      isCustomerSignedIn()
+    )
+  ).resolves.toBe(false);
+
+  localGetSessionImpl = async () => null;
+  await expect(
+    withRequestHeaders(new Headers(), () => isCustomerSignedIn())
+  ).resolves.toBe(false);
+
+  localGetSessionImpl = async () => {
+    throw new Error("Local authority failed");
+  };
+  await expect(
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      isCustomerSignedIn()
+    )
+  ).resolves.toBe(false);
+  expect(reportedReadFailures()).toEqual([]);
+});
+
+test("propagates connection() control flow errors without swallowing them", async () => {
+  const bailout = new Error("Synthetic prerender bailout");
+  connectionError = bailout;
+  await expect(
+    withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+      isCustomerSignedIn()
+    )
+  ).rejects.toBe(bailout);
+  expect(localGetSession).not.toHaveBeenCalled();
+});
+
+test("asks the installed preview API for signed-in boolean, forwarding only the session cookie without local reads or PII", async () => {
+  // Local authority disagrees (anonymous) while installed API has a verified user.
+  localGetSessionImpl = async () => null;
+  const preview = await openInstalledAccountPreview(own, {
+    getSession: async (headers) =>
+      headers.get("cookie") === sessionCookie ? { user: verifiedUser } : null,
+  });
+
+  const signedIn = await withPreviewFrontendSession(
+    preview.session,
+    new Request(`${preview.origin}/en-US/account`),
+    () =>
+      withRequestHeaders(new Headers({ cookie: noisyCookies }), () =>
+        isCustomerSignedIn()
+      )
+  );
+
+  expect(signedIn).toBe(true);
+  expect(connectionCalls).toBe(1);
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(preview.accountApi.forwardedCookies).toEqual([sessionCookie]);
+  expect(preview.world.envelopes.map(({ method }) => method)).toEqual([
+    "GET",
+    "POST",
+  ]);
+  expect(
+    preview.world.envelopes.every(
+      (e) => e.bound && e.authorized && e.privateRequest
+    )
+  ).toBe(true);
+  expect(preview.accountApi.rawResponses).toHaveLength(1);
+  const [wireBody] = preview.accountApi.rawResponses;
+  expect(wireBody).not.toContain(verifiedUser.email);
+  expect(wireBody).not.toContain(verifiedUser.id);
+  expect(wireBody).not.toContain(verifiedUser.name);
+});
+
+test("isolates sign-in identity across two installed preview deployments", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+  const ownPreview = await openInstalledAccountPreview(own, {
+    getSession: async (headers) =>
+      headers.get("cookie") === sessionCookie ? { user: verifiedUser } : null,
+  });
+  const siblingPreview = await openInstalledAccountPreview(sibling, {
+    getSession: async (headers) =>
+      headers.get("cookie") === otherSessionCookie
+        ? { user: verifiedUser }
+        : null,
+  });
+
+  const [ownSignedIn, siblingSignedIn] = await Promise.all([
+    withPreviewFrontendSession(
+      ownPreview.session,
+      new Request(`${ownPreview.origin}/cs-CZ`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    ),
+    withPreviewFrontendSession(
+      siblingPreview.session,
+      new Request(`${siblingPreview.origin}/cs-CZ`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    ),
+  ]);
+
+  expect(ownSignedIn).toBe(true);
+  expect(siblingSignedIn).toBe(false);
+  expect(localGetSession).not.toHaveBeenCalled();
+});
+
+test("preserves pending deletion, review, unverified, denied, and stale semantics on installed preview without falling back locally", async () => {
+  // Local authority always reports signed in so any fallback would flip false -> true.
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+
+  const deletionPreview = await openInstalledAccountPreview(own, {
+    getSession: async () => ({
+      user: { ...verifiedUser, deletionRequestedAt: new Date(0) },
+    }),
+  });
+  await expect(
+    withPreviewFrontendSession(
+      deletionPreview.session,
+      new Request(`${deletionPreview.origin}/cs-CZ/account`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(true);
+
+  const reviewPreview = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+    review: true,
+  });
+  await expect(
+    withPreviewFrontendSession(
+      reviewPreview.session,
+      new Request(`${reviewPreview.origin}/cs-CZ/account`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(true);
+
+  const unverifiedPreview = await openInstalledAccountPreview(own, {
+    getSession: async () => ({
+      user: { ...verifiedUser, emailVerified: false },
+    }),
+  });
+  await expect(
+    withPreviewFrontendSession(
+      unverifiedPreview.session,
+      new Request(`${unverifiedPreview.origin}/cs-CZ/account`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(false);
+
+  const stalePreview = await openInstalledAccountPreview(own, {
+    getSession: async () => null,
+  });
+  await expect(
+    withPreviewFrontendSession(
+      stalePreview.session,
+      new Request(`${stalePreview.origin}/cs-CZ/account`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(false);
+
+  const deniedSessionPreview = await openInstalledAccountPreview(own, {
+    getSession: async () => {
+      throw new APIError("FORBIDDEN", { code: "DENIED" });
+    },
+  });
+  await expect(
+    withPreviewFrontendSession(
+      deniedSessionPreview.session,
+      new Request(`${deniedSessionPreview.origin}/cs-CZ/account`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(false);
+
+  expect(localGetSession).not.toHaveBeenCalled();
+});
+
+test("treats guests without a session cookie as signed out under installed preview without calling the API or local auth", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+  const preview = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+
+  for (const cookieHeader of ["", "guest=synthetic; NEXT_LOCALE=cs-CZ"]) {
+    const signedIn = await withPreviewFrontendSession(
+      preview.session,
+      new Request(`${preview.origin}/cs-CZ`),
+      () =>
+        withRequestHeaders(
+          cookieHeader ? new Headers({ cookie: cookieHeader }) : new Headers(),
+          () => isCustomerSignedIn()
+        )
+    );
+    expect(signedIn).toBe(false);
+  }
+
+  expect(connectionCalls).toBe(2);
+  expect(preview.world.envelopes).toEqual([]);
+  expect(localGetSession).not.toHaveBeenCalled();
+});
+
+test("fails closed as signed out with no local fallback on closed, escaped, denied, stale-revision, unsupported, failing, or missing-header installed preview calls", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+
+  // 1. Mid-closed installed session
+  const midClosed = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  await withPreviewFrontendSession(
+    midClosed.session,
+    new Request(`${midClosed.origin}/cs-CZ`),
+    async () => {
+      await midClosed.close();
+      await expect(
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+      ).resolves.toBe(false);
+    }
+  );
+  expect(midClosed.world.envelopes).toEqual([]);
+
+  // 2. Escaped callback after scope closes
+  const escaped = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  let runAfterScope: (() => Promise<boolean>) | undefined;
+  await withPreviewFrontendSession(
+    escaped.session,
+    new Request(`${escaped.origin}/cs-CZ`),
+    async () => {
+      const gate = Promise.withResolvers<void>();
+      const pending = gate.promise.then(() =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+      );
+      runAfterScope = () => {
+        gate.resolve();
+        return pending;
+      };
+    }
+  );
+  expect(await runAfterScope?.()).toBe(false);
+  expect(escaped.world.envelopes).toEqual([]);
+
+  // 3. Denied identity provider
+  const deniedProvider = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  deniedProvider.world.provider.enabled = false;
+  await expect(
+    withPreviewFrontendSession(
+      deniedProvider.session,
+      new Request(`${deniedProvider.origin}/cs-CZ`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(false);
+
+  // 4. Stale / mismatched revision header on RPC response
+  const staleRevision = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  const realAnswer = staleRevision.world.provider.answer;
+  staleRevision.world.provider.answer = async (request) => {
+    const response = await realAnswer(request);
+    if (request.method !== "POST") return response;
+    const tampered = new Headers(response.headers);
+    tampered.set(backendRevisionHeader, "0".repeat(40));
+    tampered.set(
+      previewGenerationHeader,
+      response.headers.get(previewGenerationHeader) ?? ""
+    );
+    return new Response(response.body, {
+      status: response.status,
+      headers: tampered,
+    });
+  };
+  await expect(
+    withPreviewFrontendSession(
+      staleRevision.session,
+      new Request(`${staleRevision.origin}/cs-CZ`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(false);
+
+  // 5. Missing / unsupported RPC method on installed API (only serves EmailPreferencesRpcs)
+  const records = recordsFor(bindingFor(own));
+  const unsupportedWorld = bootWorld(own, records);
+  const { session: unsupportedSession } = await openBootSession(
+    unsupportedWorld,
+    unsupportedWorld.dependencies,
+    conflictingAmbientConfig
+  );
+  await expect(
+    withPreviewFrontendSession(
+      unsupportedSession,
+      new Request(`${originOf(own)}/cs-CZ`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(false);
+
+  // 6. HTTP 500 from installed API
+  const failingApi = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  const baseAnswer = failingApi.world.provider.answer;
+  failingApi.world.provider.answer = (request) =>
+    request.method === "POST"
+      ? Promise.resolve(new Response("boom", { status: 500 }))
+      : baseAnswer(request);
+  await expect(
+    withPreviewFrontendSession(
+      failingApi.session,
+      new Request(`${failingApi.origin}/cs-CZ`),
+      () =>
+        withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+          isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(false);
+
+  // 7. Request headers unavailable inside installed preview
+  const missingHeaders = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  await expect(
+    withPreviewFrontendSession(
+      missingHeaders.session,
+      new Request(`${missingHeaders.origin}/cs-CZ`),
+      () =>
+        withRequestHeaders(
+          () => Promise.reject(new Error("Synthetic missing headers")),
+          () => isCustomerSignedIn()
+        )
+    )
+  ).resolves.toBe(false);
+
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(reportedReadFailures().length).toBeGreaterThanOrEqual(7);
+  expect(JSON.stringify(reportedReadFailures())).not.toContain(sessionCookie);
+  expect(JSON.stringify(reportedReadFailures())).not.toContain(
+    verifiedUser.email
+  );
+});
+
+test("times out a stalled installed preview API at its deadline and answers signed out without local fallback", async () => {
+  localGetSessionImpl = async () => ({ user: verifiedUser });
+  const stalled = await openInstalledAccountPreview(own, {
+    getSession: async () => ({ user: verifiedUser }),
+  });
+  const baseAnswer = stalled.world.provider.answer;
+  stalled.world.provider.answer = (request) =>
+    request.method === "POST"
+      ? new Promise<Response>(() => {})
+      : baseAnswer(request);
+
+  workspaceLogs.reset();
+  const signedIn = await withPreviewFrontendSession(
+    stalled.session,
+    new Request(`${stalled.origin}/cs-CZ`),
+    () =>
+      withRequestHeaders(new Headers({ cookie: sessionCookie }), () =>
+        isCustomerSignedIn()
+      )
+  );
+
+  expect(signedIn).toBe(false);
+  expect(localGetSession).not.toHaveBeenCalled();
+  expect(reportedReadFailures()).toHaveLength(1);
+}, 10_000);
+
+test("memoizes isCustomerSignedIn per React request across header, install bar, and account layout", async () => {
+  localGetSessionImpl = async () => null;
+  let signedInNow = true;
+  const preview = await openInstalledAccountPreview(own, {
+    getSession: async () => (signedInNow ? { user: verifiedUser } : null),
+  });
+
+  async function HeaderProbe() {
+    const signedIn = await isCustomerSignedIn();
+    return createElement("div", { "data-header": String(signedIn) });
+  }
+  async function LayoutProbe() {
+    const signedIn = await isCustomerSignedIn();
+    return createElement("div", { "data-layout": String(signedIn) });
+  }
+  function PageProbe() {
+    return createElement(
+      "main",
+      null,
+      createElement(HeaderProbe),
+      createElement(LayoutProbe)
+    );
+  }
+
+  const renderOnce = () =>
+    reactRequestToken.run({}, () =>
+      withPreviewFrontendSession(
+        preview.session,
+        new Request(`${preview.origin}/en-US/account`),
+        () =>
+          withRequestHeaders(
+            new Headers({ cookie: sessionCookie }),
+            async () => {
+              const { prelude } = await prerender(createElement(PageProbe));
+              return new Response(prelude).text();
+            }
+          )
+      )
+    );
+
+  expect(reactCacheRegistrations).toBeGreaterThanOrEqual(1);
+  const firstHtml = await renderOnce();
+  expect(firstHtml).toContain('data-header="true"');
+  expect(firstHtml).toContain('data-layout="true"');
+  expect(preview.accountApi.forwardedCookies).toHaveLength(1);
+  expect(localGetSession).not.toHaveBeenCalled();
+
+  signedInNow = false;
+  const secondHtml = await renderOnce();
+  expect(secondHtml).toContain('data-header="false"');
+  expect(secondHtml).toContain('data-layout="false"');
+  expect(preview.accountApi.forwardedCookies).toHaveLength(2);
+  expect(localGetSession).not.toHaveBeenCalled();
+});

@@ -2697,6 +2697,7 @@ const successValues = {
     { accountId: null, dotyposCustomerId: null },
   ],
   "Account.savedLocalePreference": ["en-US", null],
+  "Account.isSignedIn": [true, false],
   "AccountDataExport.availability": [undefined],
   "AccountDataExport.snapshot": [
     {
@@ -4047,10 +4048,7 @@ const getCallSample = (tag: string) => {
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
     case "Account.customerLink":
-      return {
-        request: undefined,
-        rejected: new AccountAccessRefused({ reason: "unavailable" }),
-      };
+    case "Account.isSignedIn":
     case "Account.savedLocalePreference":
       return {
         request: undefined,

@@ -10,7 +10,8 @@ import {
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
 import { APIError } from "better-auth";
-import { ConfigProvider, Effect, Layer, Logger, Option } from "effect";
+import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
+import { Cause, ConfigProvider, Effect, Layer, Logger, Option } from "effect";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { WorkspaceDatabase } from "../../db/database.service";
@@ -462,4 +463,187 @@ test("logs a failed session read and answers no preference", async () => {
   });
   expect(preference).toBeNull();
   expect(warnings).toHaveLength(1);
+});
+
+/**
+ * The signed-in boolean the handler answers for a caller with `cookie`, over a
+ * session whose user and failure modes the options fix, with how often the
+ * session was read and the warnings logged.
+ */
+const isSignedIn = async (options: {
+  readonly cookie?: string;
+  readonly email?: string;
+  readonly emailVerified?: boolean;
+  readonly deletionRequested?: boolean;
+  readonly review?: boolean;
+  readonly reviewFails?: boolean;
+  readonly stale?: boolean;
+  readonly sessionFailure?: unknown;
+  readonly omitAuthority?: boolean;
+}) => {
+  let sessionReads = 0;
+  const warnings: unknown[] = [];
+  const session = options.omitAuthority
+    ? Layer.empty
+    : Layer.succeed(WorkspaceSessionAuthority, {
+        getSession: async () => {
+          sessionReads += 1;
+          if (options.sessionFailure !== undefined) {
+            throw options.sessionFailure;
+          }
+          if (options.stale) return null;
+          return {
+            user: {
+              ...verifiedSession.user,
+              email: options.email ?? testEmailAddress("account-signed-in"),
+              emailVerified: options.emailVerified ?? true,
+              deletionRequestedAt: options.deletionRequested
+                ? new Date(0)
+                : null,
+            },
+          };
+        },
+      });
+  const logger = Logger.make(({ logLevel, message }) => {
+    if (logLevel === "Warn") warnings.push(message);
+  });
+  const anonymous = {
+    correlationId: crypto.randomUUID(),
+    locale: "cs-CZ",
+    clientAddress: Option.none(),
+    userAgent: Option.none(),
+  } as const;
+  const signedIn = await Effect.runPromise(
+    RpcTest.makeClient(AccountRpcs).pipe(
+      Effect.flatMap((client) => client["Account.isSignedIn"]()),
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          AccountRpcHandlers,
+          CallerContextLive,
+          RequireCustomerLive,
+          Logger.layer([logger]),
+          layerCallerContextClient(
+            options.cookie === undefined
+              ? anonymous
+              : { ...anonymous, cookie: options.cookie }
+          )
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              untouchedDatabase,
+              session,
+              Layer.mock(ReviewAccounts)({
+                isReviewAccount: () =>
+                  options.reviewFails
+                    ? Effect.fail(
+                        new EffectDrizzleQueryError({
+                          query: "select 1",
+                          params: [],
+                          cause: Cause.fail(
+                            new Error("Synthetic review lookup failure")
+                          ),
+                        })
+                      )
+                    : Effect.succeed(options.review ?? false),
+              })
+            )
+          )
+        )
+      )
+    )
+  );
+  return { signedIn, sessionReads, warnings };
+};
+
+test("answers signed in as a boolean from the call's one session read", async () => {
+  const { signedIn, sessionReads, warnings } = await isSignedIn({
+    cookie: sessionCookie,
+  });
+  expect(signedIn).toBe(true);
+  expect(sessionReads).toBe(1);
+  expect(warnings).toEqual([]);
+});
+
+test("answers signed in while an account deletion is pending", async () => {
+  const { signedIn, sessionReads, warnings } = await isSignedIn({
+    cookie: sessionCookie,
+    deletionRequested: true,
+  });
+  expect(signedIn).toBe(true);
+  expect(sessionReads).toBe(1);
+  expect(warnings).toEqual([]);
+});
+
+test("answers signed in for a review account session", async () => {
+  const { signedIn, sessionReads, warnings } = await isSignedIn({
+    cookie: sessionCookie,
+    review: true,
+  });
+  expect(signedIn).toBe(true);
+  expect(sessionReads).toBe(1);
+  expect(warnings).toEqual([]);
+});
+
+test.each([
+  { name: "a guest without cookies", options: {}, expectedReads: 0 },
+  {
+    name: "a non-session cookie",
+    options: { cookie: "guest=synthetic" },
+    expectedReads: 0,
+  },
+  {
+    name: "an unverified email",
+    options: { cookie: sessionCookie, emailVerified: false },
+    expectedReads: 1,
+  },
+  {
+    name: "a stale session",
+    options: { cookie: sessionCookie, stale: true },
+    expectedReads: 1,
+  },
+  {
+    name: "a malformed session email",
+    options: { cookie: sessionCookie, email: "not-an-email" },
+    expectedReads: 1,
+  },
+])(
+  "answers signed out for $name without a warning",
+  async ({ options, expectedReads }) => {
+    const { signedIn, sessionReads, warnings } = await isSignedIn(options);
+    expect(signedIn).toBe(false);
+    expect(sessionReads).toBe(expectedReads);
+    expect(warnings).toEqual([]);
+  }
+);
+
+test.each([
+  {
+    name: "a throwing session read",
+    options: {
+      cookie: sessionCookie,
+      sessionFailure: new Error("Synthetic session failure"),
+    },
+  },
+  {
+    name: "a denied Better Auth APIError",
+    options: {
+      cookie: sessionCookie,
+      sessionFailure: new APIError("FORBIDDEN", { code: "DENIED" }),
+    },
+  },
+  {
+    name: "a failing review account lookup",
+    options: { cookie: sessionCookie, reviewFails: true },
+  },
+  {
+    name: "a missing session authority",
+    options: { cookie: sessionCookie, omitAuthority: true },
+  },
+])("logs $name and answers signed out", async ({ options }) => {
+  const { signedIn, warnings } = await isSignedIn(options);
+  expect(signedIn).toBe(false);
+  expect(warnings).toHaveLength(1);
+  expect(JSON.stringify(warnings)).not.toContain("Synthetic");
+  expect(JSON.stringify(warnings)).not.toContain(sessionCookie);
 });
