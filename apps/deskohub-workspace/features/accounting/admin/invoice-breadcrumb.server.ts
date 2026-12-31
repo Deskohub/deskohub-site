@@ -6,8 +6,23 @@ import { m } from "@/features/administration/i18n";
 import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type { Locale } from "@/features/i18n";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import { decodeInvoiceAdministrationId } from "./invoice-administration-identifier";
 import { InvoiceBreadcrumbService } from "./invoice-breadcrumb.service";
+
+const getAdministrationInvoiceBreadcrumbFromBackend = (
+  client: Pick<WorkspaceRpcClient, "getAdministrationInvoiceBreadcrumb">,
+  invoiceId: string
+) =>
+  Effect.flatMap(
+    Effect.option(decodeInvoiceAdministrationId(invoiceId)),
+    (id) =>
+      id._tag === "None"
+        ? Effect.succeed(null)
+        : client
+            .getAdministrationInvoiceBreadcrumb({ invoiceId: id.value })
+            .pipe(Effect.map(({ invoiceNumber }) => invoiceNumber))
+  );
 
 export const loadInvoiceAdministrationBreadcrumbLabel = cache(
   async (invoiceId: string, locale: Locale) => {
@@ -26,17 +41,14 @@ export const loadInvoiceAdministrationBreadcrumbLabel = cache(
           Effect.provide(InvoiceBreadcrumbService.Live)
         ),
         (client) =>
-          Effect.flatMap(
-            Effect.option(decodeInvoiceAdministrationId(invoiceId)),
-            (id) =>
-              id._tag === "None"
-                ? Effect.succeed(null)
-                : client
-                    .getAdministrationInvoiceBreadcrumb({ invoiceId: id.value })
-                    .pipe(Effect.map(({ invoiceNumber }) => invoiceNumber))
-          )
+          getAdministrationInvoiceBreadcrumbFromBackend(client, invoiceId)
       ),
-      Layer.empty
+      Layer.empty,
+      {
+        locale,
+        query: (client) =>
+          getAdministrationInvoiceBreadcrumbFromBackend(client, invoiceId),
+      }
     );
     if (!invoiceNumber) return undefined;
     return m.accountingInvoiceBreadcrumb({ invoiceNumber }, { locale });

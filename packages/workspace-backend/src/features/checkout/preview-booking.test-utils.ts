@@ -1,6 +1,8 @@
 import { expect } from "bun:test";
 import {
   DotyposCloudIdSchema,
+  type DotyposCustomerBillingDetails,
+  type DotyposCustomerDetails,
   type DotyposCustomerId,
   DotyposCustomerSchema,
   DotyposRejected,
@@ -110,6 +112,49 @@ export const seedPreviewDotyposFixture = (input: {
   };
 };
 
+const writeCustomer = (
+  directory: InMemoryDotyposFixture,
+  operation: "updateCustomerBillingDetails" | "updateCustomerDetails",
+  customerId: DotyposCustomerId,
+  details: DotyposCustomerBillingDetails | DotyposCustomerDetails
+) =>
+  Effect.suspend(() => {
+    const stored = directory.customers.get(customerId);
+    if (!stored) {
+      return Effect.fail(
+        new DotyposRejected({
+          operation,
+          request: "customer.version",
+          reason: "not-found",
+          message: "The in-memory Dotypos holds no such record.",
+        })
+      );
+    }
+    const customer =
+      operation === "updateCustomerDetails" && "firstName" in details
+        ? {
+            ...stored,
+            firstName: details.firstName,
+            lastName: details.lastName,
+            email: details.email,
+            phone: details.phone ?? stored.phone,
+          }
+        : stored;
+    const updated = {
+      ...customer,
+      addressLine1: details.addressLine1,
+      addressLine2: details.addressLine2,
+      city: details.city,
+      zip: details.zip,
+      country: details.country,
+      companyName: details.companyName,
+      companyId: details.companyId,
+      vatId: details.vatId,
+    };
+    directory.customers.set(customerId, updated);
+    return Effect.succeed(updated);
+  });
+
 // Build the fixture for one host only. Check it against the application
 // context when the provider is first used, including inside the worker.
 export const previewProviders = (
@@ -149,33 +194,22 @@ export const previewProviders = (
               ? FindCustomerResult.Matched({ customer, matches })
               : FindCustomerResult.NotFound({ matches: [] });
           }),
-        updateCustomerBillingDetails: (customerId, details) =>
-          Effect.suspend(() => {
-            const stored = dotypos.customers.get(customerId);
-            if (!stored) {
-              return Effect.fail(
-                new DotyposRejected({
-                  operation: "updateCustomerBillingDetails",
-                  request: "customer.version",
-                  reason: "not-found",
-                  message: "The in-memory Dotypos holds no such record.",
-                })
-              );
-            }
-            const updated = {
-              ...stored,
-              addressLine1: details.addressLine1,
-              addressLine2: details.addressLine2,
-              city: details.city,
-              zip: details.zip,
-              country: details.country,
-              companyName: details.companyName,
-              companyId: details.companyId,
-              vatId: details.vatId,
-            };
-            dotypos.customers.set(customerId, updated);
-            return Effect.succeed(updated);
+        searchCustomers: (query) =>
+          Effect.sync(() => {
+            const text = query.trim().toLowerCase();
+            return [...dotypos.customers.values()].filter((customer) =>
+              [
+                customer.firstName,
+                customer.lastName,
+                customer.companyName,
+                customer.email,
+              ].some((field) => field?.toLowerCase().includes(text))
+            );
           }),
+        updateCustomerBillingDetails: (id, details) =>
+          writeCustomer(dotypos, "updateCustomerBillingDetails", id, details),
+        updateCustomerDetails: (id, details) =>
+          writeCustomer(dotypos, "updateCustomerDetails", id, details),
       })
     ),
     calendarResources: forHost(

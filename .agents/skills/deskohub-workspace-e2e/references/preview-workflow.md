@@ -324,6 +324,12 @@ Run `preview-booking-invoice.postgres.test.ts` with the same disposable database
 
 Open both PDFs as the owner through the website and the customer API. Check the website CSV export, document contents and private cache policy. Try the same documents as a guest, another customer and a customer from the second preview. None may read the owner’s documents. Keep the existing bookings without an invoice request in the run and check that they produce no accounting documents. CLI and MCP hand off to Billing on the website, where the buyer signs in.
 
+#### Verify manual invoices on two installed previews
+
+Run `shared/rpc/preview-administration-invoice.postgres.test.ts` with the same setup as the buyer invoice test. Use synthetic customer directories and the installed website and API on both sides. Through the [invoice pages and Server Actions](../../deskohub-workspace-administration/references/dashboard.md#invoices), issue a paid invoice on one preview and an unpaid one on the other. Check the unpaid draft and issued document before recording payment. Neither may give real transfer instructions. Confirm a repeat issue, payment, resend or credit leaves just one effect in the issuing database. The audit trail distinguishes a replay from a new action.
+
+Verify the buyer’s PDFs and credit notes independently on web, native and PWA. Check the CSV export on the website. Archiving takes the invoice out of the administrator’s view while the buyer can still download the credit note. A missing grant, wrong session or inaccessible record must never fall through to website providers. This exercise runs offline and does not replace the hosted administrator flows.
+
 #### Verify pass purchases on two installed previews
 
 Run `preview-pass-purchase.postgres.test.ts` and `preview-pass-consent.postgres.test.ts` with the same disposable database setup. Give the first website and its API separate matching `cowork_passes` settings. Pass the API setting through `previewServiceServer` with the binding for that deployment. Leave the second preview closed. Check that the closed host refuses the same order ID and has no payment attempt.

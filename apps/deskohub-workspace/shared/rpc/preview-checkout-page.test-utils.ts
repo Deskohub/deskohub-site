@@ -218,7 +218,7 @@ export const runCheckoutAction = <A>(
   web: ReturnType<PreviewRoutes["web"]>,
   locale: SupportedLocale,
   action: () => Promise<A>,
-  path: "/account" | "/admin/administrators" = "/account"
+  path: "/account" | "/admin/administrators" | "/admin/invoices" = "/account"
 ) =>
   Effect.promise(() =>
     web.request(

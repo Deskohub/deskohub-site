@@ -181,6 +181,12 @@ The detail (`AdministrationService.loadReservation`, contract `AdministrationRes
 
 ## Invoices
 
+In an installed preview, use the website’s paired API for every invoice page, breadcrumb, document and Server Action. Let the API identify the operator from the current session, check the grant and record the outcome. A stored preview belongs to the administrator who requested it. Reuse the ordinary RPC error mapping and cache invalidation. Do not retry through a website database or a shared Dotypos connection when the host or provider is incomplete.
+
+Run `preview-administration-invoice.postgres.test.ts` with the [local installation pair](../../deskohub-workspace-e2e/references/preview-workflow.md#verify-buyer-invoices-on-two-installed-previews). Use the same customer and invoice IDs in separate databases with distinct synthetic contacts. Check payment recording, partial credit, cancellation and repeated submissions against the audit history. After archiving, the administrator’s list and document routes must hide the invoice while its buyer retains the credit note. Verify the buyer’s private PDFs on web, native and PWA and the website’s CSV export.
+
+Never put real bank details or a payable QR code on an installed preview’s invoice. Check the draft and issued PDFs for an unpaid CZK line. The ordinary payment instructions still apply outside installed previews.
+
 Keep customer resolution and issuance in the shared invoice administration service so the UI and API enforce the same exact-email reuse, billing update, currency, idempotency, provenance, and delivery rules.
 
 - Claim an ad-hoc invoice's client UUID before any Dotypos mutation. Bind the normalized request and server-derived provenance with a keyed digest, and store no plaintext customer data in the claim.

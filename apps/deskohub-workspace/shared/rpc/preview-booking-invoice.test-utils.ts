@@ -116,7 +116,7 @@ const describePrivateRefusal = async (response: Response) => ({
   bodyLength: (await response.arrayBuffer()).byteLength,
 });
 
-const expectIndistinguishableNotFound = async (
+export const expectIndistinguishableNotFound = async (
   responses: readonly Response[]
 ) => {
   const [reference, ...rest] = await Promise.all(
@@ -136,7 +136,7 @@ const expectIndistinguishableNotFound = async (
 const formatPdfMoney = (money: Money, locale: SupportedLocale) =>
   formatMoney(money, locale).replaceAll(/\s+/g, " ");
 
-const assertPdfBytes = async (
+export const assertPdfBytes = async (
   bytes: Uint8Array,
   expectedSnippets: readonly string[]
 ) => {
@@ -519,6 +519,28 @@ type InvoicePhase =
     };
 
 type Reader = { readonly web: Website; readonly app: AppClient };
+export const exportedInvoiceRow = async (
+  web: Website,
+  locale: SupportedLocale,
+  invoiceNumber: string
+) => {
+  const exportResponse = await web.invoiceExport(locale);
+  expect(exportResponse.status).toBe(200);
+  expect(exportResponse.headers.get("content-type")).toBe(
+    "text/csv; charset=utf-8"
+  );
+  expect(exportResponse.headers.get("cache-control")).toBe("private, no-store");
+  const [header, ...rows] = parseCsv(await exportResponse.text());
+  expect(header).toEqual(
+    getCustomerInvoiceCsvColumns(locale).map((column) => column.header)
+  );
+  expect(rows).toHaveLength(1);
+  const [row] = rows;
+  expect(row?.[0]).toBe(invoiceNumber);
+
+  return row;
+};
+
 export const checkInstalledInvoiceAccess = (
   input: InvoicePhase & {
     readonly locale: SupportedLocale;
@@ -713,21 +735,11 @@ export const checkInstalledInvoiceAccess = (
     }
 
     yield* Effect.promise(async () => {
-      const exportResponse = await input.owner.web.invoiceExport(locale);
-      expect(exportResponse.status).toBe(200);
-      expect(exportResponse.headers.get("content-type")).toBe(
-        "text/csv; charset=utf-8"
+      const row = await exportedInvoiceRow(
+        input.owner.web,
+        locale,
+        invoice.invoiceNumber
       );
-      expect(exportResponse.headers.get("cache-control")).toBe(
-        "private, no-store"
-      );
-      const [header, ...rows] = parseCsv(await exportResponse.text());
-      expect(header).toEqual(
-        getCustomerInvoiceCsvColumns(locale).map((column) => column.header)
-      );
-      expect(rows).toHaveLength(1);
-      const [row] = rows;
-      expect(row?.[0]).toBe(invoice.invoiceNumber);
       expect(row?.[1]).toBe(expectedIssuedOn);
       expect(exactDecimal(row?.[3] ?? "")).toBe(exactDecimal(expectedAmount));
       expect(row?.[4]).toBe(input.expectedPrice.currency);
