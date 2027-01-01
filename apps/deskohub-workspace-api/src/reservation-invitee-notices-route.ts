@@ -61,7 +61,12 @@ const NoticeWorkerLive = ReservationInviteeNoticeWorker.Default.pipe(
   )
 );
 
-const inviteeNoticeBatchLimit = 16;
+/**
+ * More than one run is likely to send: the worker stops at its own deadline
+ * and leaves the rest due. A confirmed booking's guests are invited only from
+ * here, so a small batch would make a large group wait for several runs.
+ */
+const inviteeNoticeBatchLimit = 240;
 
 /**
  * Drains due invitee notices, invoked by the

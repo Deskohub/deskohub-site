@@ -3,6 +3,7 @@ import {
   previewEnvironmentQueueTopics,
   previewQueueRetryConfigs,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import * as Cron from "effect/Cron";
 import * as Duration from "effect/Duration";
 import { sandboxConfig } from "../config/stack-config.test-utils";
 import { queueProps } from "../resources/queue-declarations";
@@ -13,6 +14,7 @@ import {
   workspaceQueueContracts,
 } from "./queue-contracts";
 import {
+  minimumScheduleInterval,
   workspaceScheduleContracts,
   workspaceScheduleTimeZone,
 } from "./schedule-contracts";
@@ -256,6 +258,43 @@ describe("schedule contracts", () => {
     ]) {
       expect(schedules.get(path)).toBe("*/15 * * * *");
     }
+  });
+
+  describe("let the production database suspend between runs", () => {
+    const interval = Duration.toMillis(minimumScheduleInterval);
+    const day = Duration.toMillis(Duration.days(1));
+    const start = Date.UTC(2026, 0, 1) - 1;
+
+    /** Every run in two days, which includes the gap across midnight. */
+    const runsOf = (schedule: string) => {
+      const runs: number[] = [];
+      for (const run of Cron.sequence(
+        Cron.parseUnsafe(schedule, workspaceScheduleTimeZone),
+        new Date(start)
+      )) {
+        if (run.getTime() > start + 2 * day) break;
+        runs.push(run.getTime());
+      }
+      return runs;
+    };
+
+    test.each(
+      workspaceScheduleContracts.map(({ jobId, schedule }) => [jobId, schedule])
+    )("%s runs at most every 15 minutes (%s)", (_jobId, schedule) => {
+      const runs = runsOf(schedule);
+      const gaps = runs.slice(1).map((run, index) => run - (runs[index] ?? 0));
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(interval);
+    });
+
+    test("jobs that run several times a day share the quarter hours", () => {
+      const offQuarterHour = workspaceScheduleContracts.filter(
+        ({ schedule }) => {
+          const runs = runsOf(schedule);
+          return runs.length > 2 && runs.some((run) => run % interval !== 0);
+        }
+      );
+      expect(offQuarterHour).toEqual([]);
+    });
   });
 
   test("declare OIDC jobs against the private scheduler worker", () => {
