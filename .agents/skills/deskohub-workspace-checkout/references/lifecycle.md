@@ -256,6 +256,13 @@ payment on the backend all get the mock adapter from `testPaymentProvider`,
 which applies it, so a production, development or unnamed stage has none. The
 website also needs its bypass secret and the configured mode.
 
+An installed preview binds its API to the simulated provider through
+`previewExternalProviders`. `checkoutPaymentSelection` requires the preview
+stage and checks an explicit mode against the installation. Keep
+`checkoutProviderLookup` on that provider for both reopening and retry.
+An old Nexi attempt is inactive here, even with sandbox credentials present.
+No connection fallback may start a second payment for an unresolved attempt.
+
 Website and app checkout, payment status, hold cleanup and pass purchases
 settle through `paymentFinalizationRuntime` in `checkout-payment-runtime.ts`.
 Give a new surface a `PaymentChannel` there instead of assembling payment
