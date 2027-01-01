@@ -66,7 +66,9 @@ const buildContainerAccountDeletion = <E, R>(
     Layer.provide(providers)
   );
 
-const deletionForHost = <E, R>(
+// Resolve providers only after verifying the installation. A refused host
+// must never construct providers from the ordinary process configuration.
+export const makeContainerAccountDeletion = <E, R>(
   providersFor: (
     host: AccountDeletionHost
   ) => Layer.Layer<CloudinaryService | DotyposService | NexiService, E, R>
@@ -81,16 +83,6 @@ const deletionForHost = <E, R>(
   );
 
 /**
- * Provider-first account deletion on `providers`, the media, point-of-sale,
- * and payment providers, and on the database and advisory lock the caller
- * provides. Marked preview installations are validated before providers or
- * deletion services are built.
- */
-export const makeContainerAccountDeletion = <E, R>(
-  providers: Layer.Layer<CloudinaryService | DotyposService | NexiService, E, R>
-) => deletionForHost(() => providers);
-
-/**
  * Provider-first account deletion with the container's providers. Built per
  * deletion, so a provider that isn't configured fails that deletion
  * retryably instead of the container's authentication.
@@ -101,7 +93,7 @@ export const makeContainerAccountDeletion = <E, R>(
  * `PreviewUnavailableNexi` so zero-card deletions run without Nexi config
  * while saved-card or renewal operations requiring Nexi fail retryably.
  */
-export const containerAccountDeletion = deletionForHost((host) =>
+export const containerAccountDeletion = makeContainerAccountDeletion((host) =>
   Layer.mergeAll(
     WorkspaceCloudinaryFromConfig,
     ContainerDotypos,

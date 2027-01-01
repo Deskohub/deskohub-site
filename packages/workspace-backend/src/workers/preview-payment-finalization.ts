@@ -1,6 +1,5 @@
 import { Config, Effect, Layer } from "effect";
 import type { WorkspaceDatabase } from "../db/database.service";
-import { CheckoutAnalyticsOverServices } from "../features/checkout/backend/analytics/checkout-analytics-live";
 import { CheckoutError } from "../features/checkout/backend/checkout/checkout-error";
 import { PaidFulfillmentQueueService } from "../features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { LatePaymentRecoveryQueueService } from "../features/checkout/backend/payment/late-payment-recovery-queue.service";
@@ -12,11 +11,8 @@ import { ProviderPaymentFinalizationService } from "../features/checkout/backend
 import { installedMockPaymentProvider } from "../features/checkout/checkout-payment-lookup";
 import {
   orderPaymentHandlers,
-  paymentRecords,
   unavailablePreviewNexi,
 } from "../features/checkout/checkout-payment-runtime";
-import type { ServerAnalytics } from "../shared/backend/analytics/server-analytics.service";
-import type { QueuePublisher } from "../shared/backend/queue/queue-publisher";
 import { configurationSourceError } from "../shared/env/inherited-configuration";
 import {
   type PreviewExternalProviders,
@@ -94,22 +90,3 @@ export const previewPaymentFinalizationCore =
       )
     )
   );
-
-/**
- * Real payment finalization for an installed preview `tasks-worker` over the
- * host's database, analytics, queue publisher and verified
- * `PreviewExternalProviders` (`paymentFinalization: "mock"`), isolated per
- * host even when two hosts share a layer memo map.
- */
-export const PreviewPaymentFinalization: Layer.Layer<
-  ProviderPaymentFinalizationService,
-  Config.ConfigError,
-  | PreviewExternalProviders
-  | WorkspaceDatabase
-  | ServerAnalytics
-  | QueuePublisher
-> = Layer.fresh(
-  previewPaymentFinalizationCore.pipe(
-    Layer.provide(Layer.merge(paymentRecords, CheckoutAnalyticsOverServices))
-  )
-);

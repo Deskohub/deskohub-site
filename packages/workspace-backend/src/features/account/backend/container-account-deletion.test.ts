@@ -327,7 +327,7 @@ describe("container account deletion preview isolation", () => {
         );
         const exit = await runDeletion(
           accountId,
-          makeContainerAccountDeletion(syntheticProviders).pipe(
+          makeContainerAccountDeletion(() => syntheticProviders).pipe(
             Layer.provide(Layer.mergeAll(database.layer, lock.layer, host))
           )
         );

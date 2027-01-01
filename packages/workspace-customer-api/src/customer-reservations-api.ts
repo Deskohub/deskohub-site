@@ -51,7 +51,6 @@ export {
   CustomerReservationOrderId,
   CustomerReservationParty,
   CustomerReservationStatus,
-  CustomerReservationWithdrawalAvailability,
 } from "./account-read-model";
 
 /**

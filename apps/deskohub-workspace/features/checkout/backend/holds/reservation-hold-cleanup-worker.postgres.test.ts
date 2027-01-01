@@ -56,10 +56,8 @@ import {
   runtimeSettingsFor,
   type Settings,
 } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
-import {
-  PreviewReservationHoldCleanup,
-  ReservationHoldCleanupOverServices,
-} from "@deskohub/workspace-backend/workers/reservation-hold-cleanup";
+import { PreviewReservationHoldCleanup } from "@deskohub/workspace-backend/workers/reservation-hold-cleanup";
+import { ReservationHoldCleanupOverServices } from "@deskohub/workspace-backend/workers/reservation-hold-cleanup.test-utils";
 import { providerOrderAbandonmentTimeoutMinutes } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import {
   type WorkspaceCacheTag,

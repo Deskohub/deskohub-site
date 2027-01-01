@@ -130,7 +130,6 @@ export {
   CustomerAvatarPresentation,
   Money,
   ReferralAccountOverview,
-  ReferralAccountSummary,
 } from "./account-read-model";
 
 /**

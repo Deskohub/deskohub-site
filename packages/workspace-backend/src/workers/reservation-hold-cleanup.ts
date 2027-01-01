@@ -78,17 +78,6 @@ const previewHoldCleanup = Layer.unwrap(
 ).pipe(Layer.provide(PaidFulfillmentQueueService.Default));
 
 /**
- * Hold cleanup over the host's database, advisory lock, Dotypos, analytics,
- * cache invalidation and payment finalizer, isolated per host even when two
- * hosts share a layer memo map.
- */
-export const ReservationHoldCleanupOverServices = Layer.fresh(
-  reservationHoldCleanupCore.pipe(
-    Layer.provide(Layer.merge(paymentRecords, CheckoutAnalyticsOverServices))
-  )
-);
-
-/**
  * Hold cleanup for an installed preview `tasks-worker` over the host's
  * database, advisory lock, Dotypos, analytics, cache invalidation, queue
  * publisher and verified `PreviewExternalProviders`

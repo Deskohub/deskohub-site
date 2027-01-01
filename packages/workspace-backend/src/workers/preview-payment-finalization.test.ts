@@ -37,14 +37,12 @@ import {
   type Settings,
 } from "../shared/preview-runtime.test-utils";
 import { WorkerPaymentProviders } from "./payment-provider";
+import { PreviewPaymentFinalizationProviders } from "./preview-payment-finalization";
+import { PreviewReservationHoldCleanup } from "./reservation-hold-cleanup";
 import {
   PreviewPaymentFinalization,
-  PreviewPaymentFinalizationProviders,
-} from "./preview-payment-finalization";
-import {
-  PreviewReservationHoldCleanup,
   type ReservationHoldCleanupOverServices,
-} from "./reservation-hold-cleanup";
+} from "./reservation-hold-cleanup.test-utils";
 
 forbidCheckoutNetwork();
 
