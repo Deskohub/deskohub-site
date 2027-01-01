@@ -1,5 +1,15 @@
 import { BigDecimal, Option } from "effect";
 import type { Money } from "../../shared/money/money";
+import {
+  type PlainDate,
+  plainDateStringSchema,
+  temporalInstantToPlainDate,
+} from "../../shared/utils/temporal";
+import type { PaymentRefundState } from "../checkout/payment-attempt-states";
+import type {
+  InvoiceCancellationCause,
+  InvoicePartialCreditCause,
+} from "./invoice-cancellation";
 
 /**
  * Single policy module for credit notes after a partial refund:
@@ -198,3 +208,148 @@ export const formatExactDecimal = (value: BigDecimal.BigDecimal): string => {
   const [whole, fraction = ""] = raw.split(".");
   return `${whole}.${fraction.padEnd(2, "0")}`;
 };
+
+/**
+ * Recorded payment-attempt refund facts observed at corrective document
+ * issuance. Manual invoices marked paid by staff have no recorded payment
+ * refund (`null`). `soleRefund` is populated only when the payment provider
+ * reported a single refund with its own timestamp and no smaller prior refund
+ * was recorded; pre-migration, Fio, and older-release rows leave it `null` or
+ * stale relative to `(amount, refundedAt)`.
+ */
+export interface RecordedPaymentRefund {
+  readonly refundState: PaymentRefundState;
+  readonly amount: Pick<Money, "value" | "exponent">;
+  readonly currency: string;
+  readonly refundedAt: Temporal.Instant;
+  readonly soleRefund: {
+    readonly amountValue: number;
+    readonly refundedAt: Temporal.Instant;
+  } | null;
+}
+
+/**
+ * Returns the recorded refund instant ONLY when stored facts prove all of:
+ * 1. The corrective document settles as `refund_due`.
+ * 2. The refund is finished (`refundState === "refunded"`) in the invoice's currency.
+ * 3. Exactly one refund operation was made on that payment with a provider-reported
+ *    timestamp, and that sole-refund proof still matches the row's current
+ *    `refunded_amount_value` and `refunded_at`.
+ * 4. That refund's amount equals this note's credited amount exactly.
+ * 5. No other corrective document exists for the same payment attempt, including
+ *    on earlier invoices of a restored booking.
+ * 6. For a customer withdrawal, the refund is not earlier than the withdrawal submission.
+ *
+ * Anything else, or anything unknown, returns `null` so the document keeps future-tense wording.
+ */
+export const resolveAlreadyRefundedAt = (input: {
+  readonly cause: InvoiceCancellationCause | InvoicePartialCreditCause;
+  readonly settlement: "refund_due" | "nothing_due";
+  readonly currency: string;
+  readonly creditedAmount: string;
+  readonly recordedRefund: RecordedPaymentRefund | null;
+  readonly hasOtherCorrectiveDocumentForPaymentAttempt: boolean;
+  readonly withdrawalSubmittedAt?: Temporal.Instant | undefined;
+}): Temporal.Instant | null => {
+  if (input.settlement !== "refund_due") {
+    return null;
+  }
+  if (input.hasOtherCorrectiveDocumentForPaymentAttempt) {
+    return null;
+  }
+  const { recordedRefund } = input;
+  if (!recordedRefund) {
+    return null;
+  }
+  if (recordedRefund.refundState !== "refunded") {
+    return null;
+  }
+  if (recordedRefund.currency !== input.currency) {
+    return null;
+  }
+  if (!recordedRefund.soleRefund) {
+    return null;
+  }
+  if (
+    recordedRefund.soleRefund.amountValue !== recordedRefund.amount.value ||
+    Temporal.Instant.compare(
+      recordedRefund.soleRefund.refundedAt,
+      recordedRefund.refundedAt
+    ) !== 0
+  ) {
+    return null;
+  }
+  if (recordedRefund.amount.value <= 0) {
+    return null;
+  }
+  const credited = BigDecimal.fromString(input.creditedAmount.trim());
+  if (Option.isNone(credited)) {
+    return null;
+  }
+  const zero = BigDecimal.fromNumberUnsafe(0);
+  if (BigDecimal.isLessThanOrEqualTo(credited.value, zero)) {
+    return null;
+  }
+  const refunded = BigDecimal.fromStringUnsafe(
+    moneyToDecimalString(recordedRefund.amount)
+  );
+  if (!BigDecimal.equals(refunded, credited.value)) {
+    return null;
+  }
+  if (input.cause === "customer_withdrawal") {
+    if (
+      input.withdrawalSubmittedAt === undefined ||
+      Temporal.Instant.compare(
+        recordedRefund.refundedAt,
+        input.withdrawalSubmittedAt
+      ) < 0
+    ) {
+      return null;
+    }
+  }
+  return recordedRefund.refundedAt;
+};
+
+export type StaffCorrectiveEventDateValidationResult =
+  | { readonly ok: true; readonly eventAt: Temporal.Instant }
+  | {
+      readonly ok: false;
+      readonly reason: "event_date_in_future" | "event_date_before_invoice";
+    };
+
+/**
+ * Validates a staff-supplied Prague calendar date for a corrective document's
+ * accounting event (`eventAt`): must not be in the future and must not predate
+ * the corrected invoice's Prague issue date. Resolves valid dates to Prague
+ * midnight so Prague-date formatting and day-difference checks match the
+ * entered calendar date across DST and year-end boundaries.
+ */
+export const validateStaffCorrectiveEventDate = (input: {
+  readonly eventDate: PlainDate;
+  readonly invoiceIssuedOn: PlainDate;
+  readonly today: PlainDate;
+  readonly timeZone: string;
+}): StaffCorrectiveEventDateValidationResult => {
+  if (input.eventDate > input.today) {
+    return { ok: false, reason: "event_date_in_future" };
+  }
+  if (input.eventDate < input.invoiceIssuedOn) {
+    return { ok: false, reason: "event_date_before_invoice" };
+  }
+  const eventAt = Temporal.PlainDate.from(input.eventDate)
+    .toZonedDateTime({ timeZone: input.timeZone })
+    .toInstant();
+  return { ok: true, eventAt };
+};
+
+/** The Prague calendar date of an invoice's `issuedAt` instant. */
+export const invoiceIssuedPlainDate = (
+  issuedAt: Temporal.Instant,
+  timeZone: string
+): PlainDate =>
+  plainDateStringSchema.make(
+    temporalInstantToPlainDate({
+      instant: issuedAt,
+      timeZone,
+    }).toString()
+  );

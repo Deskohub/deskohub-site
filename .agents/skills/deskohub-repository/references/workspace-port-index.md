@@ -41,7 +41,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `ReservationAvailability` | `activeReservations`, `calendarLimitations`, `faqOccupancy`, `meetingDates`, `meetingStartTimes`, `officeSeatCapacity`, `query`, `tableSlots`, `tables` |
 | `ReservationInvitees` | `add`, `resend` |
 | `ReservationInvoice` | `manage`, `state` |
-| `ReservationPricing` | `advertisement`, `calendarDiscounts`, `previewCode` |
+| `ReservationPricing` | `advertisement`, `calendarDefinitions`, `calendarDiscounts`, `calendarSales`, `previewCode` |
 | `WebMcp` | `prepareQuote` |
 | `Withdrawals` | `quote`, `record` |
 

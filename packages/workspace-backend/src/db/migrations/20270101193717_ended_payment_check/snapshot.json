@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "1abd94cf-5dba-4a65-9cfd-372957ce6e87",
+  "id": "a2c63c25-cdbb-48e9-8852-9e404ae29133",
   "prevIds": [
-    "f1d521cc-88ca-42c2-a8d0-686528ff6163"
+    "2070b492-7484-4bcf-a693-14f7f1e90496"
   ],
   "ddl": [
     {
@@ -3133,6 +3133,19 @@
       "generated": null,
       "identity": null,
       "name": "event_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "corrective_documents"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "refunded_at",
       "entityType": "columns",
       "schema": "public",
       "table": "corrective_documents"
@@ -8640,6 +8653,19 @@
       "table": "invoice_partial_credits"
     },
     {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "refunded_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "invoice_partial_credits"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -10741,6 +10767,32 @@
       "generated": null,
       "identity": null,
       "name": "refunded_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "payment_attempts"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sole_refund_amount_value",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "payment_attempts"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "sole_refunded_at",
       "entityType": "columns",
       "schema": "public",
       "table": "payment_attempts"
@@ -27547,6 +27599,13 @@
     {
       "value": "(\"refund_state\" = 'refunded' and \"refunded_amount_value\" > 0 and \"refunded_at\" is not null) or (\"refund_state\" = 'required' and \"refund_target_value\" is not null and \"refunded_amount_value\" > 0 and \"refunded_amount_value\" < \"refund_target_value\" and \"refunded_at\" is not null) or (\"refund_state\" <> 'refunded' and \"refunded_amount_value\" is null and \"refunded_at\" is null)",
       "name": "payment_attempts_refund_record_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "payment_attempts"
+    },
+    {
+      "value": "(\"sole_refund_amount_value\" is null and \"sole_refunded_at\" is null) or (\"sole_refund_amount_value\" is not null and \"sole_refund_amount_value\" > 0 and \"sole_refunded_at\" is not null)",
+      "name": "payment_attempts_sole_refund_check",
       "entityType": "checks",
       "schema": "public",
       "table": "payment_attempts"

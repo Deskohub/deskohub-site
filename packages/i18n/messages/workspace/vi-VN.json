@@ -2261,6 +2261,8 @@
   "correctiveDocumentPartialCreditLine": "Giảm một phần hóa đơn {invoiceNumber}",
   "correctiveDocumentRemainingBalanceLine": "Hủy phần còn lại của hóa đơn {invoiceNumber} (sau {priorDocumentNumbers})",
   "correctiveDocumentPartialCreditSettlementRefundDue": "Số tiền {amount} sẽ được hoàn lại cho bạn.",
+  "correctiveDocumentSettlementRefunded": "Hóa đơn đã được thanh toán. Số tiền {amount} đã được hoàn lại cho bạn vào {date}.",
+  "correctiveDocumentPartialCreditSettlementRefunded": "Số tiền {amount} đã được hoàn lại cho bạn vào {date}.",
   "invoicePartialCreditNoticeTitle": "Chứng từ điều chỉnh cho hóa đơn {invoiceNumber}",
   "invoicePartialCreditNoticeHeading": "Đã phát hành chứng từ điều chỉnh cho hóa đơn",
   "invoicePartialCreditNoticeBody": "Chúng tôi đã phát hành chứng từ điều chỉnh {documentNumber} cho hóa đơn {invoiceNumber} (đơn hàng {orderId}). Chứng từ được đính kèm trong email này.",

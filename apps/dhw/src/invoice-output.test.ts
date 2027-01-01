@@ -74,6 +74,31 @@ describe("planInvoiceCancellation", () => {
       }
     }
   });
+
+  test("includes optional eventDate in input and prompt only when provided", () => {
+    const basePlan = {
+      customerNotice: "not_owed" as const,
+      reservation: "none" as const,
+      passStaysActive: null,
+    };
+    const withoutDate = planInvoiceCancellation({
+      invoiceNumber: "WS-FV-2026-000009",
+      plan: basePlan,
+      reservation: null,
+      flags: { sendCancellationEmail: false },
+    });
+    const withDate = planInvoiceCancellation({
+      invoiceNumber: "WS-FV-2026-000009",
+      plan: basePlan,
+      reservation: null,
+      flags: { sendCancellationEmail: false, eventDate: "2026-12-31" },
+    });
+
+    expect(withoutDate.input.eventDate).toBeUndefined();
+    expect(withDate.input.eventDate).toBe("2026-12-31");
+    expect(withDate.prompt).toContain("2026-12-31");
+    expect(withoutDate.prompt).not.toContain("2026-12-31");
+  });
 });
 
 describe("a pass invoice", () => {
@@ -173,6 +198,22 @@ describe("partial credit notes and customer-withdrawal cancellations", () => {
     });
     expect(planned.prompt).toContain("250.00 CZK");
     expect(planned.prompt).toContain("750.00 CZK");
+
+    const withDate = planInvoicePartialCredit({
+      invoiceNumber: "WS-FV-2026-000010",
+      currency: "CZK",
+      creditedAmount: "250.00",
+      eventDate: "2026-12-31",
+      requestId: "01980000-0000-7000-8000-0000000000ab",
+      plan: {
+        customerNotice: "not_owed",
+        reservation: "none",
+        passStaysActive: null,
+        remainingAmount: "750.00",
+      },
+    });
+    expect(withDate.input.eventDate).toBe("2026-12-31");
+    expect(withDate.prompt).toContain("2026-12-31");
   });
 
   test("formats partial credit notes, customer-withdrawal cancellations, and partially credited state", () => {

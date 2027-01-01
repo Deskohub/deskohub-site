@@ -114,6 +114,8 @@ const paidAttemptRow: PaymentAttemptRow = {
   refundTargetValue: null,
   refundedAmountValue: null,
   refundedAt: null,
+  soleRefundAmountValue: null,
+  soleRefundedAt: null,
   refundCheckedAt: null,
   endedCheckedAt: null,
   amountValue: 30_000,

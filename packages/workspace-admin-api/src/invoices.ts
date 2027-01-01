@@ -244,6 +244,15 @@ export const AdministrationInvoicePartialCreditInput = Schema.Struct({
   requestId: Schema.String.check(Schema.isUUID()).annotateKey({
     changeKey: true,
   }),
+  /**
+   * Optional Prague calendar date (YYYY-MM-DD) when the credit event happened
+   * (e.g. a December credit recorded in January). Defaults to today; must not
+   * be in the future or before the corrected invoice's issue date.
+   */
+  eventDate: Schema.optionalKey(administrationCalendarDate).annotateKey({
+    description:
+      "Optional Prague calendar date (YYYY-MM-DD) when the accounting event occurred. Defaults to today; must not be in the future or before the corrected invoice's issue date.",
+  }),
 });
 export type AdministrationInvoicePartialCreditInput =
   typeof AdministrationInvoicePartialCreditInput.Type;
@@ -290,6 +299,16 @@ export const AdministrationInvoiceCancellationInput = Schema.Struct({
       sendCancellationEmail: Schema.Boolean,
     })
   ),
+  /**
+   * Optional Prague calendar date (YYYY-MM-DD) when the cancellation event
+   * happened (e.g. a December cancellation written up in January). Defaults to
+   * today; must not be in the future or before the corrected invoice's issue
+   * date.
+   */
+  eventDate: Schema.optionalKey(administrationCalendarDate).annotateKey({
+    description:
+      "Optional Prague calendar date (YYYY-MM-DD) when the accounting event occurred. Defaults to today; must not be in the future or before the corrected invoice's issue date.",
+  }),
 });
 export type AdministrationInvoiceCancellationInput =
   typeof AdministrationInvoiceCancellationInput.Type;

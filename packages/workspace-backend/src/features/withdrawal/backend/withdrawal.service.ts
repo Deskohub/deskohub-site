@@ -537,7 +537,7 @@ const settlementClaimLifetime = Duration.minutes(settlementClaimMinutes);
 
 /**
  * The failed attempt of a step after which staff are emailed about a pass
- * withdrawal: about 75 minutes after submission when only the job retries.
+ * withdrawal: about 105 minutes after submission when only the job retries.
  */
 const heldUpAfterAttempts = 5;
 

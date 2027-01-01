@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
 import { previewApplicationSettingsVariable } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
-import { Effect, Redacted } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { host } from "../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
 import { installedSettingsValue } from "../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { HttpRouter, HttpServerResponse } from "effect/http";
@@ -10,12 +10,18 @@ import {
   pilotCallbackOriginVariable, previewCallbackOriginFingerprint, previewCallbackOriginFingerprintVariable,
   previewQueueTopics, previewServiceAccounts, previewEnvironmentSecretId, previewSandboxProjectNumber, sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import { resolvePreviewFeatureFlags } from "./preview-release-settings.test-utils.ts";
 import { previewServiceHost } from "./preview-service-host.ts";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewCacheReceiver } from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.ts";
 import {
   frontendEnv, makeGoogleSigner, recordingExpiry,
 } from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.test-utils.ts";
+import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import {
+  CoworkPassesReleaseGate,
+  CoworkPassesReleaseGateForRun,
+} from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";
 import { GoogleAccessToken } from "@deskohub/workspace-backend/shared/backend/google-cloud/google-access-token";
 import { PreviewTaskPublisher } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publisher";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
@@ -30,6 +36,9 @@ import { connectionsFor } from "@deskohub/workspace-infrastructure/src/preview/v
 export const signTasks = makeGoogleSigner;
 const cache = "workspace-cache-invalidation";
 const invalidation = { tags: ["workspace-availability-tables"], paths: ["/en-US/faq"] };
+const coworkPassesGate = CoworkPassesReleaseGateForRun.pipe(
+  Layer.provide(StandaloneFeatureFlagSourcesLayer)
+);
 
 // Capture the actual Cloud Tasks envelope. The queue determines the signing
 // account and audience from that envelope, independently of the worker.
@@ -163,8 +172,9 @@ export async function publishedRuntime(mock,options,installation) {
   return {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime};
 }
 
-export async function taskWorker(mock, options, signer, startFrontend, installation) {
+export async function taskWorker(mock, options, signer, startFrontend, installation, settings = {}) {
   const {expected,deployment,record,env,databaseUrl,origin,generation,resources,fingerprint,runtime}=await publishedRuntime(mock,options,installation);
+  const featureFlags = resolvePreviewFeatureFlags(settings, record);
   const events = recordingExpiry();
   const { submit, submitted, take } = simulatedTasks(resources);
   const tokens = [];
@@ -178,6 +188,7 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
   const api = startFrontend && HttpRouter.toWebHandler(previewServiceHost({
     role: "api", env: runtime("api"), databaseUrl,
     apiRoutes: publicationRoutes(generation),
+    ...(featureFlags ? { featureFlags } : {}),
   }, publication("api")), {disableLogger:true});
   const expire = { expireTag: events.expireTag, expirePath: events.expirePath, googleIdentityKeys:signer.keys };
   const frontend = startFrontend?.({binding:record.slice(), env, databaseUrl}, {
@@ -194,10 +205,15 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
   const sent = [], minted = [];
   let replay;
   const deliveries = [];
+  const coworkPasses = [];
   const consumers = Object.fromEntries(previewQueueTopics.filter(topic => topic !== cache).map(topic =>
     [topic, (delivery, mode) => Effect.gen(function* () {
       assert.equal(delivery.topic, topic);
       deliveries.push({topic, mode, payload: delivery.payload});
+      const open = yield* CoworkPassesReleaseGate.isOpen.pipe(
+        Effect.provide(coworkPassesGate)
+      );
+      coworkPasses.push({ topic, open });
       if (startFrontend && topic === paid) {
         assert.equal(delivery.payload.marker, generation);
         yield* Effect.flatMap(CacheInvalidation, cache => cache.invalidate(invalidation.tags))
@@ -209,6 +225,7 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
     role: "tasks-worker", databaseUrl,
     env: runtime("tasks-worker"),
     consumers,
+    ...(featureFlags ? { featureFlags } : {}),
     transport: {
     keys: signer.keys,
     mintIdToken: audience => Effect.promise(async () => {
@@ -234,7 +251,7 @@ export async function taskWorker(mock, options, signer, startFrontend, installat
   return {
     api, frontend, take, tokens, pending:submitted,
     expired:events.calls, sent, minted, origin, generation, fingerprint,
-    deliveries, dispose, publish, refused:(role, topic, message) => publish(role, topic, message, true),
+    deliveries, coworkPasses, featureFlags, dispose, publish, refused:(role, topic, message) => publish(role, topic, message, true),
     health: async () => (await handler(new Request("https://worker.invalid/healthz"))).status,
     unserved: () => Promise.all(["/rpc","/api/queues/workspace/fio-account-poll",
       "/api/queues/workspace/email-campaign-send"].map(async path =>

@@ -1440,6 +1440,13 @@ const invoicesCancelCommand = Command.make(
     invoiceId: Argument.String("invoice-id").pipe(
       Argument.withSchema(AdministrationInvoiceId)
     ),
+    eventDate: Flag.String("event-date").pipe(
+      Flag.withSchema(administrationCalendarDate),
+      Flag.optional,
+      Flag.withDescription(
+        "Optional accounting event date (YYYY-MM-DD in Prague time) when the event happened earlier"
+      )
+    ),
     sendCancellationEmail: Flag.Boolean("send-cancellation-email").pipe(
       Flag.withDefault(false),
       Flag.withDescription(
@@ -1448,7 +1455,7 @@ const invoicesCancelCommand = Command.make(
     ),
     yes: confirmationFlag,
   },
-  ({ invoiceId, sendCancellationEmail, yes }) =>
+  ({ eventDate, invoiceId, sendCancellationEmail, yes }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
         const invoice = yield* api.getInvoice(accessToken, invoiceId);
@@ -1495,7 +1502,10 @@ const invoicesCancelCommand = Command.make(
           invoiceNumber: invoice.invoiceNumber,
           plan,
           reservation,
-          flags: { sendCancellationEmail },
+          flags: {
+            sendCancellationEmail,
+            eventDate: Option.getOrUndefined(eventDate),
+          },
         });
         const confirmed = yield* confirmChangeShowingConsequences(
           "administration.cancelInvoice",
@@ -1536,13 +1546,20 @@ const invoicesCreditCommand = Command.make(
         "Positive decimal amount to credit off the invoice (below the remaining balance)"
       )
     ),
+    eventDate: Flag.String("event-date").pipe(
+      Flag.withSchema(administrationCalendarDate),
+      Flag.optional,
+      Flag.withDescription(
+        "Optional accounting event date (YYYY-MM-DD in Prague time) when the event happened earlier"
+      )
+    ),
     requestId: Flag.String("request-id").pipe(
       Flag.optional,
       Flag.withDescription("Optional idempotency key for retrying this credit")
     ),
     yes: confirmationFlag,
   },
-  ({ amount, invoiceId, requestId, yes }) =>
+  ({ amount, eventDate, invoiceId, requestId, yes }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
         const invoice = yield* api.getInvoice(accessToken, invoiceId);
@@ -1562,6 +1579,7 @@ const invoicesCreditCommand = Command.make(
           invoiceNumber: invoice.invoiceNumber,
           currency: invoice.currency,
           creditedAmount: amount.trim(),
+          eventDate: Option.getOrUndefined(eventDate),
           requestId: Option.getOrUndefined(requestId),
           plan,
         });

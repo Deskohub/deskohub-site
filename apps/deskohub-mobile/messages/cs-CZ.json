@@ -309,6 +309,7 @@
   "update_error": "Aktualizace se nezdařila. Zkus to znovu.",
   "update_browser": "Stáhnout v prohlížeči",
   "update_launching": "Aktualizujeme…",
+  "launch_preparing": "Připravujeme aplikaci…",
   "update_ready": "Aktualizace aplikace je připravená. Po restartu se projeví.",
   "native_update_available": "Je k dispozici nová verze aplikace {versionName}.",
   "update_prompt_dismiss": "Teď ne",

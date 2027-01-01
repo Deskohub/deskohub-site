@@ -1,6 +1,6 @@
 /**
  * Stands in for posthog-react-native, which Bun can't run. The preload mocks
- * the SDK with it for every test file: `posthog-client.ts` subclasses the
+ * the SDK with it for every test file: `posthog-sdk-client.ts` subclasses the
  * SDK's client when it first loads, so a mock set inside one test file misses
  * a client module that another file, such as `analytics-root.test.tsx`,
  * already loaded. Each construction is recorded for tests to read.

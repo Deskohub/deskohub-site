@@ -42,7 +42,7 @@ test("drains due invitee notices for the scheduler invoker", async () => {
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual(summary);
   expect(runs).toHaveLength(1);
-  expect(runs[0]?.limit).toBe(16);
+  expect(runs[0]?.limit).toBe(240);
   expect(
     Temporal.Instant.compare(runs[0]?.now ?? before, before)
   ).toBeGreaterThanOrEqual(0);

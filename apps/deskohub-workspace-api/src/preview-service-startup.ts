@@ -1,3 +1,4 @@
+import { types } from "node:util";
 import {
   type PreviewTaskPublicationInput,
   previewTaskPublication,
@@ -25,6 +26,10 @@ import {
   previewEnvironmentRoutes,
   previewHealthRoutes,
 } from "./preview-environment-routes";
+import {
+  type PreviewFeatureFlagsInput,
+  serializePreviewFeatureFlags,
+} from "./preview-feature-flags";
 import { previewTaskWorker } from "./preview-task-worker";
 
 type PreviewTaskConsumers = Parameters<typeof previewTaskWorker>[2];
@@ -39,11 +44,13 @@ export type PreviewServiceStartupInput<
         readonly apiRoutes: (
           path: typeof previewRpcPath
         ) => Layer.Layer<never, E, R>;
+        readonly featureFlags?: PreviewFeatureFlagsInput;
       }
     | {
         readonly role: "tasks-worker";
         readonly transport: PreviewCacheTaskTransport;
         readonly consumers: PreviewTaskConsumers;
+        readonly featureFlags?: PreviewFeatureFlagsInput;
       }
     | { readonly role: "scheduler-worker" }
   );
@@ -68,31 +75,63 @@ const previewFixtureDeviceId = "fixture-ek1";
  * database URL can only disqualify it.
  *
  * - `api` serves `previewEnvironmentRoutes` with `apiRoutes`, requiring valid
- *   per-PR `WORKSPACE_PREVIEW_APPLICATION_SETTINGS`.
+ *   per-PR `WORKSPACE_PREVIEW_APPLICATION_SETTINGS` and accepting an optional
+ *   trusted `featureFlags` profile bound to the same canonical deployment
+ *   record.
  * - `tasks-worker` serves `previewTaskWorker` with `transport` and
- *   `consumers`, pinned to the binding's deployment and requiring valid per-PR
- *   `WORKSPACE_PREVIEW_APPLICATION_SETTINGS`.
+ *   `consumers`, pinned to the binding's deployment, requiring valid per-PR
+ *   `WORKSPACE_PREVIEW_APPLICATION_SETTINGS` and accepting an optional
+ *   trusted `featureFlags` profile bound to the same canonical deployment
+ *   record.
  * - `scheduler-worker` serves health only and fails closed if mounted with
- *   application settings or standalone secret variables.
+ *   application settings, standalone secret variables, task publication, or
+ *   `featureFlags`.
  *
  * Any invalid binding, role, env, database URL, application settings,
- * standalone secret override or dependency answers `GET /healthz` and
- * `GET /health` with an empty private 503, never builds `apiRoutes` and never
- * binds a consumer.
+ * standalone secret override, feature flag profile, proxy, or dependency
+ * answers `GET /healthz` and `GET /health` with an empty private 503, never
+ * builds `apiRoutes` and never binds a consumer.
  */
 export const previewServiceStartup = <E = never, R = never>(
   input: PreviewServiceStartupInput<E, R>,
   publication?: Pick<PreviewTaskPublicationInput, "access" | "transport">
 ): Layer.Layer<never, E, R | HttpRouter.HttpRouter> => {
   try {
+    if (
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input) ||
+      types.isProxy(input)
+    )
+      return previewHealthRoutes(false);
     if (!Object.hasOwn(input, "role")) return previewHealthRoutes(false);
     const { role } = input;
     if (typeof role !== "string" || !Object.hasOwn(roleDependencies, role))
       return previewHealthRoutes(false);
     const declared = roleDependencies[role];
+    const hasFeatureFlags =
+      role !== "scheduler-worker" && Object.hasOwn(input, "featureFlags");
     if (
-      Reflect.ownKeys(input).length !== 4 + declared.length ||
-      !declared.every((key) => Object.hasOwn(input, key))
+      Reflect.ownKeys(input).length !==
+        4 + declared.length + (hasFeatureFlags ? 1 : 0) ||
+      !declared.every((key) => Object.hasOwn(input, key)) ||
+      (!hasFeatureFlags && "featureFlags" in input)
+    )
+      return previewHealthRoutes(false);
+    const envDescriptor = Object.getOwnPropertyDescriptor(input, "env");
+    if (
+      envDescriptor &&
+      Object.hasOwn(envDescriptor, "value") &&
+      types.isProxy(envDescriptor.value)
+    )
+      return previewHealthRoutes(false);
+    const featureFlagsDescriptor = hasFeatureFlags
+      ? Object.getOwnPropertyDescriptor(input, "featureFlags")
+      : undefined;
+    if (
+      hasFeatureFlags &&
+      (!featureFlagsDescriptor?.enumerable ||
+        !Object.hasOwn(featureFlagsDescriptor, "value"))
     )
       return previewHealthRoutes(false);
     const snapshot = snapshotPreviewStartup(input);
@@ -125,6 +164,11 @@ export const previewServiceStartup = <E = never, R = never>(
         noApiRoutes
       );
     }
+    const featureFlagOverrides = hasFeatureFlags
+      ? serializePreviewFeatureFlags(featureFlagsDescriptor?.value, binding)
+      : undefined;
+    if (hasFeatureFlags && featureFlagOverrides === undefined)
+      return previewHealthRoutes(false);
     if (!Object.hasOwn(env, previewApplicationSettingsVariable))
       return previewHealthRoutes(false);
     const rawSettings = env[previewApplicationSettingsVariable];
@@ -141,19 +185,24 @@ export const previewServiceStartup = <E = never, R = never>(
       routes: Layer.Layer<never, T, Services>
     ) => {
       // Only the checked container identity, its own connection, its verified
-      // deployment origin, the fixed synthetic fixture device identifier and
-      // its decoded per-PR application settings may reach the application. Do
-      // not forward raw payloads or operator/provider env overrides, and do
-      // not inherit credentials or settings from the process, another Layer or
-      // the client making the request.
+      // deployment origin, the fixed synthetic fixture device identifier, its
+      // decoded per-PR application settings, and any explicitly validated
+      // per-installation feature flag map may reach the application. Do not
+      // forward raw payloads or operator/provider env overrides, and do not
+      // inherit credentials or settings from the process, another Layer or the
+      // client making the request.
+      const envRecord: Record<string, string> = {
+        ...runtime.declared,
+        DATABASE_URL: connection,
+        WORKSPACE_PUBLIC_ORIGIN: snapshot.deployment.origin,
+        IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: previewFixtureDeviceId,
+        ...applicationSettings,
+      };
+      if (featureFlagOverrides !== undefined) {
+        envRecord.POSTHOG_FEATURE_FLAG_OVERRIDES = featureFlagOverrides;
+      }
       const local = ConfigProvider.layer(
-        ConfigProvider.fromEnvRecord({
-          ...runtime.declared,
-          DATABASE_URL: connection,
-          WORKSPACE_PUBLIC_ORIGIN: snapshot.deployment.origin,
-          IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: previewFixtureDeviceId,
-          ...applicationSettings,
-        })
+        ConfigProvider.fromEnvRecord(envRecord)
       );
       const publishing = previewTaskPublication(
         publication &&

@@ -36,6 +36,11 @@ export interface NexiRefundSummary {
   /** Latest successful refund time as reported by Nexi, when present. */
   readonly lastRefundedAt?: string;
   readonly operationIds: readonly NexiOperationId[];
+  /**
+   * Number of successful REFUND operations when the total comes solely from
+   * REFUND operations (omitted when a VOID return overrides the amount).
+   */
+  readonly refundCount?: number;
 }
 
 /** Whether the operation is a refund, whatever its result. */
@@ -93,5 +98,6 @@ export const summarizeNexiRefunds = (
     operationIds: refunds.flatMap((operation) =>
       operation.operationId ? [operation.operationId] : []
     ),
+    refundCount: refunds.length,
   };
 };

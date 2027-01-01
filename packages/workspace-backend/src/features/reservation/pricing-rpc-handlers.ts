@@ -2,6 +2,7 @@ import {
   canonicalPromotionCodeSchema,
   discountQuoteCodec,
 } from "@deskohub/workspace-domain/features/discounts/contracts";
+import { storedDiscountIdSchema } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import { instantFromIsoStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   Caller,
@@ -14,12 +15,18 @@ import { Effect, Layer, Schema } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
 import { CalendarResourceConfig } from "../../shared/calendar-resource-config";
 import {
+  ContainerCalendarResources,
+  ContainerGoogleCalendar,
+} from "../../shared/container-calendar";
+import {
   CalendarDiscountReads,
   priceAdvertisement,
   pricePromotionPreview,
 } from "../discounts/advertisement-pricing";
 import {
   CalendarSalesSourceSchema,
+  loadCalendarDefinitions,
+  loadCalendarSales,
   loadCalendarSalesSource,
 } from "../discounts/calendar-discount-source";
 import { DiscountDefinitionRepository } from "../discounts/discount-definition.repository";
@@ -77,6 +84,21 @@ export const ReservationPricingRpcHandlers = ReservationPricingRpcs.toLayer(
       },
       (effect) => effect.pipe(Effect.provide(promotionPreview), orUnavailable)
     ),
+    "ReservationPricing.calendarSales": ({ bookingDate }) =>
+      Effect.flatMap(CalendarResourceConfig, ({ salesCalendarId }) =>
+        loadCalendarSales({ calendarId: salesCalendarId, bookingDate })
+      ).pipe(
+        Effect.provide(
+          Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
+        ),
+        orUnavailable
+      ),
+    "ReservationPricing.calendarDefinitions": ({ ids }) =>
+      Schema.decodeEffect(Schema.Array(storedDiscountIdSchema))(ids).pipe(
+        Effect.flatMap(loadCalendarDefinitions),
+        Effect.provide(DiscountDefinitionRepository.Default),
+        orUnavailable
+      ),
     "ReservationPricing.calendarDiscounts": ({ bookingDate }) =>
       Effect.flatMap(CalendarResourceConfig, ({ salesCalendarId }) =>
         loadCalendarSalesSource({

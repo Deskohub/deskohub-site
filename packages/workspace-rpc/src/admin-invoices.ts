@@ -268,6 +268,7 @@ export const AdminInvoiceCancellationPreview = Schema.Union([
     remainingAmount: Schema.optionalKey(Schema.String),
     partialCreditAllowed: Schema.optionalKey(Schema.Boolean),
     suggestedCreditAmount: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    invoiceIssuedOn: Schema.optionalKey(administrationCalendarDate),
   }),
 ]);
 
@@ -378,6 +379,8 @@ export class AdminInvoiceCancellationRejected extends Schema.TaggedError<AdminIn
       "not_found",
       "already_cancelled",
       "invalid_credit_amount",
+      "event_date_in_future",
+      "event_date_before_invoice",
       "reservation_confirmation_required",
       "reservation_cancellation_in_progress",
       "confirmation_stale",
@@ -426,6 +429,8 @@ export class AdminInvoicePartialCreditRejected extends Schema.TaggedError<AdminI
       "not_found",
       "already_cancelled",
       "invalid_credit_amount",
+      "event_date_in_future",
+      "event_date_before_invoice",
       "confirmation_stale",
       "document_unavailable",
       "persistence_failed",

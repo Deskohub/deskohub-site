@@ -49,7 +49,9 @@ afterEach(() => {
 
 const { createPostHogClient } = await import("./posthog-client");
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+// The client starts once its SDK module has loaded, a few tasks later.
+await import("./posthog-sdk-client");
+const settle = () => Bun.sleep(5);
 
 const setup = ({
   environment = "production",

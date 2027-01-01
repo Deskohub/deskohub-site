@@ -76,6 +76,12 @@ describe("deploy-workspace-production workflow", () => {
     expect(stepByName("Apply the foundation").run).toContain(
       "release.run.ts foundation"
     );
+    expect(
+      stepByName("Apply the foundation")["timeout-minutes"]
+    ).toBeGreaterThanOrEqual(15);
+    expect(
+      Number(doc.jobs["gcp-stage"]["timeout-minutes"])
+    ).toBeGreaterThanOrEqual(60);
     expect(stepIndexOfName("Apply the foundation")).toBeLessThan(
       stepIndexOfName("Build and push the checked-out commit")
     );

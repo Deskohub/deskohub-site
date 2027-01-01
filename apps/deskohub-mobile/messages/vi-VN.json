@@ -305,6 +305,7 @@
   "update_error": "Cập nhật không thành công. Hãy thử lại.",
   "update_browser": "Tải xuống bằng trình duyệt",
   "update_launching": "Đang cập nhật…",
+  "launch_preparing": "Đang chuẩn bị ứng dụng…",
   "update_ready": "Bản cập nhật ứng dụng đã sẵn sàng và sẽ có hiệu lực sau khi khởi động lại.",
   "native_update_available": "Đã có phiên bản ứng dụng mới {versionName}.",
   "update_prompt_dismiss": "Để sau",

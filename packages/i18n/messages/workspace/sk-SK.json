@@ -2330,6 +2330,8 @@
   "correctiveDocumentPartialCreditLine": "Čiastočné zníženie faktúry {invoiceNumber}",
   "correctiveDocumentRemainingBalanceLine": "Zrušenie zvyšnej sumy faktúry {invoiceNumber} (po {priorDocumentNumbers})",
   "correctiveDocumentPartialCreditSettlementRefundDue": "Suma {amount} ti bude vrátená.",
+  "correctiveDocumentSettlementRefunded": "Faktúra bola uhradená. Suma {amount} ti bola vrátená dňa {date}.",
+  "correctiveDocumentPartialCreditSettlementRefunded": "Suma {amount} ti bola vrátená dňa {date}.",
   "invoicePartialCreditNoticeTitle": "Opravný doklad k faktúre {invoiceNumber}",
   "invoicePartialCreditNoticeHeading": "K faktúre bol vystavený opravný doklad",
   "invoicePartialCreditNoticeBody": "K faktúre {invoiceNumber} k objednávke {orderId} sme vystavili opravný doklad {documentNumber}. Nájdeš ho v prílohe.",

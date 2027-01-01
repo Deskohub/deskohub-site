@@ -105,6 +105,18 @@ export const paymentAttempts = pgTable(
     /** Time of the latest successful Nexi refund. */
     refundedAt: instant("refunded_at"),
     /**
+     * Amount (in minor units) of the payment's sole provider-reported refund.
+     * Set alongside `soleRefundedAt` only when the provider reports a single
+     * refund with its own timestamp and no different, smaller refund was
+     * recorded before; cleared otherwise. A credit note accepts the proof only
+     * when these still equal `refunded_amount_value` and `refunded_at`, so
+     * writes from older releases that change the total invalidate it
+     * automatically.
+     */
+    soleRefundAmountValue: integer("sole_refund_amount_value"),
+    /** Provider timestamp of the payment's sole refund (paired with `soleRefundAmountValue`). */
+    soleRefundedAt: instant("sole_refunded_at"),
+    /**
      * When a scheduled job last claimed this attempt to check Nexi, whatever
      * the outcome: a paid attempt for a refund, one that ended unpaid for a
      * payment nobody reported. Batches take least recently checked attempts
@@ -147,6 +159,10 @@ export const paymentAttempts = pgTable(
     check(
       "payment_attempts_refund_record_check",
       sql`(${t.refundState} = 'refunded' and ${t.refundedAmountValue} > 0 and ${t.refundedAt} is not null) or (${t.refundState} = 'required' and ${t.refundTargetValue} is not null and ${t.refundedAmountValue} > 0 and ${t.refundedAmountValue} < ${t.refundTargetValue} and ${t.refundedAt} is not null) or (${t.refundState} <> 'refunded' and ${t.refundedAmountValue} is null and ${t.refundedAt} is null)`
+    ),
+    check(
+      "payment_attempts_sole_refund_check",
+      sql`(${t.soleRefundAmountValue} is null and ${t.soleRefundedAt} is null) or (${t.soleRefundAmountValue} is not null and ${t.soleRefundAmountValue} > 0 and ${t.soleRefundedAt} is not null)`
     ),
     check(
       "payment_attempts_refund_target_check",

@@ -311,6 +311,7 @@
   "update_error": "Не вдалося оновити застосунок. Спробуйте ще раз.",
   "update_browser": "Завантажити в браузері",
   "update_launching": "Оновлюємо…",
+  "launch_preparing": "Готуємо застосунок…",
   "update_ready": "Оновлення застосунку готове. Воно почне діяти після перезапуску.",
   "native_update_available": "Доступна нова версія застосунку {versionName}.",
   "update_prompt_dismiss": "Не зараз",

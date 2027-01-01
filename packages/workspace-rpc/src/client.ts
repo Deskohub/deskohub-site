@@ -113,8 +113,10 @@ import type { ContactSubmissionRequest } from "./contact";
 import {
   type CustomerInvoiceRequest,
   type CustomerPartialCreditRequest,
+  correctiveDocumentFormatHeader,
   customerInvoiceRecordFormatHeader,
   extendedCustomerInvoiceRecordFormat,
+  refundedAtCorrectiveDocumentFormat,
 } from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
@@ -961,6 +963,8 @@ export const makeWorkspaceRpcClient = () =>
             headers: {
               [customerInvoiceRecordFormatHeader]:
                 extendedCustomerInvoiceRecordFormat,
+              [correctiveDocumentFormatHeader]:
+                refundedAtCorrectiveDocumentFormat,
             },
           })
         ),
@@ -968,7 +972,12 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof CustomerPartialCreditRequest.Type
       ) =>
         withBackendFailures(
-          client("CustomerInvoices.partialCreditDocument", payload)
+          client("CustomerInvoices.partialCreditDocument", payload, {
+            headers: {
+              [correctiveDocumentFormatHeader]:
+                refundedAtCorrectiveDocumentFormat,
+            },
+          })
         ),
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type
@@ -1050,6 +1059,14 @@ export const makeWorkspaceRpcClient = () =>
         ),
       previewDiscountCode: (payload: typeof ReservationPromotionPreview.Type) =>
         withBackendFailures(client("ReservationPricing.previewCode", payload)),
+      calendarSales: (payload: { readonly bookingDate: string }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarSales", payload)
+        ),
+      calendarDefinitions: (payload: { readonly ids: readonly string[] }) =>
+        withBackendFailures(
+          client("ReservationPricing.calendarDefinitions", payload)
+        ),
       calendarDiscounts: (payload: { readonly bookingDate: string }) =>
         withBackendFailures(
           client("ReservationPricing.calendarDiscounts", payload)

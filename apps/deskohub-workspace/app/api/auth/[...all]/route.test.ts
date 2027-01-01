@@ -144,17 +144,98 @@ const cannedResponse = (init: {
   });
 
 describe("Better Auth route wrapper", () => {
+  test.each(["local", "rpc", "preview-rpc"] as const)(
+    "answers anonymous session reads without loading or forwarding auth (%s)",
+    async (transport) => {
+      rpcMode = transport;
+      forwarded = undefined;
+      try {
+        const response = await callRoute(
+          "/get-session?disableRefresh=true",
+          "GET",
+          {
+            headers: {
+              cookie:
+                "locale=en-US; analytics=declined; hint=better-auth.session_token",
+            },
+          }
+        );
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("null");
+        expect(response.headers.get("content-type")).toBe("application/json");
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        expect(response.headers.has("set-cookie")).toBe(false);
+        expect(authModuleLoads).toBe(0);
+        expect(forwarded).toBeUndefined();
+      } finally {
+        rpcMode = "local";
+      }
+    }
+  );
+
+  test.each([
+    { cookie: "better-auth.session_token=synthetic" },
+    { cookie: "better-auth.session_token=" },
+    { cookie: "locale=en; __Secure-better-auth.session_token=synthetic" },
+    { cookie: "better-auth-session_token=synthetic" },
+    { cookie: "better-auth.session_data=synthetic" },
+    { cookie: "__Secure-better-auth.session_data.0=synthetic" },
+    { cookie: "better-auth.session_token.1=synthetic" },
+    {
+      "expo-origin": "deskohub://",
+      cookie: "__Secure-better-auth.session_token=synthetic",
+    },
+    { authorization: "Bearer synthetic" },
+  ])("forwards possible credentials to Better Auth (%#)", async (headers) => {
+    rpcMode = "rpc";
+    forwarded = undefined;
+    try {
+      await callRoute("/get-session", "GET", { headers });
+      expect(forwarded?.pathAndQuery).toBe("/api/auth/get-session");
+    } finally {
+      rpcMode = "local";
+    }
+  });
+
+  test("keeps the preview origin guard even without credentials", async () => {
+    rpcMode = "preview-rpc";
+    try {
+      const { GET } = await import("./route");
+      const response = await GET(
+        new Request("https://other.test/api/auth/get-session")
+      );
+      expect(response.status).toBe(403);
+    } finally {
+      rpcMode = "local";
+    }
+  });
+
+  test("leaves session POST requests to Better Auth", async () => {
+    rpcMode = "rpc";
+    forwarded = undefined;
+    try {
+      await callRoute("/get-session", "POST");
+      expect(forwarded?.method).toBe("POST");
+    } finally {
+      rpcMode = "local";
+    }
+  });
+
   // First, before any local request loads the in-process Better Auth.
   test("loads the in-process Better Auth only for a local request", async () => {
     rpcMode = "rpc";
     try {
-      await callRoute("/get-session", "GET");
+      await callRoute("/get-session", "GET", {
+        headers: { cookie: "better-auth.session_token=synthetic" },
+      });
       expect(authModuleLoads).toBe(0);
     } finally {
       rpcMode = "local";
     }
     handlerOverride = () => cannedResponse({ status: 204 });
-    await callRoute("/get-session", "GET");
+    await callRoute("/get-session", "GET", {
+      headers: { cookie: "better-auth.session_token=synthetic" },
+    });
     expect(authModuleLoads).toBe(1);
   });
 

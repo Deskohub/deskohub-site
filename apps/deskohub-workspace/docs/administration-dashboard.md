@@ -48,7 +48,7 @@ A pass detail shows the Entry pack bookings with their state (Held, Used, or Rel
 
 A customer's withdrawal from a pass normally finishes within minutes. When one hasn't finished an hour after the customer sent it, the Overview and the Passes list show an alert with the number of such withdrawals and a link to each pass. The alert stays until the withdrawal finishes, and it shows on the Overview even while passes aren't released.
 
-Staff also get one email when a pass withdrawal has failed five times, about 75 minutes after it was sent, or sooner if staff retried it. It links to the pass and carries no customer details. A settlement job that has stopped altogether sends no email, so the alert is still the full list.
+Staff also get one email when a pass withdrawal has failed five times, about 105 minutes after it was sent, or sooner if staff retried it. It links to the pass and carries no customer details. A settlement job that has stopped altogether sends no email, so the alert is still the full list.
 
 The pass detail then says what holds the withdrawal up and what to do. When staff moved a booking in Dotypos, it also shows the date the booking has there now:
 
