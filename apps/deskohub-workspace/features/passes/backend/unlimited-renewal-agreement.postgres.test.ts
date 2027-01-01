@@ -93,11 +93,11 @@ it(
     await renewal.remind(renewalOn);
     world.dotyposDown = true;
     await renewal.tick(midnight(renewalOn));
-    await renewal.tick(midnight(renewalOn, { minutes: 10 }));
+    await renewal.tick(midnight(renewalOn, { minutes: 15 }));
     expect((await renewal.renewals()).get(source.id)?.status).toBe("pending");
 
     world.dotyposDown = false;
-    await renewal.tick(midnight(renewalOn, { minutes: 20 }));
+    await renewal.tick(midnight(renewalOn, { minutes: 30 }));
     expect(renewal.charges).toHaveLength(1);
     expect(await activePasses(renewal)).toHaveLength(2);
   })
@@ -114,7 +114,7 @@ it(
     expect(renewal.charges).toHaveLength(0);
 
     world.bookingsBeforeFailure = undefined;
-    for (const minutes of [10, 20, 30, 40, 50])
+    for (const minutes of [15, 30, 45, 60, 75])
       await renewal.tick(midnight(renewalOn, { minutes }));
     expect(renewal.charges).toHaveLength(1);
     expect(await activePasses(renewal)).toHaveLength(2);
@@ -136,7 +136,7 @@ const passNight = async (
   { tick, reconcile, midnight, source }: RenewalScenario,
   fromMinute = 0
 ) => {
-  for (let minutes = fromMinute; minutes <= 380; minutes += 10) {
+  for (let minutes = fromMinute; minutes <= 390; minutes += 15) {
     const instant = midnight(source.validUntil, { minutes });
     await tick(instant);
     await reconcile(instant);
@@ -192,7 +192,7 @@ it(
     await renewal.tick(midnight(source.validUntil));
     expect(await renewal.stop(source.id)).toBe("cancelled");
     world.bookingsBeforeFailure = undefined;
-    await passNight(renewal, 10);
+    await passNight(renewal, 15);
     expect(renewal.charges).toHaveLength(0);
     expect((await renewal.renewals()).get(source.id)).toMatchObject({
       status: "cancelled",
@@ -215,7 +215,7 @@ it(
     await renewal.tick(midnight(source.validUntil));
     expect(await renewal.stop(source.id)).toBe("cancelled");
     world.nexi = "paid";
-    await renewal.tick(midnight(source.validUntil, { minutes: 10 }));
+    await renewal.tick(midnight(source.validUntil, { minutes: 15 }));
     const [, second] = await activePasses(renewal);
     if (!second) throw new Error("The paid pass did not activate");
     expect((await renewal.renewals()).get(second.id)).toMatchObject({
@@ -255,13 +255,13 @@ it.each(["unknown-order", "empty"] as const)(
       world.chargeLost = true;
       world.nexi = nexi;
       await renewal.tick(midnight(source.validUntil));
-      await renewal.tick(midnight(source.validUntil, { minutes: 20 }));
+      await renewal.tick(midnight(source.validUntil, { minutes: 15 }));
       expect((await renewal.renewals()).get(source.id)?.status).toBe("pending");
-      await renewal.tick(midnight(source.validUntil, { minutes: 40 }));
+      await renewal.tick(midnight(source.validUntil, { minutes: 45 }));
       expect((await renewal.renewals()).get(source.id)?.failure).toBe(
         "payment-failed"
       );
-      await passNight(renewal, 50);
+      await passNight(renewal, 60);
       expect(renewal.charges).toHaveLength(1);
       expect(failureEmails(renewal)).toEqual({ customer: 1, staff: 0 });
     })()
@@ -346,7 +346,7 @@ it(
       renewal.tick(instant),
       renewal.tick(instant),
     ]);
-    await renewal.tick(midnight(source.validUntil, { minutes: 10 }));
+    await renewal.tick(midnight(source.validUntil, { minutes: 15 }));
     expect(renewal.charges).toHaveLength(1);
     expect(await activePasses(renewal)).toHaveLength(2);
   })
@@ -372,7 +372,7 @@ it.each(["booking", "charge"] as const)(
       ).rejects.toBeDefined();
       world.onBooking = undefined;
       world.onCharge = undefined;
-      await passNight(renewal, 10);
+      await passNight(renewal, 15);
       expect(renewal.charges).toHaveLength(1);
       expect(await activePasses(renewal)).toHaveLength(2);
       expect(failureEmails(renewal)).toEqual({ customer: 0, staff: 0 });
@@ -565,7 +565,7 @@ it.each(["unknown-order", "empty"] as const)(
       await renewal.remind(source.validUntil);
       world.nexi = nexi;
       await renewal.tick(midnight(source.validUntil));
-      await renewal.tick(midnight(source.validUntil, { minutes: 40 }));
+      await renewal.tick(midnight(source.validUntil, { minutes: 45 }));
       expect((await renewal.renewals()).get(source.id)?.failure).toBe(
         "payment-failed"
       );
@@ -590,10 +590,10 @@ it(
     await renewal.remind(source.validUntil);
     world.nexi = "unknown-order";
     await renewal.tick(midnight(source.validUntil));
-    await renewal.tick(midnight(source.validUntil, { minutes: 40 }));
+    await renewal.tick(midnight(source.validUntil, { minutes: 45 }));
     await passHours(renewal, [24]);
     await renewal.reconcile(
-      midnight(source.validUntil, { hours: 24, minutes: 20 })
+      midnight(source.validUntil, { hours: 24, minutes: 15 })
     );
     // One lookup an hour, whether or not Nexi answers.
     expect(checks).toHaveLength(1);
@@ -704,7 +704,7 @@ it(
     expect(bookings).toBe(unlimitedPassDays);
     expect(renewal.charges).toHaveLength(0);
     world.onBooking = undefined;
-    await passNight(renewal, 10);
+    await passNight(renewal, 15);
     expect(renewal.charges).toHaveLength(0);
     expect(await activePasses(renewal)).toHaveLength(1);
   })
@@ -723,7 +723,7 @@ it.each([
       await renewal.tick(midnight(source.validUntil));
       world.nexi = "paid";
       world.dotyposDown = true;
-      await renewal.tick(midnight(source.validUntil, { minutes: 10 }));
+      await renewal.tick(midnight(source.validUntil, { minutes: 15 }));
       expect((await renewal.passes())[1]).toMatchObject({
         status: "pending_payment",
         paymentState: "paid",
@@ -746,7 +746,7 @@ it.each([
       const later = midnight(source.validUntil, back);
       await renewal.tick(later);
       await renewal.reconcile(later.add({ minutes: 6 }));
-      await renewal.tick(later.add({ minutes: 10 }));
+      await renewal.tick(later.add({ minutes: 15 }));
       expect((await renewal.passes())[1]?.status).toBe(period);
       expect(
         (await renewal.renewals()).get(source.id)?.inProgress
@@ -905,7 +905,7 @@ it(
     );
 
     world.bookingsBeforeFailure = undefined;
-    await renewal.tick(midnight(renewalOn, { minutes: 10 }));
+    await renewal.tick(midnight(renewalOn, { minutes: 15 }));
     expect(renewal.charges).toHaveLength(1);
     const active = await activePasses(renewal);
     expect(active).toHaveLength(2);
@@ -945,7 +945,7 @@ it(
     );
 
     world.bookingsBeforeFailure = undefined;
-    await passNight(renewal, 10);
+    await passNight(renewal, 15);
     const [finalAgreement] = await readAgreements(renewal);
     expect(finalAgreement?.renewalOrderId).toBeNull();
     expect(finalAgreement?.endReason).toBeNull();
@@ -1099,7 +1099,7 @@ it(
     });
 
     // The rest of the healthy night recovers cleanly with one charge and two active passes.
-    await passNight(renewal, 40);
+    await passNight(renewal, 45);
     const [finalAgreement] = await readAgreements(renewal);
     expect(finalAgreement?.renewalOrderId).toBeNull();
     expect(finalAgreement?.endReason).toBeNull();
