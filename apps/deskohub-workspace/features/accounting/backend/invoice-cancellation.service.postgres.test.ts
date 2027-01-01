@@ -188,6 +188,7 @@ describe.skipIf(!testDatabase)(
           currency: "CZK",
           creditedAmount: "0.00",
           remainingAmount: "1000.00",
+          issuedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
         },
         customerNotice: "not_owed",
         reservation: "none",

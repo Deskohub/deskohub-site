@@ -2,6 +2,12 @@ import "@/shared/polyfills/temporal";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  decodeLegacyCorrectiveDocument,
+  decodeStoredPartialCreditDocument,
+  toLegacyCorrectiveDocument,
+  toStoredPartialCreditDocument,
+} from "@deskohub/workspace-backend/features/accounting/corrective-document-schema";
 import { BigDecimal, Effect } from "effect";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
@@ -180,5 +186,69 @@ describe("makeCorrectiveDocument", () => {
 
     expect(corrective.lines.map(({ amount }) => amount)).toEqual(["120.5"]);
     expect(corrective.total).toBe("120.5");
+  });
+
+  test("preserves refundedAt only for refund_due documents and strips it in legacy compatibility projections", async () => {
+    const refundedAt = Temporal.Instant.from("2026-11-10T14:30:00Z");
+    const eventAt = Temporal.Instant.from("2026-11-09T23:00:00Z");
+    const paidDoc = makeCorrectiveDocument({
+      invoice: {
+        id: invoiceId,
+        document: makeCoworkInvoiceDocument("cs-CZ"),
+        recordedPayment: null,
+      },
+      cause: "invoice_cancellation",
+      actor,
+      documentNumber: formatCorrectiveDocumentNumber({
+        year: 2026,
+        sequence: 8,
+      }),
+      issuedAt,
+      eventAt,
+      refundedAt,
+    });
+    expect(paidDoc.settlement).toBe("refund_due");
+    expect(paidDoc.refundedAt).toBe("2026-11-10T14:30:00.000Z");
+    expect(paidDoc.eventAt).toBe("2026-11-09T23:00:00.000Z");
+
+    // Unpaid invoice settles as nothing_due -> refundedAt is never attached
+    const unpaidDoc = makeCorrectiveDocument({
+      invoice: {
+        id: invoiceId,
+        document: makeTestManualInvoiceDocument("cs-CZ"),
+        recordedPayment: null,
+      },
+      cause: "invoice_cancellation",
+      actor,
+      documentNumber: formatCorrectiveDocumentNumber({
+        year: 2026,
+        sequence: 9,
+      }),
+      issuedAt,
+      refundedAt,
+    });
+    expect(unpaidDoc.settlement).toBe("nothing_due");
+    expect(unpaidDoc.refundedAt).toBeUndefined();
+
+    // Strict decoders for current, #2300 stored partial credit, and 042f80fa06 legacy shapes
+    expect(
+      await Effect.runPromise(
+        decodeCorrectiveDocument(JSON.parse(JSON.stringify(paidDoc)))
+      )
+    ).toEqual(paidDoc);
+    const storedPartialCompat = await Effect.runPromise(
+      decodeStoredPartialCreditDocument(
+        JSON.parse(JSON.stringify(toStoredPartialCreditDocument(paidDoc)))
+      )
+    );
+    expect("refundedAt" in storedPartialCompat).toBe(false);
+    expect(storedPartialCompat.eventAt).toBe("2026-11-09T23:00:00.000Z");
+    const legacyCompat = await Effect.runPromise(
+      decodeLegacyCorrectiveDocument(
+        JSON.parse(JSON.stringify(toLegacyCorrectiveDocument(paidDoc)))
+      )
+    );
+    expect("refundedAt" in legacyCompat).toBe(false);
+    expect("eventAt" in legacyCompat).toBe(false);
   });
 });

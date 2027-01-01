@@ -38,6 +38,11 @@ export type MakeCorrectiveDocumentInput = {
   readonly issuedAt: Temporal.Instant;
   readonly eventAt?: Temporal.Instant;
   /**
+   * Recorded refund instant frozen at issuance when the credited amount had
+   * already been refunded. Only kept when settlement is `refund_due`.
+   */
+  readonly refundedAt?: Temporal.Instant;
+  /**
    * When set, builds a partial credit note for this exact positive decimal
    * amount instead of cancelling the invoice in full.
    */
@@ -67,6 +72,9 @@ export const makeCorrectiveDocument = (
   );
   const eventAt = input.eventAt
     ? instantStringSchema.make(temporalInstantToIsoString(input.eventAt))
+    : undefined;
+  const refundedAt = input.refundedAt
+    ? instantStringSchema.make(temporalInstantToIsoString(input.refundedAt))
     : undefined;
   const paid = getInvoiceSettlement(document, recordedPayment)._tag === "Paid";
   const provenance: CorrectiveDocument["provenance"] =
@@ -121,6 +129,7 @@ export const makeCorrectiveDocument = (
       ],
       total: negateDecimal(input.partialCreditAmount),
       settlement: paid && positiveAmount ? "refund_due" : "nothing_due",
+      ...(paid && positiveAmount && refundedAt !== undefined && { refundedAt }),
       provenance,
     };
   }
@@ -170,6 +179,7 @@ export const makeCorrectiveDocument = (
       ],
       total: negateDecimal(remaining),
       settlement: refunded ? "refund_due" : "nothing_due",
+      ...(refunded && refundedAt !== undefined && { refundedAt }),
       provenance,
     };
   }
@@ -199,6 +209,7 @@ export const makeCorrectiveDocument = (
     })),
     total: negateDecimal(total.amount),
     settlement: refunded ? "refund_due" : "nothing_due",
+    ...(refunded && refundedAt !== undefined && { refundedAt }),
     provenance,
   };
 };

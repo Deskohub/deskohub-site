@@ -14,6 +14,7 @@ import {
   invoiceIdSchema,
 } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
+  invoiceIssuedPlainDate,
   remainingInvoiceAmount,
   resolveSuggestedPartialCreditAmount,
   sumDecimalAmounts,
@@ -28,7 +29,10 @@ import {
 import type { WithdrawalId } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
-import { currentPlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
+import {
+  currentPlainDate,
+  type PlainDate,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { and, eq } from "drizzle-orm";
 import { BigDecimal, Context, Effect, Layer } from "effect";
 import {
@@ -75,6 +79,8 @@ export interface InvoiceCancellationPlan {
   readonly invoice: {
     readonly id: InvoiceId;
     readonly invoiceNumber: InvoiceNumber;
+    /** The invoice's Prague issue date (lower bound for a staff accounting event date). */
+    readonly issuedOn: PlainDate;
     readonly reservationId: WorkspaceReservationId | null;
     /** Already cancelled: cancelling again changes nothing. */
     readonly cancelled: boolean;
@@ -167,6 +173,7 @@ export interface IInvoiceCancellationService {
     readonly invoiceId: InvoiceId;
     readonly actor: AdministrationActor;
     readonly confirmedCustomerNotice: boolean;
+    readonly eventDate?: PlainDate;
   }) => Effect.Effect<InvoiceCancellationOutcome, InvoiceCancellationError>;
   /**
    * Issues a partial credit note reducing a live invoice by a strictly
@@ -178,6 +185,7 @@ export interface IInvoiceCancellationService {
     readonly amount: string;
     readonly actor: AdministrationActor;
     readonly confirmedCustomerNotice: boolean;
+    readonly eventDate?: PlainDate;
     readonly requestId?: string;
   }) => Effect.Effect<InvoicePartialCreditOutcome, InvoiceCancellationError>;
   /**
@@ -187,6 +195,7 @@ export interface IInvoiceCancellationService {
   readonly recordForReservation: (input: {
     readonly reservationId: WorkspaceReservationId;
     readonly actor: AdministrationActor;
+    readonly eventDate?: PlainDate;
   }) => Effect.Effect<
     ReservationInvoiceRecording | null,
     InvoiceCancellationError,
@@ -371,6 +380,10 @@ export class InvoiceCancellationService extends Context.Service<
             invoice: {
               id: invoice.id,
               invoiceNumber: invoice.invoiceNumber,
+              issuedOn: invoiceIssuedPlainDate(
+                invoice.issuedAt,
+                workspaceSiteConstants.location.timeZone
+              ),
               reservationId,
               cancelled: invoice.cancellation !== null,
               total: total.amount,
@@ -552,6 +565,7 @@ export class InvoiceCancellationService extends Context.Service<
         readonly invoiceId: InvoiceId;
         readonly actor: AdministrationActor;
         readonly confirmedCustomerNotice: boolean;
+        readonly eventDate?: PlainDate;
       }) {
         const { invoiceId } = input;
         const recording = yield* transaction(
@@ -562,6 +576,9 @@ export class InvoiceCancellationService extends Context.Service<
               cause: "invoice_cancellation",
               actor: input.actor,
               confirmedCustomerNotice: input.confirmedCustomerNotice,
+              ...(input.eventDate !== undefined && {
+                eventDate: input.eventDate,
+              }),
             });
           })
         ).pipe(Effect.mapError(asCancellationError(invoiceId)));
@@ -580,6 +597,7 @@ export class InvoiceCancellationService extends Context.Service<
         readonly amount: string;
         readonly actor: AdministrationActor;
         readonly confirmedCustomerNotice: boolean;
+        readonly eventDate?: PlainDate;
         readonly requestId?: string;
       }) {
         const { invoiceId } = input;
@@ -590,6 +608,9 @@ export class InvoiceCancellationService extends Context.Service<
             cause: "partial_credit",
             actor: input.actor,
             confirmedCustomerNotice: input.confirmedCustomerNotice,
+            ...(input.eventDate !== undefined && {
+              eventDate: input.eventDate,
+            }),
             requestId: input.requestId,
           })
         ).pipe(Effect.mapError(asCancellationError(invoiceId)));
@@ -643,6 +664,7 @@ export class InvoiceCancellationService extends Context.Service<
       )(function* (input: {
         readonly reservationId: WorkspaceReservationId;
         readonly actor: AdministrationActor;
+        readonly eventDate?: PlainDate;
       }) {
         const live = yield* invoiceRepository
           .findLiveByReservationId(input.reservationId)
@@ -654,6 +676,9 @@ export class InvoiceCancellationService extends Context.Service<
             cause: "reservation_cancellation",
             actor: input.actor,
             confirmedCustomerNotice: true,
+            ...(input.eventDate !== undefined && {
+              eventDate: input.eventDate,
+            }),
           })
           .pipe(Effect.mapError(asCancellationError(live.id)));
         return {

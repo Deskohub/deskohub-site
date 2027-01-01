@@ -269,5 +269,9 @@
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "The invoice is already paid. Refresh the page.",
   "accountingInvoiceMarkPaidErrorNotRequested": "This invoice does not request a payment.",
   "accountingInvoiceMarkPaidErrorFutureDate": "The payment date cannot be in the future.",
-  "accountingInvoiceMarkPaidRemainingNote": "Remaining balance after partial credit notes: {remainingAmount}."
+  "accountingInvoiceMarkPaidRemainingNote": "Remaining balance after partial credit notes: {remainingAmount}.",
+  "accountingInvoiceEventDateLabel": "Accounting event date (optional)",
+  "accountingInvoiceEventDateHint": "Leave empty to use today's date, or enter an earlier date such as a December cancellation recorded in January.",
+  "accountingInvoiceCancelErrorEventDateInFuture": "The accounting event date cannot be in the future.",
+  "accountingInvoiceCancelErrorEventDateBeforeInvoice": "The accounting event date cannot be before the corrected invoice's issue date."
 }

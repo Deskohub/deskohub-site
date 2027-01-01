@@ -77,6 +77,8 @@ export const pendingAttempt = {
   refundTargetValue: null,
   refundedAmountValue: null,
   refundedAt: null,
+  soleRefundAmountValue: null,
+  soleRefundedAt: null,
   refundCheckedAt: null,
   amount: { value: 35_000, exponent: 2, currency: "CZK" },
   securityToken: "security-token",

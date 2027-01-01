@@ -2025,7 +2025,11 @@ describe("invoice cancellation and archive endpoints", () => {
         Effect.all([
           client.cancelInvoice({
             params: { invoiceId },
-            payload: { confirmedCustomerNotice: true, reservation },
+            payload: {
+              confirmedCustomerNotice: true,
+              eventDate: "2026-12-31",
+              reservation,
+            },
           }),
           client.cancelInvoice({
             params: { invoiceId },
@@ -2041,6 +2045,7 @@ describe("invoice cancellation and archive endpoints", () => {
         invoiceId,
         actor: dhwActor,
         confirmedCustomerNotice: true,
+        eventDate: "2026-12-31",
         reservation,
       },
       { invoiceId, actor: dhwActor, confirmedCustomerNotice: false },
@@ -2056,6 +2061,8 @@ describe("invoice cancellation and archive endpoints", () => {
           "reservation_confirmation_required",
           "confirmation_stale",
           "reservation_cancellation_in_progress",
+          "event_date_in_future",
+          "event_date_before_invoice",
           "document_unavailable",
           "persistence_failed",
         ] as const
@@ -2116,6 +2123,8 @@ describe("invoice cancellation and archive endpoints", () => {
       ["CliMutationRejected", "reservation_confirmation_required"],
       ["CliMutationRejected", "confirmation_stale"],
       ["CliMutationRejected", "reservation_cancellation_in_progress"],
+      ["CliMutationRejected", "event_date_in_future"],
+      ["CliMutationRejected", "event_date_before_invoice"],
       ["CliServiceUnavailable", "document_unavailable"],
       ["CliServiceUnavailable", null],
       ["CliMutationRejected", "confirmation_stale"],
@@ -2125,9 +2134,121 @@ describe("invoice cancellation and archive endpoints", () => {
     expect(errors[2]).toMatchObject({
       message: "Synthetic reservation_confirmation_required failure",
     });
-    expect(errors[7]).toMatchObject({
+    expect(errors[9]).toMatchObject({
       message: "Synthetic stale reservation confirmation",
     });
+  });
+
+  test("credits an invoice with an optional eventDate and maps event-date rejections", async () => {
+    const credits: unknown[] = [];
+    const partialCredit = {
+      id: "01980000-0000-7000-8000-0000000000c1",
+      documentNumber: "WS-OD-2026-000009",
+      issuedAt: "2027-01-04T09:00:00Z",
+      creditedAmount: "200.00",
+      currency: "CZK",
+      cause: "partial_credit",
+      source: "dhw-cli",
+      actor: cancellation.actor,
+      pdfUrl: administrationHref(
+        "/[locale]/admin/invoices/[invoiceId]/partial-credits/[creditNoteId]",
+        { invoiceId, creditNoteId: "01980000-0000-7000-8000-0000000000c1" }
+      ),
+      notices: {
+        customer: "accepted",
+        internal: "accepted",
+        needsAttention: false,
+      },
+    } as const;
+    const invoices = invoicesWith({
+      credit: (input) => {
+        credits.push(input);
+        if (input.eventDate === "2027-01-05") {
+          return Effect.fail(
+            new InvoiceCancellationError({
+              code: "event_date_in_future",
+              invoiceId: null,
+              message: "Future event date",
+            })
+          );
+        }
+        if (input.eventDate === "2026-11-30") {
+          return Effect.fail(
+            new InvoiceCancellationError({
+              code: "event_date_before_invoice",
+              invoiceId: null,
+              message: "Before invoice issue date",
+            })
+          );
+        }
+        return Effect.succeed({
+          invoiceId,
+          outcome: "credited",
+          partialCredit,
+        });
+      },
+    });
+
+    const requestId1 = "01980000-0000-7000-8000-0000000000e1";
+    const requestId2 = "01980000-0000-7000-8000-0000000000e2";
+    const requestId3 = "01980000-0000-7000-8000-0000000000e3";
+
+    const ok = await callAdministrationApi(
+      (client) =>
+        client.creditInvoice({
+          params: { invoiceId },
+          payload: {
+            amount: "200.00",
+            confirmedCustomerNotice: true,
+            eventDate: "2026-12-31",
+            requestId: requestId1,
+          },
+        }),
+      { invoices }
+    );
+    expect(ok.outcome).toBe("credited");
+    expect(credits[0]).toMatchObject({
+      invoiceId,
+      amount: "200.00",
+      confirmedCustomerNotice: true,
+      eventDate: "2026-12-31",
+      requestId: requestId1,
+    });
+
+    const rejected = await callAdministrationApi(
+      (client) =>
+        Effect.all([
+          client
+            .creditInvoice({
+              params: { invoiceId },
+              payload: {
+                amount: "200.00",
+                confirmedCustomerNotice: false,
+                eventDate: "2027-01-05",
+                requestId: requestId2,
+              },
+            })
+            .pipe(Effect.flip),
+          client
+            .creditInvoice({
+              params: { invoiceId },
+              payload: {
+                amount: "200.00",
+                confirmedCustomerNotice: false,
+                eventDate: "2026-11-30",
+                requestId: requestId3,
+              },
+            })
+            .pipe(Effect.flip),
+        ]),
+      { invoices }
+    );
+    expect(
+      rejected.map((error) => [error._tag, "code" in error ? error.code : null])
+    ).toEqual([
+      ["CliMutationRejected", "event_date_in_future"],
+      ["CliMutationRejected", "event_date_before_invoice"],
+    ]);
   });
 
   test("archives an invoice as the caller and refuses an uncancelled one", async () => {

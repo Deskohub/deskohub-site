@@ -144,6 +144,8 @@ export class InvoiceCancellationError extends Data.TaggedError(
     | "not_found"
     | "already_cancelled"
     | "invalid_credit_amount"
+    | "event_date_in_future"
+    | "event_date_before_invoice"
     | "reservation_confirmation_required"
     | "reservation_cancellation_in_progress"
     | "confirmation_stale"

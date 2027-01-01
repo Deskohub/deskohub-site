@@ -16,16 +16,27 @@ import {
 import type { InvoiceEmailDeliveryAudience } from "@deskohub/workspace-domain/features/accounting/invoice-email-delivery";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
+  invoiceIssuedPlainDate,
+  type RecordedPaymentRefund,
+  remainingInvoiceAmount,
+  resolveAlreadyRefundedAt,
   resolveWithdrawalCreditNoteScope,
   sumDecimalAmounts,
   validatePartialCreditAmount,
+  validateStaffCorrectiveEventDate,
 } from "@deskohub/workspace-domain/features/accounting/partial-refund-credit-note-policy";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { WithdrawalId } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-identifiers";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import {
+  currentPlainDate,
+  type PlainDate,
+} from "@deskohub/workspace-domain/shared/utils/temporal";
 import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
-import { Context, Effect, Layer } from "effect";
+import { BigDecimal, Context, Effect, Layer } from "effect";
 import {
   WorkspaceDatabase,
   WorkspaceTransaction,
@@ -41,12 +52,14 @@ import {
   invoicePartialCreditNoticeDeliveries,
   invoicePartialCredits,
   invoices,
+  paymentAttempts,
   type StoredInvoiceCancellationCause,
 } from "../../db/schema";
 import type { DatabaseQueryError } from "../../db/sql-constraint";
 import { CorrectiveDocuments } from "./accounting-document-factories";
 import {
   hydrateFullCancellationDocument,
+  hydratePartialCreditDocument,
   sealedCorrectiveDocuments,
   sealedPartialCreditDocuments,
 } from "./corrective-document-reads";
@@ -54,7 +67,9 @@ import {
   type CorrectiveDocument,
   decodeCorrectiveDocument,
   decodeLegacyCorrectiveDocument,
+  decodeStoredPartialCreditDocument,
   toLegacyCorrectiveDocument,
+  toStoredPartialCreditDocument,
 } from "./corrective-document-schema";
 import { allocateAnnualNumber } from "./document-numbering";
 import {
@@ -68,7 +83,7 @@ import {
 } from "./invoice-delivery-ledger";
 import { makeInvoiceReads } from "./invoice-reads";
 import type { Invoice } from "./invoice-record";
-import { getInvoiceTotal } from "./invoice-settlement";
+import { getInvoiceSettlement, getInvoiceTotal } from "./invoice-settlement";
 
 /** A corrective notice this worker may send: its audience and attempt. */
 export interface InvoiceNoticeClaim extends InvoiceDeliveryClaim {
@@ -115,6 +130,8 @@ export interface IInvoiceCancellationRepository {
     readonly actor: InvoiceCorrectionActor;
     readonly confirmedCustomerNotice: boolean;
     readonly eventAt?: Temporal.Instant;
+    /** Optional staff-provided Prague calendar date validated against [invoiceIssuedOn, today]. */
+    readonly eventDate?: PlainDate;
   }) => Effect.Effect<
     InvoiceCancellationRecording,
     InvoiceCancellationError | DatabaseQueryError,
@@ -132,6 +149,8 @@ export interface IInvoiceCancellationRepository {
     readonly actor: InvoiceCorrectionActor;
     readonly confirmedCustomerNotice: boolean;
     readonly eventAt?: Temporal.Instant;
+    /** Optional staff-provided Prague calendar date validated against [invoiceIssuedOn, today]. */
+    readonly eventDate?: PlainDate;
     readonly requestId?: string;
   }) => Effect.Effect<
     InvoicePartialCreditRecording,
@@ -560,6 +579,119 @@ export class InvoiceCancellationRepository extends Context.Service<
         return sentToCustomer;
       });
 
+      const readRecordedPaymentRefund = Effect.fnUntraced(function* (
+        txDb: WorkspaceTransaction["Service"]["db"],
+        paymentAttemptId: Invoice["paymentAttemptId"]
+      ) {
+        if (!paymentAttemptId) return null;
+        const [attempt] = yield* txDb
+          .select({
+            state: paymentAttempts.state,
+            refundState: paymentAttempts.refundState,
+            refundedAmountValue: paymentAttempts.refundedAmountValue,
+            refundedAt: paymentAttempts.refundedAt,
+            soleRefundAmountValue: paymentAttempts.soleRefundAmountValue,
+            soleRefundedAt: paymentAttempts.soleRefundedAt,
+            amountExponent: paymentAttempts.amountExponent,
+            currency: paymentAttempts.currency,
+          })
+          .from(paymentAttempts)
+          .where(
+            eq(
+              paymentAttempts.id,
+              paymentAttemptIdSchema.make(paymentAttemptId)
+            )
+          )
+          .limit(1);
+        if (
+          attempt?.state !== "paid" ||
+          attempt.refundedAmountValue === null ||
+          attempt.refundedAmountValue <= 0 ||
+          attempt.refundedAt === null
+        ) {
+          return null;
+        }
+        return {
+          refundState: attempt.refundState,
+          amount: {
+            value: attempt.refundedAmountValue,
+            exponent: attempt.amountExponent,
+          },
+          currency: attempt.currency,
+          refundedAt: attempt.refundedAt,
+          soleRefund:
+            attempt.soleRefundAmountValue !== null &&
+            attempt.soleRefundedAt !== null
+              ? {
+                  amountValue: attempt.soleRefundAmountValue,
+                  refundedAt: attempt.soleRefundedAt,
+                }
+              : null,
+        } satisfies RecordedPaymentRefund;
+      });
+
+      const hasCorrectiveDocumentForPaymentAttempt = Effect.fnUntraced(
+        function* (
+          txDb: WorkspaceTransaction["Service"]["db"],
+          paymentAttemptId: Invoice["paymentAttemptId"]
+        ) {
+          if (!paymentAttemptId) return false;
+          const attemptId = paymentAttemptIdSchema.make(paymentAttemptId);
+          const [existingFull] = yield* txDb
+            .select({ id: correctiveDocuments.cancelledInvoiceId })
+            .from(correctiveDocuments)
+            .innerJoin(
+              invoices,
+              eq(invoices.id, correctiveDocuments.cancelledInvoiceId)
+            )
+            .where(eq(invoices.paymentAttemptId, attemptId))
+            .limit(1);
+          if (existingFull) return true;
+          const [existingPartial] = yield* txDb
+            .select({ id: invoicePartialCredits.id })
+            .from(invoicePartialCredits)
+            .innerJoin(
+              invoices,
+              eq(invoices.id, invoicePartialCredits.invoiceId)
+            )
+            .where(eq(invoices.paymentAttemptId, attemptId))
+            .limit(1);
+          return existingPartial !== undefined;
+        }
+      );
+
+      const resolveEventAt = Effect.fnUntraced(function* (input: {
+        readonly invoiceId: InvoiceId;
+        readonly invoiceIssuedAt: Temporal.Instant;
+        readonly eventAt?: Temporal.Instant;
+        readonly eventDate?: PlainDate;
+      }) {
+        if (input.eventDate === undefined) {
+          return input.eventAt;
+        }
+        const timeZone = workspaceSiteConstants.location.timeZone;
+        const today = yield* currentPlainDate(timeZone);
+        const validated = validateStaffCorrectiveEventDate({
+          eventDate: input.eventDate,
+          invoiceIssuedOn: invoiceIssuedPlainDate(
+            input.invoiceIssuedAt,
+            timeZone
+          ),
+          today,
+          timeZone,
+        });
+        if (!validated.ok) {
+          return yield* cancellationError(
+            input.invoiceId,
+            validated.reason,
+            validated.reason === "event_date_in_future"
+              ? "The accounting event date cannot be in the future."
+              : "The accounting event date cannot be before the corrected invoice's issue date."
+          );
+        }
+        return validated.eventAt;
+      });
+
       const record = Effect.fn("InvoiceCancellationRepository.record")(
         function* (
           input: Parameters<IInvoiceCancellationRepository["record"]>[0]
@@ -614,6 +746,13 @@ export class InvoiceCancellationRepository extends Context.Service<
             );
           }
 
+          const resolvedEventAt = yield* resolveEventAt({
+            invoiceId,
+            invoiceIssuedAt: invoice.issuedAt,
+            eventAt: input.eventAt,
+            eventDate: input.eventDate,
+          });
+
           const sentToCustomer = yield* checkCustomerNoticeConfirmation(
             txDb,
             invoiceId,
@@ -631,6 +770,47 @@ export class InvoiceCancellationRepository extends Context.Service<
               asc(invoicePartialCredits.issuedAt),
               asc(invoicePartialCredits.documentNumber)
             );
+
+          const total = getInvoiceTotal(invoice.document);
+          const alreadyCredited = sumDecimalAmounts(
+            priorPartialCredits.map((credit) => credit.creditedAmount)
+          );
+          const creditedAmount =
+            priorPartialCredits.length > 0
+              ? remainingInvoiceAmount({
+                  invoiceTotal: total.amount,
+                  alreadyCredited,
+                })
+              : total.amount;
+          const paid =
+            getInvoiceSettlement(invoice.document, invoice.recordedPayment)
+              ._tag === "Paid";
+          const settlement =
+            paid &&
+            BigDecimal.isPositive(BigDecimal.fromStringUnsafe(creditedAmount))
+              ? "refund_due"
+              : "nothing_due";
+          const recordedRefund = yield* readRecordedPaymentRefund(
+            txDb,
+            invoice.paymentAttemptId
+          );
+          const hasOtherCorrectiveDocumentForPaymentAttempt =
+            yield* hasCorrectiveDocumentForPaymentAttempt(
+              txDb,
+              invoice.paymentAttemptId
+            );
+          const refundedAt = resolveAlreadyRefundedAt({
+            cause: input.cause,
+            settlement,
+            currency: total.currency,
+            creditedAmount,
+            recordedRefund,
+            hasOtherCorrectiveDocumentForPaymentAttempt,
+            withdrawalSubmittedAt:
+              input.cause === "customer_withdrawal"
+                ? resolvedEventAt
+                : undefined,
+          });
 
           const reference = { type: "invoiceId", id: invoiceId } as const;
           const sealer = yield* sealedDocuments
@@ -665,7 +845,8 @@ export class InvoiceCancellationRepository extends Context.Service<
               actor: input.actor,
               documentNumber,
               issuedAt: allocated.issuedAt,
-              eventAt: input.eventAt,
+              eventAt: resolvedEventAt,
+              refundedAt: refundedAt ?? undefined,
               priorPartialCredits,
             })
           ).pipe(
@@ -721,7 +902,8 @@ export class InvoiceCancellationRepository extends Context.Service<
                   keyId: sealed.keyId,
                   encryptedDocument: sealed.ciphertext,
                   issuedAt: allocated.issuedAt,
-                  eventAt: input.eventAt ?? null,
+                  eventAt: resolvedEventAt ?? null,
+                  refundedAt: refundedAt ?? null,
                   priorCorrectiveDocumentNumbers,
                 }),
             })
@@ -873,11 +1055,42 @@ export class InvoiceCancellationRepository extends Context.Service<
           );
         }
 
+        const resolvedEventAt = yield* resolveEventAt({
+          invoiceId,
+          invoiceIssuedAt: invoice.issuedAt,
+          eventAt: input.eventAt,
+          eventDate: input.eventDate,
+        });
+
         const sentToCustomer = yield* checkCustomerNoticeConfirmation(
           txDb,
           invoiceId,
           input.confirmedCustomerNotice
         );
+
+        const paid =
+          getInvoiceSettlement(invoice.document, invoice.recordedPayment)
+            ._tag === "Paid";
+        const settlement = paid ? "refund_due" : "nothing_due";
+        const recordedRefund = yield* readRecordedPaymentRefund(
+          txDb,
+          invoice.paymentAttemptId
+        );
+        const hasOtherCorrectiveDocumentForPaymentAttempt =
+          yield* hasCorrectiveDocumentForPaymentAttempt(
+            txDb,
+            invoice.paymentAttemptId
+          );
+        const refundedAt = resolveAlreadyRefundedAt({
+          cause: input.cause,
+          settlement,
+          currency: total.currency,
+          creditedAmount: validated.normalized,
+          recordedRefund,
+          hasOtherCorrectiveDocumentForPaymentAttempt,
+          withdrawalSubmittedAt:
+            input.cause === "customer_withdrawal" ? resolvedEventAt : undefined,
+        });
 
         const reference = { type: "invoiceId", id: invoiceId } as const;
         const sealer = yield* sealedPartialDocuments
@@ -912,7 +1125,8 @@ export class InvoiceCancellationRepository extends Context.Service<
             actor: input.actor,
             documentNumber,
             issuedAt: allocated.issuedAt,
-            eventAt: input.eventAt,
+            eventAt: resolvedEventAt,
+            refundedAt: refundedAt ?? undefined,
             partialCreditAmount: validated.normalized,
           })
         ).pipe(
@@ -925,11 +1139,23 @@ export class InvoiceCancellationRepository extends Context.Service<
           )
         );
 
+        const storedDocument = yield* decodeStoredPartialCreditDocument(
+          toStoredPartialCreditDocument(document)
+        ).pipe(
+          Effect.mapError(() =>
+            cancellationError(
+              invoiceId,
+              "document_unavailable",
+              "The partial credit note compatibility payload is invalid."
+            )
+          )
+        );
+
         const actorColumns = toActorColumns(input.actor);
         const insertedRows = yield* sealer
           .seal({
             reference,
-            value: document,
+            value: storedDocument,
             insert: (sealed) =>
               txDb
                 .insert(invoicePartialCredits)
@@ -949,6 +1175,7 @@ export class InvoiceCancellationRepository extends Context.Service<
                   keyId: sealed.keyId,
                   encryptedDocument: sealed.ciphertext,
                   issuedAt: allocated.issuedAt,
+                  refundedAt: refundedAt ?? null,
                 })
                 .returning({ id: invoicePartialCredits.id }),
           })
@@ -1128,6 +1355,7 @@ export class InvoiceCancellationRepository extends Context.Service<
         return hydrateFullCancellationDocument({
           document: opened.value,
           eventAt: opened.plaintext.eventAt,
+          refundedAt: opened.plaintext.refundedAt,
           priorCorrectiveDocumentNumbers:
             opened.plaintext.priorCorrectiveDocumentNumbers,
           withdrawalId: cancellation?.withdrawalId ?? null,
@@ -1154,7 +1382,12 @@ export class InvoiceCancellationRepository extends Context.Service<
               )
             )
           );
-        return opened?.value ?? null;
+        return opened
+          ? hydratePartialCreditDocument({
+              document: opened.value,
+              refundedAt: opened.plaintext.refundedAt,
+            })
+          : null;
       });
 
       const isInvoiceSentToCustomer = Effect.fnUntraced(function* (

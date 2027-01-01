@@ -176,13 +176,17 @@ export const getCorrectiveDocumentPresentation = (
 
 /**
  * What the corrective document means for the buyer's money: the credited
- * amount goes back to them, or nothing is paid or refunded.
+ * amount was already refunded on a recorded date, goes back to them, or
+ * nothing is paid or refunded.
  */
 export const getCorrectiveDocumentSettlementSentence = (
   document: Pick<
     CorrectiveDocument,
     "currency" | "locale" | "settlement" | "total"
-  > & { readonly documentKind?: CorrectiveDocument["documentKind"] }
+  > & {
+    readonly documentKind?: CorrectiveDocument["documentKind"];
+    readonly refundedAt?: CorrectiveDocument["refundedAt"];
+  }
 ): string => {
   const { locale } = document;
   const formattedAmount = formatDecimalAmount({
@@ -192,8 +196,20 @@ export const getCorrectiveDocumentSettlementSentence = (
     currency: document.currency,
   });
   return Match.value(document.settlement).pipe(
-    Match.when("refund_due", () =>
-      document.documentKind === "invoice-partial-credit"
+    Match.when("refund_due", () => {
+      if (document.refundedAt !== undefined) {
+        const date = formatDocumentInstant(document.refundedAt, locale);
+        return document.documentKind === "invoice-partial-credit"
+          ? m.correctiveDocumentPartialCreditSettlementRefunded(
+              { amount: formattedAmount, date },
+              { locale }
+            )
+          : m.correctiveDocumentSettlementRefunded(
+              { amount: formattedAmount, date },
+              { locale }
+            );
+      }
+      return document.documentKind === "invoice-partial-credit"
         ? m.correctiveDocumentPartialCreditSettlementRefundDue(
             { amount: formattedAmount },
             { locale }
@@ -201,8 +217,8 @@ export const getCorrectiveDocumentSettlementSentence = (
         : m.correctiveDocumentSettlementRefundDue(
             { amount: formattedAmount },
             { locale }
-          )
-    ),
+          );
+    }),
     Match.when("nothing_due", () =>
       m.correctiveDocumentSettlementNothingDue({}, { locale })
     ),

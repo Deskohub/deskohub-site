@@ -342,6 +342,32 @@ describe("cancelAdministrationInvoice", () => {
     ]);
   });
 
+  test("passes an optional accounting eventDate to the service and rejects malformed dates", async () => {
+    invoices = { cancel: () => cancelResult() };
+
+    const result = await cancelAdministrationInvoice({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-12-15",
+    });
+
+    expect(result.data?.outcome).toBe("cancelled");
+    expect(calls[0]?.args[0]).toMatchObject({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-12-15",
+    });
+
+    calls.length = 0;
+    const invalid = await cancelAdministrationInvoice({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-02-30",
+    });
+    expect(invalid.validationErrors).toBeDefined();
+    expect(calls).toHaveLength(0);
+  });
+
   test("refuses unknown fields before calling the service", async () => {
     const input = { invoiceId, confirmedCustomerNotice: true, force: true };
     const result = await cancelAdministrationInvoice(input);
@@ -354,6 +380,8 @@ describe("cancelAdministrationInvoice", () => {
     "reservation_confirmation_required",
     "confirmation_stale",
     "reservation_cancellation_in_progress",
+    "event_date_in_future",
+    "event_date_before_invoice",
     "document_unavailable",
     "persistence_failed",
     "not_found",

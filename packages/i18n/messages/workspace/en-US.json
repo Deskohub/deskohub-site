@@ -2284,6 +2284,8 @@
   "correctiveDocumentPartialCreditLine": "Partial credit on invoice {invoiceNumber}",
   "correctiveDocumentRemainingBalanceLine": "Cancellation of remaining balance on invoice {invoiceNumber} (after {priorDocumentNumbers})",
   "correctiveDocumentPartialCreditSettlementRefundDue": "The credited amount of {amount} will be refunded to you.",
+  "correctiveDocumentSettlementRefunded": "The invoice was paid. {amount} was refunded to you on {date}.",
+  "correctiveDocumentPartialCreditSettlementRefunded": "The credited amount of {amount} was refunded to you on {date}.",
   "invoicePartialCreditNoticeTitle": "Credit note for invoice {invoiceNumber}",
   "invoicePartialCreditNoticeHeading": "Credit note issued for your invoice",
   "invoicePartialCreditNoticeBody": "We issued credit note {documentNumber} for invoice {invoiceNumber} (order {orderId}). It is attached to this email.",

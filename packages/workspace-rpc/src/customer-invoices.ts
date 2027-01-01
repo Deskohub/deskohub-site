@@ -54,6 +54,19 @@ export const customerInvoiceRecordFormatHeader =
   "x-deskohub-customer-invoice-format";
 export const extendedCustomerInvoiceRecordFormat = "extended";
 
+/**
+ * Per-RPC opt-in header sent by websites that decode `refundedAt` on
+ * corrective documents (`CustomerInvoices.correctiveDocument` and
+ * `CustomerInvoices.partialCreditDocument`). Kept separate from
+ * `x-deskohub-customer-invoice-format` so newer websites talking to `#2300`
+ * backends still receive `"extended"` invoice/credit-note fields, while
+ * `#2300` websites talking to newer backends omit this header and receive
+ * strict `#2300` payloads without `refundedAt`.
+ */
+export const correctiveDocumentFormatHeader =
+  "x-deskohub-corrective-document-format";
+export const refundedAtCorrectiveDocumentFormat = "refunded-at";
+
 const CustomerInvoiceFailure = Schema.Union([
   CustomerInvoicesUnavailable,
   CustomerInvoicesLoadFailed,

@@ -276,5 +276,7 @@ export const summarizeNexiReturns = (
   ) {
     return refunds;
   }
-  return { operationIds: [], ...refunds, amount: captured };
+  // A void return (alone or combined with a partial refund) is not a single
+  // provider-timestamped REFUND operation, so omit refundCount and lastRefundedAt.
+  return { operationIds: refunds?.operationIds ?? [], amount: captured };
 };
