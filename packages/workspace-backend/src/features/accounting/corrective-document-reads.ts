@@ -18,9 +18,10 @@ import {
 } from "../../db/schema";
 import {
   type CorrectiveDocument,
-  correctiveDocumentSchema,
   type LegacyCorrectiveDocument,
   legacyCorrectiveDocumentSchema,
+  type StoredPartialCreditDocument,
+  storedPartialCreditDocumentSchema,
 } from "./corrective-document-schema";
 import { sealedAccountingJson } from "./sealed-accounting-json";
 
@@ -37,6 +38,7 @@ export const sealedCorrectiveDocuments = sealedAccountingJson({
   plaintext: {
     cancelledInvoiceId: correctiveDocuments.cancelledInvoiceId,
     eventAt: correctiveDocuments.eventAt,
+    refundedAt: correctiveDocuments.refundedAt,
     priorCorrectiveDocumentNumbers:
       correctiveDocuments.priorCorrectiveDocumentNumbers,
   },
@@ -44,7 +46,11 @@ export const sealedCorrectiveDocuments = sealedAccountingJson({
   schema: legacyCorrectiveDocumentSchema,
 });
 
-/** Partial credit note documents, sealed beside their numbering and amount. */
+/**
+ * Partial credit note documents, sealed in the previous-release strict JSON
+ * shape beside their numbering, amount, and dedicated `refunded_at` column so
+ * rolling deploys and rollbacks never fail strict decoding.
+ */
 export const sealedPartialCreditDocuments = sealedAccountingJson({
   label: "Partial credit note",
   table: invoicePartialCredits,
@@ -53,9 +59,10 @@ export const sealedPartialCreditDocuments = sealedAccountingJson({
   plaintext: {
     id: invoicePartialCredits.id,
     invoiceId: invoicePartialCredits.invoiceId,
+    refundedAt: invoicePartialCredits.refundedAt,
   },
-  encode: (document: CorrectiveDocument) => document,
-  schema: correctiveDocumentSchema,
+  encode: (document: StoredPartialCreditDocument) => document,
+  schema: storedPartialCreditDocumentSchema,
 });
 
 /**
@@ -66,18 +73,30 @@ export const sealedPartialCreditDocuments = sealedAccountingJson({
 export const hydrateFullCancellationDocument = (input: {
   readonly document: LegacyCorrectiveDocument;
   readonly eventAt: Temporal.Instant | null;
+  readonly refundedAt: Temporal.Instant | null;
   readonly priorCorrectiveDocumentNumbers:
     | readonly CorrectiveDocumentNumber[]
     | null;
   readonly withdrawalId: WithdrawalId | null;
 }): CorrectiveDocument => {
-  const { document, eventAt, priorCorrectiveDocumentNumbers, withdrawalId } =
-    input;
+  const {
+    document,
+    eventAt,
+    refundedAt,
+    priorCorrectiveDocumentNumbers,
+    withdrawalId,
+  } = input;
   return {
     ...document,
     ...(eventAt !== null && {
       eventAt: instantStringSchema.make(temporalInstantToIsoString(eventAt)),
     }),
+    ...(refundedAt !== null &&
+      document.settlement === "refund_due" && {
+        refundedAt: instantStringSchema.make(
+          temporalInstantToIsoString(refundedAt)
+        ),
+      }),
     ...(priorCorrectiveDocumentNumbers &&
       priorCorrectiveDocumentNumbers.length > 0 && {
         priorCorrectiveDocumentNumbers,
@@ -92,6 +111,24 @@ export const hydrateFullCancellationDocument = (input: {
     }),
   };
 };
+
+/**
+ * Rehydrates a partial credit note `CorrectiveDocument` from its sealed
+ * compatibility JSON plus the immutable `refunded_at` column on
+ * `invoice_partial_credits`.
+ */
+export const hydratePartialCreditDocument = (input: {
+  readonly document: StoredPartialCreditDocument;
+  readonly refundedAt: Temporal.Instant | null;
+}): CorrectiveDocument => ({
+  ...input.document,
+  ...(input.refundedAt !== null &&
+    input.document.settlement === "refund_due" && {
+      refundedAt: instantStringSchema.make(
+        temporalInstantToIsoString(input.refundedAt)
+      ),
+    }),
+});
 
 /** The corrective document reads that only open documents. */
 export const makeCorrectiveDocumentReads = Effect.gen(function* () {
@@ -118,6 +155,7 @@ export const makeCorrectiveDocumentReads = Effect.gen(function* () {
       return hydrateFullCancellationDocument({
         document: opened.value,
         eventAt: opened.plaintext.eventAt,
+        refundedAt: opened.plaintext.refundedAt,
         priorCorrectiveDocumentNumbers:
           opened.plaintext.priorCorrectiveDocumentNumbers,
         withdrawalId: cancellation?.withdrawalId ?? null,
@@ -132,6 +170,15 @@ export const makeCorrectiveDocumentReads = Effect.gen(function* () {
           reference: { type: "correctiveDocumentId", id: partialCreditId },
           where: eq(invoicePartialCredits.id, partialCreditId),
         })
-        .pipe(Effect.map((opened) => opened?.value ?? null)),
+        .pipe(
+          Effect.map((opened) =>
+            opened
+              ? hydratePartialCreditDocument({
+                  document: opened.value,
+                  refundedAt: opened.plaintext.refundedAt,
+                })
+              : null
+          )
+        ),
   };
 });

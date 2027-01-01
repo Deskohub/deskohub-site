@@ -196,6 +196,7 @@ export const makeMockPaymentProvider = Effect.fnUntraced(function* (
             amount: session.refundedAmountMinor,
             lastRefundedAt: session.refundedAt?.toString(),
             operationIds: [`mock-refund-${session.paymentId}`],
+            refundCount: 1,
           };
 
     return {

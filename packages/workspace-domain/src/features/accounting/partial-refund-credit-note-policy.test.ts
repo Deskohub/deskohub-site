@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { plainDateStringSchema } from "../../shared/utils/temporal";
 import {
+  invoiceIssuedPlainDate,
   moneyToDecimalString,
   remainingInvoiceAmount,
+  resolveAlreadyRefundedAt,
   resolveSuggestedPartialCreditAmount,
   resolveWithdrawalCreditNoteScope,
   sumDecimalAmounts,
   validatePartialCreditAmount,
+  validateStaffCorrectiveEventDate,
 } from "./partial-refund-credit-note-policy";
 
 describe("partial refund credit note policy", () => {
@@ -151,5 +155,310 @@ describe("partial refund credit note policy", () => {
         alreadyCredited: credited,
       })
     ).toBe("699.65");
+  });
+
+  test("resolves already-refunded timestamp only when all six provenance and exact-match conditions hold", () => {
+    const refundAt = Temporal.Instant.from("2026-12-20T14:00:00Z");
+    const validRefund = {
+      refundState: "refunded" as const,
+      amount: { value: 100_000, exponent: 2 },
+      currency: "CZK",
+      refundedAt: refundAt,
+      soleRefund: {
+        amountValue: 100_000,
+        refundedAt: refundAt,
+      },
+    };
+
+    // Plain true cases: exact full cancellation & exact partial credit (also normalizes "1000" == "1000.00")
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000",
+        recordedRefund: validRefund,
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toEqual(refundAt);
+
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "partial_credit",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "300.00",
+        recordedRefund: {
+          ...validRefund,
+          amount: { value: 30_000, exponent: 2 },
+          soleRefund: {
+            amountValue: 30_000,
+            refundedAt: refundAt,
+          },
+        },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toEqual(refundAt);
+
+    // Condition 1: refund must be finished (refundState === "refunded") and currency must match
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "partial_credit",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: { ...validRefund, refundState: "required" },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: { ...validRefund, currency: "EUR" },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+
+    // Conditions 2 & 5: sole provider refund proof must be present and match current (amount, refundedAt)
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: { ...validRefund, soleRefund: null },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+    // Stale sole-refund amount (e.g. previous release updated refunded_amount_value to a second refund)
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1500.00",
+        recordedRefund: {
+          ...validRefund,
+          amount: { value: 150_000, exponent: 2 },
+          soleRefund: {
+            amountValue: 100_000,
+            refundedAt: refundAt,
+          },
+        },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+    // Stale sole-refund timestamp (e.g. previous release updated refunded_at without touching sole_refunded_at)
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: {
+          ...validRefund,
+          refundedAt: refundAt.add({ seconds: 1 }),
+          soleRefund: {
+            amountValue: 100_000,
+            refundedAt: refundAt,
+          },
+        },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+
+    // Condition 3: exact equality — neither smaller NOR larger refund matches
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "partial_credit",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: {
+          ...validRefund,
+          amount: { value: 150_000, exponent: 2 },
+          soleRefund: {
+            amountValue: 150_000,
+            refundedAt: refundAt,
+          },
+        },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "partial_credit",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: {
+          ...validRefund,
+          amount: { value: 50_000, exponent: 2 },
+          soleRefund: {
+            amountValue: 50_000,
+            refundedAt: refundAt,
+          },
+        },
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+
+    // Condition 4: no other corrective document exists for the same payment attempt
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: validRefund,
+        hasOtherCorrectiveDocumentForPaymentAttempt: true,
+      })
+    ).toBeNull();
+
+    // Condition 6: customer withdrawal requires refund not earlier than withdrawal submission
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "customer_withdrawal",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: validRefund,
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+        withdrawalSubmittedAt: refundAt.add({ seconds: 1 }),
+      })
+    ).toBeNull();
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "customer_withdrawal",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: validRefund,
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+        withdrawalSubmittedAt: undefined,
+      })
+    ).toBeNull();
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "customer_withdrawal",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: validRefund,
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+        withdrawalSubmittedAt: refundAt,
+      })
+    ).toEqual(refundAt);
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "customer_withdrawal",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: validRefund,
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+        withdrawalSubmittedAt: refundAt.subtract({ hours: 2 }),
+      })
+    ).toEqual(refundAt);
+
+    // Unpaid (nothing_due) or manual invoice (no recorded refund) -> null
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "nothing_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: validRefund,
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+    expect(
+      resolveAlreadyRefundedAt({
+        cause: "invoice_cancellation",
+        settlement: "refund_due",
+        currency: "CZK",
+        creditedAmount: "1000.00",
+        recordedRefund: null,
+        hasOtherCorrectiveDocumentForPaymentAttempt: false,
+      })
+    ).toBeNull();
+  });
+
+  test("validates staff corrective event dates in Prague time across year-end and bounds", () => {
+    const timeZone = "Europe/Prague";
+    // Issued 2026-12-20 00:30 CET = 2026-12-19T23:30:00Z
+    const issuedAt = Temporal.Instant.from("2026-12-19T23:30:00Z");
+    const invoiceIssuedOn = invoiceIssuedPlainDate(issuedAt, timeZone);
+    expect(invoiceIssuedOn).toBe(plainDateStringSchema.make("2026-12-20"));
+
+    const today = plainDateStringSchema.make("2027-01-04");
+
+    // Year-end Dec 31 event recorded in January -> Prague midnight = 2026-12-30T23:00:00Z
+    const yearEnd = validateStaffCorrectiveEventDate({
+      eventDate: plainDateStringSchema.make("2026-12-31"),
+      invoiceIssuedOn,
+      today,
+      timeZone,
+    });
+    expect(yearEnd).toEqual({
+      ok: true,
+      eventAt: Temporal.Instant.from("2026-12-30T23:00:00Z"),
+    });
+
+    // Same day as invoice issue date is allowed
+    const sameAsInvoice = validateStaffCorrectiveEventDate({
+      eventDate: plainDateStringSchema.make("2026-12-20"),
+      invoiceIssuedOn,
+      today,
+      timeZone,
+    });
+    expect(sameAsInvoice.ok).toBe(true);
+
+    // Date before invoice's Prague issue date (even though UTC date of issuedAt was Dec 19) is rejected
+    expect(
+      validateStaffCorrectiveEventDate({
+        eventDate: plainDateStringSchema.make("2026-12-19"),
+        invoiceIssuedOn,
+        today,
+        timeZone,
+      })
+    ).toEqual({ ok: false, reason: "event_date_before_invoice" });
+
+    // Prague DST spring-forward (2026-03-29: 00:00 CET = 2026-03-28T23:00:00Z) and fall-back (2026-10-25: 00:00 CEST = 2026-10-24T22:00:00Z)
+    expect(
+      validateStaffCorrectiveEventDate({
+        eventDate: plainDateStringSchema.make("2026-03-29"),
+        invoiceIssuedOn: plainDateStringSchema.make("2026-03-01"),
+        today: plainDateStringSchema.make("2026-04-01"),
+        timeZone,
+      })
+    ).toEqual({
+      ok: true,
+      eventAt: Temporal.Instant.from("2026-03-28T23:00:00Z"),
+    });
+    expect(
+      validateStaffCorrectiveEventDate({
+        eventDate: plainDateStringSchema.make("2026-10-25"),
+        invoiceIssuedOn: plainDateStringSchema.make("2026-10-01"),
+        today: plainDateStringSchema.make("2026-11-01"),
+        timeZone,
+      })
+    ).toEqual({
+      ok: true,
+      eventAt: Temporal.Instant.from("2026-10-24T22:00:00Z"),
+    });
+
+    // Future date is rejected
+    expect(
+      validateStaffCorrectiveEventDate({
+        eventDate: plainDateStringSchema.make("2027-01-05"),
+        invoiceIssuedOn,
+        today,
+        timeZone,
+      })
+    ).toEqual({ ok: false, reason: "event_date_in_future" });
   });
 });

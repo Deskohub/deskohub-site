@@ -9,6 +9,7 @@ import {
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Effect, Layer, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
@@ -149,6 +150,8 @@ export type ReservationCancellationInput = {
   readonly force?: boolean;
   /** The pass change that cancels the booking settles its Entry pack entry. */
   readonly isEntrySettledByPassChange?: boolean;
+  /** Optional Prague calendar date for the invoice credit note when cancelling through invoice administration. */
+  readonly invoiceEventDate?: PlainDate;
   readonly reservationId: WorkspaceReservationId;
   readonly sendCancellationEmail: boolean;
 };
@@ -342,6 +345,18 @@ export class ReservationAdministrationService extends Context.Service<
               "The reservation's invoice changed since the cancellation was confirmed. Refresh and review the consequences again.",
           });
         }
+        if (
+          plan &&
+          input.invoiceEventDate !== undefined &&
+          input.invoiceEventDate < plan.invoice.issuedOn
+        ) {
+          return yield* new ReservationCancellationError({
+            code: "not_cancellable",
+            reason: "confirmation_stale",
+            message:
+              "The reservation's invoice changed since the cancellation was confirmed. Refresh and review the consequences again.",
+          });
+        }
       });
 
       /**
@@ -398,6 +413,9 @@ export class ReservationAdministrationService extends Context.Service<
               yield* invoiceCancellation.recordForReservation({
                 reservationId: id,
                 actor: input.actor,
+                ...(input.invoiceEventDate !== undefined && {
+                  eventDate: input.invoiceEventDate,
+                }),
               });
             return { returnedEntry, invoiceRecording };
           }),

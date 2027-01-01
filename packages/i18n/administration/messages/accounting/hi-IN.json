@@ -269,5 +269,9 @@
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "इस इनवॉइस का भुगतान पहले ही हो चुका है। पेज रीफ़्रेश करें।",
   "accountingInvoiceMarkPaidErrorNotRequested": "इस इनवॉइस के लिए भुगतान देय नहीं है।",
   "accountingInvoiceMarkPaidErrorFutureDate": "भुगतान की तिथि भविष्य में नहीं हो सकती।",
-  "accountingInvoiceMarkPaidRemainingNote": "आंशिक क्रेडिट नोट के बाद शेष राशि: {remainingAmount}।"
+  "accountingInvoiceMarkPaidRemainingNote": "आंशिक क्रेडिट नोट के बाद शेष राशि: {remainingAmount}।",
+  "accountingInvoiceEventDateLabel": "लेन-देन की तारीख़ (वैकल्पिक)",
+  "accountingInvoiceEventDateHint": "आज की तारीख़ के लिए खाली छोड़ें, या पहले की कोई तारीख़ दर्ज करें (जैसे दिसंबर का रद्दीकरण जो जनवरी में दर्ज किया गया हो)।",
+  "accountingInvoiceCancelErrorEventDateInFuture": "लेन-देन की तारीख़ भविष्य में नहीं हो सकती।",
+  "accountingInvoiceCancelErrorEventDateBeforeInvoice": "लेन-देन की तारीख़ संशोधित इनवॉइस की जारी होने की तारीख़ से पहले नहीं हो सकती।"
 }
