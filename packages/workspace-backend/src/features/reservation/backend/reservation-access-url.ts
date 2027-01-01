@@ -3,14 +3,14 @@ import {
   reservationInvoicePath,
 } from "@deskohub/workspace-domain/features/reservation/routes";
 import {
-  getProtectedReservationPath,
   type ProtectedReservationPathInput,
+  resolveProtectedReservationPath,
 } from "./protected-reservation-path";
 
-export const getReservationAccessPath = (
+export const resolveReservationAccessPath = (
   input: ProtectedReservationPathInput
-) => getProtectedReservationPath(reservationAccessPath, input);
+) => resolveProtectedReservationPath(reservationAccessPath, input);
 
-export const getReservationInvoicePath = (
+export const resolveReservationInvoicePath = (
   input: ProtectedReservationPathInput
-) => getProtectedReservationPath(reservationInvoicePath, input);
+) => resolveProtectedReservationPath(reservationInvoicePath, input);
