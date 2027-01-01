@@ -1,4 +1,5 @@
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Layer } from "effect";
 import { formatInvoiceNumber } from "@/features/accounting/invoice";
 import type { InvoiceCancellationRecord } from "@/features/accounting/invoice-cancellation";
@@ -27,6 +28,7 @@ export const liveInvoiceCancellationFakes = Layer.mergeAll(
         invoice: {
           id,
           invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 1 }),
+          issuedOn: plainDateStringSchema.make("2026-01-15"),
           reservationId: null,
           cancelled: false,
           total: "1000.00",

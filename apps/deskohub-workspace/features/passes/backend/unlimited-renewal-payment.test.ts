@@ -42,6 +42,8 @@ const transition = {
     refundTargetValue: null,
     refundedAmountValue: null,
     refundedAt: null,
+    soleRefundAmountValue: null,
+    soleRefundedAt: null,
     refundCheckedAt: null,
     amountValue: amount.value,
     amountExponent: amount.exponent,

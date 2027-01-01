@@ -130,7 +130,8 @@ const call = <A>(
 
 const userOf = (client: NativeAuthClient) =>
   call("get-session", (signal) =>
-    client.getSession({ fetchOptions: { signal } })
+    // Check the server before spending a single-use link, even on a clean install.
+    client.getSession({ fetchOptions: { signal, cache: "no-store" } })
   ).pipe(
     Effect.map((data) =>
       Option.fromNullishOr(data?.user).pipe(

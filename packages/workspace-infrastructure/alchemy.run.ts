@@ -21,6 +21,7 @@ import {
   releaseRecordLocation,
 } from "./src/release/gcs-release-store";
 import { requireStackWriter } from "./src/release/release-writer";
+import { alertPolicyProviders } from "./src/resources/alert-policy-provider";
 import { cloudRunDomainMappingProviders } from "./src/resources/cloud-run-domain-mapping";
 import { retiredEdgeProviders } from "./src/resources/retired-edge-providers";
 import { verifyStackTarget } from "./src/stack-target";
@@ -74,10 +75,12 @@ const releasePlatform = (config: WorkspaceStackConfig) =>
 export default Alchemy.Stack(
   "DeskohubWorkspace",
   {
-    // The custom domain mapping provider, plus deletion-only providers for
-    // pre-rename edge rows, so a stack deployed before the edge removal
-    // can still be drained.
+    // Custom providers and overrides: wait for newly created log metrics to
+    // propagate before alert policy creation/update, plus the domain mapping
+    // provider and deletion-only providers for pre-rename edge rows so a stack
+    // deployed before the edge removal can still be drained.
     providers: Layer.mergeAll(
+      alertPolicyProviders,
       cloudRunDomainMappingProviders,
       retiredEdgeProviders
     ).pipe(Layer.provideMerge(GCP.providers())),

@@ -57,9 +57,12 @@ export const decodeDiscountDefinition = Effect.fn("DiscountDefinition.decode")(
       Effect.bind("labels", decodeDefinitionLabels),
       Effect.bind("adjustment", decodeStoredDiscountAdjustment),
       Effect.bind("targets", decodeDefinitionTargets),
-      Effect.let("products", ({ targets }) =>
-        targets.map(({ productTarget }) => productTarget)
-      ),
+      Effect.map(({ id, labels, adjustment, targets }) => ({
+        id,
+        labels,
+        adjustment,
+        products: targets.map(({ productTarget }) => productTarget),
+      })),
       Effect.mapError(
         (cause) =>
           new DiscountDefinitionMalformedError({

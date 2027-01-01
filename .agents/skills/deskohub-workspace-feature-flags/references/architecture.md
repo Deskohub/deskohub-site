@@ -96,6 +96,8 @@ Keep these schemas and their tests in the feature-flag module; `env.schema.ts` c
 
 The API and its workers read the map from their own process environment, never from the website. An ordinary preview runs the backend inside the website process, so one Vercel value covers both. A preview website that calls a separate backend needs the same complete map on that backend: set `WORKSPACE_BACKEND_PREVIEW_FEATURE_FLAG_OVERRIDES` for the manual backend preview. That backend has no PostHog management settings, so only its map opens a flag: list every flag the preview needs, including those on for everyone in production. Without a map it refuses every gated action, whatever the website shows.
 
+In the offline installed-preview simulation, supply the branch’s complete boolean map for the current flag contract to both service hosts as described in the [preview workflow](../../deskohub-workspace-e2e/references/preview-workflow.md). Bind it to the installed deployment. A service started without that input keeps its gates closed, even if an enclosing process has overrides. Run `preview-release-settings.test.ts` to compare the website’s build decisions with API and worker behavior before and after a push to one of two previews on the same initial commit.
+
 ### Turn a flag on for one PR
 
 Add a Vercel Preview `POSTHOG_FEATURE_FLAG_OVERRIDES` value scoped to the PR's Git branch on the Workspace project, holding the complete map the branch needs (the shared Preview keys plus the PR's flag), and redeploy the branch. A branch-scoped value replaces the shared Preview value for that branch only. Never edit the shared Preview value for one PR: it serves every preview and E2E run. For local development, set the variable in the app's local env file.

@@ -49,8 +49,9 @@ Read them once per payment request and pass that copy on: `CheckoutService` reco
 
 ## Page preload
 
-Reservation pages (cowork, meeting room, office) stream every advertised price and the initial availability with the content, so no price or availability skeleton appears or resizes afterward. Each page loads both in parallel inside the existing content Suspense boundary, without `"use cache"`.
+Reservation pages (cowork, meeting room, office, Team Table) stream every advertised price and the initial availability with the content, so no price or availability skeleton appears or resizes afterward. Each page loads both in parallel inside the existing content Suspense boundary, without `"use cache"`.
 
+- The page factory skips only the initial availability preload for `search_crawler`, `ai_search_crawler`, `ai_training_crawler`, and `other_bot`. Classify the page request headers with `classifyAgentTraffic`. Automation, user-triggered agents and unclassified visitors keep the preload. Prices and structured offerings load for everyone. Missing availability follows the usual client fetch path.
 - Build availability queries only with the shared builders in `features/reservation/workspace-availability.ts`, from the server's Prague `today`, so page and form produce the same query keys.
 - Each family page is a definition passed to `createReservationPage` (`features/reservation/components/create-reservation-page.server.tsx`). The family supplies `restore`, `read`, `prefillsContact`, `preload`, `offerings`, and `renderForm`; the factory runs the rest: the restored or linked selection, the contact-details step, both preloads side by side, and the structured data. Don't run a step of that sequence in a family page.
 - `restore` decides what a signed reservation reopens: `restored` values (with the URL's edited selection, through the family link's `restore`), `ended` (the page reads an empty link, picks no contact mode from the query, and keeps the checkout), or `replaced` content shown instead of the form, as for a historical cowork tier. `prefillsContact: false` (office) lets only an explicit `customer` parameter choose the contact mode.

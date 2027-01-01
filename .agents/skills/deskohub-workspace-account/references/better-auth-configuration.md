@@ -110,6 +110,8 @@ Keep these settings unless a reviewed decision changes them:
   and store only a hash. Both magic-link paths allow five requests per client
   IP per 10 minutes. Database rate limiting is on in every environment because
   in-memory counters don't hold across serverless instances.
+- Only `/get-session` and the exact OAuth authorization-server and protected-resource discovery paths bypass database rate limiting. Better Auth normalizes paths under `/api/auth` and runs the limiter before discovery plugins. Keep sign-in, passkey, handoff and OAuth token operations limited.
+- The website gateway answers anonymous `GET /api/auth/get-session` with JSON `null` after the preview origin check. The route applies `private, no-store` to every answer. Any Authorization header or possible Better Auth session token or session data cookie goes through the normal handler, including secure prefixes, chunks and the Expo client's Cookie header. This shortcut never authenticates anyone.
 - The client IP comes only from `x-vercel-forwarded-for`.
   `trustedProxyHeaders`, `disableCSRFCheck`, `disableOriginCheck`, and
   cross-subdomain cookies stay off. Cookies are host-only, `SameSite=Lax`.

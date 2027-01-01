@@ -60,6 +60,7 @@ describe("Nexi refunds", () => {
       amount: 1000,
       lastRefundedAt: "2026-10-05T11:00:00+02:00",
       operationIds: [operationId("refund-voided")],
+      refundCount: 1,
     });
   });
 
@@ -117,6 +118,7 @@ describe("Nexi refunds", () => {
       amount: 500,
       lastRefundedAt: "2026-10-03T09:00:00+02:00",
       operationIds: [operationId("refund-1"), operationId("refund-2")],
+      refundCount: 2,
     });
   });
 

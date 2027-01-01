@@ -609,6 +609,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               amount: payload.amount,
               actor: { source, administrator: actor },
               confirmedCustomerNotice: payload.confirmedCustomerNotice,
+              ...(payload.eventDate !== undefined && {
+                eventDate: payload.eventDate,
+              }),
               requestId: payload.requestId,
             })
             .pipe(mapAdministrationApiFailure(mapInvoiceCreditFailure));
@@ -701,6 +704,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
                 administrator: actor,
               },
               confirmedCustomerNotice: payload.confirmedCustomerNotice,
+              ...(payload.eventDate !== undefined && {
+                eventDate: payload.eventDate,
+              }),
               ...(payload.reservation && { reservation: payload.reservation }),
             })
             .pipe(mapAdministrationApiFailure(mapInvoiceCancellationFailure));
@@ -896,6 +902,8 @@ const mapInvoiceCancellationError = ({
       return invoiceNotFound();
     case "already_cancelled":
     case "invalid_credit_amount":
+    case "event_date_in_future":
+    case "event_date_before_invoice":
     case "reservation_confirmation_required":
     case "confirmation_stale":
     case "reservation_cancellation_in_progress":

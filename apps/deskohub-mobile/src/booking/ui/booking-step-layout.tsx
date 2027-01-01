@@ -12,6 +12,7 @@ import {
   FocusedFieldContext,
   useFocusedFieldScroll,
 } from "../../ui/focused-field-scroll";
+import { ScreenShown } from "../../ui/screen-shown";
 import { ScrollScreenContext } from "../../ui/scroll-screen";
 import { color, space } from "../../ui/tokens";
 import { useContentColumn, useViewport } from "../../ui/viewport";
@@ -53,6 +54,7 @@ export function BookingStepLayout({
       keyboardVerticalOffset={headerHeight}
       style={styles.screen}
     >
+      <ScreenShown />
       <BookingSteps
         current={step}
         raised={raised}

@@ -307,6 +307,7 @@
   "update_error": "The update failed. Try again.",
   "update_browser": "Download in browser",
   "update_launching": "Updating…",
+  "launch_preparing": "Getting the app ready…",
   "update_ready": "An app update is ready. Restart to use it.",
   "native_update_available": "Version {versionName} of the app is available.",
   "update_prompt_dismiss": "Not now",

@@ -83,6 +83,7 @@ interface PaymentProviderOrder {
     readonly amount: number;
     readonly lastRefundedAt?: string;
     readonly operationIds: readonly string[];
+    readonly refundCount?: number;
   };
 }
 

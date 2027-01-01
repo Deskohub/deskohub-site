@@ -3,11 +3,13 @@ import { StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { boardFrames } from "../../src/booking/ui/gallery/board-frames";
 import { bookingGallerySections } from "../../src/booking/ui/gallery/sections";
+import { useCatalogLoaded } from "../../src/i18n/locale-context";
 import { AppBar } from "../../src/ui/app-bar";
 import { Button } from "../../src/ui/controls";
 import { FocusedStatusBar } from "../../src/ui/focused-status-bar";
 import { LongTextProvider } from "../../src/ui/gallery/gallery-kit";
 import { ListGroup, ListRow } from "../../src/ui/list";
+import { ScreenShown } from "../../src/ui/screen-shown";
 import { ScrollScreen } from "../../src/ui/scroll-screen";
 import { Text } from "../../src/ui/text";
 import { color } from "../../src/ui/tokens";
@@ -35,9 +37,13 @@ function BookingComponentsGallery() {
   const open = bookingGallerySections.find((entry) => entry.key === section);
   const shown = boardFrames.find((entry) => entry.key === frame);
   const longText = long === "1";
+  // Some states show Czech text whatever the app's locale is.
+  const czechLoaded = useCatalogLoaded("cs-CZ");
+  if (!czechLoaded) return null;
   if (shown) {
     return (
       <LongTextProvider value={longText}>
+        <ScreenShown />
         <shown.Screen onBack={() => router.setParams({ frame: undefined })} />
       </LongTextProvider>
     );
@@ -45,6 +51,7 @@ function BookingComponentsGallery() {
   return (
     <SafeAreaView edges={["top"]} style={styles.screen}>
       <FocusedStatusBar style="dark" />
+      <ScreenShown />
       <AppBar
         title={open ? open.title : "Booking components"}
         onBack={galleryBack(open !== undefined)}

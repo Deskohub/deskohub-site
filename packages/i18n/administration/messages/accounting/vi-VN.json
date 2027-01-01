@@ -266,5 +266,9 @@
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Hóa đơn đã được thanh toán. Vui lòng tải lại trang.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Hóa đơn này không yêu cầu thanh toán.",
   "accountingInvoiceMarkPaidErrorFutureDate": "Ngày thanh toán không được ở trong tương lai.",
-  "accountingInvoiceMarkPaidRemainingNote": "Số dư còn lại sau các chứng từ điều chỉnh một phần: {remainingAmount}."
+  "accountingInvoiceMarkPaidRemainingNote": "Số dư còn lại sau các chứng từ điều chỉnh một phần: {remainingAmount}.",
+  "accountingInvoiceEventDateLabel": "Ngày phát sinh (không bắt buộc)",
+  "accountingInvoiceEventDateHint": "Để trống để dùng ngày hôm nay, hoặc nhập ngày trước đó (ví dụ: hủy trong tháng 12 nhưng lập chứng từ vào tháng 1).",
+  "accountingInvoiceCancelErrorEventDateInFuture": "Ngày phát sinh không được ở trong tương lai.",
+  "accountingInvoiceCancelErrorEventDateBeforeInvoice": "Ngày phát sinh không được trước ngày phát hành của hóa đơn được điều chỉnh."
 }

@@ -165,6 +165,13 @@ export const authOptions = {
     enabled: true,
     storage: "database",
     customRules: {
+      // Exact normalized paths only. The OAuth plugins serve discovery
+      // outside the auth base path, after Better Auth runs its limiter.
+      "/get-session": false,
+      "/.well-known/oauth-authorization-server/api/auth": false,
+      "/.well-known/oauth-authorization-server": false,
+      "/.well-known/oauth-protected-resource": false,
+      "/.well-known/oauth-protected-resource/api/mcp": false,
       ...betterAuthPasswordSignInRateLimit,
       ...betterAuthPasskeyRateLimits,
       ...betterAuthNativeHandoffRateLimits,

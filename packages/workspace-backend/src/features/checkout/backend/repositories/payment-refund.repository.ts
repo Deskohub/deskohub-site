@@ -19,6 +19,7 @@ import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer } from "effect";
 import type { SqlError } from "effect/sql";
 import { WorkspaceDatabase } from "../../../../db/database.service";
+import { toStoredInstant } from "../../../../db/instant";
 import { readNeeds, recoveryNeed } from "../../../../db/recovery-need";
 import {
   type PaymentAttemptRow,
@@ -128,6 +129,7 @@ export interface IPaymentRefundRepository {
     readonly refundedAmountValue: number;
     readonly refundedAt: Temporal.Instant;
     readonly recordedAt: Temporal.Instant;
+    readonly soleProviderRefund?: boolean;
   }) => Effect.Effect<PaymentRefundRecordResult, EffectDrizzleQueryError>;
 }
 
@@ -258,13 +260,31 @@ export class PaymentRefundRepository extends Context.Service<
           readonly refundedAmountValue: number;
           readonly refundedAt: Temporal.Instant;
           readonly recordedAt: Temporal.Instant;
+          readonly soleProviderRefund?: boolean;
         }) {
+          const storedRefundedAt = toStoredInstant(input.refundedAt).toString();
+          const noSmallerPriorRefund = sql`(${paymentAttempts.refundedAmountValue} is null or ${paymentAttempts.refundedAmountValue} = ${input.refundedAmountValue})`;
+          const nextSoleRefundAmountValue = input.soleProviderRefund
+            ? sql<number | null>`case
+                when ${noSmallerPriorRefund} then ${input.refundedAmountValue}
+                else null
+              end`
+            : null;
+          const nextSoleRefundedAt = input.soleProviderRefund
+            ? sql<Temporal.Instant | null>`case
+                when ${noSmallerPriorRefund} then ${storedRefundedAt}::timestamptz
+                else null
+              end`
+            : null;
+
           const [updated] = yield* db
             .update(paymentAttempts)
             .set({
               refundState: "refunded",
               refundedAmountValue: input.refundedAmountValue,
               refundedAt: input.refundedAt,
+              soleRefundAmountValue: nextSoleRefundAmountValue,
+              soleRefundedAt: nextSoleRefundedAt,
               updatedAt: input.recordedAt,
             })
             .where(
@@ -301,6 +321,8 @@ export class PaymentRefundRepository extends Context.Service<
             .set({
               refundedAmountValue: input.refundedAmountValue,
               refundedAt: input.refundedAt,
+              soleRefundAmountValue: nextSoleRefundAmountValue,
+              soleRefundedAt: nextSoleRefundedAt,
               updatedAt: input.recordedAt,
             })
             .where(

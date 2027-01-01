@@ -1,4 +1,5 @@
 import { type AppLocale, resolveAppLocale } from "../i18n/app-locale";
+import { loadCatalog } from "../i18n/message-catalogs";
 import { m } from "../i18n/messages";
 import { assertSmoke, type SmokeCase } from "./smoke-case";
 
@@ -10,11 +11,13 @@ const expectValue = (actual: string, expected: string): string => {
 const smokeTotals = (locale: AppLocale, expected: string): SmokeCase => ({
   group: "i18n",
   name: `smoke_totals ${locale}`,
-  run: () =>
-    expectValue(
+  run: async () => {
+    await loadCatalog(locale);
+    return expectValue(
       m.smoke_totals({ passed: 3, failed: 1, total: 4 }, { locale }),
       expected
-    ),
+    );
+  },
 });
 
 /** Checks that compiled messages and locale resolution run on this runtime. */
@@ -26,7 +29,8 @@ export const i18nSmokeCases: ReadonlyArray<SmokeCase> = [
     // app's, and plural messages read through it.
     group: "i18n",
     name: "plural rules",
-    run: () => {
+    run: async () => {
+      await loadCatalog("cs-CZ");
       const select = (locale: AppLocale, counts: ReadonlyArray<number>) =>
         counts
           .map((count) => new Intl.PluralRules(locale).select(count))

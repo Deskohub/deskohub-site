@@ -273,9 +273,3 @@ export function loadingDieBrandGradient(
     to: { x: toX, y: toY, color: hexColor(stops.slice(5, 8)) },
   };
 }
-
-/** Visible outlines in the same order as the resting SVG mark, for native vector transitions. */
-export function restingDieOutlines(motion: LoadingDieMotion) {
-  const document = committedDocument(motion);
-  return sampleDieFrame(document, document.ip).faces.filter(faceIsDrawn);
-}

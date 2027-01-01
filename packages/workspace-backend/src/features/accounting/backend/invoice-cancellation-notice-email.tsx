@@ -31,6 +31,9 @@ export const renderInvoiceCancellationNoticeEmail = (input: {
       currency: correctiveDocument.currency,
       settlement: correctiveDocument.settlement,
       total: correctiveDocument.total,
+      ...(correctiveDocument.refundedAt !== undefined && {
+        refundedAt: correctiveDocument.refundedAt,
+      }),
     },
     recipient:
       input.audience === "customer"

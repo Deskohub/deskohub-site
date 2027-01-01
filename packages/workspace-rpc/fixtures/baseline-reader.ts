@@ -374,6 +374,26 @@ const baselineSchemas = (tag: string) => {
         successSchema: PromotionPreview,
         rejectedSchema: CalendarDiscountUnavailable,
       };
+    case "ReservationPricing.calendarSales":
+      return {
+        requestSchema: CalendarDiscountRequest,
+        successSchema: Schema.Struct({
+          sales: Schema.Array(CalendarSale),
+          complete: Schema.Boolean,
+        }),
+        rejectedSchema: CalendarDiscountUnavailable,
+      };
+    case "ReservationPricing.calendarDefinitions":
+      return {
+        requestSchema: Schema.Struct({
+          ids: Schema.Array(Schema.NonEmptyString),
+        }),
+        successSchema: Schema.Struct({
+          definitions: Schema.Array(DiscountDefinition),
+          complete: Schema.Boolean,
+        }),
+        rejectedSchema: CalendarDiscountUnavailable,
+      };
     case "ReservationPricing.calendarDiscounts":
       return {
         requestSchema: CalendarDiscountRequest,

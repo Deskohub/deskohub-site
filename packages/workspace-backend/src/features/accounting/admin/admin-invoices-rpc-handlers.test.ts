@@ -540,6 +540,7 @@ test("previews the active pass a cancellation leaves active", async () => {
     currency: "CZK",
     partialCreditAllowed: false,
     suggestedCreditAmount: null,
+    invoiceIssuedOn: "2026-11-30",
   });
 });
 

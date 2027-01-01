@@ -511,5 +511,97 @@ describe.skipIf(!testDatabase)(
         refundedAt: null,
       });
     });
+
+    test("stores soleRefundAmountValue and soleRefundedAt only for a first sole provider refund and clears them when a larger refund arrives", async () => {
+      const paymentAttemptId = await insertCheckout({
+        attemptState: "paid",
+        refundState: "not_required",
+      });
+      const firstAt = Temporal.Instant.from("2026-10-05T08:30:00.123456789Z");
+      const secondAt = Temporal.Instant.from("2026-10-06T09:00:00Z");
+
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: paymentAttemptId,
+            refundedAmountValue: 10_000,
+            refundedAt: firstAt,
+            recordedAt: firstAt,
+            soleProviderRefund: true,
+          })
+        )
+      ).toBe("recorded");
+      const firstAttempt = await readAttempt(paymentAttemptId);
+      expect(firstAttempt).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 10_000,
+        soleRefundAmountValue: 10_000,
+      });
+      expect(firstAttempt?.refundedAt).not.toBeNull();
+      expect(
+        firstAttempt?.refundedAt !== null &&
+          firstAttempt?.soleRefundedAt?.equals(firstAttempt.refundedAt)
+      ).toBe(true);
+
+      // Second larger refund clears both sole-refund columns even if caller passes soleProviderRefund: true
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: paymentAttemptId,
+            refundedAmountValue: 15_000,
+            refundedAt: secondAt,
+            recordedAt: secondAt,
+            soleProviderRefund: true,
+          })
+        )
+      ).toBe("recorded");
+      expect(await readAttempt(paymentAttemptId)).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 15_000,
+        soleRefundAmountValue: null,
+        soleRefundedAt: null,
+      });
+
+      // A refund without soleProviderRefund leaves both sole-refund columns null
+      const pollAttemptId = await insertCheckout({
+        attemptState: "paid",
+        refundState: "not_required",
+      });
+      expect(
+        await run((repository) =>
+          repository.recordRefund({
+            id: pollAttemptId,
+            refundedAmountValue: 10_000,
+            refundedAt: secondAt,
+            recordedAt: secondAt,
+            soleProviderRefund: false,
+          })
+        )
+      ).toBe("recorded");
+      expect(await readAttempt(pollAttemptId)).toMatchObject({
+        refundState: "refunded",
+        refundedAmountValue: 10_000,
+        soleRefundAmountValue: null,
+        soleRefundedAt: null,
+      });
+
+      // CHECK constraint requires both sole-refund columns to be set together or both null
+      await expect(
+        Effect.runPromise(
+          testDatabase.db
+            .update(paymentAttempts)
+            .set({ soleRefundAmountValue: 10_000, soleRefundedAt: null })
+            .where(eq(paymentAttempts.id, pollAttemptId))
+        )
+      ).rejects.toThrow();
+      await expect(
+        Effect.runPromise(
+          testDatabase.db
+            .update(paymentAttempts)
+            .set({ soleRefundAmountValue: null, soleRefundedAt: secondAt })
+            .where(eq(paymentAttempts.id, pollAttemptId))
+        )
+      ).rejects.toThrow();
+    });
   }
 );

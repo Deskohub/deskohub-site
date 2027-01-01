@@ -2284,6 +2284,8 @@
   "correctiveDocumentPartialCreditLine": "Teilkorrektur zur Rechnung {invoiceNumber}",
   "correctiveDocumentRemainingBalanceLine": "Stornierung des Restbetrags der Rechnung {invoiceNumber} (nach {priorDocumentNumbers})",
   "correctiveDocumentPartialCreditSettlementRefundDue": "Der Betrag von {amount} wird dir erstattet.",
+  "correctiveDocumentSettlementRefunded": "Die Rechnung wurde bezahlt. Der Betrag von {amount} wurde dir am {date} erstattet.",
+  "correctiveDocumentPartialCreditSettlementRefunded": "Der Betrag von {amount} wurde dir am {date} erstattet.",
   "invoicePartialCreditNoticeTitle": "Rechnungskorrektur zur Rechnung {invoiceNumber}",
   "invoicePartialCreditNoticeHeading": "Rechnungskorrektur zu deiner Rechnung",
   "invoicePartialCreditNoticeBody": "Wir haben die Rechnungskorrektur {documentNumber} zur Rechnung {invoiceNumber} (Bestellung {orderId}) ausgestellt. Du findest sie im Anhang.",

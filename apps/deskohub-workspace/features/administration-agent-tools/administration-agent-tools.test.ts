@@ -209,6 +209,21 @@ test("tells the assistant how to answer whether a booking was cancelled in time"
   );
 });
 
+test("exposes optional accounting eventDate on invoice cancel and credit MCP tools", () => {
+  for (const name of ["admin_cancel_invoice", "admin_credit_invoice"]) {
+    const tool = administrationOperationTools.find(
+      (candidate) => candidate.name === name
+    );
+    expect(tool).toBeDefined();
+    expect(tool?.argumentNames.has("eventDate")).toBe(true);
+    expect(tool?.requiredArgumentNames.has("eventDate")).toBe(false);
+    const schema = inputJsonSchema(name);
+    expect(JSON.stringify(schema)).toMatch(
+      /"eventDate":\{[^}]*"description":"[^"]+"/
+    );
+  }
+});
+
 describe("administration agent tool derivation", () => {
   const Secret = Schema.String.annotate({ credential: true });
   const apiWith = <Group extends HttpApiGroup.Constraint>(group: Group) =>

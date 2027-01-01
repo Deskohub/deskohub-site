@@ -130,7 +130,8 @@ const automationTokens = [
   "libwww-perl",
 ];
 
-const genericBotPattern = /bot|crawl|spider|slurp|scraper/;
+// Cubot is an Android phone brand; its phones name it in the User-Agent.
+const genericBotPattern = /(?<!\bcu)bot|crawl|spider|slurp|scraper/;
 
 // BotID verified-bot categories (bots.fyi) mapped onto ours.
 const verifiedBotCategories: ReadonlyMap<
