@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.50.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.49.0...dhw-v1.50.0) (2027-01-01)
+
+
+### Features
+
+* **dhw:** support --event-date on invoice cancel and credit ([f4fd69a](https://github.com/Deskohub/deskohub-site/commit/f4fd69ac03bc6184d9dd0c63038132d889e59656))
+
 ## [1.49.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.48.0...dhw-v1.49.0) (2026-12-30)
 
 
