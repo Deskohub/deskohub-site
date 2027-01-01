@@ -314,4 +314,27 @@ describe("money given back", () => {
   ] as const)("records as given back after %s", (_name, operations, amount) => {
     expect(summarizeNexiReturns(operations)?.amount).toBe(amount);
   });
+
+  test("omits refundCount and lastRefundedAt when a void overrides the returned amount", () => {
+    const voidOnly = summarizeNexiReturns([
+      authorized,
+      captured,
+      operation("VOID", "VOIDED"),
+    ]);
+    expect(voidOnly?.amount).toBe(35_000);
+    expect(voidOnly?.refundCount).toBeUndefined();
+    expect(voidOnly?.lastRefundedAt).toBeUndefined();
+
+    const partialRefundPlusVoid = summarizeNexiReturns([
+      captured,
+      {
+        ...refund("5000"),
+        operationTime: "2026-10-05T11:00:00+02:00",
+      },
+      operation("VOID", "VOIDED", "30000"),
+    ]);
+    expect(partialRefundPlusVoid?.amount).toBe(35_000);
+    expect(partialRefundPlusVoid?.refundCount).toBeUndefined();
+    expect(partialRefundPlusVoid?.lastRefundedAt).toBeUndefined();
+  });
 });

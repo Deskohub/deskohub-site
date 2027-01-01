@@ -133,8 +133,10 @@ export const correctiveDocuments = pgTable(
     keyId: text("key_id").notNull().$type<AccountingSnapshotKeyId>(),
     encryptedDocument: bytea("encrypted_document").notNull(),
     issuedAt: instant("issued_at").notNull(),
-    /** Accounting event date when different from issue date (e.g. withdrawal submittedAt). */
+    /** Accounting event date when different from issue date (e.g. withdrawal submittedAt or staff event date). */
     eventAt: instant("event_at"),
+    /** Recorded refund instant when the credited amount was already refunded at issuance. */
+    refundedAt: instant("refunded_at"),
     /** Ordered prior partial credit note numbers already applied against the invoice. */
     priorCorrectiveDocumentNumbers: text("prior_corrective_document_numbers")
       .$type<CorrectiveDocumentNumber>()
@@ -225,6 +227,8 @@ export const invoicePartialCredits = pgTable(
     keyId: text("key_id").notNull().$type<AccountingSnapshotKeyId>(),
     encryptedDocument: bytea("encrypted_document").notNull(),
     issuedAt: instant("issued_at").notNull(),
+    /** Recorded refund instant when the credited amount was already refunded at issuance. */
+    refundedAt: instant("refunded_at"),
   },
   (t) => [
     check(
