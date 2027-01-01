@@ -124,7 +124,7 @@ export function CampaignContentTabs({
             {},
             { locale: routeLocale }
           )}
-          className="flex h-auto w-full sm:inline-flex sm:h-9 sm:w-auto"
+          className="flex h-auto w-full flex-wrap sm:inline-flex sm:w-auto"
         >
           {editable.map((option) => (
             <TabsTrigger

@@ -139,7 +139,7 @@ export function ComposerPageHeader({
   unsavedChanges,
 }: {
   readonly adminInbox: string | null;
-  /** Presentation toggle for one-off test-send and send controls. Grants no authority. */
+  /** Show sending controls and their instructions. Grants no authority. */
   readonly allowSending?: boolean;
   readonly campaign: CampaignComposerCampaign | undefined;
   readonly delivery: CampaignDelivery;
@@ -150,17 +150,16 @@ export function ComposerPageHeader({
   readonly unsavedChanges: boolean;
 }) {
   const savedOnce = campaign?.delivery === "once" ? campaign : undefined;
+  const description = savedOnce
+    ? m.emailCampaignsComposerDraftDescription
+    : {
+        once: m.emailCampaignsComposerNewDescription,
+        automated: m.emailAutomationsComposerNewDescription,
+      }[delivery];
   return (
     <>
       <AdministrationPageHeader
-        description={
-          savedOnce
-            ? m.emailCampaignsComposerDraftDescription({}, { locale })
-            : {
-                once: m.emailCampaignsComposerNewDescription,
-                automated: m.emailAutomationsComposerNewDescription,
-              }[delivery]({}, { locale })
-        }
+        description={allowSending ? description({}, { locale }) : undefined}
         eyebrow={m.emailCampaignsComposerEyebrow({}, { locale })}
         title={
           title.trim() ||

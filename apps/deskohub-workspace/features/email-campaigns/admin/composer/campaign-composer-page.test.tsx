@@ -84,6 +84,13 @@ const renderDraftPage = async (locale: Locale = "en-US") =>
     </RouteLocaleProvider>
   );
 
+const renderNewPage = async (locale: Locale) =>
+  render(
+    <RouteLocaleProvider locale={locale}>
+      {await NewCampaignComposerPage()}
+    </RouteLocaleProvider>
+  );
+
 describe("CampaignComposerPage", () => {
   beforeEach(() => operations.install());
   afterEach(async () => {
@@ -97,6 +104,9 @@ describe("CampaignComposerPage", () => {
     async (locale) => {
       const view = await withManualPreviewEnv(() => renderDraftPage(locale));
 
+      expect(view.container.textContent).toContain(
+        m.emailCampaignsComposerDraftDescription({}, { locale })
+      );
       expect(
         view
           .getByRole("link", {
@@ -142,6 +152,9 @@ describe("CampaignComposerPage", () => {
       () => renderDraftPage(locale)
     );
 
+    expect(view.container.textContent).not.toContain(
+      m.emailCampaignsComposerDraftDescription({}, { locale })
+    );
     expect(
       view.queryByRole("button", {
         name: m.emailCampaignsTestSendSubmit({}, { locale }),
@@ -217,24 +230,26 @@ describe("CampaignComposerPage", () => {
     ).toBe(false);
   });
 
-  test("preserves creating a new draft on a verified installed preview without exposing admin inbox", async () => {
-    const locale: Locale = "en-US";
-    const preview = await previewScope.open();
-    const view = await preview.run(
-      `/${locale}/admin/email-campaigns/new`,
-      async () =>
-        render(
-          <RouteLocaleProvider locale={locale}>
-            {await NewCampaignComposerPage()}
-          </RouteLocaleProvider>
-        )
-    );
+  test.each(["en-US", "cs-CZ"] as const)(
+    "offers test-send guidance for a new campaign only on ordinary hosts in %s",
+    async (locale) => {
+      const guidance = m.emailCampaignsComposerNewDescription({}, { locale });
+      const ordinary = await withManualPreviewEnv(() => renderNewPage(locale));
+      expect(ordinary.container.textContent).toContain(guidance);
+      cleanup();
 
-    expect(
-      view.getByRole("button", {
-        name: m.emailCampaignsComposerCreateDraft({}, { locale }),
-      })
-    ).toBeTruthy();
-    expect(view.container.textContent).not.toContain(syntheticInbox);
-  });
+      const preview = await previewScope.open();
+      const view = await preview.run(
+        `/${locale}/admin/email-campaigns/new`,
+        () => renderNewPage(locale)
+      );
+      expect(view.container.textContent).not.toContain(guidance);
+      expect(
+        view.getByRole("button", {
+          name: m.emailCampaignsComposerCreateDraft({}, { locale }),
+        })
+      ).toBeTruthy();
+      expect(view.container.textContent).not.toContain(syntheticInbox);
+    }
+  );
 });
