@@ -119,8 +119,10 @@ import type { ContactSubmissionRequest } from "./contact";
 import {
   type CustomerInvoiceRequest,
   type CustomerPartialCreditRequest,
+  correctiveDocumentFormatHeader,
   customerInvoiceRecordFormatHeader,
   extendedCustomerInvoiceRecordFormat,
+  refundedAtCorrectiveDocumentFormat,
 } from "./customer-invoices";
 import type { HttpExchangeRequest } from "./edge-gateway";
 import {
@@ -990,6 +992,8 @@ export const makeWorkspaceRpcClient = () =>
             headers: {
               [customerInvoiceRecordFormatHeader]:
                 extendedCustomerInvoiceRecordFormat,
+              [correctiveDocumentFormatHeader]:
+                refundedAtCorrectiveDocumentFormat,
             },
           })
         ),
@@ -997,7 +1001,12 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof CustomerPartialCreditRequest.Type
       ) =>
         withBackendFailures(
-          client("CustomerInvoices.partialCreditDocument", payload)
+          client("CustomerInvoices.partialCreditDocument", payload, {
+            headers: {
+              [correctiveDocumentFormatHeader]:
+                refundedAtCorrectiveDocumentFormat,
+            },
+          })
         ),
       reservationInvoiceState: (
         payload: typeof ReservationInvoiceStateRequest.Type

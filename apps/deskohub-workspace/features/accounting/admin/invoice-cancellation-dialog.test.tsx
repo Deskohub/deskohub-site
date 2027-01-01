@@ -1,7 +1,6 @@
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -13,15 +12,7 @@ import {
   AdministrationInvoiceId,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  within,
-} from "@testing-library/react";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   type WorkspaceActionExecute,
   workspaceActionCallbacks,
@@ -34,6 +25,10 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 import type { InvoiceCancellationPreview } from "./invoice-cancellation-preview";
 
+// react-dom decides how to synthesize change events while it is evaluated, so
+// the DOM environment must exist before @testing-library/react loads.
+registerWorkspaceComponentTestEnv();
+
 const previewAction = mock();
 const cancelAction = mock();
 const creditAction = mock();
@@ -42,6 +37,12 @@ mock.module("./actions", () => ({
   cancelAdministrationInvoice: cancelAction,
   creditAdministrationInvoice: creditAction,
 }));
+
+const { act, cleanup, fireEvent, render, within } = await import(
+  "@testing-library/react"
+);
+const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
+const { InvoiceCancellation } = await import("./invoice-cancellation-dialog");
 
 type CancelAction = typeof import("./actions").cancelAdministrationInvoice;
 type CancelResult = Awaited<ReturnType<CancelAction>>["data"];
@@ -60,13 +61,6 @@ let cancelCallbacks:
 let creditCallbacks:
   | ReturnType<typeof workspaceActionCallbacks<CreditResult>>
   | undefined;
-
-let InvoiceCancellation: typeof import("./invoice-cancellation-dialog").InvoiceCancellation;
-
-beforeAll(async () => {
-  registerWorkspaceComponentTestEnv();
-  ({ InvoiceCancellation } = await import("./invoice-cancellation-dialog"));
-});
 
 beforeEach(() => {
   executePreview.mockClear();
@@ -413,7 +407,9 @@ describe("InvoiceCancellation", () => {
       })
     );
 
-    const amountInput = dialog.getByRole("textbox");
+    const amountInput = dialog.getByLabelText(
+      m.accountingInvoiceCreditAmountLabel({ currency: "CZK" }, { locale })
+    );
     if (!(amountInput instanceof HTMLInputElement)) {
       throw new Error("Expected partial credit amount input");
     }
@@ -488,5 +484,93 @@ describe("InvoiceCancellation", () => {
 
     expect(executeCancel).toHaveBeenCalledTimes(1);
     expect(executeCredit).not.toHaveBeenCalled();
+  });
+
+  test("submits optional accounting event date for both full cancellation and partial credit, and omits it when left blank", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(view, {
+      ...livePreview({ sent: false, reservation: false }),
+      total: "1000.00",
+      currency: "CZK",
+      creditedAmount: "0.00",
+      remainingAmount: "1000.00",
+      partialCreditAllowed: true,
+      suggestedCreditAmount: null,
+      invoiceIssuedOn: "2026-12-01",
+    });
+
+    const eventDateInput = dialog.getByLabelText(
+      m.accountingInvoiceEventDateLabel({}, { locale })
+    );
+    if (!(eventDateInput instanceof HTMLInputElement)) {
+      throw new Error("Expected event date input");
+    }
+    expect(eventDateInput.value).toBe("");
+
+    // Enter a valid Prague date in ISO format -> DateInput commits canonical YYYY-MM-DD
+    fireEvent.change(eventDateInput, { target: { value: "2026-12-15" } });
+    fireEvent.blur(eventDateInput);
+
+    await submit(dialog);
+    expect(executeCancel).toHaveBeenCalledWith({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-12-15",
+    });
+
+    // Switch to partial credit mode and submit with the same event date
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: m.accountingInvoiceCreditModePartial({}, { locale }),
+      })
+    );
+    const amountInput = dialog.getByLabelText(
+      m.accountingInvoiceCreditAmountLabel({ currency: "CZK" }, { locale })
+    );
+    fireEvent.change(amountInput, { target: { value: "200.00" } });
+    await submit(dialog);
+    expect(executeCredit).toHaveBeenCalledWith({
+      invoiceId,
+      amount: "200.00",
+      confirmedCustomerNotice: false,
+      eventDate: "2026-12-15",
+      requestId: expect.any(String),
+    });
+  });
+
+  test("blocks submission when the entered accounting event date is before the invoice issue date or in the future, and commits without blur", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(view, {
+      ...livePreview({ sent: false, reservation: false }),
+      total: "1000.00",
+      currency: "CZK",
+      creditedAmount: "0.00",
+      remainingAmount: "1000.00",
+      partialCreditAllowed: false,
+      suggestedCreditAmount: null,
+      invoiceIssuedOn: "2026-12-20",
+    });
+
+    const eventDateInput = dialog.getByLabelText(
+      m.accountingInvoiceEventDateLabel({}, { locale })
+    );
+    fireEvent.change(eventDateInput, { target: { value: "2026-12-19" } });
+    fireEvent.blur(eventDateInput);
+    await submit(dialog);
+    expect(executeCancel).not.toHaveBeenCalled();
+
+    fireEvent.change(eventDateInput, { target: { value: "2099-01-01" } });
+    fireEvent.blur(eventDateInput);
+    await submit(dialog);
+    expect(executeCancel).not.toHaveBeenCalled();
+
+    // Valid date typed without blurring is committed on submit via DateInput's submit guard
+    fireEvent.change(eventDateInput, { target: { value: "2026-12-21" } });
+    await submit(dialog);
+    expect(executeCancel).toHaveBeenCalledWith({
+      invoiceId,
+      confirmedCustomerNotice: false,
+      eventDate: "2026-12-21",
+    });
   });
 });

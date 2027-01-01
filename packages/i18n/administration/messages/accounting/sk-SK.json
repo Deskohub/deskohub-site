@@ -275,5 +275,9 @@
   "accountingInvoiceMarkPaidErrorAlreadyPaid": "Faktúra je už uhradená. Obnovte stránku.",
   "accountingInvoiceMarkPaidErrorNotRequested": "Táto faktúra nevyžaduje platbu.",
   "accountingInvoiceMarkPaidErrorFutureDate": "Dátum úhrady nemôže byť v budúcnosti.",
-  "accountingInvoiceMarkPaidRemainingNote": "Zostávajúca suma po čiastočných opravných dokladoch: {remainingAmount}."
+  "accountingInvoiceMarkPaidRemainingNote": "Zostávajúca suma po čiastočných opravných dokladoch: {remainingAmount}.",
+  "accountingInvoiceEventDateLabel": "Dátum uskutočnenia prípadu (nepovinné)",
+  "accountingInvoiceEventDateHint": "Ponechajte prázdne pre dnešný dátum, alebo zadajte skorší dátum (napr. decembrové zrušenie vystavené v januári).",
+  "accountingInvoiceCancelErrorEventDateInFuture": "Dátum uskutočnenia prípadu nemôže byť v budúcnosti.",
+  "accountingInvoiceCancelErrorEventDateBeforeInvoice": "Dátum uskutočnenia prípadu nemôže byť pred dátumom vystavenia opravovanej faktúry."
 }

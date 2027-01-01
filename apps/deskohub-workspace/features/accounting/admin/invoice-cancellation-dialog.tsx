@@ -16,6 +16,8 @@ import {
   useReservationCancellationForm,
 } from "@/features/administration/reservation-cancellation-consequences";
 import type { Locale } from "@/features/i18n";
+import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import { DateInput } from "@/shared/components/date-time/date-input";
 import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
@@ -228,14 +230,15 @@ export function InvoiceCancellation({
             mode={mode}
             onError={setError}
             onModeChange={setMode}
-            onSubmitCancel={(values) => {
+            onSubmitCancel={({ eventDate, sendCancellationEmail }) => {
               setError(null);
               cancelAction.execute({
                 invoiceId,
                 confirmedCustomerNotice: preview.customerNotice === "owed",
+                ...(eventDate !== undefined && { eventDate }),
                 ...(preview.reservation && {
                   reservation: {
-                    sendCancellationEmail: values.sendCancellationEmail,
+                    sendCancellationEmail,
                   },
                 }),
               });
@@ -246,6 +249,9 @@ export function InvoiceCancellation({
                 invoiceId,
                 amount: input.creditedAmount,
                 confirmedCustomerNotice: preview.customerNotice === "owed",
+                ...(input.eventDate !== undefined && {
+                  eventDate: input.eventDate,
+                }),
                 requestId: input.requestId,
               });
             }}
@@ -333,19 +339,27 @@ function InvoiceCancellationForm({
   readonly mode: CorrectionMode;
   readonly onError: (message: string | null) => void;
   readonly onModeChange: (mode: CorrectionMode) => void;
-  readonly onSubmitCancel: (values: ReservationCancellationFormValues) => void;
+  readonly onSubmitCancel: (
+    values: ReservationCancellationFormValues & {
+      readonly eventDate?: string;
+    }
+  ) => void;
   readonly onSubmitCredit: (input: {
     readonly creditedAmount: string;
+    readonly eventDate?: string;
     readonly requestId: string;
   }) => void;
   readonly preview: LiveInvoiceCancellationPreview;
 }) {
   const form = useReservationCancellationForm();
   const amountInputId = useId();
+  const eventDateInputId = useId();
+  const eventDateHintId = useId();
   const partialCreditAllowed = preview.partialCreditAllowed === true;
   const [amount, setAmount] = useState(
     () => preview.suggestedCreditAmount ?? ""
   );
+  const [eventDate, setEventDate] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
 
   const currency = preview.currency ?? "CZK";
@@ -374,6 +388,7 @@ function InvoiceCancellationForm({
         className="space-y-3"
         noValidate
         onSubmit={(event) => {
+          const normalizedEventDate = eventDate.trim() || undefined;
           if (mode === "partial") {
             event.preventDefault();
             const normalized = amount.trim().replace(",", ".");
@@ -389,10 +404,23 @@ function InvoiceCancellationForm({
               );
               return;
             }
-            onSubmitCredit({ creditedAmount: normalized, requestId });
+            onSubmitCredit({
+              creditedAmount: normalized,
+              ...(normalizedEventDate !== undefined && {
+                eventDate: normalizedEventDate,
+              }),
+              requestId,
+            });
             return;
           }
-          void form.handleSubmit(onSubmitCancel)(event);
+          void form.handleSubmit((values) =>
+            onSubmitCancel({
+              ...values,
+              ...(normalizedEventDate !== undefined && {
+                eventDate: normalizedEventDate,
+              }),
+            })
+          )(event);
         }}
       >
         {partialCreditAllowed && (
@@ -519,6 +547,29 @@ function InvoiceCancellationForm({
             )}
           </>
         )}
+        <div className="space-y-1.5">
+          <Label htmlFor={eventDateInputId}>
+            {m.accountingInvoiceEventDateLabel({}, { locale })}
+          </Label>
+          <DateInput
+            aria-describedby={eventDateHintId}
+            disabled={isExecuting}
+            id={eventDateInputId}
+            label={m.accountingInvoiceEventDateLabel({}, { locale })}
+            locale={locale}
+            maximum={() => getCurrentWorkspaceDate().toString()}
+            minimum={preview.invoiceIssuedOn}
+            onChange={(nextValue) => {
+              setEventDate(nextValue);
+              setRequestId(crypto.randomUUID());
+            }}
+            value={eventDate}
+          />
+          <p className="text-xs text-navy-blue/65" id={eventDateHintId}>
+            {m.accountingInvoiceEventDateHint({}, { locale })}
+          </p>
+        </div>
+
         <DialogFooter>
           <DialogClose asChild>
             <Button disabled={isExecuting} type="button" variant="secondary">

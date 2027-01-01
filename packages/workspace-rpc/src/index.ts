@@ -307,9 +307,11 @@ export {
   CustomerInvoicesRpcs,
   CustomerInvoicesUnavailable,
   CustomerPartialCreditRequest,
+  correctiveDocumentFormatHeader,
   customerInvoiceRecordFormatHeader,
   extendedCustomerInvoiceRecordFormat,
   RequireCustomerInvoiceHost,
+  refundedAtCorrectiveDocumentFormat,
 } from "./customer-invoices";
 export {
   authGatewayScreeningHeader,

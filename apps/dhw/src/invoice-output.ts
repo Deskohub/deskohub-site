@@ -39,6 +39,7 @@ export type InvoiceCancellationConsequence =
 
 export type InvoiceCancellationFlags = {
   readonly sendCancellationEmail: boolean;
+  readonly eventDate?: string;
 };
 
 /**
@@ -90,6 +91,7 @@ export const planInvoiceCancellation = ({
     consequences,
     input: {
       confirmedCustomerNotice: consequences.includes("customer_notice"),
+      ...(flags.eventDate !== undefined && { eventDate: flags.eventDate }),
       ...(consequences.includes("reservation_cancellation") && {
         reservation: {
           sendCancellationEmail: flags.sendCancellationEmail,
@@ -98,6 +100,9 @@ export const planInvoiceCancellation = ({
     },
     prompt: [
       `Cancel invoice ${invoiceNumber}? A credit note will be issued for it, and Deskohub's accounting will be emailed a copy.`,
+      ...(flags.eventDate !== undefined
+        ? [`Accounting event date: ${flags.eventDate}.`]
+        : []),
       ...(plan.passStaysActive === null
         ? []
         : [
@@ -184,12 +189,14 @@ export const planInvoicePartialCredit = ({
   invoiceNumber,
   currency,
   creditedAmount,
+  eventDate,
   requestId,
   plan,
 }: {
   readonly invoiceNumber: string;
   readonly currency: string;
   readonly creditedAmount: string;
+  readonly eventDate?: string;
   readonly requestId?: string;
   readonly plan: AdministrationInvoiceCancellationPlanType;
 }): {
@@ -201,10 +208,14 @@ export const planInvoicePartialCredit = ({
     input: {
       amount: creditedAmount,
       confirmedCustomerNotice: customerNotice,
+      ...(eventDate !== undefined && { eventDate }),
       requestId: requestId ?? crypto.randomUUID(),
     },
     prompt: [
       `Issue a partial credit note of ${creditedAmount} ${currency} against invoice ${invoiceNumber}? The invoice stays valid for its remaining balance, and Deskohub's accounting will be emailed a copy.`,
+      ...(eventDate !== undefined
+        ? [`Accounting event date: ${eventDate}.`]
+        : []),
       ...(plan.remainingAmount
         ? [`Current remaining balance: ${plan.remainingAmount} ${currency}.`]
         : []),
