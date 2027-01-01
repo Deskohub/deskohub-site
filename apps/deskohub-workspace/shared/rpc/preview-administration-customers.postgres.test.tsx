@@ -295,9 +295,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     );
                     return new Response(prelude).text();
                   },
-                  // The customer detail reads the profile first. The passes and
-                  // reservation links each check their own access before reading.
-                  { parallelBatches: first ? [4, 2, 2] : [4, 2] }
+                  // After the profile loads, passes and reservation links each
+                  // start reading as soon as their own access check returns.
+                  { parallelBatches: [4, 2], concurrentReads: first ? 2 : 0 }
                 );
                 expect(
                   rendered.includes(m.passActionsGrant({}, { locale }))

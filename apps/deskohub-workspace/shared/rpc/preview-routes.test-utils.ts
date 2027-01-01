@@ -44,7 +44,10 @@ export type PreviewRequestCalls =
   | 1
   | 2
   | 3
-  | { readonly parallelBatches: readonly [number, ...number[]] }
+  | {
+      readonly parallelBatches: readonly [number, ...number[]];
+      readonly concurrentReads?: number;
+    }
   | { readonly concurrentReads: number }
   | "two-on-one-client";
 
@@ -57,13 +60,21 @@ export const expectApplicationCall = (
 ) => {
   const identity =
     before === 2 && calls !== 0 ? ["subject", "exchange", "identity"] : [];
-  if (Predicate.isObject(calls) && "concurrentReads" in calls) {
+  if (Predicate.isObject(calls)) {
+    const batches = "parallelBatches" in calls ? calls.parallelBatches : [];
+    const prefix = [
+      ...identity,
+      ...batches.flatMap((count) => [
+        ...Array.from({ length: count }, () => "probe"),
+        ...Array.from({ length: count }, () => "rpc"),
+      ]),
+    ];
+    const observed = stages.slice(before);
+    expect(observed.slice(0, prefix.length)).toEqual(prefix);
     // Independent chains of API reads can finish in any order. Each RPC
     // must still consume its own probe before the request can complete.
-    const observed = stages.slice(before);
-    expect(observed.slice(0, identity.length)).toEqual(identity);
-    const reads = observed.slice(identity.length);
-    expect(reads).toHaveLength(2 * calls.concurrentReads);
+    const reads = observed.slice(prefix.length);
+    expect(reads).toHaveLength(2 * (calls.concurrentReads ?? 0));
     let outstanding = 0;
     for (const stage of reads) {
       if (stage === "probe") {
@@ -77,17 +88,11 @@ export const expectApplicationCall = (
     expect(outstanding).toBe(0);
     return;
   }
-  const expected = () => {
-    if (Predicate.isObject(calls)) {
-      return calls.parallelBatches.flatMap((count) => [
-        ...Array.from({ length: count }, () => "probe"),
-        ...Array.from({ length: count }, () => "rpc"),
-      ]);
-    }
-    if (calls === "two-on-one-client") return ["probe", "rpc", "rpc"];
-    return Array.from({ length: calls }, () => ["probe", "rpc"]).flat();
-  };
-  expect(stages.slice(before)).toEqual([...identity, ...expected()]);
+  const expected =
+    calls === "two-on-one-client"
+      ? ["probe", "rpc", "rpc"]
+      : Array.from({ length: calls }, () => ["probe", "rpc"]).flat();
+  expect(stages.slice(before)).toEqual([...identity, ...expected]);
 };
 
 // Load the ordinary Next.js route exports only after the test installs the
