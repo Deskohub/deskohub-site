@@ -116,6 +116,32 @@ export const AccountUnlimitedPasses = Schema.Array(
   ])
 );
 
+/** `restored` names the Entry pack a reopened reservation holds a date on. */
+export const CoworkBookingPassesRequest = Schema.Struct({
+  restored: Schema.optionalKey(
+    Schema.Struct({ passId: orderId, reservationId: Schema.NonEmptyString })
+  ),
+});
+
+/** The caller's passes as the Cowork form uses them. */
+export const CoworkBookingPasses = Schema.Struct({
+  bookingPasses: Schema.Struct({
+    packs: Schema.Array(
+      Schema.Struct({
+        id: orderId,
+        tier: passTier,
+        entryCount: entryPackSize,
+        entriesLeft: Schema.Int,
+        validFrom: plainDate,
+        validUntil: plainDate,
+        unavailableDates: Schema.optionalKey(Schema.Array(plainDate)),
+      })
+    ),
+    claimedDates: Schema.Array(plainDate),
+  }),
+  passPurchaseOffered: Schema.Boolean,
+});
+
 export const UnlimitedStartDatesRequest = Schema.Struct({
   startsOn: Schema.optionalKey(plainDate),
   /** Not read any more: the server finds the buyer's unpaid orders itself. */
@@ -186,6 +212,13 @@ export class PassesRpcs extends RpcGroup.make(
     success: Mutation(AccountUnlimitedPasses),
     error: PassesUnavailable,
   }).middleware(RequireCustomer),
+  // Any caller may ask: one without an active session holds no pass and may
+  // buy one, as on the website's own form.
+  Rpc.make("Passes.coworkBookingPasses", {
+    payload: CoworkBookingPassesRequest,
+    success: CoworkBookingPasses,
+    error: PassesUnavailable,
+  }),
   Rpc.make("Passes.unlimitedStartDates", {
     payload: UnlimitedStartDatesRequest,
     success: UnlimitedStartDates,

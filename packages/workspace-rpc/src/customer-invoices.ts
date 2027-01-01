@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { accountRefusalFields } from "./account";
 import { CallerContext, RequireCustomer } from "./caller";
 
@@ -65,6 +65,14 @@ const CustomerDocumentFailure = Schema.Union([
   CustomerInvoicesLoadFailed,
 ]);
 
+/** The last middleware runs first, before CallerContext reads a session. */
+export class RequireCustomerInvoiceHost extends RpcMiddleware.Service<RequireCustomerInvoiceHost>()(
+  "@deskohub/workspace-rpc/RequireCustomerInvoiceHost",
+  {
+    error: CustomerInvoicesLoadFailed,
+  }
+) {}
+
 /**
  * The signed-in customer's own issued invoice records, which the website
  * presents and renders. Records travel as the backend's stored JSON form.
@@ -89,4 +97,6 @@ export class CustomerInvoicesRpcs extends RpcGroup.make(
     success: Schema.JsonObject,
     error: CustomerDocumentFailure,
   }).middleware(RequireCustomer)
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .middleware(RequireCustomerInvoiceHost) {}

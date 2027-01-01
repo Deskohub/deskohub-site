@@ -1,11 +1,13 @@
 import "server-only";
 
+import { Effect, Layer } from "effect";
 import { releaseGateForRequest } from "@/features/feature-flags/backend/release-gate.server";
 import {
   accountReleaseRunPolicy,
   PasskeyReleaseGate,
   SavedPaymentMethodsReleaseGate,
 } from "../backend/account-release-gates";
+import { hasInstalledPreviewWithoutSavedCards } from "../preview-saved-cards.server";
 
 // A run that fails beyond the gate's own fail-closed policy, such as a
 // runtime that cannot start, rejects.
@@ -31,5 +33,17 @@ const savedPaymentMethods = releaseGateForRequest(
     failureCode: "saved_payment_methods_unavailable",
   }
 );
-export const areSavedPaymentMethodsEnabled = savedPaymentMethods.isOpen;
-export const SavedPaymentMethodsReleaseGateRequest = savedPaymentMethods.layer;
+// Both Billing and checkout must see the same payment capabilities. Only
+// hosts with a card vault can use the visitor's release decision.
+export const areSavedPaymentMethodsEnabled = () =>
+  hasInstalledPreviewWithoutSavedCards()
+    ? Promise.resolve(false)
+    : savedPaymentMethods.isOpen();
+
+export const SavedPaymentMethodsReleaseGateRequest = Layer.unwrap(
+  Effect.sync(() =>
+    hasInstalledPreviewWithoutSavedCards()
+      ? SavedPaymentMethodsReleaseGate.fromDecision(false)
+      : savedPaymentMethods.layer
+  )
+);

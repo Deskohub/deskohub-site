@@ -11,6 +11,10 @@ import {
   savedCardServiceRefusal,
   savedCardWebhookRefusal,
 } from "./backend/saved-card-webhook-disposition";
+import {
+  hasInstalledPreviewWithoutSavedCards,
+  installedPreviewSavedCardUnavailableResponse,
+} from "./preview-saved-cards.server";
 
 // Neither the body nor the decoding issue enters the refusal, as neither
 // enters the logs.
@@ -48,13 +52,22 @@ const settleNotifiedEnrollment = Effect.fn("savedCardWebhook.settle")(
  * delivers the notification again.
  */
 export const makeSavedCardWebhookPost = (
-  savedCards: Layer.Layer<SavedCardService, unknown> = SavedCardService.Live
-) =>
-  defineWebhookRoute(
+  savedCards?: Layer.Layer<SavedCardService, unknown>
+) => {
+  const handle = defineWebhookRoute(
     {
       operation: "account.saved-card.webhook",
       failureMessage: "Saved card webhook processing failed",
     },
     (request) =>
-      settleNotifiedEnrollment(request).pipe(Effect.provide(savedCards))
+      Effect.suspend(() =>
+        settleNotifiedEnrollment(request).pipe(
+          Effect.provide(savedCards ?? SavedCardService.Live)
+        )
+      )
   );
+  return (request: Request) =>
+    hasInstalledPreviewWithoutSavedCards()
+      ? Promise.resolve(installedPreviewSavedCardUnavailableResponse())
+      : handle(request);
+};

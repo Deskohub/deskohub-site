@@ -5,6 +5,7 @@ export {
   receiveResendWebhook,
 } from "./email-webhook-handlers";
 export { AccountDataExportRpcHandlers } from "./features/account/account-data-export-rpc-handlers";
+export { AccountPageRpcHandlers } from "./features/account/account-page-rpc-handlers";
 export { AccountRpcHandlers } from "./features/account/account-rpc-handlers";
 export { RequireCustomerLive } from "./features/account/auth/rpc-session";
 export { AvatarRpcHandlers } from "./features/account/avatar-rpc-handlers";

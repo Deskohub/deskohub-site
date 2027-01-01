@@ -14,6 +14,8 @@ import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-b
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { isPassWithdrawalStatus } from "@deskohub/workspace-domain/features/passes/pass-checkout";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -37,7 +39,6 @@ import { LegalEvidenceEventRepository } from "@/features/checkout/backend/reposi
 import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { DiscountService } from "@/features/discounts/discount.service";
 import { defaultPhoneRegion } from "@/features/i18n";
-import { listPublishedPaymentDocuments } from "@/features/legal/published-payment-documents.server";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
@@ -54,11 +55,8 @@ import {
   RequestCaller,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
-import {
-  CoworkUnlimitedAutoRenewalReleaseGate,
-  CoworkUnlimitedAutoRenewalReleaseGateForRun,
-} from "./cowork-unlimited-auto-renewal-release-gate";
 import { PassCheckoutLocalLive } from "./pass-checkout-runtime.server";
+import { passCheckoutDocuments } from "./pass-checkout-terms.server";
 
 /**
  * Pass checkout through `WORKSPACE_PASSES_TRANSPORT`: on this deployment
@@ -139,23 +137,6 @@ const browserReferralCode = Effect.map(RememberedReferral.browserCode, (code) =>
   )
 ).pipe(Effect.provide(ReferralReleaseGateRequest));
 
-/**
- * The documents every backend step reads: the ones this website shows, which
- * the buyer accepts. The backend decides what it may offer under them.
- */
-const shownDocuments = CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
-  Effect.provide(CoworkUnlimitedAutoRenewalReleaseGateForRun),
-  Effect.map((unlimitedAutoRenewalEnabled) => ({
-    terms: listPublishedPaymentDocuments(unlimitedAutoRenewalEnabled).map(
-      ({ locale, termsAndConditions, operatingRules }) => ({
-        locale,
-        termsAndConditions,
-        operatingRules,
-      })
-    ),
-  }))
-);
-
 const customerCaller = (locale: BeginEntryPackCheckoutInput["locale"]) =>
   Effect.map(currentRequestHeaders, (headers) =>
     RequestCaller.customer(headers, locale)
@@ -233,7 +214,7 @@ export const beginEntryPackCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const documents = yield* shownDocuments;
+  const documents = yield* passCheckoutDocuments;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
   const result: BeginEntryPackResult = yield* withWorkspaceRpcClient(
@@ -269,7 +250,7 @@ export const beginUnlimitedCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const documents = yield* shownDocuments;
+  const documents = yield* passCheckoutDocuments;
   const { buyerProfile, ...details } = input;
   const profile = yield* encodeBuyerProfile(input.locale, buyerProfile);
   const result: BeginUnlimitedResult = yield* withWorkspaceRpcClient(
@@ -308,7 +289,7 @@ export const repricePassCheckoutWithTransport = Effect.fnUntraced(function* (
     return local;
   }
   const referralCode = yield* browserReferralCode;
-  const documents = yield* shownDocuments;
+  const documents = yield* passCheckoutDocuments;
   const result: RepriceResult = yield* withWorkspaceRpcClient(
     yield* customerCaller(locale),
     preview,
@@ -340,7 +321,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     );
     return local;
   }
-  const documents = yield* shownDocuments;
+  const documents = yield* passCheckoutDocuments;
   const {
     locale,
     billing,
@@ -378,6 +359,32 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
 
 export type PassPurchaseStatusViewer = "buyer" | "site";
 
+type WirePassPurchaseStatus = typeof PassCheckoutResults.purchaseStatus.Type;
+
+export type RemotePassPurchaseStatus = WirePassPurchaseStatus & {
+  readonly recordedRefund?: Money;
+};
+
+const withRecordedRefund = (
+  reply: {
+    readonly status: WirePassPurchaseStatus;
+    readonly recordedRefund?: Money;
+  },
+  includeRecordedWithdrawal: boolean
+): RemotePassPurchaseStatus =>
+  includeRecordedWithdrawal &&
+  reply.recordedRefund !== undefined &&
+  isPassWithdrawalStatus(reply.status)
+    ? {
+        ...reply.status,
+        recordedRefund: {
+          value: reply.recordedRefund.value,
+          exponent: reply.recordedRefund.exponent,
+          currency: reply.recordedRefund.currency,
+        },
+      }
+    : reply.status;
+
 /**
  * The pass purchase status through `PassesCheckout.refreshPurchaseStatus`.
  * Refreshing it can settle a payment, which the backend leaves here to
@@ -392,6 +399,8 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
 ) {
   const headers = yield* currentRequestHeaders;
   const provider = yield* checkoutPaymentProviderMode;
+  const includeRecordedWithdrawal =
+    viewer === "site" && preview?.installed === true;
   const refresh = withWorkspaceRpcClient(
     RequestCaller.customer(headers, locale),
     preview,
@@ -400,15 +409,18 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
         orderId,
         viewer,
         provider,
+        ...(includeRecordedWithdrawal && { includeRecordedWithdrawal: true }),
       }),
     "protected-reservation"
   ).pipe(revalidateInvalidatedTagsAfterResponse);
   const first = yield* refresh;
   yield* deliverPaymentEffects(first);
-  if (first.fulfillments.length === 0) return first.status;
+  if (first.fulfillments.length === 0) {
+    return withRecordedRefund(first, includeRecordedWithdrawal);
+  }
   // The refresh settled a payment that this deployment just delivered, so
   // the status page reads the delivered purchase.
   const delivered = yield* refresh;
   yield* deliverPaymentEffects(delivered);
-  return delivered.status;
+  return withRecordedRefund(delivered, includeRecordedWithdrawal);
 });

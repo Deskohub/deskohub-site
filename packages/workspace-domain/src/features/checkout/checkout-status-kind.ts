@@ -240,3 +240,11 @@ export const checkoutStatusTraits = {
     promisesEmail: false,
   },
 } as const satisfies Record<CheckoutStatusKind, CheckoutStatusTraits>;
+/** A cancelled reservation can still represent a paid order. */
+export const hasSettledCheckoutPayment = (
+  status: CheckoutStatusKind,
+  paymentStatus?: string
+) =>
+  status === "reservation_cancelled"
+    ? paymentStatus === "paid"
+    : checkoutStatusTraits[status].paid;

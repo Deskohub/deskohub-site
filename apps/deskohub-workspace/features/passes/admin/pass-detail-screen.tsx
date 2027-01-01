@@ -51,13 +51,18 @@ export async function AdminPassDetailScreen({
 }) {
   const [{ passId }, locale] = await Promise.all([params, getRequestLocale()]);
   const detail = await loadAdminPass(passId);
+  const { actions } = detail;
   return (
     <AdminPassDetailView
       detail={detail}
       locale={locale}
-      actions={<PassAdministrationActions passId={passId} />}
+      actions={
+        actions && <PassAdministrationActions adjustment={actions.adjustment} />
+      }
       operatorAudit={
-        <PassAdministrationAudit passId={passId} locale={locale} />
+        actions && (
+          <PassAdministrationAudit audit={actions.audit} locale={locale} />
+        )
       }
     />
   );

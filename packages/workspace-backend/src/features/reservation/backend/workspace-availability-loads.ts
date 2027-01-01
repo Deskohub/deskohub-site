@@ -5,8 +5,9 @@ import type {
   TableSlotsQuery,
   WorkspaceAvailabilityQuery,
 } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
-import { Effect } from "effect";
+import { Context, Data, Effect, Layer } from "effect";
 import type { HostServiceFailure } from "../../../shared/host-service-failure";
+import type { SealedStateKeys } from "../../../shared/sealed-state-keys.service";
 import { PayState } from "../../checkout/backend/checkout/pay-state";
 import { PayableCheckout } from "../../checkout/backend/checkout/payable-checkout.service";
 import { recoverReplacementPayState } from "../../checkout/backend/checkout/replacement-pay-state";
@@ -125,6 +126,52 @@ export const loadLocalMeetingRoomUnavailableDates = Effect.fnUntraced(
   }
 );
 
+export type LocalAvailabilityServices =
+  | WorkspaceAvailabilityService
+  | PayableCheckout
+  | SealedStateKeys;
+
+class AvailabilitySetupFailure extends Data.TaggedError(
+  "AvailabilitySetupFailure"
+)<{ readonly cause: HostServiceFailure }> {}
+
+/** Only an in-process read may open the host's calendar, database and checkout.
+ * Keep their lifetime and memoization with the original request layer.
+ */
+export class LocalAvailability extends Context.Service<
+  LocalAvailability,
+  Effect.Effect<
+    Context.Context<LocalAvailabilityServices>,
+    AvailabilitySetupFailure
+  >
+>()("@deskohub/workspace-backend/LocalAvailability") {
+  static over = (
+    services: Layer.Layer<LocalAvailabilityServices, HostServiceFailure>
+  ) =>
+    Layer.fromBuildMemo<LocalAvailability, never, never>((memoMap, scope) =>
+      Effect.succeed(
+        Context.make(
+          LocalAvailability,
+          Layer.buildWithMemoMap(services, memoMap, scope).pipe(
+            Effect.mapError((cause) => new AvailabilitySetupFailure({ cause }))
+          )
+        )
+      )
+    );
+}
+
+export const readLocalAvailability = <
+  A,
+  E,
+  R extends LocalAvailabilityServices,
+>(
+  read: Effect.Effect<A, E, R>
+) =>
+  Effect.gen(function* () {
+    const sources = yield* LocalAvailability;
+    return yield* Effect.provide(read, yield* sources);
+  });
+
 type OverTransport<
   Input,
   Load extends Effect.Effect<unknown, unknown, unknown>,
@@ -133,7 +180,7 @@ type OverTransport<
 ) => Effect.Effect<
   Effect.Success<Load>,
   Effect.Error<Load> | HostServiceFailure,
-  Effect.Services<Load>
+  LocalAvailability
 >;
 
 /**
@@ -162,8 +209,10 @@ export interface WorkspaceAvailabilityLoads {
 
 /** The availability reads of a host that reads them in process. */
 export const localWorkspaceAvailabilityLoads: WorkspaceAvailabilityLoads = {
-  availability: loadLocalAvailability,
-  meetingRoomStartTimes: loadLocalMeetingRoomStartTimes,
-  tableSlots: loadLocalTableSlots,
-  meetingRoomUnavailableDates: loadLocalMeetingRoomUnavailableDates,
+  availability: (input) => readLocalAvailability(loadLocalAvailability(input)),
+  meetingRoomStartTimes: (input) =>
+    readLocalAvailability(loadLocalMeetingRoomStartTimes(input)),
+  tableSlots: (input) => readLocalAvailability(loadLocalTableSlots(input)),
+  meetingRoomUnavailableDates: (input) =>
+    readLocalAvailability(loadLocalMeetingRoomUnavailableDates(input)),
 };

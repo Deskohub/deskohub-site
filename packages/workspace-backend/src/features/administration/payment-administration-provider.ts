@@ -1,6 +1,6 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
-import { PreviewExternalProviders } from "../../shared/preview-external-providers";
+import { previewHostConfiguration } from "../../shared/preview-host-configuration";
 import { WorkerPaymentProviders } from "../../workers/payment-provider";
 import { PaymentRefundService } from "../checkout/backend/payment/payment-refund.service";
 import { PaymentRefundRepository } from "../checkout/backend/repositories/payment-refund.repository";
@@ -12,11 +12,11 @@ export const withPreviewLocalPaymentAdministration = <E, R>(
 ) =>
   Layer.unwrap(
     Effect.map(
-      Effect.serviceOption(PreviewExternalProviders),
+      Effect.context<never>(),
       (
-        preview
+        services
       ): Layer.Layer<PaymentAdministrationService, E, R | WorkspaceDatabase> =>
-        Option.isSome(preview)
+        previewHostConfiguration(services) !== undefined
           ? PaymentAdministrationService.LocalOnly
           : ordinary
     )

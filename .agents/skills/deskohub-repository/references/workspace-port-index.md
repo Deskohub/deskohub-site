@@ -10,7 +10,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 
 | Group | Operations |
 | --- | --- |
-| `Account` | `completeProfile`, `customerLink`, `deleteAccount`, `lookupAresBusiness`, `savedLocalePreference`, `updateLocalePreference`, `updateProfile` |
+| `Account` | `agentConsent`, `agentSession`, `completeProfile`, `customerLink`, `deleteAccount`, `isSignedIn`, `lookupAresBusiness`, `page`, `reservationCheckout`, `savedLocalePreference`, `updateLocalePreference`, `updateProfile` |
 | `AccountDataExport` | `availability`, `snapshot` |
 | `AdminAccess` | `createStandaloneAccessCode`, `currentAccess`, `grantAdministrator`, `listAdministrators`, `revokeAdministrator` |
 | `AdminCampaigns` | `listDiscountGroups`, `listPublishedEmails`, `runOperation` |
@@ -19,13 +19,13 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `AdminDiscounts` | `codesPage`, `customerCodeCreation`, `customerSections`, `customerVoucherCreation`, `dashboard`, `getCode`, `getVoucher`, `mutate`, `salesPage`, `vouchersPage` |
 | `AdminEmails` | `authorizeImageUpload`, `createReusableEmail`, `getReusableEmail`, `listLibrary`, `previewDraft`, `writeReusableEmail` |
 | `AdminInvoices` | `archiveInvoice`, `cancelInvoice`, `createInvoice`, `creditInvoice`, `getInvoice`, `getInvoiceBreadcrumb`, `getInvoiceCorrectiveDocumentPdf`, `getInvoiceCreationDefaults`, `getInvoicePartialCreditPdf`, `getInvoicePdf`, `getInvoicePreviewPdf`, `listInvoices`, `markInvoicePaid`, `previewInvoice`, `previewInvoiceCancellation`, `resendInvoice`, `searchInvoiceCustomers` |
-| `AdminPasses` | `changePass`, `getPass`, `listCustomerPasses`, `listHeldChanges`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `listUnreleased`, `retryWithdrawal` |
+| `AdminPasses` | `changePass`, `getAvailability`, `getPass`, `listCustomerPasses`, `listHeldChanges`, `listHeldWithdrawals`, `listPasses`, `listReservationPassLinks`, `listUnreleased`, `retryWithdrawal` |
 | `AdminPayments` | `listFioOrderMovements`, `listFioSettlementQueue`, `listOperations`, `listOrders`, `loadOperation`, `loadOrder`, `recordFioManualRefund` |
 | `AdminReservations` | `cancelReservation`, `countReservationsNeedingAttention`, `countReservationsNeedingRefund`, `exportReservations`, `findReservationId`, `getBooking`, `getBookingBreadcrumb`, `getOverview`, `getReservation`, `getReservationActivity`, `getReservationOverview`, `getReservationProduct`, `listBookings`, `listReservations`, `mutateAccess`, `restoreReservation`, `settleWithdrawal` |
 | `AnalyticsWarehouse` | `dotyposCustomers` |
 | `Avatar` | `commitUpload`, `prepareUpload`, `remove` |
 | `Capabilities` | `exchange` |
-| `Checkout` | `applyDiscountCode`, `authorizeMockPayment`, `clearDiscountCode`, `continueReservationPayment`, `decideMockPayment`, `openPayState`, `paymentReturnDestination`, `preparePayState`, `preparePaymentRetry`, `processMockPaymentWebhook`, `processNexiWebhook`, `refreshReservationStatus`, `reissuePayState`, `reopenPaymentPage`, `submitReservation` |
+| `Checkout` | `applyDiscountCode`, `authorizeMockPayment`, `clearDiscountCode`, `continueReservationPayment`, `decideMockPayment`, `openPayState`, `paymentReturnDestination`, `preparePayState`, `preparePaymentRetry`, `processMockPaymentWebhook`, `processNexiWebhook`, `refreshReservationStatus`, `reissuePayState`, `reopenPaymentPage`, `statusPage`, `submitReservation` |
 | `Contact` | `submit` |
 | `CustomerInvoices` | `correctiveDocument`, `invoice`, `list`, `partialCreditDocument` |
 | `EdgeGateway` | `forward`, `forwardStream` |
@@ -34,14 +34,14 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `Gallery` | `images` |
 | `Legal` | `analyticsPreference`, `clearMarketingManagement`, `confirmMarketingManagement`, `marketingPreferences`, `recordDeviceAnalyticsConsent`, `resolveSilentAnalyticsGrant`, `saveAnalyticsPreference`, `saveMarketingPreferences` |
 | `Mobile` | `androidRelease`, `androidReleaseVersions`, `latestAndroidRelease`, `manifest`, `publish` |
-| `Passes` | `accountEntryPacks`, `accountUnlimitedPasses`, `cancelUnlimitedAutoRenewal`, `resendEntryPackInvitation`, `resolveEntryPackGiftInvitation`, `unlimitedStartDates` |
-| `PassesCheckout` | `beginEntryPack`, `beginUnlimited`, `pay`, `refreshPurchaseStatus`, `reprice` |
+| `Passes` | `accountEntryPacks`, `accountUnlimitedPasses`, `cancelUnlimitedAutoRenewal`, `coworkBookingPasses`, `resendEntryPackInvitation`, `resolveEntryPackGiftInvitation`, `unlimitedStartDates` |
+| `PassesCheckout` | `beginEntryPack`, `beginUnlimited`, `pay`, `readPage`, `refreshPurchaseStatus`, `reprice` |
 | `Referrals` | `accountSummary`, `acknowledgeSignupNotice` |
 | `ReservationAccess` | `state`, `unlimitedState` |
 | `ReservationAvailability` | `activeReservations`, `calendarLimitations`, `faqOccupancy`, `meetingDates`, `meetingStartTimes`, `officeSeatCapacity`, `query`, `tableSlots`, `tables` |
 | `ReservationInvitees` | `add`, `resend` |
 | `ReservationInvoice` | `manage`, `state` |
-| `ReservationPricing` | `advertisement`, `calendarDefinitions`, `calendarDiscounts`, `calendarSales`, `previewCode` |
+| `ReservationPricing` | `advertisedPrices`, `advertisement`, `calendarDefinitions`, `calendarDiscounts`, `calendarSales`, `previewCode` |
 | `WebMcp` | `prepareQuote` |
 | `Withdrawals` | `quote`, `record` |
 

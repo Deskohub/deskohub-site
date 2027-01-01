@@ -1,3 +1,4 @@
+import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { CallerContext } from "./caller";
@@ -154,6 +155,32 @@ export const ReservationPromotionPreview = Schema.Struct({
   submittedCode: Schema.String,
 });
 
+/**
+ * What a page asks prices for. The API decodes each reservation with its
+ * family's own strict schema before pricing it.
+ */
+export const ReservationAdvertisedPriceRequests = Schema.Struct({
+  requests: Schema.Array(
+    Schema.Struct({
+      locale: Schema.Literals(supportedLocales),
+      submittedCode: Schema.optionalKey(Schema.NonEmptyString),
+      reservation: Schema.JsonObject,
+    })
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+});
+
+/** One answer per request, in its order; null when that price is unavailable. */
+const AdvertisedPrices = Schema.Array(
+  Schema.NullOr(
+    Schema.Struct({
+      kind: Schema.Literals(["cowork", "meeting-room", "office", "table"]),
+      advertisedPriceToken: Schema.NonEmptyString,
+      quote: Schema.JsonObject,
+      summary: Schema.JsonObject,
+    })
+  )
+);
+
 export class ReservationPricingUnavailable extends Schema.TaggedError<ReservationPricingUnavailable>()(
   "ReservationPricingUnavailable",
   {}
@@ -191,6 +218,11 @@ export class ReservationPricingRpcs extends RpcGroup.make(
   Rpc.make("ReservationPricing.calendarDiscounts", {
     payload: Schema.Struct({ bookingDate: date }),
     success: CalendarDiscountSource,
+    error: ReservationPricingUnavailable,
+  }),
+  Rpc.make("ReservationPricing.advertisedPrices", {
+    payload: ReservationAdvertisedPriceRequests,
+    success: AdvertisedPrices,
     error: ReservationPricingUnavailable,
   })
 ).middleware(CallerContext) {}

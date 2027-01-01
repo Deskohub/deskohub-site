@@ -4,6 +4,7 @@ import type {
 } from "@deskohub/analytics-posthog/identifiers";
 import { temporalInstantToDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Effect, Layer, Predicate, Schema } from "effect";
+import { previewHostConfiguration } from "../../preview-host-configuration";
 
 /** A server event as PostHog receives it, before the SDK's own fields. */
 export interface AnalyticsEventMessage {
@@ -26,16 +27,25 @@ export class AnalyticsEventDelivery extends Context.Service<
   AnalyticsEventDelivery,
   IAnalyticsEventDelivery
 >()("@deskohub-workspace/analytics/AnalyticsEventDelivery") {
+  /** Drops every server event without touching the process's capture client. */
+  static Discarding = Layer.sync(this, () => discardingDelivery);
+
   /**
    * Queues events on the process's PostHog capture client, which `connect`
-   * creates on first use, or drops them when `connect` returns none because
-   * PostHog isn't configured.
+   * creates on first use, or drops them on installed preview hosts and when
+   * `connect` returns none because PostHog isn't configured.
    */
   static layer = (connect: () => AnalyticsCaptureClient | undefined) =>
-    Layer.sync(this, () => {
-      const client = processCaptureClient(connect);
-      return client ? makePostHogEventDelivery(client) : discardingDelivery;
-    });
+    Layer.effect(
+      this,
+      Effect.map(Effect.context<never>(), (services) => {
+        if (previewHostConfiguration(services) !== undefined) {
+          return discardingDelivery;
+        }
+        const client = processCaptureClient(connect);
+        return client ? makePostHogEventDelivery(client) : discardingDelivery;
+      })
+    );
 }
 
 /** The event a `posthog-node` client's `capture` receives. */
@@ -92,7 +102,7 @@ export const makePostHogEventDelivery = (
     ),
 });
 
-/** Without a PostHog project, server events go nowhere. */
+/** Without a PostHog project, or on an installed preview, server events go nowhere. */
 const discardingDelivery: IAnalyticsEventDelivery = {
   send: () => Effect.void,
 };
@@ -103,24 +113,29 @@ const serverAnalyticsFlushTimeout = "2 seconds";
  * Sends the events the process's capture client still holds, within the
  * post-response deadline. Runs with the telemetry flush every Workspace run
  * gets: after the response, or before a task or work that already runs after
- * the response settles. Never fails: the client logs a failed delivery, and
- * an overdue flush is logged here.
+ * the response settles. Installed preview hosts discard server events and
+ * never flush the process's ordinary capture client. Never fails: the client
+ * logs a failed delivery, and an overdue flush is logged here.
  */
-export const flushServerAnalytics: Effect.Effect<void> = Effect.suspend(() => {
-  const client = existingCaptureClient();
-  if (!client) return Effect.void;
-  return Effect.tryPromise(() => client.flush()).pipe(
-    Effect.timeoutOrElse({
-      duration: serverAnalyticsFlushTimeout,
-      orElse: () =>
-        Effect.logWarning(
-          "Server analytics flush exceeded its post-response deadline"
-        ),
-    }),
-    // The client's error listener reports delivery failures.
-    Effect.ignore
-  );
-});
+export const flushServerAnalytics: Effect.Effect<void> = Effect.flatMap(
+  Effect.context<never>(),
+  (services) => {
+    if (previewHostConfiguration(services) !== undefined) return Effect.void;
+    const client = existingCaptureClient();
+    if (!client) return Effect.void;
+    return Effect.tryPromise(() => client.flush()).pipe(
+      Effect.timeoutOrElse({
+        duration: serverAnalyticsFlushTimeout,
+        orElse: () =>
+          Effect.logWarning(
+            "Server analytics flush exceeded its post-response deadline"
+          ),
+      }),
+      // The client's error listener reports delivery failures.
+      Effect.ignore
+    );
+  }
+);
 
 /** Whether the running effect's caller flushes once it ends. */
 const FlushedAtEnd = Context.Reference<boolean>(

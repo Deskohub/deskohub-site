@@ -1,5 +1,9 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
-import { deploymentStageSchema } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
+import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  type DeploymentStage,
+  deploymentStageSchema,
+} from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { authGatewayScreeningHeader } from "@deskohub/workspace-rpc";
 import {
@@ -18,6 +22,7 @@ import { WorkspaceDatabase } from "../../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { drizzleAuthTables } from "../../../db/schema/auth";
 import { currentRequestHeaders } from "../../../shared/backend/workspace-request-context";
+import { containerWebHandlerHost } from "../../../shared/container-web-handler";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../../feature-flags/backend/standalone-feature-flag-sources";
 import { AnalyticsConsentLedger } from "../../legal/backend/analytics-consent-ledger";
@@ -41,8 +46,9 @@ import {
   isSignInCodeReleased,
 } from "./auth-release-headers";
 import { parseBetterAuthSecrets } from "./auth-secrets";
-import { makeWorkspaceAuth } from "./auth-server";
+import { makeWorkspaceAuth, type WorkspaceAuthConfig } from "./auth-server";
 import { containerSendMagicLink } from "./container-magic-link";
+import { onSignInHost } from "./container-sign-in";
 import { AccountDeletionAuthority } from "./delete-account-endpoint";
 import { resolveGoogleSignInConfiguration } from "./google-sign-in-configuration";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
@@ -129,6 +135,72 @@ class AuthScreeningRefused extends Data.TaggedError("AuthScreeningRefused") {}
 
 const authConfigurationInvalid = () => new ContainerAuthConfigurationInvalid();
 
+// Better Auth callbacks run outside the originating Effect fiber. Share
+// only the container services, never its caller, headers or active span.
+const authHost = Effect.gen(function* () {
+  const host = yield* containerWebHandlerHost;
+  const database = yield* WorkspaceDatabase;
+  return Layer.mergeAll(
+    host.layer,
+    host.configuration,
+    Layer.succeed(WorkspaceDatabase, database)
+  );
+});
+
+export const makeContainerDeleteAccount = Effect.fnUntraced(function* (
+  deletion: Layer.Layer<
+    CustomerAccountDeletionService,
+    unknown,
+    WorkspaceDatabase | WorkspaceDatabaseAdvisoryLock
+  > = containerAccountDeletion
+) {
+  const environment = Layer.merge(
+    yield* authHost,
+    Layer.succeed(
+      WorkspaceDatabaseAdvisoryLock,
+      yield* WorkspaceDatabaseAdvisoryLock
+    )
+  );
+  const request = (accountId: CustomerAccountId) =>
+    Effect.flatMap(CustomerAccountDeletionService, (service) =>
+      service.requestDeletion(accountId)
+    ).pipe(Effect.provide(deletion));
+  return (accountId: CustomerAccountId) =>
+    request(accountId).pipe(
+      Effect.tapCause(() =>
+        Effect.logWarning("Workspace account deletion hook failed", {
+          code: "account.deletion.provider-expiration",
+        })
+      ),
+      Effect.withSpan("account.deletion.provider-expiration", { root: true }),
+      Effect.provide(environment)
+    );
+});
+
+export const makeContainerSignIn = Effect.fnUntraced(function* (
+  stage: DeploymentStage
+) {
+  const environment = yield* authHost;
+  const ledger = AnalyticsConsentLedger.Default.pipe(
+    Layer.provide(StandaloneFeatureFlagSourcesLayer)
+  );
+  const mirrorAnalyticsConsent: WorkspaceAuthConfig["mirrorAnalyticsConsent"] =
+    (input) =>
+      mirrorDeviceAnalyticsConsent({
+        ...input,
+        source: "sign_in_mirror",
+      }).pipe(
+        Effect.asVoid,
+        Effect.provide(ledger),
+        onSignInHost(stage),
+        Effect.provide(environment)
+      );
+  return {
+    sendMagicLink: containerSendMagicLink(environment, runEffect, stage),
+    mirrorAnalyticsConsent,
+  };
+});
+
 export const ContainerAuthLive = Layer.effectContext(
   Effect.gen(function* () {
     const configuredOrigin = yield* Config.option(
@@ -201,16 +273,9 @@ export const ContainerAuthLive = Layer.effectContext(
 
     const database = yield* WorkspaceDatabase;
     const lock = yield* WorkspaceDatabaseAdvisoryLock;
+    const deleteAccount = yield* makeContainerDeleteAccount();
+    const signIn = yield* makeContainerSignIn(stage);
     const pool = yield* acquireContainerAuthDatabasePool(config.databaseUrl);
-
-    const analyticsConsentLedger = AnalyticsConsentLedger.Default.pipe(
-      Layer.provide(
-        Layer.merge(
-          Layer.succeed(WorkspaceDatabase, database),
-          StandaloneFeatureFlagSourcesLayer
-        )
-      )
-    );
 
     const auth = makeWorkspaceAuth({
       database: drizzleAdapter(makeAuthDatabase(pool), {
@@ -229,7 +294,7 @@ export const ContainerAuthLive = Layer.effectContext(
       reviewAccountCredentials: reviewAccounts ?? [],
       googleSignIn:
         googleSignIn.kind === "enabled" ? googleSignIn.credentials : undefined,
-      sendMagicLink: containerSendMagicLink(database, runEffect, stage),
+      ...signIn,
       runEffect,
       runEffectOrElse,
       verifySignIn: (headers) =>
@@ -249,31 +314,7 @@ export const ContainerAuthLive = Layer.effectContext(
         Layer.provide(Layer.succeed(WorkspaceDatabase, database)),
         Layer.provideMerge(Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock))
       ),
-      mirrorAnalyticsConsent: (input) =>
-        mirrorDeviceAnalyticsConsent({
-          ...input,
-          source: "sign_in_mirror",
-        }).pipe(Effect.asVoid, Effect.provide(analyticsConsentLedger)),
-      deleteAccount: (accountId) =>
-        Effect.flatMap(CustomerAccountDeletionService, (deletion) =>
-          deletion.requestDeletion(accountId)
-        ).pipe(
-          Effect.provide(
-            containerAccountDeletion.pipe(
-              Layer.provide(
-                Layer.merge(
-                  Layer.succeed(WorkspaceDatabase, database),
-                  Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock)
-                )
-              )
-            )
-          ),
-          Effect.tapCause(() =>
-            Effect.logWarning("Workspace account deletion hook failed", {
-              code: "account.deletion.provider-expiration",
-            })
-          )
-        ),
+      deleteAccount,
     });
 
     const clientDirectory = yield* CustomerAgentClientDirectory.pipe(

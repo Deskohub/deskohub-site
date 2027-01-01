@@ -5,9 +5,11 @@ import {
   CustomerInvoicesUnavailable,
   customerInvoiceRecordFormatHeader,
   extendedCustomerInvoiceRecordFormat,
+  RequireCustomerInvoiceHost,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
+import { onPreviewCustomerApi } from "../../shared/preview-external-providers";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import {
   type CorrectiveDocument,
@@ -21,6 +23,7 @@ import {
   legacyInvoiceRecordSchema,
   toLegacyInvoiceRecord,
 } from "../accounting/invoice-record-schema";
+import { paymentHostConfiguration } from "../checkout/checkout-payment-lookup";
 import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
 import {
   type CustomerInvoiceLoadFailureCode,
@@ -125,6 +128,24 @@ const encodeCorrectiveDocument = (
     )
   );
 
+const customerInvoiceHost = Layer.succeed(RequireCustomerInvoiceHost, (call) =>
+  paymentHostConfiguration.pipe(
+    Effect.tap((configuration) =>
+      configuration === undefined
+        ? Effect.void
+        : onPreviewCustomerApi(Effect.void)
+    ),
+    answerFailure(
+      () => new CustomerInvoicesLoadFailed({ code: "account.authority" })
+    ),
+    Effect.flatMap((configuration) =>
+      configuration === undefined
+        ? call
+        : call.pipe(Effect.provide(configuration))
+    )
+  )
+);
+
 export const CustomerInvoicesRpcHandlers = CustomerInvoicesRpcs.toLayer(
   CustomerInvoicesRpcs.of({
     "CustomerInvoices.list": (_payload, { headers }) => {
@@ -173,4 +194,4 @@ export const CustomerInvoicesRpcHandlers = CustomerInvoicesRpcs.toLayer(
         orDocumentRefusal
       ),
   })
-);
+).pipe(Layer.merge(customerInvoiceHost));

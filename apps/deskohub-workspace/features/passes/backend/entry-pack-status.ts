@@ -4,6 +4,7 @@ import {
   type EntryPackStatus,
   loadEntryPackStatus,
 } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -18,12 +19,19 @@ import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { loadPassPurchaseStatusRemotely } from "./pass-checkout-transport.server";
+import {
+  loadPassPurchaseStatusRemotely,
+  type RemotePassPurchaseStatus,
+} from "./pass-checkout-transport.server";
 
 type WirePassPurchaseStatus = typeof PassCheckoutResults.purchaseStatus.Type;
 
+export type EntryPackStatusPage = EntryPackStatus & {
+  readonly recordedRefund?: Money;
+};
+
 /** A status the backend sent, typed as this deployment reads its own. */
-const fromWire = (status: WirePassPurchaseStatus): EntryPackStatus => {
+const fromWireStatus = (status: WirePassPurchaseStatus): EntryPackStatus => {
   if (!("orderId" in status)) return status;
   const orderId = orderIdSchema.make(status.orderId);
   switch (status.status) {
@@ -87,6 +95,13 @@ const fromWire = (status: WirePassPurchaseStatus): EntryPackStatus => {
   }
 };
 
+const fromWire = (status: RemotePassPurchaseStatus): EntryPackStatusPage => {
+  const domain = fromWireStatus(status);
+  return status.recordedRefund !== undefined
+    ? { ...domain, recordedRefund: status.recordedRefund }
+    : domain;
+};
+
 /**
  * The pass purchase status page's status, on this deployment or through
  * `PassesCheckout.refreshPurchaseStatus`, which may settle its payment.
@@ -97,7 +112,9 @@ export const loadEntryPackStatusPage = Effect.fn(
   function* (orderId: OrderId, _requestHeaders: Headers, locale: Locale) {
     const { transport, preview } = yield* passesBackend;
     if (transport === "local") {
-      return yield* loadEntryPackStatus(orderId).pipe(
+      const local: EntryPackStatusPage = yield* loadEntryPackStatus(
+        orderId
+      ).pipe(
         Effect.provide(
           Layer.mergeAll(
             WorkspaceDatabase.Default,
@@ -107,6 +124,7 @@ export const loadEntryPackStatusPage = Effect.fn(
           ).pipe(Layer.provide(VercelQueuePublisher))
         )
       );
+      return local;
     }
     const status = yield* loadPassPurchaseStatusRemotely(
       orderId,

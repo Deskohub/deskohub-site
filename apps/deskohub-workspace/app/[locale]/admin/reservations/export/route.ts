@@ -15,6 +15,11 @@ export const maxDuration = 300;
 
 const exportReservations = defineAdministrationListExportRoute({
   columns: getAdministrationReservationExportColumns,
+  // The paired API decides whether to include pass days in both the list and the export.
+  installed: (client, params) =>
+    client.exportAdministrationReservations(
+      reservationListQuery.parseExport(params)
+    ),
   name: "reservations",
   rows: Effect.fnUntraced(function* (params, locale) {
     const includePassDays = yield* CoworkPassesReleaseGate.isOpen.pipe(

@@ -10,6 +10,7 @@ import { defineAdministrationAction } from "@/features/administrators/server/adm
 import { AdministratorUnauthorizedError } from "@/features/administrators/server/administrator-authorization.server";
 import type { Locale } from "@/features/i18n";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import {
   type CreateStandaloneAccessCodeInput,
   createStandaloneAccessCodeInputSchema,
@@ -54,6 +55,14 @@ const createStandaloneAccessCodeLocally = Effect.fn(
   );
 });
 
+const createStandaloneAccessCodeRemotely = (
+  client: Pick<WorkspaceRpcClient, "createStandaloneAccessCode">,
+  input: CreateStandaloneAccessCodeInput
+) =>
+  client
+    .createStandaloneAccessCode(input)
+    .pipe(Effect.map(({ result }) => result));
+
 const refusedAdministrator = () =>
   Effect.fail(
     new AdministratorUnauthorizedError({
@@ -76,8 +85,7 @@ const createStandaloneAccessCodeWorkflow = (
       Effect.provide(StandaloneAccessCodeAdministration.Live)
     ),
     (client) =>
-      client.createStandaloneAccessCode(input).pipe(
-        Effect.map(({ result }) => result),
+      createStandaloneAccessCodeRemotely(client, input).pipe(
         Effect.catchTags({
           CallerUnauthenticated: refusedAdministrator,
           CallerForbidden: refusedAdministrator,
@@ -98,6 +106,8 @@ const createStandaloneAccessCodeAction = defineAdministrationAction(
     },
     fallback: m.accessCodesCreateFailed,
     capabilities: Layer.empty,
+    installed: (input, _context, client) =>
+      createStandaloneAccessCodeRemotely(client, input),
     publicFailure: (cause, locale) => {
       if (Predicate.isTagged(cause, "AdministratorUnauthorizedError"))
         return m.accessCodesAuthenticationRequired({}, { locale });

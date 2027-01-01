@@ -24,6 +24,7 @@ import {
 import {
   bindingFor,
   configured,
+  observingConfig,
   runtimeFor,
   runtimeSettingsFor,
   type Settings,
@@ -43,6 +44,7 @@ import {
   refusedCheckoutProviders,
   withNexiCredentials,
 } from "./checkout-payment-host.test-utils";
+import { hostPaymentProvider } from "./checkout-payment-lookup";
 import {
   checkoutPaymentMode,
   getProviderRuntime,
@@ -393,6 +395,45 @@ test("installed checkout and RPC payment attempts stay on the host's mock provid
     )
   ).toEqual(["nexi", "mock"]);
 });
+
+test.each([
+  ["preview", "xpaysandbox.nexigroup.com", true],
+  ["preview", "xpaysandbox.nexigroup.com.example.test", false],
+  ["production", "xpaysandbox.nexigroup.com", false],
+] as const)(
+  "%s pass setup loads Nexi on demand and validates currency overrides for %s",
+  async (stage, hostname, currencyAllowed) => {
+    const { layer, observedConfigKeys } = observingConfig({
+      WORKSPACE_DEPLOYMENT_STAGE: stage,
+      NEXI_API_ORIGIN: `https://${hostname}`,
+      NEXI_CHECKOUT_CURRENCY_OVERRIDE: "invalid",
+    });
+    await Effect.gen(function* () {
+      const runtime = yield* getProviderRuntime(hostPaymentProvider);
+      const providers = yield* Effect.provide(
+        Effect.service(PaymentProviders),
+        runtime.providers
+      );
+      expect(providers.activeProviders).toEqual(["nexi"]);
+      expect(observedConfigKeys.has("NEXI_API_ORIGIN")).toBe(false);
+      const failure = yield* Effect.flip(
+        providers.forAttempt("nexi").lookup({
+          providerOrderId: "previous-order",
+          correlationId: "previous-attempt",
+        })
+      );
+      expect(failure._tag).toBe("PaymentProviderError");
+      expect(observedConfigKeys.has("NEXI_CHECKOUT_CURRENCY_OVERRIDE")).toBe(
+        currencyAllowed
+      );
+      // The invalid sandbox override stops a lookup before it can request an API key.
+      expect(observedConfigKeys.has("NEXI_API_KEY")).toBe(!currencyAllowed);
+    }).pipe(
+      Effect.provide(Layer.merge(unusedWorkspaceDatabase, layer)),
+      Effect.runPromise
+    );
+  }
+);
 
 test("ordinary refund and recovery reads keep the providers for their stage", async () => {
   const database = await makeRecordingWorkspaceDatabase();

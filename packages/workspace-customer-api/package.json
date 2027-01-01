@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./account-read-model": "./src/account-read-model.ts",
+    "./customer-booking-selection": "./src/customer-booking-selection.ts",
     "./client": "./src/client.ts",
     "./mobile-version": "./src/mobile-version.ts",
     "./consent-banner": "./src/consent-banner.ts",

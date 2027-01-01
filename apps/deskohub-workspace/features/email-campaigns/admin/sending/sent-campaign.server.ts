@@ -2,39 +2,41 @@ import "server-only";
 
 import { Effect } from "effect";
 import { cache } from "react";
-import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type { CampaignId } from "../../campaign-identifiers";
 import {
-  campaignOperationCapabilities,
-  invokeCampaignOperation,
-} from "../campaign-operation-query.server";
+  type CampaignPageInvoker,
+  isInstalledOperationNotFound,
+  runCampaignPage,
+} from "../installed-campaigns.server";
 
-const sentCampaign = Effect.fn("loadSentCampaign")(function* (
+const sentCampaign = <R>(
+  invoke: CampaignPageInvoker<R>,
   campaignId: CampaignId
-) {
-  const { send } = yield* invokeCampaignOperation("getCampaignSendStatus", {
-    campaignId,
-  });
-  const audienceTitle =
-    send?.audienceId == null
-      ? null
-      : yield* invokeCampaignOperation("getCampaignAudience", {
-          audienceId: send.audienceId,
-        }).pipe(
-          Effect.map((audience): string | null => audience.title),
-          Effect.catchTag("OperationNotFound", () => Effect.succeed(null))
-        );
-  return { send, audienceTitle };
-});
+) =>
+  Effect.gen(function* () {
+    const { send } = yield* invoke("getCampaignSendStatus", {
+      campaignId,
+    });
+    const audienceTitle =
+      send?.audienceId == null
+        ? null
+        : yield* invoke("getCampaignAudience", {
+            audienceId: send.audienceId,
+          }).pipe(
+            Effect.map((audience): string | null => audience.title),
+            Effect.catchIf(isInstalledOperationNotFound, () =>
+              Effect.succeed(null)
+            )
+          );
+    return { send, audienceTitle };
+  }).pipe(Effect.withSpan("loadSentCampaign"));
 
 /**
  * The campaign's send status and the current title of the audience it
  * snapshotted.
  */
 export const loadSentCampaign = cache((campaignId: CampaignId) =>
-  runAdministrationPage(
-    "email-campaigns.admin.load-sent-campaign",
-    sentCampaign(campaignId),
-    campaignOperationCapabilities
+  runCampaignPage("email-campaigns.admin.load-sent-campaign", (invoke) =>
+    sentCampaign(invoke, campaignId)
   )
 );

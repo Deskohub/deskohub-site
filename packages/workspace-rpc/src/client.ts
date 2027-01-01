@@ -26,6 +26,11 @@ import type {
   AccountProfileUpdateRequest,
 } from "./account";
 import type {
+  AccountAgentConsentRequest,
+  AccountPageRequest,
+  ReservationCheckoutAccountRequest,
+} from "./account-page";
+import type {
   GrantAdministratorRequest,
   RevokeAdministratorRequest,
 } from "./admin-access/administrator-roster";
@@ -97,6 +102,7 @@ import { InvalidCallerHeaders } from "./caller";
 import type { CapabilityExchange } from "./capabilities";
 import type {
   ApplyCheckoutDiscountCodeRequest,
+  CheckoutStatusPageRequest,
   ClearCheckoutDiscountCodeRequest,
   ContinueReservationPaymentRequest,
   MockPaymentCapability,
@@ -138,6 +144,7 @@ import type {
 } from "./legal";
 import type { MobileManifestRequest, MobilePublishRequest } from "./mobile";
 import type {
+  CoworkBookingPassesRequest,
   EntryPackGiftInvitationRequest,
   PassOrderRequest,
   UnlimitedStartDatesRequest,
@@ -159,6 +166,7 @@ import type {
   ReservationInvoiceStateRequest,
 } from "./reservation-invoice";
 import type {
+  ReservationAdvertisedPriceRequests,
   ReservationAdvertisement,
   ReservationPromotionPreview,
 } from "./reservation-pricing";
@@ -440,6 +448,8 @@ const withBackendFailures = <A, E, R>(
 export const makeWorkspaceRpcClient = () =>
   RpcClient.make(WorkspaceRpcs, { flatten: true }).pipe(
     Effect.map((client) => ({
+      coworkBookingPasses: (payload: typeof CoworkBookingPassesRequest.Type) =>
+        withBackendFailures(client("Passes.coworkBookingPasses", payload)),
       accountEntryPacks: () =>
         withBackendFailures(client("Passes.accountEntryPacks", {})),
       accountUnlimitedPasses: () =>
@@ -461,6 +471,9 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("Passes.cancelUnlimitedAutoRenewal", payload)
         ),
+      readPassCheckoutPage: (
+        payload: typeof PassCheckoutRequests.readPage.Type
+      ) => withBackendFailures(client("PassesCheckout.readPage", payload)),
       beginEntryPackCheckout: (
         payload: typeof PassCheckoutRequests.beginEntryPack.Type
       ) =>
@@ -478,6 +491,7 @@ export const makeWorkspaceRpcClient = () =>
         readonly orderId: string;
         readonly viewer: "buyer" | "site";
         readonly provider: "nexi" | "mock" | "fallback";
+        readonly includeRecordedWithdrawal?: true;
       }) =>
         withBackendFailures(
           client("PassesCheckout.refreshPurchaseStatus", payload)
@@ -707,6 +721,8 @@ export const makeWorkspaceRpcClient = () =>
         payload: typeof AdminReservationAccessMutationRequest.Type
       ) =>
         withBackendFailures(client("AdminReservations.mutateAccess", payload)),
+      administrationPassesOpen: () =>
+        withBackendFailures(client("AdminPasses.getAvailability", undefined)),
       listAdministrationPasses: (payload: typeof AdminPassListRequest.Type) =>
         withBackendFailures(client("AdminPasses.listPasses", payload)),
       getAdministrationPass: (payload: typeof AdminPassRequest.Type) =>
@@ -838,6 +854,17 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.customerLink", undefined)),
       accountSavedLocalePreference: () =>
         withBackendFailures(client("Account.savedLocalePreference", undefined)),
+      reservationCheckoutAccount: (
+        payload: typeof ReservationCheckoutAccountRequest.Type
+      ) => withBackendFailures(client("Account.reservationCheckout", payload)),
+      accountPage: (payload: typeof AccountPageRequest.Type) =>
+        withBackendFailures(client("Account.page", payload)),
+      accountAgentSession: () =>
+        withBackendFailures(client("Account.agentSession", undefined)),
+      accountAgentConsent: (payload: typeof AccountAgentConsentRequest.Type) =>
+        withBackendFailures(client("Account.agentConsent", payload)),
+      accountIsSignedIn: () =>
+        withBackendFailures(client("Account.isSignedIn", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
         withBackendFailures(client("AdminCli.describeApproval", payload)),
       approveCliAuthentication: (
@@ -905,6 +932,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("AdminAccess.createStandaloneAccessCode", payload)
         ),
+      checkoutStatusPage: (payload: typeof CheckoutStatusPageRequest.Type) =>
+        withBackendFailures(client("Checkout.statusPage", payload)),
       refreshReservationStatus: (
         payload: typeof RefreshReservationStatusRequest.Type
       ) =>
@@ -1061,6 +1090,12 @@ export const makeWorkspaceRpcClient = () =>
       calendarDiscounts: (payload: { readonly bookingDate: string }) =>
         withBackendFailures(
           client("ReservationPricing.calendarDiscounts", payload)
+        ),
+      advertisedPrices: (
+        payload: typeof ReservationAdvertisedPriceRequests.Type
+      ) =>
+        withBackendFailures(
+          client("ReservationPricing.advertisedPrices", payload)
         ),
       forward: (payload: typeof HttpExchangeRequest.Type) =>
         withBackendFailures(client("EdgeGateway.forward", payload)),

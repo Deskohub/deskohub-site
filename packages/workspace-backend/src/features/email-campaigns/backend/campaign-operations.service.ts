@@ -21,10 +21,17 @@ import {
   type CampaignOperationCause,
   toOperationError,
 } from "@deskohub/workspace-domain/features/email-campaigns/backend/campaign-operation-errors";
+import {
+  installedCampaignOperationRefused,
+  isInstalledCampaignOperationAllowed,
+} from "@deskohub/workspace-domain/features/email-campaigns/installed-campaign-operations";
 import { campaignContentLocaleOrder } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "../../../db/database.service";
 import type { CampaignRow } from "../../../db/schema";
+import type { QueuePublisher } from "../../../shared/backend/queue/queue-publisher";
+import { configurationSourceError } from "../../../shared/env/inherited-configuration";
+import { previewHostConfiguration } from "../../../shared/preview-host-configuration";
 import {
   type AdministrationOperationPort,
   makeAdministrationOperationPort,
@@ -97,6 +104,29 @@ export type ICampaignOperations = AdministrationOperationPort<
   CampaignOperationResults
 >;
 
+/**
+ * An installed preview never sends: every sending operation is refused before
+ * it issues a code, freezes recipients or queues a delivery.
+ */
+const hostCampaignSending = Layer.unwrap(
+  Effect.map(
+    Effect.context<never>(),
+    (services): Layer.Layer<CampaignSendService, never, QueuePublisher> =>
+      previewHostConfiguration(services) === undefined
+        ? CampaignSendService.Live
+        : CampaignSendService.perOperation(
+            Layer.effect(
+              CampaignSendService,
+              Effect.fail(
+                configurationSourceError(
+                  "Campaign sending is disabled on an installed preview."
+                )
+              )
+            )
+          )
+  )
+);
+
 /** The single port the admin UI, `/api/v1/cli` and future adapters call. */
 export class CampaignOperations extends Context.Service<
   CampaignOperations,
@@ -105,11 +135,23 @@ export class CampaignOperations extends Context.Service<
   static Default = Layer.effect(
     this,
     Effect.gen(function* () {
+      const installed =
+        previewHostConfiguration(yield* Effect.context<never>()) !== undefined;
       const handlers: CampaignOperationHandlers =
         yield* makeCampaignOperationHandlers;
       return yield* makeAdministrationOperationPort({
         group: "CampaignOperations",
         operations: campaignOperations,
+        checkAvailability: (operation) =>
+          isInstalledCampaignOperationAllowed(operation)
+            ? Effect.void
+            : Effect.context<never>().pipe(
+                Effect.flatMap((context) =>
+                  installed || previewHostConfiguration(context) !== undefined
+                    ? Effect.fail(installedCampaignOperationRefused(operation))
+                    : Effect.void
+                )
+              ),
         handlers,
         ledger: OperationRequestLedger,
         toOperationError,
@@ -123,8 +165,8 @@ export class CampaignOperations extends Context.Service<
         AccountRoleGrants.Live,
         CampaignAudienceService.Live,
         CampaignService.Live,
-        CampaignRecipientService.Live,
-        CampaignSendService.Live,
+        CampaignRecipientService.OnDemand,
+        hostCampaignSending,
         CampaignSendStatusService.Live,
         AutomationLifecycle.Live,
         AutomationDryRun.Live,

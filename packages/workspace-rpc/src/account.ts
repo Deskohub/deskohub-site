@@ -229,5 +229,13 @@ export class AccountRpcs extends RpcGroup.make(
   Rpc.make("Account.savedLocalePreference", {
     success: Schema.NullOr(Schema.Literals(supportedLocales)),
     error: AccountAccessRefused,
+  }),
+  // Whether the current request carries a usable verified customer session.
+  // Pending deletion and review sessions answer true, matching the website's
+  // local check; guests, unverified emails, and failed session reads answer
+  // false without carrying any personal data or grants.
+  Rpc.make("Account.isSignedIn", {
+    success: Schema.Boolean,
+    error: AccountAccessRefused,
   })
 ).middleware(CallerContext) {}

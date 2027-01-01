@@ -70,14 +70,18 @@ test("the verified API and its worker publish only into their PR, through to fro
         expect(await other.deliver(callback, { rewriteRoute: true })).toBe(401);
         expect(await own.deliver(callback)).toBe(204);
         expect(await other.receive(own.lastCallback(other.origin))).toBe(401);
-        expect(own.expired).toEqual(["tag:workspace-availability-tables"]);
+        expect(own.expired).toEqual([
+          "tag:workspace-availability-reservations",
+        ]);
         expect(own.minted).toEqual([own.origin]);
         expect(own.sent).toEqual([
           `${own.origin}/api/internal/cache-invalidations`,
         ]);
         expect(own.pending).toEqual([]);
+        expect(own.application.paidRuns).toEqual([own.orderId]);
+        expect(own.application.paidLookups).toEqual([own.orderId]);
         expect(own.deliveries).toEqual([
-          { topic: paid, mode: "preview", payload: { marker: own.generation } },
+          { topic: paid, mode: "preview", payload: { orderId: own.orderId } },
         ]);
       }
       expect(first.expired).toEqual(second.expired);

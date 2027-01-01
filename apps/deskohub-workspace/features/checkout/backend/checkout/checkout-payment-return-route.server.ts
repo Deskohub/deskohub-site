@@ -16,7 +16,15 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import { publicUrl } from "@/shared/deployment/public-origin";
-import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  activeScopedPreviewRedirect,
+  type ScopedPreviewRedirect,
+  scopedReservationStatusUrl,
+} from "@/shared/rpc/preview-frontend-redirect.server";
+import {
+  checkoutBackend,
+  failPreviewBackend,
+} from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
   withWorkspaceRpcClient,
@@ -96,6 +104,32 @@ const findLocalPaymentReturnAppDestination: LocalAppDestinationLookup<never> = (
     )
   );
 
+const scopedUnavailableResponse = () =>
+  new NextResponse(null, {
+    status: 503,
+    headers: {
+      "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+
+const confirmScopedOrigin = Effect.fn(
+  "checkout.paymentReturn.confirmScopedOrigin"
+)(function* (initial: Option.Option<ScopedPreviewRedirect>) {
+  if (Option.isSome(initial)) {
+    const current = yield* activeScopedPreviewRedirect(initial.value.binding);
+    if (Option.isNone(current)) {
+      return yield* failPreviewBackend({ reason: "authorization" });
+    }
+    return Option.some(current.value.origin);
+  }
+  const current = yield* activeScopedPreviewRedirect();
+  if (Option.isSome(current)) {
+    return yield* failPreviewBackend({ reason: "authorization" });
+  }
+  return Option.none<URL>();
+});
+
 /**
  * The app screen the return goes to, when its order names one. Any failure,
  * transport included, returns to the site's status page, which works in any
@@ -128,30 +162,45 @@ const findAppDestination = Effect.fn("checkout.paymentReturn.appDestination")(
 
 const redirectCheckoutPaymentReturn = Effect.fn(
   "checkout.redirectCheckoutPaymentReturn"
-)(function* <R>(
-  request: Request,
-  input: CheckoutPaymentReturn,
-  findLocal: LocalAppDestinationLookup<R>
-) {
-  const appDestination = yield* findAppDestination(input, findLocal);
-  // Provider returns may lack cookies; the status page owns authorization and reconciliation.
-  const response = NextResponse.redirect(
-    Option.getOrElse(appDestination, () =>
-      publicUrl(
-        getReservationStatusPath({
-          locale: input.locale,
-          orderId: input.orderId,
-          outcome: input.outcome,
-          setBypassCookie: true,
-        }),
-        request.url
-      )
-    )
-  );
-  response.headers.set("Cache-Control", "private, no-store");
-  response.headers.set("Referrer-Policy", "no-referrer");
-  return response;
-});
+)(
+  function* <R>(
+    request: Request,
+    input: CheckoutPaymentReturn,
+    findLocal: LocalAppDestinationLookup<R>
+  ) {
+    const initialScope = yield* activeScopedPreviewRedirect();
+    const appDestination = yield* findAppDestination(input, findLocal);
+    const scopedOrigin = yield* confirmScopedOrigin(initialScope);
+    const destination = Option.getOrElse(appDestination, () =>
+      Option.match(scopedOrigin, {
+        onSome: (origin) =>
+          scopedReservationStatusUrl(origin, {
+            locale: input.locale,
+            orderId: input.orderId,
+            outcome: input.outcome,
+          }),
+        onNone: () =>
+          publicUrl(
+            getReservationStatusPath({
+              locale: input.locale,
+              orderId: input.orderId,
+              outcome: input.outcome,
+              setBypassCookie: true,
+            }),
+            request.url
+          ),
+      })
+    );
+    // Provider returns may lack cookies; the status page owns authorization and reconciliation.
+    const response = NextResponse.redirect(destination);
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    return response;
+  },
+  Effect.catchTag("PreviewBackendUnavailable", () =>
+    Effect.succeed(scopedUnavailableResponse())
+  )
+);
 
 const respondToCheckoutPaymentReturn = <R>(
   request: Request,

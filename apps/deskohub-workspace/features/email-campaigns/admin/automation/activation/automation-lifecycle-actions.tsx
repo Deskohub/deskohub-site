@@ -24,8 +24,14 @@ import {
  * be archived too, so an abandoned one can be retired.
  */
 export function AutomationLifecycleActions({
+  allowExecutionStateChanges = true,
   automation,
 }: {
+  /**
+   * Presentation toggle for pause, resume, and archive controls; safe preview
+   * navigation remains available when false. Grants no authority.
+   */
+  readonly allowExecutionStateChanges?: boolean;
   readonly automation: AutomationDetail;
 }) {
   const router = useRouter();
@@ -57,6 +63,14 @@ export function AutomationLifecycleActions({
   });
   const { campaignId, status } = automation;
   if (status === "archived") return null;
+  const showPreviewAndActivate =
+    allowExecutionStateChanges && status === "draft";
+  const showPreviewChanges =
+    !showPreviewAndActivate &&
+    (status === "draft" || automation.pendingChanges);
+  if (!allowExecutionStateChanges && !showPreviewChanges) {
+    return null;
+  }
   const previewHref = administrationHref(
     "/[locale]/admin/email-campaigns/[campaignId]/preview",
     { campaignId }
@@ -67,7 +81,7 @@ export function AutomationLifecycleActions({
   return (
     <div className="flex flex-col items-start gap-2 sm:items-end">
       <div className="flex flex-wrap items-center gap-2">
-        {status === "draft" && (
+        {showPreviewAndActivate && (
           <Button asChild size="sm">
             <AdministrationLink href={previewHref}>
               <Rocket aria-hidden className="size-4" />
@@ -75,7 +89,7 @@ export function AutomationLifecycleActions({
             </AdministrationLink>
           </Button>
         )}
-        {status !== "draft" && automation.pendingChanges && (
+        {showPreviewChanges && (
           <Button asChild size="sm" variant="secondary">
             <AdministrationLink href={previewHref}>
               <Eye aria-hidden className="size-4" />
@@ -83,7 +97,7 @@ export function AutomationLifecycleActions({
             </AdministrationLink>
           </Button>
         )}
-        {status === "active" && (
+        {allowExecutionStateChanges && status === "active" && (
           <Tooltip
             contentClassName="max-w-xs"
             trigger={
@@ -103,7 +117,7 @@ export function AutomationLifecycleActions({
             {m.emailAutomationActivationPauseHint({}, { locale })}
           </Tooltip>
         )}
-        {status === "paused" && (
+        {allowExecutionStateChanges && status === "paused" && (
           <Tooltip
             contentClassName="max-w-xs"
             trigger={
@@ -122,35 +136,44 @@ export function AutomationLifecycleActions({
             {m.emailAutomationActivationResumeHint({}, { locale })}
           </Tooltip>
         )}
-        <ConfirmDialog
-          confirmLabel={m.emailAutomationActivationArchiveConfirm(
-            {},
-            { locale }
-          )}
-          description={m.emailAutomationActivationArchiveDescription(
-            {},
-            { locale }
-          )}
-          error={archiveError}
-          onConfirm={() => archive.execute({ campaignId })}
-          onOpenChange={(open) => {
-            setArchiveOpen(open);
-            setArchiveError(null);
-          }}
-          open={archiveOpen}
-          pending={archive.isExecuting}
-          title={m.emailAutomationActivationArchiveTitle({}, { locale })}
-          trigger={
-            <Button disabled={pending} size="sm" type="button" variant="ghost">
-              <Archive aria-hidden className="size-4" />
-              {m.emailAutomationActivationArchive({}, { locale })}
-            </Button>
-          }
-        />
+        {allowExecutionStateChanges && (
+          <ConfirmDialog
+            confirmLabel={m.emailAutomationActivationArchiveConfirm(
+              {},
+              { locale }
+            )}
+            description={m.emailAutomationActivationArchiveDescription(
+              {},
+              { locale }
+            )}
+            error={archiveError}
+            onConfirm={() => archive.execute({ campaignId })}
+            onOpenChange={(open) => {
+              setArchiveOpen(open);
+              setArchiveError(null);
+            }}
+            open={archiveOpen}
+            pending={archive.isExecuting}
+            title={m.emailAutomationActivationArchiveTitle({}, { locale })}
+            trigger={
+              <Button
+                disabled={pending}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                <Archive aria-hidden className="size-4" />
+                {m.emailAutomationActivationArchive({}, { locale })}
+              </Button>
+            }
+          />
+        )}
       </div>
-      <p className="text-burned-orange-ink text-sm empty:hidden" role="alert">
-        {error}
-      </p>
+      {allowExecutionStateChanges && (
+        <p className="text-burned-orange-ink text-sm empty:hidden" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

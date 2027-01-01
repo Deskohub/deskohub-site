@@ -6,21 +6,27 @@ import {
   previewApplicationSettingsVariable,
 } from "@deskohub/workspace-cloud-run/preview-application-settings";
 import { ConfigProvider, Effect, Layer } from "effect";
-import { HttpRouter } from "effect/http";
-import { applicationRpcRoutes } from "./application-rpc.ts";
 import { resolvePreviewFeatureFlags } from "./preview-release-settings.test-utils.ts";
-import { previewServiceHost } from "./preview-service-host.ts";
-import { publishedRuntime } from "./preview-task-worker.test-utils.mjs";
+import { applicationRpcRoutes } from "./application-rpc.ts";
+import {
+  installedHandler,
+  publishedRuntime,
+  simulatedTasks,
+} from "./preview-task-worker.test-utils.mjs";
 
-// Test fixtures sign in synthetic customers and issue campaign links with
-// the account configuration from this PR's simulated Cloud Run revision.
-export function previewAccountConfig(api, resources) {
+const previewSettings = (api, resources) => {
   const settings = decodePreviewApplicationSettings(
     api[previewApplicationSettingsVariable],
     resources.environment_id
   );
   if (!settings) throw new Error("Missing preview application settings");
-  return { BETTER_AUTH_SECRETS: settings.BETTER_AUTH_SECRETS };
+  return settings;
+};
+
+// Test fixtures sign in synthetic customers and issue campaign links with
+// the account configuration from this PR's simulated Cloud Run revision.
+export function previewAccountConfig(api, resources) {
+  return { BETTER_AUTH_SECRETS: previewSettings(api, resources).BETTER_AUTH_SECRETS };
 }
 
 // Exercise the application from the controller record and its actual API
@@ -29,36 +35,56 @@ export async function publishedApplication(
   mock,
   options,
   installation,
-  settings = {}
+  activation = {}
 ) {
   const { expected, record, env, databaseUrl, runtime, resources } =
     await publishedRuntime(mock, options, installation);
+  const { publishTasks = false, external } = activation;
+  const featureFlags = resolvePreviewFeatureFlags(activation, record);
   const api = runtime("api");
+  const settings = previewSettings(api, resources);
   const signingKeys = await Effect.runPromise(
     loadCampaignSigningKeys("unsubscribe-token").pipe(
       Effect.provide(
         ConfigProvider.layer(
-          ConfigProvider.fromEnvRecord(previewAccountConfig(api, resources))
+          ConfigProvider.fromEnvRecord({
+            BETTER_AUTH_SECRETS: settings.BETTER_AUTH_SECRETS,
+          })
         )
       )
     )
   );
+  const tasks = publishTasks ? simulatedTasks(resources, {
+    rememberNames: true, queues: activation.queues, publisher: "api",
+  }) : undefined;
+  const tokens = [];
+  const publication = tasks && {
+    access: {
+      get: Effect.sync(() => {
+        tokens.push("api");
+        return "synthetic";
+      }),
+      invalidate: () => Effect.void,
+    },
+    transport: tasks.submit,
+  };
   const apiRoutes = applicationRpcRoutes(
     Layer.succeed(AgentToolViewDocuments, new Map())
   );
-  const featureFlags = resolvePreviewFeatureFlags(settings, record);
-  const routes = previewServiceHost({
-    role: "api",
-    databaseUrl,
-    apiRoutes,
-    env: api,
-    ...(featureFlags ? { featureFlags } : {}),
-  });
+  const server = await installedHandler(
+    api,
+    { apiRoutes, ...(external && { external }), ...(featureFlags && { featureFlags }) },
+    publication,
+    publishTasks
+  );
   return {
-    ...HttpRouter.toWebHandler(routes, { disableLogger: true }),
-    expected,
+    ...server,
     featureFlags,
+    expected,
     frontend: { binding: record, env, databaseUrl },
+    ...(tasks && {
+      tasks: { submitted: tasks.submitted, take: tasks.take, duplicates: tasks.duplicates, tokens },
+    }),
     signUnsubscribeToken: (recipient) =>
       Effect.runPromise(signCampaignUnsubscribeToken(signingKeys, recipient)),
   };

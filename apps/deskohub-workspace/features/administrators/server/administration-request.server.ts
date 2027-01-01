@@ -4,6 +4,7 @@ import { CurrentAdministrationCaller } from "@deskohub/workspace-admin-api";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Data, Effect, Layer, Option, Predicate, Result } from "effect";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import type {
   FlattenedValidationErrors,
   ValidationErrors,
@@ -29,7 +30,10 @@ import {
   runWorkspaceEffect,
   runWorkspaceEffectOrElse,
 } from "@/shared/backend/workspace-effect";
+import { withAdministrationBackend } from "@/shared/rpc/administration-transport.server";
+import { currentPreviewFrontendRequest } from "@/shared/rpc/preview-frontend-request-scope.server";
 import { administrationBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import {
   PublicSafeActionError,
   type SafeActionFailure,
@@ -37,7 +41,9 @@ import {
 import { CurrentAdministrator } from "../backend/current-administrator";
 import {
   type AdministratorUnauthorizedError,
+  administratorUnauthorized,
   authorizeAdministratorPage,
+  redirectToAdministratorSignIn,
   requireAdministratorAuthorization,
 } from "./administrator-authorization.server";
 
@@ -115,6 +121,35 @@ const callingFromAdminUi = <R, LE>(
     )
   );
 
+interface InstalledAdministrationPage<A> {
+  readonly locale: Locale;
+  /** Only protected backend reads. The API checks the caller for each operation. */
+  readonly query: (client: WorkspaceRpcClient) => Effect.Effect<A, unknown>;
+}
+
+const runInstalledPage = async <A>(
+  operation: string,
+  { locale, query }: InstalledAdministrationPage<A>
+): Promise<A> => {
+  await connection();
+  const answer = await withAdministrationBackend(locale, query).pipe(
+    Effect.map((value) => ({ kind: "ready", value }) as const),
+    Effect.catchIf(Predicate.isTagged("CallerUnauthenticated"), () =>
+      Effect.succeed({ kind: "signed-out" } as const)
+    ),
+    Effect.catchIf(
+      (failure) =>
+        Predicate.isTagged(failure, "CallerForbidden") ||
+        isAdministrationRecordNotFound(failure),
+      () => Effect.succeed({ kind: "not-found" } as const)
+    ),
+    runWorkspaceEffect(operation, { boundary: "route" })
+  );
+  if (answer.kind === "signed-out") return redirectToAdministratorSignIn();
+  if (answer.kind === "not-found") notFound();
+  return answer.value;
+};
+
 /**
  * Runs an administration page's query as the administrator the page gate
  * authorized. The gate runs once per request, so every loader of a page
@@ -129,8 +164,11 @@ export const runAdministrationPage = async <A, E, R, LE>(
     E | AdministrationRecordNotFound,
     R | CurrentAdministrator
   >,
-  capabilities: Layer.Layer<R, LE, CurrentAdministrator | QueuePublisher>
+  capabilities: Layer.Layer<R, LE, CurrentAdministrator | QueuePublisher>,
+  installed?: InstalledAdministrationPage<NoInfer<A>>
 ): Promise<A> => {
+  if (installed && currentPreviewFrontendRequest() !== undefined)
+    return runInstalledPage(operation, installed);
   const administrator = await authorizeAdministratorPage();
   const found = await query.pipe(
     Effect.map(Option.some),
@@ -148,6 +186,7 @@ export interface AdministrationActionOptions<
   E,
   R,
   LE,
+  InstalledFailure = never,
 > extends WorkspaceActionOptions<S> {
   /** Copy for the runtime's own failures, from the area's catalog. */
   readonly failureCopy: WorkspaceActionFailureCopy;
@@ -161,6 +200,12 @@ export interface AdministrationActionOptions<
     input: StandardSchemaV1.InferOutput<S>,
     context: WorkspaceActionContext<S>
   ) => AdministrationRpcChange;
+  /** Opt in only with a protected RPC. The API owns authorization and the audit log. */
+  readonly installed?: (
+    input: StandardSchemaV1.InferOutput<S>,
+    context: WorkspaceActionContext<S>,
+    client: WorkspaceRpcClient
+  ) => Effect.Effect<NoInfer<A>, InstalledFailure>;
   /** What the handler needs besides the acting administrator and caller. */
   readonly capabilities: Layer.Layer<
     R,
@@ -173,7 +218,7 @@ export interface AdministrationActionOptions<
    * administrator, unless `unauthorizedResult` answers them.
    */
   readonly publicFailure?: (
-    failure: E | LE | AdministratorUnauthorizedError,
+    failure: E | LE | InstalledFailure | AdministratorUnauthorizedError,
     locale: Locale
   ) => string | undefined;
   /**
@@ -289,8 +334,9 @@ export const defineAdministrationAction = <
   E extends SafeActionFailure,
   R,
   LE extends SafeActionFailure,
+  InstalledFailure extends SafeActionFailure = never,
 >(
-  options: AdministrationActionOptions<S, A, E, R, LE>,
+  options: AdministrationActionOptions<S, A, E, R, LE, InstalledFailure>,
   handler: (
     input: StandardSchemaV1.InferOutput<S>,
     context: WorkspaceActionContext<S>
@@ -303,6 +349,7 @@ export const defineAdministrationAction = <
   const {
     capabilities,
     change,
+    installed,
     publicFailure,
     refreshes,
     revalidates,
@@ -316,6 +363,7 @@ export const defineAdministrationAction = <
       failure:
         | E
         | LE
+        | InstalledFailure
         | AdministratorUnauthorizedError
         | AdministrationActionUnrecorded
         | PublicSafeActionError
@@ -332,38 +380,69 @@ export const defineAdministrationAction = <
         : new PublicSafeActionError({ message, cause: failure });
     };
 
-  const action = defineWorkspaceAction(workspaceOptions, (input, context) =>
-    requireAdministratorAuthorization.pipe(
-      Effect.flatMap((administrator) =>
-        recorded(change(input, context), handler(input, context)).pipe(
-          Effect.map(
-            (result): SettledAdministrationAction<A> => ({
-              result,
-              locale: context.locale,
-              revalidates: revalidates?.(input, result) ?? [],
-              refresh: () => refreshes?.(input, result),
-            })
-          ),
-          Effect.provide(callingFromAdminUi(capabilities, administrator))
-        )
-      ),
-      Effect.catchFilter(
-        (failure) =>
-          unauthorizedResult !== undefined &&
-          Predicate.isTagged(failure, "AdministratorUnauthorizedError")
-            ? Result.succeed(unauthorizedResult)
-            : Result.fail(failure),
-        (result) =>
-          Effect.succeed<SettledAdministrationAction<A>>({
+  const action = defineWorkspaceAction(workspaceOptions, (input, context) => {
+    const settle = (
+      run: Effect.Effect<
+        A,
+        | E
+        | LE
+        | InstalledFailure
+        | AdministratorUnauthorizedError
+        | AdministrationActionUnrecorded
+        | PublicSafeActionError
+      >
+    ) =>
+      run.pipe(
+        Effect.map(
+          (result): SettledAdministrationAction<A> => ({
             result,
             locale: context.locale,
-            revalidates: [],
-            refresh: () => undefined,
+            revalidates: revalidates?.(input, result) ?? [],
+            refresh: () => refreshes?.(input, result),
           })
-      ),
-      Effect.mapError(toPublicFailure(context.locale))
-    )
-  );
+        ),
+        Effect.catchFilter(
+          (failure) =>
+            unauthorizedResult !== undefined &&
+            Predicate.isTagged(failure, "AdministratorUnauthorizedError")
+              ? Result.succeed(unauthorizedResult)
+              : Result.fail(failure),
+          (result) =>
+            Effect.succeed<SettledAdministrationAction<A>>({
+              result,
+              locale: context.locale,
+              revalidates: [],
+              refresh: () => undefined,
+            })
+        ),
+        Effect.mapError(toPublicFailure(context.locale))
+      );
+
+    if (installed && currentPreviewFrontendRequest() !== undefined) {
+      return withAdministrationBackend(context.locale, (client) =>
+        settle(
+          installed(input, context, client).pipe(
+            Effect.mapError((failure) =>
+              Predicate.isTagged(failure, "CallerUnauthenticated") ||
+              Predicate.isTagged(failure, "CallerForbidden")
+                ? administratorUnauthorized()
+                : failure
+            )
+          )
+        )
+      );
+    }
+
+    return settle(
+      requireAdministratorAuthorization.pipe(
+        Effect.flatMap((administrator) =>
+          recorded(change(input, context), handler(input, context)).pipe(
+            Effect.provide(callingFromAdminUi(capabilities, administrator))
+          )
+        )
+      )
+    );
+  });
 
   const administrationAction: AdministrationAction<S, A> = async (input) => {
     const settled = await action(input);

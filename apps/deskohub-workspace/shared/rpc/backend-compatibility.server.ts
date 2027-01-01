@@ -1,8 +1,7 @@
 import "server-only";
 
 import { BackendUnavailable } from "@deskohub/workspace-rpc";
-import { Effect } from "effect";
-import { PreviewBackendUnavailable } from "./workspace-backend-preview.server";
+import { Effect, Predicate } from "effect";
 
 /**
  * Answers `fallback` when the backend is older than the website and doesn't
@@ -15,8 +14,12 @@ export const orWhenUnsupported =
     remote.pipe(
       Effect.catchIf(
         (error) =>
+          // A verified session can belong to the separate server startup
+          // bundle. Its errors have a different constructor from this route's.
           (error instanceof BackendUnavailable ||
-            error instanceof PreviewBackendUnavailable) &&
+            (error instanceof Error &&
+              Predicate.isTagged(error, "PreviewBackendUnavailable") &&
+              Predicate.hasProperty(error, "reason"))) &&
           error.reason === "unsupported",
         () =>
           Effect.logWarning(

@@ -13,6 +13,7 @@ import {
   SavedCardService,
 } from "@/features/account/backend/saved-card.service";
 import type { CustomerAccountAccessError } from "@/features/account/customer-account";
+import { hasInstalledPreviewWithoutSavedCards } from "@/features/account/preview-saved-cards.server";
 import {
   getAccountPath,
   isUnlimitedRenewalCardReplacementOrderId,
@@ -101,8 +102,17 @@ const savedCardActionErrors = (
     ),
 });
 
-const linkedAccountId = peekLinkedCustomerAccount.pipe(
-  Effect.map((account) => account.accountId)
+const requireSavedCardVault = Effect.fnUntraced(function* () {
+  if (hasInstalledPreviewWithoutSavedCards()) {
+    return yield* new SavedCardError({ code: "unavailable" });
+  }
+});
+
+const linkedAccountId = Effect.suspend(() =>
+  peekLinkedCustomerAccount.pipe(
+    Effect.map((account) => account.accountId),
+    Effect.provide(CurrentCustomerAccount.Live)
+  )
 );
 
 /** Billing card management is independent of scheduled renewal replacement. */
@@ -121,6 +131,7 @@ const savedPaymentMethodsAccountId = Effect.gen(function* () {
  */
 const startEnrollment = Effect.fn("account.saved-card.start-enrollment")(
   function* (locale: Locale) {
+    yield* requireSavedCardVault();
     const accountId = yield* savedPaymentMethodsAccountId;
     return yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.startEnrollment(accountId, locale)
@@ -131,7 +142,6 @@ const startEnrollment = Effect.fn("account.saved-card.start-enrollment")(
   },
   (effect, locale) =>
     effect.pipe(
-      Effect.provide(CurrentCustomerAccount.Live),
       Effect.catchTags(savedCardActionErrors(locale, startFailureMessages))
     )
 );
@@ -141,6 +151,7 @@ const startUnlimitedRenewalCardReplacement = Effect.fn(
   "account.saved-card.replace-unlimited-renewal-card"
 )(
   function* (orderId: typeof orderIdSchema.Type, locale: Locale) {
+    yield* requireSavedCardVault();
     const accountId = yield* linkedAccountId;
     return yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.startEnrollment(accountId, locale, orderId)
@@ -151,7 +162,6 @@ const startUnlimitedRenewalCardReplacement = Effect.fn(
   },
   (effect, _orderId, locale) =>
     effect.pipe(
-      Effect.provide(CurrentCustomerAccount.Live),
       Effect.catchTags(
         savedCardActionErrors(locale, replacementStartFailureMessages)
       )
@@ -163,6 +173,7 @@ const verifyUnlimitedRenewalCardReplacementForAccount = Effect.fn(
   "account.saved-card.verify-unlimited-renewal-card-replacement"
 )(
   function* (orderId: string, _locale: Locale) {
+    yield* requireSavedCardVault();
     const accountId = yield* linkedAccountId;
     if (!isUnlimitedRenewalCardReplacementOrderId(orderId)) {
       return { status: "not_found" } as const;
@@ -176,7 +187,6 @@ const verifyUnlimitedRenewalCardReplacementForAccount = Effect.fn(
   },
   (effect, _orderId, locale) =>
     effect.pipe(
-      Effect.provide(CurrentCustomerAccount.Live),
       Effect.catchTags(
         savedCardActionErrors(locale, replacementVerificationFailureMessages)
       )
@@ -189,6 +199,7 @@ const verifyUnlimitedRenewalCardReplacementForAccount = Effect.fn(
  */
 const removeCard = Effect.fn("account.saved-card.remove")(
   function* (contractId: typeof NexiContractIdSchema.Type, locale: Locale) {
+    yield* requireSavedCardVault();
     const accountId = yield* savedPaymentMethodsAccountId;
     yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.removeCard(accountId, contractId)
@@ -198,7 +209,6 @@ const removeCard = Effect.fn("account.saved-card.remove")(
   },
   (effect, _contractId, locale) =>
     effect.pipe(
-      Effect.provide(CurrentCustomerAccount.Live),
       Effect.catchTags(savedCardActionErrors(locale, removalFailureMessages))
     )
 );

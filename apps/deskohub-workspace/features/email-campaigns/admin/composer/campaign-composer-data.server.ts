@@ -2,9 +2,9 @@ import "server-only";
 
 import { Effect } from "effect";
 import { m } from "@/features/administration/i18n";
-import { runAdministrationPage } from "@/features/administrators/server/administration-request.server";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
+import type { WorkspaceRpcClient } from "@/shared/rpc/workspace-rpc-client.server";
 import { campaignBodyFormatVersion } from "../../body/campaign-body-document";
 import type {
   CampaignLocaleContent,
@@ -16,7 +16,14 @@ import {
   campaignOperationCapabilities,
   invokeCampaignOperation,
 } from "../campaign-operation-query.server";
-import { loadPublishedCampaignEmails } from "../campaign-operations-transport.server";
+import {
+  loadPublishedCampaignEmails,
+  readPublishedCampaignEmailsFromBackend,
+} from "../campaign-operations-transport.server";
+import {
+  invokeInstalledCampaignOperation,
+  runCampaignAdministrationPage,
+} from "../installed-campaigns.server";
 import type { CampaignComposerTemplate } from "./campaign-composer";
 
 /** Placeholder content that shows a template's typography and footer. */
@@ -105,13 +112,55 @@ const loadTemplates = (locale: Locale) =>
     )
   );
 
+/**
+ * Templates rendered on the paired preview API through `previewCampaignTemplate`
+ * so installed previews never render templates locally with website runtime URLs.
+ */
+const loadInstalledTemplates = (client: WorkspaceRpcClient, locale: Locale) =>
+  invokeInstalledCampaignOperation(client, "listCampaignTemplates", {}).pipe(
+    Effect.flatMap((templates) =>
+      Effect.forEach(templates, (template) =>
+        invokeInstalledCampaignOperation(client, "previewCampaignTemplate", {
+          templateKey: template.key,
+          preview: {
+            _tag: "Content",
+            purpose: "marketing",
+            locale: "en-US",
+            content: {
+              subject: templateSampleContent.subject,
+              preheader: templateSampleContent.preheader,
+              bodyDocument: templateSampleContent.body,
+            },
+          },
+        }).pipe(
+          Effect.map(
+            ({ html }): CampaignComposerTemplate => ({
+              key: template.key,
+              name: template.name,
+              description: campaignTemplateDescriptions[template.key](
+                {},
+                { locale }
+              ),
+              previewHtml: html,
+            })
+          )
+        )
+      )
+    )
+  );
+
 /** The fixed test-send inbox, or null where campaign email isn't configured. */
 const loadAdminInbox = invokeCampaignOperation("getCampaignSettings", {}).pipe(
   Effect.map(({ testSendInbox }) => testSendInbox)
 );
 
+const loadInstalledAdminInbox = (client: WorkspaceRpcClient) =>
+  invokeInstalledCampaignOperation(client, "getCampaignSettings", {}).pipe(
+    Effect.map(({ testSendInbox }) => testSendInbox)
+  );
+
 const loadComposerOptions = () =>
-  runAdministrationPage(
+  runCampaignAdministrationPage(
     "email-campaigns.admin.load-composer",
     Effect.promise(() => getRequestLocale()).pipe(
       Effect.flatMap((locale) =>
@@ -125,7 +174,16 @@ const loadComposerOptions = () =>
         )
       )
     ),
-    campaignOperationCapabilities
+    campaignOperationCapabilities,
+    (client, locale) =>
+      Effect.all(
+        {
+          templates: loadInstalledTemplates(client, locale),
+          adminInbox: loadInstalledAdminInbox(client),
+          publishedEmails: readPublishedCampaignEmailsFromBackend(client),
+        },
+        { concurrency: "unbounded" }
+      )
   );
 
 /** Audiences, templates, and the test inbox the composer offers. */
