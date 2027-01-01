@@ -679,6 +679,28 @@ export const analytics = {
 const answerPostHog: Handler = (exchange) => {
   const { url, json, answer } = exchange;
   if (postHogIsDown) return answer(503);
+  // After a cold start during the outage, the services can still have no
+  // cached definitions when PostHog recovers. Evaluate the requested switches
+  // from the same rules as the definitions endpoint, even with an old image.
+  if (exchange.method === "POST" && url.pathname === "/flags/") {
+    const { distinct_id: subject, flag_keys_to_evaluate: keys } = json();
+    if (
+      typeof subject !== "string" ||
+      !subject ||
+      !Array.isArray(keys) ||
+      !keys.length ||
+      !keys.every((key) => releaseSwitches.some((flag) => flag.key === key))
+    ) {
+      return unexpected(exchange);
+    }
+    return answer(200, {
+      flags: Object.fromEntries(
+        releaseSwitches
+          .filter(({ key }) => keys.includes(key))
+          .map(({ key, active }) => [key, { key, value: active }])
+      ),
+    });
+  }
   if (/^\/api\/projects\/[^/]+\/feature_flags\/$/.test(url.pathname)) {
     return answer(200, {
       count: releaseSwitches.length,
