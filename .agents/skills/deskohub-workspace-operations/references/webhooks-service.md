@@ -1,6 +1,6 @@
 # Workspace webhooks service
 
-`workspace-webhooks` (`WORKSPACE_SERVICE_ROLE=webhooks`) is the one public Cloud Run service. It receives the Nexi, mock-payment, Resend, PostHog, Dotypos reservation and Cloudinary webhooks and the analytics warehouse pull. `workspace-api` and both workers stay IAM-private.
+`workspace-webhooks` (`WORKSPACE_SERVICE_ROLE=webhooks`) is the one public Cloud Run service. It receives the Nexi payment and saved-card, mock-payment, Resend, PostHog, Dotypos reservation and Cloudinary webhooks and the analytics warehouse pull. `workspace-api` and both workers stay IAM-private.
 
 ## How it is exposed
 
@@ -10,8 +10,22 @@
 - It joins `backendWorkloads` in `scripts/production-stack-config.ts` and gets every backend secret, plus `RESEND_WEBHOOK_SECRET`, `POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET`, `ANALYTICS_WAREHOUSE_SOURCE_TOKEN` and the optional `DOTYPOS_RESERVATION_WEBHOOK_SECRET`.
 - It publishes to the paid-fulfillment, late-payment-recovery and (when cache invalidation is enabled) cache-invalidation queues. The stack grants its runtime account `roles/cloudtasks.enqueuer` on each of those queues and `roles/iam.serviceAccountUser` on the tasks invoker. Without them a publish is rejected and the payment webhook answers Nexi's delivery with a 500. The event stays open, so a repeated delivery queues the message once publishing works. Don't count on that repeat: Nexi doesn't document one. After a publishing outage, look for paid bookings whose fulfillment hasn't started and for pending late-payment recoveries. The 15-minute `workspace-paid-fulfillment` and `workspace-late-payments` jobs pick up both, once publishing works.
 - Cloud Run request logs keep the full request URL. Dotypos sends its reservation secret as the `?secret=` query parameter, so the secret lands in Cloud Logging's request logs for the service. The stack manages no log exclusions; treat read access to the project's request logs as access to that secret, and rotate it if the logs are shared.
-- Preview has no webhooks service. Preview checkout and E2E replay use `/api/preview-payments/nexi` and `/api/preview-payments/mock-payment`. Production rejects both. The separate saved-card enrollment callback stays on `/api/webhooks/nexi/cards` until it has a Cloud Run receiver.
+- Preview has no webhooks service. Preview checkout and E2E replay use `/api/preview-payments/nexi` and `/api/preview-payments/mock-payment`. Production rejects both.
+- `POST /webhooks/nexi/cards` settles saved-card enrollments, but new enrollments still name the website's `/api/webhooks/nexi/cards` (`savedCardNotificationPath`). Both settle the same stored enrollment the same way, so a notification may reach either, and two at once save one card. One answer differs on purpose: when the notification's body never fully arrives, this route answers 500 so Nexi may send it again, as `/webhooks/nexi` does, while the website answers 400. The next section covers moving the URL.
 - The production deploy checks `https://workspace-webhooks-967395433381.europe-west1.run.app/health` anonymously after promoting Cloud Run and before promoting Vercel.
+
+## Moving the saved-card notification URL
+
+Until the website route is gone, both `saved-card-webhook-disposition.ts` files decide what Nexi is answered: the website's for its route, the backend package's for this one. Change them together.
+
+Nexi keeps the notification URL an enrollment's hosted page was created with, so changing `savedCardNotificationPath` affects new enrollments only. Before removing the website route:
+
+1. Serve `/webhooks/nexi/cards` in production first, then release the URL change. Previews have no webhooks service, so they keep the website route.
+2. Count from the moment nothing can start an enrollment with the old URL: the website and the API both start them, and a rollback or an older website deployment still in use does too.
+3. Wait at least 24 hours from then. An enrollment settles within 2 hours of its start (`enrollmentResolutionWindow`), but only when something checks it, and a late success still saves the card. Nexi documents neither an expiry for its hosted page nor a retry schedule.
+4. Check that the website route received no notification in the last 24 hours and that no pending enrollment predates the change. Then remove it, once previews have another receiver.
+
+The customer's return page and the card list also settle a pending enrollment, so a lost notification delays a card rather than losing it, unless the enrollment was already closed as failed.
 
 ## Releases
 

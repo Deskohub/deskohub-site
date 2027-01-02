@@ -61,6 +61,7 @@ export const runDhw = async (
     readonly workspace?: string;
     readonly credentialStore?: "memory" | "system";
     readonly publicApiTimeout?: string;
+    readonly requestHeaders?: string;
   } = {}
 ): Promise<DhwRun> => {
   if (
@@ -109,6 +110,9 @@ export const runDhw = async (
           ...(options.publicApiTimeout === undefined
             ? {}
             : { DHW_PUBLIC_API_TIMEOUT: options.publicApiTimeout }),
+          ...(options.requestHeaders === undefined
+            ? {}
+            : { DHW_REQUEST_HEADERS: options.requestHeaders }),
           ...testNetworkEnvironment(`http://127.0.0.1:${trap.port}`),
           ...(options.executable === undefined ? coverageRunEnvironment() : {}),
         },

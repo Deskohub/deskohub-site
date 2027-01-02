@@ -5,8 +5,8 @@ import {
 } from "@deskohub/workspace-ports";
 import { Console, Effect, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
-import { runCommand } from "./command-runtime";
-import { callPublicTool, usePublicApi } from "./public-api";
+import { InvalidMutationInputError, runCommand } from "./command-runtime";
+import { callPublicTool, PublicApiToolError, usePublicApi } from "./public-api";
 
 const decodeInput = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
@@ -30,28 +30,40 @@ const discoveryCommand = (operation: DiscoveryOperation) =>
     ({ input, schema }) =>
       runCommand((json) =>
         Effect.gen(function* () {
-          const args = yield* decodeInput(input);
+          const args = yield* decodeInput(input).pipe(
+            Effect.mapError(
+              () =>
+                new InvalidMutationInputError({
+                  message: "The --input value must be a JSON object.",
+                })
+            )
+          );
           const name = discoveryTools[operation];
-          const response = yield* usePublicApi(async (client, signal) => {
-            if (schema) {
-              const { tools } = await client.listTools({}, { signal });
-              const tool = tools.find((item) => item.name === name);
-              if (!tool)
-                throw new Error(
-                  "This Workspace does not offer that operation."
-                );
-              return {
-                description: tool.description,
-                inputSchema: tool.inputSchema,
-              };
+          const response = yield* usePublicApi(
+            operation,
+            async (client, signal) => {
+              if (schema) {
+                const { tools } = await client.listTools({}, { signal });
+                const tool = tools.find((item) => item.name === name);
+                if (!tool)
+                  throw new PublicApiToolError({
+                    message: "This Workspace does not offer that operation.",
+                    operation,
+                  });
+                return {
+                  description: tool.description,
+                  inputSchema: tool.inputSchema,
+                };
+              }
+              const result = await callPublicTool(
+                client,
+                { name, arguments: args },
+                signal,
+                operation
+              );
+              return result.structuredContent ?? result.content;
             }
-            const result = await callPublicTool(
-              client,
-              { name, arguments: args },
-              signal
-            );
-            return result.structuredContent ?? result.content;
-          });
+          );
           yield* Console.log(
             JSON.stringify(response, null, json ? undefined : 2)
           );

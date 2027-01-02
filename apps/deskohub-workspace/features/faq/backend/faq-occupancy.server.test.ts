@@ -183,7 +183,7 @@ describe("loadFaqOccupancyStats", () => {
     await loadFaqOccupancyStats();
 
     expect(nextCache.calls).toEqual([
-      { cacheLife: { stale: 30, revalidate: 300, expire: 600 } },
+      { cacheLife: { stale: 30, revalidate: 21_600, expire: 86_400 } },
     ]);
   });
 

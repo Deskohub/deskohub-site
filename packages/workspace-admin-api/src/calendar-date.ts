@@ -12,5 +12,6 @@ const isCalendarDate = (value: string) => {
 export const administrationCalendarDate = Schema.String.check(
   Schema.makeFilter(isCalendarDate, {
     description: "A calendar date in YYYY-MM-DD format.",
+    expected: "a calendar date in YYYY-MM-DD format",
   })
 ).annotate({ format: "date" });

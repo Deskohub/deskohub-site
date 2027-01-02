@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.51.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.50.0...dhw-v1.51.0) (2027-01-02)
+
+
+### Features
+
+* **dhw:** filter invoices and show the payment before cancelling or restoring ([da54514](https://github.com/Deskohub/deskohub-site/commit/da545146a3b9038b453baabd510689d816b46eed))
+* **dhw:** show the booking and its payment before cancelling its invoice ([4f2b05a](https://github.com/Deskohub/deskohub-site/commit/4f2b05a30e77b229024a2cefed05bdf61f840d9c))
+* **workspace:** let staff find invoices and bookings, and see a booking's payment before they cancel or restore it ([ee497f0](https://github.com/Deskohub/deskohub-site/commit/ee497f09a68522627291bb3947b3a0b0326612a4))
+* **workspace:** let staff find invoices and bookings, and see the money before they cancel or restore ([38aaa5d](https://github.com/Deskohub/deskohub-site/commit/38aaa5d0e5642238b0ebccfce14ef43d80ae15a5))
+
+
+### Bug Fixes
+
+* **dhw:** accept only plain Latin text as pack terms and ignore an unusable time limit ([0862905](https://github.com/Deskohub/deskohub-site/commit/0862905e1ee9b190f1adf290c9b7d872a588ab3c))
+* **dhw:** allowlist error output, tighten parse errors, and report multi-cause defects ([618f614](https://github.com/Deskohub/deskohub-site/commit/618f6142728d4a490c122316fcd95e56be7ac54a))
+* **dhw:** deduplicate server reason check and exercise grant exchange in sign-in test ([24c41ef](https://github.com/Deskohub/deskohub-site/commit/24c41ef84a386b95c1870b730528d6427154e2cc))
+* **dhw:** read an Entry pack's current terms from the Workspace when handing off a purchase ([373b63d](https://github.com/Deskohub/deskohub-site/commit/373b63dcffb5a645f448dcaa4e74b95de1375b4f))
+* **dhw:** refuse unprintable pack terms and drop a stalled request at the time limit ([ffdb592](https://github.com/Deskohub/deskohub-site/commit/ffdb592a7f76e16b10ed25944cc272c107b66385))
+* **dhw:** report CLI errors cleanly on stderr and validate date flags ([d2d2f5e](https://github.com/Deskohub/deskohub-site/commit/d2d2f5e2208eed64cbb562a08bb1597e5f22ad69))
+* **dhw:** report CLI errors cleanly on stderr and validate date flags ([bd5b6e8](https://github.com/Deskohub/deskohub-site/commit/bd5b6e83bbdc12d8abaae0fcfb61c6af4e122d5a))
+* **dhw:** simplify error reporting and keep Effect parse error wording ([89ee465](https://github.com/Deskohub/deskohub-site/commit/89ee4654ddc3fcf80b5ea94f7b2e75fffdb5a446))
+* **dhw:** state each pack's validity, coffee price and booking rule before handing off a purchase ([1526161](https://github.com/Deskohub/deskohub-site/commit/15261617b2512a0b27f2a4f958149cadaef26fd8))
+* **workspace:** add campaign send confirmation summary, audience counts, readiness checklist, and editor guards ([8938208](https://github.com/Deskohub/deskohub-site/commit/89382086a5b88f32383ae1607cf891a3afb9c499))
+* **workspace:** add campaign send summary, audience counts, readiness checklist, and editor guards ([915835e](https://github.com/Deskohub/deskohub-site/commit/915835ef77cddcbf4fa8a6d8de1359d50885d8be))
+* **workspace:** open and cancel a booking whose payment can't be read, and open only the invoices a search needs ([2590924](https://github.com/Deskohub/deskohub-site/commit/2590924e7ef1efd6494e04ca6b438568c3524580))
+* **workspace:** open pass purchases at the top and state pack conditions before paying ([56b0210](https://github.com/Deskohub/deskohub-site/commit/56b0210fc531cc1f347e0e95ed2bc9a8b1bb28e1))
+* **workspace:** verify send preview token, server readiness blockers, and narrow-screen layout ([27f00c3](https://github.com/Deskohub/deskohub-site/commit/27f00c3e09cfa347e317b1a0c268a17c60cbb003))
+
 ## [1.50.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.49.0...dhw-v1.50.0) (2027-01-01)
 
 
