@@ -298,6 +298,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               ...(payload.dotyposCancellation && {
                 dotyposCancellation: payload.dotyposCancellation,
               }),
+              ...(payload.confirmedPaymentFacts && {
+                confirmedPaymentFacts: payload.confirmedPaymentFacts,
+              }),
               force: payload.force ?? false,
               reservationId: params.reservationId,
               sendCancellationEmail: payload.sendCancellationEmail,
@@ -326,6 +329,9 @@ export const AdminCliAdministrationApiHandlers = HttpApiBuilder.group(
               sendRestorationEmail: payload.sendRestorationEmail,
               ...(payload.declineOwedRestorationEmail && {
                 declineOwedRestorationEmail: true,
+              }),
+              ...(payload.confirmedPaymentFacts && {
+                confirmedPaymentFacts: payload.confirmedPaymentFacts,
               }),
             })
             .pipe(

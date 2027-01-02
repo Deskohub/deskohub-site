@@ -16,6 +16,7 @@ import {
   within,
 } from "@testing-library/react";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { formatMoney } from "@/shared/money/money";
 import {
   submittedActionInput,
   type WorkspaceActionExecute,
@@ -28,6 +29,7 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { m } from "./i18n";
+import type { ReservationChangeSubject } from "./reservation-change-facts";
 
 type CancelAction = typeof import("./actions").cancelAdministrationReservation;
 type CancelActionData = Awaited<ReturnType<CancelAction>>["data"];
@@ -77,6 +79,23 @@ afterAll(async () => {
 
 const fixtureReservationId = "01980000-0000-7000-8000-00000000abcd";
 
+/** A paid booking whose whole payment a cancellation leaves to return. */
+const subject: ReservationChangeSubject = {
+  customer: "Synthetic Customer",
+  product: "Open Space",
+  when: "June 1, 2099",
+  paymentFacts: {
+    funding: "paid",
+    amounts: {
+      paid: { value: 45_000, exponent: 2, currency: "CZK" },
+      returned: { value: 0, exponent: 2, currency: "CZK" },
+      toReturn: { value: 45_000, exponent: 2, currency: "CZK" },
+      dropped: { value: 0, exponent: 2, currency: "CZK" },
+    },
+    passEntry: null,
+  },
+};
+
 const renderCancellation = async (
   props?: Partial<{
     canCancel: boolean;
@@ -85,6 +104,7 @@ const renderCancellation = async (
       asksCancelledInTime: boolean;
     } | null;
     reservationId: string;
+    subject: ReservationChangeSubject;
     invoice: {
       invoiceNumber: string;
       state: "live" | "cancelled";
@@ -103,6 +123,7 @@ const renderCancellation = async (
         dotyposCancellation={null}
         invoice={null}
         reservationId={fixtureReservationId}
+        subject={subject}
         {...current}
       />
     </RouteLocaleProvider>
@@ -152,9 +173,68 @@ describe("ReservationCancellation", () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(submittedActionInput(execute.mock.calls)).toEqual({
       confirmedConsequences: { invoice: false, customerNotice: false },
+      confirmedPaymentFacts: subject.paymentFacts,
       reservationId: fixtureReservationId,
       sendCancellationEmail: true,
     });
+  });
+
+  test("names the booking and confirms the amounts on screen, also after they changed", async () => {
+    withActionOptions();
+    const view = await renderCancellation();
+    await openDialog(view);
+    const dialog = within(view.getByRole("dialog"));
+    for (const fact of [subject.customer, subject.product, subject.when]) {
+      expect(dialog.getByText(fact)).toBeDefined();
+    }
+    await submitDialog(view);
+    act(() => actionOptions?.onError({ error: { serverError: "Changed." } }));
+
+    const { paymentFacts } = subject;
+    if (!paymentFacts?.amounts) throw new Error("Expected amounts");
+    const changed = {
+      ...paymentFacts,
+      amounts: {
+        ...paymentFacts.amounts,
+        returned: { ...paymentFacts.amounts.returned, value: 12_300 },
+        toReturn: { ...paymentFacts.amounts.toReturn, value: 0 },
+      },
+    };
+    view.refresh({ subject: { ...subject, paymentFacts: changed } });
+    expect(view.getByRole("dialog").textContent).toContain(
+      formatMoney(changed.amounts.returned, "en-US")
+    );
+    await submitDialog(view);
+
+    expect(submittedActionInput(execute.mock.calls)).toMatchObject({
+      confirmedPaymentFacts: changed,
+    });
+  });
+
+  test.each(["free", "pass", "unpaid"] as const)(
+    "shows no amounts for a %s booking",
+    async (funding) => {
+      const view = await renderCancellation({
+        subject: {
+          ...subject,
+          paymentFacts: { funding, amounts: null, passEntry: null },
+        },
+      });
+      await openDialog(view);
+      expect(view.getByRole("dialog").textContent).not.toContain("CZK");
+    }
+  );
+
+  test("omits facts an older backend doesn't report", async () => {
+    withActionOptions();
+    const view = await renderCancellation({
+      subject: { ...subject, paymentFacts: null },
+    });
+    await openDialog(view);
+    await submitDialog(view);
+    expect(submittedActionInput(execute.mock.calls)).not.toHaveProperty(
+      "confirmedPaymentFacts"
+    );
   });
 
   describe("a booking already cancelled in Dotypos", () => {
@@ -238,6 +318,7 @@ describe("ReservationCancellation", () => {
     await submitDialog(view);
     expect(submittedActionInput(execute.mock.calls)).toEqual({
       confirmedConsequences: { invoice: false, customerNotice: false },
+      confirmedPaymentFacts: subject.paymentFacts,
       reservationId: fixtureReservationId,
       sendCancellationEmail: false,
     });

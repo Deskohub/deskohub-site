@@ -28,6 +28,7 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { m } from "./i18n";
+import type { ReservationChangeSubject } from "./reservation-change-facts";
 import type {
   ReservationRestorationAction,
   ReservationRestorationPreview,
@@ -94,6 +95,23 @@ const restorableReservation = {
 
 type Locale = "cs-CZ" | "en-US";
 
+/** A paid booking whose whole payment was awaiting its return. */
+const subject: ReservationChangeSubject = {
+  customer: "Synthetic Customer",
+  product: "Open Space",
+  when: "June 1, 2099",
+  paymentFacts: {
+    funding: "paid",
+    amounts: {
+      paid: { value: 45_000, exponent: 2, currency: "CZK" },
+      returned: { value: 0, exponent: 2, currency: "CZK" },
+      toReturn: { value: 0, exponent: 2, currency: "CZK" },
+      dropped: { value: 45_000, exponent: 2, currency: "CZK" },
+    },
+    passEntry: null,
+  },
+};
+
 const renderRestoration = async (
   restoration: ReservationRestorationPreview | null = restorableReservation,
   locale: Locale = "en-US"
@@ -105,6 +123,7 @@ const renderRestoration = async (
         reservationId={fixtureReservationId}
         restoration={restoration}
         restoreReservation={restoreReservation}
+        subject={subject}
       />
     </RouteLocaleProvider>
   );
@@ -191,6 +210,7 @@ describe("ReservationRestoration", () => {
     expect(usedAction).toBe(restoreReservation);
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0]?.[0]).toEqual({
+      confirmedPaymentFacts: subject.paymentFacts,
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: false,
       sendRestorationEmail: true,
@@ -261,6 +281,7 @@ describe("ReservationRestoration", () => {
     await submitDialog(dialog);
 
     expect(execute.mock.calls[0]?.[0]).toEqual({
+      confirmedPaymentFacts: subject.paymentFacts,
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: true,
       sendRestorationEmail: true,
@@ -456,6 +477,7 @@ describe("ReservationRestoration", () => {
           reservationId={fixtureReservationId}
           restoration={null}
           restoreReservation={restoreReservation}
+          subject={subject}
         />
       </RouteLocaleProvider>
     );
@@ -589,6 +611,7 @@ describe("ReservationRestoration", () => {
           reservationId={fixtureReservationId}
           restoration={restoration}
           restoreReservation={restoreReservation}
+          subject={subject}
         />
       </RouteLocaleProvider>
     );
@@ -617,6 +640,7 @@ describe("ReservationRestoration", () => {
     await submitDialog(refreshed);
 
     expect(execute.mock.calls.at(-1)?.[0]).toEqual({
+      confirmedPaymentFacts: subject.paymentFacts,
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: true,
       sendRestorationEmail: true,

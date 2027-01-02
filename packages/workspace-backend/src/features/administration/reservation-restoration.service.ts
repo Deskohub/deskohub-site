@@ -5,6 +5,7 @@ import {
   type RestoreCancelledReservationResult,
 } from "@deskohub/dotypos";
 import { baseLocale } from "@deskohub/i18n/locale-registry";
+import type { AdministrationReservationPaymentFactsType } from "@deskohub/workspace-admin-api";
 import type { AdministrationVerdict } from "@deskohub/workspace-domain/features/admin-cli/administration-action";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -47,6 +48,12 @@ import {
   startReservationAudit,
 } from "../reservation/backend/reservation-audit";
 import {
+  getReservationPaymentAmounts,
+  isConfirmedRestorePayment,
+  isSamePaymentFacts,
+  readReservationPaymentFacts,
+} from "../reservation/backend/reservation-payment-facts";
+import {
   type ReservationRecord,
   toReservationRecord,
 } from "../reservation/backend/reservation-record";
@@ -84,6 +91,8 @@ export type ReservationRestorationInput = {
   readonly sendRestorationEmail: boolean;
   /** For a reservation already restored: end its owed email unsent. */
   readonly declineOwedRestorationEmail?: boolean;
+  /** The payment the administrator saw. Released `dhw` binaries omit it. */
+  readonly confirmedPaymentFacts?: AdministrationReservationPaymentFactsType;
 };
 
 export type ReservationRestorationResult = {
@@ -449,6 +458,33 @@ export class ReservationRestorationService extends Context.Service<
           )
         );
 
+      /**
+       * Refuses payment facts that changed since staff saw them, before
+       * Dotypos is asked. The restore's record checks the amounts once more.
+       */
+      const checkPaymentFacts = ({
+        confirmedPaymentFacts,
+        reservation,
+      }: {
+        readonly confirmedPaymentFacts?: AdministrationReservationPaymentFactsType;
+        readonly reservation: WorkspaceReservation;
+      }) =>
+        confirmedPaymentFacts
+          ? readReservationPaymentFacts(db, {
+              bookedDay: null,
+              dotyposCancellation: null,
+              reservation,
+            }).pipe(
+              Effect.mapError((cause) =>
+                restorationError("details_unavailable", cause)
+              ),
+              Effect.filterOrFail(
+                (current) => isSamePaymentFacts(confirmedPaymentFacts, current),
+                () => restorationError("confirmation_stale")
+              )
+            )
+          : Effect.void;
+
       /** Refuses a restore whose table someone else booked since. */
       const requireTableAvailable = ({
         reservation,
@@ -588,6 +624,9 @@ export class ReservationRestorationService extends Context.Service<
         readonly reservedFrom: Temporal.Instant;
         readonly reservedUntil: Temporal.Instant;
         readonly acknowledgeRefundedPayment: boolean;
+        readonly confirmedPaymentFacts:
+          | AdministrationReservationPaymentFactsType
+          | undefined;
         readonly sendRestorationEmail: boolean;
         readonly now: Temporal.Instant;
       }) =>
@@ -605,6 +644,12 @@ export class ReservationRestorationService extends Context.Service<
               requireRefundAcknowledgement({
                 attempts: restored.paymentAttempts,
                 acknowledgeRefundedPayment,
+              })
+            ),
+            Effect.tap(({ restored, confirmedPaymentFacts }) =>
+              requireConfirmedPayment({
+                attempts: restored.paymentAttempts,
+                confirmedPaymentFacts,
               })
             ),
             Effect.tap(retractCancellation),
@@ -807,6 +852,7 @@ export class ReservationRestorationService extends Context.Service<
         cancellation,
         span,
         acknowledgeRefundedPayment,
+        confirmedPaymentFacts,
         sendRestorationEmail,
         now,
         dotyposRestore,
@@ -816,6 +862,7 @@ export class ReservationRestorationService extends Context.Service<
         readonly cancellation: RestorableCancellation;
         readonly span: HeldSpan;
         readonly acknowledgeRefundedPayment: boolean;
+        readonly confirmedPaymentFacts?: AdministrationReservationPaymentFactsType;
         readonly sendRestorationEmail: boolean;
         readonly now: Temporal.Instant;
         readonly dotyposRestore: RestoreCancelledReservationResult;
@@ -827,6 +874,7 @@ export class ReservationRestorationService extends Context.Service<
           reservedFrom: span.reservedFrom,
           reservedUntil: span.reservedUntil,
           acknowledgeRefundedPayment,
+          confirmedPaymentFacts,
           sendRestorationEmail,
           now,
         }).pipe(
@@ -1062,6 +1110,7 @@ export class ReservationRestorationService extends Context.Service<
           Effect.bind("span", getHeldSpan),
           Effect.bind("accessPlan", planRestoredAccess),
           Effect.tap(checkRefunds),
+          Effect.tap(checkPaymentFacts),
           Effect.flatMap((restoration) => {
             const performRestore = Effect.succeed(restoration).pipe(
               Effect.tap(({ reservation }) =>
@@ -1171,6 +1220,7 @@ const restorationErrorCodes = {
   cancellation_in_progress: "not_restorable",
   superseded: "not_restorable",
   refund_acknowledgement_required: "not_restorable",
+  confirmation_stale: "not_restorable",
   table_unavailable: "not_restorable",
   entry_unavailable: "not_restorable",
   changed_in_dotypos: "not_restorable",
@@ -1196,6 +1246,8 @@ const restorationErrorMessages = {
     "The reservation is still being cancelled. Try again after the cancellation finishes.",
   superseded:
     "Another reservation of the same checkout replaced this one, so it cannot be restored.",
+  confirmation_stale:
+    "The reservation's payment changed since the restore was confirmed. Refresh and review the amounts again.",
   table_unavailable:
     "The reservation's table is no longer free for its time, so it cannot be restored.",
   entry_unavailable:
@@ -1234,6 +1286,24 @@ const requireRefundAcknowledgement = ({
         Effect.fail(refundAcknowledgementRequired(refundedPayment)),
     })
   );
+
+/** Refuses a restore whose money changed after staff confirmed it. */
+const requireConfirmedPayment = ({
+  attempts,
+  confirmedPaymentFacts,
+}: {
+  readonly attempts: Parameters<typeof getReservationPaymentAmounts>[0];
+  readonly confirmedPaymentFacts:
+    | AdministrationReservationPaymentFactsType
+    | undefined;
+}) =>
+  confirmedPaymentFacts &&
+  !isConfirmedRestorePayment(
+    confirmedPaymentFacts.amounts,
+    getReservationPaymentAmounts(attempts, { cancelled: true })
+  )
+    ? Effect.fail(restorationError("confirmation_stale"))
+    : Effect.void;
 
 const refundAcknowledgementRequired = (
   refundedPayment: RestorationRefundedPayment

@@ -12,7 +12,9 @@ import {
   AdministrationDotyposReservationId,
   AdministrationInstant,
   AdministrationInvoiceCreateFileInput,
+  AdministrationInvoiceDeliveryProgress,
   AdministrationInvoiceId,
+  AdministrationInvoicePaymentStatus,
   AdministrationInvoiceQuery,
   AdministrationNexiOperationId,
   AdministrationNexiOrderId,
@@ -145,6 +147,7 @@ import {
   formatProviderOrderRow,
 } from "./payment-provider-output";
 import { pollUntil } from "./polling";
+import { planReservationChange } from "./reservation-change-output";
 import { createStaffAdapter } from "./staff-ports";
 import { updateCommand } from "./update.command";
 
@@ -538,6 +541,7 @@ const reservationsCancelCommand = Command.make(
         const invoiceConsequences = planReservationInvoiceConsequences(
           detail.invoice
         );
+        const change = planReservationChange(detail);
         const finish = yield* planDotyposCancellationFinish(
           detail.dotyposCancellation,
           cancelledInTime
@@ -547,6 +551,7 @@ const reservationsCancelCommand = Command.make(
           yes,
           json,
           [
+            ...change.lines,
             ...finish.lines,
             force
               ? "Force-cancel this reservation? A pending payment will be cancelled locally; a later provider settlement will require recovery or a refund."
@@ -564,6 +569,7 @@ const reservationsCancelCommand = Command.make(
           {
             confirmedConsequences: invoiceConsequences.confirmedConsequences,
             ...finish.input,
+            ...change.input,
             force,
             sendCancellationEmail,
           }
@@ -664,23 +670,29 @@ const reservationsRestoreCommand = Command.make(
           accessToken,
           decodedReservationId
         );
+        const change = planReservationChange(
+          // A restore already made has no money left to confirm.
+          detail.restorationOwed ? { ...detail, paymentFacts: null } : detail
+        );
         const confirmed = yield* confirmChangeShowingConsequences(
           "administration.restoreReservation",
           yes,
           json,
-          (detail.restorationOwed
-            ? [
-                "This reservation is already restored. Finish what its restore still owes the customer?",
-                ...planOwedRestoration(detail.restorationOwed, {
-                  decline: declineOwedRestorationEmail,
-                  send: sendRestorationEmail,
-                }),
-              ]
-            : [
-                "Restore this cancelled reservation? It is confirmed again in Dotypos and a payment marked as needing a refund no longer is; a refunded payment stays refunded. A reservation that has not ended gets a new door PIN.",
-                ...planRestorationInvoiceConsequence(detail.restoration),
-              ]
-          ).join("\n")
+          [
+            ...change.lines,
+            ...(detail.restorationOwed
+              ? [
+                  "This reservation is already restored. Finish what its restore still owes the customer?",
+                  ...planOwedRestoration(detail.restorationOwed, {
+                    decline: declineOwedRestorationEmail,
+                    send: sendRestorationEmail,
+                  }),
+                ]
+              : [
+                  "Restore this cancelled reservation? It is confirmed again in Dotypos and a payment marked as needing a refund no longer is; a refunded payment stays refunded. A reservation that has not ended gets a new door PIN.",
+                  ...planRestorationInvoiceConsequence(detail.restoration),
+                ]),
+          ].join("\n")
         );
         if (!confirmed) {
           yield* reportCancellation(json);
@@ -691,6 +703,7 @@ const reservationsRestoreCommand = Command.make(
           reservationId,
           {
             acknowledgeRefundedPayment,
+            ...change.input,
             sendRestorationEmail,
             ...(declineOwedRestorationEmail && { declineOwedRestorationEmail }),
           }
@@ -1089,6 +1102,30 @@ const ordersCommand = commandGroup(
 const invoicesListCommand = Command.make(
   "list",
   {
+    number: Flag.String("number").pipe(
+      Flag.optional,
+      Flag.withDescription("Part of an invoice number, such as 2026-42 or 42")
+    ),
+    customerId: Flag.String("customer").pipe(
+      Flag.optional,
+      Flag.withDescription("Customer ID; find it with dhw customers search")
+    ),
+    reservationId: Flag.String("reservation").pipe(
+      Flag.optional,
+      Flag.withDescription("Reservation ID")
+    ),
+    passId: Flag.String("pass").pipe(
+      Flag.optional,
+      Flag.withDescription("Pass ID, for the invoices of its purchase")
+    ),
+    payment: Flag.Literals(
+      "payment",
+      AdministrationInvoicePaymentStatus.literals
+    ).pipe(Flag.optional, Flag.withDescription("Payment state")),
+    delivery: Flag.Literals(
+      "delivery",
+      AdministrationInvoiceDeliveryProgress.literals
+    ).pipe(Flag.optional, Flag.withDescription("Email delivery state")),
     sort: Flag.Literals("sort", [
       "invoiceNumber",
       "issuedAt",
@@ -1113,17 +1150,25 @@ const invoicesListCommand = Command.make(
       )
     ),
   },
-  ({ direction, includeArchived, page, sort }) =>
+  ({ direction, includeArchived, page, sort, ...filterFlags }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
+        const filters = presentFlagValues(filterFlags);
         const query = yield* Schema.decodeUnknownEffect(
           AdministrationInvoiceQuery,
           { reportInput: true }
         )({
+          ...filters,
           ...presentFlagValues({ sort, direction, page }),
           ...(includeArchived && { includeArchived }),
         });
         const result = yield* api.listInvoices(accessToken, query);
+        if (Object.keys(filters).length > 0 && !result.filtersApplied) {
+          return yield* new InvoiceFiltersUnsupportedError({
+            message:
+              "This Workspace server can't search or filter invoices yet, so it listed all of them. Run dhw invoices list without filters, or try again after the server is updated.",
+          });
+        }
         if (json) {
           yield* Console.log(JSON.stringify(result));
           return;
@@ -3277,6 +3322,10 @@ const waitForCliAuthentication = Effect.fn(
 
 class AuthenticationFlowError extends Data.TaggedError(
   "AuthenticationFlowError"
+)<{ readonly message: string }> {}
+
+class InvoiceFiltersUnsupportedError extends Data.TaggedError(
+  "InvoiceFiltersUnsupportedError"
 )<{ readonly message: string }> {}
 
 class AccessCodeAttemptReservationError extends Data.TaggedError(

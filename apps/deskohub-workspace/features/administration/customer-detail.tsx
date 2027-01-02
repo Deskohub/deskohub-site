@@ -25,6 +25,11 @@ import {
   ReservationTable,
 } from "./components";
 import { groupCustomerReservations } from "./customer-activity";
+import {
+  CustomerContactLinks,
+  CustomerEmailLink,
+  CustomerPhoneLink,
+} from "./customer-contact-links";
 import type { AdministrationCustomer } from "./customer-identity";
 import { getAdministrationCustomerName } from "./customer-presentation";
 import { CustomerTransactionHistoryTable } from "./customer-transaction-table";
@@ -60,6 +65,7 @@ export type CustomerDiscountSlots = {
 export function AdministrationCustomerDetail({
   activity,
   customerId,
+  invoices,
   locale,
   notice,
   passes,
@@ -70,6 +76,8 @@ export function AdministrationCustomerDetail({
   readonly activity: AdministrationCustomerActivity;
   /** The decoded route id, for the unavailable layout's links. */
   readonly customerId: DotyposCustomerId;
+  /** The customer's invoices. */
+  readonly invoices?: ReactNode;
   readonly locale: Locale;
   readonly notice?: AdministrationNotice;
   readonly passes?: {
@@ -95,6 +103,7 @@ export function AdministrationCustomerDetail({
       <UnavailableCustomerDetail
         activity={activity}
         customerId={customerId}
+        invoices={invoices}
         locale={locale}
         notice={notice}
         passes={passes}
@@ -106,6 +115,12 @@ export function AdministrationCustomerDetail({
   return (
     <AdministrationPage>
       <AdministrationPageHeader title={customerName} />
+      {/* The contact card comes last until it gets its own column. */}
+      <CustomerContactLinks
+        className="-mt-4 mb-5 xl:hidden"
+        customer={customer}
+        locale={locale}
+      />
       <AdministrationNoticeBanner notice={notice} />
 
       <CustomerReservationActivity
@@ -113,7 +128,7 @@ export function AdministrationCustomerDetail({
         locale={locale}
       />
 
-      <div className="mb-7 grid gap-5 lg:grid-cols-2">
+      <div className="mb-7 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
         <CustomerStats
           activity={activity}
           availableCodes={discounts.availableCodes}
@@ -123,7 +138,7 @@ export function AdministrationCustomerDetail({
         <CustomerConsents consent={activity.marketingConsent} locale={locale} />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-7">
           {passes?.content}
           <CustomerReservations
@@ -165,14 +180,26 @@ export function AdministrationCustomerDetail({
                   {},
                   { locale }
                 )}
-                value={customer.email ?? "—"}
+                value={
+                  customer.email ? (
+                    <CustomerEmailLink email={customer.email} />
+                  ) : (
+                    "—"
+                  )
+                }
               />
               <AdministrationFact
                 label={m.administrationCustomerProfilePhoneLabel(
                   {},
                   { locale }
                 )}
-                value={customer.phone ?? "—"}
+                value={
+                  customer.phone ? (
+                    <CustomerPhoneLink phone={customer.phone} />
+                  ) : (
+                    "—"
+                  )
+                }
               />
               <AdministrationFact
                 label={discounts.currentGroup.label}
@@ -180,6 +207,8 @@ export function AdministrationCustomerDetail({
               />
             </dl>
           </section>
+
+          {invoices}
 
           {discounts.groupForm}
 
@@ -208,12 +237,14 @@ export function AdministrationCustomerDetail({
 function UnavailableCustomerDetail({
   activity,
   customerId,
+  invoices,
   locale,
   notice,
   passes,
 }: {
   readonly activity: AdministrationCustomerActivity;
   readonly customerId: DotyposCustomerId;
+  readonly invoices?: ReactNode;
   readonly locale: Locale;
   readonly notice?: AdministrationNotice;
   readonly passes?: {
@@ -232,6 +263,7 @@ function UnavailableCustomerDetail({
         title={m.administrationCustomerDetailUnavailableTitle({}, { locale })}
       />
       <AdministrationNoticeBanner notice={notice} />
+      {invoices && <div className="mb-7">{invoices}</div>}
       {passes && (
         <div className="mb-7 space-y-5">
           <div className="rounded-xl border border-navy-blue/10 bg-white p-4">

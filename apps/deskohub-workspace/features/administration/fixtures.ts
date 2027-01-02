@@ -363,6 +363,16 @@ export const loadFixtureReservation = (
     operatorNotice: null,
     canCancel: true,
     dotyposCancellation: null,
+    paymentFacts: {
+      funding: "paid",
+      amounts: {
+        paid: { value: 45_000, exponent: 2, currency: "CZK" },
+        returned: { value: 0, exponent: 2, currency: "CZK" },
+        toReturn: { value: 45_000, exponent: 2, currency: "CZK" },
+        dropped: { value: 0, exponent: 2, currency: "CZK" },
+      },
+      passEntry: null,
+    },
     withdrawal: null,
     unsettledPayments: [],
     canRestore: false,

@@ -256,6 +256,53 @@ export const AdministrationUnsettledPayment = Schema.Struct({
 export type AdministrationUnsettledPayment =
   typeof AdministrationUnsettledPayment.Type;
 
+/** What cancelling or restoring a booking does to the pass entry that paid it. */
+export const AdministrationReservationPassEntryOutcome = Schema.Literals([
+  "returned",
+  "kept",
+  "staff_decides",
+  "taken_again",
+]);
+export type AdministrationReservationPassEntryOutcome =
+  typeof AdministrationReservationPassEntryOutcome.Type;
+
+/**
+ * How a booking was paid and what cancelling it owes back, by the rule the
+ * cancellation itself follows; for a cancelled booking, what restoring it
+ * finds.
+ */
+export const AdministrationReservationPaymentFacts = Schema.Struct({
+  /** `pass`: an Entry pack entry or an Unlimited pass covered it. */
+  funding: Schema.Literals(["paid", "free", "pass", "unpaid"]),
+  /** Null when no money came in. */
+  amounts: Schema.NullOr(
+    Schema.Struct({
+      paid: AdministrationMoney,
+      /** What the customer already got back. */
+      returned: AdministrationMoney,
+      /** What the customer is still owed once the booking is cancelled, or restored. */
+      toReturn: AdministrationMoney,
+      /** The awaited refund that restoring the cancelled booking drops. */
+      dropped: AdministrationMoney,
+    })
+  ),
+  /** Null when no Entry pack entry paid for the booking. */
+  passEntry: Schema.NullOr(AdministrationReservationPassEntryOutcome),
+}).annotate({
+  description:
+    "How the booking was paid and what happens to that money. Show it to the operator before cancelling or restoring. funding: paid, free (nothing to pay), pass (an Entry pack entry or Unlimited pass), unpaid. amounts, when money came in: paid, returned (already refunded), toReturn (still owed to the customer after the cancellation, or for a cancelled booking after its restore) and dropped (the awaited refund a restore no longer owes; zero unless the booking is cancelled). No refund is sent automatically. passEntry: cancelling returns the entry to its pack (returned), leaves it used (kept) or needs the operator's answer (staff_decides); restoring uses it again (taken_again).",
+});
+export type AdministrationReservationPaymentFacts =
+  typeof AdministrationReservationPaymentFacts.Type;
+
+/** The payment facts the operator confirmed, which the server checks again. */
+const confirmedPaymentFacts = Schema.optionalKey(
+  AdministrationReservationPaymentFacts.annotate({
+    description:
+      "The reservation's paymentFacts exactly as the operator saw them. The server refuses the change when they no longer hold; read the reservation again and ask the operator again.",
+  })
+);
+
 export const AdministrationReservationCancellationInput = Schema.Struct({
   force: Schema.optionalKey(Schema.Boolean),
   sendCancellationEmail: Schema.Boolean,
@@ -286,6 +333,8 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
       ),
     })
   ),
+  /** Released `dhw` binaries omit it, and the check is skipped. */
+  confirmedPaymentFacts,
 });
 export type AdministrationReservationCancellationInput =
   typeof AdministrationReservationCancellationInput.Type;
@@ -332,6 +381,8 @@ export const AdministrationReservationRestorationInput = Schema.Struct({
         "On a reservation already restored whose restorationOwed.email is true: true ends the owed email without ever sending it, when sendRestorationEmail is false. Only when the operator says not to email the customer.",
     })
   ),
+  /** Released `dhw` binaries omit it, and the check is skipped. */
+  confirmedPaymentFacts,
 });
 export type AdministrationReservationRestorationInput =
   typeof AdministrationReservationRestorationInput.Type;

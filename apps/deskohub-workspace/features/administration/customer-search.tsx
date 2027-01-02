@@ -1,6 +1,7 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
 import { Search } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -44,22 +45,46 @@ type CustomerSearchResult = {
   readonly customers: readonly AdministrationCustomer[];
 };
 
+const isCustomerSearchQuery = Schema.is(AdministrationCustomerSearchQuery);
+
+/** A record the search text names itself, such as by its ID. */
+export type DirectSearch = {
+  /**
+   * Opens the record `query` names. `not_found` goes on to the customers, and
+   * an error message ends the search.
+   */
+  readonly open: (
+    query: string
+  ) => Promise<"opened" | "not_found" | { readonly error: string }>;
+  readonly label: string;
+  readonly placeholder: string;
+  readonly submitLabel: string;
+  /** Said when neither a record nor a customer matches. */
+  readonly emptyMessage: string;
+};
+
 /**
  * Searches Dotypos customers by name or email. Each match opens its customer
- * page unless `renderCustomerAction` offers another action for it.
+ * page unless `renderCustomerAction` offers another action for it. With
+ * `direct`, the same box first tries the text as a record's own ID. The text
+ * only ever goes out in the body of a search, never in a page address.
  */
 export function CustomerSearch({
+  direct,
   renderCustomerAction,
   variant = "card",
 }: {
+  readonly direct?: DirectSearch;
   readonly renderCustomerAction?: (
-    customer: AdministrationCustomer
+    customer: AdministrationCustomer,
+    closeResults: () => void
   ) => ReactNode;
   readonly variant?: "card" | "toolbar" | "inline";
 }) {
   const locale = useRouteLocale();
   const [result, setResult] = useState<CustomerSearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isOpening, setIsOpening] = useState(false);
   const form = useForm<{ query: string }>({
     defaultValues: { query: "" },
     mode: "onSubmit",
@@ -87,6 +112,25 @@ export function CustomerSearch({
       },
     }
   );
+  const isSearching = isOpening || isExecuting;
+
+  const search = async (query: string) => {
+    if (direct) {
+      setIsOpening(true);
+      const opened = await direct.open(query);
+      setIsOpening(false);
+      if (opened === "opened") return;
+      if (opened !== "not_found") {
+        setError(opened.error);
+        return;
+      }
+      if (!isCustomerSearchQuery({ query })) {
+        setResult({ kind: "not-found", customers: [] });
+        return;
+      }
+    }
+    execute({ query });
+  };
 
   return (
     <div
@@ -115,7 +159,7 @@ export function CustomerSearch({
             setResult(null);
             const query = values.query.trim();
             if (!query) return;
-            execute({ query });
+            void search(query);
           })}
         >
           <FormField
@@ -124,17 +168,20 @@ export function CustomerSearch({
             render={({ field, fieldState }) => (
               <FormItem className="grid gap-1.5">
                 <FormLabel>
-                  {m.administrationCustomerSearchLabel({}, { locale })}
+                  <span className="leading-snug">
+                    {direct?.label ??
+                      m.administrationCustomerSearchLabel({}, { locale })}
+                  </span>
                 </FormLabel>
                 <FormControl>
                   <Input
                     {...field}
                     autoComplete="off"
                     minLength={2}
-                    placeholder={m.administrationCustomerSearchPlaceholder(
-                      {},
-                      { locale }
-                    )}
+                    placeholder={
+                      direct?.placeholder ??
+                      m.administrationCustomerSearchPlaceholder({}, { locale })
+                    }
                     required
                     type="search"
                     variant={fieldState.error ? "error" : "default"}
@@ -144,11 +191,12 @@ export function CustomerSearch({
               </FormItem>
             )}
           />
-          <Button disabled={isExecuting} type="submit">
+          <Button disabled={isSearching} type="submit">
             <Search aria-hidden className="size-4" />
-            {isExecuting
+            {isSearching
               ? m.administrationCustomerSearching({}, { locale })
-              : m.administrationCustomerSearchSubmit({}, { locale })}
+              : (direct?.submitLabel ??
+                m.administrationCustomerSearchSubmit({}, { locale }))}
           </Button>
         </form>
       </Form>
@@ -169,7 +217,8 @@ export function CustomerSearch({
         >
           {result.customers.length === 0 ? (
             <p className="px-5 py-8 text-center text-sm text-navy-blue/65">
-              {m.administrationCustomerSearchEmpty({}, { locale })}
+              {direct?.emptyMessage ??
+                m.administrationCustomerSearchEmpty({}, { locale })}
             </p>
           ) : (
             <>
@@ -184,7 +233,7 @@ export function CustomerSearch({
                     className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
                     key={customer.id}
                   >
-                    <div>
+                    <div className="min-w-0 wrap-anywhere">
                       <p className="font-semibold">
                         {getAdministrationCustomerName(customer, locale)}
                       </p>
@@ -193,9 +242,9 @@ export function CustomerSearch({
                       </p>
                     </div>
                     {renderCustomerAction ? (
-                      renderCustomerAction(customer)
+                      renderCustomerAction(customer, () => setResult(null))
                     ) : (
-                      <Button asChild size="sm" variant="secondary">
+                      <Button asChild size="sm" variant="secondary" wrap>
                         <Link
                           href={administrationHref(
                             "/[locale]/admin/customers/[customerId]",

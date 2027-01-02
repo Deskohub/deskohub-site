@@ -19,28 +19,53 @@ import {
   listAdministrationInvoices,
   openAdministrationInvoicePreview,
 } from "./invoice-administration-transport.server";
-import { invoiceListQuery } from "./invoice-list-query";
+import {
+  type InvoiceRecordFilter,
+  invoiceListQuery,
+} from "./invoice-list-query";
 import { invoicePreviewIdSchema } from "./invoice-preview-id";
 
 export type InvoiceAdministrationSearchParams = Promise<SearchParamsRecord>;
 
 const invoiceNotFound = () => Effect.fail(new AdministrationRecordNotFound());
 
-export const loadInvoiceAdministrationList = async (
+/** The list's query and its page of invoices, which streams on its own. */
+export const loadInvoiceAdministrationList = (
   searchParams: InvoiceAdministrationSearchParams
 ) => {
+  const query = searchParams.then(invoiceListQuery.parse);
+  const load = async () => {
+    const locale = await getRequestLocale();
+    return runAdministrationPage(
+      "invoice-administration.list",
+      Effect.promise(() => query).pipe(
+        Effect.flatMap((resolved) =>
+          listAdministrationInvoices(locale, resolved)
+        )
+      ),
+      Layer.empty
+    );
+  };
+  return { query, invoices: load() };
+};
+
+/** A record's newest invoices, or null when they can't be read. */
+export const loadLinkedInvoices = async (record: InvoiceRecordFilter) => {
   const locale = await getRequestLocale();
   return runAdministrationPage(
-    "invoice-administration.list",
-    Effect.gen(function* () {
-      const query = invoiceListQuery.parse(
-        yield* Effect.promise(() => searchParams)
-      );
-      return {
-        items: yield* listAdministrationInvoices(locale, query),
-        query,
-      };
-    }),
+    "invoice-administration.linked",
+    listAdministrationInvoices(locale, {
+      ...record,
+      sort: "issuedAt",
+      direction: "desc",
+    }).pipe(
+      Effect.map(({ items }) => items),
+      Effect.catch((error) =>
+        Effect.logWarning("Linked invoices unavailable", {
+          errorTag: error._tag,
+        }).pipe(Effect.as(null))
+      )
+    ),
     Layer.empty
   );
 };

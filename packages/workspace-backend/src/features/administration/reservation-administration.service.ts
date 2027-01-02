@@ -1,5 +1,8 @@
 import { DotyposService } from "@deskohub/dotypos";
-import type { AdministrationReservationAuditPage } from "@deskohub/workspace-admin-api";
+import type {
+  AdministrationReservationAuditPage,
+  AdministrationReservationPaymentFactsType,
+} from "@deskohub/workspace-admin-api";
 import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
@@ -11,7 +14,10 @@ import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Context, Effect, Layer, Option, Result } from "effect";
-import { WorkspaceDatabase } from "../../db/database.service";
+import {
+  WorkspaceDatabase,
+  WorkspaceTransaction,
+} from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import {
   type DatabaseQueryError,
@@ -52,6 +58,10 @@ import {
   type ReservationCancellationFailureReason,
   type ReservationCancellationSteps,
 } from "../reservation/backend/reservation-cancellation.service";
+import {
+  isSamePaymentFacts,
+  readReservationPaymentFacts,
+} from "../reservation/backend/reservation-payment-facts";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import {
   type WorkspaceReservation,
@@ -147,6 +157,8 @@ export type ReservationCancellationInput = {
    */
   readonly dotyposCancellation?: SeenDotyposCancellation;
   readonly confirmedConsequences?: ReservationCancellationConfirmedConsequences;
+  /** The money and pass entry staff saw. Released `dhw` binaries omit it. */
+  readonly confirmedPaymentFacts?: AdministrationReservationPaymentFactsType;
   readonly force?: boolean;
   /** The pass change that cancels the booking settles its Entry pack entry. */
   readonly isEntrySettledByPassChange?: boolean;
@@ -307,6 +319,27 @@ export class ReservationAdministrationService extends Context.Service<
       });
 
       /**
+       * Refuses payment facts that changed since staff saw them. Runs in the
+       * claim's transaction, after the claim settled the booking's late
+       * payments, so what it reads is what the completion marks as owed.
+       */
+      const checkPaymentFacts = Effect.fnUntraced(function* (
+        confirmed: AdministrationReservationPaymentFactsType | undefined,
+        input: Parameters<typeof readReservationPaymentFacts>[1]
+      ) {
+        if (!confirmed) return;
+        const { db: claimDb } = yield* WorkspaceTransaction;
+        const current = yield* readReservationPaymentFacts(claimDb, input);
+        if (isSamePaymentFacts(confirmed, current)) return;
+        return yield* new ReservationCancellationError({
+          code: "not_cancellable",
+          reason: "confirmation_stale",
+          message:
+            "The reservation's payment changed since the cancellation was confirmed. Refresh and review the amounts again.",
+        });
+      });
+
+      /**
        * Reads what the cancellation will do to the reservation's invoice. An
        * unreadable invoice stops it; consequences the operator did not see
        * refuse it. Runs in the claim's transaction, after the claim.
@@ -393,19 +426,32 @@ export class ReservationAdministrationService extends Context.Service<
           )
         );
         const audit = yield* startReservationAudit(input.actor);
+        const bookedDay = getWorkspaceDate(details.reservedFrom);
         return {
           claimed: ({ forcedPendingPayment, reservation: claimed }) =>
             recordOperatorCancellationClaim({
               audit,
               claimed,
               forcedPendingPayment,
-            }).pipe(Effect.andThen(() => checkInvoiceConsequences(input))),
+            }).pipe(
+              Effect.andThen(() => checkInvoiceConsequences(input)),
+              Effect.andThen(() =>
+                checkPaymentFacts(input.confirmedPaymentFacts, {
+                  bookedDay,
+                  dotyposCancellation: {
+                    asks: cancelledInDotypos.answer !== null,
+                    inTime: cancelledInDotypos.inTime,
+                  },
+                  reservation: claimed,
+                })
+              )
+            ),
           completed: Effect.fnUntraced(function* ({ cancelledAt }) {
             const returnedEntry = yield* recordOperatorCancellation({
               audit,
               id,
               cancelledAt,
-              bookedDay: getWorkspaceDate(details.reservedFrom),
+              bookedDay,
               cancelledInDotyposInTime: cancelledInDotypos.inTime,
               cancelledInTimeAnswer: cancelledInDotypos.answer,
             });

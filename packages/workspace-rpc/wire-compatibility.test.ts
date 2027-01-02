@@ -5490,6 +5490,103 @@ test("a booking cancelled in Dotypos is reported and finished, which older deplo
   ).toEqual(request);
 });
 
+test("a list narrows invoices and says so, which older deployments drop", () => {
+  const tag = "AdminInvoices.listInvoices";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  const [recorded] = successValues[tag];
+  if (!(rpc && recorded)) throw new Error("Missing invoice list RPC");
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const order = { sort: "issuedAt", direction: "desc" };
+  const narrowed = {
+    ...order,
+    number: "2026-42",
+    customerId: "synthetic-customer",
+    reservationId: "synthetic-reservation",
+    passId: "01980000-0000-7000-8000-00000000000b",
+    payment: "overdue",
+    delivery: "needs_attention",
+  };
+  const requestCodec = codecFor(rpc.payloadSchema);
+  const requestBytes = binary(Schema.encodeUnknownSync(requestCodec)(narrowed));
+  expect<unknown>(Schema.decodeUnknownSync(requestCodec)(requestBytes)).toEqual(
+    narrowed
+  );
+  expect<unknown>(
+    readAdminInvoicesBaseline(tag, "request-payload", requestBytes)
+  ).toEqual(order);
+
+  const page = { ...recorded, filtersApplied: true };
+  const pageCodec = codecFor(rpc.successSchema);
+  const pageBytes = binary(Schema.encodeUnknownSync(pageCodec)(page));
+  expect<unknown>(Schema.decodeUnknownSync(pageCodec)(pageBytes)).toEqual(page);
+  expect<unknown>(readAdminInvoicesBaseline(tag, "success", pageBytes)).toEqual(
+    recorded
+  );
+});
+
+test("a reservation's payment facts are reported and confirmed, which older deployments drop", () => {
+  const money = (value: number) => ({ value, exponent: 2, currency: "CZK" });
+  const paymentFacts = {
+    funding: "paid",
+    amounts: {
+      paid: money(45_000),
+      returned: money(10_000),
+      toReturn: money(35_000),
+      dropped: money(0),
+    },
+    passEntry: "returned",
+  };
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const request = {
+    reservationId: "synthetic-reservation",
+    sendCancellationEmail: true,
+  };
+  const restore = {
+    reservationId: "synthetic-reservation",
+    acknowledgeRefundedPayment: false,
+    sendRestorationEmail: true,
+  };
+  for (const { tag, value, before, kind } of [
+    {
+      tag: "AdminReservations.getReservation",
+      kind: "success",
+      value: { ...adminReservationDetail, paymentFacts },
+      before: adminReservationDetail,
+    },
+    {
+      tag: "AdminReservations.cancelReservation",
+      kind: "request-payload",
+      value: { ...request, confirmedPaymentFacts: paymentFacts },
+      before: request,
+    },
+    {
+      tag: "AdminReservations.restoreReservation",
+      kind: "request-payload",
+      value: { ...restore, confirmedPaymentFacts: paymentFacts },
+      before: restore,
+    },
+  ] as const) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const codec = codecFor(
+      kind === "success" ? rpc.successSchema : rpc.payloadSchema
+    );
+    const bytes = binary(Schema.encodeUnknownSync(codec)(value));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(value);
+    expect<unknown>(readAdminReservationsBaseline(tag, kind, bytes)).toEqual(
+      before
+    );
+  }
+});
+
 describe("what a restore left unfinished, which older websites drop", () => {
   const released = (tag: string) =>
     tag.startsWith("AdminCustomers.")

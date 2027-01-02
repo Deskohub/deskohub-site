@@ -16,6 +16,7 @@ import type {
   AdministrationReservationDetailType,
   AdministrationReservationRestorationResultType,
 } from "@deskohub/workspace-admin-api";
+import { formatReservationReference } from "./reservation-change-output";
 
 const passProductLabels = {
   "entry-pack": "Entry pack",
@@ -71,16 +72,8 @@ export const planInvoiceCancellation = ({
   const describe = (consequence: InvoiceCancellationConsequence) => {
     if (consequence === "customer_notice")
       return "The invoice was sent to the customer, so they will be emailed a cancellation notice with the credit note.";
-    const summary = reservation!.reservation;
     return [
-      `This also cancels reservation ${summary.id} (${[
-        summary.date ?? summary.startsAt ?? "Unknown date",
-        summary.typeLabel,
-        summary.customer?.displayName ?? summary.customerId,
-        summary.status.label,
-      ].join(
-        " · "
-      )}) in Dotypos. Paid online payments will be marked as needing a refund; no refund is issued automatically.`,
+      `This also cancels reservation ${formatReservationReference(reservation!.reservation)} in Dotypos. Paid online payments will be marked as needing a refund; no refund is issued automatically.`,
       flags.sendCancellationEmail
         ? "The customer will be emailed that the reservation was cancelled."
         : "The customer won't be emailed that the reservation was cancelled.",

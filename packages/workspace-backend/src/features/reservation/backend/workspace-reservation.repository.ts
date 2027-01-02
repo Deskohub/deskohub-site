@@ -55,7 +55,6 @@ import {
   paymentAttempts,
   type ReservationCancellationCause,
   reservationAccessGrants,
-  reservationPaymentWindows,
   type WorkspaceReservationRow,
   workspaceReservations,
 } from "../../../db/schema";
@@ -117,6 +116,10 @@ import {
   appendReservationAuditEvent,
   type ReservationAuditAttempt,
 } from "./reservation-audit";
+import {
+  isOwedBackByStaffCancellation,
+  isRefundDroppedByRestore,
+} from "./reservation-payment-facts";
 import { isSupersedableRow } from "./reservation-supersession";
 import {
   decodeRows,
@@ -269,7 +272,9 @@ type RestoredReservationPaymentAttempt = Pick<
   | "amountExponent"
   | "amountValue"
   | "currency"
+  | "provider"
   | "refundState"
+  | "refundTargetValue"
   | "refundedAmountValue"
   | "state"
 >;
@@ -1625,15 +1630,29 @@ export class WorkspaceReservationRepository extends Context.Service<
                   )
                 );
             } else if (input.refund === undefined) {
-              yield* db
-                .update(paymentAttempts)
-                .set({ refundState: "required", updatedAt })
-                .where(
-                  and(
-                    paidProviderAttempts,
-                    eq(paymentAttempts.refundState, "not_required")
-                  )
-                );
+              const attempts = yield* db
+                .select({
+                  id: paymentAttempts.id,
+                  provider: paymentAttempts.provider,
+                  refundState: paymentAttempts.refundState,
+                  state: paymentAttempts.state,
+                })
+                .from(paymentAttempts)
+                .where(eq(paymentAttempts.workspaceReservationId, input.id));
+              const owedBack = attempts
+                .filter(isOwedBackByStaffCancellation)
+                .map(({ id }) => id);
+              if (owedBack.length > 0) {
+                yield* db
+                  .update(paymentAttempts)
+                  .set({ refundState: "required", updatedAt })
+                  .where(
+                    and(
+                      inArray(paymentAttempts.id, owedBack),
+                      eq(paymentAttempts.refundState, "not_required")
+                    )
+                  );
+              }
             }
             if (activeAttempt) {
               yield* updateWinningFioRefundDisposition({
@@ -2534,21 +2553,7 @@ export class WorkspaceReservationRepository extends Context.Service<
               .where(
                 and(
                   eq(paymentAttempts.workspaceReservationId, input.id),
-                  eq(paymentAttempts.refundState, "required"),
-                  or(
-                    sql`${paymentAttempts.id} = ${restored.activePaymentAttemptId}`,
-                    notExists(
-                      db
-                        .select({ id: reservationPaymentWindows.orderId })
-                        .from(reservationPaymentWindows)
-                        .where(
-                          eq(
-                            reservationPaymentWindows.orderId,
-                            paymentAttempts.orderId
-                          )
-                        )
-                    )
-                  )
+                  isRefundDroppedByRestore(restored.activePaymentAttemptId)
                 )
               );
             if (restored.activePaymentAttemptId) {
@@ -2562,7 +2567,9 @@ export class WorkspaceReservationRepository extends Context.Service<
                 amountExponent: paymentAttempts.amountExponent,
                 amountValue: paymentAttempts.amountValue,
                 currency: paymentAttempts.currency,
+                provider: paymentAttempts.provider,
                 refundState: paymentAttempts.refundState,
+                refundTargetValue: paymentAttempts.refundTargetValue,
                 refundedAmountValue: paymentAttempts.refundedAmountValue,
                 state: paymentAttempts.state,
               })

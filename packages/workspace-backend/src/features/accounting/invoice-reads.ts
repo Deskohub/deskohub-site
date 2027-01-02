@@ -1,4 +1,7 @@
-import type { DotyposCustomerId } from "@deskohub/dotypos";
+import {
+  type DotyposCustomerId,
+  DotyposCustomerIdSchema,
+} from "@deskohub/dotypos/types";
 import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
 import type {
   InvoiceCancellationCause,
@@ -13,8 +16,14 @@ import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
-import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  type OrderId,
+  orderIdSchema,
+} from "@deskohub/workspace-domain/features/order/order";
+import {
+  type WorkspaceReservationId,
+  workspaceReservationIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   and,
   asc,
@@ -43,6 +52,7 @@ import {
   invoices,
   manualInvoiceActors,
   passPurchases,
+  paymentAttempts,
 } from "../../db/schema";
 import { authUser } from "../../db/schema/auth";
 import {
@@ -60,6 +70,7 @@ import type {
   Invoice,
   InvoicedPass,
   InvoiceMetadata,
+  InvoiceSelection,
   ReservationInvoice,
   UnreadableInvoice,
 } from "./invoice-record";
@@ -312,8 +323,51 @@ export const makeInvoiceReads = Effect.gen(function* () {
     }).pipe(Effect.map(asReservationInvoice))
   );
 
-  const list = Effect.fn("InvoiceRepository.list")(function* () {
-    const rows = yield* db.select({ id: invoices.id }).from(invoices);
+  /** The invoices a selection matches by their unencrypted columns. */
+  const selectIds = ({
+    customerId,
+    number,
+    passId,
+    reservationId,
+  }: InvoiceSelection = {}) =>
+    db
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(
+        and(
+          number === undefined
+            ? undefined
+            : sql`strpos(lower(${invoices.invoiceNumber}), lower(${number})) > 0`,
+          customerId === undefined
+            ? undefined
+            : eq(
+                invoices.dotyposCustomerId,
+                DotyposCustomerIdSchema.make(customerId)
+              ),
+          reservationId === undefined
+            ? undefined
+            : eq(
+                invoices.workspaceReservationId,
+                workspaceReservationIdSchema.make(reservationId)
+              ),
+          passId === undefined
+            ? undefined
+            : inArray(
+                invoices.paymentAttemptId,
+                db
+                  .select({ id: paymentAttempts.id })
+                  .from(paymentAttempts)
+                  .where(
+                    eq(paymentAttempts.orderId, orderIdSchema.make(passId))
+                  )
+              )
+        )
+      );
+
+  const list = Effect.fn("InvoiceRepository.list")(function* (
+    selection?: InvoiceSelection
+  ) {
+    const rows = yield* selectIds(selection);
     // ponytail: decrypting the small invoice ledger in-process keeps one
     // repository path; add SQL pagination when the ledger is measurably large.
     const loaded = yield* Effect.flatMap(
@@ -353,8 +407,8 @@ export const makeInvoiceReads = Effect.gen(function* () {
   );
 
   const listWithUnreadable = Effect.fn("InvoiceRepository.listWithUnreadable")(
-    function* () {
-      const rows = yield* db.select({ id: invoices.id }).from(invoices);
+    function* (selection?: InvoiceSelection) {
+      const rows = yield* selectIds(selection);
       const loaded = yield* Effect.flatMap(
         workspaceStatementConcurrency,
         (concurrency) =>

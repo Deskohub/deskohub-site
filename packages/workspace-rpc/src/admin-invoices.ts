@@ -29,6 +29,7 @@ import {
   AdministrationInvoiceReservationCancellation,
   AdministrationInvoiceRetryResult,
   AdministrationInvoiceSort,
+  administrationInvoiceFilters,
 } from "@deskohub/workspace-admin-api/invoices";
 import { AdministrationPassProduct } from "@deskohub/workspace-admin-api/passes";
 import {
@@ -59,8 +60,9 @@ export const AdminInvoiceRequest = Schema.Struct({
   invoiceId: AdministrationInvoiceId,
 });
 
-/** The Admin UI's list order and page; it never lists hidden invoices. */
+/** The Admin UI's list filters, order and page; it never lists hidden invoices. */
 export const AdminInvoiceListRequest = Schema.Struct({
+  ...administrationInvoiceFilters,
   sort: Schema.optional(AdministrationInvoiceSort),
   direction: Schema.optional(AdministrationReservationSortDirection),
   page: Schema.optional(
@@ -160,6 +162,11 @@ export const AdminInvoicePage = Schema.Struct({
   page: Schema.Number,
   pageSize: Schema.Number,
   pageCount: Schema.Number,
+  /**
+   * The list is narrowed by every filter asked for. Absent from a backend
+   * that predates filters and answers with every invoice.
+   */
+  filtersApplied: Schema.optionalKey(Schema.Boolean),
 });
 
 export const InvoiceBuyerAddress = Schema.Struct({

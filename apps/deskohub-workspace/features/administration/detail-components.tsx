@@ -44,7 +44,7 @@ export function AdministrationDetailSection({
     >
       <h2
         className={cn(
-          "text-xs font-semibold uppercase text-navy-blue/65",
+          "text-xs font-semibold uppercase text-navy-blue/65 wrap-anywhere",
           {
             compact: "px-3 pb-2 pt-1 tracking-[0.12em]",
             default: "mb-4 tracking-[0.1em]",

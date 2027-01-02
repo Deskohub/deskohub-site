@@ -22,7 +22,7 @@ Operators may read:
 - customers, their Workspace reservation history, and their reservations per day over the last year;
 - discount definitions, codes, scheduled sales, and the Dotypos discount groups;
 - invoice creation defaults, and a rendered preview of an invoice before it's created;
-- issued invoices and their PDFs, including partially credited and cancelled invoices with their credit notes and notice states, and cancelled invoices hidden from the dashboard, which a list shows only on request;
+- issued invoices and their PDFs, including partially credited and cancelled invoices with their credit notes and notice states, and cancelled invoices hidden from the dashboard, which a list shows only on request. A list can be narrowed by invoice number, customer, reservation, pass, payment state and email delivery state;
 - email campaigns, their per-locale texts in Czech, English, German, Ukrainian, Slovak, Vietnamese, and Hindi, current recipients, and delivery status;
 - saved campaign audiences and email templates, including rendered template previews, and the inbox that receives test emails;
 - automated campaigns: their flow, activation readiness, dry runs, published versions, runs with their timelines and counts, and the automation engine's health;

@@ -11,6 +11,7 @@ import {
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
+import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
@@ -540,6 +541,23 @@ const readState = async (reservationId: string, invoiceId?: string) => {
   };
 };
 
+/** What staff see of the booking's money before they confirm a change. */
+const readPaymentFacts = (id: WorkspaceReservationId) =>
+  requireKit().run(
+    Effect.gen(function* () {
+      const { db } = yield* WorkspaceDatabase;
+      const [reservation] = yield* db
+        .select()
+        .from(workspaceReservations)
+        .where(eq(workspaceReservations.id, id));
+      return yield* readReservationPaymentFacts(db, {
+        bookedDay: null,
+        dotyposCancellation: null,
+        reservation: requireValue(reservation, "Expected the booking"),
+      });
+    })
+  );
+
 const cancellationInput = async (
   reservationId: WorkspaceReservationId,
   confirmedConsequences?: ReservationCancellationInput["confirmedConsequences"]
@@ -591,6 +609,115 @@ describe.skipIf(!testDatabase)(
       expect(reservationCause?.cancellation_cause).toBe("operator");
       expect(deliver).toHaveBeenCalledTimes(1);
       expect(deliver.mock.calls[0]?.[0].invoiceId).toBe(invoice.id);
+    });
+
+    describe("the money staff confirm", () => {
+      const czk = (value: number) => ({ value, exponent: 2, currency: "CZK" });
+      const paidBooking = async (columns: string) => {
+        const paid = await requireKit().createPaidReservation();
+        const [attempt] = await requireKit().query<{ amount: number }>(
+          `update payment_attempts set ${columns} where id = $1 returning amount_value::int as amount`,
+          [paid.paymentAttemptId]
+        );
+        return {
+          amount: requireValue(attempt, "Expected the payment").amount,
+          ...paid,
+        };
+      };
+      const readRefund = async (paymentAttemptId: string) => {
+        const [attempt] = await requireKit().query<{ refund_state: string }>(
+          "select refund_state from payment_attempts where id = $1",
+          [paymentAttemptId]
+        );
+        return attempt?.refund_state;
+      };
+
+      test("is what the cancellation leaves owed", async () => {
+        const { amount, paymentAttemptId, reservation } = await paidBooking(
+          "refund_state = 'not_required'"
+        );
+        const confirmedPaymentFacts = await readPaymentFacts(reservation.id);
+        expect(confirmedPaymentFacts).toEqual({
+          funding: "paid",
+          amounts: {
+            paid: czk(amount),
+            returned: czk(0),
+            toReturn: czk(amount),
+            dropped: czk(0),
+          },
+          passEntry: null,
+        });
+
+        await makeCancellation().cancel({
+          ...(await cancellationInput(reservation.id)),
+          confirmedPaymentFacts,
+        });
+
+        expect(await readRefund(paymentAttemptId)).toBe("required");
+        // Restoring pays for the booking again, so nothing stays owed.
+        expect((await readPaymentFacts(reservation.id)).amounts).toEqual({
+          paid: czk(amount),
+          returned: czk(0),
+          toReturn: czk(0),
+          dropped: czk(amount),
+        });
+      });
+
+      test("owes nothing more after a refund that was settled", async () => {
+        const { amount, paymentAttemptId, reservation } = await paidBooking(
+          "refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now()"
+        );
+        const confirmedPaymentFacts = await readPaymentFacts(reservation.id);
+        expect(confirmedPaymentFacts.amounts).toEqual({
+          paid: czk(amount),
+          returned: czk(1000),
+          toReturn: czk(0),
+          dropped: czk(0),
+        });
+
+        await makeCancellation().cancel({
+          ...(await cancellationInput(reservation.id)),
+          confirmedPaymentFacts,
+        });
+
+        expect(await readRefund(paymentAttemptId)).toBe("refunded");
+      });
+
+      test("says a booking that cost nothing is free", async () => {
+        const { reservation } = await paidBooking(
+          "provider = 'internal', provider_order_id = null, amount_value = 0"
+        );
+
+        expect(await readPaymentFacts(reservation.id)).toEqual({
+          funding: "free",
+          amounts: null,
+          passEntry: null,
+        });
+      });
+
+      test("refuses the cancellation and changes nothing once a refund came between", async () => {
+        const { paymentAttemptId, reservation } = await paidBooking(
+          "refund_state = 'not_required'"
+        );
+        const confirmedPaymentFacts = await readPaymentFacts(reservation.id);
+        await requireKit().query(
+          "update payment_attempts set refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now() where id = $1",
+          [paymentAttemptId]
+        );
+        const { cancelFailure, cancelReservation } = makeCancellation();
+
+        expect(
+          await cancelFailure({
+            ...(await cancellationInput(reservation.id)),
+            confirmedPaymentFacts,
+          })
+        ).toMatchObject({
+          code: "not_cancellable",
+          reason: "confirmation_stale",
+        });
+        expect(cancelReservation).not.toHaveBeenCalled();
+        expect((await readState(reservation.id)).reservation).toBe("confirmed");
+      });
     });
 
     test("tracks and preserves a manually refunded Fio winner independently of its duplicate", async () => {

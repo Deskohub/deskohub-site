@@ -75,6 +75,7 @@ import type {
   Invoice,
   InvoicedPass,
   InvoiceMetadata,
+  InvoiceSelection,
   ReservationInvoice,
   UnreadableInvoice,
 } from "./invoice-record";
@@ -97,6 +98,7 @@ export type {
   Invoice,
   InvoicedPass,
   InvoiceMetadata,
+  InvoiceSelection,
   ReservationInvoice,
   UnreadableInvoice,
 } from "./invoice-record";
@@ -278,17 +280,22 @@ export interface IInvoiceRepository {
     | ReadLimitExceededError
     | AccountingRecordUnavailable
   >;
-  /** Decrypts every invoice; one that cannot be opened fails the listing. */
-  readonly list: () => Effect.Effect<
+  /**
+   * Decrypts every invoice the selection matches; one that cannot be opened
+   * fails the listing.
+   */
+  readonly list: (
+    selection?: InvoiceSelection
+  ) => Effect.Effect<
     readonly Invoice[],
     EffectDrizzleQueryError | AccountingRecordUnavailable
   >;
   /**
-   * Decrypts every invoice as `list` does, except that an invoice whose
+   * Decrypts the invoices as `list` does, except that an invoice whose
    * document cannot be opened is returned apart, from its unencrypted
    * columns, instead of failing the listing.
    */
-  readonly listWithUnreadable: () => Effect.Effect<
+  readonly listWithUnreadable: (selection?: InvoiceSelection) => Effect.Effect<
     {
       readonly readable: readonly Invoice[];
       readonly unreadable: readonly UnreadableInvoice[];

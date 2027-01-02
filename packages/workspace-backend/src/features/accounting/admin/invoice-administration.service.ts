@@ -44,6 +44,10 @@ import {
   type InvoicePartialCreditCause,
   type InvoicePartialCreditRecord,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import {
+  getInvoiceDeliveryProgress,
+  type InvoiceDeliveryProgress,
+} from "@deskohub/workspace-domain/features/accounting/invoice-delivery-progress";
 import type {
   InvoiceDeliveryStatus,
   InvoiceDeliverySummary,
@@ -123,6 +127,7 @@ import {
   type Invoice,
   type InvoicedPass,
   InvoiceRepository,
+  type InvoiceSelection,
   type UnreadableInvoice,
 } from "../invoice.repository";
 import { InvoiceArchiveRepository } from "../invoice-archive.repository";
@@ -168,7 +173,7 @@ import {
   ManualInvoiceCreationRequests,
 } from "./manual-invoice-creation-requests.service";
 
-export type InvoiceAdministrationListQuery = {
+export type InvoiceAdministrationListQuery = InvoiceSelection & {
   readonly sort?:
     | "invoiceNumber"
     | "issuedAt"
@@ -179,6 +184,8 @@ export type InvoiceAdministrationListQuery = {
     | "delivery";
   readonly direction?: "asc" | "desc";
   readonly page?: number;
+  readonly payment?: AdministrationInvoicePaymentStatusType;
+  readonly delivery?: InvoiceDeliveryProgress;
   /** Also list archived invoices; the Admin UI never does. */
   readonly includeArchived?: boolean;
 };
@@ -200,6 +207,8 @@ type InvoiceAdministrationPage<
   readonly page: number;
   readonly pageSize: number;
   readonly pageCount: number;
+  /** Tells a caller the list was narrowed, which older backends don't. */
+  readonly filtersApplied: true;
 };
 
 type InvoiceAdministrationDelivery = Readonly<
@@ -541,9 +550,11 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
   /** Strict: an invoice whose document cannot be read fails the listing. */
   const list = Effect.fn("InvoiceAdministrationService.list")(
     (query: InvoiceAdministrationListQuery = {}) =>
-      invoices.list().pipe(
+      invoices.list(query).pipe(
         Effect.flatMap((stored) => toListItems(stored.filter(isListed(query)))),
-        Effect.map((items) => toPage(items, query))
+        Effect.map((items) =>
+          toPage(items.filter(matchesStanding(query)), query)
+        )
       )
   );
 
@@ -589,7 +600,7 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
   const listWithUnreadable = Effect.fn(
     "InvoiceAdministrationService.listWithUnreadable"
   )((query: InvoiceAdministrationListQuery = {}) =>
-    invoices.listWithUnreadable().pipe(
+    invoices.listWithUnreadable(query).pipe(
       Effect.tap(({ unreadable }) =>
         unreadable.length === 0
           ? Effect.void
@@ -606,7 +617,9 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
           ])
         )
       ),
-      Effect.map((entries) => toPage(entries, query)),
+      Effect.map((entries) =>
+        toPage(entries.filter(matchesStanding(query)), query)
+      ),
       Effect.flatMap((page) =>
         findIssuingAdministratorNames(
           page.items.flatMap((item) =>
@@ -1582,6 +1595,20 @@ const isListed =
   (invoice: { readonly archivedAt: Temporal.Instant | null }) =>
     query.includeArchived || invoice.archivedAt === null;
 
+/**
+ * Whether the invoice's payment and delivery match the query. Both come from
+ * the decrypted document and the email ledger, so an unreadable invoice
+ * matches neither filter.
+ */
+const matchesStanding =
+  ({ delivery, payment }: InvoiceAdministrationListQuery) =>
+  (entry: InvoiceAdministrationListEntry) =>
+    (payment === undefined && delivery === undefined) ||
+    (!isUnreadableInvoiceListEntry(entry) &&
+      (payment === undefined || entry.paymentStatus === payment) &&
+      (delivery === undefined ||
+        getInvoiceDeliveryProgress(entry) === delivery));
+
 const toPage = <Item extends InvoiceAdministrationListEntry>(
   items: readonly Item[],
   query: InvoiceAdministrationListQuery
@@ -1599,6 +1626,7 @@ const toPage = <Item extends InvoiceAdministrationListEntry>(
     page: pagination.page,
     pageSize,
     pageCount: pagination.pageCount,
+    filtersApplied: true,
   };
 };
 

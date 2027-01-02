@@ -177,7 +177,9 @@ const paidAttempt: RestorationRefundAttempt = {
   amountExponent: 2,
   amountValue: 45_000,
   currency: "CZK",
+  provider: "nexi",
   refundState: "not_required",
+  refundTargetValue: null,
   refundedAmountValue: null,
   state: "paid",
 };

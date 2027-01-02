@@ -11,6 +11,7 @@ export type ReservationRestorationFailureReason =
   | "superseded"
   | "refund_acknowledgement_required"
   | "refund_check_failed"
+  | "confirmation_stale"
   | "table_unavailable"
   | "entry_unavailable"
   | "changed_in_dotypos"
