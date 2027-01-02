@@ -317,6 +317,7 @@ export class FulfillmentLedger extends Context.Service<
             .returning();
           const decoded = yield* decodeOptionalWorkspaceReservation(claimed);
           if (!decoded) return null;
+          let paidAmountLookupFailed = false;
           const [attempt] = yield* db
             .select({
               amountValue: paymentAttempts.amountValue,
@@ -334,14 +335,30 @@ export class FulfillmentLedger extends Context.Service<
             .limit(1)
             .pipe(
               retryDatabaseRead,
-              Effect.tapError((cause) =>
-                Effect.logWarning(
-                  "Paid reservation amount lookup failed for staff email",
-                  { cause, workspaceReservationId: decoded.id }
-                )
-              ),
+              Effect.tapError((cause) => {
+                paidAmountLookupFailed = true;
+                return Effect.logWarning(
+                  "Paid reservation amount could not be read for staff email",
+                  {
+                    code: "fulfillment.staff-email.paid-amount-unavailable",
+                    reason: "lookup_failed",
+                    workspaceReservationId: decoded.id,
+                    errorTag: cause._tag,
+                  }
+                );
+              }),
               Effect.orElseSucceed(() => [])
             );
+          if (!attempt && !paidAmountLookupFailed) {
+            yield* Effect.logWarning(
+              "Paid reservation amount was missing for staff email",
+              {
+                code: "fulfillment.staff-email.paid-amount-unavailable",
+                reason: "paid_attempt_missing",
+                workspaceReservationId: decoded.id,
+              }
+            );
+          }
           return attempt
             ? {
                 ...decoded,

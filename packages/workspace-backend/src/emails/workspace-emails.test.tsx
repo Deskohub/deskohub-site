@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import * as m from "@deskohub/i18n/paraglide/messages";
 import { locales } from "@deskohub/i18n/paraglide/runtime";
 import { testEmailAddress } from "@deskohub/test-email";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
@@ -607,6 +608,20 @@ describe("reservation emails", () => {
     ]);
     expect(html).toContain(base.customer.name);
     expect(text).toContain(formatMoney(price, staffLocale));
+    expect(html).toContain(`href="${adminUrl}"`);
+  });
+
+  test("staff notification keeps the paid-amount row with an unavailable notice and admin link when the amount could not be read", async () => {
+    const base = createReservationNotificationPreviewProps();
+    const adminUrl = `https://workspace.deskohub.cz/admin/reservations/${base.reservation.id}`;
+    const props = { ...base, price: undefined, adminUrl };
+
+    const [html, text] = await Promise.all([
+      render(<ReservationNotificationEmail {...props} />),
+      render(<ReservationNotificationEmail {...props} />, { plainText: true }),
+    ]);
+
+    expect(text).toContain(m.withdrawalPaidAmount({}, { locale: staffLocale }));
     expect(html).toContain(`href="${adminUrl}"`);
   });
 

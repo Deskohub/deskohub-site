@@ -899,6 +899,151 @@ describe("sendPaidReservationEmails internal notification failure", () => {
       expect(internalText).not.toContain(accessFragment);
     }
   });
+
+  test("logs without personal data and still sends staff email with unavailable amount and admin link when paid amount cannot be read, then renders the recorded amount on recovery", async () => {
+    const { EmailConfigTag, EmailServiceTag } = await import(
+      "@deskohub/email/backend/service"
+    );
+    const { WorkspaceCheckoutNetworkDetailsService } = await import(
+      "./network-details.service"
+    );
+    const { WorkspaceReservationEmailService } = await import(
+      "./workspace-reservation-email.service"
+    );
+    const { CustomerEmailLocaleService } = await import(
+      "@/features/account/backend/customer-email-locale.service"
+    );
+
+    const customerAddress = testEmailAddress("customer");
+    const reservation: WorkspaceReservationDetails = {
+      id: fulfillmentReservationId,
+      dotyposReservationId: DotyposReservationIdSchema.make(
+        "dotypos-reservation-id"
+      ),
+      dotyposCustomerId: DotyposCustomerIdSchema.make("dotypos-customer-id"),
+      authorAccountId: null,
+      reservationDetails: {
+        kind: "cowork",
+        entryTier: "basic",
+        coffee: false,
+      },
+      locale: "en-US",
+      reservedFrom: Temporal.Instant.from("2026-06-12T07:00:00.000Z"),
+      reservedUntil: Temporal.Instant.from("2026-06-12T11:00:00.000Z"),
+      providerStatus: "CONFIRMED",
+      seats: 1,
+      placement: { kind: "assigned", table: { name: "12" } },
+      customer: {
+        id: DotyposCustomerIdSchema.make("dotypos-customer-id"),
+        name: "Ada",
+        surname: "Lovelace",
+        email: customerAddress,
+        phone: "+420123456789",
+      },
+    };
+
+    const runDispatch = async (paidAmount?: {
+      readonly value: number;
+      readonly exponent: number;
+      readonly currency: "CZK";
+    }) => {
+      const sentMessages: EmailMessage[] = [];
+      const warnEntries: string[] = [];
+      const logger = Logger.make((options) => {
+        if (options.logLevel === "Warn") {
+          warnEntries.push(JSON.stringify(options.message));
+        }
+      });
+      const emailService: IEmailService = {
+        send: (message) =>
+          Effect.sync(() => {
+            sentMessages.push(message);
+            return {
+              id: EmailDeliveryIdSchema.make(`email-${sentMessages.length}`),
+              status: "sent" as const,
+              provider: "mock",
+              timestamp: new Date(),
+            };
+          }),
+        sendBatch: () => Effect.succeed([]),
+      };
+      const emailConfig: EmailConfig = {
+        defaultFrom: { email: testEmailAddress("noreply"), name: "Deskohub" },
+      };
+
+      const deliveryId = await Effect.gen(function* () {
+        const service = yield* WorkspaceReservationEmailService;
+        return yield* service.sendPaidReservationEmails({
+          author: null,
+          reservation,
+          customerEmailLocale: reservation.locale,
+          ...(paidAmount && { paidAmount }),
+        });
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            WorkspaceReservationEmailService.Default.pipe(
+              Layer.provide(NoReservationInvitations),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(EmailServiceTag, emailService),
+                  Layer.succeed(EmailConfigTag, emailConfig),
+                  WorkspaceCheckoutNetworkDetailsService.Default,
+                  Layer.succeed(CustomerEmailLocaleService, {
+                    byDotyposCustomer: () =>
+                      Effect.succeed({ kind: "guest" as const }),
+                  })
+                )
+              )
+            ),
+            Logger.layer([logger])
+          )
+        ),
+        Effect.runPromise
+      );
+
+      return { deliveryId, sentMessages, warnEntries };
+    };
+
+    // 1. Missing/unreadable paid amount: customer succeeds, staff still receives
+    //    unavailable notice + admin link, warning contains zero personal data.
+    const unavailableRun = await runDispatch(undefined);
+    expect(unavailableRun.deliveryId).toBe(
+      EmailDeliveryIdSchema.make("email-1")
+    );
+    expect(unavailableRun.sentMessages).toHaveLength(2);
+    const unavailableStaff = unavailableRun.sentMessages[1];
+    expect(unavailableStaff?.html).toContain(
+      `/admin/reservations/${fulfillmentReservationId}`
+    );
+    expect(unavailableStaff?.text).toContain(
+      m.withdrawalPaidAmount({}, { locale: "cs-CZ" })
+    );
+    expect(unavailableStaff?.text).toContain(
+      m.checkoutEmailInternalPaidAmountUnavailable({}, { locale: "cs-CZ" })
+    );
+    expect(unavailableRun.warnEntries.length).toBeGreaterThan(0);
+    for (const pii of ["Ada", "Lovelace", customerAddress, "+420123456789"]) {
+      expect(unavailableRun.warnEntries.join("\n")).not.toContain(pii);
+    }
+
+    // 2. Recovery with loaded amount: renders the recorded price and logs no warning.
+    const recoveredRun = await runDispatch({
+      value: 89000,
+      exponent: 2,
+      currency: "CZK",
+    });
+    expect(recoveredRun.sentMessages).toHaveLength(2);
+    const recoveredStaff = recoveredRun.sentMessages[1];
+    expect(recoveredStaff?.html).toContain(
+      `/admin/reservations/${fulfillmentReservationId}`
+    );
+    expect(recoveredStaff?.text).toContain("890");
+    expect(recoveredStaff?.text).not.toContain(
+      m.checkoutEmailInternalPaidAmountUnavailable({}, { locale: "cs-CZ" })
+    );
+    expect(recoveredRun.warnEntries).toHaveLength(0);
+  });
 });
 
 describe("sendPaidReservationEmails author confirmation", () => {

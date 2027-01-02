@@ -20,9 +20,11 @@ import { renderInvoiceDeliveryEmail } from "./invoice-delivery-email";
 const makeManualInvoice = (options: {
   readonly locale: "en-US" | "cs-CZ";
   readonly paid: boolean;
+  readonly dueDate?: string;
   readonly partialCreditAmount?: string;
 }): Invoice => {
   const issuedAt = Temporal.Instant.from("2027-01-10T10:00:00Z");
+  const dueDate = options.dueDate ?? "2027-01-28";
   const input = Schema.decodeUnknownSync(manualInvoiceInputSchema)({
     invoiceId: "01980000-0000-7000-8000-000000000014",
     dotyposCustomerId: "dotypos-customer-manual",
@@ -41,7 +43,7 @@ const makeManualInvoice = (options: {
     serviceDate: "2027-01-10",
     payment: options.paid
       ? { status: "paid", date: plainDateStringSchema.make("2027-01-10") }
-      : { status: "due", date: plainDateStringSchema.make("2027-01-28") },
+      : { status: "due", date: plainDateStringSchema.make(dueDate) },
     currency: "CZK",
     lines: [{ description: "Meeting room", price: "1450.00" }],
     provenance: { source: "admin-ui", actor: "synthetic-admin" },
@@ -131,5 +133,56 @@ describe("renderInvoiceDeliveryEmail", () => {
     expect(dueEmail.text).toContain(expectedDueDate);
     expect(paidEmail.text).not.toContain("2027000014");
     expect(paidEmail.text).not.toContain(expectedDueDate);
+  });
+
+  test("keeps payment details for overdue manual invoices and omits them once fully credited", async () => {
+    const overdueInvoice = makeManualInvoice({
+      locale: "cs-CZ",
+      paid: false,
+      dueDate: "2026-12-15",
+    });
+    const fullyCreditedInvoice = makeManualInvoice({
+      locale: "cs-CZ",
+      paid: false,
+      partialCreditAmount: "1450.00",
+    });
+
+    const [overdueEmail, fullyCreditedEmail] = await Effect.runPromise(
+      Effect.all([
+        renderInvoiceDeliveryEmail({
+          invoice: overdueInvoice,
+          audience: "customer",
+        }),
+        renderInvoiceDeliveryEmail({
+          invoice: fullyCreditedInvoice,
+          audience: "customer",
+        }),
+      ]).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              WORKSPACE_DEPLOYMENT_STAGE: "production",
+            })
+          )
+        )
+      )
+    );
+
+    const expectedOverdueDueDate = formatPlainDate({
+      date: Temporal.PlainDate.from("2026-12-15"),
+      locale: "cs-CZ",
+    });
+    const expectedFullAmount = formatInvoiceTotal(
+      { amount: "1450.00", currency: "CZK" },
+      "cs-CZ"
+    );
+
+    expect(overdueEmail.subject).not.toBe(fullyCreditedEmail.subject);
+    expect(overdueEmail.text).toContain(expectedFullAmount);
+    expect(overdueEmail.text).toContain(expectedOverdueDueDate);
+    expect(overdueEmail.text).toContain("2027000014");
+
+    // Once fully credited, no payment is requested and no payment-due block is shown
+    expect(fullyCreditedEmail.text).not.toContain("2027000014");
   });
 });

@@ -692,6 +692,15 @@ export class WorkspaceReservationEmailService extends Context.Service<
           }
 
           yield* Effect.gen(function* () {
+            if (!input.paidAmount) {
+              yield* Effect.logWarning(
+                "Sending staff paid reservation email without a loaded paid amount",
+                {
+                  code: "fulfillment.staff-email.paid-amount-unavailable",
+                  workspaceReservationId: reservation.id,
+                }
+              );
+            }
             const renderedInternalEmail =
               yield* renderReservationNotificationEmail(
                 createReservationNotification(reservation, input.paidAmount)

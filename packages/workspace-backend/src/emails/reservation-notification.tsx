@@ -138,14 +138,15 @@ export function ReservationNotificationEmail(
         ]
       : []),
     ...reservationEmailDetails(reservation, staffLocale),
-    ...(price
-      ? [
-          {
-            label: m.withdrawalPaidAmount({}, { locale: staffLocale }),
-            value: formatMoney(price, staffLocale),
-          },
-        ]
-      : []),
+    {
+      label: m.withdrawalPaidAmount({}, { locale: staffLocale }),
+      value: price
+        ? formatMoney(price, staffLocale)
+        : m.checkoutEmailInternalPaidAmountUnavailable(
+            {},
+            { locale: staffLocale }
+          ),
+    },
   ];
 
   return (
