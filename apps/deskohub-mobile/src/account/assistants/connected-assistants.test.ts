@@ -172,7 +172,7 @@ describe("assistantConnectionsAtom", () => {
 
   test("a read that timed out is the unavailable state too", () => {
     expect(isAssistantsUnavailable(CustomerViewError.TimedOut())).toBe(true);
-    expect(isAssistantsUnavailable(CustomerViewError.RateLimited())).toBe(
+    expect(isAssistantsUnavailable(CustomerViewError.RateLimited({}))).toBe(
       false
     );
   });

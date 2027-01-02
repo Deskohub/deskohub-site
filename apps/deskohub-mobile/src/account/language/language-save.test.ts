@@ -73,7 +73,7 @@ describe("saveLanguageAtom", () => {
     expect(data.device.sessionChecks).toBe(0);
     expect(state).toEqual({
       status: "failed",
-      error: CustomerViewError.RateLimited(),
+      error: CustomerViewError.RateLimited({}),
     });
   });
 
@@ -132,7 +132,7 @@ describe("languageSaveFailureMessage", () => {
 
   test("uses the shared sentence for a failure every screen words alike", () => {
     expect(
-      languageSaveFailureMessage(CustomerViewError.RateLimited(), "en-US")
+      languageSaveFailureMessage(CustomerViewError.RateLimited({}), "en-US")
     ).toBe(m.account_error_rate_limited({}, { locale: "en-US" }));
   });
 });

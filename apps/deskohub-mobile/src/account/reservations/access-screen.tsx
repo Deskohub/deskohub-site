@@ -4,7 +4,12 @@ import type {
   CustomerReservationAccess,
   CustomerReservationOrderId,
 } from "@deskohub/workspace-customer-api";
-import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import {
+  useAtom,
+  useAtomRefresh,
+  useAtomSet,
+  useAtomValue,
+} from "@effect/atom-react";
 import { DateTime, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -61,6 +66,7 @@ import {
   accessWindowKey,
   copyAddressAtom,
   copyPinWithFeedbackAtom,
+  refreshPinAutomaticallyAtom,
   reservationAccessAtom,
   shownAccess,
   showsCopied,
@@ -860,7 +866,11 @@ function UpcomingPin({
   readonly onRefresh: () => void;
 }) {
   const locale = useAppLocale();
-  useRefreshOncePinShows(DateTime.toEpochMillis(shownFrom), onRefresh);
+  const refreshAutomatically = useAtomSet(refreshPinAutomaticallyAtom(orderId));
+  useRefreshOncePinShows(
+    DateTime.toEpochMillis(shownFrom),
+    refreshAutomatically
+  );
   return (
     <ScrollScreen refreshing={refreshing} onRefresh={onRefresh}>
       <View style={styles.detailsPane}>

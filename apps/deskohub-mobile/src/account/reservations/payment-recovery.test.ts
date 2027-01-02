@@ -18,9 +18,14 @@ import {
   sampleSummary,
 } from "../../booking/testing/sample-booking-catalog";
 import { CustomerSessionCheck } from "../../customer-api/customer-api.service";
+import {
+  makeFakeCustomerData,
+  settle,
+} from "../../customer-api/testing/customer-data-test-registry";
 import { fakeCustomerApiLayer } from "../../customer-api/testing/fake-customer-data";
 import { FakeWorkspace } from "../../customer-api/testing/fake-workspace";
 import { sampleDeskOrderId } from "../../customer-api/testing/sample-fixtures";
+import { orderStatusAtoms } from "./order-status-state";
 import {
   bookedSelectionOf,
   PaymentPageOutcome,
@@ -29,6 +34,7 @@ import {
   paymentRetryRefusal,
   reopenPaymentPage,
   retryPayment,
+  retryPaymentAtom,
 } from "./payment-recovery";
 
 const orderId = sampleDeskOrderId("payment_failed");
@@ -178,6 +184,25 @@ describe("retryPayment", () => {
       expect(exit).toEqual(Exit.succeed(paymentRetryRefusal(reason)));
     }
   );
+
+  test("a booking open below the checkout is read afresh once its order is held again", async () => {
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    const openBooking = orderStatusAtoms.focus(orderId);
+    registry.mount(openBooking);
+    const { session } = registry.get(openBooking);
+    registry.mount(retryPaymentAtom);
+
+    workspace.paymentRetry = "spot_unavailable";
+    registry.set(retryPaymentAtom, { orderId, locale: "en-US" });
+    await settle(registry, retryPaymentAtom);
+    expect(registry.get(openBooking).session).toBe(session);
+
+    workspace.paymentRetry = { ...retried, details: retriedDetails };
+    registry.set(retryPaymentAtom, { orderId, locale: "en-US" });
+    await settle(registry, retryPaymentAtom);
+    expect(registry.get(openBooking).session).toBe(session + 1);
+    registry.dispose();
+  });
 
   test("an unavailable service is a retryable failure", async () => {
     const { workspace, run } = harness();

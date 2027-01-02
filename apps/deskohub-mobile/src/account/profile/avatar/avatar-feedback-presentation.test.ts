@@ -11,7 +11,7 @@ const locales: ReadonlyArray<AppLocale> = ["cs-CZ", "en-US"];
 describe("avatarFeedbackNotice for a failed action", () => {
   const shared: ReadonlyArray<readonly [string, CustomerViewError]> = [
     ["an ended session", CustomerViewError.SessionRequired()],
-    ["a rate limit", CustomerViewError.RateLimited()],
+    ["a rate limit", CustomerViewError.RateLimited({})],
     ["an unavailable service", CustomerViewError.Unavailable()],
     ["a timeout", CustomerViewError.TimedOut()],
     ["an unexpected failure", CustomerViewError.Unexpected()],
