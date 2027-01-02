@@ -3,6 +3,9 @@ import { useLocale } from "@/features/i18n/utils/use-locale";
 import { formatPrice } from "@/shared/utils/currency";
 import { formatCategory, formatMenuItem } from "../utils/format-menu-item";
 
+export const menuCategoryAnchorId = (categoryId: string) =>
+  `menu-category-${categoryId}`;
+
 interface MenuSectionProps {
   products: DotyposProduct[];
   category: DotyposCategory;
@@ -23,8 +26,11 @@ export function MenuSection({ products, category, emoji }: MenuSectionProps) {
   const formattedCategory = formatCategory(category, locale);
 
   return (
-    <div className="mb-12">
-      <h2 className="text-3xl font-bold text-green-400 mb-6 text-center">
+    <section
+      id={category.id ? menuCategoryAnchorId(category.id) : undefined}
+      className="mb-12 scroll-mt-24"
+    >
+      <h2 className="text-3xl font-bold text-green-400 mb-6 text-center [overflow-wrap:anywhere]">
         {emoji && <span className="mr-2">{emoji}</span>}
         {formattedCategory.name}
       </h2>
@@ -36,9 +42,9 @@ export function MenuSection({ products, category, emoji }: MenuSectionProps) {
           return (
             <div
               key={item.id}
-              className="flex justify-between items-start bg-black/40 backdrop-blur-sm rounded-lg p-4 border border-green-400/20 hover:border-green-400/40 transition-colors"
+              className="flex flex-wrap min-w-0 justify-between items-start gap-x-4 gap-y-2 bg-black/40 backdrop-blur-sm rounded-lg p-4 border border-green-400/20 hover:border-green-400/40 transition-colors"
             >
-              <div className="flex-1">
+              <div className="basis-[min(11rem,100%)] grow min-w-0 [overflow-wrap:anywhere]">
                 <h3 className="text-xl font-semibold text-white mb-1">
                   {item.name}
                   {item.unit &&
@@ -52,13 +58,13 @@ export function MenuSection({ products, category, emoji }: MenuSectionProps) {
                   <p className="text-gray-300 text-sm">{item.description}</p>
                 )}
               </div>
-              <div className="text-2xl font-bold text-green-400 ml-4">
+              <div className="text-2xl font-bold text-green-400 min-w-0 max-w-full [overflow-wrap:anywhere]">
                 {formatPrice(item.priceWithVat, locale)}
               </div>
             </div>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

@@ -45,7 +45,8 @@
     "menu": "MENU",
     "trainingRoom": "TTRPG MÍSTNOST",
     "contact": "KONTAKT",
-    "openMenu": "Otevřít menu"
+    "openMenu": "Otevřít menu",
+    "closeMenu": "Zavřít menu"
   },
   "buttons": {
     "reservation": "Rezervace",
@@ -907,6 +908,7 @@
     },
     "downloadPDF": "Stáhnout menu (PDF)",
     "generatingPDF": "Generování PDF...",
+    "categoriesNavigation": "Kategorie menu",
     "openingHours": {
       "title": "Otevírací doba",
       "weekdays": "PO - PÁ",
@@ -1141,6 +1143,7 @@
     }
   },
   "gdpr": {
-    "pageTitle": "Zásady zpracování osobních údajů"
+    "pageTitle": "Zásady zpracování osobních údajů",
+    "pageDescription": "Zásady zpracování osobních údajů v Deskohub baru – jaké údaje zpracováváme, proč a jaká máte práva."
   }
 }
