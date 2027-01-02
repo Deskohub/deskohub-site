@@ -444,11 +444,18 @@ const open = Effect.fn("payState.open")(function* (
   return state;
 });
 
+/**
+ * The state of an authentic token, even an expired one. It tells whose order
+ * the token is, and never that the order can still be paid: `open` does that.
+ */
+const inspect = Effect.fn("payState.inspect")((token: string) =>
+  payStateCodec
+    .inspect(token)
+    .pipe(Effect.mapError(PayStateTokenError.fromSealedState))
+);
+
 const getRestartKind = Effect.fn("payState.getRestartKind")((token: string) =>
-  payStateCodec.inspect(token).pipe(
-    Effect.map((state) => state.reservation.kind),
-    Effect.mapError(PayStateTokenError.fromSealedState)
-  )
+  inspect(token).pipe(Effect.map((state) => state.reservation.kind))
 );
 
 const issueLink = Effect.fnUntraced(function* (
@@ -670,10 +677,11 @@ export const PayState = {
    * continue on it (`continuesOn`), or it fails as an invalid token.
    */
   open,
+  /** An authentic token's state, expired or not: whose order it is. */
+  inspect,
   /**
    * The reservation kind of an authenticated Pay state, expired or not, so an
-   * expired Pay page can restart its reservation. Nothing else may act on
-   * state read this way.
+   * expired Pay page can restart its reservation.
    */
   restartKind: getRestartKind,
   /**

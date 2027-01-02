@@ -545,6 +545,7 @@ const getAvailability = (input: {
 
 const getReplacementAvailability = (input: {
   readonly excludedDotyposReservationId: string;
+  readonly isPaid?: boolean;
   readonly entryTier?: "open-space" | "reserved-desk";
   readonly reservations: readonly Reservation[];
   readonly tables: readonly Table[];
@@ -565,6 +566,7 @@ const getReplacementAvailability = (input: {
         },
         occupancyExclusion: {
           dotyposReservationId: input.excludedDotyposReservationId,
+          isPaid: input.isPaid ?? false,
         },
       });
     }),
@@ -684,24 +686,36 @@ describe("WorkspaceAvailabilityService", () => {
     expect(anotherHoldRemains.unavailableCoworkTiers).toContain("open-space");
   });
 
-  test("does not exclude a replacement reservation that is no longer pending", async () => {
-    const availability = await getReplacementAvailability({
-      excludedDotyposReservationId: "confirmed-dotypos-reservation-id",
-      reservations: [
-        makeReservation({
-          id: "confirmed-dotypos-reservation-id",
-          tableId: "basic-1",
-          status: "CONFIRMED",
-        }),
-      ],
-      tables: [
-        makeTable({ id: "basic-1", tags: ["tier:basic", "cowork:open-space"] }),
-      ],
-    });
+  test.each([
+    { name: "an unpaid", isPaid: false, isTaken: true },
+    { name: "a paid", isPaid: true, isTaken: false },
+  ])(
+    "counts $name own booking that Dotypos confirmed as taken: $isTaken",
+    async ({ isPaid, isTaken }) => {
+      const availability = await getReplacementAvailability({
+        excludedDotyposReservationId: "confirmed-dotypos-reservation-id",
+        isPaid,
+        reservations: [
+          makeReservation({
+            id: "confirmed-dotypos-reservation-id",
+            tableId: "basic-1",
+            status: "CONFIRMED",
+          }),
+        ],
+        tables: [
+          makeTable({
+            id: "basic-1",
+            tags: ["tier:basic", "cowork:open-space"],
+          }),
+        ],
+      });
 
-    expect(availability.unavailableDates).toContain(testDate);
-    expect(availability.unavailableCoworkTiers).toContain("open-space");
-  });
+      expect(availability.unavailableDates.includes(testDate)).toBe(isTaken);
+      expect(availability.unavailableCoworkTiers.includes("open-space")).toBe(
+        isTaken
+      );
+    }
+  );
 
   test("falls back when expired local hold filtering fails", async () => {
     const availability = await getAvailability({
@@ -1915,6 +1929,7 @@ describe("WorkspaceAvailabilityService meeting-room start times", () => {
               dotyposReservationId: DotyposReservationIdSchema.make(
                 input.excludedDotyposReservationId
               ),
+              isPaid: false,
             },
           }),
         });
@@ -2534,6 +2549,7 @@ describe("WorkspaceAvailabilityService meeting-room unavailable dates", () => {
               dotyposReservationId: DotyposReservationIdSchema.make(
                 input.excludedDotyposReservationId
               ),
+              isPaid: false,
             },
           }),
         });

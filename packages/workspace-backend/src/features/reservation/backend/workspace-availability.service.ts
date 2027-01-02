@@ -263,8 +263,14 @@ export interface IWorkspaceAvailabilityService {
   >;
 }
 
+/** The customer's own booking, which doesn't count as taken for them. */
 export type WorkspaceAvailabilityOccupancyExclusion = {
   readonly dotyposReservationId: DotyposReservationId;
+  /**
+   * An unpaid booking is left out only while Dotypos lists it as `NEW`: one
+   * that staff confirmed is no longer the customer's checkout hold.
+   */
+  readonly isPaid: boolean;
 };
 
 type WorkspaceAvailabilityRequest = {
@@ -361,19 +367,26 @@ const implementation = Effect.gen(function* () {
       const expiredDotyposReservationIds =
         yield* Effect.fromResult(expiredIdsRead);
       const { reservations } = observations;
-      const requestedExclusions = new Set(input.displacedHoldIds);
-      if (input.occupancyExclusion)
-        requestedExclusions.add(input.occupancyExclusion.dotyposReservationId);
-      const pendingExclusions = new Set(
+      const { occupancyExclusion } = input;
+      const unpaidExclusions = new Set(input.displacedHoldIds);
+      if (occupancyExclusion && !occupancyExclusion.isPaid)
+        unpaidExclusions.add(occupancyExclusion.dotyposReservationId);
+      const requestedExclusions = new Set(
         reservations
           .filter(
-            ({ id, status }) => status === "NEW" && requestedExclusions.has(id)
+            ({ id, status }) =>
+              (status === "NEW" && unpaidExclusions.has(id)) ||
+              (occupancyExclusion?.isPaid &&
+                id === occupancyExclusion.dotyposReservationId)
           )
           .map(({ id }) => id)
       );
       const activeReservations = excludeDotyposReservationsById<
         DotyposReservation | ReservationRecord
-      >(reservations, [...expiredDotyposReservationIds, ...pendingExclusions]);
+      >(reservations, [
+        ...expiredDotyposReservationIds,
+        ...requestedExclusions,
+      ]);
       const movablePassDays =
         input.allowPassDayMove &&
         observations.passDayIntents.some(

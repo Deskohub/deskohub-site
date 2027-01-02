@@ -417,26 +417,6 @@ describe("ReservationCheckoutForm", () => {
       expect(queryContinueButton(view)).not.toBeNull();
     });
 
-    test("lets the customer's own held choice continue while it reads as taken, and no other", async () => {
-      initialStep = "selection";
-      const unavailableMessage = m.reservationAvailabilityError({}, en);
-      const harness = (availability?: CheckoutFormProps["availability"]) => (
-        <Harness advertisedPrice={signedPrice} availability={availability} />
-      );
-      const view = render(harness());
-      act(() => prepareHold?.("held"));
-      view.rerender(harness({ isPending: false, unavailableMessage }));
-
-      expect(getContinueButton(view).disabled).toBe(false);
-      expect(view.queryByText(unavailableMessage)).toBeNull();
-
-      fireEvent.change(view.getByLabelText("Reservation date"), {
-        target: { value: "2026-10-21" },
-      });
-      await waitFor(() => expect(getContinueButton(view).disabled).toBe(true));
-      expect(view.getByText(unavailableMessage)).toBeDefined();
-    });
-
     test("blocks continuing and explains why when availability could not be confirmed", () => {
       initialStep = "selection";
       const availabilityError = m.reservationAvailabilityError({}, en);
@@ -504,6 +484,41 @@ describe("ReservationCheckoutForm", () => {
       fireEvent.click(getSubmitButton(view));
       await waitFor(() => expect(startCheckout).toHaveBeenCalledTimes(1));
     });
+
+    test.each([
+      { name: "somebody else took the place", unavailableMessage: "Taken" },
+      {
+        name: "availability could not be confirmed",
+        unavailableMessage: m.reservationAvailabilityError({}, en),
+      },
+    ])(
+      "blocks the customer's own earlier choice on the contact step once $name",
+      async ({ unavailableMessage }) => {
+        const harness = (availability: CheckoutFormProps["availability"]) => (
+          <Harness
+            advertisedPrice={signedPrice}
+            availability={availability}
+            checkoutCustomer={linked()}
+          />
+        );
+        const view = render(harness({ isPending: false }));
+        act(() => prepareHold?.("held"));
+        // The server leaves their own booking out, so the place reads as free.
+        view.rerender(harness({ isPending: false }));
+        expect(getSubmitButton(view).disabled).toBe(false);
+
+        view.rerender(harness({ isPending: false, unavailableMessage }));
+
+        expect(view.getAllByText(unavailableMessage)).not.toBeEmpty();
+        expect(getSubmitButton(view).disabled).toBe(true);
+        await act(async () => {
+          fireEvent.submit(
+            elementOf(view.container.querySelector("form"), HTMLFormElement)
+          );
+        });
+        expect(startCheckout).not.toHaveBeenCalled();
+      }
+    );
 
     test("returns to the space when the selection went stale before submitting", async () => {
       const view = render(

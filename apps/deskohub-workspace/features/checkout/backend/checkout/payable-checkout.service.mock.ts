@@ -1,5 +1,5 @@
+import { isPaidBooking } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
 import { Effect, Layer } from "effect";
-import { findSupersedableHold } from "@/features/reservation/backend/reservation-supersession";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import type { CheckoutUnavailableError } from "./checkout-unavailable";
 import { PayState, type SignedPayState } from "./pay-state";
@@ -14,7 +14,7 @@ import {
  * A `PayableCheckout` that opens real Pay-state tokens with the test key ring
  * and answers payability with `confirm`: the reservation it returns is
  * payable, and its failure is the checkout's. Each `open`, `reconfirm` and
- * `findReplaceableHold` calls `confirm` once.
+ * `findOwnBooking` calls `confirm` once.
  */
 export const PayableCheckoutMock = (
   confirm: (
@@ -46,9 +46,12 @@ export const PayableCheckoutMock = (
             Effect.flatMap(reconfirm)
           ),
         reconfirm,
-        findReplaceableHold: (state) =>
+        findOwnBooking: (state) =>
           confirm(state).pipe(
-            Effect.map(findSupersedableHold),
+            Effect.map((reservation) => ({
+              dotyposReservationId: reservation.dotyposReservationId,
+              isPaid: isPaidBooking(reservation),
+            })),
             Effect.catchTag("CheckoutUnavailableError", () => Effect.undefined)
           ),
       });

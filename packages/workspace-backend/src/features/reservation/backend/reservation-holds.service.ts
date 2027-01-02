@@ -95,7 +95,11 @@ import {
   deriveAgentCheckoutAttemptId,
 } from "./booking-agent";
 import { explainedFailureColumns, holdOutcomeColumns } from "./hold-outcome";
-import { findSupersedableHold } from "./reservation-supersession";
+import {
+  findSupersedableHold,
+  isAwaitingPayment,
+  isPaidBooking,
+} from "./reservation-supersession";
 import {
   WorkspaceAvailabilityService,
   WorkspaceTableUnavailableError,
@@ -939,21 +943,6 @@ const isAnotherAccountsReservation = (
 ) =>
   reservation.authorAccountId !== null &&
   reservation.authorAccountId !== authorAccountId;
-
-/** A held reservation whose payment has started and decides the booking. */
-const isAwaitingPayment = (reservation: WorkspaceReservation) =>
-  reservation.reservationState === "held" &&
-  reservation.paymentState === "pending";
-
-/** A paid reservation nobody is cancelling. */
-const isPaidBooking = ({
-  paymentState,
-  reservationState,
-}: WorkspaceReservation) =>
-  paymentState === "paid" &&
-  (reservationState === "held" ||
-    reservationState === "confirming" ||
-    reservationState === "confirmed");
 
 /**
  * A reservation the customer never had a hold from: a replaced draft, or an

@@ -11,7 +11,6 @@ import {
  * never released to make room for another. Money that arrives after a payment
  * ended doesn't keep the hold: until its recovery marks the booking paid, the
  * booking can be replaced, and the recovery then refunds that money.
- * Availability leaves out only a hold this rule would release.
  */
 
 const supersedablePaymentStates = [
@@ -45,6 +44,28 @@ export const findSupersedableHold = (
   reservation: Parameters<typeof isUnpaidHold>[0]
 ): DotyposReservationId | undefined =>
   isUnpaidHold(reservation) ? reservation.dotyposReservationId : undefined;
+
+type BookingProgress = Pick<
+  WorkspaceReservationRow,
+  "paymentState" | "reservationState"
+>;
+
+/** A held reservation whose payment has started and decides the booking. */
+export const isAwaitingPayment = ({
+  paymentState,
+  reservationState,
+}: BookingProgress) =>
+  reservationState === "held" && paymentState === "pending";
+
+/** A paid reservation nobody is cancelling. */
+export const isPaidBooking = ({
+  paymentState,
+  reservationState,
+}: BookingProgress) =>
+  paymentState === "paid" &&
+  (reservationState === "held" ||
+    reservationState === "confirming" ||
+    reservationState === "confirmed");
 
 /** `findSupersedableHold` as a condition on `workspace_reservations` rows. */
 export const isSupersedableRow = and(

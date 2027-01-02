@@ -3,6 +3,7 @@ import {
   type DotyposReservationId,
   DotyposService,
 } from "@deskohub/dotypos";
+import type { PayStateBinding } from "@deskohub/workspace-domain/features/checkout/pay-state-binding";
 import type { OrderKind } from "@deskohub/workspace-domain/features/order/order";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -16,7 +17,7 @@ import { WorkspaceDotyposLayer } from "../../../../shared/backend/config/dotypos
 import type { SealedStateTokenError } from "../../../../shared/sealed-state";
 import { SealedStateKeys } from "../../../../shared/sealed-state-keys.service";
 import { findReservationEntryClaim } from "../../../passes/backend/reservation-entry-claim";
-import { findSupersedableHold } from "../../../reservation/backend/reservation-supersession";
+import { isPaidBooking } from "../../../reservation/backend/reservation-supersession";
 import type { WorkspaceReservationDetailsMalformedError } from "../../../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../../../reservation/backend/workspace-reservation.repository";
 import {
@@ -115,17 +116,21 @@ export interface IPayableCheckout {
     CheckoutUnavailableError | PayableCheckoutReadError
   >;
   /**
-   * The hold a new booking made from an opened Pay state would release, or
-   * undefined when it would release none: its order is no longer payable as
-   * `reconfirm` says, or `reservation-supersession.ts` keeps its hold.
+   * The place the state's own order still has, or undefined once it has none:
+   * its hold was released, or a newer order of its checkout session replaced
+   * it. A place stays the customer's own while they pay and once they have
+   * paid, so the state may be an expired one (`PayState.inspect`).
    */
-  readonly findReplaceableHold: (
+  readonly findOwnBooking: (
     state: SignedPayState
-  ) => Effect.Effect<
-    DotyposReservationId | undefined,
-    PayableCheckoutReadError
-  >;
+  ) => Effect.Effect<OwnBooking | undefined, PayableCheckoutReadError>;
 }
+
+/** The Dotypos booking that holds a customer's own place. */
+export type OwnBooking = {
+  readonly dotyposReservationId: DotyposReservationId;
+  readonly isPaid: boolean;
+};
 
 const payableReservationReads = (db: WorkspaceDatabaseClient) => ({
   findById: (id: WorkspaceReservationId) =>
@@ -161,6 +166,34 @@ export class PayableCheckout extends Context.Service<
           SealedStateKeys,
           yield* SealedStateKeys
         );
+
+        /**
+         * Whether the order is the current reservation of its checkout
+         * session, and that session is the one the state names. An
+         * order-bound state carries no raw session id: only the order's
+         * stored session key is known.
+         */
+        const isCurrentReservation = Effect.fnUntraced(function* (
+          binding: PayStateBinding,
+          reservation: WorkspaceReservation
+        ) {
+          if (binding.kind === "session") {
+            const checkoutSessionKeys = yield* deriveCheckoutSessionKeys(
+              binding.checkoutSessionId
+            ).pipe(provideSealedStateKeys);
+            if (
+              !checkoutSessionKeys.accepted.includes(
+                reservation.checkoutSessionKey
+              )
+            ) {
+              return false;
+            }
+          }
+          const current = yield* reservations.findCurrentByCheckoutSessionKey(
+            reservation.checkoutSessionKey
+          );
+          return current?.id === reservation.id;
+        });
 
         /**
          * The order, when it is the current reservation of its checkout
@@ -210,24 +243,7 @@ export class PayableCheckout extends Context.Service<
               );
           if (attemptRefusal) return yield* refuse(attemptRefusal);
           const retriedAttempt = opensUnopenedAttempt ? null : newestAttempt;
-          // An order-bound state carries no raw session id: only the order's
-          // stored session key is known.
-          if (binding.kind === "session") {
-            const checkoutSessionKeys = yield* deriveCheckoutSessionKeys(
-              binding.checkoutSessionId
-            ).pipe(provideSealedStateKeys);
-            if (
-              !checkoutSessionKeys.accepted.includes(
-                reservation.checkoutSessionKey
-              )
-            ) {
-              return yield* refuse("not_current");
-            }
-          }
-          const current = yield* reservations.findCurrentByCheckoutSessionKey(
-            reservation.checkoutSessionKey
-          );
-          if (current?.id !== reservation.id) {
+          if (!(yield* isCurrentReservation(binding, reservation))) {
             return yield* refuse("not_current");
           }
           return { reservation, retriedAttempt };
@@ -327,17 +343,19 @@ export class PayableCheckout extends Context.Service<
             return yield* reconfirm(state, input.blockPaymentRetry);
           }),
           reconfirm,
-          findReplaceableHold: Effect.fn("payableCheckout.findReplaceableHold")(
-            (state) =>
-              reconfirm(state).pipe(
-                Effect.map(({ reservation }) =>
-                  findSupersedableHold(reservation)
-                ),
-                Effect.catchTag(
-                  "CheckoutUnavailableError",
-                  () => Effect.undefined
-                )
-              )
+          findOwnBooking: Effect.fn("payableCheckout.findOwnBooking")(
+            function* (state) {
+              const reservation = yield* reservations.findById(state.orderId);
+              const binding = getPayStateBinding(state);
+              if (!reservation?.dotyposReservationId || !binding) return;
+              const isPaid = isPaidBooking(reservation);
+              if (!isPaid && reservation.reservationState !== "held") return;
+              if (!(yield* isCurrentReservation(binding, reservation))) return;
+              return {
+                dotyposReservationId: reservation.dotyposReservationId,
+                isPaid,
+              };
+            }
           ),
         });
       })

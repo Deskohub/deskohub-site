@@ -207,10 +207,13 @@ const replacementToken = await Effect.runPromise(
   }).pipe(Effect.provide(TestSealedStateKeys))
 );
 
-const exclusion = { dotyposReservationId: "dotypos-reservation-1" };
+const exclusion = {
+  dotyposReservationId: "dotypos-reservation-1",
+  isPaid: false,
+};
 
 describe("loadAvailability", () => {
-  test("excludes the verified current hold of a same-kind replacement", async () => {
+  test("excludes the customer's own current booking of the same kind", async () => {
     await run(loadAvailability({ query: coworkQuery, replacementToken }));
 
     expect(confirm.mock.calls).toEqual([
@@ -226,8 +229,15 @@ describe("loadAvailability", () => {
     ]);
   });
 
-  test.each(["not_started", "failed", "cancelled", "expired"] as const)(
-    "excludes a current unpaid hold in %s payment state",
+  test.each([
+    "not_started",
+    "pending",
+    "paid",
+    "failed",
+    "cancelled",
+    "expired",
+  ] as const)(
+    "excludes the customer's own current booking in %s payment state",
     async (paymentState) => {
       confirm.mockImplementationOnce(() =>
         Effect.succeed(currentHold({ paymentState }))
@@ -236,23 +246,15 @@ describe("loadAvailability", () => {
       await run(loadAvailability({ query: coworkQuery, replacementToken }));
 
       expect(getAvailability.mock.calls).toEqual([
-        [{ query: coworkQuery, occupancyExclusion: exclusion }],
-      ]);
-    }
-  );
-
-  test.each(["pending", "paid"] as const)(
-    "excludes nothing for a current hold in %s payment state",
-    async (paymentState) => {
-      confirm.mockImplementationOnce(() =>
-        Effect.succeed(currentHold({ paymentState }))
-      );
-
-      await run(loadAvailability({ query: coworkQuery, replacementToken }));
-
-      expect(confirm).toHaveBeenCalledTimes(1);
-      expect(getAvailability.mock.calls).toEqual([
-        [{ query: coworkQuery, occupancyExclusion: undefined }],
+        [
+          {
+            query: coworkQuery,
+            occupancyExclusion: {
+              ...exclusion,
+              isPaid: paymentState === "paid",
+            },
+          },
+        ],
       ]);
     }
   );
