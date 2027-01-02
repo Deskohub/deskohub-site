@@ -2,20 +2,70 @@ import "server-only";
 
 import { Effect } from "effect";
 import {
+  answerCutEmailLink,
+  emailLinkApiPaths,
+} from "@/features/email-links/cut-email-link";
+import {
   answerEmailLinkAsPage,
   opensEmailLinkAsPage,
   redirectToBrokenEmailLinkPage,
   redirectToEmailLinkUnavailablePage,
   resolveEmailLinkLocale,
 } from "@/features/email-links/email-link-problem-response";
+import type { Locale } from "@/features/i18n";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
-
-const signInLinkPath = "/api/auth/magic-link/verify";
 
 /** Whether the request opens the link of a sign-in email as a page. */
 export const opensSignInLinkAsPage = (request: Request) =>
-  new URL(request.url).pathname === signInLinkPath &&
+  new URL(request.url).pathname === emailLinkApiPaths["sign-in"] &&
   opensEmailLinkAsPage(request);
+
+/**
+ * The page for a person whose sign-in link was cut off in its path, when no
+ * auth endpoint answered that address.
+ */
+export const answerCutSignInLink = async (
+  request: Request,
+  response: Response
+) => {
+  if (response.status !== 404) return response;
+  const page = answerCutEmailLink(request);
+  return page !== undefined && (await response.clone().text()) === ""
+    ? page
+    : response;
+};
+
+/**
+ * Whether verifying failed for a link that names no page to return to. Better
+ * Auth then sends the person to the site's start, which doesn't say why.
+ */
+const failedWithoutPage = (request: Request, response: Response) => {
+  const { origin, searchParams } = new URL(request.url);
+  const location = response.headers.get("location");
+  const target = location ? URL.parse(location, origin) : null;
+  return (
+    searchParams.get("callbackURL") === "/" &&
+    !searchParams.has("errorCallbackURL") &&
+    target?.pathname === "/" &&
+    target.searchParams.has("error")
+  );
+};
+
+/** The problem page, with everything else the failed answer set. */
+const redirectFailureToPage = (
+  request: Request,
+  response: Response,
+  locale: Locale
+) => {
+  const page = redirectToBrokenEmailLinkPage(request, locale, "sign-in");
+  for (const cookie of response.headers.getSetCookie()) {
+    page.headers.append("set-cookie", cookie);
+  }
+  response.headers.forEach((value, name) => {
+    if (!page.headers.has(name)) page.headers.set(name, value);
+  });
+  return page;
+};
 
 /**
  * Opens a sign-in link for a person. Every sign-in email names a callback and
@@ -41,7 +91,9 @@ export const openSignInLinkAsPage = (
 
   return Effect.promise(() => verify(request)).pipe(
     Effect.map((response) =>
-      answerEmailLinkAsPage(request, response, locale, "sign-in")
+      failedWithoutPage(request, response)
+        ? redirectFailureToPage(request, response, locale)
+        : answerEmailLinkAsPage(request, response, locale, "sign-in")
     ),
     runWorkspaceEffectOrElse("account.auth.sign-in-link", {
       boundary: "route",

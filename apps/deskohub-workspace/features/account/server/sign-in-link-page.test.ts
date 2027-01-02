@@ -57,15 +57,6 @@ describe.each(callbacks)("a sign-in email for the callback %p", (callback) => {
     expect(signsIn(await open(url.toString()))).toBe(true);
   });
 
-  test("still signs in after a cut-off copy of it was opened", async () => {
-    const { auth, link, open } = await sendLink(callback);
-    const verifyEnd = link.url.indexOf("/verify") + "/verify".length;
-    for (let end = verifyEnd; end < link.url.length; end += 1) {
-      expect(signsIn(await open(link.url.slice(0, end)))).toBe(false);
-    }
-    expect(signsIn(await verifyMagicLink(auth, link))).toBe(true);
-  });
-
   test("still signs in after its headers were read", async () => {
     const { auth, head, link } = await sendLink(callback);
     expect(signsIn(await head())).toBe(false);

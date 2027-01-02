@@ -1,4 +1,7 @@
-import { preferredMediaType } from "@deskohub/workspace-domain/shared/utils/media-type-negotiation";
+import {
+  namesMediaType,
+  preferredMediaType,
+} from "@deskohub/workspace-domain/shared/utils/media-type-negotiation";
 import { Struct } from "effect";
 import { NextResponse } from "next/server";
 import { cookieStoreFromHeader } from "posthog-node";
@@ -11,14 +14,15 @@ import type { EmailLinkKind } from "./email-link-kind";
 
 /**
  * Whether a person's browser opened the address as a page. Programs, mail
- * scanners and scripts, which don't prefer HTML in `Accept`, keep the bare
- * answer.
+ * scanners and scripts, which don't name and prefer HTML in `Accept`, keep
+ * the bare answer.
  */
 export const opensEmailLinkAsPage = ({
   headers,
   method,
 }: Pick<Request, "headers" | "method">) =>
   method === "GET" &&
+  namesMediaType(headers, "text/html") &&
   preferredMediaType(headers, [
     "application/json",
     "text/html",

@@ -367,6 +367,24 @@ describe("Better Auth route wrapper", () => {
       expect(response.headers.get("location")).toBe("/synthetic");
     });
 
+    test("explains a failure that would land on the site's start", async () => {
+      const cookies = ["first=1; Path=/", "second=2; Path=/"];
+      handlerOverride = () => {
+        const response = cannedResponse({
+          status: 302,
+          headers: { location: "/?error=INVALID_TOKEN", "x-synthetic": "kept" },
+        });
+        for (const cookie of cookies) {
+          response.headers.append("set-cookie", cookie);
+        }
+        return response;
+      };
+      const response = await openLink("callbackURL=%2F&token=synthetic");
+      expect(response.headers.get("location")).toBe(problemPage);
+      expect(response.headers.getSetCookie()).toEqual(cookies);
+      expect(response.headers.get("x-synthetic")).toBe("kept");
+    });
+
     test("leaves a program's request to Better Auth", async () => {
       handlerOverride = () => cannedResponse({ status: 400, body: "reason" });
       for (const accept of [

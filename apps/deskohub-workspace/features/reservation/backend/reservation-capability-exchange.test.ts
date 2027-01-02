@@ -5,6 +5,11 @@ import { createReservationAccessToken } from "@deskohub/workspace-backend/featur
 import { BackendUnavailable } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
 import { NextRequest } from "next/server";
+import {
+  acceptInit,
+  browserAcceptHeaders,
+  programAcceptHeaders,
+} from "@/features/email-links/accept-headers.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
 
@@ -36,11 +41,11 @@ const brokenToken = token.slice(0, -6);
 
 const open = (
   path: string,
-  accept = "text/html,application/xhtml+xml,*/*;q=0.8"
+  headers: Headers = acceptInit(browserAcceptHeaders[0]).headers
 ) =>
   exchangeReservationCapability(
     new NextRequest(`${origin}/${locale}/reservation/${path}`, {
-      headers: { accept },
+      headers,
     }),
     locale
   );
@@ -78,22 +83,28 @@ describe("a reservation link that doesn't work", () => {
     }
   );
 
-  test("keeps the bare answer for a program", async () => {
-    for (const accept of [
-      "*/*",
-      "application/json",
-      "application/json,text/html;q=0",
-      "application/json,text/html;q=0.1",
-      "text/markdown",
-    ]) {
+  test.each(programAcceptHeaders)(
+    "keeps the bare answer for the program header %p",
+    async (accept) => {
       const response = await open(
         `access/${orderId}?accessToken=${brokenToken}`,
-        accept
+        acceptInit(accept).headers
       );
       expect(response.status).toBe(404);
       expect(await response.text()).toBe("");
     }
-  });
+  );
+
+  test.each(browserAcceptHeaders)(
+    "opens a page for the browser header %p",
+    async (accept) => {
+      const response = await open(
+        `access/${orderId}?accessToken=${brokenToken}`,
+        acceptInit(accept).headers
+      );
+      expect(response.status).toBe(303);
+    }
+  );
 });
 
 describe.each([
@@ -132,6 +143,6 @@ describe.each([
   });
 
   test("keeps the bare answer for a program", async () => {
-    expect((await open(link, "*/*")).status).toBe(404);
+    expect((await open(link, acceptInit("*/*").headers)).status).toBe(404);
   });
 });

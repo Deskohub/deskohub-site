@@ -13,6 +13,11 @@ import {
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcServer } from "effect/rpc";
+import {
+  acceptInit,
+  browserAcceptHeaders,
+  programAcceptHeaders,
+} from "@/features/email-links/accept-headers.test-utils";
 import { localeCookieName } from "@/features/i18n/routing";
 
 const apiOrigin = "https://workspace-api.test";
@@ -300,3 +305,24 @@ test("hides the backend preview probe on a non-preview deployment", async () => 
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(requests).toHaveLength(0);
 });
+
+test.each(browserAcceptHeaders)(
+  "opens a page for the browser header %p",
+  async (accept) => {
+    const response = await GET(
+      unsubscribeRequest("malformed", acceptInit(accept))
+    );
+    expect(response.status).toBe(303);
+  }
+);
+
+test.each(programAcceptHeaders)(
+  "keeps the JSON reason for the program header %p",
+  async (accept) => {
+    const response = await GET(
+      unsubscribeRequest("malformed", acceptInit(accept))
+    );
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-type")).toContain("application/json");
+  }
+);

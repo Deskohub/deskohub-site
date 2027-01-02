@@ -1,5 +1,6 @@
 import { handleLocalAuthRequest } from "@/features/account/server/local-auth-handler.server";
 import {
+  answerCutSignInLink,
   openSignInLinkAsPage,
   opensSignInLinkAsPage,
 } from "@/features/account/server/sign-in-link-page";
@@ -18,9 +19,9 @@ const handleAuthRequest = async (request: Request): Promise<Response> => {
 };
 
 /** A person who opens the link of a sign-in email gets a page either way. */
-export const GET = (request: Request): Promise<Response> =>
+export const GET = async (request: Request): Promise<Response> =>
   opensSignInLinkAsPage(request)
     ? openSignInLinkAsPage(request, handleAuthRequest)
-    : handleAuthRequest(request);
+    : answerCutSignInLink(request, await handleAuthRequest(request));
 
 export { handleAuthRequest as POST };
