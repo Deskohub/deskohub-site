@@ -77,6 +77,7 @@ import {
   runtimeFor,
   runtimeSettingsFor,
 } from "@deskohub/workspace-backend/shared/preview-runtime.test-utils";
+import { workspaceHost } from "@deskohub/workspace-backend/shared/workspace-host";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import {
   getEntryPackPayPath,
@@ -235,6 +236,7 @@ const host = async (
     authority,
     ReviewAccounts.Default.pipe(Layer.provide(database.layer)),
     reads.layer,
+    workspaceHost(ordinaryDotypos ? "ordinary" : "installed-preview"),
     !ordinaryDotypos
       ? previewExternalProviders({
           role: "api",

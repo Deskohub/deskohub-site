@@ -1,5 +1,6 @@
 import { types } from "node:util";
 import {
+  disabledPreviewTaskPublication,
   type PreviewTaskPublicationInput,
   previewTaskPublication,
 } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-publication";
@@ -8,6 +9,10 @@ import {
   previewExternalLayers,
   previewExternalProviders,
 } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import {
+  type WorkspaceHost,
+  workspaceHost,
+} from "@deskohub/workspace-backend/shared/workspace-host";
 import {
   decodePreviewApplicationSettings,
   isPreviewApplicationSetting,
@@ -106,7 +111,7 @@ const previewFixtureDeviceId = "fixture-ek1";
 export const previewServiceStartup = <E = never, R = never>(
   input: PreviewServiceStartupInput<E, R>,
   publication?: Pick<PreviewTaskPublicationInput, "access" | "transport">
-): Layer.Layer<never, E, R | HttpRouter.HttpRouter> => {
+): Layer.Layer<never, E, Exclude<R, WorkspaceHost> | HttpRouter.HttpRouter> => {
   try {
     if (
       !input ||
@@ -225,18 +230,20 @@ export const previewServiceStartup = <E = never, R = never>(
       const local = ConfigProvider.layer(
         ConfigProvider.fromEnvRecord(envRecord)
       );
-      const publishing = previewTaskPublication(
-        publication &&
-          Object.hasOwn(publication, "access") &&
-          Object.hasOwn(publication, "transport")
-          ? {
-              binding,
-              role,
-              access: publication.access,
-              transport: publication.transport,
-            }
-          : undefined
-      );
+      const publishing =
+        publication === undefined
+          ? disabledPreviewTaskPublication({ binding, role })
+          : previewTaskPublication(
+              Object.hasOwn(publication, "access") &&
+                Object.hasOwn(publication, "transport")
+                ? {
+                    binding,
+                    role,
+                    access: publication.access,
+                    transport: publication.transport,
+                  }
+                : undefined
+            );
       // An omitted provider stays disabled, including inside the nested
       // HTTP handlers. Only the verified record selects the target.
       const externalProviders = previewExternalProviders({
@@ -257,7 +264,10 @@ export const previewServiceStartup = <E = never, R = never>(
           ? configured(
               previewEnvironmentRoutes(
                 { expected, role, env: runtimeEnv, databaseUrl },
-                apiRoutes
+                (path) =>
+                  apiRoutes(path).pipe(
+                    Layer.provide(workspaceHost("installed-preview"))
+                  )
               )
             )
           : previewHealthRoutes(false);

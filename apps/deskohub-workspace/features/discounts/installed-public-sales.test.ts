@@ -48,6 +48,7 @@ import {
   apiEnv,
   bindingFor,
   previewCallerLayer,
+  previewPricingHostLayer,
 } from "@/shared/rpc/preview-frontend-startup.test-utils";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 import * as discountDefinitionRepositoryModule from "./discount-definition.repository";
@@ -417,7 +418,12 @@ const openPricingPreview = async (
     };
     return pricingServer().pipe(
       Layer.provide(
-        Layer.mergeAll(previewCallerLayer, handlers, WorkspaceRpcSerialization)
+        Layer.mergeAll(
+          previewCallerLayer,
+          previewPricingHostLayer,
+          handlers,
+          WorkspaceRpcSerialization
+        )
       )
     );
   };

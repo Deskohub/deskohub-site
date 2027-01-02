@@ -47,8 +47,9 @@ photos on the same route. The CLI and MCP open the signed-in profile page
 for these changes.
 
 Check the host before looking up the caller's session for `Account.page` and
-avatar RPCs. An ordinary host uses its own settings; one with any preview
-marker must be a verified preview API. That API derives the preview namespace from
+avatar RPCs. The host must state that it is ordinary, or prove its preview
+installation, as `account-domain-and-routes.md` describes. The manual backend
+preview does neither, so it refuses photo changes. An installed API derives the preview namespace from
 `WORKSPACE_PREVIEW_COMMIT_SHA`. Two installations at the same commit
 can have identical public IDs, so each needs its own synthetic media store.
 Keep session checks, the avatar release gate and the account lock in the

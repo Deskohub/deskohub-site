@@ -11,13 +11,12 @@ import { Effect, Layer, Option } from "effect";
 import { RpcTest } from "effect/rpc";
 import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
-import { validTaskPublicationFor } from "../../shared/preview-host-markers.test-utils";
-import {
-  configured,
-  runtimeFor,
-} from "../../shared/preview-runtime.test-utils";
+import { refusedHosts } from "../../shared/preview-host-markers.test-utils";
+import { configured } from "../../shared/preview-runtime.test-utils";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { type WorkspaceHost, workspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
+import { WorkspaceSessionAuthority } from "../account/auth/rpc-session";
 import { openAdvertisedPriceState } from "../checkout/backend/checkout/advertised-price-state";
 import { releasedWhile } from "../feature-flags/backend/fixed-release-switches.test-utils";
 import { ReservationPricingRpcHandlers } from "./pricing-rpc-handlers";
@@ -60,10 +59,11 @@ const makeClient = RpcTest.makeClient(ReservationPricingRpcs, {
 
 const askPrices = async (
   released: readonly PostHogFeatureFlagKey[],
-  installation: Layer.Layer<never> = Layer.empty
+  statedHost: Layer.Layer<WorkspaceHost> = workspaceHost("ordinary")
 ) => {
   const database = await makeRecordingWorkspaceDatabase(() => []);
   let releaseReads = 0;
+  let sessionReads = 0;
   const host = Layer.mergeAll(
     database.layer,
     makeRecordingAdvisoryLock().layer,
@@ -71,7 +71,13 @@ const askPrices = async (
       releaseReads += 1;
       return released.includes(key);
     }),
-    installation,
+    statedHost,
+    Layer.succeed(WorkspaceSessionAuthority, {
+      getSession: async () => {
+        sessionReads += 1;
+        return null;
+      },
+    }),
     configured({
       WORKSPACE_DEPLOYMENT_STAGE: "production",
       CHECKOUT_PAY_STATE_KEYS: sealedKeys,
@@ -106,12 +112,18 @@ const askPrices = async (
             locale: "en-US",
             clientAddress: Option.none(),
             userAgent: Option.none(),
+            cookie: "__Secure-better-auth.session_token=ada",
           })
         ).pipe(Layer.provide(host))
       )
     )
   );
-  return { result, releaseReads, queries: database.statements.length };
+  return {
+    result,
+    releaseReads,
+    sessionReads,
+    queries: database.statements.length,
+  };
 };
 
 const priced = async (released: readonly PostHogFeatureFlagKey[]) => {
@@ -138,17 +150,21 @@ describe("ReservationPricing.advertisedPrices", () => {
     expect(releasedOffice?.kind).toBe("office");
   });
 
-  test("a host holding only part of its installation prices nothing", async () => {
-    const { result, releaseReads, queries } = await askPrices(
-      ["office_page"],
-      validTaskPublicationFor(runtimeFor(1878, "api"), "api")
-    );
+  test.each(refusedHosts)(
+    "$name is refused before a session or a price is read",
+    async ({ layer }) => {
+      const { result, releaseReads, sessionReads, queries } = await askPrices(
+        ["office_page"],
+        layer
+      );
 
-    expect(result).toMatchObject({
-      _tag: "Failure",
-      failure: { _tag: "ReservationPricingUnavailable" },
-    });
-    expect(releaseReads).toBe(0);
-    expect(queries).toBe(0);
-  });
+      expect(result).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "ReservationPricingUnavailable" },
+      });
+      expect(sessionReads).toBe(0);
+      expect(releaseReads).toBe(0);
+      expect(queries).toBe(0);
+    }
+  );
 });

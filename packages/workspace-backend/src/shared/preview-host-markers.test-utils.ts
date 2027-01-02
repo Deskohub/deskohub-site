@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import {
+  disabledPreviewTaskPublication,
   PreviewTaskPublication,
   previewTaskPublication,
 } from "./backend/queue/preview-task-publication";
@@ -13,6 +14,21 @@ import {
   type Runtime,
   runtimeFor,
 } from "./preview-runtime.test-utils";
+import { type WorkspaceHost, workspaceHost } from "./workspace-host";
+
+/**
+ * What an installed preview states beside its external providers when it
+ * publishes no tasks.
+ */
+export const installedPreviewStatement = (
+  binding: Uint8Array,
+  role: "api" | "tasks-worker" = "api"
+) =>
+  Layer.merge(
+    workspaceHost("installed-preview"),
+    disabledPreviewTaskPublication({ binding, role })
+  );
+
 export const validTaskPublicationFor = (
   runtime: Runtime,
   role: "api" | "tasks-worker"
@@ -29,6 +45,26 @@ export const validTaskPublicationFor = (
       { preconnect: globalThis.fetch.preconnect }
     ),
   });
+
+const installation = runtimeFor(1878, "api");
+/** Hosts that answer no guarded customer read, over an ordinary host's settings. */
+export const refusedHosts: readonly {
+  readonly name: string;
+  readonly layer: Layer.Layer<WorkspaceHost>;
+}[] = [
+  { name: "an unproven host", layer: workspaceHost("unproven") },
+  {
+    name: "an ordinary host holding part of a preview",
+    layer: Layer.merge(
+      workspaceHost("ordinary"),
+      validTaskPublicationFor(installation, "api")
+    ),
+  },
+  {
+    name: "a preview without its providers",
+    layer: installedPreviewStatement(bindingFor(installation)),
+  },
+];
 
 export const forgedProviders = (
   ...service: unknown[]

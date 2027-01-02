@@ -5,7 +5,11 @@ import {
 } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { PassesRpcs, PassesUnavailable } from "@deskohub/workspace-rpc";
+import {
+  PassesRpcs,
+  PassesUnavailable,
+  RequirePassesHost,
+} from "@deskohub/workspace-rpc";
 import { Data, Effect, Layer } from "effect";
 import {
   answerFailure,
@@ -19,8 +23,8 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { onCustomerApiHost } from "../../shared/preview-host-configuration";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { requireProvenHost } from "../../shared/workspace-host";
 import { orAccountAccessRefused } from "../account/account-rpc-handlers";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
@@ -170,7 +174,7 @@ export const makePassesRpcHandlers = ({
                 restored.reservationId
               ),
             }
-          ).pipe(Effect.provide(coworkAccount), onCustomerApiHost)
+          ).pipe(Effect.provide(coworkAccount))
         ),
       "Passes.unlimitedStartDates": Effect.fnUntraced(function* ({ startsOn }) {
         // A buyer's own unfinished purchases don't block them; anyone else
@@ -215,10 +219,7 @@ export const makePassesRpcHandlers = ({
             if (!invitation) return null;
             const { currentUser } = yield* CustomerAuthentication;
             return entryPackGiftSignIn(invitation, yield* currentUser) ?? null;
-          }).pipe(
-            Effect.provide(checkoutAccountAuthentication),
-            onCustomerApiHost
-          )
+          }).pipe(Effect.provide(checkoutAccountAuthentication))
         ),
       "Passes.resendEntryPackInvitation": ({ orderId }) =>
         passesUnavailable(resendGiftInvitation(orderIdSchema.make(orderId))),
@@ -227,6 +228,10 @@ export const makePassesRpcHandlers = ({
           orAccountAccessRefused
         ),
     })
+  ).pipe(
+    Layer.merge(
+      Layer.effect(RequirePassesHost, requireProvenHost(passesUnavailable))
+    )
   );
 
 export const PassesRpcHandlers = makePassesRpcHandlers();

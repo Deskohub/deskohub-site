@@ -1,4 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { previewApplicationSettingsVariable } from "@deskohub/workspace-cloud-run/preview-application-settings";
+import { previewRuntimeVariables } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
@@ -11,6 +13,7 @@ import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/s
 import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { Rpc, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
+import { guardedCustomerReads } from "./guarded-customer-reads.test-utils";
 import { workspaceHttpRouterOptions } from "./http-server";
 import { declaredEnv } from "./preview-environment-routes.test-utils";
 import { workspaceRoutes } from "./routes";
@@ -483,3 +486,96 @@ for (const [role, method, contracts] of [
     }
   });
 }
+
+/** An ordinary deployment: a named stage and not one preview setting. */
+const ordinaryEnvironment = {
+  ...Object.fromEntries(
+    Object.keys(routingEnvironment)
+      .filter((name) => name.startsWith("WORKSPACE_PREVIEW_"))
+      .map((name) => [name, undefined])
+  ),
+  WORKSPACE_DEPLOYMENT_STAGE: "production",
+};
+
+describe("the guarded customer reads", () => {
+  const serve = async (
+    environment: Record<string, string | undefined>,
+    path: WorkspaceRpcPath
+  ) => {
+    const reads = await guardedCustomerReads();
+    const server = HttpRouter.toWebHandler(
+      workspaceRoutes(reads.routes).pipe(
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({
+              ...routingEnvironment,
+              ...environment,
+            })
+          )
+        )
+      ),
+      workspaceHttpRouterOptions
+    );
+    const headers: Readonly<Record<string, string>> =
+      path === previewRpcPath ? { [previewGenerationHeader]: generation } : {};
+    const host = [server.handler, path, headers] as const;
+    return { reads, host, dispose: server.dispose };
+  };
+
+  test.each(["production", "sandbox"])(
+    "answer on an ordinary %s host",
+    async (stage) => {
+      const { reads, host, dispose } = await serve(
+        { ...ordinaryEnvironment, WORKSPACE_DEPLOYMENT_STAGE: stage },
+        workspaceRpcOptions.path
+      );
+      try {
+        await reads.expectAnswered(...host);
+      } finally {
+        await dispose();
+      }
+    }
+  );
+
+  test.each([
+    ["a preview that proves only its generation", {}, previewRpcPath],
+    [
+      "a preview that lost its stage",
+      { WORKSPACE_DEPLOYMENT_STAGE: undefined },
+      workspaceRpcOptions.path,
+    ],
+    ...[
+      ...previewRuntimeVariables.filter((name) =>
+        name.startsWith("WORKSPACE_PREVIEW_")
+      ),
+      previewApplicationSettingsVariable,
+    ].map(
+      (name) =>
+        [
+          `a production stage that keeps ${name}`,
+          { ...ordinaryEnvironment, [name]: "synthetic" },
+          workspaceRpcOptions.path,
+        ] as const
+    ),
+    [
+      "a host that names no stage",
+      { ...ordinaryEnvironment, WORKSPACE_DEPLOYMENT_STAGE: undefined },
+      workspaceRpcOptions.path,
+    ],
+    [
+      "a host that names an unknown stage",
+      { ...ordinaryEnvironment, WORKSPACE_DEPLOYMENT_STAGE: "staging" },
+      workspaceRpcOptions.path,
+    ],
+  ] as const)(
+    "refuse %s before a session is read",
+    async (_, environment, path) => {
+      const { reads, host, dispose } = await serve(environment, path);
+      try {
+        await reads.expectRefused(...host);
+      } finally {
+        await dispose();
+      }
+    }
+  );
+});

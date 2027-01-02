@@ -67,6 +67,7 @@ import {
   expectNothingPersonal,
   personal,
 } from "./shared/testing/cloud-log-fixtures";
+import { workspaceHost } from "./shared/workspace-host";
 import { CallerContextLive } from "./workspace-rpc-handlers";
 
 const orderId = orderIdSchema.make("72823c14-d2de-4a19-94ec-8b70ad590242");
@@ -250,6 +251,7 @@ const run = async (
       ).pipe(
         Layer.provide(
           Layer.mergeAll(
+            workspaceHost("ordinary"),
             database.layer,
             Layer.succeed(
               WorkspaceDatabaseAdvisoryLock,

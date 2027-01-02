@@ -508,13 +508,27 @@ glossary defines the customer account, reservation author, and tombstone.
   Apply the returned invalidations on the requesting website. Keep
   reservation access codes behind their separate authorized request.
   The ordinary website keeps its existing account loaders.
-- The API answers the `AccountPageRpcs` and `AvatarRpcs` on an ordinary
-  host, such as production, with its own settings (`customerApiHost`).
-  `Passes.coworkBookingPasses` and `ReservationPricing.advertisedPrices`
-  follow the same rule through `onCustomerApiHost`. A host with any
-  preview marker must be a verified preview API, so a partial or stale
-  installation is refused before the session is read. Use this rule for a
-  new customer read. Never add a preview-only refusal or a second flag.
+- The host check covers `AccountPageRpcs`, `AvatarRpcs`,
+  `Passes.coworkBookingPasses`, `Passes.entryPackGiftSignIn` and
+  `ReservationPricing.advertisedPrices`. Each composition root states what
+  its host is with `workspaceHost` (`shared/workspace-host.ts`):
+  - `ordinary`: reads with its own settings. The API states it only for a
+    named production, development or sandbox stage without any
+    `WORKSPACE_PREVIEW_*` setting. It is refused while it holds any part of
+    a preview installation.
+  - `installed-preview`: its external providers and its task publication
+    must both prove the running API. An installation that publishes no tasks
+    provides `disabledPreviewTaskPublication`, which names it. A missing,
+    malformed or other installation's publication is refused.
+  - `unproven`: refused. The manual backend preview states this, because it
+    proves only its generation.
+- Handlers require `WorkspaceHost`, so a host that doesn't state its kind
+  doesn't compile. Never infer an ordinary host from something missing, and
+  never add a second flag.
+- For a new guarded customer read, add a middleware with the read's own
+  error outside `CallerContext`, in the contract, and implement it with
+  `requireProvenHost`. A check inside the handler runs after the session
+  lookup.
 - `Account.storedProfile` reads the profile after an unclear save. It never
   links or creates a customer: no link, or a link whose customer is gone,
   answers null. `Passes.entryPackGiftSignIn` decides where a gift link takes
