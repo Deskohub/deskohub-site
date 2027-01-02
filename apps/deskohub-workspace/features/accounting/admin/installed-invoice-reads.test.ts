@@ -118,6 +118,7 @@ InvoiceAdministrationService.Live = Layer.mock(InvoiceAdministrationService, {
     Effect.sync(() => {
       localServiceCalls.push({ method: "listWithUnreadable", args: [query] });
       return {
+        filtersApplied: true,
         items: [],
         total: 0,
         page: 1,
