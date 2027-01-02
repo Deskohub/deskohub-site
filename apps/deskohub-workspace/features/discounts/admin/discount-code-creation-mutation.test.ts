@@ -17,7 +17,7 @@ const formValues = (
   labelCs: "Zimní sleva",
   adjustmentKind: "percentage",
   percentage: "15",
-  fixedAmountValue: "10000",
+  fixedAmountValue: "100",
   fixedAmountCurrency: defaultWorkspaceCurrencyCode,
   products: ["cowork"],
   code: " winter15 ",
