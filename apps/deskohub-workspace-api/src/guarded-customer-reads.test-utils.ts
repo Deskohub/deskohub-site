@@ -5,6 +5,7 @@ import {
   PassesRpcHandlers,
   RequireCustomerLive,
   ReservationPricingRpcHandlers,
+  SavedCardsRpcHandlers,
 } from "@deskohub/workspace-backend";
 import { makeRecordingAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@deskohub/workspace-backend/db/recording-database.test-utils";
@@ -16,12 +17,35 @@ import {
   AccountPageRpcs,
   PassesRpcs,
   ReservationPricingRpcs,
+  SavedCardsRpcs,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { type WorkspaceRpcPath, workspaceRpcOptions } from "./rpc-options";
 
-/** One read of each guarded kind, with the error its contract refuses with. */
+const orderId = "0198c1a2-61c4-7e64-83f3-b3b69dc0dac5";
+
+/** A valid request for every saved-card method, so only its host refuses it. */
+const savedCardRequests: Readonly<Record<string, unknown>> = {
+  "SavedCards.list": null,
+  "SavedCards.startEnrollment": { requestId: orderId },
+  "SavedCards.startReplacement": { orderId, requestId: orderId },
+  "SavedCards.verifyReplacement": { orderId: "dhswap012345abcdef" },
+  "SavedCards.settleEnrollment": {
+    orderId: "dhcard012345abcdef",
+    exit: "return",
+  },
+  "SavedCards.remove": { contractId: "dh000000000001" },
+  "SavedCards.checkoutCards": { payState: "test.a.b.c" },
+};
+const savedCardCalls = [...SavedCardsRpcs.requests.keys()].map(
+  (tag) => [tag, savedCardRequests[tag], "AccountAccessRefused"] as const
+);
+
+/**
+ * One read of each guarded kind and every saved-card method, with the error
+ * its contract refuses with.
+ */
 const guardedReads = [
   ["Account.agentSession", null, "AccountAccessRefused"],
   ["Passes.coworkBookingPasses", {}, "PassesUnavailable"],
@@ -31,6 +55,7 @@ const guardedReads = [
     { requests: [{ locale: "en-US", reservation: { kind: "cowork" } }] },
     "ReservationPricingUnavailable",
   ],
+  ...savedCardCalls,
 ] as const;
 
 type Handler = (request: Request) => Promise<Response>;
@@ -61,13 +86,18 @@ export const guardedCustomerReads = async () => {
     RpcServer.layerHttp({
       ...workspaceRpcOptions,
       path,
-      group: AccountPageRpcs.merge(PassesRpcs, ReservationPricingRpcs),
+      group: AccountPageRpcs.merge(
+        PassesRpcs,
+        ReservationPricingRpcs,
+        SavedCardsRpcs
+      ),
     }).pipe(
       Layer.provide(
         Layer.mergeAll(
           AccountPageRpcHandlers,
           PassesRpcHandlers,
           ReservationPricingRpcHandlers,
+          SavedCardsRpcHandlers,
           CallerContextLive,
           RequireCustomerLive,
           RpcSerialization.layerJson
@@ -117,6 +147,29 @@ export const guardedCustomerReads = async () => {
       });
       expect(sessionReads).toBe(before + 1);
     },
+    /** An ordinary host asks who a saved-card method acts for: nobody here. */
+    expectSavedCardsAnswered: async (
+      ...host: [Handler, WorkspaceRpcPath, Readonly<Record<string, string>>]
+    ) => {
+      for (const call of savedCardCalls) {
+        const [tag] = call;
+        const before = sessionReads;
+        const ownState = tag === "SavedCards.checkoutCards";
+        expect(await ask(...host, call), tag).toMatchObject({
+          _tag: "Failure",
+          cause: [
+            {
+              _tag: "Fail",
+              error: ownState
+                ? { _tag: "PayStateRejected" }
+                : { _tag: "AccountAccessRefused", reason: "unauthenticated" },
+            },
+          ],
+        });
+        // The Pay state is opened before anyone asks whose cards may pay.
+        if (!ownState) expect(sessionReads, tag).toBeGreaterThan(before);
+      }
+    },
     /** A refused host answers in each contract's own error and reads nothing. */
     expectRefused: async (
       ...host: [Handler, WorkspaceRpcPath, Readonly<Record<string, string>>]
@@ -126,7 +179,17 @@ export const guardedCustomerReads = async () => {
         const [tag, , error] = read;
         expect(await ask(...host, read), tag).toMatchObject({
           _tag: "Failure",
-          cause: [{ _tag: "Fail", error: { _tag: error } }],
+          cause: [
+            {
+              _tag: "Fail",
+              error: {
+                _tag: error,
+                ...(error === "AccountAccessRefused" && {
+                  reason: "unavailable",
+                }),
+              },
+            },
+          ],
         });
       }
       expect(sessionReads).toBe(before);

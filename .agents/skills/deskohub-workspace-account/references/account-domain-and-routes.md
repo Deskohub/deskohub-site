@@ -425,6 +425,34 @@ glossary defines the customer account, reservation author, and tombstone.
   `cardFlow` outcome from the URL once after mount, removes only that
   parameter with `history.replaceState`, and clears the notice when the
   customer dismisses it, adds a card or removes one.
+- The API answers the same card operations as `SavedCards` RPCs
+  (`saved-cards-rpc-handlers.ts`), over the one `SavedCardService` the
+  customer API uses. The website doesn't call them yet.
+  - Listing, adding, removing and the Pay page's cards need the saved-card
+    release. Settling a verification and replacing a renewal card don't.
+  - `startEnrollment` and `startReplacement` take a `requestId`, which names
+    one Nexi order. Make one per customer request. Each start asks Nexi about
+    that order first (`startEnrollmentOnce`), and only a 404 creates it.
+    - `already_started`: the order is stored or Nexi has it, and nothing is
+      created. Its page is lost, because only the creation's answer carried
+      it. Ask the customer to start again, with a new `requestId`. Never do
+      that for them, or a double press opens two verifications.
+    - `unavailable` or no answer: the order may exist. Offer a retry with the
+      same `requestId`. It creates the order, or answers `already_started`.
+    - `card_failed`: Nexi refused. The next try takes a new `requestId`.
+  - `settleEnrollment` takes the session and the order id only, like the
+    return and cancel routes. `AccountAccessRefused` means nothing was
+    settled, so send a signed-out customer to sign-in. Any
+    `SavedCardRefused` leaves the verification open, so show it as pending.
+  - `checkoutCards` decides from the Pay state whose cards may pay, for an
+    order `HeldCheckout` still confirms. An order that can't be paid answers
+    an empty list, and an outage fails. The website must skip it in its own
+    mock-payment mode, which the API can't see.
+  - Every method is behind `customerApiHost`, so a host that isn't proven is
+    refused before the session is read. Only a host stated as `ordinary` has
+    a card vault. An installed preview lists no cards at checkout and refuses
+    the other methods.
+  - Nexi still sends the customer and its notification to the website.
 - Every route into `/account/legal` and `/account/deleted` starts with the
   modal closed. The dialog makes the background inert, closing it goes back to
   `/account`, and deletion leaves through a document navigation.
@@ -508,7 +536,7 @@ glossary defines the customer account, reservation author, and tombstone.
   Apply the returned invalidations on the requesting website. Keep
   reservation access codes behind their separate authorized request.
   The ordinary website keeps its existing account loaders.
-- The host check covers `AccountPageRpcs`, `AvatarRpcs`,
+- The host check covers `AccountPageRpcs`, `AvatarRpcs`, `SavedCardsRpcs`,
   `Passes.coworkBookingPasses`, `Passes.entryPackGiftSignIn` and
   `ReservationPricing.advertisedPrices`. Each composition root states what
   its host is (`shared/workspace-host.ts`):

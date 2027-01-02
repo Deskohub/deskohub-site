@@ -42,3 +42,27 @@ export const getOrderPaymentMethods = ({
       isChargeable && (paysAgain || !reservation.activePaymentAttemptId),
   };
 };
+
+/**
+ * The account whose saved cards may pay for the order: its author's, while
+ * the order takes one and no price review is pending. Release switches are
+ * decided apart.
+ */
+export const getSavedCardPayer = ({
+  reservation,
+  state,
+}: {
+  readonly reservation: Parameters<
+    typeof getOrderPaymentMethods
+  >[0]["reservation"] &
+    Pick<WorkspaceReservationRow, "authorAccountId">;
+  readonly state: Parameters<typeof getOrderPaymentMethods>[0]["state"] & {
+    readonly acceptedTotal: Money;
+    readonly changedKeys?: object;
+  };
+}) =>
+  !state.changedKeys &&
+  getOrderPaymentMethods({ reservation, state, total: state.acceptedTotal })
+    .savedCard
+    ? reservation.authorAccountId
+    : undefined;

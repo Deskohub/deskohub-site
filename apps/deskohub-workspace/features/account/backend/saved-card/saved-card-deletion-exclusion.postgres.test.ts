@@ -1,7 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
-import { NexiService } from "@deskohub/nexi";
+import { ExternalAPIError, NexiService } from "@deskohub/nexi";
 import { SavedCardService } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { Deferred, Effect, Fiber, Layer } from "effect";
@@ -61,8 +61,8 @@ const unreadSession = Layer.succeed(CustomerAuthentication, {
 
 /**
  * Nexi as scripted for one test: a hosted page that `gate` holds open until
- * released, verification orders with no payment activity, and no listed
- * contracts. Every call is recorded; a deactivation dies, since none of
+ * released, created orders with no payment activity, a 404 for any other
+ * order, and no listed contracts. Every call is recorded; a deactivation dies, since none of
  * these accounts has a card to deactivate.
  */
 const scriptedNexi = (
@@ -87,9 +87,17 @@ const scriptedNexi = (
         };
       }),
     getOrder: ({ orderId }) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         calls.push(`get-order:${orderId}`);
-        return { orderId, operations: [] };
+        return calls.includes(`create-hosted-page:${orderId}`)
+          ? Effect.succeed({ orderId, operations: [] })
+          : Effect.fail(
+              new ExternalAPIError({
+                service: "nexi",
+                operation: "getOrder",
+                statusCode: 404,
+              })
+            );
       }),
     listCustomerContracts: () =>
       Effect.sync(() => {
@@ -227,6 +235,48 @@ describe.skipIf(!testDatabase)(
         calls.filter((call) => call.startsWith("create-hosted-page:"))
       ).toEqual([`create-hosted-page:${enrollment?.order_id}`]);
       expect(await readDeletionMarker(account)).toBeNull();
+    });
+
+    test("the same request sent twice at once opens one verification", async () => {
+      const account = await insertAccount();
+      const calls: string[] = [];
+
+      const repeated = await Effect.runPromise(
+        Effect.gen(function* () {
+          const gate = {
+            entered: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+          };
+          return yield* Effect.gen(function* () {
+            const savedCards = yield* SavedCardService;
+            const start = savedCards.startEnrollmentOnce(
+              account,
+              "en-US",
+              "doubled-request"
+            );
+            const first = yield* Effect.forkChild(start);
+            yield* Deferred.await(gate.entered);
+            const second = yield* Effect.forkChild(Effect.flip(start));
+            yield* Effect.promise(() =>
+              waitForAccountAdvisoryLockWait(database().pool, account)
+            );
+            yield* Deferred.succeed(gate.release, undefined);
+            yield* Fiber.join(first);
+            return yield* Fiber.join(second);
+          }).pipe(Effect.provide(makeLayer(scriptedNexi(calls, gate))));
+        })
+      );
+
+      expect(repeated).toMatchObject({
+        _tag: "SavedCardEnrollmentRepeatedError",
+      });
+      const enrollments = await readEnrollments(account);
+      expect(enrollments).toHaveLength(1);
+      const orderId = enrollments[0]?.order_id;
+      expect(calls).toEqual([
+        `get-order:${orderId}`,
+        `create-hosted-page:${orderId}`,
+      ]);
     });
 
     test("an enrollment started during a deletion waits for it, then is refused without reaching Nexi", async () => {

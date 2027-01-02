@@ -7,12 +7,13 @@ import {
 } from "@deskohub/nexi";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-import type { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { WorkspaceNexiLayer } from "../../../../shared/backend/config/nexi.config";
 import {
   evaluateEnrollmentOrder,
   isPastEnrollmentResolutionWindow,
-  type SavedCardService,
+  SavedCardService,
 } from "./saved-card.service";
 import {
   accountId,
@@ -23,6 +24,7 @@ import {
   customerReference,
   enrollmentOf,
   expectNoSideEffects,
+  type Harness,
   locale,
   makeHarness,
   type NexiState,
@@ -468,6 +470,184 @@ describe("SavedCardService.startEnrollment", () => {
     expect(error).toMatchObject({
       _tag: "SavedCardError",
       code: "unavailable",
+    });
+  });
+});
+
+describe("SavedCardService.startEnrollmentOnce", () => {
+  const passId = orderIdSchema.make(crypto.randomUUID());
+  const prior = contractIdOf("urprevious");
+  const withRenewal = () => {
+    const harness = makeHarness();
+    harness.repository.renewal = prior;
+    harness.nexi.contracts = [
+      cardContract(prior, { contractType: "MIT_SCHEDULED" }),
+    ];
+    return harness;
+  };
+
+  test("a repeated request fails without a second page, whatever became of the first", async () => {
+    for (const state of ["pending", "cancelled", "confirmed"] as const) {
+      const harness = withRenewal();
+      for (const renewal of [undefined, passId]) {
+        const requestId = crypto.randomUUID();
+        const start = (service: SavedCardService["Service"]) =>
+          service.startEnrollmentOnce(accountId, locale, requestId, renewal);
+        const { orderId } = await harness.run(start);
+        const enrollment = harness.repository.enrollments.at(-1);
+        if (!enrollment) throw new Error("No enrollment was stored");
+        expect(enrollment.orderId).toBe(orderId);
+        enrollment.state = state;
+        const before = harness.repository.enrollments.length;
+
+        expect(await harness.failure(start)).toMatchObject({
+          _tag: "SavedCardEnrollmentRepeatedError",
+        });
+        expect(harness.repository.enrollments).toHaveLength(before);
+        expect(harness.nexi.calls.createHostedPaymentPage).toHaveLength(before);
+      }
+    }
+  });
+
+  test("a repeated request reads as repeated at the limit it reached itself", async () => {
+    const harness = makeHarness();
+    for (let started = 0; started < 7; started += 1) {
+      seedEnrollment(harness.repository);
+    }
+    const start = (service: SavedCardService["Service"]) =>
+      service.startEnrollmentOnce(accountId, locale, "one-request");
+    await harness.run(start);
+    expect(await harness.failure(start)).toMatchObject({
+      _tag: "SavedCardEnrollmentRepeatedError",
+    });
+  });
+
+  test("another request, account or pass opens its own verification", async () => {
+    const harness = withRenewal();
+    const otherPass = orderIdSchema.make(crypto.randomUUID());
+    await harness.run((service) =>
+      Effect.all([
+        service.startEnrollmentOnce(accountId, locale, "first"),
+        service.startEnrollmentOnce(accountId, locale, "second"),
+        service.startEnrollmentOnce(otherAccountId, locale, "first"),
+        service.startEnrollmentOnce(accountId, locale, "first", passId),
+        service.startEnrollmentOnce(accountId, locale, "first", otherPass),
+      ])
+    );
+    const orders = harness.repository.enrollments.map(({ orderId }) => orderId);
+    expect(new Set(orders).size).toBe(5);
+  });
+
+  describe.each([
+    { start: "a new card", renewal: undefined },
+    { start: "a renewal card replacement", renewal: passId },
+  ])("$start whose start went wrong", ({ renewal }) => {
+    const startOf =
+      (requestId: string) => (service: SavedCardService["Service"]) =>
+        service.startEnrollmentOnce(accountId, locale, requestId, renewal);
+    const start = startOf("one-request");
+    const created = (harness: Harness) =>
+      harness.nexi.calls.createHostedPaymentPage.map(({ orderId }) => orderId);
+
+    test("asks Nexi about its order before creating it", async () => {
+      const harness = withRenewal();
+      const { orderId } = await harness.run(start);
+      const { sequence } = harness.nexi.calls;
+      expect(sequence).toContain(`getOrder:${orderId}`);
+      expect(sequence.at(-1)).toBe("createHostedPaymentPage");
+    });
+
+    test.each([
+      {
+        loss: "couldn't be stored",
+        lose: (harness: Harness) => {
+          harness.repository.failing.add("createEnrollment");
+          return () => harness.repository.failing.clear();
+        },
+      },
+      ...[nexiNetworkFailure(), nexiStatus(502)].map((failure) => ({
+        loss: `was answered with ${failure._tag}`,
+        lose: (harness: Harness) => {
+          harness.nexi.hostedPageAnswerLost = failure;
+          return () => {
+            harness.nexi.hostedPageAnswerLost = undefined;
+          };
+        },
+      })),
+    ])("never creates again when the created order $loss", async ({ lose }) => {
+      const harness = withRenewal();
+      const recover = lose(harness);
+      expect(await harness.failure(start)).toMatchObject({
+        code: "unavailable",
+      });
+      recover();
+
+      for (const _attempt of [1, 2]) {
+        expect(await harness.failure(start)).toMatchObject({
+          _tag: "SavedCardEnrollmentRepeatedError",
+        });
+      }
+      expect(created(harness)).toHaveLength(1);
+      expect(harness.repository.enrollments).toEqual([]);
+
+      // A new request is the customer's way out.
+      const { orderId } = await harness.run(startOf("another-request"));
+      expect(created(harness)).toHaveLength(2);
+      expect(harness.repository.enrollments.map((row) => row.orderId)).toEqual([
+        orderId,
+      ]);
+    });
+
+    test("creates the same order once Nexi says it has none", async () => {
+      const harness = withRenewal();
+      harness.nexi.hostedPageFailure = nexiNetworkFailure();
+      expect(await harness.failure(start)).toMatchObject({
+        code: "unavailable",
+      });
+      harness.nexi.hostedPageFailure = undefined;
+      const { orderId } = await harness.run(start);
+      expect(created(harness)).toEqual([orderId, orderId]);
+      expect(harness.repository.enrollments).toHaveLength(1);
+    });
+
+    test("creates nothing while Nexi doesn't say, and may try again", async () => {
+      const harness = withRenewal();
+      const { orderId } = await harness.run(start);
+      harness.repository.enrollments.length = 0;
+      for (const failure of [
+        nexiNetworkFailure(),
+        nexiStatus(500),
+        nexiStatus(401),
+      ]) {
+        harness.nexi.orders.set(orderId, failure);
+        expect(await harness.failure(start)).toMatchObject({
+          _tag: "SavedCardError",
+          code: "unavailable",
+        });
+      }
+      expect(created(harness)).toHaveLength(1);
+
+      harness.nexi.orders.delete(orderId);
+      await harness.run(start);
+      expect(created(harness)).toEqual([orderId, orderId]);
+    });
+
+    test("creates nothing when Nexi takes too long to say", async () => {
+      const harness = withRenewal();
+      harness.nexi.beforeOrderRead = Effect.never;
+      const failure = await Effect.runPromise(
+        Effect.gen(function* () {
+          const call = yield* Effect.forkChild(
+            harness.provide(
+              Effect.flip(Effect.flatMap(SavedCardService, start))
+            )
+          );
+          yield* TestClock.adjust("30 seconds");
+          return yield* Fiber.join(call);
+        }).pipe(Effect.provide(TestClock.layer()))
+      );
+      expect(failure).toMatchObject({ code: "unavailable" });
+      expect(created(harness)).toEqual([]);
     });
   });
 });

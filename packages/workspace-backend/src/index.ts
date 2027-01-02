@@ -10,6 +10,7 @@ export { AccountRpcHandlers } from "./features/account/account-rpc-handlers";
 export { RequireCustomerLive } from "./features/account/auth/rpc-session";
 export { AvatarRpcHandlers } from "./features/account/avatar-rpc-handlers";
 export { CustomerInvoicesRpcHandlers } from "./features/account/customer-invoices-rpc-handlers";
+export { SavedCardsRpcHandlers } from "./features/account/saved-cards-rpc-handlers";
 export { AdminInvoicesRpcHandlers } from "./features/accounting/admin/admin-invoices-rpc-handlers";
 export { ReservationInvoiceRpcHandlers } from "./features/accounting/reservation-invoice-rpc-handlers";
 export { AdminApiGatewayContainer } from "./features/admin-cli/admin-api-container";

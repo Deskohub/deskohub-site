@@ -165,6 +165,10 @@ import reservationPaymentRecorded from "./fixtures/reservation-payment-baseline.
 import reservationReadsRecorded from "./fixtures/reservation-reads-baseline.json" with {
   type: "json",
 };
+import { readSavedCardsBaseline } from "./fixtures/saved-cards-baseline";
+import savedCardsRecorded from "./fixtures/saved-cards-baseline.json" with {
+  type: "json",
+};
 import { readWebMcpBaseline } from "./fixtures/web-mcp-baseline";
 import webMcpRecorded from "./fixtures/web-mcp-baseline.json" with {
   type: "json",
@@ -247,6 +251,7 @@ import {
   ReferralsUnavailable,
 } from "./src/referrals";
 import { ReservationInvoiceUnavailable } from "./src/reservation-invoice";
+import { SavedCardRefused } from "./src/saved-cards";
 import { WebMcpCustomerUnauthorized } from "./src/web-mcp";
 import { WithdrawalUnavailable } from "./src/withdrawals";
 
@@ -258,6 +263,7 @@ const baseline: Readonly<Record<string, string>> = {
   ...accountRecorded,
   ...accountDeletionRecorded,
   ...avatarRecorded,
+  ...savedCardsRecorded,
   ...galleryRecorded,
   ...webMcpRecorded,
   ...analyticsWarehouseRecorded,
@@ -312,6 +318,8 @@ const errorFields = (error: { readonly _tag: string }) => {
     error instanceof AvatarUnavailable
   )
     return { _tag: error._tag, reason: error.reason };
+  if (error instanceof SavedCardRefused)
+    return { _tag: error._tag, code: error.code };
   if (error instanceof CustomerInvoicesUnavailable) {
     const { _tag, reason, linkReason } = error;
     return { _tag, reason, ...(linkReason && { linkReason }) };
@@ -2089,6 +2097,44 @@ const successValues = {
   "Avatar.remove": [
     { result: { status: "removed" }, invalidated: [] },
     { result: { status: "retryable" }, invalidated: [] },
+  ],
+  "SavedCards.list": [
+    [],
+    [
+      { contractId: "dh000000000001", circuit: "VISA", suffix: "4242" },
+      { contractId: "dh000000000002" },
+    ],
+  ],
+  "SavedCards.startEnrollment": [
+    {
+      result: { hostedPage: "https://hpp.invalid/synthetic-verification" },
+      invalidated: [],
+    },
+  ],
+  "SavedCards.startReplacement": [
+    {
+      result: { hostedPage: "https://hpp.invalid/synthetic-verification" },
+      invalidated: [],
+    },
+  ],
+  "SavedCards.verifyReplacement": [
+    { result: { status: "confirmed" }, invalidated: [] },
+    { result: { status: "pending" }, invalidated: [] },
+    { result: { status: "cancelled" }, invalidated: [] },
+    { result: { status: "failed" }, invalidated: [] },
+    { result: { status: "not_found" }, invalidated: [] },
+  ],
+  "SavedCards.settleEnrollment": [
+    { result: { status: "confirmed" }, invalidated: [] },
+    { result: { status: "pending" }, invalidated: [] },
+    { result: { status: "cancelled" }, invalidated: [] },
+    { result: { status: "failed" }, invalidated: [] },
+    { result: { status: "not_found" }, invalidated: [] },
+  ],
+  "SavedCards.remove": [{ result: { status: "removed" }, invalidated: [] }],
+  "SavedCards.checkoutCards": [
+    [],
+    [{ contractId: "dh000000000001", circuit: "VISA", suffix: "4242" }],
   ],
   "Checkout.statusPage": [
     { result: { kind: "pass-purchase" }, invalidated: [] },
@@ -4010,6 +4056,44 @@ const getCallSample = (tag: string) => {
       return {
         request: {},
         rejected: new AvatarUnavailable({ reason: "namespace" }),
+      };
+    case "SavedCards.list":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({
+          reason: "link-required",
+          linkReason: "not-found",
+        }),
+      };
+    case "SavedCards.startEnrollment":
+      return {
+        request: { requestId: avatarToken },
+        rejected: new SavedCardRefused({ code: "already_started" }),
+      };
+    case "SavedCards.startReplacement":
+      return {
+        request: { orderId: passOrderId, requestId: avatarToken },
+        rejected: new SavedCardRefused({ code: "card_failed" }),
+      };
+    case "SavedCards.verifyReplacement":
+      return {
+        request: { orderId: "dhswap012345abcdef" },
+        rejected: new SavedCardRefused({ code: "unavailable" }),
+      };
+    case "SavedCards.settleEnrollment":
+      return {
+        request: { orderId: "dhcard012345abcdef", exit: "cancel" },
+        rejected: new AccountAccessRefused({ reason: "unauthenticated" }),
+      };
+    case "SavedCards.remove":
+      return {
+        request: { contractId: "dh000000000001" },
+        rejected: new SavedCardRefused({ code: "enrollment_unresolved" }),
+      };
+    case "SavedCards.checkoutCards":
+      return {
+        request: { payState: "synthetic.iv.ciphertext.tag" },
+        rejected: new PayStateRejected(),
       };
     case "Passes.coworkBookingPasses":
       return {
@@ -6634,6 +6718,8 @@ describe("Workspace RPC initial SchemaBinary contract", () => {
         reader = readAccountDataExportBaseline;
       } else if (sample.tag.startsWith("Avatar.")) {
         reader = readAvatarBaseline;
+      } else if (sample.tag.startsWith("SavedCards.")) {
+        reader = readSavedCardsBaseline;
       } else if (sample.tag.startsWith("CustomerInvoices.")) {
         reader = readCustomerInvoicesBaseline;
       } else if (sample.tag.startsWith("Referrals.")) {

@@ -1,5 +1,4 @@
 import { Effect, Layer, Option } from "effect";
-import { WorkspaceNexiLayer } from "../../shared/backend/config/nexi.config";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
@@ -27,8 +26,6 @@ import {
   isInstalledPreviewSavedCardHost,
   withPreviewDisabledSavedCards,
 } from "../account/backend/saved-card/preview-saved-card";
-import { SavedCardService } from "../account/backend/saved-card/saved-card.service";
-import { SavedCardContractRepository } from "../account/backend/saved-card/saved-card-contract.repository";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
@@ -44,6 +41,7 @@ import {
   ContainerAccountSections,
   ContainerCurrentAccount,
   ContainerCustomerProfile,
+  ContainerSavedCards,
 } from "./container-customer-account";
 import { CustomerAccountLayers } from "./customer-account-layers";
 import {
@@ -165,16 +163,7 @@ export const CustomerAccountContainerLayers = Layer.effect(
           Layer.provide(container)
         ),
         savedCards: withPreviewDisabledSavedCards(
-          SavedCardService.Default.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                WorkspaceNexiLayer,
-                SavedCardContractRepository.Default,
-                ContainerAccountSections
-              )
-            ),
-            Layer.provide(container)
-          ),
+          ContainerSavedCards.pipe(Layer.provide(container)),
           installedPreviewAtBuild
         ),
         companyLookup: CompanyLookupService.ForCurrentAccount,

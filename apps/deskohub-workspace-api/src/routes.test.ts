@@ -537,6 +537,7 @@ describe("the guarded customer reads", () => {
       );
       try {
         await reads.expectAnswered(...host);
+        await reads.expectSavedCardsAnswered(...host);
       } finally {
         await dispose();
       }

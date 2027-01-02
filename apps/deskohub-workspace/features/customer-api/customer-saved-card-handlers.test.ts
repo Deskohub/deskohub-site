@@ -2,6 +2,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import { NexiContractIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
+import { CallerContextLive } from "@deskohub/workspace-backend";
+import { WorkspaceSessionAuthority } from "@deskohub/workspace-backend/features/account/auth/rpc-session";
 import {
   cardContract,
   makeHarness,
@@ -10,8 +12,10 @@ import {
   verificationOrder,
 } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service.test-utils";
 import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
+import { makeSavedCardsRpcHandlers } from "@deskohub/workspace-backend/features/account/saved-cards-rpc-handlers";
 import { makeWorkspaceCustomerApiLayer } from "@deskohub/workspace-backend/features/customer-api/customer-api";
 import { accountTargetFingerprint } from "@deskohub/workspace-backend/features/feature-flags/backend/feature-flag-classification";
+import { releasedWhile } from "@deskohub/workspace-backend/features/feature-flags/backend/fixed-release-switches.test-utils";
 import {
   isFlagEnabled,
   makeRequestFlagEvaluation,
@@ -32,6 +36,7 @@ import {
   PreviewExternalProviders,
   previewExternalProviders,
 } from "@deskohub/workspace-backend/shared/preview-external-providers";
+import { ordinaryHostStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
@@ -46,7 +51,12 @@ import {
 } from "@deskohub/workspace-customer-api/consent-banner";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
+import {
+  layerCallerContextClient,
+  SavedCardsRpcs,
+} from "@deskohub/workspace-rpc";
 import { Effect, Layer, Option } from "effect";
+import { RpcTest } from "effect/rpc";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   testCustomerSession,
@@ -166,6 +176,8 @@ const savedCards = () =>
             ]);
             return { hostedPage, orderId };
           }),
+        startEnrollmentOnce: () =>
+          Effect.die("startEnrollmentOnce is unused in test"),
         verifyEnrollment: (accountId, checkedOrderId) =>
           Effect.sync(() => {
             verificationCalls.push(`${accountId}:${checkedOrderId}`);
@@ -238,7 +250,49 @@ const authorizedEnrollment = (enabled = true) => {
     savedPaymentMethodsRelease:
       SavedPaymentMethodsReleaseGate.fromDecision(enabled),
   });
-  return { api, harness };
+  return { api, harness, service };
+};
+
+const savedCardsRpc = RpcTest.makeClient(SavedCardsRpcs);
+
+/** One call to the RPC methods over `savedCards`, as the same customer. */
+const callRpc = async <A, E>(
+  savedCards: Layer.Layer<SavedCardService, { readonly _tag: string }>,
+  call: (client: Effect.Success<typeof savedCardsRpc>) => Effect.Effect<A, E>
+) => {
+  const database = await makeRecordingWorkspaceDatabase();
+  const host = Layer.mergeAll(
+    ordinaryHostStatement,
+    database.layer,
+    Layer.succeed(CustomerAuthentication, {
+      currentUser: Effect.succeed(testCustomerSession),
+    }),
+    Layer.succeed(WorkspaceSessionAuthority, { getSession: async () => null }),
+    linkedAccountServices.reviewAccounts,
+    releasedWhile((key) => key === "saved_payment_methods"),
+    configured({ WORKSPACE_DEPLOYMENT_STAGE: "production" })
+  );
+  return Effect.runPromise(
+    savedCardsRpc.pipe(
+      Effect.flatMap(call),
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          makeSavedCardsRpcHandlers({
+            currentAccount: linkedAccountServices.currentAccount,
+            savedCards,
+          }),
+          CallerContextLive,
+          layerCallerContextClient({
+            correlationId: crypto.randomUUID(),
+            locale: "en-US",
+            clientAddress: Option.none(),
+            userAgent: Option.none(),
+          })
+        ).pipe(Layer.provide(host))
+      )
+    )
+  );
 };
 
 describe("GET /account/saved-cards", () => {
@@ -1108,4 +1162,100 @@ test("a read reconciles authorized and deactivated cards after provider listing 
       cards: expectedCards,
     });
   }
+});
+
+describe("the RPC methods and the customer API on the same stored cards", () => {
+  const foreignOrderId = NexiOrderIdSchema.make("dhcardabcdef012345");
+  const foreignContractId = NexiContractIdSchema.make("dh000000000099");
+  const otherOwner = customerAccountIdSchema.make("other-card-owner");
+
+  const stocked = () => {
+    const fixture = authorizedEnrollment();
+    seedEnrollment(fixture.harness.repository, {
+      orderId: foreignOrderId,
+      providerContractId: foreignContractId,
+      customerAccountId: otherOwner,
+      providerCustomerId: getSavedCardCustomerReference(otherOwner),
+    });
+    return fixture;
+  };
+  const settle = (requested: string, exit: "return" | "cancel") => ({
+    api: {
+      ...verifyEnrollment,
+      body: {
+        orderId: requested,
+        ...(exit === "cancel" && { cancelled: true }),
+      },
+    },
+    rpc: (client: Effect.Success<typeof savedCardsRpc>) =>
+      client["SavedCards.settleEnrollment"]({ orderId: requested, exit }).pipe(
+        Effect.map(({ result }) => result)
+      ),
+  });
+
+  test.each([
+    {
+      operation: "listing",
+      api: getCards,
+      rpc: (client: Effect.Success<typeof savedCardsRpc>) =>
+        client["SavedCards.list"]().pipe(
+          Effect.map((cards) => ({ enabled: true, cards }))
+        ),
+    },
+    { operation: "a return", ...settle(orderId, "return") },
+    { operation: "a cancellation", ...settle(orderId, "cancel") },
+    {
+      operation: "another customer's return",
+      ...settle(foreignOrderId, "return"),
+    },
+    {
+      operation: "another customer's cancellation",
+      ...settle(foreignOrderId, "cancel"),
+    },
+  ])("agree on $operation", async ({ api: call, rpc }) => {
+    const overApi = stocked();
+    const overRpc = stocked();
+    const response = await overApi.api.handle(customerApiRequest(call));
+    expect(response.status).toBe(200);
+    // The wire drops absent card details, so compare what a client reads.
+    const answer = JSON.parse(
+      JSON.stringify(await callRpc(overRpc.service, rpc))
+    );
+
+    expect(answer).toEqual(await response.json());
+    const states = ({ harness }: typeof overApi) => ({
+      enrollments: harness.repository.enrollments.map(({ orderId, state }) => ({
+        orderId,
+        state,
+      })),
+      contracts: harness.repository.contracts.map(
+        ({ providerContractId, state }) => ({ providerContractId, state })
+      ),
+    });
+    expect(states(overRpc)).toEqual(states(overApi));
+  });
+
+  test("agree on removing a card, and on another customer's", async () => {
+    for (const removed of [contractId, foreignContractId]) {
+      const overApi = stocked();
+      const overRpc = stocked();
+      for (const { api, harness } of [overApi, overRpc]) {
+        await api.handle(customerApiRequest(verifyEnrollment));
+        expect(harness.repository.contracts).toHaveLength(1);
+      }
+      const response = await overApi.api.handle(
+        customerApiRequest({ ...removeCard, body: { contractId: removed } })
+      );
+      const outcome = await callRpc(overRpc.service, (client) =>
+        client["SavedCards.remove"]({ contractId: removed })
+      );
+
+      expect(response.status).toBe(200);
+      expect(outcome.result).toEqual(await response.json());
+      expect(overRpc.harness.nexi.calls).toEqual(overApi.harness.nexi.calls);
+      expect(
+        overRpc.harness.repository.contracts.map(({ state }) => state)
+      ).toEqual(overApi.harness.repository.contracts.map(({ state }) => state));
+    }
+  });
 });

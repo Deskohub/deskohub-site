@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { customerAgentClientIdSchema } from "@deskohub/workspace-domain/features/account/customer-agent-client";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import { getOrderPaymentMethods } from "./order-payment-methods";
+import {
+  getOrderPaymentMethods,
+  getSavedCardPayer,
+} from "./order-payment-methods";
 
 type Order = Parameters<typeof getOrderPaymentMethods>[0];
 
@@ -82,5 +86,39 @@ describe("getOrderPaymentMethods", () => {
       qr,
       savedCard,
     });
+  });
+});
+
+describe("getSavedCardPayer", () => {
+  const author = customerAccountIdSchema.make("author");
+  const acceptedTotal = {
+    value: 29_000,
+    exponent: 2,
+    currency: "CZK",
+  } as const;
+  const reservation = {
+    activePaymentAttemptId: null,
+    agentClientId: null,
+    authorAccountId: author,
+  };
+  const state = { quote: {}, acceptedTotal };
+
+  test("is the author of an order that takes a saved card", () => {
+    expect(getSavedCardPayer({ reservation, state })).toBe(author);
+  });
+
+  test.each([
+    {
+      order: "with a changed price to review",
+      reservation,
+      state: { ...state, changedKeys: { sectionKeys: [], itemKeys: [] } },
+    },
+    {
+      order: "that takes no saved card",
+      reservation: { ...reservation, agentClientId: agent },
+      state,
+    },
+  ])("is nobody for an order $order", ({ order: _order, ...input }) => {
+    expect(getSavedCardPayer(input)).toBeUndefined();
   });
 });

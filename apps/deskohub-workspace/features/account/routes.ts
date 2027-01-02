@@ -250,9 +250,7 @@ export const getSavedCardFlowPath = (locale: Locale, flow?: SavedCardFlow) => {
 /** The signed-in Account continuation naming a card replacement to verify. */
 export const unlimitedRenewalCardReplacementOrderParam = "renewalCardOrderId";
 
-/** Order ids for the subscription card replacement flow. */
-export const isUnlimitedRenewalCardReplacementOrderId = (orderId: string) =>
-  orderId.startsWith("dhswap");
+export { isUnlimitedRenewalCardReplacementOrderId } from "@deskohub/workspace-domain/features/account/renewal-card-replacement";
 
 /** The membership section, optionally carrying a replacement to verify. */
 export const getUnlimitedRenewalCardReplacementPath = (

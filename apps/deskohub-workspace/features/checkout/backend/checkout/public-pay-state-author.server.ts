@@ -1,7 +1,7 @@
 import "server-only";
 
 export {
-  getOrderPaymentMethods,
+  getSavedCardPayer,
   isEntryPackFunded,
 } from "@deskohub/workspace-backend/features/checkout/backend/checkout/order-payment-methods";
 

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { listCheckoutSavedCards } from "@deskohub/workspace-backend/features/account/backend/saved-card/checkout-saved-cards";
 import { SavedCardService as Capability } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service";
 import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { Effect, Layer } from "effect";
@@ -10,7 +11,6 @@ import type { CustomerAccountId } from "../customer-account";
 import { hasInstalledPreviewWithoutSavedCards } from "../preview-saved-cards.server";
 import { CurrentCustomerAccount } from "./current-customer-account";
 import { CustomerAccountSections } from "./customer-account-sections";
-import { peekLinkedCustomerAccount } from "./linked-customer-account";
 
 export {
   decodeNexiWebhookNotification,
@@ -37,11 +37,7 @@ export class SavedCardService extends Capability {
   );
 }
 
-/**
- * A shared Pay link proves no account ownership. Show only the author's
- * masked cards, without making ordinary checkout wait for a provider lookup.
- * Submission checks the chosen contract again under the account lock.
- */
+/** The author's saved cards for the Pay page; any failure shows none. */
 export const loadCheckoutCards = (
   author: CustomerAccountId,
   cards?: Layer.Layer<SavedCardContractRepository, unknown>,
@@ -49,19 +45,7 @@ export const loadCheckoutCards = (
 ): Promise<readonly SavedCardView[]> =>
   hasInstalledPreviewWithoutSavedCards()
     ? Promise.resolve([])
-    : Effect.gen(function* () {
-        const { accountId } = yield* peekLinkedCustomerAccount;
-        if (accountId !== author) return [];
-        const repository = yield* SavedCardContractRepository;
-        const active = yield* repository.listActiveContracts(accountId);
-        return active.map(
-          ({ providerContractId, displayCircuit, displaySuffix }) => ({
-            contractId: providerContractId,
-            ...(displayCircuit && { circuit: displayCircuit }),
-            ...(displaySuffix && { suffix: displaySuffix }),
-          })
-        );
-      }).pipe(
+    : listCheckoutSavedCards(author).pipe(
         Effect.provide(
           Layer.merge(
             cards ?? SavedCardContractRepository.Live,

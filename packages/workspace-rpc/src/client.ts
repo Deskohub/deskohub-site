@@ -172,6 +172,14 @@ import type {
   ReservationAdvertisement,
   ReservationPromotionPreview,
 } from "./reservation-pricing";
+import type {
+  CheckoutSavedCardsRequest,
+  RemoveSavedCardRequest,
+  SettleSavedCardEnrollmentRequest,
+  StartSavedCardEnrollmentRequest,
+  StartSavedCardReplacementRequest,
+  VerifySavedCardReplacementRequest,
+} from "./saved-cards";
 import { WorkspaceRpcSerialization } from "./serialization";
 import type { WebMcpPrepareQuoteRequest } from "./web-mcp";
 import type {
@@ -889,6 +897,24 @@ export const makeWorkspaceRpcClient = () =>
       commitAvatarUpload: (payload: typeof AvatarCommitRequest.Type) =>
         withBackendFailures(client("Avatar.commitUpload", payload)),
       removeAvatar: () => withBackendFailures(client("Avatar.remove", {})),
+      savedCards: () =>
+        withBackendFailures(client("SavedCards.list", undefined)),
+      startSavedCardEnrollment: (
+        payload: typeof StartSavedCardEnrollmentRequest.Type
+      ) => withBackendFailures(client("SavedCards.startEnrollment", payload)),
+      startSavedCardReplacement: (
+        payload: typeof StartSavedCardReplacementRequest.Type
+      ) => withBackendFailures(client("SavedCards.startReplacement", payload)),
+      verifySavedCardReplacement: (
+        payload: typeof VerifySavedCardReplacementRequest.Type
+      ) => withBackendFailures(client("SavedCards.verifyReplacement", payload)),
+      settleSavedCardEnrollment: (
+        payload: typeof SettleSavedCardEnrollmentRequest.Type
+      ) => withBackendFailures(client("SavedCards.settleEnrollment", payload)),
+      removeSavedCard: (payload: typeof RemoveSavedCardRequest.Type) =>
+        withBackendFailures(client("SavedCards.remove", payload)),
+      checkoutSavedCards: (payload: typeof CheckoutSavedCardsRequest.Type) =>
+        withBackendFailures(client("SavedCards.checkoutCards", payload)),
       referralAccountSummary: (payload: typeof ReferralSummaryRequest.Type) =>
         withBackendFailures(client("Referrals.accountSummary", payload)),
       acknowledgeSignupReferralNotice: () =>

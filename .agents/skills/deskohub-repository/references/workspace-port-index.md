@@ -42,6 +42,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `ReservationInvitees` | `add`, `resend` |
 | `ReservationInvoice` | `manage`, `state` |
 | `ReservationPricing` | `advertisedPrices`, `advertisement`, `calendarDefinitions`, `calendarDiscounts`, `calendarSales`, `previewCode` |
+| `SavedCards` | `checkoutCards`, `list`, `remove`, `settleEnrollment`, `startEnrollment`, `startReplacement`, `verifyReplacement` |
 | `WebMcp` | `prepareQuote` |
 | `Withdrawals` | `quote`, `record` |
 

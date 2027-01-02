@@ -101,6 +101,10 @@ type Migrated = Bind<
       "customer.subscriptions.cancelRenewal":
         | "Passes.cancelUnlimitedAutoRenewal"
         | "passes.cancelUnlimitedAutoRenewal";
+      "customer.subscriptions.changeCard":
+        | "SavedCards.startReplacement"
+        | "SavedCards.verifyReplacement";
+      "customer.booking.choosePaymentMethod": "SavedCards.checkoutCards";
       "administration.dashboard.overview":
         | "AdminReservations.getOverview"
         | "administration.getOverview";
@@ -147,12 +151,10 @@ type LocalOrShared =
   | "customer.billing.update"
   | "customer.security.addPasskey"
   | "customer.invoices.export"
-  | "customer.booking.choosePaymentMethod"
   | "customer.reservations.calendar"
   | "customer.passes.gift"
   | "customer.passes.extend"
-  | "customer.subscriptions.start"
-  | "customer.subscriptions.changeCard";
+  | "customer.subscriptions.start";
 
 export type UnmappedJourney = RequireEmpty<
   Exclude<Journey, keyof Migrated | LocalOrShared>
