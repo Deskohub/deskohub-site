@@ -7,6 +7,7 @@ import { m } from "../i18n/messages";
 import { Card } from "../ui/card";
 import { Button } from "../ui/controls";
 import { EmptyState } from "../ui/empty-state";
+import { FocusedStatusBar } from "../ui/focused-status-bar";
 import { ScreenShown } from "../ui/screen-shown";
 import { ScrollScreen } from "../ui/scroll-screen";
 import { color, space } from "../ui/tokens";
@@ -22,6 +23,7 @@ export function LinkProblemScreen() {
   const router = useRouter();
   return (
     <SafeAreaView edges={["top"]} style={styles.page}>
+      <FocusedStatusBar style="dark" />
       <ScreenShown />
       <ScrollScreen>
         <Card>
