@@ -1,6 +1,5 @@
 "use server";
 
-import { entryPackGiftSignIn } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-gift-sign-in";
 import { Effect, Layer, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
@@ -31,18 +30,20 @@ const continueGiftSignIn = defineWorkspaceAction(
       if (!invitation) return undefined;
 
       const authentication = yield* CustomerAuthentication;
-      const signIn = entryPackGiftSignIn(
-        invitation,
-        yield* authentication.currentUser
-      );
-      if (!signIn) return undefined;
+      const account = yield* authentication.currentUser;
+      if (
+        account &&
+        (account.deletionRequested ||
+          account.accountId !== invitation.holderAccountId)
+      ) {
+        return undefined;
+      }
 
-      const { orderId, email, alreadySignedIn } = signIn;
-      const query = new URLSearchParams({ pass: orderId });
+      const query = new URLSearchParams({ pass: invitation.orderId });
       return {
-        email,
+        email: invitation.email,
         returnTo: `${getAccountSectionPath(locale, "passes")}?${query}`,
-        alreadySignedIn,
+        alreadySignedIn: account !== null,
       };
     },
     (effect) =>
