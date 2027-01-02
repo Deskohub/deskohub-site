@@ -246,6 +246,7 @@
   "emailLinkProblemInvoice": "Liên kết có thể bị thiếu một phần hoặc không còn hiệu lực. Hãy mở lại email và dùng nút trong đó. Bạn cũng có thể xem hóa đơn trong tài khoản của mình sau khi đăng nhập.",
   "emailLinkProblemPass": "Liên kết có thể bị thiếu một phần hoặc không còn hiệu lực. Hãy mở lại email và dùng nút trong đó. Bạn cũng có thể xem các gói của mình sau khi đăng nhập.",
   "emailLinkProblemEmailSettings": "Liên kết có thể bị thiếu một phần hoặc không còn hiệu lực. Cài đặt email của bạn không thay đổi. Hãy mở liên kết trong email mới nhất của chúng tôi hoặc thay đổi cài đặt trong tài khoản sau khi đăng nhập.",
+  "emailLinkProblemSignIn": "Liên kết có thể bị thiếu một phần, đã hết hạn hoặc đã được sử dụng. Hãy yêu cầu liên kết mới để đăng nhập.",
   "emailLinkMyReservations": "Đặt chỗ của tôi",
   "emailLinkMyInvoices": "Hóa đơn của tôi",
   "emailLinkMyPasses": "Các gói của tôi",

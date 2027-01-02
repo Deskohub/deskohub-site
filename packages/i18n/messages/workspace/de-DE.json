@@ -247,6 +247,7 @@
   "emailLinkProblemInvoice": "Vielleicht fehlt ein Teil davon, oder er ist nicht mehr gültig. Öffne die E-Mail noch einmal und nutze den Button darin. Rechnungen aus deinem Konto findest du auch nach der Anmeldung.",
   "emailLinkProblemPass": "Vielleicht fehlt ein Teil davon, oder er ist nicht mehr gültig. Öffne die E-Mail noch einmal und nutze den Button darin. Deine Pakete und Mitgliedschaften findest du auch nach der Anmeldung.",
   "emailLinkProblemEmailSettings": "Vielleicht fehlt ein Teil davon, oder er ist nicht mehr gültig. Deine E-Mail-Einstellungen wurden nicht geändert. Öffne den Link aus unserer neuesten E-Mail oder ändere sie nach der Anmeldung in deinem Konto.",
+  "emailLinkProblemSignIn": "Vielleicht fehlt ein Teil davon, er ist abgelaufen oder wurde schon verwendet. Fordere zum Anmelden einen neuen Link an.",
   "emailLinkMyReservations": "Meine Reservierungen",
   "emailLinkMyInvoices": "Meine Rechnungen",
   "emailLinkMyPasses": "Meine Pakete und Mitgliedschaften",

@@ -169,7 +169,7 @@ function PostOrderInvoiceHeading({
   readonly locale: Locale;
 }) {
   return (
-    <div className="flex items-start gap-4 sm:items-center sm:gap-6">
+    <div className="flex flex-wrap items-start gap-4 sm:items-center sm:gap-6">
       <div className="mt-1 flex size-13 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8 sm:mt-0 sm:size-16">
         {displayState === "created" ? (
           <CircleCheck aria-hidden="true" className="size-8 sm:size-9" />
@@ -177,7 +177,7 @@ function PostOrderInvoiceHeading({
           <FileText aria-hidden="true" className="size-8 sm:size-9" />
         )}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[min(100%,12rem)] flex-1 hyphens-auto wrap-break-word">
         <h1 className="text-balance text-flow-title leading-none sm:text-5xl">
           {
             {

@@ -53,7 +53,7 @@ const copyByKind = {
     },
   },
   "sign-in": {
-    lead: m.accountCallbackFailedBody,
+    lead: m.emailLinkProblemSignIn,
     elsewhere: {
       label: m.accountCallbackFailedAction,
       path: (locale) => getAccountSignInPath(locale),
@@ -77,11 +77,11 @@ export function EmailLinkProblem() {
 
   return (
     <main
-      className="grid min-h-dvh place-items-center bg-page-warm px-4 py-20 text-navy-blue"
+      className="grid min-h-dvh grid-cols-1 place-items-center bg-page-warm px-4 pb-20 pt-[calc(var(--site-header-height)+2.5rem)] text-navy-blue"
       data-email-link-problem=""
     >
-      <div className="max-w-xl text-center wrap-anywhere">
-        <h1 className="text-balance text-4xl leading-tight sm:text-5xl">
+      <div className="min-w-0 max-w-xl hyphens-auto text-center wrap-break-word">
+        <h1 className="text-balance text-[min(2.25rem,13vw)] leading-tight sm:text-5xl">
           {m.accountCallbackFailedTitle({}, { locale })}
         </h1>
         <p className="mt-5 text-lg leading-8 text-navy-blue/70">

@@ -75,11 +75,11 @@ export const emailLinkUnavailablePage = (
 <title>${title} | Deskohub Workspace</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#f4f1ea;color:#00024f;font:400 1.125rem/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:#f4f1ea;color:#00024f;font:400 1.125rem/1.75 system-ui,sans-serif;hyphens:auto;overflow-wrap:break-word}
 header{background:#00024f;padding:1.25rem 1rem;text-align:center}
 header a{color:#fff;font-weight:700;text-decoration:none}
 main{flex:1;display:grid;place-items:center;padding:4rem 1rem}
-div{max-width:36rem;text-align:center}
+div{min-width:0;max-width:36rem;text-align:center}
 h1{margin:0;font-size:clamp(2rem,6vw,3rem);line-height:1.15;text-wrap:balance}
 p{margin:1.25rem 0 0;color:#4d4e83}
 nav{display:flex;flex-wrap:wrap;justify-content:center;gap:.75rem;margin-top:2rem}

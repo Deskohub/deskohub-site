@@ -249,6 +249,7 @@
   "emailLinkProblemInvoice": "Možno z neho kúsok chýba alebo už neplatí. Otvor e-mail znova a použi tlačidlo v ňom. Faktúry zo svojho účtu nájdeš aj po prihlásení.",
   "emailLinkProblemPass": "Možno z neho kúsok chýba alebo už neplatí. Otvor e-mail znova a použi tlačidlo v ňom. Svoje balíky a členstvo nájdeš aj po prihlásení.",
   "emailLinkProblemEmailSettings": "Možno z neho kúsok chýba alebo už neplatí. Nastavenie tvojich e-mailov sa nezmenilo. Otvor odkaz z nášho posledného e-mailu alebo ho zmeň vo svojom účte po prihlásení.",
+  "emailLinkProblemSignIn": "Možno z neho kúsok chýba, vypršala jeho platnosť alebo už bol použitý. Ak sa chceš prihlásiť, vyžiadaj si nový odkaz.",
   "emailLinkMyReservations": "Moje rezervácie",
   "emailLinkMyInvoices": "Moje faktúry",
   "emailLinkMyPasses": "Moje balíky a členstvo",

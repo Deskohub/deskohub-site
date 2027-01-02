@@ -248,6 +248,7 @@
   "emailLinkProblemInvoice": "Možná z něj kus chybí, nebo už neplatí. Otevři e-mail znovu a použij tlačítko v něm. Faktury ze svého účtu najdeš také po přihlášení.",
   "emailLinkProblemPass": "Možná z něj kus chybí, nebo už neplatí. Otevři e-mail znovu a použij tlačítko v něm. Své balíčky a členství najdeš také po přihlášení.",
   "emailLinkProblemEmailSettings": "Možná z něj kus chybí, nebo už neplatí. Nastavení tvých e-mailů se nezměnilo. Otevři odkaz z našeho posledního e-mailu, nebo ho změň ve svém účtu po přihlášení.",
+  "emailLinkProblemSignIn": "Možná z něj kus chybí, vypršela jeho platnost, nebo už byl použit. Pro přihlášení si vyžádej nový odkaz.",
   "emailLinkMyReservations": "Moje rezervace",
   "emailLinkMyInvoices": "Moje faktury",
   "emailLinkMyPasses": "Moje balíčky a členství",
