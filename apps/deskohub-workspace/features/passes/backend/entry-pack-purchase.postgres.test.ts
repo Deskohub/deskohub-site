@@ -3666,6 +3666,17 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         expect(new Set(gift.attemptedKeys)).toEqual(
           new Set([`entry-pack-purchase:${gift.orderId}`])
         );
+
+        // So does an invitation whose sending was never recorded: the
+        // scheduled job asks for it once more and then has it recorded.
+        const later = Temporal.Now.instant().add({ minutes: 20 });
+        await gift.reconcile(later);
+        const asked = gift.invitations.length;
+        await gift.reconcile(later);
+        expect(gift.invitations).toHaveLength(asked);
+        expect(
+          new Set(gift.invitations.map(({ idempotencyKey }) => idempotencyKey))
+        ).toEqual(new Set([`entry-pack-gift-invitation:${gift.orderId}:0`]));
       }
     );
 
