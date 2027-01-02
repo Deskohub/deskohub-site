@@ -3,7 +3,7 @@ import type { ReservationBillingSelection } from "@deskohub/workspace-domain/fea
 import Interpolate from "@doist/react-interpolate";
 import { Predicate } from "effect";
 import Link from "next/link";
-import { type Ref, useId, useState } from "react";
+import { type ReactNode, type Ref, useId, useState } from "react";
 import { getAccountSectionPath } from "@/features/account/routes";
 import type { PaymentAttemptId } from "@/features/checkout/checkout-identifiers";
 import {
@@ -99,7 +99,7 @@ export function PassPurchasePay({
     readonly signInPath: string;
     readonly orderLabel: string;
     readonly product: "entry-pack" | "unlimited";
-    readonly orderDetail?: string;
+    readonly orderDetail?: ReactNode;
     readonly returnExpiredQuoteToStatus?: boolean;
     readonly onSwitchToOneTime?: () => Promise<string | undefined>;
   }) {

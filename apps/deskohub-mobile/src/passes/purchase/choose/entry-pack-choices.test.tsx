@@ -10,6 +10,7 @@ import {
   hostTree,
   textOf,
 } from "../../../ui/testing/element-tree";
+import { EntryPackBookingRule } from "../../entry-pack-booking-rule";
 import type { PassPurchaseSelection } from "../pass-purchase-selection";
 import { ChooseCards } from "./choose-cards";
 import { EntryPackChoices, entryPackSizeChange } from "./entry-pack-choices";
@@ -40,6 +41,7 @@ const catalog: CustomerPassCatalog = {
   ],
   unlimited: [],
   unlimitedCoffeePrice: czk(680),
+  entryPackCoffeePrice: czk(50),
 };
 
 const render = (selection: Partial<PassPurchaseSelection> = {}) => {
@@ -136,5 +138,24 @@ describe("EntryPackChoices", () => {
       {} as Parameters<NonNullable<PressableProps["onPress"]>>[0]
     );
     expect(patches).toEqual([{ tier: "reserved-desk" }]);
+  });
+
+  test("says before buying who can change a booked day and what coffee costs", () => {
+    const { tree, seats } = render();
+    expect(findAll(tree, EntryPackBookingRule)).toHaveLength(1);
+    const included = m.pass_choose_entry_coffee_included(
+      {},
+      { locale: "cs-CZ" }
+    );
+    expect(
+      seats?.props.options.map(({ content }) => texts(content).at(-1))
+    ).toEqual([
+      m.pass_choose_entry_coffee(
+        { price: formatMoney(czk(50), "cs-CZ") },
+        { locale: "cs-CZ" }
+      ),
+      included,
+      included,
+    ]);
   });
 });

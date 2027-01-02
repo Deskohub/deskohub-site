@@ -70,6 +70,8 @@ export const CustomerPassCatalog = Schema.Struct({
     })
   ),
   unlimitedCoffeePrice: Money,
+  /** What coffee adds to a day booked with an Open Space pack. */
+  entryPackCoffeePrice: Money,
 }).annotate({ identifier: "CustomerPassCatalog" });
 export type CustomerPassCatalog = typeof CustomerPassCatalog.Type;
 
