@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { AdministrationDialogContent } from "@/features/administration/dialog-content";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -63,11 +63,12 @@ export function RevokeAdministrator({
           size="sm"
           type="button"
           variant="secondary"
+          wrap
         >
           {m.administratorsRevoke({}, { locale })}
         </Button>
       </DialogTrigger>
-      <DialogContent locale={locale}>
+      <AdministrationDialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>
             {m.administratorsRevokeTitle({}, { locale })}
@@ -86,7 +87,12 @@ export function RevokeAdministrator({
         </div>
         <DialogFooter>
           <DialogClose asChild>
-            <Button disabled={isExecuting} type="button" variant="secondary">
+            <Button
+              disabled={isExecuting}
+              type="button"
+              variant="secondary"
+              wrap
+            >
               {m.administratorsRevokeCancel({}, { locale })}
             </Button>
           </DialogClose>
@@ -97,11 +103,12 @@ export function RevokeAdministrator({
               execute({ accountId: administrator.accountId });
             }}
             type="button"
+            wrap
           >
             {m.administratorsRevokeConfirm({}, { locale })}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </AdministrationDialogContent>
     </Dialog>
   );
 }

@@ -326,10 +326,7 @@ describe("TimeInput", () => {
   });
 
   describe("names the rule a time breaks", () => {
-    const explain = async (
-      props: Partial<TimeInputProps>,
-      time: string
-    ) => {
+    const explain = async (props: Partial<TimeInputProps>, time: string) => {
       const { editor, form } = renderInForm(props);
       await typeTimeAsBrowsers(editor, time);
       fireEvent.submit(form);
@@ -367,7 +364,10 @@ describe("TimeInput", () => {
 
     test("no earliest time on a day that has none left", async () => {
       expect(
-        await explain({ maximum: "17:00", minimum: "17:30", stepMinutes: 60 }, "16:00")
+        await explain(
+          { maximum: "17:00", minimum: "17:30", stepMinutes: 60 },
+          "16:00"
+        )
       ).toContain(m.timeInputUnavailable({}, en));
     });
   });

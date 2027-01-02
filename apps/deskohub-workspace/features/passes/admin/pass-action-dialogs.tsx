@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { CustomerSearch } from "@/features/administration/customer-search";
+import { AdministrationDialogContent } from "@/features/administration/dialog-content";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
 import { workspaceProductMonitorOptions } from "@/features/checkout/product-catalog";
@@ -13,7 +14,6 @@ import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -41,7 +41,7 @@ import {
   type PassChangeRefusalReason,
 } from "./pass-change-refusal";
 
-const field = "grid gap-1.5 text-sm font-medium";
+const field = "grid grid-cols-1 gap-1.5 text-sm font-medium";
 const select = "h-9 rounded-md border border-input bg-background px-3 text-sm";
 
 type AdjustmentProps = {
@@ -149,11 +149,11 @@ function PassActionDialog({
         }}
       >
         <DialogTrigger asChild>
-          <Button type="button" variant="secondary">
+          <Button type="button" variant="secondary" wrap>
             {title}
           </Button>
         </DialogTrigger>
-        <DialogContent className="sm:max-w-lg" locale={locale}>
+        <AdministrationDialogContent className="sm:max-w-lg" locale={locale}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
@@ -165,7 +165,7 @@ function PassActionDialog({
           {refusal ? (
             <DialogFooter>
               <DialogClose asChild>
-                <Button type="button" variant="secondary">
+                <Button type="button" variant="secondary" wrap>
                   {m.passActionsClose({}, { locale })}
                 </Button>
               </DialogClose>
@@ -175,11 +175,14 @@ function PassActionDialog({
               {beforeForm}
               <form
                 aria-busy={isExecuting}
-                className="grid gap-4"
+                className="grid grid-cols-1 gap-4"
                 onSubmit={submit}
               >
                 {/* Chromium can drop a date field's size container inside a fieldset. */}
-                <div className="grid min-w-0 gap-4" inert={isExecuting}>
+                <div
+                  className="grid min-w-0 grid-cols-1 gap-4"
+                  inert={isExecuting}
+                >
                   {children}
                   <label className={field} htmlFor={reasonId}>
                     {m.passActionsReason({}, { locale })}
@@ -205,6 +208,7 @@ function PassActionDialog({
                       disabled={isExecuting}
                       type="button"
                       variant="secondary"
+                      wrap
                     >
                       {destructive
                         ? m.passActionsKeep({}, { locale })
@@ -216,6 +220,7 @@ function PassActionDialog({
                     type="submit"
                     variant="primary"
                     tone={destructive ? "danger" : undefined}
+                    wrap
                   >
                     {submitLabel}
                   </Button>
@@ -223,7 +228,7 @@ function PassActionDialog({
               </form>
             </>
           )}
-        </DialogContent>
+        </AdministrationDialogContent>
       </Dialog>
       {feedback && (
         <p className="mt-2 text-sm" role="status">
@@ -591,6 +596,7 @@ export function GrantPassDialog({
                       name: customer.displayName,
                     })
                   }
+                  wrap
                 >
                   {m.passActionsSelectCustomer({}, { locale })}
                 </Button>

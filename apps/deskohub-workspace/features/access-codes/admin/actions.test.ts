@@ -208,9 +208,7 @@ describe("createStandaloneAccessCode action", () => {
       validationErrors: {
         formErrors: [],
         fieldErrors: {
-          endsAt: [
-            standaloneAccessCodeWindowIssueMessages.end_not_after_start,
-          ],
+          endsAt: [standaloneAccessCodeWindowIssueMessages.end_not_after_start],
         },
       },
     });

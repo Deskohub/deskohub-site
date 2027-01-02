@@ -36,19 +36,17 @@ export const createStandaloneAccessCodeInputSchema = Schema.toStandardSchemaV1(
     Schema.makeFilter<{
       readonly startsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
       readonly endsAt: AdministrationWorkspaceSiteLocalWholeHourDateTime;
-    }>(
-      (window) => {
-        // The client validates the same window first with localized copy and
-        // never renders action validation errors.
-        const issue = findStandaloneAccessCodeWindowIssue(window);
-        return (
-          !issue || {
-            path: ["endsAt"],
-            issue: standaloneAccessCodeWindowIssueMessages[issue],
-          }
-        );
-      }
-    )
+    }>((window) => {
+      // The client validates the same window first with localized copy and
+      // never renders action validation errors.
+      const issue = findStandaloneAccessCodeWindowIssue(window);
+      return (
+        !issue || {
+          path: ["endsAt"],
+          issue: standaloneAccessCodeWindowIssueMessages[issue],
+        }
+      );
+    })
   ),
   { parseOptions: { errors: "all", onExcessProperty: "error" } }
 );
@@ -254,17 +252,15 @@ export const createStandaloneAccessCodeFormSchema = (locale: Locale) =>
     Schema.makeFilter<{
       readonly startsAt: string;
       readonly endsAt: string;
-    }>(
-      (window) => {
-        const issue = findWindowIssue(window);
-        return (
-          !issue || {
-            path: ["endsAt"],
-            issue: standaloneAccessCodeWindowIssueText(issue, locale),
-          }
-        );
-      }
-    )
+    }>((window) => {
+      const issue = findWindowIssue(window);
+      return (
+        !issue || {
+          path: ["endsAt"],
+          issue: standaloneAccessCodeWindowIssueText(issue, locale),
+        }
+      );
+    })
   );
 
 type StandaloneAccessCodeFormSchema = ReturnType<

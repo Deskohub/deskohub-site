@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -12,6 +11,7 @@ import {
   DialogTrigger,
 } from "@/shared/components/ui/dialog";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
+import { AdministrationDialogContent } from "./dialog-content";
 import { m } from "./i18n";
 import { AdministrationAlert } from "./notice";
 
@@ -41,7 +41,7 @@ export function ConfirmDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent locale={locale}>
+      <AdministrationDialogContent locale={locale}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -57,14 +57,15 @@ export function ConfirmDialog({
             variant="secondary"
             onClick={() => onOpenChange(false)}
             disabled={pending}
+            wrap
           >
             {m.administrationConfirmDialogCancel({}, { locale })}
           </Button>
-          <Button type="button" onClick={onConfirm} disabled={pending}>
+          <Button type="button" onClick={onConfirm} disabled={pending} wrap>
             {confirmLabel}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </AdministrationDialogContent>
     </Dialog>
   );
 }

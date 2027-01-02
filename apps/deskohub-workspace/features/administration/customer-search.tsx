@@ -213,7 +213,7 @@ export function CustomerSearch({
             )}
           />
           {/* Disabled, it also keeps Enter from submitting the form. */}
-          <Button disabled={!isReady || isSearching} type="submit">
+          <Button disabled={!isReady || isSearching} type="submit" wrap>
             <Search aria-hidden className="size-4" />
             {isSearching
               ? m.administrationCustomerSearching({}, { locale })

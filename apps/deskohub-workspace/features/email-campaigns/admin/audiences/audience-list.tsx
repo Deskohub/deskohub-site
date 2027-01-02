@@ -117,10 +117,10 @@ export function AudienceList({
                 className="block px-4 py-4 transition-colors hover:bg-navy-blue/[0.025] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy-blue/40"
                 href={audienceHref(audience.id)}
               >
-                <span className="flex items-start justify-between gap-3">
+                <span className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                   <span
                     className={cn(
-                      "font-semibold",
+                      "min-w-0 flex-[1_1_10rem] font-semibold",
                       audience.archived && "text-navy-blue/55"
                     )}
                   >

@@ -321,8 +321,10 @@ describe("CreateStandaloneAccessCodeForm", () => {
     const view = await renderForm();
     const labels = await windowFieldLabels();
     const { m } = await import("@/features/administration/i18n");
-    const { standaloneAccessCodeWindowHint, standaloneAccessCodeWindowIssueText } =
-      await import("./create-access-code");
+    const {
+      standaloneAccessCodeWindowHint,
+      standaloneAccessCodeWindowIssueText,
+    } = await import("./create-access-code");
     const customer = await import("@deskohub/i18n/paraglide/messages");
     const described = (field: HTMLElement) =>
       (field.getAttribute("aria-describedby") ?? "")

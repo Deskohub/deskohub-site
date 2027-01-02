@@ -189,8 +189,8 @@ export function BookingTable({
                   { bookingId: booking.id }
                 )}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-[1_1_10rem]">
                     <p className="font-semibold">
                       {formatAdministrationDateTime(booking.startsAt, locale)}
                     </p>

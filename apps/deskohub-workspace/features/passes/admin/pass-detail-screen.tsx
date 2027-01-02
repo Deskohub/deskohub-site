@@ -4,7 +4,7 @@ import {
   isLegalDocumentKey,
 } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { getLegalDocumentSummary } from "@deskohub/workspace-domain/features/legal/legal-document-summaries";
-import { String } from "effect";
+import { String as EffectString } from "effect";
 import type { ReactNode } from "react";
 import { LinkedInvoices } from "@/features/accounting/admin/linked-invoices";
 import { AdministrationLink } from "@/features/administration/admin-link";
@@ -470,13 +470,10 @@ const getConsentDocumentTitle = (
   {
     documentKey,
     documentPath,
-  }: Pick<
-    AdminPassDetail["consent"][number],
-    "documentKey" | "documentPath"
-  >,
+  }: Pick<AdminPassDetail["consent"][number], "documentKey" | "documentPath">,
   locale: Locale
 ) => {
-  const publishedKey = String.kebabCase(documentKey);
+  const publishedKey = EffectString.kebabCase(documentKey);
   const document = isLegalDocumentKey(publishedKey)
     ? publishedKey
     : findLegalDocumentOfPathname(documentPath)?.documentKey;
@@ -543,7 +540,7 @@ function ReservationLink({
 }) {
   return (
     <AdministrationLink
-      className="break-all underline decoration-navy-blue/25 underline-offset-2 hover:decoration-current"
+      className="inline-block min-w-32 break-all underline decoration-navy-blue/25 underline-offset-2 hover:decoration-current"
       href={administrationHref("/[locale]/admin/reservations/[reservationId]", {
         reservationId: id,
       })}

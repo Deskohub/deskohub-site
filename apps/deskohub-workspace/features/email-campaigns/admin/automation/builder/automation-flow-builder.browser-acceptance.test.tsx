@@ -29,6 +29,7 @@ const moduleStubs: Readonly<Record<string, string>> = {
     export default function Link({ href, prefetch: _prefetch, ...props }) {
       return createElement("a", { ...props, href: String(href) });
     }
+    export const useLinkStatus = () => ({ pending: false });
   `,
   "next/navigation": `
     export const useRouter = () => ({ refresh: () => window.refreshRoute() });

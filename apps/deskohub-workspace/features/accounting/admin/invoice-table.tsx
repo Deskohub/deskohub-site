@@ -238,13 +238,13 @@ export function InvoiceAdministrationTable({
         <ul className="divide-y divide-navy-blue/10">
           {items.map((invoice) => (
             <li className="p-4" key={invoice.id}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                <div className="min-w-0 flex-[1_1_10rem]">
                   <InvoiceNumber
                     className="font-semibold underline decoration-navy-blue/20 underline-offset-4 hover:decoration-navy-blue"
                     invoice={invoice}
                   />
-                  <p className="mt-1 truncate text-sm text-navy-blue/65">
+                  <p className="mt-1 text-sm text-navy-blue/65">
                     {isUnreadableInvoiceListEntry(invoice) ? (
                       <InvoiceDocumentUnavailable />
                     ) : (
@@ -274,7 +274,7 @@ export function InvoiceAdministrationTable({
                   { locale }
                 )}
               </p>
-              <div className="mt-3 flex items-start justify-between gap-3">
+              <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
                 {isUnreadableInvoiceListEntry(invoice) ? (
                   <span />
                 ) : (
@@ -302,7 +302,7 @@ function InvoiceRowActions({
   // Hiding needs no document; downloading, cancelling and retrying do.
   return (
     invoice.cancelledAt && (
-      <div className="flex justify-end gap-1">
+      <div className="flex flex-wrap justify-end gap-1">
         <InvoiceArchive
           invoiceId={invoice.id}
           invoiceNumber={invoice.invoiceNumber}
@@ -339,8 +339,8 @@ function ReadableInvoiceRowActions({
     }
   );
   return (
-    <div className="grid justify-items-end gap-1">
-      <div className="flex justify-end gap-1">
+    <div className="ml-auto grid min-w-0 justify-items-end gap-1">
+      <div className="flex flex-wrap justify-end gap-1">
         <Button
           asChild
           aria-label={m.accountingInvoiceDownloadLabel(

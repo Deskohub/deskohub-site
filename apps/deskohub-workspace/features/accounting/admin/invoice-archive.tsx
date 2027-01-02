@@ -83,7 +83,7 @@ export function InvoiceArchive({
             <EyeOff aria-hidden className="size-4" />
           </Button>
         ) : (
-          <Button type="button" variant="secondary">
+          <Button type="button" variant="secondary" wrap>
             <EyeOff aria-hidden className="size-4" />{" "}
             {m.accountingInvoiceHideOpen({}, { locale })}
           </Button>

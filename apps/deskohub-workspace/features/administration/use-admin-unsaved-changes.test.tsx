@@ -40,7 +40,10 @@ function MockNextLink({
   );
 }
 
-mock.module("next/link", () => ({ default: MockNextLink }));
+mock.module("next/link", () => ({
+  default: MockNextLink,
+  useLinkStatus: () => ({ pending: false }),
+}));
 
 const { Button } = await import("@/shared/components/ui/button");
 const { Input } = await import("@/shared/components/ui/input");

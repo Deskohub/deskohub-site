@@ -31,7 +31,9 @@ const list = administrationHref("/[locale]/admin/reservations");
 const page = (href: typeof list, withLink = true) => (
   <RouteLocaleProvider locale="en-US">
     <AdministrationListLoadingProvider>
-      {withLink && <AdministrationLink href={href}>Next page</AdministrationLink>}
+      {withLink && (
+        <AdministrationLink href={href}>Next page</AdministrationLink>
+      )}
       <AdministrationTableFrame>Reservations</AdministrationTableFrame>
     </AdministrationListLoadingProvider>
   </RouteLocaleProvider>

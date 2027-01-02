@@ -206,10 +206,10 @@ function AutomationRunFilterForm({
         />
       </AdministrationFilterField>
       <div className="flex items-end gap-2">
-        <Button size="md" type="submit">
+        <Button size="md" type="submit" wrap>
           {m.emailAutomationRunsFilterApply({}, { locale })}
         </Button>
-        <Button asChild size="md" variant="ghost">
+        <Button asChild size="md" variant="ghost" wrap>
           <AdministrationLink href={action}>
             {m.emailAutomationRunsFilterClear({}, { locale })}
           </AdministrationLink>
@@ -456,14 +456,14 @@ export function AutomationRunList({
           className="mt-4 flex flex-wrap justify-end gap-2"
         >
           {laterPage && (
-            <Button asChild size="sm" variant="secondary">
+            <Button asChild size="sm" variant="secondary" wrap>
               <AdministrationLink href={href({ cursor: undefined })}>
                 {m.emailAutomationRunsFirstPage({}, { locale })}
               </AdministrationLink>
             </Button>
           )}
           {nextCursor !== null && (
-            <Button asChild size="sm" variant="secondary">
+            <Button asChild size="sm" variant="secondary" wrap>
               <AdministrationLink href={href({ cursor: nextCursor })}>
                 {m.emailAutomationRunsNextPage({}, { locale })}
               </AdministrationLink>

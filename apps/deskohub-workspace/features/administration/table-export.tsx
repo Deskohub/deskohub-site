@@ -168,7 +168,7 @@ export function AdministrationTableExportAlert({
 function ExportButtonPlaceholder() {
   const locale = useRouteLocale();
   return (
-    <Button disabled size="sm" variant="secondary">
+    <Button disabled size="sm" variant="secondary" wrap>
       <Download aria-hidden className="size-4" />
       {m.administrationListExportButton({}, { locale })}
     </Button>
@@ -202,7 +202,7 @@ function ExportControl({
   };
 
   return (
-    <Button asChild size="sm" variant="secondary">
+    <Button asChild size="sm" variant="secondary" wrap>
       <a
         aria-disabled={pending}
         className={pending ? "pointer-events-none opacity-60" : undefined}

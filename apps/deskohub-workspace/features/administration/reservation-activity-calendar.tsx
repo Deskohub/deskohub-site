@@ -153,13 +153,16 @@ function ReservationActivityGrid<
     gridTemplateColumns: `repeat(${weekCount}, minmax(0, 1fr))`,
   } satisfies CSSProperties;
   const activityByDate = new Map(dates.map((date) => [date.date, date]));
-  const monthLabels = new Map<number, string>();
+  const monthLabels = new Map<
+    number,
+    { readonly name: string; readonly position: number }
+  >();
   for (const [index, date] of days.entries()) {
     if (date.day === 1) {
-      monthLabels.set(
-        Math.floor((leadingDays + index) / 7),
-        date.toLocaleString(locale, { month: "short" })
-      );
+      monthLabels.set(Math.floor((leadingDays + index) / 7), {
+        name: date.toLocaleString(locale, { month: "short" }),
+        position: monthLabels.size,
+      });
     }
   }
 
@@ -179,21 +182,31 @@ function ReservationActivityGrid<
           className="grid gap-px text-calendar-axis text-navy-blue/55 @lg:gap-0.5 @lg:text-calendar-axis-wide @3xl:gap-1 @3xl:text-xs"
           style={gridStyle}
         >
-          {weekStarts.map((weekStart, week) => (
-            <span
-              className={cn(
-                "whitespace-nowrap",
-                // A month starting in one of the last two weeks ends at its
-                // week's edge, so it can't run past the grid. Narrow cards
-                // hide it, as it would run into the previous month's label.
-                week >= weekCount - 2 &&
-                  "invisible flex justify-end @2xl:visible"
-              )}
-              key={weekStart}
-            >
-              {monthLabels.get(week)}
-            </span>
-          ))}
+          {weekStarts.map((weekStart, week) => {
+            const label = monthLabels.get(week);
+            return (
+              <span
+                className={cn(
+                  "whitespace-nowrap",
+                  // A month starting in one of the last two weeks ends at its
+                  // week's edge, so it can't run past the grid. Narrow cards
+                  // hide it, as it would run into the previous month's label.
+                  week >= weekCount - 2 &&
+                    "invisible flex justify-end @2xl:visible",
+                  // Narrow cards have no room for every month beside long
+                  // names, such as the Vietnamese ones, or large text.
+                  label &&
+                    label.name.length > 5 &&
+                    label.position % 3 !== 0 &&
+                    "@max-lg:invisible",
+                  label && label.position % 6 !== 0 && "@max-[15rem]:invisible"
+                )}
+                key={weekStart}
+              >
+                {label?.name}
+              </span>
+            );
+          })}
         </div>
       </div>
       <div className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2">

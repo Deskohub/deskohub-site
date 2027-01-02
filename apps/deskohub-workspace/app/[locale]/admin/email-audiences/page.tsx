@@ -36,7 +36,7 @@ async function EmailAudiences() {
       </h1>
       <AdministrationTableToolbar
         actions={
-          <Button asChild size="sm">
+          <Button asChild size="sm" wrap>
             <Link
               href={administrationHref("/[locale]/admin/email-audiences/new")}
             >

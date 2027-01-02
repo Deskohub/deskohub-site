@@ -98,7 +98,7 @@ export function GrantAdministratorForm({
             </FormItem>
           )}
         />
-        <Button disabled={isExecuting} type="submit">
+        <Button disabled={isExecuting} type="submit" wrap>
           {isExecuting
             ? m.administratorsGrantSubmitting({}, { locale })
             : m.administratorsGrantSubmit({}, { locale })}

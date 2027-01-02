@@ -9,16 +9,22 @@ export function AdministrationPage({
   readonly className?: string;
 }) {
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className={cn(
-        "mx-auto w-full max-w-368 px-4 py-7 sm:px-6 lg:px-8 lg:py-9",
-        className
-      )}
-    >
-      {children}
-    </main>
+    <div className="@container">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={cn(
+          // Any long word breaks instead of leaving its box on a narrow screen.
+          // With large text on a phone the boxes may also get narrower than
+          // their longest word, so the page never scrolls sideways. Tables
+          // scroll in their own frame and keep their words whole.
+          "wrap-break-word mx-auto w-full max-w-368 px-4 py-7 sm:px-6 lg:px-8 lg:py-9 @max-[15rem]:wrap-anywhere @max-[15rem]:[&_table]:wrap-break-word",
+          className
+        )}
+      >
+        {children}
+      </main>
+    </div>
   );
 }
 

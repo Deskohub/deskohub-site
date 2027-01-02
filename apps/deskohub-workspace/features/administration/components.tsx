@@ -101,7 +101,7 @@ export function PaymentAttemptList({
           className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0"
           key={attempt.id}
         >
-          <div>
+          <div className="min-w-0">
             <p className="font-semibold">
               {getAdministrationPaymentProviderLabel(attempt.provider, locale)}
             </p>
@@ -195,7 +195,7 @@ function ReservationTimelineEntry({
       />
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="font-semibold">
+          <h3 className="min-w-0 font-semibold">
             {item.href ? (
               <NextLink
                 className="underline underline-offset-4"
@@ -298,7 +298,7 @@ export function RelatedReservationLink({
       </span>
       <ArrowRight
         aria-hidden
-        className="size-4 text-navy-blue/65 group-hover:text-navy-blue"
+        className="size-4 shrink-0 text-navy-blue/65 group-hover:text-navy-blue"
       />
     </Link>
   );
@@ -390,6 +390,7 @@ export function Pagination({
         disabled={page <= 1}
         size="sm"
         variant="secondary"
+        wrap
       >
         {page > 1 ? (
           <Link href={href(page - 1)}>
@@ -407,6 +408,7 @@ export function Pagination({
         disabled={page >= pageCount}
         size="sm"
         variant="secondary"
+        wrap
       >
         {page < pageCount ? (
           <Link href={href(page + 1)}>

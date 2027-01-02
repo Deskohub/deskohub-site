@@ -468,9 +468,11 @@ function CustomerStat({
   readonly value: React.ReactNode;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-navy-blue/8 px-4 py-2.5 last:border-b-0 odd:bg-navy-blue/[0.025]">
-      <dt className="text-sm text-navy-blue/72">{label}</dt>
-      <dd className="text-right font-semibold">{value}</dd>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-navy-blue/8 px-4 py-2.5 last:border-b-0 odd:bg-navy-blue/[0.025]">
+      <dt className="min-w-0 flex-[1_1_8rem] text-sm text-navy-blue/72">
+        {label}
+      </dt>
+      <dd className="ml-auto min-w-0 text-right font-semibold">{value}</dd>
     </div>
   );
 }

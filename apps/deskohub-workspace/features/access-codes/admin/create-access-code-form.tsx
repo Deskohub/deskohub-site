@@ -47,9 +47,9 @@ import {
   shiftStandaloneAccessCodeLocalEnd,
   standaloneAccessCodeEarliestLocalEnd,
   standaloneAccessCodeElapsedHours,
+  standaloneAccessCodeFailureNotice,
   standaloneAccessCodeWindowHint,
   standaloneAccessCodeWindowIssueText,
-  standaloneAccessCodeFailureNotice,
 } from "./create-access-code";
 
 type CreatedOutcome = Extract<
@@ -371,6 +371,7 @@ function CreateAnotherStandaloneAccessCode({
         fullWidth
         onClick={onCreateAnother}
         type="button"
+        wrap
       >
         <Plus aria-hidden className="size-4" />
         {m.accessCodesCreateAnother({}, { locale })}
@@ -564,7 +565,7 @@ function StandaloneAccessCodeWindowForm({
         )}
 
         <div className="mt-6 flex justify-end border-t border-navy-blue/10 pt-5">
-          <Button disabled={isExecuting} type="submit">
+          <Button disabled={isExecuting} type="submit" wrap>
             {isExecuting
               ? m.accessCodesSubmitting({}, { locale })
               : m.accessCodesSubmit({}, { locale })}
@@ -655,11 +656,11 @@ function CleanupConfirmationForm({
           )}
         />
         <div className="mt-6 flex flex-wrap gap-3 border-t border-navy-blue/10 pt-5">
-          <Button disabled={!cleanupConfirmed} type="submit">
+          <Button disabled={!cleanupConfirmed} type="submit" wrap>
             <Plus aria-hidden className="size-4" />
             {m.accessCodesCreateAnother({}, { locale })}
           </Button>
-          <Button onClick={onStartOver} type="button" variant="secondary">
+          <Button onClick={onStartOver} type="button" variant="secondary" wrap>
             {m.accessCodesStartOver({}, { locale })}
           </Button>
         </div>

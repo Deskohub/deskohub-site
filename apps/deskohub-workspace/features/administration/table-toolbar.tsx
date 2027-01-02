@@ -80,7 +80,7 @@ export function AdministrationTableToolbar({
  */
 const toolbarLayoutClassNames = {
   inline: "flex flex-wrap items-center gap-4",
-  stacked: "grid gap-4 2xl:flex 2xl:flex-wrap 2xl:items-center",
+  stacked: "grid grid-cols-1 gap-4 2xl:flex 2xl:flex-wrap 2xl:items-center",
   unfiltered: "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4",
 } as const;
 
@@ -97,7 +97,7 @@ const countGroupClassNames = {
 } as const satisfies Record<ToolbarLayout, string | undefined>;
 
 const controlsClassNames = {
-  inline: "ml-auto flex flex-wrap items-end justify-end gap-3",
+  inline: "ml-auto flex min-w-0 flex-wrap items-end justify-end gap-3",
   stacked:
     "flex flex-col gap-3 2xl:ml-auto 2xl:flex-row 2xl:items-end 2xl:justify-end",
   unfiltered: "flex flex-col gap-3 2xl:flex-row 2xl:items-end 2xl:justify-end",

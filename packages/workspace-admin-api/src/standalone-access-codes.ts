@@ -88,7 +88,9 @@ export type StandaloneAccessCodeWindow = {
 };
 
 /** Which rule an access window breaks; both of its times are whole hours. */
-export type StandaloneAccessCodeWindowIssue = "end_not_after_start" | "too_long";
+export type StandaloneAccessCodeWindowIssue =
+  | "end_not_after_start"
+  | "too_long";
 
 /** The rule `window` breaks, if any: what every surface that takes a window checks. */
 export const findStandaloneAccessCodeWindowIssue = ({
@@ -115,7 +117,8 @@ export const findStandaloneAccessCodeWindowIssue = ({
 export const standaloneAccessCodeWindowIssueMessages: Readonly<
   Record<StandaloneAccessCodeWindowIssue, string>
 > = {
-  end_not_after_start: "The end must be at least one whole hour after the start.",
+  end_not_after_start:
+    "The end must be at least one whole hour after the start.",
   too_long: `The end must be at most ${ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS / 24} days (${ADMINISTRATION_STANDALONE_ACCESS_CODE_MAXIMUM_DURATION_HOURS} hours) after the start.`,
 };
 

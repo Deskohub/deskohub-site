@@ -69,12 +69,12 @@ export function CodeAdministrationDetailPage({
       <AdministrationPageHeader title={code.code} />
       <AdministrationNoticeBanner notice={notice} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Button asChild size="sm" variant="ghost">
+        <Button asChild size="sm" variant="ghost" wrap>
           <Link href={administrationHref("/[locale]/admin/codes")}>
             {m.discountsBackToCodes({}, { locale })}
           </Link>
         </Button>
-        <Button asChild size="sm" variant="secondary">
+        <Button asChild size="sm" variant="secondary" wrap>
           <Link href={administrationHref("/[locale]/admin/codes")}>
             {m.discountsEditOrDeleteCode({}, { locale })}
           </Link>
@@ -169,7 +169,7 @@ export function VoucherAdministrationDetailPage({
       <AdministrationPageHeader title={voucher.code} />
       <AdministrationNoticeBanner notice={notice} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Button asChild size="sm" variant="ghost">
+        <Button asChild size="sm" variant="ghost" wrap>
           <Link href={administrationHref("/[locale]/admin/vouchers")}>
             {m.discountsBackToVouchers({}, { locale })}
           </Link>
@@ -314,7 +314,7 @@ export function renderCustomerDiscountSlots({
               {m.discountsCustomerCodesTitle({}, { locale })}
             </h2>
             <div className="flex flex-wrap gap-2">
-              <Button asChild size="sm">
+              <Button asChild size="sm" wrap>
                 <Link
                   href={administrationHref(
                     "/[locale]/admin/customers/[customerId]/create-code",
@@ -325,7 +325,7 @@ export function renderCustomerDiscountSlots({
                   {m.discountsCodeCreateSubmit({}, { locale })}
                 </Link>
               </Button>
-              <Button asChild size="sm">
+              <Button asChild size="sm" wrap>
                 <Link
                   href={administrationHref(
                     "/[locale]/admin/customers/[customerId]/create-voucher",

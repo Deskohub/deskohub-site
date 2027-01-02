@@ -138,8 +138,7 @@ const getTimeProblemMessage = ({
   const format = (time: Temporal.PlainTime) =>
     time.toLocaleString(locale, { timeStyle: "short" });
   const hasTimeLeft =
-    !(earliest && latest) ||
-    Temporal.PlainTime.compare(earliest, latest) <= 0;
+    !(earliest && latest) || Temporal.PlainTime.compare(earliest, latest) <= 0;
   if (problem === "incomplete") return m.timeInputIncomplete({}, messageLocale);
   if (problem === "offStep" && stepMinutes === 60)
     return m.timeInputWholeHour({}, messageLocale);
@@ -305,7 +304,9 @@ export function TimeInput({
       // so neither leaving the field nor pressing a submit button, which
       // takes focus first, swaps the edit for the time before it.
       setProblemState({
-        explained: problem?.explained === true && problem.kind === editProblem,
+        // A message already shown stays and changes its words: removing it here
+        // would move the submit button from under the pointer.
+        explained: problem?.explained === true,
         kind: editProblem,
         value: "",
       });

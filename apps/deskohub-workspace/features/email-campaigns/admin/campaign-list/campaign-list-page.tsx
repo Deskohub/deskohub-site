@@ -40,7 +40,7 @@ export async function CampaignListPage({
       <h1 className="sr-only">{m.emailCampaignsListTitle({}, { locale })}</h1>
       <AdministrationTableToolbar
         actions={
-          <Button asChild size="md">
+          <Button asChild size="md" wrap>
             <Link
               href={administrationHref("/[locale]/admin/email-campaigns/new")}
             >

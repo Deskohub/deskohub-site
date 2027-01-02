@@ -35,7 +35,7 @@ export function AdministrationAlert({
       {...props}
     >
       <Icon aria-hidden className="mt-0.5 size-5 shrink-0" />
-      <div>{children}</div>
+      <div className="min-w-0 wrap-anywhere">{children}</div>
     </div>
   );
 }

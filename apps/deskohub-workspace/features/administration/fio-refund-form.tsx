@@ -45,6 +45,7 @@ export function FioRefundForm({
         size="sm"
         type="submit"
         variant="secondary"
+        wrap
       >
         {m.administrationFioRefundRecord({}, { locale })}
       </Button>

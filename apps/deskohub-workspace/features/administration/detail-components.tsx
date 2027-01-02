@@ -13,11 +13,13 @@ export function AdministrationFact({
   readonly valueClassName?: string;
 }) {
   return (
-    <div className={className}>
+    <div className={cn("min-w-0", className)}>
       <dt className="text-xs font-semibold uppercase tracking-[0.1em] text-navy-blue/65">
         {label}
       </dt>
-      <dd className={cn("mt-1.5 font-medium", valueClassName)}>{value}</dd>
+      <dd className={cn("mt-1.5 font-medium wrap-anywhere", valueClassName)}>
+        {value}
+      </dd>
     </div>
   );
 }

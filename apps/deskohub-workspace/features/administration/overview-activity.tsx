@@ -31,7 +31,7 @@ type ReservationOverviewData = Awaited<
 const reservationActivityLegendCounts = [0, 2, 6, 12, 24];
 
 const overviewCustomerLinkClassName =
-  "block break-words font-semibold transition-colors hover:text-aquamarine-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy-blue/40";
+  "block wrap-anywhere font-semibold transition-colors hover:text-aquamarine-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy-blue/40";
 
 export async function OverviewReservationActivityTotal({
   activity,
@@ -88,7 +88,7 @@ export async function ReservationCounts({
   const { ranges } = data;
 
   return (
-    <dl className="grid gap-3 @xl:grid-cols-3">
+    <dl className="grid grid-cols-1 gap-3 @xl:grid-cols-3">
       <OverviewMetric
         href={getReservationRangeHref(ranges.today)}
         label={m.administrationOverviewTodayLabel({}, { locale })}
@@ -124,7 +124,7 @@ export async function CustomerActivity({
   const { newCustomers, uniqueCustomers } = await overview;
 
   return (
-    <dl className="grid gap-3 @xl:grid-cols-2">
+    <dl className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
       <CustomerActivityMetric
         label={m.administrationOverviewUniqueCustomersLabel({}, { locale })}
         locale={locale}
