@@ -41,11 +41,11 @@ const price = {
   discounts: [],
 };
 
-const review = (quote: CustomerPassPurchase) =>
+const review = (quote: CustomerPassPurchase, recipient?: string) =>
   elementTree(PassPurchaseReview, {
     quote,
     showEarlyStart: true,
-    recipient: undefined,
+    recipient,
     buyer: "Test Buyer",
     checked: false,
     busy: false,
@@ -89,9 +89,11 @@ test("only Entry pack Pay repeats the rule for the days it books", () => {
     ...unlimited,
     product: { kind: "entry-pack", tier: "open-space", size: 5 },
   };
-  const rules = (quote: CustomerPassPurchase) =>
-    findAll(review(quote), EntryPackBookingRule);
+  const rules = (quote: CustomerPassPurchase, recipient?: string) =>
+    findAll(review(quote, recipient), EntryPackBookingRule);
   expect(rules(entryPack)).toHaveLength(1);
+  // The quote doesn't say whether the buyer is a business, so neither may the rule.
+  expect(rules(entryPack, "Test Recipient")).toHaveLength(1);
   expect(rules(unlimited)).toHaveLength(0);
 });
 

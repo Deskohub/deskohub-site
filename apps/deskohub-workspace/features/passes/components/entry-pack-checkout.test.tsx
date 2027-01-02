@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import { listPaymentSubmitDocuments } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-submit-documents";
 import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/features/legal/published-payment-documents";
+import type { ComponentProps } from "react";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
@@ -313,6 +314,89 @@ test("Choose and Details keep an owned draft's date until the selected pack chan
   expect(view.queryByText("Jan 18, 2027")).toBeNull();
 });
 
+// Only some of these buyers can withdraw, so they all get the same rule,
+// which says nothing about a right of their own.
+test.each<{
+  readonly purchase: string;
+  readonly buyer: Pick<
+    ComponentProps<typeof EntryPackPay>["state"],
+    "billing" | "holderEmail"
+  >;
+}>([
+  {
+    purchase: "a consumer's own pack",
+    buyer: { billing: { purpose: "personal", invoice: "none" } },
+  },
+  {
+    purchase: "a business purchase",
+    buyer: {
+      billing: {
+        purpose: "business",
+        invoice: "required",
+        buyer: {
+          kind: "business",
+          legalName: "Fixture Company",
+          companyId: "12345679",
+          address: {
+            line1: "Fixture Street 1",
+            city: "Praha",
+            postalCode: "18000",
+            country: "CZ",
+          },
+        },
+      },
+    },
+  },
+  {
+    purchase: "a gift",
+    buyer: {
+      billing: { purpose: "personal", invoice: "none" },
+      holderEmail: testEmailAddress("pack-gift-holder"),
+    },
+  },
+])(
+  "Pay states the same booking rule and coffee price for $purchase",
+  ({ buyer }) => {
+    const price = {
+      fingerprint: "0".repeat(64),
+      subtotal: currencyCZK(115_000),
+      total: currencyCZK(115_000),
+      discounts: [],
+    };
+    // A checkout an assistant prepared opens here, past the choice of a pack.
+    const view = render(
+      <EntryPackPay
+        discountCodeEntryEnabled
+        locale={locale}
+        orderId={orderIdSchema.make(crypto.randomUUID())}
+        state={{
+          status: "ready",
+          product,
+          price,
+          validFrom: "2026-11-19",
+          lastUsableDate: "2027-01-18",
+          disclosure: { documents: [] },
+          ...buyer,
+        }}
+        headingRef={null}
+        onExpire={() => {}}
+        onRequestPayment={() => {}}
+      />
+    );
+    expect(
+      view.container.querySelector(`a[href="/${locale}/contact"]`)
+        ?.parentElement?.textContent
+    ).toBe(
+      m
+        .coworkEntryPackBookingNotice({}, { locale })
+        .replaceAll(/<\/?contact>/g, "")
+    );
+    expect(view.container.textContent).toContain(
+      getEntryPackCoffeeCopy(product.tier, locale)
+    );
+  }
+);
+
 test("Pay removes the applied-code label after repricing keeps a different discount", async () => {
   const code = "PACK-EXAMPLE";
   const appliedCodeLabel = m.entryPackCheckoutCodeApplied({ code }, { locale });
@@ -365,18 +449,6 @@ test("Pay removes the applied-code label after repricing keeps a different disco
   );
   expect(view.getByText(appliedCodeLabel)).toBeDefined();
   expect(view.getByText(/^Voucher ·/)).toBeDefined();
-  // A checkout an assistant prepared opens here, past the choice of a pack.
-  expect(
-    view.container.querySelector(`a[href="/${locale}/contact"]`)?.parentElement
-      ?.textContent
-  ).toBe(
-    m
-      .coworkEntryPackBookingNotice({}, { locale })
-      .replaceAll(/<\/?contact>/g, "")
-  );
-  expect(view.container.textContent).toContain(
-    getEntryPackCoffeeCopy(product.tier, locale)
-  );
   fireEvent.click(view.getByRole("checkbox"));
   fireEvent.click(view.getByRole("button", { name: /order and pay/i }));
 

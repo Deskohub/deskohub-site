@@ -826,7 +826,7 @@
   "booking_pass_confirm_title": "Stattdessen mit Karte zahlen?",
   "booking_pass_date_rules": "Jeder freie Tag bis {date}.",
   "booking_pass_entry_summary": "1 Besuch von deiner Mehrfachkarte",
-  "booking_pass_final_dates": "Mit einem Eintrittspaket gebuchte Tage kannst du online weder ändern noch stornieren, also <contact>schreib uns</contact>; das Widerrufsrecht des Käufers bleibt bestehen.",
+  "booking_pass_final_dates": "Mit einem Eintrittspaket gebuchte Tage kannst du online weder ändern noch stornieren, also <contact>schreib uns</contact>. Ein etwaiges Widerrufsrecht des Käufers nach den AGB bleibt davon unberührt.",
   "booking_pass_keep": "Eintrittspaket weiter nutzen",
   "booking_pass_left": "Noch {count} von {size}",
   "booking_pass_left_after": "Danach übrig: {count}",
