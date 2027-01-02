@@ -7,7 +7,7 @@ import {
 import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { QueuePublisher } from "../../shared/backend/queue/queue-publisher";
 import { runReservationFulfillment } from "../../workers/reservation-fulfillment-live";
-import { CheckoutAnalyticsLive } from "./backend/analytics/checkout-analytics-live";
+import { CheckoutAnalyticsOverDatabase } from "./backend/analytics/checkout-analytics-live";
 import type { ReservationFulfillmentRun } from "./checkout-payment-runtime";
 
 /**
@@ -44,19 +44,19 @@ export const boundRequestFulfillment =
     );
 
 /**
- * How a Cloud Run service takes payments itself: real payments only, queue
- * messages sent to Cloud Tasks with the retries the website's get, and
+ * The API uses Nexi unless a verified preview supplies mock payments. Queue
+ * messages go to Cloud Tasks with the retries the website's get, and
  * analytics to PostHog. Reservations fulfill in this process, so a zero-total
  * payment fulfills synchronously and a rejected paid-fulfillment enqueue
  * falls back to a run that does not depend on Cloud Tasks.
  */
 export const containerPaymentChannel = {
-  provider: "nexi" as const,
+  provider: "host" as const,
   publisher: Layer.unwrap(
     Effect.map(QueuePublisher, (publisher) =>
       retryingQueuePublisher(publisher, { within: requestPublishBudget })
     )
   ).pipe(Layer.provide(ConfiguredCloudTasksPublisher)),
-  analytics: CheckoutAnalyticsLive,
+  analytics: CheckoutAnalyticsOverDatabase,
   fulfillReservation: boundRequestFulfillment(runReservationFulfillment),
 };
