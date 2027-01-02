@@ -7,11 +7,13 @@ import {
   PaidFulfillmentPendingError,
   processPaidFulfillmentMessage,
 } from "../features/checkout/backend/fulfillment/paid-fulfillment-queue-consumer";
+import { matchPaidFulfillmentMessage } from "../features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { reconcileStalledPaidFulfillments } from "../features/checkout/backend/fulfillment/paid-fulfillment-reconciliation";
 import type { ReservationFulfillment } from "../features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { findPassPurchaseOrderId } from "../features/order/backend/order-kind";
 import { deliverPassPurchaseInWorker } from "./pass-purchase-order-payment-handler";
 import { WorkerReservationFulfillmentLive } from "./reservation-fulfillment-live";
+import { settleWithdrawalInWorker } from "./withdrawal-settlement-live";
 
 /** What the paid-fulfillment triggers run over; routes inject it in tests. */
 export type PaidFulfillmentTriggerLayer = Layer.Layer<
@@ -40,8 +42,8 @@ const workerPaidOrders = {
 };
 
 /**
- * The paid-fulfillment queue's message handler: it delivers a paid pass and
- * fulfills a paid reservation. A pass delivery that fails is redelivered with
+ * Handles the paid order a paid-fulfillment message names: it delivers a paid
+ * pass and fulfills a paid reservation. A pass delivery that fails is redelivered with
  * backoff. One that leaves work without failing, such as an invoice another
  * run is sending, is finished by the scheduled pass reconciliation.
  */
@@ -80,9 +82,14 @@ export const consumePaidOrderMessage = <
     );
   });
 
-/** The same, over the worker's own database and providers. */
-export const consumeWorkerPaidOrderMessage =
-  consumePaidOrderMessage(workerPaidOrders);
+/**
+ * The tasks worker's handler for the paid-fulfillment queue, over its own
+ * database and providers.
+ */
+export const consumeWorkerPaidFulfillmentMessage = matchPaidFulfillmentMessage({
+  PaidOrder: consumePaidOrderMessage(workerPaidOrders),
+  RecordedWithdrawal: ({ withdrawal }) => settleWithdrawalInWorker(withdrawal),
+});
 
 /** The stalled paid-fulfillment reconciliation over `triggers`. */
 export const runStalledPaidFulfillmentReconciliation =

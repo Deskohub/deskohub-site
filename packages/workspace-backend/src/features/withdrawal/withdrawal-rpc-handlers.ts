@@ -15,12 +15,19 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Cause, Effect, Layer, Option, Predicate } from "effect";
 import { answerFailure } from "../../shared/answer-unavailable";
+import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { catchRecoverableCause } from "../../shared/recoverable-cause";
+import { waitWithinRequest } from "../../shared/request-time";
 import { accountAccessRefused } from "../account/account-rpc-handlers";
 import { AccountFeatureWithheldError } from "../account/backend/account-feature-withheld";
 import { checkoutAccountAuthentication } from "../checkout/checkout-discount-runtime";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
+import { handOverRecordedWithdrawal } from "./backend/recorded-withdrawal-hand-off";
+import {
+  type ContractWithdrawal,
+  WithdrawalRepository,
+} from "./backend/withdrawal.repository";
 import { WithdrawalService } from "./backend/withdrawal.service";
 import {
   WithdrawalRecording,
@@ -37,7 +44,7 @@ const recording = ContainerWithdrawalRecording.pipe(
   Layer.provide(checkoutAccountAuthentication)
 );
 
-const installedSettlement = ContainerWithdrawalService.pipe(
+const containerSettlement = ContainerWithdrawalService.pipe(
   Layer.provide(
     Layer.mergeAll(
       checkoutAccountAuthentication,
@@ -78,9 +85,10 @@ const settlementFailureTag = (cause: Cause.Cause<unknown>): string =>
 
 /**
  * The withdrawal RPCs over `recording`: each runs for the session the
- * customer middleware verified, under the locale the website sent. On a
- * verified installed preview host, enforces the host's release gates and
- * settles newly recorded withdrawals (`recorded: true`) through `settlement`.
+ * customer middleware verified, under the locale the website sent. A newly
+ * recorded withdrawal (`recorded: true`) is then handed to the worker on an
+ * ordinary host. A verified installed preview enforces its release gates, and
+ * settles through `settlement` in the request.
  */
 export const makeWithdrawalRpcHandlers = <
   E,
@@ -113,35 +121,63 @@ export const makeWithdrawalRpcHandlers = <
       });
     });
 
-  const settleInstalled = (input: {
-    readonly contract: WithdrawableContractRef;
-    readonly receiptEmail: string;
-    readonly submittedAt: Temporal.Instant;
-  }) => {
-    const run = settlement
-      ? Effect.flatMap(WithdrawalService, (withdrawals) =>
-          withdrawals.settleRecorded(input)
-        ).pipe(Effect.provide(settlement))
-      : Effect.fail(
-          new WithdrawalUnavailableError({
-            message: "Installed preview withdrawal settlement is unavailable.",
-            cause: null,
-          })
-        );
-    return run.pipe(
-      catchRecoverableCause((cause) =>
-        Effect.logWarning(
-          "Recorded withdrawal could not be settled on the installed preview"
-        ).pipe(
-          Effect.annotateLogs({
-            contractKind: input.contract.kind,
-            contractId: input.contract.id,
-            failureTag: settlementFailureTag(cause),
-          })
-        )
-      )
+  /**
+   * An installed preview queues no settlements, so it settles in the request.
+   * An answer that runs out of time leaves the run going. Its host may then
+   * pause it, with the locks it holds, until the next request; that holds up
+   * synthetic contracts only.
+   */
+  const settleInRequest = Effect.fnUntraced(function* (
+    { contract, submittedAt }: ContractWithdrawal,
+    receiptEmail: string
+  ) {
+    if (!settlement)
+      return yield* new WithdrawalUnavailableError({
+        message: "Withdrawal settlement is unavailable.",
+        cause: null,
+      });
+    const ended = yield* waitWithinRequest(
+      Effect.flatMap(WithdrawalService, (withdrawals) =>
+        withdrawals.settleRecorded({ contract, receiptEmail, submittedAt })
+      ).pipe(Effect.provide(settlement))
     );
-  };
+    if (Option.isNone(ended)) {
+      yield* Effect.logWarning("Recorded withdrawal is still being settled");
+    }
+  });
+
+  /**
+   * The withdrawal is already recorded, so nothing here changes the answer.
+   * The scheduled settlement finishes what a failure leaves.
+   */
+  const settle = Effect.fnUntraced(
+    function* (
+      host: "ordinary" | "installed",
+      withdrawal: ContractWithdrawal,
+      receiptEmail: string
+    ) {
+      if (host === "installed") {
+        return yield* settleInRequest(withdrawal, receiptEmail);
+      }
+      yield* handOverRecordedWithdrawal(withdrawal).pipe(
+        Effect.provide(WithdrawalRepository.Default)
+      );
+    },
+    (effect, _host, { contract }) =>
+      effect.pipe(
+        catchRecoverableCause((cause) =>
+          Effect.logWarning(
+            "Recorded withdrawal left for the scheduled settlement"
+          ).pipe(
+            Effect.annotateLogs({ failureTag: settlementFailureTag(cause) })
+          )
+        ),
+        Effect.annotateLogs({
+          contractKind: contract.kind,
+          contractId: contract.id,
+        })
+      )
+  );
 
   return WithdrawalRpcs.toLayer(
     WithdrawalRpcs.of({
@@ -179,12 +215,8 @@ export const makeWithdrawalRpcHandlers = <
                 })
               ).pipe(
                 Effect.tap(({ withdrawal, recorded, receiptEmail }) =>
-                  host === "installed" && recorded
-                    ? settleInstalled({
-                        contract: ref,
-                        receiptEmail,
-                        submittedAt: withdrawal.submittedAt,
-                      })
+                  recorded
+                    ? settle(host, withdrawal, receiptEmail)
                     : Effect.void
                 ),
                 Effect.map(({ withdrawal, recorded, receiptEmail }) => ({
@@ -220,5 +252,5 @@ export const makeWithdrawalRpcHandlers = <
 
 export const WithdrawalRpcHandlers = makeWithdrawalRpcHandlers(
   recording,
-  installedSettlement
-);
+  containerSettlement
+).pipe(Layer.provide(ConfiguredCloudTasksPublisher));

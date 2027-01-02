@@ -1,4 +1,7 @@
-import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  leaveWithdrawalToSchedule,
+  matchPaidFulfillmentMessage,
+} from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { Effect, Layer } from "effect";
 import { FulfillmentLedger } from "./fulfillment-ledger.repository";
 import { processPaidFulfillmentMessage } from "./paid-fulfillment-queue-consumer";
@@ -12,6 +15,9 @@ const TriggerLive = Layer.mergeAll(
 );
 
 /** The paid-fulfillment queue route's message handler. */
-export const consumePaidFulfillmentMessage = (message: {
-  readonly orderId: WorkspaceReservationId;
-}) => processPaidFulfillmentMessage(message).pipe(Effect.provide(TriggerLive));
+export const consumePaidFulfillmentMessage = matchPaidFulfillmentMessage({
+  PaidOrder: (message) =>
+    processPaidFulfillmentMessage(message).pipe(Effect.provide(TriggerLive)),
+  // Only the backend queues withdrawals, and its own worker settles them.
+  RecordedWithdrawal: leaveWithdrawalToSchedule,
+});

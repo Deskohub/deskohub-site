@@ -132,15 +132,16 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   {
     topic: "workspace-paid-fulfillment",
     // The reservation-holds sweep on the scheduler worker, administrator
-    // restorations and paid passes through the API, and the payment webhooks
-    // on the webhooks service publish it too.
+    // restorations, paid passes and recorded withdrawals through the API, and
+    // the payment webhooks on the webhooks service publish it too.
     producers: ["tasks-worker", "scheduler-worker", "api", "webhooks"],
     queueId: "workspace-paid-fulfillment",
     handlerPath: "/api/queues/workspace/paid-fulfillment",
     transportLifetime: bounded(Duration.hours(24)),
     maxScheduleDelay: Duration.zero,
     dispatchDeadline: Duration.seconds(300),
-    deliveryKey: "order ID (or order + replaced invoice)",
+    deliveryKey:
+      "order ID (or order + replaced invoice), or withdrawal ID + claim instant",
   },
   {
     topic: "workspace-reservation-hold-cleanup",

@@ -30,17 +30,17 @@ import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import {
   makeRecordingWorkspaceDatabase,
   rowValues,
+  unusedWorkspaceDatabase,
 } from "../../db/recording-database.test-utils";
-import {
-  type ContractWithdrawalRow,
-  contractWithdrawals,
-} from "../../db/schema";
+import { contractWithdrawals } from "../../db/schema";
 import {
   PreviewTaskPublication,
   previewTaskPublication,
 } from "../../shared/backend/queue/preview-task-publication";
+import { QueuePublisher } from "../../shared/backend/queue/queue-publisher";
 import { CacheInvalidation } from "../../shared/cache-invalidation";
 import { configurationSourceError } from "../../shared/env/inherited-configuration";
+import { reservationInvalidationTags } from "../../shared/frontend-invalidation-queue";
 import {
   PreviewExternalProviders,
   previewExternalProviders,
@@ -69,7 +69,10 @@ import {
   standaloneFeatureFlagSources,
 } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
-import { contractWithdrawalFixture } from "./backend/contract-withdrawal.test-utils";
+import {
+  contractWithdrawalFixture,
+  contractWithdrawalRowFixture,
+} from "./backend/contract-withdrawal.test-utils";
 import { WithdrawalService } from "./backend/withdrawal.service";
 import {
   WithdrawalNameRequiredError,
@@ -162,6 +165,23 @@ type SettledInput = Parameters<
 
 const unused = () => Effect.die("unused");
 
+const queuedClaim = submittedAt.add({ minutes: 1 });
+
+/** A ledger that hands every claim over, and then shows it settled. */
+const ledger = await makeRecordingWorkspaceDatabase((sql) => [
+  rowValues(
+    contractWithdrawals,
+    contractWithdrawalRowFixture({
+      id: withdrawalId,
+      customerAccountId: accountId,
+      submittedAt,
+      ...(sql.startsWith("update")
+        ? { settlementClaimedAt: queuedClaim }
+        : { settledAt: queuedClaim }),
+    })
+  ),
+]);
+
 const runWithHandlers = <A, E>(options: {
   readonly host: Layer.Layer<never>;
   readonly quote?: WithdrawalRecording["Service"]["quote"];
@@ -187,6 +207,14 @@ const runWithHandlers = <A, E>(options: {
   ]);
   let settlementBuilds = 0;
   const settledCalls: SettledInput[] = [];
+  const queued: unknown[] = [];
+  const queue = Layer.succeed(QueuePublisher, {
+    publish: ({ message }) =>
+      Effect.sync(() => {
+        queued.push(message);
+        return "published" as const;
+      }),
+  });
   const settlement =
     options.settlementLayer ??
     Layer.effect(
@@ -204,6 +232,7 @@ const runWithHandlers = <A, E>(options: {
                 : Effect.void;
             }),
           settleNow: unused,
+          settleQueued: unused,
           settleDue: unused,
         };
       })
@@ -254,7 +283,10 @@ const runWithHandlers = <A, E>(options: {
           }),
           captureLogs,
           options.outerFlags ?? Layer.empty
-        ).pipe(Layer.provideMerge(options.host))
+        ).pipe(
+          Layer.provide(Layer.merge(ledger.layer, queue)),
+          Layer.provideMerge(options.host)
+        )
       ),
       Effect.exit,
       Effect.map((exit) => ({
@@ -262,12 +294,13 @@ const runWithHandlers = <A, E>(options: {
         logs,
         settlementBuilds,
         settledCalls,
+        queued,
       }))
     )
   );
 };
 
-describe("installed preview withdrawal RPCs", () => {
+describe("withdrawal RPC hosts", () => {
   test("fails closed for every refused/unverified installed host shape before recording or settlement", async () => {
     const forgedUndefinedProviders: Layer.Layer<PreviewExternalProviders> =
       Reflect.apply(Layer.succeed, undefined, [
@@ -717,7 +750,7 @@ describe("installed preview withdrawal RPCs", () => {
       POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
         online_withdrawal: true,
       }),
-    });
+    }).layer;
 
     const failureCases: readonly {
       readonly label: string;
@@ -755,7 +788,7 @@ describe("installed preview withdrawal RPCs", () => {
 
     for (const testCase of failureCases) {
       const run = await runWithHandlers({
-        host: host.layer,
+        host,
         ...(testCase.settleRecorded && {
           settleRecorded: testCase.settleRecorded,
         }),
@@ -793,48 +826,75 @@ describe("installed preview withdrawal RPCs", () => {
     }
   });
 
-  test("ordinary non-installed hosts stay identical and never enforce preview gates or settle RPCs here", async () => {
-    const ordinaryHost = configured({
-      WORKSPACE_DEPLOYMENT_STAGE: "preview",
-      POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
-        online_withdrawal: false,
-        cowork_passes: false,
-      }),
-    });
-
-    for (const contract of allContracts) {
-      const quoteRun = await runWithHandlers({
-        host: ordinaryHost,
-        call: (client) => client["Withdrawals.quote"]({ contract }),
+  test.each(["preview", "production"])(
+    "an ordinary %s host queues what it records and enforces no preview gates",
+    async (stage) => {
+      const ordinaryHost = configured({
+        WORKSPACE_DEPLOYMENT_STAGE: stage,
+        POSTHOG_FEATURE_FLAG_OVERRIDES: JSON.stringify({
+          online_withdrawal: false,
+          cowork_passes: false,
+        }),
       });
-      expect(quoteRun.exit._tag).toBe("Success");
-      expect(quoteRun.settlementBuilds).toBe(0);
 
-      const recordRun = await runWithHandlers({
-        host: ordinaryHost,
-        call: (client) =>
-          client["Withdrawals.record"]({ contract, refundTermsKey: "terms" }),
-      });
-      expect(recordRun.exit).toMatchObject({
-        _tag: "Success",
-        value: {
-          result: {
-            status: "withdrawn",
-            recorded: true,
-            receipt: {
-              withdrawalId,
-              submittedAt: "2026-06-02T08:00:00Z",
-              refundAmount: currencyCZK(120_000),
-              receiptEmail,
+      for (const contract of allContracts) {
+        const quoteRun = await runWithHandlers({
+          host: ordinaryHost,
+          call: (client) => client["Withdrawals.quote"]({ contract }),
+        });
+        expect(quoteRun.exit._tag).toBe("Success");
+        expect(quoteRun.settlementBuilds).toBe(0);
+
+        const recordRun = await runWithHandlers({
+          host: ordinaryHost,
+          call: (client) =>
+            client["Withdrawals.record"]({ contract, refundTermsKey: "terms" }),
+        });
+        expect(recordRun.exit).toMatchObject({
+          _tag: "Success",
+          value: {
+            result: {
+              status: "withdrawn",
+              recorded: true,
+              receipt: {
+                withdrawalId,
+                submittedAt: "2026-06-02T08:00:00Z",
+                refundAmount: currencyCZK(120_000),
+                receiptEmail,
+              },
             },
+            invalidated: [...reservationInvalidationTags],
           },
-          invalidated: [],
-        },
+        });
+        expect(recordRun.queued).toEqual([
+          {
+            withdrawal: { id: withdrawalId, claimedAt: queuedClaim.toString() },
+          },
+        ]);
+        expect(recordRun.settlementBuilds).toBe(0);
+      }
+
+      const replay = await runWithHandlers({
+        host: ordinaryHost,
+        record: (input) =>
+          Effect.succeed({
+            withdrawal: contractWithdrawalFixture({
+              id: withdrawalId,
+              contract: input.contract,
+              accountId: input.accountId,
+              submittedAt,
+            }),
+            recorded: false,
+            receiptEmail,
+          }),
+        call: (client) =>
+          client["Withdrawals.record"]({ contract: reservationContract }),
       });
-      expect(recordRun.settlementBuilds).toBe(0);
-      expect(recordRun.settledCalls).toEqual([]);
+      expect(replay.exit._tag).toBe("Success");
+      expect(replay.queued).toEqual([]);
+      expect(replay.settlementBuilds).toBe(0);
     }
-  });
+  );
 
   test("real WithdrawalRpcHandlers fails closed when installed preview omits dotypos even with ambient DOTYPOS credentials", async () => {
     const host = installedPreviewHost(
@@ -923,45 +983,23 @@ describe("installed preview withdrawal RPCs", () => {
         online_withdrawal: true,
       }),
     });
-    const storedRow: ContractWithdrawalRow = {
+    const storedRow = contractWithdrawalRowFixture({
       id: withdrawalId,
-      contractKind: "reservation",
       contractId: "synthetic-reservation-missing",
       customerAccountId: accountId,
-      locale: "en-US",
-      contractLabel: "Open Space · Synthetic",
-      statementName: null,
       submittedAt,
-      periodEndsAt: submittedAt.add({ hours: 14 * 24 }),
-      paidAmountValue: 120_000,
-      refundAmountValue: 120_000,
-      amountExponent: 2,
-      currency: "CZK",
-      refundUnit: null,
-      refundUnstartedUnits: null,
-      refundTotalUnits: null,
-      receiptSentAt: null,
-      operatorNotifiedAt: null,
-      contractCancelledAt: null,
-      settledAt: null,
       settlementClaimedAt: submittedAt,
-      nextSettlementAt: submittedAt,
-      receiptAttempts: 0,
-      receiptFailureCode: null,
-      receiptRetryAt: null,
-      operatorNoticeAttempts: 0,
-      operatorNoticeFailureCode: null,
-      operatorNoticeRetryAt: null,
-      cancellationAttempts: 0,
-      cancellationFailureCode: null,
-      cancellationRetryAt: null,
-      createdAt: submittedAt,
-      updatedAt: submittedAt,
-    };
+    });
     const withdrawalTuple = rowValues(contractWithdrawals, storedRow);
-    const database = await makeRecordingWorkspaceDatabase((sql) => {
-      if (sql.includes('from "contract_withdrawals"')) {
-        return [withdrawalTuple];
+    const database = await makeRecordingWorkspaceDatabase((sql, params) => {
+      if (
+        sql.includes('update "contract_withdrawals"') &&
+        sql.includes('"contract_label"')
+      ) {
+        // Only a run that names the recording's instant takes its claim.
+        return Temporal.Instant.from(String(params.at(-1))).equals(submittedAt)
+          ? [withdrawalTuple]
+          : [];
       }
       if (
         sql.includes('update "contract_withdrawals"') &&
@@ -1210,6 +1248,7 @@ describe("installed preview withdrawal RPCs", () => {
               withdraw: unused,
               settleRecorded: unused,
               settleNow: unused,
+              settleQueued: unused,
               settleDue: unused,
             };
           })
@@ -1246,7 +1285,9 @@ describe("installed preview withdrawal RPCs", () => {
                   }),
                   Layer.mock(ReviewAccounts)({
                     isReviewAccount: () => Effect.succeed(authCase.review),
-                  })
+                  }),
+                  unusedWorkspaceDatabase,
+                  Layer.mock(QueuePublisher, {})
                 )
               ),
               Layer.provideMerge(host.layer)

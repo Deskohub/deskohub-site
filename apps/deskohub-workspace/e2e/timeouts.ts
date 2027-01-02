@@ -175,6 +175,16 @@ export const workspaceE2EAccessCodeCleanupTimeout =
 export const workspaceE2EAccessCodePlaywrightTimeout =
   workspaceE2ETimeouts.accessCodeCase + workspaceE2EAccessCodeCleanupTimeout;
 
+/**
+ * Withdrawing from a paid reservation on its page: its three page loads, the
+ * statement with its receipt, then the settlement, which cancels the Dotypos
+ * booking and sends two emails.
+ */
+export const workspaceE2EContractWithdrawalTimeout =
+  workspaceE2ETimeouts.browserNavigation * 3 +
+  workspaceE2ETimeouts.uiTransition * 2 +
+  workspaceE2ETimeouts.providerTransition * 2;
+
 // Cleanup closes the admin browser context, waits on one completion barrier
 // per state-creating admin action (audience save, campaign draft creation),
 // each with a bounded fallback that converges on the persisted row, then

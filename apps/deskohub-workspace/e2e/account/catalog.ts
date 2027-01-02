@@ -9,6 +9,7 @@ export const workspaceE2EAccountCaseIds = [
   "account-profile-completion",
   "account-reservation-transitions",
   "account-data-export",
+  "account-contract-withdrawal",
   "account-deletion-marker-reauth",
   "account-session-lifecycle",
   "account-deletion-and-reactivation",
@@ -45,6 +46,8 @@ export const workspaceE2EAccountMagicLinkLedger = {
   // Reuses the linked main account's session; the signed-out request opens
   // no sign-in.
   "account-data-export": [],
+  // Reuses the linked main account's session.
+  "account-contract-withdrawal": [],
   "account-deletion-marker-reauth": ["send"],
   // The reauthentication sign-in, which must land on the pending account's
   // saved Czech site from its English callback.
@@ -74,13 +77,15 @@ const workspaceE2EAccountPasskeyCaseIds: readonly WorkspaceE2EAccountCaseId[] =
  * Why the lane skips a case on this preview, if it does. The sign-in code
  * case needs the code step the preview's `login_email_code` flag adds, and
  * the passkey cases need the passkey sign-in its `login_passkeys` flag adds.
- * The sign-in form case records both from what the preview showed.
+ * The sign-in form case records both from what the preview showed. The
+ * withdrawal case needs `online_withdrawal`, which only the page of its own
+ * paid reservation shows, so the lane asks again once that case has looked.
  */
 export const workspaceE2EAccountCaseSkipReason = (
   caseId: WorkspaceE2EAccountCaseId,
   handoff: Pick<
     WorkspaceE2EAccountLifecycleHandoff,
-    "passkeySignIn" | "signInConfirmation"
+    "onlineWithdrawal" | "passkeySignIn" | "signInConfirmation"
   >
 ): string | undefined => {
   if (
@@ -93,5 +98,10 @@ export const workspaceE2EAccountCaseSkipReason = (
     handoff.passkeySignIn === "absent"
   )
     return "Passkeys (login_passkeys) are off on this preview";
+  if (
+    caseId === "account-contract-withdrawal" &&
+    handoff.onlineWithdrawal === "absent"
+  )
+    return "Online withdrawal (online_withdrawal) is off on this preview";
   return undefined;
 };

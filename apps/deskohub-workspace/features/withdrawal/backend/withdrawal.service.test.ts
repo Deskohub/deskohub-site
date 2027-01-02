@@ -12,7 +12,8 @@ import {
   type WithdrawableContractReader,
   type WithdrawableContractRef,
 } from "@deskohub/workspace-backend/features/withdrawal/withdrawable-contract";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Fiber, Layer, Option } from "effect";
+import { TestClock } from "effect/testing";
 import {
   CustomerAccountContactService,
   CustomerAccountSections,
@@ -63,6 +64,8 @@ const makeHarness = (options: {
   readonly contractFound?: boolean;
   /** Failures the family's cancellation answers, in order, before succeeding. */
   readonly cancellationFailures?: ContractCancellationError[];
+  /** Runs before a cancellation that then succeeds. */
+  readonly beforeCancellation?: () => Effect.Effect<void>;
   readonly receiptFailures?: number;
   readonly operatorNoticeFailures?: number;
   readonly heldUpNoticeFailures?: number;
@@ -90,6 +93,23 @@ const makeHarness = (options: {
     const row = rows.get(id);
     if (row) rows.set(id, { ...row, ...change });
   };
+  const replaceClaim = (
+    heldAt: Temporal.Instant,
+    isNamed: (row: ContractWithdrawal) => boolean
+  ) =>
+    Effect.sync(() => {
+      const row = [...rows.values()].find(
+        (candidate) =>
+          isNamed(candidate) && candidate.settlementClaimedAt?.equals(heldAt)
+      );
+      if (!row) return Option.none();
+      const claimed = {
+        ...row,
+        settlementClaimedAt: heldAt.add({ seconds: 1 }),
+      };
+      rows.set(row.id, claimed);
+      return Option.some(claimed);
+    });
   const stepColumn = {
     receipt: "receiptSentAt",
     operator_notice: "operatorNotifiedAt",
@@ -130,6 +150,17 @@ const makeHarness = (options: {
         };
         rows.set(id, row);
         return { withdrawal: row, recorded: true };
+      }),
+    takeRecordingClaim: ({ contract: ref, submittedAt }) =>
+      replaceClaim(
+        submittedAt,
+        (row) => row.contract.kind === ref.kind && row.contract.id === ref.id
+      ),
+    takeOverClaim: ({ id, claimedAt }) =>
+      replaceClaim(claimedAt, (row) => row.id === id),
+    returnClaim: ({ submittedAt, ...claim }) =>
+      Effect.sync(() => {
+        if (find(claim)) update(claim.id, { settlementClaimedAt: submittedAt });
       }),
     claimDue: ({ now }) =>
       Effect.sync(() =>
@@ -278,8 +309,13 @@ const makeHarness = (options: {
           log.push(`cancel failed: ${failure.code}`);
           return Effect.fail(failure);
         }
-        log.push(`cancel refund ${cancellation.refundAmount.value}`);
-        return Effect.void;
+        return (options.beforeCancellation?.() ?? Effect.void).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              log.push(`cancel refund ${cancellation.refundAmount.value}`);
+            })
+          )
+        );
       }),
   };
 
@@ -1144,5 +1180,77 @@ describe("WithdrawalService.settleNow", () => {
 
     expect(outcome).toEqual(Option.none());
     expect(harness.log).toEqual([]);
+  });
+});
+
+describe("WithdrawalService.settleQueued", () => {
+  const claimedAt = Temporal.Instant.from("2027-01-10T08:00:00Z");
+
+  /** A withdrawal whose emails are sent, and whose cancellation is queued. */
+  const queuedCancellation = async (
+    beforeCancellation?: () => Effect.Effect<void>
+  ) => {
+    const harness = makeHarness({
+      cancellationFailures: [cancellationFailure(false)],
+      beforeCancellation,
+    });
+    await harness.submitQuoted();
+    harness.makeRetriesDue(["contract_cancellation"]);
+    const row = onlyRow(harness);
+    harness.rows.set(row.id, { ...row, settlementClaimedAt: claimedAt });
+    harness.log.length = 0;
+    return { harness, claim: { id: row.id, claimedAt } };
+  };
+
+  test("a run that reaches its limit stops, and leaves only its open step to the schedule", async () => {
+    let stuck = true;
+    let undone = false;
+    const { harness, claim } = await queuedCancellation(() =>
+      stuck
+        ? Effect.never.pipe(
+            Effect.onInterrupt(() =>
+              Effect.andThen(
+                Effect.sleep("7 seconds"),
+                Effect.sync(() => {
+                  undone = true;
+                })
+              )
+            )
+          )
+        : Effect.void
+    );
+    const claimHeld: boolean[] = [];
+    await harness.run((service) =>
+      Effect.gen(function* () {
+        const run = yield* Effect.forkChild(service.settleQueued(claim));
+        // A worker runs one job at a time, and this one may take 300 seconds.
+        for (const time of ["119 seconds", "3 seconds", "8 seconds"] as const) {
+          yield* TestClock.adjust(time);
+          claimHeld.push(onlyRow(harness).settlementClaimedAt !== null);
+        }
+        yield* Fiber.join(run);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+    // The claim is free only once the stopped step has undone its work.
+    expect(claimHeld).toEqual([true, true, false]);
+    expect(undone).toBe(true);
+    expect(harness.log).toEqual(["deferred"]);
+
+    stuck = false;
+    await harness.run((service) => service.settleDue({ limit: 5 }));
+    expect(harness.log).toEqual(["deferred", "cancel refund 66667"]);
+    expect(onlyRow(harness).settledAt).not.toBeNull();
+  });
+
+  test("only the claim its message names is settled, once", async () => {
+    const { harness, claim } = await queuedCancellation();
+    await harness.run((service) =>
+      service.settleQueued({ ...claim, claimedAt: claimedAt.add({ hours: 1 }) })
+    );
+    expect(harness.log).toEqual([]);
+
+    await harness.run((service) => service.settleQueued(claim));
+    await harness.run((service) => service.settleQueued(claim));
+    expect(harness.log).toEqual(["cancel refund 66667"]);
   });
 });

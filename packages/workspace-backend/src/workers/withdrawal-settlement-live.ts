@@ -1,4 +1,4 @@
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
 import { CustomerAccountContactService } from "../features/account/backend/customer-account-contact.service";
@@ -14,7 +14,10 @@ import { SeatingMapReleaseGate } from "../features/reservation/backend/seating-m
 import { WorkspaceReservationRepository } from "../features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "../features/reservation/backend/workspace-reservation.service";
 import { WithdrawableContractFamilies } from "../features/withdrawal/backend/withdrawable-contract-families";
-import { WithdrawalRepository } from "../features/withdrawal/backend/withdrawal.repository";
+import {
+  type SettlementClaim,
+  WithdrawalRepository,
+} from "../features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "../features/withdrawal/backend/withdrawal.service";
 import { withdrawalContractReaders } from "../features/withdrawal/backend/withdrawal-contract-readers";
 import { WithdrawalEmails } from "../features/withdrawal/backend/withdrawal-emails.service";
@@ -54,7 +57,7 @@ const sections = CustomerAccountSections.ForProvidedAuthentication.pipe(
 );
 
 /**
- * Customers' withdrawals for the scheduler worker's settlement run: the
+ * Customers' withdrawals for a worker's settlement run, scheduled or queued: the
  * deployment's database, Dotypos, Resend and PostHog, with no customer
  * session. Each provider reads its config when the layer is built, so build
  * it per run.
@@ -90,3 +93,9 @@ export const WorkerWithdrawalServiceLive = WithdrawalService.Default.pipe(
     )
   )
 );
+
+/** Settles the recorded withdrawal a queued task names, in a worker process. */
+export const settleWithdrawalInWorker = (claim: SettlementClaim) =>
+  Effect.flatMap(WithdrawalService, (withdrawals) =>
+    withdrawals.settleQueued(claim)
+  ).pipe(Effect.provide(WorkerWithdrawalServiceLive));

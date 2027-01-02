@@ -1339,6 +1339,23 @@ export const makeWorkspaceE2EAccountCases = ({
         );
       })
     ),
+    // The lane's page seeds the paid reservation and withdraws from it in its
+    // verify step, for the account this case proves is linked.
+    makeCase(
+      "account-contract-withdrawal",
+      Effect.fn("account-contract-withdrawal")(function* ({ runStep }) {
+        yield* runStep(
+          step(
+            "read-withdrawing-customer",
+            Effect.gen(function* () {
+              const userId = yield* requireAuthUserId(recipient);
+              yield* requireLinkedCustomerId(userId);
+            }),
+            datasourceTimeout
+          )
+        );
+      })
+    ),
     makeCase(
       "account-deletion-marker-reauth",
       Effect.fnUntraced(function* ({ journalRef, runStep }) {

@@ -14,9 +14,20 @@ import { makeEmailProviderFake } from "@deskohub/email/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { AdministrationWorkspaceReservationId } from "@deskohub/workspace-admin-api";
 import { retryReservationWithdrawal } from "@deskohub/workspace-backend/features/administration/reservation-withdrawal-settlement";
+import { paidFulfillmentRedelivery } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-consumer";
+import {
+  matchPaidFulfillmentMessage,
+  paidFulfillmentTopic,
+} from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue-publication";
 import { prepareReservationWithdrawal } from "@deskohub/workspace-backend/features/reservation/backend/reservation-withdrawal-contracts";
+import { handOverRecordedWithdrawal } from "@deskohub/workspace-backend/features/withdrawal/backend/recorded-withdrawal-hand-off";
 import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
 import { WithdrawalEmails } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawal-emails.service";
+import {
+  QueueMessageSendError,
+  type QueuePublication,
+  QueuePublisher,
+} from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { storedActionOf } from "@deskohub/workspace-backend/shared/testing/administration-action-log-fixtures";
 import { Deferred, Effect, Fiber, Layer, ManagedRuntime, Option } from "effect";
 import {
@@ -72,6 +83,30 @@ const onService = <A, E>(
     return yield* operation(yield* WithdrawalService);
   });
 
+/**
+ * The ledger as website releases from before `takeRecordingClaim` used it:
+ * they read the withdrawal, and settled under the recording's own claim if it
+ * was still there. Everything after that step is the same code. `afterRead`
+ * runs between the two, where another run can get ahead.
+ */
+const olderWebsiteLedger = (afterRead: Effect.Effect<void>) =>
+  Layer.effect(
+    WithdrawalRepository,
+    Effect.map(WithdrawalRepository, (ledger) => ({
+      ...ledger,
+      takeRecordingClaim: ({ contract, submittedAt }) =>
+        ledger.findByContract(contract).pipe(
+          Effect.tap(() => afterRead),
+          Effect.map(
+            Option.filter(
+              ({ settlementClaimedAt }) =>
+                settlementClaimedAt?.equals(submittedAt) ?? false
+            )
+          )
+        ),
+    }))
+  ).pipe(Layer.provide(WithdrawalRepository.Default));
+
 /** Settles one recorded withdrawal over the real ledger, service and emails. */
 const setUp = async () => {
   const { layer, db, pool } = requireTestDatabase(database);
@@ -81,6 +116,7 @@ const setUp = async () => {
   let outcomeOf: (category: string | undefined) => SendOutcome = () =>
     "answers";
   let contractCancels = true;
+  let cancellations = 0;
   let suspended = Deferred.makeUnsafe<void>();
   const slowAnswer = Deferred.makeUnsafe<void>();
 
@@ -124,7 +160,7 @@ const setUp = async () => {
     ),
     Layer.provideMerge(emailConfig)
   );
-  const runtime = ManagedRuntime.make(
+  const settlementOver = (ledger: typeof WithdrawalRepository.Default) =>
     WithdrawalService.Default.pipe(
       Layer.provide(WithdrawalEmails.Default),
       Layer.provide(sender),
@@ -134,8 +170,9 @@ const setUp = async () => {
           get: () => ({
             kind: "reservation",
             cancel: () =>
-              Effect.suspend(() =>
-                contractCancels
+              Effect.suspend(() => {
+                cancellations++;
+                return contractCancels
                   ? Effect.void
                   : Effect.fail(
                       new ContractCancellationError({
@@ -144,8 +181,8 @@ const setUp = async () => {
                         transient: false,
                         message: "Synthetic cancellation refusal.",
                       })
-                    )
-              ),
+                    );
+              }),
           }),
         })
       ),
@@ -160,9 +197,11 @@ const setUp = async () => {
             ),
         })
       ),
-      Layer.provideMerge(WithdrawalRepository.Default),
+      Layer.provideMerge(ledger),
       Layer.provideMerge(layer)
-    )
+    );
+  const runtime = ManagedRuntime.make(
+    settlementOver(WithdrawalRepository.Default)
   );
 
   const fixtures = workspaceFixtures(db);
@@ -182,7 +221,7 @@ const setUp = async () => {
   );
   const contract = { kind: "reservation", id } as const;
   const submittedAt = Temporal.Now.instant().round("millisecond");
-  await runtime.runPromise(
+  const { withdrawal: recorded } = await runtime.runPromise(
     onRepository((repository) =>
       repository.record({
         contract,
@@ -200,15 +239,66 @@ const setUp = async () => {
     )
   );
 
+  const firstRun = onService((service) =>
+    service.settleRecorded({
+      contract,
+      receiptEmail: customerEmail,
+      submittedAt,
+    })
+  );
+  const handOver = (publish: QueuePublisher["Service"]["publish"]) =>
+    handOverRecordedWithdrawal(recorded).pipe(
+      Effect.provideService(QueuePublisher, { publish })
+    );
+  const consumeWithdrawal = paidFulfillmentTopic.consume(
+    matchPaidFulfillmentMessage({
+      PaidOrder: () => Effect.die("Not a paid order"),
+      RecordedWithdrawal: ({ withdrawal }) =>
+        onService((service) => service.settleQueued(withdrawal)),
+    }),
+    paidFulfillmentRedelivery
+  );
+
   return {
-    /** The run the customer's request starts. */
-    firstRun: onService((service) =>
-      service.settleRecorded({
-        contract,
-        receiptEmail: customerEmail,
-        submittedAt,
-      })
-    ),
+    /** The website's own run, once the backend has answered. */
+    firstRun,
+    /** The same run on a release from before `takeRecordingClaim`. */
+    olderWebsite: (afterRead: Effect.Effect<void> = Effect.void) =>
+      Effect.runPromise(
+        firstRun.pipe(
+          Effect.provide(settlementOver(olderWebsiteLedger(afterRead)))
+        )
+      ),
+    /** The backend's request queues the settlement; returns the message. */
+    handOver: async () => {
+      const taken = Deferred.makeUnsafe<QueuePublication["message"]>();
+      runtime.runFork(
+        handOver(({ message }) =>
+          Effect.as(Deferred.succeed(taken, message), "published" as const)
+        )
+      );
+      return Effect.runPromise(Deferred.await(taken));
+    },
+    /** The same while the queue takes no message. */
+    handOverFails: () =>
+      runtime.runPromise(
+        Effect.ignore(
+          handOver(({ topic }) =>
+            Effect.fail(new QueueMessageSendError({ topic }))
+          )
+        )
+      ),
+    /** The worker taking one delivery of a queued message. */
+    deliver: (message: QueuePublication["message"]) =>
+      consumeWithdrawal(
+        {
+          payload: JSON.parse(JSON.stringify(message)),
+          topic: paidFulfillmentTopic.topic,
+          messageId: "synthetic-task",
+          deliveryCount: 1,
+        },
+        "durable"
+      ),
     /** A scheduled retry, by whichever worker claims the withdrawal. */
     retry: onService((service) => service.settleDue({ limit: 5 })),
     /** An administrator's retry, and what its record says. */
@@ -239,16 +329,16 @@ const setUp = async () => {
     },
     answerSlow: () =>
       Effect.runPromise(Deferred.succeed(slowAnswer, undefined)),
-    /** Lets a left claim expire and every scheduled retry come due. */
-    passRetryDelay: () =>
+    /** Lets a left claim age, and every scheduled retry come due. */
+    passRetryDelay: (minutes = 11) =>
       pool.query(
         `update contract_withdrawals set
-           settlement_claimed_at = settlement_claimed_at - interval '11 minutes',
+           settlement_claimed_at = settlement_claimed_at - $2 * interval '1 minute',
            next_settlement_at = now() - interval '1 minute',
            receipt_retry_at = null,
            operator_notice_retry_at = null
          where contract_id = $1`,
-        [id]
+        [id, minutes]
       ),
     /** The provider remembers a key for 24 hours. */
     passReplayWindow: fake.expireKeys,
@@ -258,6 +348,7 @@ const setUp = async () => {
         "update contract_withdrawals set contract_label = 'Office, reworded' where contract_id = $1",
         [id]
       ),
+    cancellations: () => cancellations,
     delivered: () => ({
       receipts: [...delivered.values()].filter((sent) => sent === receipt)
         .length,
@@ -322,6 +413,142 @@ describe.skipIf(!database)("Withdrawal email delivery on Postgres", () => {
       expect(await withdrawal.progress()).toMatchObject({ settled: true });
     }
   );
+
+  test("the backend and the website settling at once send one of each email and cancel once", async () => {
+    const withdrawal = await setUp();
+    await Promise.all([
+      withdrawal.run(withdrawal.firstRun),
+      withdrawal.run(withdrawal.firstRun),
+    ]);
+
+    expect(withdrawal.delivered()).toEqual(once);
+    expect(withdrawal.cancellations()).toBe(1);
+    expect(await withdrawal.progress()).toMatchObject({ settled: true });
+  });
+
+  test.each(emails)(
+    "the website leaves a run that stopped after the %s to the scheduled retry",
+    async (email) => {
+      const withdrawal = await setUp();
+      withdrawal.onSend((category) =>
+        category === email ? "stops after" : "answers"
+      );
+      const backend = withdrawal.fork(withdrawal.firstRun);
+      await withdrawal.untilSuspended();
+      withdrawal.onSend(() => "answers");
+      await withdrawal.run(withdrawal.firstRun);
+      await withdrawal.run(Fiber.interrupt(backend));
+      await withdrawal.run(withdrawal.firstRun);
+      expect(withdrawal.cancellations()).toBe(0);
+      expect(await withdrawal.progress()).toMatchObject({ settled: false });
+
+      await withdrawal.passRetryDelay();
+      await withdrawal.run(withdrawal.retry);
+      expect(withdrawal.delivered()).toEqual(once);
+      expect(withdrawal.cancellations()).toBe(1);
+      expect(await withdrawal.progress()).toMatchObject({ settled: true });
+    }
+  );
+
+  const worker = [
+    ["waits behind another job", undefined],
+    ...emails.flatMap((email) =>
+      (["stops before", "stops after"] as const).map(
+        (outcome) => [`${outcome} the ${email}`, { outcome, email }] as const
+      )
+    ),
+  ] as const;
+
+  test.each(worker)(
+    "while the worker %s, no website release settles, and the schedule finishes once",
+    async (_, stop) => {
+      const withdrawal = await setUp();
+      const message = await withdrawal.handOver();
+      if (stop) {
+        withdrawal.onSend((category) =>
+          category === stop.email ? stop.outcome : "answers"
+        );
+        const stopped = withdrawal.fork(withdrawal.deliver(message));
+        await withdrawal.untilSuspended();
+        await withdrawal.run(Fiber.interrupt(stopped));
+        withdrawal.onSend(() => "answers");
+      }
+      const before = withdrawal.delivered();
+      await withdrawal.olderWebsite();
+      await withdrawal.run(withdrawal.firstRun);
+      // A run may still be going, so the schedule waits for the claim to lapse.
+      await withdrawal.passRetryDelay(9);
+      await withdrawal.run(withdrawal.retry);
+      expect(withdrawal.delivered()).toEqual(before);
+      expect(withdrawal.cancellations()).toBe(0);
+
+      await withdrawal.passRetryDelay(2);
+      await withdrawal.run(withdrawal.retry);
+      // The task is delivered again, or only now.
+      expect(await withdrawal.run(withdrawal.deliver(message))).toMatchObject({
+        _tag: "Handled",
+      });
+      expect(withdrawal.delivered()).toEqual(once);
+      expect(withdrawal.cancellations()).toBe(1);
+      expect(await withdrawal.progress()).toMatchObject({ settled: true });
+    }
+  );
+
+  test("a worker that finished leaves nothing to any website release", async () => {
+    const withdrawal = await setUp();
+    await withdrawal.run(withdrawal.deliver(await withdrawal.handOver()));
+    await withdrawal.olderWebsite();
+    await withdrawal.run(withdrawal.firstRun);
+    expect(withdrawal.delivered()).toEqual(once);
+    expect(withdrawal.cancellations()).toBe(1);
+  });
+
+  test.each(["today's", "an older"] as const)(
+    "when the queue takes no message, %s website release settles once",
+    async (release) => {
+      const withdrawal = await setUp();
+      await withdrawal.handOverFails();
+      if (release === "an older") await withdrawal.olderWebsite();
+      else await withdrawal.run(withdrawal.firstRun);
+      expect(withdrawal.delivered()).toEqual(once);
+      expect(withdrawal.cancellations()).toBe(1);
+      expect(await withdrawal.progress()).toMatchObject({ settled: true });
+    }
+  );
+
+  test("when the queue takes no message and no website settles, the schedule does once", async () => {
+    const withdrawal = await setUp();
+    await withdrawal.handOverFails();
+    await withdrawal.passRetryDelay();
+    await withdrawal.run(withdrawal.retry);
+    expect(withdrawal.delivered()).toEqual(once);
+    expect(withdrawal.cancellations()).toBe(1);
+  });
+
+  // The website asks only after the backend answered, which rules these out.
+  test("an older website that read the claim before the backend took it repeats nothing", async () => {
+    const withdrawal = await setUp();
+    await withdrawal.olderWebsite(
+      Effect.promise(async () => {
+        await withdrawal.run(withdrawal.deliver(await withdrawal.handOver()));
+      })
+    );
+    expect(withdrawal.delivered()).toEqual(once);
+    expect(withdrawal.cancellations()).toBe(1);
+  });
+
+  test("an older website that is sending when the backend takes the claim stops there", async () => {
+    const withdrawal = await setUp();
+    withdrawal.onSend(() => "slow");
+    const website = withdrawal.olderWebsite();
+    await withdrawal.untilSuspended();
+    withdrawal.onSend(() => "answers");
+    await withdrawal.run(withdrawal.deliver(await withdrawal.handOver()));
+    await withdrawal.answerSlow();
+    await website;
+    expect(withdrawal.delivered()).toEqual(once);
+    expect(withdrawal.cancellations()).toBe(1);
+  });
 
   test("a slow worker and the one that takes over send one of each email", async () => {
     const withdrawal = await setUp();

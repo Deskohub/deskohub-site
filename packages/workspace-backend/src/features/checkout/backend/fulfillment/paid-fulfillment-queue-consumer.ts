@@ -5,6 +5,7 @@ import type {
   LatePaymentRecoveryState,
 } from "../../../../db/schema";
 import { QueueRedelivery } from "../../../../shared/backend/queue/queue-consumer";
+import { WithdrawalUnavailableError } from "../../../withdrawal/backend/withdrawal-recording";
 import {
   FulfillmentLedger,
   type PaidFulfillmentProgress,
@@ -207,7 +208,11 @@ export const processPaidFulfillmentMessage = Effect.fn(
 
 /** Classifies a failed delivery; the route's Layer failures stay unclassified. */
 export const paidFulfillmentRedelivery = (cause: unknown) => {
-  if (cause instanceof PaidFulfillmentPendingError) {
+  if (
+    cause instanceof PaidFulfillmentPendingError ||
+    // A queued withdrawal whose claim could not be read was not started.
+    cause instanceof WithdrawalUnavailableError
+  ) {
     return QueueRedelivery.WithBackoff();
   }
   if (cause instanceof PaidFulfillmentSettledFailureError) {

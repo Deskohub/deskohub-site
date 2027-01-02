@@ -13,6 +13,7 @@ import {
   type OpenE2EBrowserSession,
 } from "../browser-session";
 import type { WorkspaceE2EStep } from "../case-runner";
+import { expectsOnlineWithdrawal } from "../config";
 import { runUntracedE2EEffect } from "../effect-edge";
 import {
   tryWorkspaceE2ESync,
@@ -22,7 +23,10 @@ import {
 import type { E2EDatabase } from "../integrations/database.service";
 import { readWorkspaceE2ERunPlan } from "../playwright-checkout/run-plan";
 import { runtimeTest } from "../playwright-checkout/runtime-fixtures";
-import { workspaceE2ETimeouts } from "../timeouts";
+import {
+  workspaceE2EContractWithdrawalTimeout,
+  workspaceE2ETimeouts,
+} from "../timeouts";
 import { verifyAccountLayoutNavigation } from "./account-layout-navigation";
 import { verifyWorkspaceE2EAnalyticsPreference } from "./analytics-preference";
 import {
@@ -40,6 +44,7 @@ import {
   makeWorkspaceE2EAccountRecipient,
   workspaceE2EAccountMainRecipientLabel,
 } from "./config";
+import { withdrawFromReservation } from "./contract-withdrawal";
 import {
   emptyWorkspaceE2EAccountJournal,
   type WorkspaceE2EAccountJournal,
@@ -83,6 +88,10 @@ import {
   resolveWorkspaceE2EPreviewLogs,
   type WorkspaceE2EPreviewLogs,
 } from "./vercel-log-retrieval";
+import {
+  waitForSettledWithdrawal,
+  withWorkspaceE2EWithdrawableReservation,
+} from "./withdrawable-reservation-fixture";
 
 const accountReviewCaptureFailureMessage =
   "Account review screenshot capture failed";
@@ -328,6 +337,41 @@ for (const caseId of workspaceE2EAccountCaseIds) {
         if (!page) throw new Error(accountReviewCaptureFailureMessage);
         return page;
       };
+      const readAccountReservationUserId = Effect.fn(
+        "readAccountReservationUserId"
+      )(function* () {
+        const recipient = makeWorkspaceE2EAccountRecipient(
+          accountLane.config,
+          workspaceE2EAccountMainRecipientLabel
+        );
+        const userId = yield* findAuthUserIdByEmail(recipient);
+        if (!userId) {
+          return yield* workspaceE2EError(
+            "The account reservation history fixture has no synthetic user",
+            {
+              diagnosticCode: "postgres_account_fixture_assertion_failed",
+              operation: "read account reservation history user",
+            }
+          );
+        }
+        return customerAccountIdSchema.make(userId);
+      });
+      const readAccountReservationCustomerId = Effect.fn(
+        "readAccountReservationCustomerId"
+      )(function* () {
+        const userId = yield* readAccountReservationUserId();
+        const customerId = yield* findLinkedDotyposCustomerId(userId);
+        if (!customerId) {
+          return yield* workspaceE2EError(
+            "The account reservation history fixture has no linked customer",
+            {
+              diagnosticCode: "postgres_account_fixture_assertion_failed",
+              operation: "read account reservation history customer",
+            }
+          );
+        }
+        return customerId;
+      });
       let verifyPages:
         | readonly WorkspaceE2EStep<void, E2EDatabase>[]
         | undefined;
@@ -413,42 +457,6 @@ for (const caseId of workspaceE2EAccountCaseIds) {
           },
         ];
       } else if (caseId === "account-reservation-transitions") {
-        const readAccountReservationUserId = Effect.fn(
-          "readAccountReservationUserId"
-        )(function* () {
-          const recipient = makeWorkspaceE2EAccountRecipient(
-            accountLane.config,
-            workspaceE2EAccountMainRecipientLabel
-          );
-          const userId = yield* findAuthUserIdByEmail(recipient);
-          if (!userId) {
-            return yield* workspaceE2EError(
-              "The account reservation history fixture has no synthetic user",
-              {
-                diagnosticCode: "postgres_account_fixture_assertion_failed",
-                operation: "read account reservation history user",
-              }
-            );
-          }
-          return customerAccountIdSchema.make(userId);
-        });
-        const readAccountReservationCustomerId = Effect.fn(
-          "readAccountReservationCustomerId"
-        )(function* () {
-          const userId = yield* readAccountReservationUserId();
-          const customerId = yield* findLinkedDotyposCustomerId(userId);
-          if (!customerId) {
-            return yield* workspaceE2EError(
-              "The account reservation history fixture has no linked customer",
-              {
-                diagnosticCode: "postgres_account_fixture_assertion_failed",
-                operation: "read account reservation history customer",
-              }
-            );
-          }
-          return customerId;
-        });
-
         verifyPages = [
           {
             execute: Effect.gen(function* () {
@@ -579,6 +587,57 @@ for (const caseId of workspaceE2EAccountCaseIds) {
             timeoutMs: workspaceE2ETimeouts.providerTransition,
           },
         ];
+      } else if (caseId === "account-contract-withdrawal") {
+        verifyPages = [
+          {
+            execute: Effect.gen(function* () {
+              const customerId = yield* readAccountReservationCustomerId();
+              // The transitions case left this one confirmed.
+              const [dotyposReservationId] =
+                accountLane.journalRef.journal.dotyposReservationIds;
+              if (!dotyposReservationId) {
+                return yield* workspaceE2EError(
+                  "The account withdrawal case has no journaled provider reservation",
+                  {
+                    diagnosticCode: "postgres_account_fixture_assertion_failed",
+                    operation: "read account withdrawal journal",
+                  }
+                );
+              }
+              yield* withWorkspaceE2EWithdrawableReservation(
+                {
+                  customerId: DotyposCustomerIdSchema.make(customerId),
+                  datasourceConfig,
+                  dotyposReservationId:
+                    DotyposReservationIdSchema.make(dotyposReservationId),
+                },
+                Effect.fnUntraced(function* ({ reservationId }) {
+                  const withdrawal = yield* Effect.tryPromise({
+                    catch: (cause) =>
+                      cause instanceof WorkspaceE2EError
+                        ? cause
+                        : workspaceE2EError(
+                            "Withdrawing from the paid reservation failed",
+                            { operation: "withdraw from paid reservation" }
+                          ),
+                    try: () =>
+                      withdrawFromReservation({
+                        baseUrl: accountLane.config.baseUrl,
+                        expectsOffer: expectsOnlineWithdrawal(),
+                        page: getOwnedPage(),
+                        reservationId,
+                      }),
+                  });
+                  accountLane.lifecycleHandoff.onlineWithdrawal = withdrawal;
+                  if (withdrawal === "absent") return;
+                  yield* waitForSettledWithdrawal(reservationId);
+                })
+              );
+            }),
+            id: "withdraw-from-paid-reservation",
+            timeoutMs: workspaceE2EContractWithdrawalTimeout,
+          },
+        ];
       }
       const runCase = () =>
         runEffect(
@@ -641,6 +700,14 @@ for (const caseId of workspaceE2EAccountCaseIds) {
       } else {
         await runCase();
       }
+
+      // The withdrawal case learns only from its own page whether the preview
+      // offers a withdrawal.
+      const lateSkipReason = workspaceE2EAccountCaseSkipReason(
+        caseId,
+        accountLane.lifecycleHandoff
+      );
+      accountTest.skip(lateSkipReason !== undefined, lateSkipReason);
 
       const target = accountReviewTargetByCaseId[caseId];
       if (!target) return;
