@@ -63,15 +63,48 @@ afterAll(() => {
   mock.restore();
 });
 
-test("asks when the PIN shows, then keeps asking until the screen goes", async () => {
+test("asks when the PIN shows, then ever more rarely until the screen goes", async () => {
   await show(true);
   act(() => jest.advanceTimersByTime(59_999));
   expect(refresh).not.toHaveBeenCalled();
 
   act(() => jest.advanceTimersByTime(1));
   expect(refresh).toHaveBeenCalledTimes(1);
+  const askedAfter: number[] = [];
+  for (let minute = 1; minute <= 45; minute += 1) {
+    const before = refresh.mock.calls.length;
+    act(() => jest.advanceTimersByTime(60_000));
+    if (refresh.mock.calls.length > before) askedAfter.push(minute);
+  }
+  expect(askedAfter).toEqual([1, 3, 7, 15, 30, 45]);
+});
+
+test("a phone whose clock is ahead doesn't ask at once for what it was just told", async () => {
+  // Told that the PIN shows in two minutes, by a clock three minutes ahead.
+  jest.setSystemTime(shownAt + 60_000);
+  await show(true);
+  act(() => jest.advanceTimersByTime(59_999));
+  act(() => changeAppState("active"));
+  await show(false);
+  await show(true);
+  expect(refresh).not.toHaveBeenCalled();
+
+  // One early question in the two minutes, and the PIN a minute after them.
+  act(() => jest.advanceTimersByTime(60_001));
+  expect(refresh).toHaveBeenCalledTimes(1);
   act(() => jest.advanceTimersByTime(60_000));
-  expect(refresh).toHaveBeenCalledTimes(3);
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+test("a clock put right asks when the PIN shows", async () => {
+  jest.setSystemTime(shownAt + 600_000);
+  await show(true);
+  jest.setSystemTime(shownAt - 1000);
+  act(() => changeAppState("active"));
+  expect(refresh).not.toHaveBeenCalled();
+
+  act(() => jest.advanceTimersByTime(1000));
+  expect(refresh).toHaveBeenCalledTimes(1);
 });
 
 test("asks at once on coming back from another screen after the PIN shows", async () => {

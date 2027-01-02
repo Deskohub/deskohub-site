@@ -132,7 +132,7 @@ describe("analyticsPreferenceAtom", () => {
 
   test("leaves other failures to the shared wording", () => {
     expect(
-      isAnalyticsPreferenceUnavailable(CustomerViewError.RateLimited())
+      isAnalyticsPreferenceUnavailable(CustomerViewError.RateLimited({}))
     ).toBe(false);
   });
 });

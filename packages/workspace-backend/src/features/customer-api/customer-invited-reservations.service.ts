@@ -5,9 +5,10 @@ import {
   getCustomerDisplayName,
 } from "@deskohub/dotypos";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import type {
-  CustomerInvitedReservation,
-  CustomerInvitedReservations,
+import {
+  type CustomerInvitedReservation,
+  type CustomerInvitedReservations,
+  orderReservationLists,
 } from "@deskohub/workspace-customer-api";
 import { getReservationProductName } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 import { getWorkspaceTableProductTitle } from "@deskohub/workspace-domain/features/checkout/product-catalog.i18n";
@@ -205,19 +206,24 @@ const makeInvitedReservations = Effect.gen(function* () {
             status === "cancelled" ||
             (window !== null &&
               Temporal.Instant.compare(window.reservedUntil, now) <= 0),
-          startsAt: window?.reservedFrom,
         };
       }),
       { concurrency }
     );
-    const sorted = entries.toSorted((left, right) => {
-      if (!left.startsAt) return right.startsAt ? 1 : 0;
-      if (!right.startsAt) return -1;
-      return Temporal.Instant.compare(right.startsAt, left.startsAt);
-    });
+    const { current, past } = orderReservationLists(
+      {
+        current: entries.filter(({ ended }) => !ended),
+        past: entries.filter(({ ended }) => ended),
+      },
+      ({ entry }) => ({
+        id: entry.orderId,
+        startsAt: entry.accessStartsAt,
+        endsAt: entry.accessEndsAt,
+      })
+    );
     return {
-      current: sorted.filter(({ ended }) => !ended).map(({ entry }) => entry),
-      past: sorted.filter(({ ended }) => ended).map(({ entry }) => entry),
+      current: current.map(({ entry }) => entry),
+      past: past.map(({ entry }) => entry),
     } satisfies CustomerInvitedReservations;
   });
 

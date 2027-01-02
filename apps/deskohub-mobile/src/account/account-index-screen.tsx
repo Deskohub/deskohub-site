@@ -30,7 +30,7 @@ import {
   AccountRootSkeleton,
   ProfileCompletionCard,
 } from "./account-root-groups";
-import { accountRootModel } from "./account-root-model";
+import { accountRootModel, unreadAccountGroups } from "./account-root-model";
 import { AdministrationLink } from "./administration-link";
 import { SignupReferralNotice } from "./profile/signup-referral-notice";
 import { SignOutButton } from "./sign-out-button";
@@ -145,6 +145,15 @@ export function AccountIndexScreen({
       <AsyncView
         result={account}
         onRetry={refresh}
+        fallback={
+          <>
+            <accountControls.sections
+              groups={unreadAccountGroups}
+              menu={menu}
+            />
+            <accountControls.resources />
+          </>
+        }
         loading={
           <SkeletonGroup label={m.account_loading({}, { locale })}>
             <View style={styles.loadingRoot}>
