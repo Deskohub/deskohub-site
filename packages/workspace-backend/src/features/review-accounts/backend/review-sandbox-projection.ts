@@ -73,18 +73,13 @@ const toHistorySummary = (
   };
 };
 
-/** A review account's sandbox reservations as its history, newest start first. */
+/** A review account's sandbox reservations as its history. */
 export const toReviewSandboxHistory = (
   reservations: readonly ReviewSandboxReservation[],
   now: Temporal.Instant
 ): CustomerReservationHistory => ({
   kind: "available",
-  groups: groupCustomerReservations(
-    reservations
-      .toSorted((a, b) => Temporal.Instant.compare(b.startsAt, a.startsAt))
-      .map(toHistorySummary),
-    now
-  ),
+  groups: groupCustomerReservations(reservations.map(toHistorySummary), now),
 });
 
 /**

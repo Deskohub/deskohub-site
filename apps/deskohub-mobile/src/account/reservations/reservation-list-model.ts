@@ -1,8 +1,9 @@
-import type {
-  CustomerReservationAccess,
-  CustomerReservationOrderId,
-  CustomerReservationParty,
-  CustomerReservationSummary,
+import {
+  type CustomerReservationAccess,
+  type CustomerReservationOrderId,
+  type CustomerReservationParty,
+  type CustomerReservationSummary,
+  orderReservationLists,
 } from "@deskohub/workspace-customer-api";
 import { Array as Arr, DateTime, Option } from "effect";
 import type { AppLocale } from "../../i18n/app-locale";
@@ -71,7 +72,9 @@ const hasEndedBy =
 /**
  * Groups a history at `now`. A current reservation stays current until it
  * ends; one that has ended since the history was read (a saved history read
- * later) moves to the top of the past ones.
+ * later) moves to the past ones. Both are put in the server's order again:
+ * an ended one belongs among the past ones, and a history an earlier version
+ * saved has its current ones in another order.
  */
 export const reservationGroups = (
   history: {
@@ -80,8 +83,13 @@ export const reservationGroups = (
   now: DateTime.DateTime
 ): ReservationGroups => {
   const ended = history.current.filter(hasEndedBy(now));
-  const current = history.current.filter((row) => !ended.includes(row));
-  const past = [...ended, ...history.past];
+  const { current, past } = orderReservationLists(
+    {
+      current: history.current.filter((row) => !ended.includes(row)),
+      past: [...ended, ...history.past],
+    },
+    (row) => row
+  );
   return {
     featured: Arr.head(current),
     moreCurrent: current.slice(1),

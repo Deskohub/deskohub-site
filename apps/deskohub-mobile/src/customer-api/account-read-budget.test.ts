@@ -19,8 +19,12 @@ import {
 
 describe("the read budget window", () => {
   test("drops expired reads when spending, so the window stays bounded", () => {
-    const now = 31 * 60_000;
-    expect(spendRead([0, 1, 2], now)).toEqual([now]);
+    const at = (millis: number) => ({
+      monotonicMillis: millis,
+      wallMillis: millis,
+    });
+    const now = at(31 * 60_000);
+    expect(spendRead([at(0), at(1), at(2)], now)).toEqual([now]);
   });
 });
 
@@ -67,6 +71,28 @@ describe("AccountReadBudget", () => {
       accountReadAllowance.reads - 1,
     ]);
   });
+});
+
+// Opening the app reads the account and both lists; a booking the history, the
+// order ten times, then the history; coming back to My bookings both lists.
+test("a day with two bookings and three looks at each door code fits, every payment check included", () => {
+  const opening = 3;
+  const bookingWithoutChecks = 3;
+  const checks = 9;
+  const lists = 2;
+  const looks = 3;
+  let spent = opening;
+  for (let booking = 0; booking < 2; booking += 1) {
+    spent += bookingWithoutChecks;
+    for (let check = 0; check < checks; check += 1) {
+      expect(allowsAutomaticRefresh(accountReadAllowance.reads - spent)).toBe(
+        true
+      );
+      spent += 1;
+    }
+    spent += lists + looks;
+  }
+  expect(spent).toBeLessThanOrEqual(accountReadAllowance.reads);
 });
 
 describe("the account read allowance", () => {

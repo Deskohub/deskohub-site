@@ -17,6 +17,7 @@ import {
   customerWrite,
   refreshAfterWrite,
   whenUnclear,
+  whenWriteMayHaveApplied,
 } from "../../customer-api/customer-request";
 import {
   type CustomerRequestFailure,
@@ -25,6 +26,7 @@ import {
   uncheckedReasonOf,
 } from "../../customer-api/customer-view-error";
 import type { AppLocale } from "../../i18n/app-locale";
+import { orderChanged, orderStatusAtoms } from "./order-status-state";
 import { reservationHistoryAtom } from "./reservations-list-state";
 
 /**
@@ -103,8 +105,8 @@ const settleWithdrawal = (
 
 /**
  * POST /reservations/:orderId/withdrawal, the "Confirm withdrawal", one per
- * order. Once the server may hold the withdrawal, the list reads again, so
- * the screen the receipt closes to no longer offers it.
+ * order. Once the server may hold the withdrawal, the list and the open
+ * booking read again, so the screen the receipt closes to no longer offers it.
  */
 export const withdrawAtom = Atom.family((orderId: CustomerReservationOrderId) =>
   customerDataRuntime.fn(
@@ -121,7 +123,12 @@ export const withdrawAtom = Atom.family((orderId: CustomerReservationOrderId) =>
         Effect.catchTags(
           whenUnclear(() => settleWithdrawal(orderId, payload.locale))
         ),
-        refreshAfterWrite(get, [reservationHistoryAtom])
+        refreshAfterWrite(get, [reservationHistoryAtom]),
+        whenWriteMayHaveApplied(
+          Effect.sync(() =>
+            get.registry.update(orderStatusAtoms.focus(orderId), orderChanged)
+          )
+        )
       )
   )
 );
