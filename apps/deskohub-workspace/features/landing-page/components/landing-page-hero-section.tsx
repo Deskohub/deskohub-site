@@ -48,23 +48,24 @@ export function LandingPageHeroSection({
   const heroContent = (
     <>
       <h1
-        className="text-5xl leading-[0.95] text-balance sm:text-6xl lg:text-7xl"
+        className="max-w-full text-5xl leading-[0.95] text-balance @max-[18rem]:text-2xl @max-[18rem]:leading-tight @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word sm:text-6xl lg:text-7xl"
         id="landing-page-heading"
       >
         {m.landingHeroTitle({}, { locale })}
       </h1>
-      <p className="mt-6 max-w-xl text-lg leading-8 text-white/82 sm:text-xl">
+      <p className="mt-6 w-full max-w-xl text-lg leading-8 text-white/82 @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word sm:text-xl">
         {m.landingHeroSubtitle({}, { locale })}
       </p>
 
       <div className="mt-20 flex w-full flex-col items-center gap-16 sm:mt-9">
-        <div className="flex flex-col items-center justify-center gap-x-8 gap-y-16 sm:flex-row">
+        <div className="flex w-full min-w-0 flex-col items-center justify-center gap-x-8 gap-y-16 sm:flex-row">
           {meetingRoomPageEnabled && (
             <Button
               asChild
               size="2xl"
               shape="rounded"
               caps
+              wrap
               className="relative"
             >
               <Link href={`/${locale}/meeting-room`}>
@@ -87,6 +88,7 @@ export function LandingPageHeroSection({
             size="2xl"
             shape="rounded"
             caps
+            wrap
             className="relative"
           >
             <Link href={getCoworkReservationPath(locale)}>
@@ -105,7 +107,7 @@ export function LandingPageHeroSection({
         </div>
         <Link
           href={`/${locale}/contact`}
-          className="text-sm text-white/80 underline decoration-white/40 underline-offset-4 transition-colors hover:text-white hover:decoration-burned-orange focus-visible:text-white focus-visible:decoration-burned-orange"
+          className="max-w-full text-sm text-white/80 underline decoration-white/40 underline-offset-4 transition-colors hover:text-white hover:decoration-burned-orange focus-visible:text-white focus-visible:decoration-burned-orange @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word"
         >
           {m.landingHeroSecondaryCta({}, { locale })}
         </Link>
@@ -141,7 +143,7 @@ export function LandingPageHeroSection({
       ariaLabelledBy="landing-page-heading"
       background={<Background locale={locale} />}
       bottomSection={orangeMaskSection}
-      className="group relative isolate -mb-[calc(0.5*var(--hero-bottom-section-height))] min-h-dvh overflow-hidden bg-navy-blue pt-[calc(var(--site-header-height)+6rem)] text-white has-[[data-landing-page-sale-banner]]:pt-(--site-header-height)"
+      className="@container group relative isolate -mb-[calc(0.5*var(--hero-bottom-section-height))] min-h-dvh overflow-hidden bg-navy-blue pt-[calc(var(--site-header-height)+6rem)] text-white has-[[data-landing-page-sale-banner]]:pt-(--site-header-height)"
       id={overviewSectionId}
       saleBanner={saleBanner}
     >

@@ -18,7 +18,7 @@ export function AgentBookingHeroLink({
       {(opener) => (
         <GlassPillButton {...opener} className={className}>
           <Sparkle className="size-4.5 shrink-0 text-sunset-yellow" />
-          <span className="border-b border-sunset-yellow/60 text-balance transition-colors group-hover:border-sunset-yellow">
+          <span className="min-w-0 border-b border-sunset-yellow/60 text-balance transition-colors group-hover:border-sunset-yellow @max-[18rem]:hyphens-auto @max-[18rem]:wrap-anywhere">
             {m.agentBookingHeroLink({}, { locale })}
           </span>
         </GlassPillButton>

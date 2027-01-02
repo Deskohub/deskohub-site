@@ -81,12 +81,13 @@ export function AdministratorEntryMenuButton({
         tone="chilean-fire"
         size="xl"
         caps
+        wrap
         fullWidth
       >
         <Link href={entry.href} onClick={onNavigate}>
-          <ShieldCheck className="size-5" aria-hidden />
-          {entry.label}
-          <ArrowRight className="ml-auto size-5" aria-hidden />
+          <ShieldCheck className="size-5 shrink-0" aria-hidden />
+          <span className="min-w-0 break-words">{entry.label}</span>
+          <ArrowRight className="ml-auto size-5 shrink-0" aria-hidden />
         </Link>
       </Button>
     </AdministratorOnly>
