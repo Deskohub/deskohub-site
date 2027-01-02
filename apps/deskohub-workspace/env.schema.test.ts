@@ -1,42 +1,68 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { LogLevel, Predicate, Record } from "effect";
-import { workspaceClientEnvSchema } from "./client-env.schema";
-import { createWorkspaceEnv } from "./env";
+import { backendEnvSchema } from "@deskohub/workspace-backend/shared/env/workspace-server-env.schema";
 import {
-  createEnvironmentSchema,
-  workspaceServerEnvSchema,
-} from "./env.schema";
+  ConfigProvider,
+  Effect,
+  LogLevel,
+  Predicate,
+  Record,
+  Schema,
+} from "effect";
+import { workspaceClientEnvSchema } from "./client-env.schema";
+import { createWorkspaceEnv, type WorkspaceRuntimeEnv } from "./env";
+import { createEnvironmentSchema, websiteServerEnvSchema } from "./env.schema";
+import {
+  remainingBackendSettings,
+  requiredBackendSettings,
+} from "./remaining-backend-uses";
+import * as backends from "./shared/rpc/workspace-backend-preview.server";
 
-type WorkspaceRuntimeEnv = Parameters<typeof createWorkspaceEnv>[0];
 type WorkspaceEnvOverrides = Partial<WorkspaceRuntimeEnv>;
 
 const environmentFields = {
-  ...workspaceServerEnvSchema.fields,
+  ...backendEnvSchema.fields,
+  ...websiteServerEnvSchema.fields,
   ...workspaceClientEnvSchema.fields,
 };
 
-// The preloaded test environment plus synthetic Resend and PostHog email
-// secrets, which deployed environments require but the test process runs
-// without, is a valid baseline; each case overrides only the variables it is
-// about.
+/** Synthetic values production requires and the test process runs without. */
+const productionSettings: WorkspaceEnvOverrides = {
+  FIO_RECEIVING_ACCOUNTS: "synthetic-receiving-accounts",
+  POSTHOG_PERSON_PRIVACY_API_KEY: "synthetic-person-privacy-key",
+  WORKSPACE_API_ORIGIN: "https://api.workspace.deskohub.invalid",
+  WORKSPACE_FRONTEND_SERVICE_ACCOUNT: "synthetic-service-account",
+  WORKSPACE_GCP_PROJECT_NUMBER: "1",
+  WORKSPACE_WIF_POOL: "synthetic-pool",
+  WORKSPACE_WIF_PROVIDER: "synthetic-provider",
+  ...Record.map(
+    Record.filter(websiteServerEnvSchema.fields, (_field, name) =>
+      name.endsWith("_TRANSPORT")
+    ),
+    () => "rpc"
+  ),
+};
+
+// The preloaded test environment plus the synthetic values deployed
+// environments require but the test process runs without is a valid baseline;
+// each case overrides only the variables it is about.
 const workspaceRuntimeEnv = (
   overrides: WorkspaceEnvOverrides
 ): WorkspaceRuntimeEnv => ({
   ...Record.map(environmentFields, (_field, key) => process.env[key]),
   EMAIL_API_KEY: "re_test",
+  ...productionSettings,
   ...overrides,
 });
 
-const serverEnvironmentSchema = createEnvironmentSchema(
-  environmentFields,
-  true
-);
-
-const invalidVariables = (overrides: WorkspaceEnvOverrides) => {
-  const result = serverEnvironmentSchema["~standard"].validate(
-    workspaceRuntimeEnv(overrides)
-  );
+const invalidVariables = (
+  overrides: WorkspaceEnvOverrides,
+  { building = false }: { readonly building?: boolean } = {}
+) => {
+  const runtimeEnv = workspaceRuntimeEnv(overrides);
+  const result = Schema.toStandardSchemaV1(
+    createEnvironmentSchema({ building, stage: runtimeEnv.VERCEL_ENV })
+  )["~standard"].validate(runtimeEnv);
 
   if (result instanceof Promise) {
     throw new Error("Environment validation must be synchronous.");
@@ -84,16 +110,13 @@ describe("workspace environment schemas", () => {
     ).toEqual(["IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID"]);
   });
 
-  test("fails production closed when delivery or cron authentication is unconfigured", () => {
+  test("fails production closed when delivery is unconfigured", () => {
     expect(
       invalidVariables({ EMAIL_API_KEY: undefined, VERCEL_ENV: "production" })
     ).toEqual(["EMAIL_API_KEY"]);
     expect(
       invalidVariables({ EMAIL_API_KEY: "   ", VERCEL_ENV: "production" })
     ).toEqual(["EMAIL_API_KEY"]);
-    expect(
-      invalidVariables({ CRON_SECRET: undefined, VERCEL_ENV: "production" })
-    ).toEqual(["CRON_SECRET"]);
   });
 
   test("fails preview closed when email delivery is unconfigured", () => {
@@ -105,21 +128,19 @@ describe("workspace environment schemas", () => {
     ).toEqual(["EMAIL_API_KEY"]);
   });
 
-  test("keeps preview usable without cron or Better Auth secrets", () => {
+  test("keeps preview usable without Better Auth secrets", () => {
     expect(
       invalidVariables({
         BETTER_AUTH_SECRETS: undefined,
-        CRON_SECRET: undefined,
         VERCEL_ENV: "preview",
       })
     ).toEqual([]);
   });
 
-  test("keeps development usable without delivery, cron, or Better Auth secrets", () => {
+  test("keeps development usable without delivery or Better Auth secrets", () => {
     expect(
       invalidVariables({
         BETTER_AUTH_SECRETS: undefined,
-        CRON_SECRET: undefined,
         EMAIL_API_KEY: undefined,
         VERCEL_ENV: "development",
       })
@@ -490,10 +511,6 @@ describe("workspace environment schemas", () => {
         overrides: { EMAIL_API_KEY: "", VERCEL_ENV: "production" },
         expected: "Invalid email delivery configuration.",
       },
-      {
-        overrides: { CRON_SECRET: "", VERCEL_ENV: "production" },
-        expected: "Invalid production cron authentication configuration.",
-      },
     ];
 
     for (const { overrides, expected, neverEcho = [] } of cases) {
@@ -560,24 +577,6 @@ describe("deployment host environment", () => {
 
   test("a container host needs neither Vercel host", () => {
     expect(invalidVariables(containerHost)).toEqual([]);
-  });
-
-  test("a production container host needs no cron secret", () => {
-    expect(
-      invalidVariables({
-        ...containerHost,
-        VERCEL_ENV: "production",
-        CRON_SECRET: undefined,
-      })
-    ).not.toContain("CRON_SECRET");
-    expect(
-      invalidVariables({
-        ...containerHost,
-        WORKSPACE_RUNTIME_HOST: "vercel",
-        VERCEL_ENV: "production",
-        CRON_SECRET: undefined,
-      })
-    ).toContain("CRON_SECRET");
   });
 
   test("a container host requires its public origin and trusted client address header", () => {
@@ -656,4 +655,133 @@ describe("deployment host environment", () => {
       })
     ).toEqual(["WORKSPACE_DEPLOYMENT_STAGE"]);
   });
+});
+
+describe("settings by stage", () => {
+  const sharedOrWebsite = (name: string) =>
+    Object.hasOwn(websiteServerEnvSchema.fields, name);
+  const backendOnly = Record.keys(backendEnvSchema.fields).filter(
+    (name) => !sharedOrWebsite(name)
+  );
+  const isRemaining = (name: string) =>
+    [...remainingBackendSettings].some((remaining) => remaining === name);
+  const unset = (names: readonly string[]) =>
+    Record.fromIterableWith(names, (name) => [name, undefined]);
+
+  test("production starts with the website's contract and the remaining backend uses alone", () => {
+    const withheld = backendOnly.filter((name) => !isRemaining(name));
+
+    expect(withheld).not.toEqual([]);
+    expect(
+      invalidVariables({ VERCEL_ENV: "production", ...unset(withheld) })
+    ).toEqual([]);
+  });
+
+  test.each([...requiredBackendSettings])(
+    "production refuses to start, or to build, without %s",
+    (name) => {
+      for (const building of [true, false]) {
+        expect(
+          new Set(
+            invalidVariables(
+              { VERCEL_ENV: "production", [name]: undefined },
+              { building }
+            )
+          )
+        ).toEqual(new Set([name]));
+      }
+    }
+  );
+
+  test("production exposes no backend setting outside the remaining uses", () => {
+    const environment = createWorkspaceEnv(
+      workspaceRuntimeEnv({
+        VERCEL_ENV: "production",
+        RESEND_WEBHOOK_SECRET: "synthetic-webhook-secret",
+        // Half of a pair, and a malformed value: neither matters here.
+        GOOGLE_CLIENT_SECRET: "synthetic-google-secret",
+        REVIEW_ACCOUNT_CREDENTIALS: "not json",
+      })
+    );
+
+    expect(
+      backendOnly.filter((name) => !isRemaining(name) && name in environment)
+    ).toEqual([]);
+    expect(environment.DATABASE_URL).toBe(process.env.DATABASE_URL);
+  });
+
+  test("running production needs its backend connection, which the build never sees", () => {
+    for (const overrides of [
+      { WORKSPACE_API_ORIGIN: undefined },
+      { WORKSPACE_WIF_POOL: undefined },
+      { WORKSPACE_MOBILE_TRANSPORT: undefined },
+      { WORKSPACE_MOBILE_TRANSPORT: "local" },
+    ] satisfies readonly WorkspaceEnvOverrides[]) {
+      const production = { VERCEL_ENV: "production", ...overrides };
+
+      expect(invalidVariables(production)).toEqual(Record.keys(overrides));
+      expect(invalidVariables(production, { building: true })).toEqual([]);
+    }
+  });
+
+  test.each(["preview", "development"])(
+    "%s still requires the whole backend contract, and no backend connection",
+    (VERCEL_ENV) => {
+      for (const name of [
+        "DATABASE_URL",
+        "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
+        "RESEND_WEBHOOK_SECRET",
+      ]) {
+        expect(invalidVariables({ VERCEL_ENV, [name]: undefined })).toEqual([
+          name,
+        ]);
+      }
+      expect(
+        invalidVariables({
+          VERCEL_ENV,
+          ...unset(Record.keys(productionSettings)),
+        })
+      ).toEqual([]);
+    }
+  );
+
+  test("an unknown stage is held to the whole backend contract", () => {
+    expect(
+      invalidVariables({
+        VERCEL_ENV: undefined,
+        RESEND_WEBHOOK_SECRET: undefined,
+      })
+    ).toEqual(expect.arrayContaining(["RESEND_WEBHOOK_SECRET", "VERCEL_ENV"]));
+  });
+});
+
+test("the website's contract decides every part production serves from the backend", async () => {
+  const transports = Object.keys(websiteServerEnvSchema.fields).filter((name) =>
+    name.endsWith("_TRANSPORT")
+  );
+  const provider = ConfigProvider.fromUnknown({
+    VERCEL_ENV: "production",
+    ...Object.fromEntries(transports.map((name) => [name, "rpc"])),
+  });
+  const parts = Object.entries(backends).flatMap(([name, part]) =>
+    name.endsWith("Backend") && Effect.isEffect(part) ? [{ name, part }] : []
+  );
+
+  // A part whose setting the contract misses would stay in the website.
+  expect(parts).toHaveLength(transports.length);
+  expect(
+    await Promise.all(
+      parts.map(async ({ name, part }) => [
+        name,
+        await Effect.runPromise(
+          Effect.provideService(part, ConfigProvider.ConfigProvider, provider)
+        ),
+      ])
+    )
+  ).toEqual(
+    parts.map(({ name }) => [
+      name,
+      expect.objectContaining({ transport: "rpc" }),
+    ])
+  );
 });

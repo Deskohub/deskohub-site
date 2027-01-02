@@ -34,6 +34,8 @@ const isSourceModule = (file: string) =>
 export type RuntimeImportGraph = {
   /** Source modules the entry loads, itself included, relative to the root. */
   readonly modules: readonly string[];
+  /** The source modules each of them imports. */
+  readonly imports: ReadonlyMap<string, readonly string[]>;
   /** Installed package specifiers those modules import, not followed. */
   readonly packages: readonly string[];
 };
@@ -55,6 +57,7 @@ export const runtimeImportGraph = async (
 ): Promise<RuntimeImportGraph> => {
   const visited = new Set<string>();
   const modules = new Set<string>();
+  const importsByModule = new Map<string, readonly string[]>();
   const packages = new Set<string>();
   const pending = [entry].flat();
 
@@ -73,18 +76,22 @@ export const runtimeImportGraph = async (
     modules.add(file);
 
     const { imports } = transpiler.scan(sourceText);
+    const sourceImports = new Set<string>();
     for (const { path: specifier } of imports) {
       const resolved = resolveImport(specifier, file);
       if (resolved !== undefined && isSourceModule(resolved)) {
         pending.push(resolved);
+        sourceImports.add(relative(root, resolved));
       } else {
         packages.add(specifier);
       }
     }
+    importsByModule.set(relative(root, file), [...sourceImports].sort());
   }
 
   return {
     modules: [...modules].map((file) => relative(root, file)).sort(),
+    imports: importsByModule,
     packages: [...packages].sort(),
   };
 };

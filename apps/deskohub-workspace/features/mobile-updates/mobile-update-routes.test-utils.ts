@@ -36,7 +36,7 @@ export const resetMobileUpdatesSecrets = () => {
 
 mock.module("@/env", () => ({
   ...workspaceEnv,
-  env: new Proxy(workspaceEnv.env, {
+  backendEnv: new Proxy(workspaceEnv.backendEnv, {
     get: (target, key) => {
       if (unsetSecrets.has(key)) return undefined;
       if (key === "MOBILE_UPDATES_PUBLISH_TOKEN") {

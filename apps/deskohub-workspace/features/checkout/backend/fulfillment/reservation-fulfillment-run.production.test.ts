@@ -9,7 +9,7 @@ import {
 import { EmailDeliveryIdSchema } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect, Layer } from "effect";
-import { env, getAccountingDocumentSnapshotSecret } from "@/env";
+import { backendEnv, env, getAccountingDocumentSnapshotSecret } from "@/env";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import type { Locale } from "@/features/i18n";
@@ -32,6 +32,7 @@ mock.module("server-only", () => ({}));
 // delivery branch is exercised through a retroactive override of "@/env" that
 // only replaces VERCEL_ENV and delegates every other field to the real env.
 mock.module("@/env", () => ({
+  backendEnv,
   env: new Proxy(env, {
     get: (target, key) =>
       key === "VERCEL_ENV" ? "production" : Reflect.get(target, key),

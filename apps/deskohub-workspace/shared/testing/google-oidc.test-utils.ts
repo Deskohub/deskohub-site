@@ -3,7 +3,7 @@ import type { GoogleInvoker } from "@deskohub/google-oidc";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Predicate } from "effect";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import type { env } from "@/env";
+import type { backendEnv } from "@/env";
 
 /** Synthetic invokers with the distinct accounts and audiences infra declares. */
 export const tasksInvoker: GoogleInvoker = {
@@ -24,26 +24,32 @@ export const googleInvokerSettings = {
 };
 
 type WorkerHostSettings = {
-  readonly [Key in keyof typeof env]?: (typeof env)[Key] | undefined;
+  readonly [Key in keyof typeof backendEnv]?:
+    | (typeof backendEnv)[Key]
+    | undefined;
 };
 
 /**
- * Overrides the settings `env` reads with `initial`, for a test of a worker
+ * Overrides the settings `env` and `backendEnv` read with `initial`, for a test of a worker
  * route. Call it before importing the modules under test; the returned
  * function replaces the overrides.
  */
 export const mockWorkerHost = async (initial: WorkerHostSettings) => {
   let host = initial;
   const envModule = await import("@/env");
-  mock.module("@/env", () => ({
-    ...envModule,
-    env: new Proxy(envModule.env, {
+  const withHost = <Environment extends object>(environment: Environment) =>
+    new Proxy(environment, {
       get: (target, key) =>
         Object.hasOwn(host, key)
           ? Reflect.get(host, key)
           : Reflect.get(target, key),
-    }),
-  }));
+    });
+  const mocked = {
+    ...envModule,
+    backendEnv: withHost(envModule.backendEnv),
+    env: withHost(envModule.env),
+  };
+  mock.module("@/env", () => mocked);
   return (next: WorkerHostSettings) => {
     host = next;
   };

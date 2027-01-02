@@ -1,11 +1,13 @@
+import { createWorkspaceEnv as createHostEnv } from "@deskohub/workspace-backend/shared/env/workspace-env";
+import type { backendEnvSchema } from "@deskohub/workspace-backend/shared/env/workspace-server-env.schema";
+import { Schema } from "effect";
+import type { workspaceClientEnvSchema } from "./client-env.schema";
 import {
-  createWorkspaceEnv as createHostEnv,
-  type WorkspaceRuntimeEnv,
-} from "@deskohub/workspace-backend/shared/env/workspace-env";
-import {
-  type PostHogFeatureFlagKey,
-  postHogFeatureFlags,
-} from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+  type BackendEnv,
+  createEnvironmentSchema,
+  type WebsiteEnv,
+  type websiteServerEnvSchema,
+} from "./env.schema";
 import { selectDeploymentStageSetting } from "./shared/deployment/deployment-stage-setting.js";
 
 // Next only transforms statically named environment accesses. Key rotation is
@@ -20,22 +22,38 @@ const accountingDocumentSnapshotSecrets: Readonly<
 // The Vercel stage identifies its host even when Workspace sets another stage.
 export const vercelHostStage = process.env.VERCEL_ENV;
 
+/** Every variable the website reads, as raw strings. */
+export type WorkspaceRuntimeEnv = Readonly<
+  Record<
+    | keyof typeof backendEnvSchema.fields
+    | keyof typeof websiteServerEnvSchema.fields
+    | keyof typeof workspaceClientEnvSchema.fields,
+    string | undefined
+  >
+>;
+
 /**
- * Validates a runtime environment, reporting failures without echoing
- * configured values. `env` below supplies the statically named
- * `process.env` reads that Next requires.
+ * Validates a runtime environment for its deployment stage, reporting failures
+ * without echoing configured values.
  */
 export const createWorkspaceEnv = (
-  runtimeEnv: WorkspaceRuntimeEnv<PostHogFeatureFlagKey>
-) => createHostEnv({ featureFlagKeys: postHogFeatureFlags.keys, runtimeEnv });
+  runtimeEnv: WorkspaceRuntimeEnv,
+  { building = false }: { readonly building?: boolean } = {}
+) =>
+  createHostEnv({
+    environmentSchema: Schema.toStandardSchemaV1(
+      createEnvironmentSchema({ building, stage: runtimeEnv.VERCEL_ENV })
+    ),
+    runtimeEnv,
+  });
 
-export const env = createWorkspaceEnv({
+// The statically named `process.env` reads that Next requires.
+const runtimeEnv: WorkspaceRuntimeEnv = {
   ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID:
     process.env.ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID,
   CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY,
   CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET,
   DATABASE_URL: process.env.DATABASE_URL,
-  DATABASE_URL_UNPOOLED: process.env.DATABASE_URL_UNPOOLED,
   BETTER_AUTH_SECRETS: process.env.BETTER_AUTH_SECRETS,
   DOTYPOS_API_TIMEOUT: process.env.DOTYPOS_API_TIMEOUT,
   DOTYPOS_API_URL: process.env.DOTYPOS_API_URL,
@@ -73,10 +91,7 @@ export const env = createWorkspaceEnv({
   ANDROID_DEBUG_SIGNING_CERT_SHA256:
     process.env.ANDROID_DEBUG_SIGNING_CERT_SHA256,
   CHECKOUT_PAY_STATE_KEYS: process.env.CHECKOUT_PAY_STATE_KEYS,
-  CHECKOUT_RETURN_STATE_TOKEN_SECRET:
-    process.env.CHECKOUT_RETURN_STATE_TOKEN_SECRET,
   RESERVATION_ACCESS_TOKEN_SECRET: process.env.RESERVATION_ACCESS_TOKEN_SECRET,
-  CRON_SECRET: process.env.CRON_SECRET,
   ANALYTICS_WAREHOUSE_SOURCE_TOKEN:
     process.env.ANALYTICS_WAREHOUSE_SOURCE_TOKEN,
   MOBILE_UPDATES_PUBLISH_TOKEN: process.env.MOBILE_UPDATES_PUBLISH_TOKEN,
@@ -141,6 +156,40 @@ export const env = createWorkspaceEnv({
   WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER:
     process.env.WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER,
   WORKSPACE_WEBHOOKS_ORIGIN: process.env.WORKSPACE_WEBHOOKS_ORIGIN,
+  WORKSPACE_ACCOUNT_TRANSPORT: process.env.WORKSPACE_ACCOUNT_TRANSPORT,
+  WORKSPACE_ADMIN_API_TRANSPORT: process.env.WORKSPACE_ADMIN_API_TRANSPORT,
+  WORKSPACE_ADMIN_TRANSPORT: process.env.WORKSPACE_ADMIN_TRANSPORT,
+  WORKSPACE_AGENT_TOOLS_TRANSPORT: process.env.WORKSPACE_AGENT_TOOLS_TRANSPORT,
+  WORKSPACE_API_ORIGIN: process.env.WORKSPACE_API_ORIGIN,
+  WORKSPACE_AUTH_TRANSPORT: process.env.WORKSPACE_AUTH_TRANSPORT,
+  WORKSPACE_AVATAR_TRANSPORT: process.env.WORKSPACE_AVATAR_TRANSPORT,
+  WORKSPACE_CAPABILITIES_TRANSPORT:
+    process.env.WORKSPACE_CAPABILITIES_TRANSPORT,
+  WORKSPACE_CHECKOUT_TRANSPORT: process.env.WORKSPACE_CHECKOUT_TRANSPORT,
+  WORKSPACE_CONTACT_TRANSPORT: process.env.WORKSPACE_CONTACT_TRANSPORT,
+  WORKSPACE_CUSTOMER_API_TRANSPORT:
+    process.env.WORKSPACE_CUSTOMER_API_TRANSPORT,
+  WORKSPACE_EMAIL_PREFERENCES_TRANSPORT:
+    process.env.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT,
+  WORKSPACE_FRONTEND_SERVICE_ACCOUNT:
+    process.env.WORKSPACE_FRONTEND_SERVICE_ACCOUNT,
+  WORKSPACE_GALLERY_TRANSPORT: process.env.WORKSPACE_GALLERY_TRANSPORT,
+  WORKSPACE_GCP_PROJECT_NUMBER: process.env.WORKSPACE_GCP_PROJECT_NUMBER,
+  WORKSPACE_LEGAL_TRANSPORT: process.env.WORKSPACE_LEGAL_TRANSPORT,
+  WORKSPACE_MOBILE_TRANSPORT: process.env.WORKSPACE_MOBILE_TRANSPORT,
+  WORKSPACE_PASSES_TRANSPORT: process.env.WORKSPACE_PASSES_TRANSPORT,
+  WORKSPACE_POST_ORDER_INVOICE_TRANSPORT:
+    process.env.WORKSPACE_POST_ORDER_INVOICE_TRANSPORT,
+  WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT:
+    process.env.WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT,
+  WORKSPACE_REFERRALS_TRANSPORT: process.env.WORKSPACE_REFERRALS_TRANSPORT,
+  WORKSPACE_RESERVATION_INVITEES_TRANSPORT:
+    process.env.WORKSPACE_RESERVATION_INVITEES_TRANSPORT,
+  WORKSPACE_RESERVATION_READS_TRANSPORT:
+    process.env.WORKSPACE_RESERVATION_READS_TRANSPORT,
+  WORKSPACE_WEB_MCP_TRANSPORT: process.env.WORKSPACE_WEB_MCP_TRANSPORT,
+  WORKSPACE_WIF_POOL: process.env.WORKSPACE_WIF_POOL,
+  WORKSPACE_WIF_PROVIDER: process.env.WORKSPACE_WIF_PROVIDER,
   NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:
     process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
   NEXT_PUBLIC_GTM_ID: process.env.NEXT_PUBLIC_GTM_ID,
@@ -153,7 +202,40 @@ export const env = createWorkspaceEnv({
       process.env.NEXT_PUBLIC_WORKSPACE_DEPLOYMENT_STAGE,
     VERCEL_ENV: process.env.NEXT_PUBLIC_VERCEL_ENV,
   }),
+};
+
+const workspaceEnv = createWorkspaceEnv(runtimeEnv, {
+  // Next sets its phase for the whole build, its workers included.
+  building: process.env.NEXT_PHASE === "phase-production-build",
 });
+
+/** The website's own settings. */
+export const env: WebsiteEnv = workspaceEnv;
+
+/**
+ * The backend's settings, for backend code that still runs in the website. In
+ * production only those `remaining-backend-uses.ts` names are here.
+ */
+export const backendEnv: BackendEnv = workspaceEnv;
+
+/**
+ * Secrets no code reads, which the Secrets page lists while a deployment still
+ * holds them.
+ */
+const unreadSecrets = {
+  CHECKOUT_RETURN_STATE_TOKEN_SECRET:
+    process.env.CHECKOUT_RETURN_STATE_TOKEN_SECRET,
+  CRON_SECRET: process.env.CRON_SECRET,
+  DATABASE_URL_UNPOOLED: process.env.DATABASE_URL_UNPOOLED,
+};
+
+/**
+ * A setting as this deployment holds it, whether or not the website needs it.
+ * Only the Secrets page asks; other code reads `env` or `backendEnv`.
+ */
+export const readConfiguredSetting = (
+  name: keyof WorkspaceRuntimeEnv | keyof typeof unreadSecrets
+): string | undefined => ({ ...runtimeEnv, ...unreadSecrets })[name];
 
 export const getAccountingDocumentSnapshotSecret = (keyId: string) =>
   accountingDocumentSnapshotSecrets[keyId];

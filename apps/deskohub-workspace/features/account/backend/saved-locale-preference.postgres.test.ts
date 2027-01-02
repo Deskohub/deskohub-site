@@ -7,7 +7,7 @@ import { findSavedLocalePreference } from "@deskohub/workspace-backend/features/
 import { Effect } from "effect";
 import { makeAuthDatabase } from "@/db/auth-database-client";
 import { drizzleAuthTables } from "@/db/schema/auth";
-import { env } from "@/env";
+import { backendEnv } from "@/env";
 import {
   connectWorkspacePostgresTestDatabase,
   requireTestDatabase,
@@ -142,7 +142,7 @@ describe.skipIf(!testDatabase)(
         findSavedLocalePreference.pipe(
           Effect.provide(
             CustomerAuthentication.fromEnvironment({
-              readBetterAuthSecretsRaw: () => env.BETTER_AUTH_SECRETS,
+              readBetterAuthSecretsRaw: () => backendEnv.BETTER_AUTH_SECRETS,
               readCurrentSession: makeAuthoritySessionRead({
                 requestHeaders: Effect.sync(
                   () => new Headers({ host: HOST, cookie })

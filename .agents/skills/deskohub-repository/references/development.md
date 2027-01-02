@@ -101,3 +101,14 @@ When combining branches needs conflict resolution, inspect each conflict and dec
 - Workspace and Boardgame Bar each own a `.env.example`. Copy it to the app-local ignored env file. Keep developer-only values in ignored local overrides.
 - Keep Vercel-synced values in the matching ignored `.env.<environment>.local`, not `.env.local`.
 - Never commit real env files or print credential values. Load `deskohub-workspace-operations` before you use production integration access.
+
+## Workspace settings
+
+The website and the backend each have a contract. `websiteServerEnvSchema` (`apps/deskohub-workspace/env.schema.ts`) lists what the website itself needs: public settings, its connection to the backend, flag evaluation, logging and the host's own. `backendEnvSchema` (`packages/workspace-backend/src/shared/env`) lists what backend code needs.
+
+- Read a website setting from `env` and a backend setting from `backendEnv`, both in `apps/deskohub-workspace/env.ts`. In production `backendEnv` holds only the settings `apps/deskohub-workspace/remaining-backend-uses.ts` names, so TypeScript marks every other one as possibly missing.
+- Each entry in `remaining-backend-uses.ts` is work the production website still does with backend settings. Production startup and the production build refuse a missing one. When a change moves that work to the backend, delete its entry in the same change. Delete a variable from production Vercel only after the release that no longer names it is verified and no rollback to an older one is planned, because an older release still requires it.
+- Production also requires the backend connection and `rpc` for every `WORKSPACE_*_TRANSPORT`. Turbo passes the build none of these, so the build skips that check and a page it prerenders runs the backend code locally. The deployment checks them when it starts.
+- Previews, E2E and local development run backend code inside the website, so they need both contracts.
+- `backend-settings.repository-wide.test.ts` fails when the website's contract gains a backend credential, when code the website can load names a backend setting outside the remaining uses, and when an entry outlives its code. Code that production can load but never runs goes in the test's `unneededInProduction`, with the reason.
+- A new backend setting goes in `backendEnvSchema`, in `env.ts` for previews, and in [the settings the release requires](../../deskohub-workspace-operations/references/database-and-releases.md#backend-settings-the-release-requires).

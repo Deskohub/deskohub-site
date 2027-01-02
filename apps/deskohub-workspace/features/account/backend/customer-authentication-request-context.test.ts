@@ -13,7 +13,7 @@ mock.module("next/headers", () => ({
   headers: ambientHeaders,
 }));
 mock.module("@/env", () => ({
-  env: {
+  backendEnv: {
     BETTER_AUTH_SECRETS: "1:test-only-strong-secret-value-9f2c7a41b8e6d530417c",
   },
 }));

@@ -20,8 +20,8 @@
 Configure a Google web OAuth client for the exact public origin. Register
 `https://workspace.deskohub.cz/api/auth/callback/google` for production.
 Supply `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` together to the runtime
-serving Better Auth. On Vercel, use the Workspace project's server environment.
-For Cloud Run auth, bind `workspace-google-client-secret` in Secret Manager
+serving Better Auth. Production signs in on Cloud Run, so production Vercel needs
+neither; previews use the Workspace project's Preview environment. For Cloud Run, bind `workspace-google-client-secret` in Secret Manager
 and set the production deployment variables `GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION`
 and `GOOGLE_CLIENT_ID` together. The production release requires both, so
 leaving one out stops it. To turn Google off in production, mark both `absent`,
@@ -284,7 +284,7 @@ Keep these settings unless a reviewed decision changes them:
 
 Better Auth only removes expired rows when a later request happens to touch
 them. The daily `auth-cleanup` cron (scheduled by Cloud Scheduler in `schedule-contracts.ts`, authorized
-with `CRON_SECRET`) deletes expired sessions and verifications, rate-limit
+by its Google-signed identity token) deletes expired sessions and verifications, rate-limit
 rows older than the longest configured window, and expired agent access
 tokens, refresh tokens, and client-assertion records, and clears agent
 refresh replay copies whose reuse window has passed, using plain set-based

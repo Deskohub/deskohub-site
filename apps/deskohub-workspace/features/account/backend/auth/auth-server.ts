@@ -15,7 +15,7 @@ import { Effect, type Layer, Match } from "effect";
 import { makeAuthDatabase } from "@/db/auth-database-client";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { drizzleAuthTables } from "@/db/schema/auth";
-import { env } from "@/env";
+import { backendEnv, env } from "@/env";
 import { CustomerAccountDeletionService } from "@/features/account/backend/customer-account-deletion";
 import type { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import { mirrorDeviceAnalyticsConsent } from "@/features/legal/backend/analytics-consent-mirror";
@@ -155,7 +155,7 @@ const makeWorkspaceMagicLinkDelivery = () =>
   );
 
 /** Better Auth's pool, opened once per process when this module loads. */
-const authDatabasePool = openAuthDatabasePool(env.DATABASE_URL);
+const authDatabasePool = openAuthDatabasePool(backendEnv.DATABASE_URL);
 
 export const makeWorkspaceAuthDatabase = () =>
   drizzleAdapter(makeAuthDatabase(authDatabasePool), {

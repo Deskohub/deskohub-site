@@ -1,20 +1,15 @@
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
 import { dotyposApiTimeoutDefaultMilliseconds } from "@deskohub/dotypos/api-timeout";
 import { igloohomeApiTimeoutMaximumMilliseconds } from "@deskohub/igloohome/config";
-import { signingCertificateFingerprintSchema } from "@deskohub/workspace-domain/features/account/native-app";
 import { MobileUpdatePublishToken } from "@deskohub/workspace-domain/features/mobile/mobile-update-publish-token";
 import { deploymentStageSchema } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import {
   runtimeHostSchema,
   serviceRoleSchema,
 } from "@deskohub/workspace-domain/shared/deployment/runtime-host";
-import { trustedClientAddressHeaderSchema } from "@deskohub/workspace-domain/shared/deployment/trusted-client-address";
 import {
   optionalStringSchema,
-  optionalUrlEnvSchema,
-  postHogBrowserEnvironmentCheck,
   toEnvSchema,
-  type workspaceClientEnvSchema,
 } from "@deskohub/workspace-domain/shared/env/client-env.schema";
 import { urlStringSchema } from "@deskohub/workspace-domain/shared/utils/url-schema";
 import {
@@ -32,12 +27,6 @@ import {
   vercelEnvironmentSchema,
 } from "./feature-flag-overrides.schema";
 
-const mobileMinimumVersionSchema = toEnvSchema(
-  Schema.FiniteFromString.check(Schema.isInt())
-    .check(Schema.isGreaterThanOrEqualTo(0))
-    .check(Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER))
-    .pipe(Schema.withDecodingDefaultType(Effect.succeed(0)))
-);
 const nonEmptyStringSchema = toEnvSchema(Schema.NonEmptyString);
 const urlEnvSchema = toEnvSchema(urlStringSchema);
 
@@ -51,26 +40,11 @@ const optionalEmailAddressSchema = toEnvSchema(
   )
 );
 
-const igloohomeProductionEnvironmentCheck = Schema.makeFilter<{
-  readonly VERCEL_ENV: "production" | "preview" | "development";
-  readonly IGLOOHOME_CLIENT_ID?: string | undefined;
-  readonly IGLOOHOME_CLIENT_SECRET?: string | undefined;
-}>((environment) => {
-  if (environment.VERCEL_ENV !== "production") return undefined;
-
-  return (["IGLOOHOME_CLIENT_ID", "IGLOOHOME_CLIENT_SECRET"] as const).flatMap(
-    (key) =>
-      environment[key] === undefined
-        ? [{ path: [key], issue: `${key} is required in production.` }]
-        : []
-  );
-});
-
 const isBlank = (value: string | undefined): boolean =>
   value === undefined || value.trim() === "";
 
 /** An origin alone: scheme, host and port, with no path, query or fragment. */
-const originSchema = urlStringSchema.check(
+export const originSchema = urlStringSchema.check(
   Schema.makeFilter(
     (value) => URL.canParse(value) && new URL(value).origin === value,
     { expected: "an origin such as https://workspace.example, without a path" }
@@ -84,49 +58,6 @@ export const httpsOriginSchema = originSchema.check(
     { expected: "an https origin" }
   )
 );
-
-/**
- * Vercel supplies the deployment and production hosts. A container host has
- * neither, so it must name its public origin and the header its trusted
- * ingress sets to the client address; without that header no forwarded
- * address is trusted at all.
- */
-const deploymentHostEnvironmentCheck = Schema.makeFilter<{
-  readonly WORKSPACE_RUNTIME_HOST?: "vercel" | "container" | undefined;
-  readonly WORKSPACE_PUBLIC_ORIGIN?: string | undefined;
-  readonly WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER?: string | undefined;
-  readonly VERCEL_URL?: string | undefined;
-  readonly VERCEL_PROJECT_PRODUCTION_URL?: string | undefined;
-}>((environment) => {
-  if (environment.WORKSPACE_RUNTIME_HOST === "container") {
-    return [
-      ...(environment.WORKSPACE_PUBLIC_ORIGIN
-        ? []
-        : [
-            {
-              path: ["WORKSPACE_PUBLIC_ORIGIN"],
-              issue: "A container deployment requires its public origin.",
-            },
-          ]),
-      ...(environment.WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER
-        ? []
-        : [
-            {
-              path: ["WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER"],
-              issue:
-                "A container deployment requires the client address header its ingress sets.",
-            },
-          ]),
-    ];
-  }
-  if (environment.WORKSPACE_PUBLIC_ORIGIN) return undefined;
-  return (["VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"] as const)
-    .filter((key) => !environment[key])
-    .map((key) => ({
-      path: [key],
-      issue: "Required unless WORKSPACE_PUBLIC_ORIGIN names the public origin.",
-    }));
-});
 
 const paymentProviderEnvironmentCheck = Schema.makeFilter<{
   readonly WORKSPACE_PAYMENT_PROVIDER?:
@@ -154,60 +85,44 @@ const paymentProviderEnvironmentCheck = Schema.makeFilter<{
 });
 
 /**
- * Deployed environments must never serve a release whose account email
- * delivery is unconfigured: without a Resend key every message, including
- * magic links, is only logged. Production on Vercel must also never leave
- * cleanup jobs publicly invokable without cron authentication; a container
- * host authenticates Cloud Scheduler's OIDC token instead of the cron secret.
- * Development and test environments stay usable without these secrets.
+ * Without a Resend key every message, magic links included, is only logged, so
+ * a preview needs one. Development and test environments stay usable without.
  */
-const accountOperationsEnvironmentCheck = Schema.makeFilter<{
+const emailDeliveryPreviewEnvironmentCheck = Schema.makeFilter<{
   readonly VERCEL_ENV: "production" | "preview" | "development";
-  readonly WORKSPACE_RUNTIME_HOST?: "vercel" | "container" | undefined;
   readonly EMAIL_API_KEY?: string | undefined;
-  readonly CRON_SECRET?: string | undefined;
-}>((environment) => {
-  if (environment.VERCEL_ENV === "development") return undefined;
-
-  const requirements: readonly (readonly [
-    "EMAIL_API_KEY" | "CRON_SECRET",
-    string,
-  ])[] = [
-    ["EMAIL_API_KEY", "EMAIL_API_KEY is required in production and preview."],
-    ...(environment.VERCEL_ENV === "production" &&
-    environment.WORKSPACE_RUNTIME_HOST !== "container"
-      ? [["CRON_SECRET", "CRON_SECRET is required in production."] as const]
-      : []),
-  ];
-
-  return requirements.flatMap(([key, issue]) =>
-    isBlank(environment[key]) ? [{ path: [key], issue }] : []
-  );
-});
+}>((environment) =>
+  environment.VERCEL_ENV === "preview" && isBlank(environment.EMAIL_API_KEY)
+    ? [
+        {
+          path: ["EMAIL_API_KEY"],
+          issue: "EMAIL_API_KEY is required in preview.",
+        },
+      ]
+    : undefined
+);
 
 /**
  * Production must never serve a release whose account authentication cannot
  * bootstrap. The account-owned secrets parser is the authority for the
- * versioned, duplicate-free, strong-secret contract; environments outside
- * production may omit the variable entirely.
+ * versioned, duplicate-free, strong-secret contract.
  */
 const betterAuthSecretsProductionEnvironmentCheck = Schema.makeFilter<{
   readonly VERCEL_ENV: "production" | "preview" | "development";
   readonly BETTER_AUTH_SECRETS?: string | undefined;
-}>((environment) => {
-  if (environment.VERCEL_ENV !== "production") return undefined;
-
-  return parseBetterAuthSecrets(environment.BETTER_AUTH_SECRETS).kind ===
-    "valid"
-    ? undefined
-    : [
+}>((environment) =>
+  environment.VERCEL_ENV === "production" &&
+  !isBlank(environment.BETTER_AUTH_SECRETS) &&
+  parseBetterAuthSecrets(environment.BETTER_AUTH_SECRETS).kind !== "valid"
+    ? [
         {
           path: ["BETTER_AUTH_SECRETS"],
           issue:
             "BETTER_AUTH_SECRETS must contain valid versioned secrets in production.",
         },
-      ];
-});
+      ]
+    : undefined
+);
 
 /**
  * Google sign-in needs its OAuth client ID and secret together; one without
@@ -301,10 +216,12 @@ export const nexiEnvSchema = Schema.Struct({
 });
 
 /**
- * Builds the Workspace environment schemas for a feature flag contract, whose
- * keys the owning application supplies because it generates the contract.
+ * Every setting the backend's code reads, for a feature flag contract whose
+ * keys the owning application supplies because it generates the contract. The
+ * backend reads each one lazily through `Config`; a host that runs backend
+ * code inside another application validates them together at startup.
  */
-export const createWorkspaceEnvSchemas = <const Key extends string>(
+export const createBackendEnvSchema = <const Key extends string>(
   featureFlagKeys: readonly Key[]
 ) => {
   const {
@@ -312,14 +229,13 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     postHogFeatureFlagOverridesSchema,
   } = createFeatureFlagOverridesSchemas(featureFlagKeys);
 
-  const workspaceServerEnvSchema = Schema.Struct({
+  const backendEnvSchema = Schema.Struct({
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: toEnvSchema(
       Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{2,31}$/))
     ),
     CLOUDINARY_API_KEY: nonEmptyStringSchema,
     CLOUDINARY_API_SECRET: nonEmptyStringSchema,
     DATABASE_URL: urlEnvSchema,
-    DATABASE_URL_UNPOOLED: optionalUrlEnvSchema,
     BETTER_AUTH_SECRETS: toEnvSchema(Schema.optional(Schema.NonEmptyString)),
     ...dotyposEnvSchema.fields,
     EMAIL_API_KEY: optionalStringSchema,
@@ -327,7 +243,6 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     EMAIL_CAMPAIGN_FROM: optionalEmailAddressSchema,
     EMAIL_CAMPAIGN_REPLY_TO: optionalEmailAddressSchema,
     ...googleCalendarEnvSchema.fields,
-    GITHUB_STEP_SUMMARY: optionalStringSchema,
     ...igloohomeEnvSchema.fields,
     IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: nonEmptyStringSchema,
     RESEND_WEBHOOK_SECRET: nonEmptyStringSchema,
@@ -337,33 +252,15 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     // neither, Google sign-in is off.
     GOOGLE_CLIENT_ID: optionalNonEmptyStringSchema,
     GOOGLE_CLIENT_SECRET: optionalNonEmptyStringSchema,
-    // The Apple Developer team of the native app. Without it the site serves
-    // no `/.well-known/apple-app-site-association`.
-    APPLE_TEAM_ID: toEnvSchema(
-      Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Z0-9]{10}$/)))
-    ),
-    // SHA-256 fingerprint of a debug signing certificate whose app builds may
-    // use passkeys in local development only.
-    ANDROID_DEBUG_SIGNING_CERT_SHA256: toEnvSchema(
-      Schema.optional(signingCertificateFingerprintSchema)
-    ),
     CHECKOUT_PAY_STATE_KEYS: nonEmptyStringSchema,
-    CHECKOUT_RETURN_STATE_TOKEN_SECRET: toEnvSchema(
-      Schema.optional(Schema.String.check(Schema.isMinLength(32)))
-    ),
     RESERVATION_ACCESS_TOKEN_SECRET: toEnvSchema(
       Schema.optional(Schema.String.check(Schema.isMinLength(32)))
     ),
-    CRON_SECRET: toEnvSchema(Schema.optional(Schema.NonEmptyString)),
     ...analyticsWarehouseEnvSchema.fields,
     // Bearer token the release pipeline presents to publish mobile app updates.
     MOBILE_UPDATES_PUBLISH_TOKEN: toEnvSchema(
       Schema.optional(MobileUpdatePublishToken)
     ),
-    // Compatibility floors default to zero so existing clients remain
-    // supported until a deployment deliberately configures a minimum.
-    MOBILE_MIN_SUPPORTED_VERSION_CODE: mobileMinimumVersionSchema,
-    MOBILE_MIN_SUPPORTED_JS_API_VERSION: mobileMinimumVersionSchema,
     // PEM RSA key that signs mobile update manifests; the app embeds its
     // certificate, features/mobile-updates/code-signing-certificate.pem.
     MOBILE_UPDATES_SIGNING_PRIVATE_KEY: toEnvSchema(
@@ -375,12 +272,6 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     ),
     ...nexiEnvSchema.fields,
     FIO_RECEIVING_ACCOUNTS: toEnvSchema(Schema.optional(Schema.String)),
-    // The ChatGPT app directory's domain verification token, served at
-    // `/.well-known/openai-apps-challenge`. Trimmed so a pasted line break
-    // doesn't change the served token.
-    OPENAI_APPS_CHALLENGE_TOKEN: toEnvSchema(
-      Schema.optional(Schema.Trim.check(Schema.isNonEmpty()))
-    ),
     POSTHOG_SERVICE_NAME: toEnvSchema(
       Schema.NonEmptyString.pipe(
         Schema.withDecodingDefaultType(Effect.succeed("deskohub-workspace"))
@@ -414,10 +305,8 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     ),
     POSTHOG_PERSON_PRIVACY_API_KEY: optionalNonEmptyStringSchema,
     POSTHOG_PROJECT_ID: toEnvSchema(Schema.optional(PostHogProjectId)),
-    PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: optionalStringSchema,
     // Cloud Run's revision name, which identifies a container rollout.
     K_REVISION: optionalNonEmptyStringSchema,
-    VERCEL_BRANCH_URL: optionalStringSchema,
     VERCEL_DEPLOYMENT_ID: optionalNonEmptyStringSchema,
     // The deployment stage. `env.ts` resolves it from WORKSPACE_DEPLOYMENT_STAGE
     // where a host sets that, else from Vercel's VERCEL_ENV.
@@ -426,14 +315,11 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     VERCEL_AUTOMATION_BYPASS_SECRET: optionalStringSchema,
     VERCEL_PROJECT_PRODUCTION_URL: optionalNonEmptyStringSchema,
     VERCEL_URL: optionalNonEmptyStringSchema,
-    // Read by `next.config.mjs` at build time for the `Origin-Trial` header.
-    WEBMCP_ORIGIN_TRIAL_TOKENS: optionalNonEmptyStringSchema,
     // Overrides the Vercel-derived deployment identity on another host.
     WORKSPACE_DEPLOYMENT_ID: optionalNonEmptyStringSchema,
     WORKSPACE_DEPLOYMENT_STAGE: toEnvSchema(
       Schema.optional(deploymentStageSchema)
     ),
-    WORKSPACE_E2E_BASE_URL: optionalUrlEnvSchema,
     // The least severe level Workspace server runs log, as an Effect log level
     // name ("All", "Fatal", "Error", "Warn", "Info", "Debug", "Trace", "None").
     // Unset, production logs from Info and every other deployment from Debug.
@@ -451,7 +337,6 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     // The public webhooks service, where new payment sessions send their
     // provider notifications instead of the website.
     WORKSPACE_WEBHOOKS_ORIGIN: toEnvSchema(Schema.optional(httpsOriginSchema)),
-    WORKSPACE_CACHE_INVALIDATORS: optionalNonEmptyStringSchema,
     WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: toEnvSchema(
       Schema.optional(originSchema)
     ),
@@ -470,47 +355,17 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     WORKSPACE_TASKS_PROJECT_ID: optionalNonEmptyStringSchema,
     WORKSPACE_TASKS_AUDIENCE: toEnvSchema(Schema.optional(urlStringSchema)),
     WORKSPACE_TASKS_INVOKER_EMAIL: optionalEmailAddressSchema,
-    // The lowercase header the trusted ingress sets to the client address on a
-    // container host. Unset, only Vercel's own header is trusted, on Vercel.
-    WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER: toEnvSchema(
-      Schema.optional(trustedClientAddressHeaderSchema)
-    ),
-  }).check(
-    deploymentHostEnvironmentCheck,
-    postHogFeatureFlagOverridesEnvironmentCheck,
-    igloohomeProductionEnvironmentCheck,
-    accountOperationsEnvironmentCheck,
-    betterAuthSecretsProductionEnvironmentCheck,
-    googleSignInEnvironmentCheck,
-    paymentProviderEnvironmentCheck
-  );
+  });
 
-  /**
-   * T3 Env normally validates the field dictionary, which cannot retain checks
-   * that depend on multiple fields. Compose its final schema here so server-only
-   * deployment checks run without coupling them to `env.ts`.
-   */
-  const createEnvironmentSchema = (
-    fields: typeof workspaceServerEnvSchema.fields &
-      typeof workspaceClientEnvSchema.fields,
-    isServer: boolean
-  ) => {
-    const schema = Schema.Struct(fields).check(postHogBrowserEnvironmentCheck);
-
-    return Schema.toStandardSchemaV1(
-      isServer
-        ? schema.check(
-            deploymentHostEnvironmentCheck,
-            postHogFeatureFlagOverridesEnvironmentCheck,
-            igloohomeProductionEnvironmentCheck,
-            accountOperationsEnvironmentCheck,
-            betterAuthSecretsProductionEnvironmentCheck,
-            googleSignInEnvironmentCheck,
-            paymentProviderEnvironmentCheck
-          )
-        : schema
-    );
+  return {
+    backendEnvSchema,
+    /** The rules across settings, wherever backend code runs. */
+    backendEnvironmentChecks: {
+      emailDeliveryPreview: emailDeliveryPreviewEnvironmentCheck,
+      betterAuthSecretsProduction: betterAuthSecretsProductionEnvironmentCheck,
+      googleSignIn: googleSignInEnvironmentCheck,
+      paymentProvider: paymentProviderEnvironmentCheck,
+      featureFlagOverrides: postHogFeatureFlagOverridesEnvironmentCheck,
+    },
   };
-
-  return { createEnvironmentSchema, workspaceServerEnvSchema };
 };

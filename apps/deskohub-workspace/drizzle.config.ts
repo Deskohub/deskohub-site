@@ -1,13 +1,13 @@
+import { optionalUrlEnvSchema } from "@deskohub/workspace-domain/shared/env/client-env.schema";
+import { urlStringSchema } from "@deskohub/workspace-domain/shared/utils/url-schema";
 import { defineConfig } from "drizzle-kit";
 import { Schema } from "effect";
 import { normalizePostgresConnectionUrl } from "./db/postgres-connection-url";
-import { workspaceServerEnvSchema } from "./env.schema";
 
 const { DATABASE_URL, DATABASE_URL_UNPOOLED } = Schema.decodeUnknownSync(
   Schema.Struct({
-    DATABASE_URL: workspaceServerEnvSchema.fields.DATABASE_URL,
-    DATABASE_URL_UNPOOLED:
-      workspaceServerEnvSchema.fields.DATABASE_URL_UNPOOLED,
+    DATABASE_URL: urlStringSchema,
+    DATABASE_URL_UNPOOLED: optionalUrlEnvSchema,
   })
 )({
   DATABASE_URL: process.env.DATABASE_URL,

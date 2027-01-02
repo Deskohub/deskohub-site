@@ -1,8 +1,6 @@
-import { workspaceClientEnvSchema } from "@deskohub/workspace-domain/shared/env/client-env.schema";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { createEnv } from "@t3-oss/env-core";
 import { Predicate } from "effect";
-import { createWorkspaceEnvSchemas } from "./workspace-env.schema";
 
 /** Messages that replace an issue's own, which may echo a configured secret. */
 const sanitizedIssueMessages = [
@@ -25,7 +23,6 @@ const sanitizedIssueMessages = [
     "ANALYTICS_WAREHOUSE_SOURCE_TOKEN",
     "Invalid analytics warehouse source token configuration.",
   ],
-  ["CRON_SECRET", "Invalid production cron authentication configuration."],
 ] as const;
 
 /**
@@ -58,38 +55,25 @@ const workspaceEnvValidationOptions = {
   },
 } as const;
 
-/** Every variable a Workspace host reads, as raw strings. */
-export type WorkspaceRuntimeEnv<Key extends string = string> = Readonly<
-  Record<
-    | keyof ReturnType<
-        typeof createWorkspaceEnvSchemas<Key>
-      >["workspaceServerEnvSchema"]["fields"]
-    | keyof typeof workspaceClientEnvSchema.fields,
-    string | undefined
-  >
->;
-
 /**
- * Validates a Workspace runtime environment on any host. A host that rewrites
- * environment reads at build time, such as Next, supplies its own statically
- * named reads as `runtimeEnv`.
+ * Validates a runtime environment against the contract of the host that reads
+ * it. A host that rewrites environment reads at build time, such as Next,
+ * supplies its own statically named reads as `runtimeEnv`.
  */
-export const createWorkspaceEnv = <const Key extends string>({
-  featureFlagKeys,
+export const createWorkspaceEnv = <
+  Environment extends StandardSchemaV1<object, object>,
+>({
+  environmentSchema,
   runtimeEnv,
 }: {
-  readonly featureFlagKeys: readonly Key[];
-  readonly runtimeEnv: WorkspaceRuntimeEnv<Key>;
-}) => {
-  const { createEnvironmentSchema, workspaceServerEnvSchema } =
-    createWorkspaceEnvSchemas(featureFlagKeys);
-
-  return createEnv({
-    server: workspaceServerEnvSchema.fields,
+  readonly environmentSchema: Environment;
+  readonly runtimeEnv: Readonly<Record<string, string | undefined>>;
+}) =>
+  createEnv({
+    server: {},
     clientPrefix: "NEXT_PUBLIC_",
-    client: workspaceClientEnvSchema.fields,
+    client: {},
     runtimeEnv: { ...runtimeEnv },
-    createFinalSchema: createEnvironmentSchema,
+    createFinalSchema: () => environmentSchema,
     ...workspaceEnvValidationOptions,
   });
-};

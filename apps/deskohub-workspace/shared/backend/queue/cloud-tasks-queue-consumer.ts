@@ -5,7 +5,7 @@ import {
   reservationWriteTopics,
 } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-delivery";
 import { Effect } from "effect";
-import { env } from "@/env";
+import { backendEnv, env } from "@/env";
 import { cloudTasksInvoker } from "@/shared/backend/google-cloud/google-invokers";
 import {
   defineServiceRoute,
@@ -43,7 +43,7 @@ export const defineCloudTasksQueueRoute = (
           consume,
           queueDeliveryModeForStage(env.VERCEL_ENV),
           (operation, metadata) =>
-            env.WORKSPACE_TASKS_PROJECT_ID
+            backendEnv.WORKSPACE_TASKS_PROJECT_ID
               ? runWithFrontendInvalidation(
                   operation,
                   `${metadata.topic}:${metadata.messageId}:${metadata.deliveryCount}`,
