@@ -32,7 +32,6 @@ import {
   InvoiceDeliverySummary,
   InvoiceDetailActions,
   InvoicePartialCreditNoticesRetry,
-  InvoiceStatusBadges,
 } from "./invoice-detail";
 import {
   getInvoiceCancellationActorLabel,
@@ -42,6 +41,7 @@ import {
   getInvoicePartialCreditCauseLabel,
   getInvoiceSourceLabel,
 } from "./invoice-display";
+import { InvoiceStatusBadges } from "./invoice-status-badges";
 import {
   type InvoiceAdministrationChainLink,
   loadInvoiceAdministrationChainLinks,

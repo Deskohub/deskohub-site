@@ -93,6 +93,7 @@ import {
   AdministrationInvoiceRetryResult,
   AdministrationInvoiceSort,
   AdministrationInvoiceState,
+  administrationInvoiceFilters,
 } from "./invoices";
 import { AdministrationMoney } from "./money";
 import {
@@ -126,6 +127,7 @@ import {
   AdministrationReservationLifecycleStage,
   AdministrationReservationLifecycleTone,
   AdministrationReservationListStatusFilter,
+  AdministrationReservationPaymentFacts,
   AdministrationReservationPurpose,
   AdministrationReservationReferences,
   AdministrationReservationRestoration,
@@ -616,6 +618,7 @@ export type AdministrationInvoiceCreateFileInput =
 export const AdministrationInvoiceQuery = Schema.Struct({
   /** Also list archived (hidden) invoices; the list leaves them out by default. */
   includeArchived: Schema.optional(Schema.Boolean),
+  ...administrationInvoiceFilters,
   sort: Schema.optional(AdministrationInvoiceSort),
   direction: Schema.optional(AdministrationReservationSortDirection),
   page: Schema.optional(
@@ -681,6 +684,11 @@ export const AdministrationInvoicePage = Schema.Struct({
   page: Schema.Number,
   pageSize: Schema.Number,
   pageCount: Schema.Number,
+  /**
+   * The server narrowed the list by every filter given. False from servers
+   * that predate filters, which answer with every invoice.
+   */
+  filtersApplied: fieldWithDefault(Schema.Boolean, false),
 });
 export type AdministrationInvoicePage = typeof AdministrationInvoicePage.Type;
 
@@ -1170,6 +1178,8 @@ export const AdministrationReservationDetail = Schema.Struct({
   ),
   /** Null when nothing is owed, and from servers that predate it. */
   restorationOwed: nullableField(AdministrationReservationRestorationOwed),
+  /** Null from servers that predate it. */
+  paymentFacts: nullableField(AdministrationReservationPaymentFacts),
   /** Empty from servers that predate it. */
   unsettledPayments: fieldWithDefault(
     Schema.Array(AdministrationUnsettledPayment),

@@ -1,3 +1,4 @@
+import type { InvoicePartialCreditRecord } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Effect, Layer } from "effect";
@@ -47,6 +48,10 @@ export const liveInvoiceCancellationFakes = Layer.mergeAll(
     find: () => Effect.succeed(null),
     findMany: () =>
       Effect.succeed(new Map<InvoiceId, InvoiceCancellationRecord>()),
+    findPartialCreditsForInvoices: () =>
+      Effect.succeed(
+        new Map<InvoiceId, readonly InvoicePartialCreditRecord[]>()
+      ),
   }),
   Layer.mock(InvoiceArchiveRepository, {}),
   Layer.mock(ReservationAdministrationService, {})

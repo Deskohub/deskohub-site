@@ -1927,6 +1927,71 @@ describe.skipIf(!testDatabase)(
       }
     );
 
+    test.each(["reservation_payment_windows", "pass_entry_claims"])(
+      "opens a booking staff can cancel while %s is locked, and says its payment is unknown",
+      async (table) => {
+        const booking = await insertReservation({
+          customerId: makeCustomerId(`locked-${table}`),
+          label: `locked-${table}`,
+          reservationState: "confirmed",
+          fulfillmentState: "fulfilled",
+        });
+        const load = () =>
+          run((administration) => administration.loadReservation(booking), {
+            getReservation: () => Effect.succeed(Option.none()),
+          });
+        expect((await load())?.paymentFacts?.funding).not.toBe("unavailable");
+
+        const lock = await testDatabase.pool.connect();
+        try {
+          await lock.query("begin");
+          await lock.query(`lock table ${table} in access exclusive mode`);
+
+          // Well before the database's own statement timeout would end it.
+          const detail = await Promise.race([
+            load(),
+            Bun.sleep(8000).then(() => "still waiting" as const),
+          ]);
+
+          expect(detail).toMatchObject({
+            canCancel: true,
+            paymentFacts: {
+              funding: "unavailable",
+              amounts: [],
+              passEntry: null,
+            },
+          });
+        } finally {
+          await lock.query("rollback");
+          lock.release();
+        }
+      }
+    );
+
+    test.each(["not_started", "failed"] as const)(
+      "says nothing was paid for a booking whose payment is %s",
+      async (payment) => {
+        const { id } = await Effect.runPromise(
+          workspaceFixtures(testDatabase.db).reservation({
+            stage: { reservation: "held", payment },
+            customer: makeCustomerId(`unpaid-${payment}`),
+          })
+        );
+        reservationIds.push(id);
+
+        const detail = await run(
+          (administration) => administration.loadReservation(id),
+          { getReservation: () => Effect.succeed(Option.none()) }
+        );
+
+        expect(detail?.paymentFacts).toEqual({
+          funding: "unpaid",
+          amounts: [],
+          passEntry: null,
+        });
+      }
+    );
+
     test("says what finishing a booking cancelled only in Dotypos needs", async () => {
       const confirmed = await insertReservation({
         customerId: makeCustomerId("dotypos-only-cancelled"),

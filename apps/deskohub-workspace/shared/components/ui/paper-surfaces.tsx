@@ -70,7 +70,7 @@ function GlassPillButton({
   return (
     <NativeButton
       className={cn(
-        "group inline-flex max-w-full cursor-pointer items-center gap-2.5 rounded-3xl bg-white/8 px-3.5 py-1.5 text-left text-(length:--text-body-compact) text-white ring-1 ring-white/18 ring-inset transition-colors hover:bg-white/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange sm:px-4 sm:py-2 sm:text-body-relaxed",
+        "group inline-flex max-w-full cursor-pointer items-center gap-2.5 rounded-3xl bg-white/8 px-3.5 py-1.5 text-left text-(length:--text-body-compact) text-white ring-1 ring-white/18 ring-inset transition-colors hover:bg-white/14 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange @max-[18rem]:gap-2 @max-[18rem]:px-2.5 sm:px-4 sm:py-2 sm:text-body-relaxed",
         className
       )}
       type={type}
