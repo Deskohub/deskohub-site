@@ -78,11 +78,12 @@ describe.skipIf(!testDatabase)(
             )
           )
       );
+      const flow = {
+        trigger,
+        steps: [{ _tag: "Send", id: "send" }],
+      } as const;
       const { campaignId } = await kit.seedDraft({
-        flow: automationFlowFixture({
-          trigger,
-          steps: [{ _tag: "Send", id: "send" }],
-        }),
+        flow: automationFlowFixture(flow),
       });
       const previewId = await kit.seedPreview(campaignId, {
         status: "completed",
@@ -110,6 +111,23 @@ describe.skipIf(!testDatabase)(
       };
       const done = { success: { _tag: "Success" } };
       const activation = { campaignId, previewId };
+
+      const detail = (readinessBlockers: readonly unknown[]) => ({
+        success: { _tag: "Success", output: { readinessBlockers } },
+      });
+      const unavailable = expect.objectContaining({
+        code: "pass-reminders-unavailable",
+      });
+      for (const [operation, input] of [
+        ["getAutomation", { campaignId }],
+        ["updateAutomationFlow", { campaignId, flow }],
+      ] as const) {
+        expect(await openHost.run(operation, input)).toMatchObject(detail([]));
+        for (const host of refusingHosts)
+          expect(await host.run(operation, input)).toMatchObject(
+            detail([unavailable])
+          );
+      }
 
       for (const host of refusingHosts)
         expect(await host.run("activateAutomation", activation)).toMatchObject(

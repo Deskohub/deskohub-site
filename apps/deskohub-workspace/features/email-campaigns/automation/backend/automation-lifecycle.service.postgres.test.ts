@@ -1805,7 +1805,7 @@ describe.skipIf(!testDatabase)(
 
       const closed = await run(
         lifecycle((l) => l.get(campaignId)).pipe(
-          Effect.provideService(PassReminderWritesOpen, Effect.succeed(false))
+          Effect.provideService(PassReminderWritesInTest, false)
         )
       );
       expect(closed.activation._tag).toBe("Ready");
@@ -1818,7 +1818,7 @@ describe.skipIf(!testDatabase)(
 
       const open = await run(
         lifecycle((l) => l.get(campaignId)).pipe(
-          Effect.provideService(PassReminderWritesOpen, Effect.succeed(true))
+          Effect.provideService(PassReminderWritesInTest, true)
         )
       );
       expect(open.readinessBlockers).toEqual([]);

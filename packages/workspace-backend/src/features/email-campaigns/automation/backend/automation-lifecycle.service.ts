@@ -224,7 +224,9 @@ export class AutomationLifecycle extends Context.Service<
       const get = Effect.fn("AutomationLifecycle.get")(function* (
         campaignId: CampaignId
       ) {
-        return yield* transaction(readDetail(campaignId));
+        return yield* transaction(readDetail(campaignId)).pipe(
+          passReminderWrites
+        );
       });
 
       const updateFlow = Effect.fn("AutomationLifecycle.updateFlow")(
@@ -252,7 +254,7 @@ export class AutomationLifecycle extends Context.Service<
               ),
               Effect.flatMap(() => readDetail(input.campaignId))
             )
-          );
+          ).pipe(passReminderWrites);
         }
       );
 
@@ -1246,7 +1248,7 @@ const collectAutomationReadinessBlockers = Effect.fn(
 ): Effect.fn.Return<
   readonly AutomationReadinessBlocker[],
   DatabaseQueryError,
-  WorkspaceTransaction
+  WorkspaceTransaction | PassReminderWritesOpen
 > {
   if (copy.campaign.status === "archived" || activation._tag === "Published") {
     return [];
@@ -1432,7 +1434,11 @@ const collectAutomationReadinessBlockers = Effect.fn(
 
 const readDetail = (
   campaignId: CampaignId
-): Effect.Effect<AutomationDetail, WorkingCopyError, WorkspaceTransaction> =>
+): Effect.Effect<
+  AutomationDetail,
+  WorkingCopyError,
+  WorkspaceTransaction | PassReminderWritesOpen
+> =>
   Effect.flatMap(WorkspaceTransaction, ({ db }) =>
     Effect.Do.pipe(
       Effect.bind("copy", () => loadAutomationWorkingCopy(campaignId)),
