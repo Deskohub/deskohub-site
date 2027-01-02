@@ -1,6 +1,8 @@
-import { StandaloneHostFeatureFlagSources } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import { Effect, Layer } from "effect";
-import { AutomationUnitProcessor } from "@/features/email-campaigns/automation/backend/automation-unit-processor.service";
+import {
+  AutomationUnitProcessor,
+  StandaloneHostFeatureFlagSources,
+} from "@/features/email-campaigns/automation/backend/automation-unit-processor.service";
 import { automationUnitTopic } from "@/features/email-campaigns/automation/backend/automation-unit-queue.service";
 import { processAutomationUnitMessage } from "@/features/email-campaigns/automation/backend/automation-unit-queue-consumer";
 import { deliveryCustomerValueSourceLive } from "@/features/emails/values/customer/customer-value-source.service";
