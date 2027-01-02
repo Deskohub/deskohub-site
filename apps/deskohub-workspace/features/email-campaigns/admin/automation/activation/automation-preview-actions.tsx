@@ -38,10 +38,12 @@ export function AutomationDryRunButton({
   loading,
   campaignId,
   again,
+  disabled = false,
 }: {
   readonly loading?: boolean;
   readonly campaignId: AdministrationCampaignId;
   readonly again: boolean;
+  readonly disabled?: boolean;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
@@ -60,6 +62,7 @@ export function AutomationDryRunButton({
   return (
     <div className="space-y-2">
       <Button
+        disabled={disabled}
         loading={loading}
         onClick={() => execute({ campaignId })}
         pending={isExecuting}

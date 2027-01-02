@@ -222,10 +222,10 @@ const describe = ({
     Match.value(behavior.kind).pipe(
       Match.when("read", () => "Reads only; changes nothing."),
       Match.when("write", () => "Changes administration data."),
-      Match.when(
-        "destructive",
-        () =>
-          "Destructive. Without confirm: true it changes nothing and answers a preview of the current state; repeat the call with confirm: true to apply it."
+      Match.when("destructive", () =>
+        behavior.preview?.confirmationToken
+          ? `Destructive. Without confirm: true it changes nothing and answers a preview of the current state with a repeat input carrying ${behavior.preview.confirmationToken.inputField}; repeat that input with confirm: true to apply it.`
+          : "Destructive. Without confirm: true it changes nothing and answers a preview of the current state; repeat the call with confirm: true to apply it."
       ),
       Match.exhaustive
     ),
@@ -857,6 +857,24 @@ const toAttachmentOutcome = ({
   };
 };
 
+const nonEmptyTokenSchema = Schema.Trim.check(Schema.isNonEmpty());
+const decodeNonEmptyToken = Schema.decodeUnknownOption(nonEmptyTokenSchema);
+const decodeJsonRecord = Schema.decodeUnknownOption(
+  Schema.Record(Schema.String, Schema.Json)
+);
+
+const previewTokenFromCurrent = (
+  current: Readonly<Record<string, Schema.Json>>,
+  binding: NonNullable<NonNullable<Behavior["preview"]>["confirmationToken"]>
+): string | undefined =>
+  Option.getOrUndefined(
+    decodeJsonRecord(current[binding.operation]).pipe(
+      Option.flatMap((record) =>
+        decodeNonEmptyToken(record[binding.resultField])
+      )
+    )
+  );
+
 /**
  * Answers a destructive call without `confirm: true` with what it would
  * change, read through the same API and authentication, and changes
@@ -900,17 +918,33 @@ const previewOperation = ({
         ).pipe(Effect.map((outcome) => [reference, outcome] as const)),
     })
   ).pipe(
-    Effect.map(
-      (outcomes): OperationOutcome => ({
+    Effect.map((outcomes): OperationOutcome => {
+      const current = Object.fromEntries(
+        outcomes.map(([reference, { result }]) => [reference, result])
+      );
+      const tokenBinding = preview.confirmationToken;
+      let repeatInput = input;
+      if (tokenBinding !== undefined) {
+        const freshToken = previewTokenFromCurrent(current, tokenBinding);
+        const withoutOldToken = Object.fromEntries(
+          Object.entries(input).filter(
+            ([name]) => name !== tokenBinding.inputField
+          )
+        );
+        repeatInput =
+          freshToken !== undefined
+            ? { ...withoutOldToken, [tokenBinding.inputField]: freshToken }
+            : withoutOldToken;
+      }
+      return {
         result: {
           ...confirmation,
-          current: Object.fromEntries(
-            outcomes.map(([reference, { result }]) => [reference, result])
-          ),
+          input: repeatInput,
+          current,
         },
         attachments: outcomes.flatMap(([, { attachments }]) => attachments),
-      })
-    )
+      };
+    })
   );
 };
 
@@ -957,6 +991,13 @@ const callAdministrationTool = Effect.fn("administrationAgentTools.call")(
       return yield* runOperation(tool, object, owner);
     }
     if (confirm !== true) {
+      return yield* previewOperation({ tool, args: object, tools, owner });
+    }
+    const tokenBinding = tool.behavior.preview?.confirmationToken;
+    if (
+      tokenBinding !== undefined &&
+      Option.isNone(decodeNonEmptyToken(object[tokenBinding.inputField]))
+    ) {
       return yield* previewOperation({ tool, args: object, tools, owner });
     }
     return yield* runOperation(

@@ -196,7 +196,7 @@ function DryRunSummary({
             {m.emailAutomationActivationPassForecastCounts({}, { locale })}
           </p>
         )}
-        <dl className="grid grid-cols-2 gap-4 max-sm:[&>div]:flex max-sm:[&>div]:flex-col max-sm:[&>div]:justify-between sm:grid-cols-3">
+        <dl className="grid grid-cols-1 gap-4 min-[24rem]:grid-cols-2 [&>div]:min-w-0 [&>div]:[overflow-wrap:anywhere] max-sm:[&>div]:flex max-sm:[&>div]:flex-col max-sm:[&>div]:justify-between sm:grid-cols-3">
           {automationPreviewOutcomes.map((outcome) => (
             <AdministrationFact
               key={outcome}
@@ -277,7 +277,7 @@ function ScheduleFires({
         </h3>
         <ol className="mt-2 flex flex-wrap gap-2">
           {dryRun.nextFires.map((fire, index) => (
-            <li key={fire}>
+            <li className="max-w-full" key={fire}>
               <Badge variant={index === 0 ? "emphasis" : "subtle"}>
                 {formatAdministrationDateTime(fire, locale)}
               </Badge>

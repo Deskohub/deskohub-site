@@ -4,6 +4,7 @@ import { cloudinaryWebhookRoutes } from "./cloudinary-webhook-route";
 import { emailWebhookRoutes } from "./email-webhook-routes";
 import { paymentWebhookRoutes } from "./payment-webhook-routes";
 import { reservationWebhookRoutes } from "./reservation-webhook-route";
+import { savedCardWebhookRoutes } from "./saved-card-webhook-route";
 
 /**
  * The public routes of the `webhooks` service: provider webhooks and the
@@ -14,6 +15,7 @@ import { reservationWebhookRoutes } from "./reservation-webhook-route";
 export const webhookRoutes = () =>
   Layer.mergeAll(
     paymentWebhookRoutes(),
+    savedCardWebhookRoutes(),
     emailWebhookRoutes(),
     reservationWebhookRoutes(),
     cloudinaryWebhookRoutes(),

@@ -25,7 +25,8 @@ export const automationAudienceFixture = (
 });
 
 export const automatedCampaignFixture = (
-  title = "Synthetic automated campaign"
+  title = "Synthetic automated campaign",
+  overrides: Partial<AdministrationCampaignDetail> = {}
 ): AdministrationCampaignDetail => ({
   id: AdministrationCampaignId.make(fixtureCampaignId),
   title,
@@ -38,6 +39,7 @@ export const automatedCampaignFixture = (
   createdAt: "2026-10-01T08:00:00.000Z",
   updatedAt: "2026-10-01T08:00:00.000Z",
   content: {},
+  ...overrides,
 });
 
 /**

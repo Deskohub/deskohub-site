@@ -29,6 +29,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
+import {
+  useAllowNextUnload,
+  useConfirmDiscardChanges,
+} from "@/shared/components/unsaved-changes-guard";
 import { cn } from "@/shared/utils";
 
 type SignedInState = "pending" | boolean;
@@ -83,6 +87,8 @@ function useLocaleSwitch(localePreference?: LocalePreferenceSaving) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const signedIn = useSignedIn(localePreference);
+  const confirmDiscardChanges = useConfirmDiscardChanges();
+  const allowNextUnload = useAllowNextUnload();
 
   const getLocaleHref = (locale: Locale) =>
     withLocalePrefixAndSearch(pathname, locale, searchParams);
@@ -91,14 +97,18 @@ function useLocaleSwitch(localePreference?: LocalePreferenceSaving) {
   // the shared locale switch, which saves the preference before navigating.
   // A click before the session check settles waits for it, so an early
   // signed-in switch is not redirected back to the old preference.
-  const selectLocale: SelectLocale | undefined =
-    localePreference && signedIn !== false
-      ? (locale, event) => {
-          if (!isPlainClick(event)) return;
-          event.preventDefault();
-          void switchLocale(locale, localePreference);
-        }
-      : undefined;
+  const selectLocale: SelectLocale = (locale, event) => {
+    if (!isPlainClick(event)) return;
+    if (!confirmDiscardChanges()) {
+      event.preventDefault();
+      return;
+    }
+    allowNextUnload();
+    if (localePreference && signedIn !== false) {
+      event.preventDefault();
+      void switchLocale(locale, localePreference);
+    }
+  };
 
   return { getLocaleHref, selectLocale };
 }

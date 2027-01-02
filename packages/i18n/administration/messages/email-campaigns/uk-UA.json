@@ -1382,5 +1382,71 @@
   "emailCampaignsSendingFailureEmailSetupMissing": "Листи кампаній не налаштовано в цьому розгортанні. Зверніться до команди розробки, щоб перевірити змінні середовища для листів кампаній.",
   "emailCampaignsComposerEditPublishedEmail": "Редагувати лист у бібліотеці",
   "emailCampaignsComposerPublishedEmailPurposeMismatch": "Призначення цього листа більше не збігається з призначенням кампанії. Воно визначає, чи потрібна згода отримувачів на маркетинг. Виберіть інший лист або перемкніть на «Написати в кампанії», збережіть і виберіть цей лист знову.",
-  "emailCampaignsComposerPublishedEmailTriggerMismatch": "Цей лист використовує значення тригера, що не відповідають тригеру цієї автоматизації. Виберіть відповідний лист або оновіть сценарій."
+  "emailCampaignsComposerPublishedEmailTriggerMismatch": "Цей лист використовує значення тригера, що не відповідають тригеру цієї автоматизації. Виберіть відповідний лист або оновіть сценарій.",
+  "emailCampaignsSendConfirmLoading": "Завантаження даних кампанії та кількості одержувачів…",
+  "emailCampaignsSendConfirmLoadFailed": "Не вдалося завантажити поточну кількість одержувачів. Спробуйте ще раз.",
+  "emailCampaignsSendConfirmSummaryCampaign": "Кампанія",
+  "emailCampaignsSendConfirmSummaryPurpose": "Призначення",
+  "emailCampaignsSendConfirmSummaryAudience": "Аудиторія",
+  "emailCampaignsSendConfirmSummaryLanguages": "Мови",
+  "emailCampaignsSendConfirmSummaryRecipients": "Одержувачі",
+  "emailCampaignsSendConfirmSummaryNone": "Немає",
+  "emailCampaignsSendConfirmNoAudience": "У цієї кампанії ще немає аудиторії. Оберіть її перед надсиланням.",
+  "emailCampaignsSendConfirmNoLanguages": "У цієї кампанії ще немає вмісту листа. Напишіть його або оберіть опублікований лист.",
+  "emailCampaignsSendConfirmZeroRecipients": "Ця аудиторія зараз не охоплює жодного одержувача, тому кампанію не можна надіслати.",
+  "emailCampaignsSendConfirmRecipientCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} одержувач",
+        "countPlural=few": "{formattedCount} одержувачі",
+        "countPlural=many": "{formattedCount} одержувачів",
+        "countPlural=other": "{formattedCount} одержувачів"
+      }
+    }
+  ],
+  "emailCampaignsSendConfirmSubmitWithCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Надіслати {formattedCount} одержувачу",
+        "countPlural=few": "Надіслати {formattedCount} одержувачам",
+        "countPlural=many": "Надіслати {formattedCount} одержувачам",
+        "countPlural=other": "Надіслати {formattedCount} одержувачам"
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountButton": "Порахувати одержувачів",
+  "emailCampaignsAudienceEditorCounting": "Підрахунок…",
+  "emailCampaignsAudienceEditorCountResult": [
+    {
+      "declarations": [
+        "input total",
+        "input marketing",
+        "local totalPlural = total: plural",
+        "local formattedTotal = total: number",
+        "local formattedMarketing = marketing: number"
+      ],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "Зараз охоплює {formattedTotal} одержувача ({formattedMarketing} зі згодою на маркетинг).",
+        "totalPlural=few": "Зараз охоплює {formattedTotal} одержувачів ({formattedMarketing} зі згодою на маркетинг).",
+        "totalPlural=many": "Зараз охоплює {formattedTotal} одержувачів ({formattedMarketing} зі згодою на маркетинг).",
+        "totalPlural=other": "Зараз охоплює {formattedTotal} одержувачів ({formattedMarketing} зі згодою на маркетинг)."
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountStale": "Умови змінилися. Порахуйте ще раз, щоб отримати актуальну кількість.",
+  "emailCampaignsAudienceEditorCountFailed": "Не вдалося порахувати одержувачів. Спробуйте ще раз.",
+  "emailCampaignsSendConfirmRecipientsChanged": "Кількість одержувачів змінилася перед надсиланням. Перевірте оновлену кількість і підтвердіть надсилання ще раз."
 }

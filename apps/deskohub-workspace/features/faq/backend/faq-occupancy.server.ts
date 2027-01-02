@@ -35,6 +35,17 @@ const occupancyLoadDeadline = Duration.seconds(15);
 const unknownOccupancyLife = { stale: 30, revalidate: 60, expire: 300 };
 
 /**
+ * The life of loaded stats. They cover last month, so they change little
+ * before the next one starts, and each load reads that whole month from
+ * Dotypos, whose request allowance live bookings share.
+ */
+const lastMonthOccupancyLife = {
+  stale: 30,
+  revalidate: 60 * 60 * 6,
+  expire: 60 * 60 * 24,
+};
+
+/**
  * Last month's occupancy, or undefined when Dotypos or the Workspace runtime
  * can't provide it: under Cache Components a throwing "use cache" function
  * fails the prerender even when the caller catches it.
@@ -42,7 +53,7 @@ const unknownOccupancyLife = { stale: 30, revalidate: 60, expire: 300 };
 export async function loadFaqOccupancyStats(): Promise<
   FaqOccupancyStats | undefined
 > {
-  "use cache";
+  "use cache: remote";
 
   return await readSharedSnapshot(
     "faq.occupancy.load",
@@ -57,7 +68,7 @@ export async function loadFaqOccupancyStats(): Promise<
     ),
     {
       boundary: "page",
-      complete: { lifetime: { stale: 30, revalidate: 300, expire: 600 } },
+      complete: { lifetime: lastMonthOccupancyLife },
       failure: {
         failureCode: "faq.occupancy.load_failed",
         fallback: () => undefined,

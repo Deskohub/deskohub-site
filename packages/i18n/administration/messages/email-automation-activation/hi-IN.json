@@ -95,5 +95,34 @@
   "emailAutomationActivationRun": "टेस्ट रन चलाएँ",
   "emailAutomationActivationRunAgain": "फिर से चलाएँ",
   "emailAutomationActivationRunning": "टेस्ट रन चल रहा है। पेज अपने आप अपडेट होता है।",
-  "emailAutomationActivationTruncated": "पिछले 30 दिनों में {total} इवेंट हुए। टेस्ट रन ने इनमें से सबसे नए 1,000 इवेंट दोबारा चलाए।"
+  "emailAutomationActivationTruncated": "पिछले 30 दिनों में {total} इवेंट हुए। टेस्ट रन ने इनमें से सबसे नए 1,000 इवेंट दोबारा चलाए।",
+  "emailAutomationActivationChecklistHeading": "टेस्ट रन से पहले",
+  "emailAutomationActivationChecklistCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "टेस्ट रन चलाने से पहले {formattedCount} आवश्यकता अधूरी है।",
+        "countPlural=other": "टेस्ट रन चलाने से पहले {formattedCount} आवश्यकताएँ अधूरी हैं।"
+      }
+    }
+  ],
+  "emailAutomationActivationChecklistItem": "{place}: {message}",
+  "emailAutomationActivationMissingFlow": "ट्रिगर इवेंट चुनें और फ़्लो सहेजें।",
+  "emailAutomationActivationMissingAudience": "ऑडियंस चुनें।",
+  "emailAutomationActivationAudienceArchived": "चुनी गई ऑडियंस संग्रहित है। सक्रिय ऑडियंस चुनें।",
+  "emailAutomationActivationMissingEmail": "email लिखें या प्रकाशित पुन: प्रयोज्य email चुनें।",
+  "emailAutomationActivationLinkedEmailUnavailable": "लिंक किया गया email प्रकाशित नहीं है या अभियान के उद्देश्य से मेल नहीं खाता। कोई अन्य चुनें।",
+  "emailAutomationActivationMissingFallbackContent": "प्राप्तकर्ताओं के लिए फ़ॉलबैक भाषा के रूप में चेक email जोड़ें।",
+  "emailAutomationActivationPassReminderPurpose": "पैक रिमाइंडर के लिए मार्केटिंग अभियान उद्देश्य आवश्यक है।",
+  "emailAutomationActivationPassRemindersUnavailable": "पैक रिमाइंडर ट्रिगर फ़िलहाल उपलब्ध नहीं हैं।",
+  "emailAutomationActivationPassReminderTriggerInUse": "एक अन्य सक्रिय अभियान पहले से ही इस पैक रिमाइंडर ट्रिगर का उपयोग कर रहा है।",
+  "emailAutomationActivationFlowInvalid": "फ़्लो अभी मान्य नहीं है। ट्रिगर, शेड्यूल और शर्तों की जाँच करें।",
+  "emailAutomationActivationAudienceFilterInvalid": "चुनी गई ऑडियंस में ऐसी शर्तें हैं जो सहेजी गई ऑडियंस के लिए अनुमत नहीं हैं।",
+  "emailAutomationActivationLinkedEmailTriggerMismatch": "लिंक किया गया email इस ऑटोमेशन के ट्रिगर के साथ संगत नहीं है।",
+  "emailAutomationActivationLinkedEmailDiscountUnavailable": "लिंक किया गया email ऐसी छूट का उपयोग करता है जो अब मौजूद नहीं है। इसे अपडेट करके फिर से प्रकाशित करें।"
 }

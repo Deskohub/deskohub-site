@@ -22,6 +22,7 @@ export type CampaignSendControlsProps = {
   readonly contentLocales: readonly Locale[];
   /** The composer has edits the test send would not include yet. */
   readonly unsavedChanges: boolean;
+  readonly onSent?: () => void;
 };
 
 /** Recipient preview, test send, and code-confirmed send for a Draft. */
@@ -29,19 +30,20 @@ export function CampaignSendControls({
   adminInbox,
   campaignId,
   contentLocales,
+  onSent,
   unsavedChanges,
 }: CampaignSendControlsProps) {
   const locale = useRouteLocale();
   return (
     <div className="flex flex-wrap items-center gap-2 @5xl:flex-nowrap">
-      <Button asChild size="sm" variant="ghost">
+      <Button asChild size="sm" variant="ghost" wrap>
         <Link
           href={administrationHref(
             "/[locale]/admin/email-campaigns/[campaignId]/recipients",
             { campaignId }
           )}
         >
-          <Users aria-hidden className="size-4" />
+          <Users aria-hidden className="size-4 shrink-0" />
           {m.emailCampaignsSendPreviewRecipients({}, { locale })}
         </Link>
       </Button>
@@ -53,6 +55,7 @@ export function CampaignSendControls({
       />
       <CampaignConfirmSendDialog
         campaignId={campaignId}
+        onSent={onSent}
         unsavedChanges={unsavedChanges}
       />
     </div>

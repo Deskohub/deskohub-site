@@ -56,5 +56,6 @@
   "shellBreadcrumbCampaignEmail": "E-Mail",
   "shellBreadcrumbCampaignPreview": "Vorschau und Aktivierung",
   "shellBreadcrumbCampaignRuns": "Durchlaufprotokoll",
-  "shellBreadcrumbCampaignRun": "Durchlauf"
+  "shellBreadcrumbCampaignRun": "Durchlauf",
+  "shellUnsavedChangesLeaveConfirm": "Sie haben ungespeicherte Änderungen. Möchten Sie diese Seite verlassen und sie verwerfen?"
 }

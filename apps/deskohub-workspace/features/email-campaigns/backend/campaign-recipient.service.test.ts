@@ -39,6 +39,7 @@ const facts = (
   latestReservationLocale: null,
   latestReservationAt: null,
   consentLocale: null,
+  hasActiveMarketingConsent: true,
   ...overrides,
 });
 
@@ -475,5 +476,68 @@ describe("CampaignRecipientService.resolve", () => {
       _tag: "CampaignRecipientResolutionError",
       source: "dotypos",
     });
+  });
+});
+
+describe("CampaignRecipientService.countByPurpose", () => {
+  test("derives operational and marketing counts in one pass with shared-mailbox deduplication", async () => {
+    const sharedEmail = testEmailAddress("shared-single-pass");
+    const candidates = [
+      facts("1", { hasActiveMarketingConsent: false }),
+      facts("2", { hasActiveMarketingConsent: true }),
+      facts("3", { hasActiveMarketingConsent: false }),
+      facts("4", { hasActiveMarketingConsent: true }),
+    ];
+    const customers = [
+      customer("1", { email: sharedEmail }),
+      customer("2", { email: sharedEmail }),
+      customer("3"),
+      customer("4"),
+    ];
+    const listCandidates = mock(() => Effect.succeed(candidates));
+    const countReceivedCampaignEmails = mock(() => Effect.succeed(new Map()));
+    const getCustomers = mock((ids: Iterable<DotyposCustomerId>) => {
+      const requested = new Set(ids);
+      return Effect.succeed(
+        new Map(
+          customers
+            .filter(({ id }) => requested.has(id))
+            .map((entry) => [entry.id, entry])
+        )
+      );
+    });
+
+    const result = await Effect.runPromise(
+      CampaignRecipientService.pipe(
+        Effect.flatMap((service) =>
+          service.countByPurpose({ filter: everyone })
+        )
+      ).pipe(
+        Effect.provide(
+          CampaignRecipientService.Default.pipe(
+            Layer.provide(AudienceFactsService.Default),
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(CampaignCandidateRepository)({
+                  listCandidates,
+                  countReceivedCampaignEmails,
+                }),
+                DotyposServiceMock({ getCustomersByIds: getCustomers })
+              )
+            )
+          )
+        )
+      )
+    );
+
+    // Operational: sharedEmail (1+2 deduped to 1) + 3 + 4 = 3.
+    // Marketing: 2 (sharedEmail) + 4 = 2.
+    expect(result).toEqual({
+      totalRecipients: 3,
+      marketingRecipients: 2,
+    });
+    expect(listCandidates).toHaveBeenCalledTimes(1);
+    expect(listCandidates).toHaveBeenCalledWith({ purpose: "operational" });
+    expect(getCustomers).toHaveBeenCalledTimes(1);
   });
 });
