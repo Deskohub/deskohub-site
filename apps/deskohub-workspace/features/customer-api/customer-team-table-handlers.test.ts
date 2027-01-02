@@ -281,6 +281,24 @@ describe("Team Table booking", () => {
     });
   });
 
+  test("quotes Team Table seats its checkout accepts while the offerings still list fewer", async () => {
+    const api = makeCustomerApiTestServer({
+      bookingCatalog: {
+        ...openCatalog,
+        inventory: Layer.succeed(AdvisoryAvailabilityInventory, {
+          tables: Effect.succeed([]),
+          listActiveReservationsOverlapping: () => Effect.succeed([]),
+          listLimitations: () => Effect.succeed([]),
+        }),
+      },
+      bookingCheckout: { inventory },
+    });
+
+    const quote = await api.handle(customerApiRequest(bookingCalls[2]));
+
+    expect(quote.status).toBe(200);
+  });
+
   test("shares one release decision across selection and checkout for each request", async () => {
     const answers = await answerInEachReleaseCohort({
       serve: (flags) =>

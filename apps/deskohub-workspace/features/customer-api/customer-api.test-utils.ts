@@ -223,6 +223,9 @@ export const makeCustomerApiTestServer = (
     }),
     Layer.succeed(CustomerBookingCheckoutLayers, {
       ...unusedBookingCheckout,
+      ...(options.bookingCatalog?.inventory && {
+        inventory: options.bookingCatalog.inventory,
+      }),
       ...options.bookingCheckout,
     }),
     Layer.succeed(CustomerReservationLayers, {

@@ -36,7 +36,7 @@ export interface CustomerBookingCatalogLayerSet {
   readonly pricing: RequestLayer<CheckoutPricingService, ReferralReleaseGate>;
   /**
    * The shared advisory snapshots of tables and reservations, which give the
-   * office its seat maximum.
+   * listed offerings their seat maximum.
    */
   readonly inventory: Layer.Layer<AdvisoryAvailabilityInventory>;
   /** Availability and the replacement hold it may ignore. */
@@ -103,7 +103,8 @@ export interface CustomerBookingCheckoutLayerSet {
     ReferralReleaseGate | CustomerAuthentication
   >;
   /**
-   * The tables that give an office or Team Table selection its seat maximum.
+   * The tables that give an office or Team Table selection its seat maximum,
+   * for a quote and the checkout it starts.
    */
   readonly inventory: Layer.Layer<AdvisoryAvailabilityInventory>;
   readonly passes: Layer.Layer<CoworkPassesReleaseGate>;

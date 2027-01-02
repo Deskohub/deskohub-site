@@ -1499,6 +1499,24 @@ describe("getQuote", () => {
     });
   });
 
+  test("quotes office seats its checkout accepts while the offerings still list fewer", async () => {
+    const api = makeCustomerApiTestServer({
+      bookingCatalog: pricedCatalog({ releases: officeOpen }),
+      bookingCheckout: { inventory: officeInventory },
+    });
+
+    const response = await api.handle(
+      customerApiRequest({
+        method: "GET",
+        path: quotePath(
+          `family=office&seats=6&date=${workspaceDateFromToday(1)}`
+        ),
+      })
+    );
+
+    expect(response.status).toBe(200);
+  });
+
   test("gives an office line the daily rates its access and seats count", async () => {
     const api = makeCustomerApiTestServer({
       bookingCatalog: pricedCatalog({

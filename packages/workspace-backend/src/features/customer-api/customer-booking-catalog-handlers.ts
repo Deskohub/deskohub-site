@@ -59,6 +59,7 @@ import type {
 import {
   type CustomerBookingCatalogLayerSet,
   CustomerBookingCatalogLayers,
+  CustomerBookingCheckoutLayers,
 } from "./customer-booking-request-layers";
 import {
   answerBookingSelectionFailure,
@@ -76,13 +77,13 @@ export type CustomerBookingCatalogEndpointName =
   | "listLegalDocuments";
 
 /**
- * Attaches the booking catalog's handlers. Each endpoint builds its read
- * from `CustomerBookingCatalogLayers` and answers a read that fails as
- * unavailable. A sale that can't be checked isn't such a failure: the
- * offerings and the quote keep the price without it, as the booking pages
- * do. Offerings and availability read the same shared snapshots
- * the booking pages read. The offerings and the quote read release gates,
- * so they provide their Layers inside the handler, built per request;
+ * Attaches the booking catalog's handlers. Each endpoint builds its read from
+ * `CustomerBookingCatalogLayers` and answers a read that fails as unavailable.
+ * A sale that can't be checked isn't such a failure: the offerings and the
+ * quote keep the price without it, as the booking pages do. Offerings and
+ * availability read the same shared snapshots the booking pages read; a quote
+ * reads the inventory checkout reads. The offerings and the quote read release
+ * gates, so they provide their Layers inside the handler, built per request;
  * availability's Layers keep nothing for a request.
  *
  * The offerings list the meeting room only while its release gate is open,
@@ -107,6 +108,7 @@ export const handleCustomerBookingCatalog = <R>(
       releases,
       teamTableRelease,
     } = yield* CustomerBookingCatalogLayers;
+    const checkout = yield* CustomerBookingCheckoutLayers;
     const authentication = Layer.succeed(
       CustomerAuthentication,
       yield* CustomerAuthentication
@@ -116,20 +118,21 @@ export const handleCustomerBookingCatalog = <R>(
      * What the offerings read: anonymous prices, the office capacity, and
      * the gates that decide which offerings the catalog lists.
      */
-    const offerings = Layer.mergeAll(
+    const pricesAndReleases = Layer.mergeAll(
       pricing.pipe(Layer.provideMerge(releases.referral)),
-      inventory,
       releases.meetingRoom,
       releases.office,
       releases.overnightStay
     );
+    const offerings = Layer.merge(pricesAndReleases, inventory);
 
     /**
-     * What a quote reads beyond the offerings: the keys that seal it for the
-     * checkout it starts.
+     * What a quote reads: the keys that seal it for the checkout it starts,
+     * and that checkout's own inventory, so both accept the same seats.
      */
     const quoting = Layer.mergeAll(
-      offerings,
+      pricesAndReleases,
+      checkout.inventory,
       sealedStateKeys,
       teamTableRelease
     );
