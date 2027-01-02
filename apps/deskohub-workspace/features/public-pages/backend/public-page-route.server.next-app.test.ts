@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { testEmailAddress } from "@deskohub/test-email";
 import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { fixtureEnvModule } from "@/shared/testing/fixture-env-module.test-utils";
 import { withNextAppFixture } from "@/shared/testing/next-app-fixture.test-utils";
 
 // A production build of pages gated like the meeting-room page, served by
@@ -103,20 +104,15 @@ export const postHogFeatureFlagSnapshot = {
   constantValues: { meeting_room_page: true },
 };
 `,
-  "test-env.ts": `
-const values: Record<string, string> = {
-  VERCEL_ENV: "production",
-  POSTHOG_API_HOST: "${postHogOrigin}",
-  POSTHOG_API_KEY: "phx_synthetic",
-  POSTHOG_INGEST_HOST: "${postHogOrigin}",
-  POSTHOG_PROJECT_ID: "1",
-  POSTHOG_SERVICE_NAME: "deskohub-workspace-fixture",
-  POSTHOG_SERVICE_NAMESPACE: "deskohub",
-};
-export const env = new Proxy(values, {
-  get: (target, key) => (typeof key === "string" ? target[key] : undefined),
-});
-`,
+  "test-env.ts": fixtureEnvModule({
+    VERCEL_ENV: "production",
+    POSTHOG_API_HOST: postHogOrigin,
+    POSTHOG_API_KEY: "phx_synthetic",
+    POSTHOG_INGEST_HOST: postHogOrigin,
+    POSTHOG_PROJECT_ID: "1",
+    POSTHOG_SERVICE_NAME: "deskohub-workspace-fixture",
+    POSTHOG_SERVICE_NAMESPACE: "deskohub",
+  }),
   "app/[locale]/layout.tsx": `
 export function generateStaticParams() {
   return [{ locale: "cs-CZ" }];

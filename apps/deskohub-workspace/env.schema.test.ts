@@ -17,6 +17,10 @@ import {
   requiredBackendSettings,
 } from "./remaining-backend-uses";
 import * as backends from "./shared/rpc/workspace-backend-preview.server";
+import {
+  containerProductionSettings,
+  vercelProductionSettings,
+} from "./shared/testing/production-settings.test-utils";
 
 type WorkspaceEnvOverrides = Partial<WorkspaceRuntimeEnv>;
 
@@ -26,23 +30,6 @@ const environmentFields = {
   ...workspaceClientEnvSchema.fields,
 };
 
-/** Synthetic values production requires and the test process runs without. */
-const productionSettings: WorkspaceEnvOverrides = {
-  FIO_RECEIVING_ACCOUNTS: "synthetic-receiving-accounts",
-  POSTHOG_PERSON_PRIVACY_API_KEY: "synthetic-person-privacy-key",
-  WORKSPACE_API_ORIGIN: "https://api.workspace.deskohub.invalid",
-  WORKSPACE_FRONTEND_SERVICE_ACCOUNT: "synthetic-service-account",
-  WORKSPACE_GCP_PROJECT_NUMBER: "1",
-  WORKSPACE_WIF_POOL: "synthetic-pool",
-  WORKSPACE_WIF_PROVIDER: "synthetic-provider",
-  ...Record.map(
-    Record.filter(websiteServerEnvSchema.fields, (_field, name) =>
-      name.endsWith("_TRANSPORT")
-    ),
-    () => "rpc"
-  ),
-};
-
 // The preloaded test environment plus the synthetic values deployed
 // environments require but the test process runs without is a valid baseline;
 // each case overrides only the variables it is about.
@@ -50,8 +37,7 @@ const workspaceRuntimeEnv = (
   overrides: WorkspaceEnvOverrides
 ): WorkspaceRuntimeEnv => ({
   ...Record.map(environmentFields, (_field, key) => process.env[key]),
-  EMAIL_API_KEY: "re_test",
-  ...productionSettings,
+  ...vercelProductionSettings,
   ...overrides,
 });
 
@@ -61,7 +47,11 @@ const invalidVariables = (
 ) => {
   const runtimeEnv = workspaceRuntimeEnv(overrides);
   const result = Schema.toStandardSchemaV1(
-    createEnvironmentSchema({ building, stage: runtimeEnv.VERCEL_ENV })
+    createEnvironmentSchema({
+      building,
+      host: runtimeEnv.WORKSPACE_RUNTIME_HOST,
+      stage: runtimeEnv.VERCEL_ENV,
+    })
   )["~standard"].validate(runtimeEnv);
 
   if (result instanceof Promise) {
@@ -724,6 +714,53 @@ describe("settings by stage", () => {
     }
   });
 
+  describe("production on a container host", () => {
+    // Vercel's own variables are absent, and so is the identity it issues.
+    const container: WorkspaceEnvOverrides = {
+      ...unset(Object.keys(vercelProductionSettings)),
+      ...containerProductionSettings,
+      VERCEL_ENV: "production",
+      VERCEL_PROJECT_PRODUCTION_URL: undefined,
+      VERCEL_URL: undefined,
+      WORKSPACE_PUBLIC_ORIGIN: "https://workspace.deskohub.invalid",
+      WORKSPACE_RUNTIME_HOST: "container",
+      WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER: "x-deskohub-client-address",
+    };
+
+    test("starts without a backend connection", () => {
+      expect(invalidVariables(container)).toEqual([]);
+    });
+
+    test("requires the whole backend contract, which it runs itself", () => {
+      expect(
+        invalidVariables({ ...container, RESEND_WEBHOOK_SECRET: undefined })
+      ).toEqual(["RESEND_WEBHOOK_SECRET"]);
+      expect(
+        createWorkspaceEnv(
+          workspaceRuntimeEnv({
+            ...container,
+            RESEND_WEBHOOK_SECRET: "synthetic-webhook-secret",
+          })
+        )
+      ).toMatchObject({ RESEND_WEBHOOK_SECRET: "synthetic-webhook-secret" });
+    });
+
+    test.each([...requiredBackendSettings])("requires %s", (name) => {
+      expect(
+        new Set(invalidVariables({ ...container, [name]: undefined }))
+      ).toEqual(new Set([name]));
+    });
+
+    test("refuses a transport to the backend it can't call", () => {
+      expect(
+        invalidVariables({ ...container, WORKSPACE_MOBILE_TRANSPORT: "rpc" })
+      ).toEqual(["WORKSPACE_MOBILE_TRANSPORT"]);
+      expect(
+        invalidVariables({ ...container, WORKSPACE_MOBILE_TRANSPORT: "local" })
+      ).toEqual([]);
+    });
+  });
+
   test.each(["preview", "development"])(
     "%s still requires the whole backend contract, and no backend connection",
     (VERCEL_ENV) => {
@@ -739,7 +776,8 @@ describe("settings by stage", () => {
       expect(
         invalidVariables({
           VERCEL_ENV,
-          ...unset(Record.keys(productionSettings)),
+          ...unset(Object.keys(vercelProductionSettings)),
+          EMAIL_API_KEY: "re_test",
         })
       ).toEqual([]);
     }

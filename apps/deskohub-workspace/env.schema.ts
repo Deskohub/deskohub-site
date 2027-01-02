@@ -187,8 +187,9 @@ const deploymentHostEnvironmentCheck = Schema.makeFilter<{
 });
 
 /**
- * Production serves every part that can run on the backend from there. One
- * left here would run backend code whose settings production no longer holds.
+ * Production on Vercel serves every part that can run on the backend from
+ * there. One left here would run backend code whose settings production no
+ * longer holds.
  */
 const backendConnectionCheck = Schema.makeFilter<
   Partial<typeof backendConnectionSchema.Type>
@@ -206,6 +207,21 @@ const backendConnectionCheck = Schema.makeFilter<
       issue: `${name} must be rpc in production.`,
     })),
 ]);
+
+/**
+ * The website proves itself to the backend with an identity token only Vercel
+ * issues, so a container host can't call it and runs the backend code itself.
+ */
+const containerBackendCheck = Schema.makeFilter<
+  Partial<typeof backendConnectionSchema.Type>
+>((environment) =>
+  Struct.keys(transportFields)
+    .filter((name) => environment[name] === "rpc")
+    .map((name) => ({
+      path: [name],
+      issue: `${name} must not be rpc on a container host, which has no identity the Workspace backend accepts.`,
+    }))
+);
 
 type BackendContract = typeof backendEnvSchema.Type;
 
@@ -231,12 +247,14 @@ export type BackendEnv = Pick<BackendContract, RemainingBackendSetting> &
   Partial<Omit<BackendContract, RemainingBackendSetting>>;
 
 /**
- * What the website needs to start at a stage. Production needs its own
- * contract and the settings of the remaining backend uses. Every other stage
- * runs backend code inside the website and needs the backend's contract too.
+ * What the website needs to start at a stage, on a host. Production on Vercel
+ * needs its own contract and the settings of the remaining backend uses. Every
+ * other stage, and production on a container host, runs backend code inside the
+ * website and needs the backend's contract too.
  */
 export const createEnvironmentSchema = ({
   building,
+  host,
   stage,
 }: {
   /**
@@ -244,14 +262,15 @@ export const createEnvironmentSchema = ({
    * setting, so only a running deployment can check those.
    */
   readonly building: boolean;
+  readonly host: string | undefined;
   readonly stage: string | undefined;
 }): Schema.Codec<WebsiteEnv & BackendEnv, object> => {
   const websiteFields = {
     ...websiteServerEnvSchema.fields,
     ...workspaceClientEnvSchema.fields,
   };
-  if (stage !== "production") {
-    return Schema.Struct({
+  if (stage !== "production" || host === "container") {
+    const everything = Schema.Struct({
       ...backendEnvSchema.fields,
       ...websiteFields,
     }).check(
@@ -262,6 +281,13 @@ export const createEnvironmentSchema = ({
       backendEnvironmentChecks.paymentProvider,
       backendEnvironmentChecks.featureFlagOverrides
     );
+    return stage === "production"
+      ? everything.check(
+          remainingBackendUsesCheck,
+          backendEnvironmentChecks.betterAuthSecretsProduction,
+          containerBackendCheck
+        )
+      : everything;
   }
   const production = Schema.Struct({
     ...Struct.pick(backendEnvSchema.fields, [...remainingBackendSettings]),

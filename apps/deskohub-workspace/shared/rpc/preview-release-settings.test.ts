@@ -79,7 +79,7 @@ mock.module("@deskohub/analytics-posthog/feature-flags/management", () => ({
   ...management,
   loadPostHogFeatureFlagDefinitions,
 }));
-mock.module("@/env", () => ({ env }));
+mock.module("@/env", () => ({ backendEnv: env, env }));
 mock.module("@/shared/backend/config/posthog.config", () => ({
   postHogRuntimeConfig,
 }));

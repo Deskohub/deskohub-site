@@ -42,7 +42,11 @@ export const createWorkspaceEnv = (
 ) =>
   createHostEnv({
     environmentSchema: Schema.toStandardSchemaV1(
-      createEnvironmentSchema({ building, stage: runtimeEnv.VERCEL_ENV })
+      createEnvironmentSchema({
+        building,
+        host: runtimeEnv.WORKSPACE_RUNTIME_HOST,
+        stage: runtimeEnv.VERCEL_ENV,
+      })
     ),
     runtimeEnv,
   });

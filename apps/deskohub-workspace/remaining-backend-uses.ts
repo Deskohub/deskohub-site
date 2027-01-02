@@ -43,9 +43,9 @@ const cloudinary = ["CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"] as const;
 
 /**
  * Every backend setting the production website still needs, by the use that
- * needs it. Production startup requires exactly these beside the website's own
- * contract; anywhere else the website runs all backend code and needs the whole
- * backend contract. A change that moves a use to the backend deletes its entry,
+ * needs it. Production startup on Vercel requires exactly these beside the
+ * website's own contract; anywhere else the website runs all backend code and
+ * needs the whole backend contract. A change that moves a use to the backend deletes its entry,
  * and a setting no entry names can then leave production Vercel. Once the list
  * is empty, delete it together with `backendEnv`.
  *
