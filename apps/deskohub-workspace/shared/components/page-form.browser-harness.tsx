@@ -1,11 +1,18 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { Controller, useForm } from "react-hook-form";
 import { PageForm } from "./page-form";
 import { Input } from "./ui/input";
 
+/** The forms hydrate in a Suspense boundary, as they do on most pages. */
+export const EarlyEntryPage = () => (
+  <Suspense>
+    <EarlyEntryForms />
+  </Suspense>
+);
+
 /** One form per way a field can hold its text. */
-export function EarlyEntryForms() {
+function EarlyEntryForms() {
   const form = useForm({ defaultValues: { registered: "", controlled: "" } });
   const [local, setLocal] = useState("");
   const [isReady, setIsReady] = useState(false);
@@ -41,4 +48,4 @@ export function EarlyEntryForms() {
 
 // The test renders the same forms to server HTML, where there is no page.
 const mountPoint = globalThis.document?.getElementById("page-form-root");
-if (mountPoint) hydrateRoot(mountPoint, <EarlyEntryForms />);
+if (mountPoint) hydrateRoot(mountPoint, <EarlyEntryPage />);

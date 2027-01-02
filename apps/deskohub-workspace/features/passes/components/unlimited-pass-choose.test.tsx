@@ -12,7 +12,9 @@ import type { UnlimitedPassOptions } from "../unlimited-pass-checkout";
 mock.module("next/image", () => ({ default: () => null }));
 
 registerWorkspaceComponentTestEnv();
-const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render } = await import(
+  "@testing-library/react"
+);
 const { UnlimitedPassChoose } = await import("./unlimited-pass-choose");
 
 afterEach(() => cleanup());
@@ -67,7 +69,7 @@ function Choose({
 }
 
 /** Chooses `value` before the page is ready and then continues. */
-const continueAfterEarly = (name: string, value: string) => {
+const continueAfterEarly = async (name: string, value: string) => {
   const onContinue = mock<(selection: UnlimitedPassSelection) => void>();
   const page = <Choose onContinue={onContinue} />;
   const container = document.createElement("div");
@@ -78,7 +80,9 @@ const continueAfterEarly = (name: string, value: string) => {
   );
   if (!choice) throw new Error(`No ${name} ${value}`);
   choice.checked = true;
-  render(page, { container, hydrate: true });
+  await act(async () => {
+    render(page, { container, hydrate: true });
+  });
   const form = container.querySelector("form");
   if (!form) throw new Error("No form");
   fireEvent.submit(form);
@@ -90,8 +94,8 @@ const continueAfterEarly = (name: string, value: string) => {
   };
 };
 
-test("Continue uses the monitors shown, chosen before the page was ready", () => {
-  expect(continueAfterEarly("monitorOption", "2x32-4k")).toEqual({
+test("Continue uses the monitors shown, chosen before the page was ready", async () => {
+  expect(await continueAfterEarly("monitorOption", "2x32-4k")).toEqual({
     continued: {
       tier: "reserved-desk-workstation",
       monitorOption: "2x32-4k",
@@ -101,15 +105,15 @@ test("Continue uses the monitors shown, chosen before the page was ready", () =>
   });
 });
 
-test("monitors not free on the chosen day wait for another day", () => {
-  expect(continueAfterEarly("monitorOption", "2x32-qhd")).toEqual({
+test("monitors not free on the chosen day wait for another day", async () => {
+  expect(await continueAfterEarly("monitorOption", "2x32-qhd")).toEqual({
     continued: undefined,
     shown: "2x32-qhd",
   });
 });
 
-test("a tier chosen early takes its own options", () => {
-  expect(continueAfterEarly("tier", "open-space").continued).toEqual({
+test("a tier chosen early takes its own options", async () => {
+  expect((await continueAfterEarly("tier", "open-space")).continued).toEqual({
     tier: "open-space",
     coffee: false,
     startDate: start,

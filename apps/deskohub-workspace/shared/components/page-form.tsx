@@ -6,6 +6,7 @@ import {
   useEffect,
   useId,
   useInsertionEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 import {
@@ -113,6 +114,7 @@ export const useEarlyEntries = <Input extends FieldValues, Output>({
   // Already ready at its first render, the form was never in the server HTML.
   const isHydrating = useRef(!useClientReady());
   const early = useRef<EarlyEntries>(new Map());
+  const unwatched = useRef<EarlyEntries>(new Map());
 
   // React Hook Form writes its state into a registered field when the field's
   // ref attaches. Insertion effects run just before that, so the state already
@@ -125,14 +127,24 @@ export const useEarlyEntries = <Input extends FieldValues, Output>({
     if (form) setEarlyValues(form, entries);
   }, [form, formId]);
 
-  useEffect(() => {
+  // The state must change in the commit that hydrates the form. An update from
+  // a passive effect can wait behind a pending transition, and a render in
+  // between puts the old choice back and moves the caret.
+  useLayoutEffect(() => {
     const entries = early.current;
     early.current = new Map();
     if (entries.size === 0) return;
-    // Again, now that the components showing the state listen to it.
+    unwatched.current = entries;
     if (form) setEarlyValues(form, entries, { shouldDirty: true });
     onEarlyEntries?.(entries);
   }, [form, onEarlyEntries]);
+
+  // Components around the form start to watch its state only after that.
+  useEffect(() => {
+    const entries = unwatched.current;
+    unwatched.current = new Map();
+    if (form) setEarlyValues(form, entries, { shouldDirty: true });
+  }, [form]);
 
   return formId;
 };

@@ -1,7 +1,16 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, type ReactNode, useState } from "react";
+import {
+  act,
+  type ReactNode,
+  Suspense,
+  startTransition,
+  use,
+  useEffect,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { Controller, useForm } from "react-hook-form";
 import { elementOf, isLocked } from "@/shared/testing/dom-element.test-utils";
@@ -68,6 +77,54 @@ test("a form that waits can't be edited until the page is ready", async () => {
   states.push(isLocked(input(form)));
 
   expect(states).toEqual([true, false]);
+});
+
+/** Like the unlimited pass: its choice is state, and a request starts on load. */
+function ChoiceForm({ request }: { readonly request: Promise<void> }) {
+  const [choice, setChoice] = useState("first");
+  const [pending, setPending] = useState<Promise<void>>();
+  const [, setFetching] = useState(false);
+  useEffect(() => {
+    startTransition(() => setPending(request));
+    const timer = setTimeout(() => flushSync(() => setFetching(true)));
+    return () => clearTimeout(timer);
+  }, [request]);
+  if (pending) use(pending);
+  return (
+    <PageForm
+      onEarlyEntries={(entries) => setChoice(String(entries.get("choice")))}
+    >
+      {["first", "second"].map((value) => (
+        <input
+          checked={choice === value}
+          key={value}
+          name="choice"
+          onChange={() => setChoice(value)}
+          type="radio"
+          value={value}
+        />
+      ))}
+    </PageForm>
+  );
+}
+
+test("an early choice stays while a request is running", async () => {
+  const request = Promise.withResolvers<void>();
+  const form = await hydrateAfter(
+    <Suspense>
+      <ChoiceForm request={request.promise} />
+    </Suspense>,
+    (early) => {
+      for (const radio of early.querySelectorAll("input")) {
+        radio.checked = radio.value === "second";
+      }
+    }
+  );
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+  expect(new FormData(form).get("choice")).toBe("second");
+  await act(async () => request.resolve());
+  expect(new FormData(form).get("choice")).toBe("second");
 });
 
 type Values = {

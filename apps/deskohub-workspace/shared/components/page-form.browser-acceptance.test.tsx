@@ -12,7 +12,7 @@ import {
   playwrightBrowserInstalled,
   playwrightChromiumAvailable,
 } from "@/shared/testing/playwright-browser";
-import { EarlyEntryForms } from "./page-form.browser-harness";
+import { EarlyEntryPage } from "./page-form.browser-harness";
 
 const chromiumAvailable = await playwrightChromiumAvailable();
 const origin = "http://page-form.test";
@@ -24,7 +24,7 @@ const serverHtml = `<!doctype html><meta charset="utf-8"><script>
   for (const type of ["input", "change", "click", "focusout", "compositionend"]) {
     addEventListener(type, () => fieldEvents.push(type), true);
   }
-</script><div id="page-form-root">${renderToString(<EarlyEntryForms />)}</div><script src="/page-form.js" async></script>`;
+</script><div id="page-form-root">${renderToString(<EarlyEntryPage />)}</div><script src="/page-form.js" async></script>`;
 
 let script = "";
 beforeAll(async () => {
