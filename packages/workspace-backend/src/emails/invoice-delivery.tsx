@@ -151,7 +151,6 @@ export function InvoiceDeliveryEmail(props: InvoiceDeliveryEmailProps) {
               value: paymentDetails.variableSymbol,
             },
           ]}
-          wrapWords
         />
       ) : null}
       {creditSummaryLine ? (

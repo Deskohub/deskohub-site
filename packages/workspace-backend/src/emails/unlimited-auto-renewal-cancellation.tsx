@@ -74,7 +74,6 @@ export function UnlimitedAutoRenewalCancellationEmail(
       <WorkspaceEmailBody>{body({}, { locale })}</WorkspaceEmailBody>
       <WorkspaceEmailDetails
         details={unlimitedAutoRenewalCancellationDetails(props)}
-        wrapWords
       />
       <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>

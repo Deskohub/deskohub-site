@@ -20,6 +20,7 @@ import {
 } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
 import { Link, Section, Text } from "react-email";
 import type { DiscountQuote } from "../features/discounts/contracts";
 import { EntryPackEmailCard } from "./_components/entry-pack-email-card";
@@ -231,20 +232,16 @@ export function EntryPackPurchaseEmail(props: EntryPackPurchaseEmailProps) {
       ) : (
         <Section className="mt-6 overflow-hidden rounded-[22px] border border-[#d8d9e4]">
           <Section bgcolor="#00024f" className="bg-navy px-4 py-6 text-center">
-            <Link
-              className="inline-block rounded-full px-7 py-3 text-[14px] font-bold text-navy no-underline"
-              href={props.statusUrl}
-              style={{ backgroundColor: "#00df99", color: "#00024f" }}
-            >
+            <EmailButton href={props.statusUrl}>
               {getPurchaseEmailOpenLabel(unlimited, locale)}
-            </Link>
+            </EmailButton>
           </Section>
           <Section className="border-t-4 border-aquamarine bg-[#e9fff6] px-5 py-5 text-center">
             <WorkspaceEmailLabel>
               {product} · {getPassTierName(props.tier, locale)}
             </WorkspaceEmailLabel>
             {count && (
-              <Text className="m-0 mt-1 text-[38px] font-bold leading-[46px] text-navy">
+              <Text className="m-0 mt-1 text-[30px] font-bold leading-[38px] text-navy sm:text-[38px] sm:leading-[46px]">
                 {count}
               </Text>
             )}
@@ -285,14 +282,14 @@ export function EntryPackPurchaseEmail(props: EntryPackPurchaseEmailProps) {
             },
             options
           )}{" "}
-          <Link href={props.renewal.manageUrl}>
+          <Link className="text-navy underline" href={props.renewal.manageUrl}>
             {m.unlimitedAutoRenewalReminderManageLink({}, options)}
           </Link>
         </WorkspaceEmailNote>
       )}
       {props.accessUrl && (
         <WorkspaceEmailNote>
-          <Link href={props.accessUrl}>
+          <Link className="text-navy underline" href={props.accessUrl}>
             {m.unlimitedPassOpenAccess({}, options)}
           </Link>
         </WorkspaceEmailNote>
@@ -307,7 +304,7 @@ export function EntryPackPurchaseEmail(props: EntryPackPurchaseEmailProps) {
       <Section className="mt-6 rounded-2xl bg-cream px-5 py-4">
         <Text className="m-0 text-[14px] leading-[23px] text-navy">
           {earlyStartNotice && `${earlyStartNotice} `}
-          <Link href={props.termsUrl} style={{ color: "#00024f" }}>
+          <Link className="text-navy underline" href={props.termsUrl}>
             {m.passEmailRefundTerms({}, options)}
           </Link>
         </Text>

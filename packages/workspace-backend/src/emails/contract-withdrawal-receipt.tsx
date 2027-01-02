@@ -68,7 +68,6 @@ export function ContractWithdrawalReceiptEmail(
       )}
       <WorkspaceEmailDetails
         details={contractWithdrawalReceiptDetails(props)}
-        wrapWords
       />
       {refundBasis.kind === "partial" && (
         <WithdrawalRefundBreakdown

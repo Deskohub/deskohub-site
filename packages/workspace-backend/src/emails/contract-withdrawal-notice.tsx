@@ -8,7 +8,8 @@ import {
 } from "@deskohub/workspace-domain/shared/money/money";
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
 import { emailWithBreak } from "@deskohub/workspace-domain/shared/utils/email-with-break";
-import { Link, Section, Text } from "react-email";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
+import { Section, Text } from "react-email";
 import { WithdrawalRefundBreakdown } from "./_components/withdrawal-refund-breakdown";
 import {
   WorkspaceEmailHeading,
@@ -160,16 +161,14 @@ export function ContractWithdrawalNoticeEmail(
           </Text>
         )}
         {props.adminUrl && (
-          <Link
-            className="mt-4 inline-block rounded-full bg-navy px-6 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
-            href={props.adminUrl}
-            style={{ backgroundColor: "#00024f", color: "#ffffff" }}
-          >
-            {m.withdrawalNoticeOpenAdmin({}, messageOptions)}
-          </Link>
+          <Section className="mt-4">
+            <EmailButton href={props.adminUrl} variant="secondary">
+              {m.withdrawalNoticeOpenAdmin({}, messageOptions)}
+            </EmailButton>
+          </Section>
         )}
       </Section>
-      <WorkspaceEmailDetails details={details} wrapWords />
+      <WorkspaceEmailDetails details={details} />
       <WithdrawalRefundBreakdown
         locale={staffLocale}
         paidAmount={props.paidAmount}

@@ -4,7 +4,6 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { renderToReactElement } from "@tiptap/static-renderer/pm/react";
 import type { ReactNode } from "react";
 import {
-  Button,
   Column,
   Heading,
   Hr,
@@ -34,6 +33,7 @@ import {
   isCampaignPassOfferProduct,
   isCampaignPassOfferSize,
 } from "../../email-campaigns/body/campaign-pass-offer";
+import { EmailButton } from "../components/email-button";
 import { PassOfferEmailCard } from "../components/pass-offer-email-card";
 
 const headingClassNames = {
@@ -135,13 +135,7 @@ export const EmailCtaButton = ({
   readonly label: ReactNode;
 }) => (
   <Section className="mt-6 text-center">
-    <Button
-      className="rounded-full bg-aquamarine px-7 py-3 text-[14px] font-bold leading-[20px] text-navy no-underline"
-      href={href}
-      style={{ backgroundColor: "#00df99", color: "#00024f" }}
-    >
-      {label}
-    </Button>
+    <EmailButton href={href}>{label}</EmailButton>
   </Section>
 );
 

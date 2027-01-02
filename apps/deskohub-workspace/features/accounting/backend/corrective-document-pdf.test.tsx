@@ -112,6 +112,9 @@ const documents = supportedLocales.flatMap((locale) => [
 const render = (document: CorrectiveDocument) =>
   Effect.runPromise(renderCorrectiveDocumentPdfFile(document));
 
+/** The text as `extractPdfText` returns it, with plain spaces. */
+const printed = (value: string) => value.replaceAll(/\s+/g, " ");
+
 describe("corrective document PDF", () => {
   test.each(documents)(
     "renders $name from the stored document",
@@ -129,7 +132,7 @@ describe("corrective document PDF", () => {
         document.correctedInvoice.invoiceNumber,
         presentation.total,
       ]) {
-        expect(text).toContain(shown);
+        expect(text).toContain(printed(shown));
       }
       // The shared accounting-document font covers Latin script only; the
       // invoice PDF has the same limit for Cyrillic, Vietnamese and Devanagari.
@@ -149,7 +152,7 @@ describe("corrective document PDF", () => {
           : [presentation.vatStatement]),
         ...presentation.factColumns.flat().map((fact) => fact.value),
       ]) {
-        expect(text).toContain(shown);
+        expect(text).toContain(printed(shown));
       }
     }
   );
@@ -240,7 +243,7 @@ describe("corrective document PDF", () => {
       expect(parsed.pageCount).toBe(1);
       expect(parsed.text).toContain(doc.documentNumber);
       expect(parsed.text).toContain(
-        getCorrectiveDocumentSettlementSentence(doc)
+        printed(getCorrectiveDocumentSettlementSentence(doc))
       );
     }
   });
@@ -306,7 +309,7 @@ describe("corrective document PDF", () => {
         document.correctedInvoice.invoiceNumber,
         presentation.total,
       ]) {
-        expect(text).toContain(shown);
+        expect(text).toContain(printed(shown));
       }
       if (getLocaleDefinition(document.locale).script !== "latin") return;
       for (const shown of [
@@ -318,7 +321,7 @@ describe("corrective document PDF", () => {
         ...presentation.lines.map((line) => line.amount),
         ...presentation.factColumns.flat().map((fact) => fact.value),
       ]) {
-        expect(text).toContain(shown);
+        expect(text).toContain(printed(shown));
       }
     }
   );
@@ -374,9 +377,9 @@ describe("corrective document PDF", () => {
       expect(text).toContain(doc.documentNumber);
       expect(text).toContain(prior1);
       expect(text).toContain(prior2);
-      expect(text).toContain(presentation.total);
-      expect(text).not.toContain(plainPresentation.total);
-      expect(text).toContain(presentation.settlement);
+      expect(text).toContain(printed(presentation.total));
+      expect(text).not.toContain(printed(plainPresentation.total));
+      expect(text).toContain(printed(presentation.settlement));
     }
   });
 
@@ -423,7 +426,7 @@ describe("corrective document PDF", () => {
     const parsed = await extractPdfText(bytes);
     expect(parsed.pageCount).toBe(1);
     expect(parsed.text).toContain(eventDateFact?.value ?? "");
-    expect(parsed.text).toContain(earlierDayPresentation.total);
+    expect(parsed.text).toContain(printed(earlierDayPresentation.total));
 
     const vatPayerPartial = correct(
       { ...invoice, supplier: { ...invoice.supplier, vatStatus: "vat-payer" } },
@@ -452,6 +455,22 @@ describe("corrective document PDF", () => {
     ]) {
       expect(amount.startsWith("−")).toBe(true);
     }
+  });
+
+  test("prints a Czech credit note and its settlement with Czech money", () => {
+    const presentation = getCorrectiveDocumentPresentation(
+      correct(
+        makeTestManualInvoiceDocument("cs-CZ", "1234.50", {
+          status: "paid",
+          date: plainDateStringSchema.make("2026-08-20"),
+        })
+      )
+    );
+    expect(printed(presentation.total)).toBe("−1 234,50 Kč");
+    expect(presentation.lines.map(({ amount }) => printed(amount))).toEqual([
+      "−1 234,50 Kč",
+    ]);
+    expect(printed(presentation.settlement)).toContain("1 234,50 Kč");
   });
 
   test("names the cause in the document", () => {
@@ -509,7 +528,9 @@ describe("corrective document PDF", () => {
       expect(pageCount).toBe(1);
       expect(text).toContain(document.documentNumber);
       expect(text).toContain(document.correctedInvoice.invoiceNumber);
-      expect(text).toContain(getCorrectiveDocumentPresentation(document).total);
+      expect(text).toContain(
+        printed(getCorrectiveDocumentPresentation(document).total)
+      );
       expect(text).toContain(document.buyer.legalName);
       for (const other of cases) {
         if (other !== document) {
@@ -588,7 +609,7 @@ describe("corrective document PDF", () => {
         const { pageCount, text } = await extractPdfText(bytes);
         expect(pageCount).toBe(1);
         if (getLocaleDefinition(locale).script === "latin") {
-          expect(text).toContain(pres.settlement);
+          expect(text).toContain(printed(pres.settlement));
           expect(text).toContain(pres.factColumns[1][0]?.value ?? "");
           expect(text).toContain(pres.factColumns[1][1]?.value ?? "");
         }

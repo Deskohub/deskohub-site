@@ -11,7 +11,8 @@ import {
   formatPlainDateRange,
 } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Link, Section } from "react-email";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
+import { Section } from "react-email";
 import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
@@ -89,16 +90,11 @@ export function UnlimitedAutoRenewalReminderEmail(
       </WorkspaceEmailBody>
       <WorkspaceEmailDetails
         details={unlimitedAutoRenewalReminderDetails(props)}
-        wrapWords
       />
       <Section className="mt-6 text-center">
-        <Link
-          className="inline-block rounded-full px-7 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
-          href={managementUrl}
-          style={{ backgroundColor: "#b83b06", color: "#ffffff" }}
-        >
+        <EmailButton href={managementUrl}>
           {m.unlimitedAutoRenewalReminderManageLink({}, { locale })}
-        </Link>
+        </EmailButton>
       </Section>
       <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>

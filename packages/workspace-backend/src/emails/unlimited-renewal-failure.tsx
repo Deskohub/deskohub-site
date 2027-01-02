@@ -7,7 +7,8 @@ import {
 } from "@deskohub/workspace-domain/shared/money/money";
 import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Link, Section } from "react-email";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
+import { Section } from "react-email";
 import { WorkspaceEmailContactNote } from "./_components/workspace-email-contact-note";
 import {
   WorkspaceEmailBody,
@@ -100,13 +101,9 @@ export function UnlimitedRenewalFailureEmail(
       </WorkspaceEmailBody>
       <WorkspaceEmailDetails details={unlimitedRenewalFailureDetails(props)} />
       <Section className="mt-6 text-center">
-        <Link
-          className="inline-block rounded-full px-7 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
-          href={checkoutUrl}
-          style={{ backgroundColor: "#b83b06", color: "#ffffff" }}
-        >
+        <EmailButton href={checkoutUrl}>
           {m.unlimitedRenewalPaymentFailedCheckoutLink({}, { locale })}
-        </Link>
+        </EmailButton>
       </Section>
       <WorkspaceEmailContactNote locale={locale} />
     </WorkspaceEmailLayout>

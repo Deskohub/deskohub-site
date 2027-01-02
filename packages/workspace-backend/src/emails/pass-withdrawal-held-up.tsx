@@ -1,7 +1,8 @@
 import * as m from "@deskohub/i18n/paraglide/messages";
 import { formatReservationDisplayDateTime } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
-import { Link, Section, Text } from "react-email";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
+import { Section, Text } from "react-email";
 import {
   WorkspaceEmailHeading,
   WorkspaceEmailLabel,
@@ -45,13 +46,11 @@ export function PassWithdrawalHeldUpEmail({
         <Text className="m-0 mt-2 text-[16px] leading-[24px] text-navy">
           {m.withdrawalHeldUpEmailBody({}, messageOptions)}
         </Text>
-        <Link
-          className="mt-4 inline-block rounded-full bg-navy px-6 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
-          href={adminUrl}
-          style={{ backgroundColor: "#00024f", color: "#ffffff" }}
-        >
-          {m.withdrawalHeldUpOpenPass({}, messageOptions)}
-        </Link>
+        <Section className="mt-4">
+          <EmailButton href={adminUrl} variant="secondary">
+            {m.withdrawalHeldUpOpenPass({}, messageOptions)}
+          </EmailButton>
+        </Section>
       </Section>
       <WorkspaceEmailDetails
         details={[
@@ -72,7 +71,6 @@ export function PassWithdrawalHeldUpEmail({
             ),
           },
         ]}
-        wrapWords
       />
     </WorkspaceEmailLayout>
   );

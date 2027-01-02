@@ -5,7 +5,8 @@ import type {
   PassTier,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { getPassTierName } from "@deskohub/workspace-domain/features/passes/pass-offer.i18n";
-import { Link, Section, Text } from "react-email";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
+import { Section, Text } from "react-email";
 import { WorkspaceEmailLabel } from "./workspace-email-content";
 
 export function EntryPackEmailCard({
@@ -28,7 +29,7 @@ export function EntryPackEmailCard({
           {entryCount !== null && `${m.passEntryPack({}, { locale })} · `}
           {getPassTierName(tier, locale)}
         </WorkspaceEmailLabel>
-        <Text className="m-0 mt-1 text-[38px] font-bold leading-[46px] text-navy">
+        <Text className="m-0 mt-1 text-[30px] font-bold leading-[38px] text-navy sm:text-[38px] sm:leading-[46px]">
           {entryCount === null
             ? m.passUnlimited({}, { locale })
             : m.passEntryCount({ count: entryCount }, { locale })}
@@ -39,13 +40,7 @@ export function EntryPackEmailCard({
         bgcolor="#00024f"
         className="border-t-4 border-aquamarine bg-navy px-4 py-6 text-center"
       >
-        <Link
-          className="inline-block rounded-full px-7 py-3 text-[14px] font-bold text-navy no-underline"
-          href={action.url}
-          style={{ backgroundColor: "#00df99", color: "#00024f" }}
-        >
-          {action.label}
-        </Link>
+        <EmailButton href={action.url}>{action.label}</EmailButton>
       </Section>
     </Section>
   );

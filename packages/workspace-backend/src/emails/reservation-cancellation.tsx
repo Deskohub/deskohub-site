@@ -5,8 +5,9 @@ import {
   type Money,
 } from "@deskohub/workspace-domain/shared/money/money";
 import { formatPlainDate } from "@deskohub/workspace-domain/shared/utils/date-time-format";
+import { EmailButton } from "@deskohub/workspace-email-body/features/emails/components/email-button";
 import { Match } from "effect";
-import { Link, Section } from "react-email";
+import { Section } from "react-email";
 import {
   type ReservationEmailReservation,
   reservationEmailDetails,
@@ -105,13 +106,9 @@ export function ReservationCancellationEmail(
       )}
       {statusUrl && (
         <Section className="mt-6 text-center">
-          <Link
-            className="inline-block rounded-full bg-navy px-7 py-3 text-[14px] font-bold leading-[20px] text-white no-underline"
-            href={statusUrl}
-            style={{ backgroundColor: "#00024f", color: "#ffffff" }}
-          >
+          <EmailButton href={statusUrl} variant="secondary">
             {m.reservationView({}, { locale })}
-          </Link>
+          </EmailButton>
         </Section>
       )}
       <WorkspaceEmailDetails
