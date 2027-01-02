@@ -177,28 +177,58 @@ describe("dhw run from source", () => {
   );
 
   test(
-    "keeps custom header secrets and sign-in grant tokens out of error and --log-level debug output",
+    "keeps custom header secrets, grant code, and verifier out of error and --log-level debug output",
     async () => {
       const secretHeader = "SECRET_BYPASS_TOKEN_999";
       const secretGrant = `grant_secret_${"g".repeat(30)}`;
       const authCode = `code_secret_${"c".repeat(31)}`;
+      const realGrantRejectedMessage =
+        "The CLI authentication grant is invalid or has expired.";
+      const authPaths: Array<string> = [];
+      let receivedVerifier: string | undefined;
+
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
-        fetch: (request) => {
+        fetch: async (request) => {
           const { pathname } = new URL(request.url);
           if (pathname === "/api/v1/cli/auth") {
-            return Response.json({
-              code: authCode,
-              approvalPath: `/admin/cli/authenticate?code=${authCode}`,
-              expiresAt: "2030-01-01T00:00:00.000Z",
-            });
+            authPaths.push(pathname);
+            return Response.json(
+              {
+                code: authCode,
+                approvalPath: `/admin/cli/authenticate?code=${authCode}`,
+                expiresAt: "2030-01-01T00:00:00.000Z",
+              },
+              { status: 201 }
+            );
           }
           if (pathname === "/api/v1/cli/status") {
+            authPaths.push(pathname);
             return Response.json({
               authStatus: "approved",
               grantToken: secretGrant,
+              expiresAt: "2030-01-01T00:00:00.000Z",
             });
+          }
+          if (pathname === "/api/v1/cli/grant") {
+            authPaths.push(pathname);
+            const body: unknown = await request.json();
+            if (
+              typeof body === "object" &&
+              body !== null &&
+              "verifier" in body &&
+              typeof body.verifier === "string"
+            ) {
+              receivedVerifier = body.verifier;
+            }
+            return Response.json(
+              {
+                _tag: "CliGrantRejected",
+                message: realGrantRejectedMessage,
+              },
+              { status: 401 }
+            );
           }
           return new Response(null, { status: 503 });
         },
@@ -221,11 +251,19 @@ describe("dhw run from source", () => {
         workspace: server.url.origin,
         requestHeaders: JSON.stringify({ "x-custom-secret": secretHeader }),
       });
+      expect(authPaths).toEqual([
+        "/api/v1/cli/auth",
+        "/api/v1/cli/status",
+        "/api/v1/cli/grant",
+      ]);
+      expect(receivedVerifier).toBeDefined();
       expect(authRun.exitCode).not.toBe(0);
       expect(authRun.stdout).toBe("");
+      expect(authRun.stderr).toContain(realGrantRejectedMessage);
       expect(authRun.stderr).toContain("DEBUG");
-      expect(authRun.stderr).toContain("CliApiRequestError");
+      expect(authRun.stderr).toContain("CliGrantRejected");
       expect(authRun.stderr).not.toContain(secretGrant);
+      expect(authRun.stderr).not.toContain(receivedVerifier!);
       expect(authRun.stderr).not.toContain(secretHeader);
 
       const badConfigRun = await runDhw(["overview", "--log-level", "debug"], {

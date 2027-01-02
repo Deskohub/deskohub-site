@@ -34,7 +34,6 @@ import { DhwConfig } from "./config/dhw-config.service";
 import {
   formatDebugCause,
   formatFailureLines,
-  readSafeServerReason,
   reportFailureCause,
 } from "./error-reporting";
 import { PublicApiToolError } from "./public-api";
@@ -86,11 +85,19 @@ describe("error reporting", () => {
       'The standalone access-code creation outcome is ambiguous. Do not retry automatically; inspect the access code "Guest" (attempt 01980000-0000-7000-8000-000000000001) in the Igloohome app over Bluetooth, or verify it is absent, then rerun with --provider-credential-removed 01980000-0000-7000-8000-000000000001 to reconcile.',
     ];
     for (const reason of allowed) {
-      expect(readSafeServerReason(reason)).toBe(reason);
+      expect(
+        formatFailureLines(
+          causeOf(Effect.fail(new PublicApiToolError({ message: reason })))
+        )
+      ).toEqual([reason]);
     }
 
     for (const rejected of ["   ", "bad\u001b[2K\rline", "a".repeat(351)]) {
-      expect(readSafeServerReason(rejected)).toBeUndefined();
+      expect(
+        formatFailureLines(
+          causeOf(Effect.fail(new PublicApiToolError({ message: rejected })))
+        )
+      ).toEqual(["The public request failed."]);
     }
 
     expect(

@@ -8,7 +8,6 @@ import {
 import { Config, Data, Duration, Effect } from "effect";
 import { DHW_VERSION } from "./build-info";
 import { DhwConfig } from "./config/dhw-config.service";
-import { readSafeServerReason } from "./error-reporting";
 
 const defaultPublicApiTimeout = Duration.seconds(15);
 
@@ -50,20 +49,18 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const extractToolErrorMessage = (result: {
   readonly content?: unknown;
   readonly structuredContent?: unknown;
-}): string | undefined => {
-  let candidate: unknown;
-
+}): string => {
   if (isRecord(result.structuredContent)) {
     const structuredError = result.structuredContent.error;
     if (
       isRecord(structuredError) &&
       typeof structuredError.message === "string"
     ) {
-      candidate = structuredError.message;
+      return structuredError.message;
     }
   }
 
-  if (candidate === undefined && Array.isArray(result.content)) {
+  if (Array.isArray(result.content)) {
     const texts: string[] = [];
     for (const block of result.content) {
       if (
@@ -75,11 +72,11 @@ const extractToolErrorMessage = (result: {
       }
     }
     if (texts.length > 0) {
-      candidate = texts.join(" ");
+      return texts.join(" ");
     }
   }
 
-  return readSafeServerReason(candidate);
+  return "";
 };
 
 const classifyPublicApiError =
@@ -168,7 +165,7 @@ export const callPublicTool = async (
   const result = await client.callTool(tool, { signal });
   if (result.isError) {
     throw new PublicApiToolError({
-      message: extractToolErrorMessage(result) ?? "The public request failed.",
+      message: extractToolErrorMessage(result),
       ...(operation !== undefined && { operation }),
     });
   }

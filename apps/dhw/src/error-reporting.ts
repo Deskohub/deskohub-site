@@ -35,7 +35,7 @@ const isServerTag = (tag: string, value: unknown): boolean =>
   (tag.startsWith("Cli") && !CliError.isCliError(value));
 
 /** Allows one printable server reason within the length limit. */
-export const readSafeServerReason = (value: unknown): string | undefined => {
+const readSafeServerReason = (value: unknown): string | undefined => {
   const safe = readSafeServerText(value);
   return safe !== undefined && safe.length <= maxServerReasonLength
     ? safe
