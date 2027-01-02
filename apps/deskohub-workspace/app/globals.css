@@ -157,7 +157,8 @@ footer[id] {
   gap: 0.4rem 1.3rem;
 }
 
-#cc-main .cm__link-group > * + * {
+/* Two type selectors outrank the library's own margin in any stylesheet order. */
+#cc-main .cm__link-group > a + a {
   margin-left: 0;
 }
 

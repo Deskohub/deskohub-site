@@ -219,7 +219,7 @@ for (const locale of locales) {
           );
           const pill = mapSection?.querySelector("button span");
           const credit = mapSection?.querySelector(":scope > span");
-          if (!(pill && credit)) return false;
+          if (!(pill && credit)) return "missing";
           const pr = pill.getBoundingClientRect();
           const cr = credit.getBoundingClientRect();
           return !(
@@ -248,3 +248,53 @@ for (const locale of locales) {
     }
   );
 }
+
+test.skipIf(!chromiumAvailable)(
+  "keeps a sale name without spaces inside its own column",
+  async () => {
+    if (!sharedPage) throw new Error("Browser failed to launch.");
+    const locale = "en-US";
+    const content = getLandingPageSaleBannerContent({
+      bookableProducts: workspaceReservationProductFamilies,
+      locale,
+      reservationKind: "cowork",
+      sale: {
+        adjustment: { basisPoints: 2000, kind: "percentage" },
+        id: Schema.decodeSync(discountIdSchema)("sale-1"),
+        products: [{ kind: "cowork" }],
+        title: "W".repeat(40),
+      },
+    });
+    const { prelude } = await prerender(
+      <LandingPageSaleBanner content={content} />
+    );
+    const html = await new Response(prelude).text();
+
+    for (const { fontSize, width } of viewports) {
+      await sharedPage.setViewportSize({ height: 844, width });
+      await sharedPage.setContent(
+        `<!doctype html><html lang="${locale}" style="${localeFontStyle(locale)}"><head><meta charset="utf-8"><style>${appStyles}
+        html { font-size: ${fontSize}px !important; }</style></head><body>${html}</body></html>`
+      );
+      const overflow = await sharedPage.evaluate(async () => {
+        await document.fonts.ready;
+        const name = document.querySelector("aside p");
+        if (!name) throw new Error("The sale name is missing.");
+        const text = document.createRange();
+        text.selectNodeContents(name);
+        return Math.max(
+          0,
+          ...Array.from(
+            text.getClientRects(),
+            ({ right }) => right - name.getBoundingClientRect().right
+          )
+        );
+      });
+      expect({ fontSize, fits: overflow < 1.5, width }).toEqual({
+        fontSize,
+        fits: true,
+        width,
+      });
+    }
+  }
+);

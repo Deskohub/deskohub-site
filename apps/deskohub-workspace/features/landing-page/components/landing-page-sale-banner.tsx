@@ -56,7 +56,7 @@ export function LandingPageSaleBanner({
             ),
           }[content.adjustmentKind]
         }
-        <div className="min-w-0 @max-[18rem]:order-first @max-[18rem]:col-span-full @max-[18rem]:hyphens-auto @max-[18rem]:wrap-break-word">
+        <div className="min-w-0 wrap-break-word @max-[18rem]:order-first @max-[18rem]:col-span-full @max-[18rem]:hyphens-auto">
           <p className="text-sm font-semibold leading-6 sm:text-base">
             <Interpolate
               string={content.label.template}
