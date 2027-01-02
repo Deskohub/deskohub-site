@@ -42,9 +42,9 @@ import {
   automationFlowFixture,
   automationLifecycleTestKit,
   bookedSendFlow,
+  PassReminderWritesInTest,
 } from "./automation-lifecycle.test-utils";
 import { nextPassReminderPreviewOccurrence } from "./automation-pass-reminder-preview";
-import { PassReminderWritesOpen } from "./pass-reminder-write-policy";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 
@@ -189,8 +189,8 @@ describe.skipIf(!testDatabase)(
 
     test("freezes linked published email version on activation, changes draft hash on republish, and rejects trigger mismatch", async () => {
       const permitPassReminders = Effect.provideService(
-        PassReminderWritesOpen,
-        Effect.succeed(true)
+        PassReminderWritesInTest,
+        true
       );
       const entryEmail = await seedPublishedEmail(db, {
         title: "Entry pack reminder",
@@ -287,8 +287,8 @@ describe.skipIf(!testDatabase)(
 
     describe("pass reminder campaign ownership", () => {
       const permitPassReminders = Effect.provideService(
-        PassReminderWritesOpen,
-        Effect.succeed(true)
+        PassReminderWritesInTest,
+        true
       );
 
       const previewPassReminder = async (
@@ -837,8 +837,8 @@ describe.skipIf(!testDatabase)(
 
     describe("linked emails with discount values", () => {
       const permitPassReminders = Effect.provideService(
-        PassReminderWritesOpen,
-        Effect.succeed(true)
+        PassReminderWritesInTest,
+        true
       );
 
       /** Links the campaign to a published email and seeds a completed dry run of that draft. */
@@ -1283,10 +1283,7 @@ describe.skipIf(!testDatabase)(
           trigger: { _tag: "UnlimitedEnding" },
           steps: [{ _tag: "Send", id: "send" }],
         });
-        const permit = Effect.provideService(
-          PassReminderWritesOpen,
-          Effect.succeed(true)
-        );
+        const permit = Effect.provideService(PassReminderWritesInTest, true);
         await run(
           lifecycle((service) => service.updateFlow({ campaignId, flow })).pipe(
             permit
@@ -1317,7 +1314,7 @@ describe.skipIf(!testDatabase)(
         const before = await automationRow(campaignId);
         const refused = await failure(
           lifecycle((service) => service.resume(campaignId)).pipe(
-            Effect.provideService(PassReminderWritesOpen, Effect.succeed(false))
+            Effect.provideService(PassReminderWritesInTest, false)
           )
         );
         expect(refused._tag).toBe("AutomationFlowInvalid");

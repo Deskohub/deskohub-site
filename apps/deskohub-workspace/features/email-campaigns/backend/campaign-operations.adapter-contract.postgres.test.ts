@@ -36,6 +36,7 @@ import {
   type CampaignId,
   campaignIdSchema,
 } from "@/features/email-campaigns/campaign-identifiers";
+import { WebsiteFeatureFlagSources } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
@@ -804,7 +805,8 @@ const handleCliRequest = await (async () => {
           CampaignOperations.Live.pipe(
             Layer.provide(calendarExpressionPhrasingLayer),
             Layer.provide(UnusedAvailabilityInventory),
-            Layer.provide(Layer.mock(QueuePublisher, {}))
+            Layer.provide(Layer.mock(QueuePublisher, {})),
+            Layer.provide(WebsiteFeatureFlagSources)
           ),
           AdministrationRequestLedger.Default.pipe(
             Layer.provide(testDatabase.layer)
@@ -955,7 +957,11 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
       Effect.map((copy) => Option.getOrThrow(copy.draftHash)),
       Effect.provide(
         Layer.mergeAll(
-          AutomationLifecycle.Live.pipe(Layer.provide(testDatabase.layer)),
+          AutomationLifecycle.Live.pipe(
+            Layer.provide(
+              Layer.merge(testDatabase.layer, WebsiteFeatureFlagSources)
+            )
+          ),
           testDatabase.layer
         )
       ),
@@ -1026,7 +1032,11 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
               );
       }),
       Effect.provide(
-        AutomationLifecycle.Live.pipe(Layer.provide(testDatabase.layer))
+        AutomationLifecycle.Live.pipe(
+          Layer.provide(
+            Layer.merge(testDatabase.layer, WebsiteFeatureFlagSources)
+          )
+        )
       ),
       Effect.runPromise
     );
@@ -1103,7 +1113,8 @@ describe.skipIf(!testDatabase)("campaign operation adapters", () => {
             CampaignOperations.Live.pipe(
               Layer.provide(calendarExpressionPhrasingLayer),
               Layer.provide(UnusedAvailabilityInventory),
-              Layer.provide(Layer.mock(QueuePublisher, {}))
+              Layer.provide(Layer.mock(QueuePublisher, {})),
+              Layer.provide(WebsiteFeatureFlagSources)
             )
           )
         ),

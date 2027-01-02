@@ -82,7 +82,10 @@ import { AutomationEngineHealth } from "./automation-engine-health.service";
 import { AutomationEvaluationFacts } from "./automation-evaluation-facts.service";
 import { AutomationIntakePlanning } from "./automation-intake-planning.service";
 import { AutomationLifecycle } from "./automation-lifecycle.service";
-import { automationLifecycleTestKit } from "./automation-lifecycle.test-utils";
+import {
+  automationLifecycleTestKit,
+  passReminderWritesInTest,
+} from "./automation-lifecycle.test-utils";
 import { AutomationPlanner } from "./automation-planner.service";
 import { makePreviewUnitHandler } from "./automation-preview-unit";
 import { AutomationRunSettlement } from "./automation-run-settlement.service";
@@ -433,7 +436,7 @@ export const automationScenarioLayer = async (input: {
     }),
     ...(steps.has("intake") && {
       intakePlanning: AutomationIntakePlanning.Default.pipe(
-        Layer.provide(withFacts)
+        Layer.provide(Layer.merge(withFacts, passReminderWritesInTest))
       ),
     }),
     ...(steps.has("timers") && {
@@ -458,7 +461,7 @@ export const automationScenarioLayer = async (input: {
     }),
   });
   return Layer.mergeAll(
-    AutomationLifecycle.Default,
+    AutomationLifecycle.Default.pipe(Layer.provide(passReminderWritesInTest)),
     AutomationEngineHealth.Default
   ).pipe(Layer.provideMerge(engine));
 };

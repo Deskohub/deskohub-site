@@ -47,6 +47,7 @@ import { automationUnitRequestCostLimit } from "./automation-unit-handler";
 import { planAutomationUnits } from "./automation-unit-planning";
 import { plannedIntakeUnit, triggeringVisitRequests } from "./intake";
 import { planPassReminderPages } from "./pass-reminder-planning";
+import { PassReminderWritesOpen } from "./pass-reminder-write-policy";
 
 /** What planner step 4 did, for the plan summary. */
 export type AutomationIntakePlan = {
@@ -122,7 +123,9 @@ export class AutomationIntakePlanning extends Context.Service<
     this,
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
-      const databaseContext = yield* Effect.context<WorkspaceDatabase>();
+      const passReminderContext = yield* Effect.context<
+        WorkspaceDatabase | PassReminderWritesOpen
+      >();
       const facts = yield* AutomationEvaluationFacts;
 
       /**
@@ -493,7 +496,7 @@ export class AutomationIntakePlanning extends Context.Service<
             Effect.bind("events", () => planEvents(at)),
             Effect.bind("passPages", () =>
               planPassReminderPages(at).pipe(
-                Effect.provideContext(databaseContext)
+                Effect.provideContext(passReminderContext)
               )
             ),
             Effect.map(
@@ -516,7 +519,11 @@ export class AutomationIntakePlanning extends Context.Service<
 
   static Live = this.Default.pipe(
     Layer.provide(
-      Layer.mergeAll(WorkspaceDatabase.Default, AutomationEvaluationFacts.Live)
+      Layer.mergeAll(
+        WorkspaceDatabase.Default,
+        AutomationEvaluationFacts.Live,
+        PassReminderWritesOpen.Live
+      )
     )
   );
 }

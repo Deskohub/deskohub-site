@@ -20,13 +20,13 @@ import {
 import {
   automationFlowFixture,
   automationLifecycleTestKit,
+  PassReminderWritesInTest,
 } from "./automation-lifecycle.test-utils";
 import { AutomationPlanner } from "./automation-planner.service";
 import {
   drainAutomationUnitQueue,
   makeAutomationUnitQueueFake,
 } from "./automation-unit-queue.test-utils";
-import { PassReminderWritesOpen } from "./pass-reminder-write-policy";
 
 const database = await createWorkspacePostgresSuiteDatabase(
   "pass_reminder_intake"
@@ -102,10 +102,7 @@ describe.skipIf(!database)("pass reminder intake on PostgreSQL", () => {
 
   const seedVersion = async (draftFlow = flow) => {
     const { campaignId } = await kit.seedDraft();
-    const permit = Effect.provideService(
-      PassReminderWritesOpen,
-      Effect.succeed(true)
-    );
+    const permit = Effect.provideService(PassReminderWritesInTest, true);
     await kit.run(
       kit
         .lifecycle((lifecycle) =>
@@ -181,7 +178,7 @@ describe.skipIf(!database)("pass reminder intake on PostgreSQL", () => {
     });
     const plan = (open: boolean) =>
       Effect.flatMap(AutomationPlanner, (planner) => planner.plan).pipe(
-        Effect.provideService(PassReminderWritesOpen, Effect.succeed(open))
+        Effect.provideService(PassReminderWritesInTest, open)
       );
     expect(
       (await runEngineAt(plan(true), layer, dueAt.subtract({ minutes: 1 })))
@@ -217,9 +214,7 @@ describe.skipIf(!database)("pass reminder intake on PostgreSQL", () => {
     await kit.run(
       kit
         .lifecycle((lifecycle) => lifecycle.resume(resumedCampaign))
-        .pipe(
-          Effect.provideService(PassReminderWritesOpen, Effect.succeed(true))
-        ),
+        .pipe(Effect.provideService(PassReminderWritesInTest, true)),
       afterFire
     );
     expect(

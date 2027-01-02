@@ -1,13 +1,24 @@
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, Layer, Option } from "effect";
+import { HostFeatureFlagSources } from "../../../feature-flags/backend/host-feature-flag-sources";
 import { ReleaseGateUnavailableError } from "../../../feature-flags/backend/release-gate";
-import { StandaloneFeatureFlagSourcesLayer } from "../../../feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../../../feature-flags/backend/workspace-feature-flag.service";
 import { CoworkPassesReleaseGate } from "../../../passes/backend/cowork-passes-release-gate";
+
+// Built from the required sources instead of `WorkspaceFeatureFlagService.Default`,
+// which a process builds once and would share with whatever sources came first.
+const hostFeatureFlags = Layer.unwrap(
+  HostFeatureFlagSources.pipe(
+    Effect.flatMap((load) => Effect.promise(load)),
+    Effect.map(WorkspaceFeatureFlagService.make)
+  )
+);
 
 /**
  * An unattended run has no consented visitor identity. Send a reminder only
  * once the pass itself is available to every holder who receives the link.
+ * The sources are those of whoever runs it: an RPC handler its host's, and an
+ * unattended run the ones its entry point supplies.
  */
 export const CoworkPassesReleaseGateForReminders = Layer.unwrap(
   Effect.map(WorkspaceFeatureFlagService, (flags) => {
@@ -43,7 +54,4 @@ export const CoworkPassesReleaseGateForReminders = Layer.unwrap(
       decision
     );
   })
-).pipe(
-  Layer.provide(WorkspaceFeatureFlagService.Default),
-  Layer.provide(StandaloneFeatureFlagSourcesLayer)
-);
+).pipe(Layer.provide(hostFeatureFlags));

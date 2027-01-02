@@ -4,6 +4,7 @@ import { CoworkPassesReleaseGateForReminders } from "@deskohub/workspace-backend
 import { loadCampaignSigningKeys } from "@deskohub/workspace-backend/features/email-campaigns/backend/campaign-signing-keys";
 import {
   StandaloneFeatureFlagSourcesLayer,
+  StandaloneHostFeatureFlagSources,
   standaloneFeatureFlagSources,
 } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import {
@@ -1835,7 +1836,8 @@ describe("previewServiceStartup feature flags", () => {
       cowork: yield* CoworkPassesReleaseGate.isOpen,
       coworkRelease: yield* CoworkPassesReleaseGate.release,
       reminder: yield* CoworkPassesReleaseGate.isOpen.pipe(
-        Effect.provide(CoworkPassesReleaseGateForReminders)
+        Effect.provide(CoworkPassesReleaseGateForReminders),
+        Effect.provide(StandaloneHostFeatureFlagSources)
       ),
       discount: yield* flags.isEnabled("discount_codes"),
       office: yield* OfficeReleaseGate.isOpen,
