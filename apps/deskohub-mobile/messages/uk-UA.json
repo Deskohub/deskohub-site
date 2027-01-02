@@ -983,7 +983,7 @@
   "reservations_hold_until": "Ще не оплачено. Ми тримаємо місце для вас до {time}.",
   "reservations_hold_ends": "Якщо ви не заплатите до цього часу, бронювання скасується саме й нічого не коштуватиме.",
   "reservations_hold_elsewhere": "Заплатити можна лише там, де ви почали це бронювання. Після цього можна забронювати знову.",
-  "reservations_payment_confirming": "Статус оплати невідомий. Відкрийте бронювання, щоб побачити доступні варіанти.",
+  "reservations_payment_confirming": "Відкрийте бронювання, щоб побачити його останній статус.",
   "reservations_hold_continue": "Перейти до оплати",
   "reservations_check": "Перевірити",
   "reservations_pin_ready": "PIN-код доступу готовий",

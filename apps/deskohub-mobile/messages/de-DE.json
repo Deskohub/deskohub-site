@@ -969,7 +969,7 @@
   "reservations_hold_until": "Noch nicht bezahlt. Wir halten den Platz bis {time} für dich frei.",
   "reservations_hold_ends": "Wenn du bis dahin nicht zahlst, verfällt die Buchung von selbst und kostet dich nichts.",
   "reservations_hold_elsewhere": "Bezahlen kannst du nur dort, wo du die Buchung begonnen hast. Danach kannst du neu buchen.",
-  "reservations_payment_confirming": "Zahlungsstatus unbekannt. Öffne die Buchung, um deine Möglichkeiten zu sehen.",
+  "reservations_payment_confirming": "Öffne die Buchung, um ihren aktuellen Status zu sehen.",
   "reservations_hold_continue": "Weiter zur Zahlung",
   "reservations_check": "Prüfen",
   "reservations_pin_ready": "Zugangs-PIN bereit",

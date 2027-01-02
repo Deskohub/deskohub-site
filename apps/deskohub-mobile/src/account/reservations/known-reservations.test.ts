@@ -162,10 +162,7 @@ describe("an order the app knows, over the list's row of it", () => {
           ? ordersAfterAnswer({
               asked,
               now: DateTime.toEpochMillis(now),
-              settle: settledByHistory(
-                [...history.current, ...history.past],
-                Option.none()
-              ),
+              settle: settledByHistory([...history.current, ...history.past]),
             })(asked)
           : asked;
 

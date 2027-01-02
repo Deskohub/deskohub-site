@@ -1463,6 +1463,14 @@ describe("My bookings and the orders the app knows", () => {
     };
   };
 
+  const anotherDay = (checkout: FakeCheckout) =>
+    checkout.request({
+      family: "cowork",
+      tier: "open-space",
+      date: checkout.booking.dateIn(2),
+      coffee: true,
+    });
+
   const expectCancelled = (checkout: FakeCheckout, orderId: string) => {
     const { groups } = listOf(checkout);
     expect(groups.past).toMatchObject([{ orderId, status: "cancelled" }]);
@@ -1519,6 +1527,61 @@ describe("My bookings and the orders the app knows", () => {
     await answerList();
 
     expectCancelled(checkout, orderId);
+  });
+
+  test.each([
+    ["another checkout is open", true],
+    ["its own checkout is open", false],
+  ] as const)(
+    "a cancelled status wins over the list that confirmed the booking before it, while %s",
+    async (_, moved) => {
+      const { checkout, request, orderId } = await loseAnswer();
+      const { registry } = checkout;
+      const next = moved ? anotherDay(checkout) : request;
+      registry.set(checkoutRequestAtom, Option.some(next));
+      await refreshList(checkout);
+      const answerList = await holdList(checkout);
+      confirmOnServer(checkout, orderId);
+      checkout.workspace.setOrderStatus(orderId, "cancelled");
+      const answerStatus = await holdStatus(checkout, orderId);
+      await answerList();
+      expect(currentRows(checkout)).toMatchObject([
+        { orderId, status: "confirmed" },
+      ]);
+      await answerStatus();
+
+      expectCancelled(checkout, orderId);
+    }
+  );
+
+  test("a booking the list confirmed goes once the list no longer has it", async () => {
+    const { checkout, orderId } = await loseAnswer();
+    await refreshList(checkout);
+    confirmOnServer(checkout, orderId);
+    await refreshList(checkout);
+    expect(currentRows(checkout)).toHaveLength(1);
+    setHistory(checkout, { current: [] });
+    await refreshList(checkout);
+
+    expect(listOf(checkout).groups.empty).toBe(true);
+  });
+
+  test("the same thing can be booked again after the list confirmed it", async () => {
+    const { checkout, request, orderId } = await loseAnswer();
+    await refreshList(checkout);
+    confirmOnServer(checkout, orderId);
+    await refreshList(checkout);
+    // The same booking, asked for anew.
+    const again = openAgain(checkout, { ...request });
+    const { state } = await toReview(again);
+    if (state._tag !== "Review") throw new Error("expected a review");
+
+    expect(state.checkout.orderId).not.toBe(String(orderId));
+    expect(
+      currentRows(checkout)
+        .map((row) => row.status)
+        .toSorted()
+    ).toEqual(["confirmed", "pending"]);
   });
 
   test("a checkout still open doesn't bring back the booking the list cancelled", async () => {
@@ -1618,7 +1681,10 @@ describe("My bookings and the orders the app knows", () => {
     // The device hasn't saved yet, and the new list is there already.
     expect(save).toHaveBeenCalledTimes(1);
     expect(registry.get(reservationHistoryAtom).waiting).toBe(false);
-    expect(registry.get(openOrdersAtom).size).toBe(0);
+    expect(registry.get(openOrdersAtom).get(orderId)).toMatchObject({
+      status: "confirmed",
+      listed: true,
+    });
     expect(seen.length).toBeGreaterThan(0);
     for (const rows of seen) expect(rows).toEqual([`${orderId} confirmed`]);
     await Effect.runPromise(Deferred.succeed(saving, undefined));
@@ -1741,7 +1807,7 @@ describe("My bookings and the orders the app knows", () => {
     expect(listOf(checkout).groups.empty).toBe(true);
   });
 
-  test("a paid order leaves once the list confirms it", async () => {
+  test("a paid order shows once, as the list confirms it", async () => {
     const { flow, checkout } = await startEmpty();
     await toReview(flow);
     checkout.booking.fail("submitCheckout", "transport-failure");
@@ -1761,8 +1827,8 @@ describe("My bookings and the orders the app knows", () => {
     };
     await refreshList(checkout);
 
-    expect(checkout.registry.get(openOrdersAtom).size).toBe(0);
     expect(currentRows(checkout)).toMatchObject([{ status: "confirmed" }]);
+    expect(confirming(checkout)).toBe(false);
   });
 
   test("a confirmed order is never paid again from its own checkout", async () => {

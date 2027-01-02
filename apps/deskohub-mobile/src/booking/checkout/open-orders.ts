@@ -41,6 +41,8 @@ export type OpenOrder = Data.TaggedEnum<{
     /** The flow that sent it, which alone may resend the same submission. */
     readonly sentBy: symbol | undefined;
     readonly status: SentStatus;
+    /** The account's list had this outcome, so once it drops it, it's gone. */
+    readonly listed?: true;
   };
   Ended: { readonly attempt: symbol; readonly request: CheckoutRequest };
 }>;
@@ -180,11 +182,18 @@ export const endedUnbooked: ReadonlySet<CustomerOrderStatus> = new Set([
 ]);
 
 /**
- * `order` once the server has a payment of it, or its booking. A server that
- * doesn't know yet takes back nothing it said before.
+ * `order` once the server has a payment of it, or its booking; `listed` once
+ * the account's list says so. A server that doesn't know yet takes back
+ * nothing it said before.
  */
-const paid = (order: OpenOrder, status: SentStatus): OpenOrder =>
-  (order._tag === "Sent" && order.status === status) ||
+const paid = (
+  order: OpenOrder,
+  status: SentStatus,
+  listed = order._tag === "Sent" ? order.listed : undefined
+): OpenOrder =>
+  (order._tag === "Sent" &&
+    order.status === status &&
+    order.listed === listed) ||
   (status === "pending" && order._tag !== "Held")
     ? order
     : OpenOrder.Sent({
@@ -192,6 +201,7 @@ const paid = (order: OpenOrder, status: SentStatus): OpenOrder =>
         request: order.request,
         sentBy: order._tag === "Sent" ? order.sentBy : undefined,
         status,
+        ...(listed && { listed }),
       });
 
 /** `order` once the server says that it ended unbooked. */
@@ -226,8 +236,8 @@ export interface OrdersAnswer {
 
 /**
  * The one place a read settles open orders. A read asked before the order's
- * attempt began says nothing of it, and an order the answer doesn't name stays:
- * a missing row proves no end. Only its time, by the server's clock, ends an
+ * attempt began says nothing of it, and an order the list never had an outcome
+ * for stays: its missing row proves no end. Only its time, by the server's clock, ends an
  * unpaid hold without an answer.
  */
 export const ordersAfterAnswer =
@@ -269,14 +279,12 @@ export const settledByStatus =
   };
 
 /**
- * The account's list, which settles an order it has an outcome for. One it
- * cancelled stays `Ended`, so nothing older brings it back. A booked order
- * that `current`, the checkout the screen would open now, is for stays: going
- * back to it finds the booking.
+ * The account's list. An order it has an outcome for stays known with that
+ * outcome, so a read asked before it can still end the order, and going back
+ * to its checkout finds the booking.
  */
 export const settledByHistory = (
-  rows: ReadonlyArray<Pick<CustomerReservationSummary, "orderId" | "status">>,
-  current: Option.Option<CheckoutRequest>
+  rows: ReadonlyArray<Pick<CustomerReservationSummary, "orderId" | "status">>
 ): OrdersAnswer["settle"] => {
   const statuses = new Map<string | undefined, CustomerReservationStatus>(
     rows.map((row) => [row.orderId, row.status])
@@ -284,17 +292,10 @@ export const settledByHistory = (
   return (order, orderId, overtaken) => {
     const status = statuses.get(orderId);
     if (status === "cancelled") return ended(order);
-    if (overtaken) return order;
-    switch (status) {
-      case "confirmed":
-      case "requires-attention":
-        return Option.contains(current, order.request)
-          ? paid(order, status)
-          : undefined;
-      case "pending":
-        return order;
-      default:
-        return order._tag === "Ended" ? undefined : order;
-    }
+    if (overtaken || status === "pending") return order;
+    if (status !== undefined) return paid(order, status, true);
+    return order._tag === "Ended" || (order._tag === "Sent" && order.listed)
+      ? undefined
+      : order;
   };
 };

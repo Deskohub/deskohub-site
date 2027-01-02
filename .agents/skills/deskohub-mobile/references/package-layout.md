@@ -59,7 +59,8 @@ Paths are relative to `apps/deskohub-mobile`.
   again only to show an order the app knows. A checkout refreshes the reservations after a payment
   may have been taken, not after an unpaid review is left.
 - Only `ordersAfterAnswer` removes an open order on a read. Run every new read
-  that names orders through it. A row missing from the list proves no end. An
+  that names orders through it. A row missing from the list
+  proves no end, unless the list had an outcome for the order before. An
   order's `attempt` changes only when it is paid again. A read asked before the
   attempt began says nothing of it; one asked during it always ends the order
   when it says cancelled, and nothing asked earlier brings it back. Show a

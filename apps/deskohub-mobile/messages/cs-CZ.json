@@ -976,7 +976,7 @@
   "reservations_hold_until": "Ještě není zaplaceno. Místo ti držíme do {time}.",
   "reservations_hold_ends": "Když do té doby nezaplatíš, rezervace se sama zruší a nic tě to nestojí.",
   "reservations_hold_elsewhere": "Zaplatit jde jen tam, kde máš rezervaci rozdělanou. Potom si můžeš místo rezervovat znovu.",
-  "reservations_payment_confirming": "Stav platby neznáme. Otevři rezervaci a uvidíš, co můžeš udělat.",
+  "reservations_payment_confirming": "Otevři rezervaci a uvidíš její aktuální stav.",
   "reservations_hold_continue": "Pokračovat k platbě",
   "reservations_check": "Zkontrolovat",
   "reservations_pin_ready": "Přístupový PIN je připravený",

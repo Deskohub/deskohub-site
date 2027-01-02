@@ -1,6 +1,5 @@
 import { DateTime, Effect, Option, Predicate, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { checkoutRequestAtom } from "../../booking/checkout/checkout-request";
 import {
   openOrdersAtom,
   ordersAfterAnswer,
@@ -95,10 +94,11 @@ export const reservationHistoryAtom = customerDataRuntime.atom((get) =>
           ordersAfterAnswer({
             asked,
             now,
-            settle: settledByHistory(
-              [...history.current, ...history.past, ...history.unavailable],
-              get.registry.get(checkoutRequestAtom)
-            ),
+            settle: settledByHistory([
+              ...history.current,
+              ...history.past,
+              ...history.unavailable,
+            ]),
           })
         );
       });

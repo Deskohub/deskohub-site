@@ -4,7 +4,6 @@ import {
   CustomerReservationOrderId,
   type CustomerReservationStatus,
 } from "@deskohub/workspace-customer-api";
-import { Option } from "effect";
 import { makeFakeCheckout } from "../testing/fake-checkout";
 import { sampleHeldOrder } from "../testing/sample-held-order";
 import {
@@ -16,10 +15,9 @@ import {
 } from "./open-orders";
 
 const listed = (status: CustomerReservationStatus) =>
-  settledByHistory(
-    [{ orderId: CustomerReservationOrderId.make("order-1"), status }],
-    Option.none()
-  );
+  settledByHistory([
+    { orderId: CustomerReservationOrderId.make("order-1"), status },
+  ]);
 
 const beforeItsEnd = Date.parse("2098-12-31T23:59:00.000Z");
 
@@ -37,7 +35,7 @@ test("only a read asked during an order's attempt settles it", async () => {
       "list: cancelled": listed("cancelled"),
       "list: confirmed": listed("confirmed"),
       "list: pending": listed("pending"),
-      "list: missing": settledByHistory([], Option.none()),
+      "list: missing": settledByHistory([]),
       "status: cancelled": settledByStatus("order-1", "cancelled"),
       "status: expired": settledByStatus("order-1", "expired"),
       "status: payment_failed": settledByStatus("order-1", "payment_failed"),

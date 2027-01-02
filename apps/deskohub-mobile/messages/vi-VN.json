@@ -962,7 +962,7 @@
   "reservations_hold_until": "Chưa thanh toán. Chúng tôi giữ chỗ cho bạn đến {time}.",
   "reservations_hold_ends": "Nếu bạn không thanh toán trước lúc đó, đặt chỗ sẽ tự hết hạn và bạn không mất phí.",
   "reservations_hold_elsewhere": "Bạn chỉ có thể thanh toán ở nơi bạn đã bắt đầu đặt chỗ này. Sau đó bạn có thể đặt lại.",
-  "reservations_payment_confirming": "Chưa rõ trạng thái thanh toán. Mở đặt chỗ để xem các lựa chọn của bạn.",
+  "reservations_payment_confirming": "Mở đặt chỗ để xem trạng thái mới nhất.",
   "reservations_hold_continue": "Tiếp tục thanh toán",
   "reservations_check": "Kiểm tra",
   "reservations_pin_ready": "Mã PIN ra vào đã sẵn sàng",
