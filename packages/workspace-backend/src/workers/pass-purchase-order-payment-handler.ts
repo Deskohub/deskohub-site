@@ -2,7 +2,7 @@ import { DotyposService } from "@deskohub/dotypos";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Data, Duration, Effect, Layer, Option } from "effect";
+import { Data, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
 import { CustomerAccountLinkRepository } from "../features/account/backend/customer-account-link.repository";
@@ -33,6 +33,7 @@ import {
   ContainerGoogleCalendar,
 } from "../shared/container-calendar";
 import { catchRecoverableCause } from "../shared/recoverable-cause";
+import type { RequestFollowUp } from "../shared/request-follow-up";
 
 const database = WorkspaceDatabase.Default;
 const emailOverDatabase = WorkspaceEmailOverDatabase.pipe(
@@ -152,23 +153,23 @@ export const makePassPurchaseOrderPaymentHandler = Effect.flatMap(
 );
 
 /**
- * How long a customer's request queues and delivers a paid pass before it
- * leaves the rest to the queued task. Most deliveries finish within it, so the
- * page the customer returns to shows the pass and its gift invitation as done.
- * It stays below the 25 seconds after which a preview's website gives up.
- */
-const requestPassDeliveryBudget = Duration.seconds(20);
-
-/**
  * Takes a pass payment in a customer's request. A paid order is queued first,
- * so its delivery survives this process, and then delivered here within
- * {@link requestPassDeliveryBudget}. The payment is already saved, so neither
- * step can fail the request: the queued task, and after it the scheduled pass
- * reconciliation, finish what this one leaves. `onPaid` hears of each order.
+ * so its delivery survives this process, and then delivered here in the time
+ * `withinRequest` has left. Most deliveries fit, so the page the customer
+ * returns to shows the pass and its gift invitation as done. The payment is
+ * already saved, so neither step can fail the request: the queued task, and
+ * after it the scheduled pass reconciliation, finish what this one leaves.
+ * `onPaid` hears of each order.
  */
 export const makeRequestPassPurchaseOrderPaymentHandler = Effect.fn(
   "passPurchase.makeRequestOrderPaymentHandler"
-)(function* (onPaid: (orderId: OrderId) => void) {
+)(function* ({
+  onPaid,
+  withinRequest,
+}: {
+  readonly onPaid: (orderId: OrderId) => void;
+  readonly withinRequest: RequestFollowUp;
+}) {
   const publisher = yield* QueuePublisher;
   const deliver = yield* makePassPurchaseDelivery;
   const enqueue = (orderId: OrderId) =>
@@ -184,9 +185,9 @@ export const makeRequestPassPurchaseOrderPaymentHandler = Effect.fn(
       );
   return yield* makeEntryPackOrderPaymentHandler((orderId) =>
     Effect.sync(() => onPaid(orderId)).pipe(
+      // Queued even when the payment check used up the request's time.
       Effect.andThen(enqueue(orderId)),
-      Effect.andThen(deliver(orderId)),
-      Effect.timeout(requestPassDeliveryBudget),
+      Effect.andThen(withinRequest(deliver(orderId))),
       catchRecoverableCause((cause) =>
         Effect.logWarning("Paid pass left for its queued delivery", {
           orderId,
