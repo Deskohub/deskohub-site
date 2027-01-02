@@ -3,6 +3,7 @@ import type {
   CustomerPassCatalog,
   CustomerPassTier,
   CustomerUnlimitedStartDates,
+  Money,
 } from "@deskohub/workspace-customer-api";
 import { StyleSheet, View } from "react-native";
 import { tierArtwork } from "../../../booking/family/cowork-tier-cards";
@@ -26,12 +27,17 @@ export type PassChooseSelection = {
   monitorOption?: CustomerMonitorOption;
 };
 
-type PassChooseProps = {
+/** An Open Space day as the booking catalog offers it, once it has loaded. */
+export type OpenSpaceDay = {
+  readonly openSpaceDayHours?: CoworkDayHours;
+  readonly openSpaceCoffeePrice?: Money;
+};
+
+type PassChooseProps = OpenSpaceDay & {
   readonly kind: "entry-pack" | "unlimited";
   readonly catalog: CustomerPassCatalog;
   readonly dates?: CustomerUnlimitedStartDates;
   readonly datesFailed?: boolean;
-  readonly openSpaceDayHours?: CoworkDayHours;
   readonly selection: PassChooseSelection;
   readonly onChange: (patch: Partial<PassChooseSelection>) => void;
   readonly locale: AppLocale;
@@ -72,6 +78,7 @@ export function PassChoose({
   dates,
   datesFailed = false,
   openSpaceDayHours,
+  openSpaceCoffeePrice,
   selection,
   onChange,
   locale,
@@ -84,6 +91,7 @@ export function PassChoose({
         onChange={onChange}
         locale={locale}
         {...(openSpaceDayHours && { openSpaceDayHours })}
+        {...(openSpaceCoffeePrice && { openSpaceCoffeePrice })}
       />
     );
   }

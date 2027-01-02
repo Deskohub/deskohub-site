@@ -793,6 +793,8 @@
   "pass_choose_entry_reserved_desk_summary": "A desk just for you",
   "pass_choose_entry_workstation": "Workstation",
   "pass_choose_entry_workstation_summary": "Desk with 2 monitors",
+  "pass_choose_entry_coffee": "Coffee +{price} a day, added when you book",
+  "pass_choose_entry_coffee_included": "Coffee included",
   "pass_choose_open_space_rules_toggle": "How does seating in Open Space work?",
   "pass_choose_open_space_rules": "Leave room for others. If a group has booked the table, we may ask you to move to another seat.",
   "pass_purchase_entry_pack_summary": "{seat} · {entries}",

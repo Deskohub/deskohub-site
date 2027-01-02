@@ -11,8 +11,9 @@ import {
   textOf,
 } from "../../../ui/testing/element-tree";
 import type { PassPurchaseSelection } from "../pass-purchase-selection";
-import { ChooseCards } from "./choose-cards";
+import { ChooseCards, ChooseNote } from "./choose-cards";
 import { EntryPackChoices, entryPackSizeChange } from "./entry-pack-choices";
+import type { OpenSpaceDay } from "./pass-choose";
 
 const czk = (amount: number) => ({
   currency: "CZK",
@@ -42,10 +43,14 @@ const catalog: CustomerPassCatalog = {
   unlimitedCoffeePrice: czk(680),
 };
 
-const render = (selection: Partial<PassPurchaseSelection> = {}) => {
+const render = (
+  selection: Partial<PassPurchaseSelection> = {},
+  openSpaceDay: OpenSpaceDay = {}
+) => {
   const patches: Partial<PassPurchaseSelection>[] = [];
   const tree = elementTree(EntryPackChoices, {
     catalog,
+    ...openSpaceDay,
     locale: "cs-CZ",
     selection: { tier: "open-space", size: 5, coffee: false, ...selection },
     onChange: (patch) => patches.push(patch),
@@ -136,5 +141,31 @@ describe("EntryPackChoices", () => {
       {} as Parameters<NonNullable<PressableProps["onPress"]>>[0]
     );
     expect(patches).toEqual([{ tier: "reserved-desk" }]);
+  });
+
+  test("says before buying that booked days are final and what coffee costs", () => {
+    const { tree, seats } = render({}, { openSpaceCoffeePrice: czk(50) });
+    expect(
+      findAll(tree, ChooseNote).map(({ props }) => props.children)
+    ).toEqual([m.booking_pass_final_dates({}, { locale: "cs-CZ" })]);
+    const included = m.pass_choose_entry_coffee_included(
+      {},
+      { locale: "cs-CZ" }
+    );
+    expect(
+      seats?.props.options.map(({ content }) => texts(content).at(-1))
+    ).toEqual([
+      m.pass_choose_entry_coffee(
+        { price: formatMoney(czk(50), "cs-CZ") },
+        { locale: "cs-CZ" }
+      ),
+      included,
+      included,
+    ]);
+  });
+
+  test("leaves the coffee price out until the booking catalog has loaded", () => {
+    const [openSpace] = render().seats?.props.options ?? [];
+    expect(texts(openSpace?.content).at(-1)).toBe(perDay(230));
   });
 });

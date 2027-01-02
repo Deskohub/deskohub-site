@@ -9,8 +9,12 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
-import type { EntryPackProduct, EntryPackSize } from "../pass-offer";
-import { formatPassDate } from "../pass-offer.i18n";
+import {
+  type EntryPackProduct,
+  type EntryPackSize,
+  passTiers,
+} from "../pass-offer";
+import { formatPassDate, getEntryPackCoffeeCopy } from "../pass-offer.i18n";
 
 mock.module("next/image", () => ({
   default: ({ alt, className }: { alt?: string; className?: string }) => (
@@ -175,6 +179,29 @@ test("renders pack size before desk type and updates per-day rates and summary f
   ).toBeDefined();
   expect(view.getByRole("status").textContent).toBe(
     formatMoney(currencyCZK(219_000), locale)
+  );
+});
+
+test("says before buying that booked days are final and what coffee costs at each desk", () => {
+  const locale = "cs-CZ";
+  const view = render(
+    <StatefulEntryPackChoose
+      locale={locale}
+      initialProduct={{ kind: "entry-pack", tier: "open-space", size: 5 }}
+    />
+  );
+
+  expect(
+    view.getByText(m.coworkEntryPackBookingNotice({}, { locale }))
+  ).toBeDefined();
+  for (const tier of passTiers) {
+    expect(
+      view.container.querySelector(`[data-entry-pack-tier="${tier}"]`)
+        ?.textContent
+    ).toContain(getEntryPackCoffeeCopy(tier, locale));
+  }
+  expect(getEntryPackCoffeeCopy("open-space", locale)).toContain(
+    formatMoney(currencyCZK(5000), locale)
   );
 });
 

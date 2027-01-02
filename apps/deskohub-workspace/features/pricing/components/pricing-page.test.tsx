@@ -472,6 +472,15 @@ describe("PricingPage", () => {
     }
     expect(packs.textContent).toContain("5 vstupů s platností 2 měsíce");
     expect(packs.textContent).toContain("10 vstupů s platností 3 měsíce");
+    expect(packs.textContent).toContain(
+      m.coworkEntryPackBookingNotice({}, { locale })
+    );
+    // Only Open Space charges for coffee; the desks include it.
+    expect(
+      Array.from(packs.querySelectorAll("h3"), (tier) =>
+        tier.parentElement?.textContent?.includes(price(5000))
+      )
+    ).toEqual([true, false, false]);
     expect(
       Array.from(packs.querySelectorAll("a"), (link) =>
         link.getAttribute("href")

@@ -800,6 +800,8 @@
   "pass_choose_entry_reserved_desk_summary": "Stůl jen pro tebe",
   "pass_choose_entry_workstation": "Pracovní stanice",
   "pass_choose_entry_workstation_summary": "Stůl se 2 monitory",
+  "pass_choose_entry_coffee": "Káva +{price} za den, přidáš si ji při rezervaci",
+  "pass_choose_entry_coffee_included": "Káva v ceně",
   "pass_choose_open_space_rules_toggle": "Jak funguje sezení v Open Space?",
   "pass_choose_open_space_rules": "Nech ostatním dost místa. Když má stůl rezervovaný skupina, můžeme tě požádat, abys přesedl jinam.",
   "pass_purchase_entry_pack_summary": "{seat} · {entries}",

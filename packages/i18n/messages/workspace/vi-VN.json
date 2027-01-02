@@ -2024,6 +2024,7 @@
   "entryPackDiscoveryReservedDeskDescription": "Chỗ ngồi giữ riêng cho bạn suốt cả ngày.",
   "entryPackDiscoveryWorkstationDescription": "Chỗ ngồi giữ riêng với hai màn hình đã được lắp đặt.",
   "entryPackDiscoveryValidity": "{entries} lượt vào, có hiệu lực {months} tháng",
+  "entryPackDiscoveryCoffee": "Cà phê +{price} mỗi ngày, thêm khi đặt chỗ",
   "entryPackDiscoveryPerDay": "{price} mỗi ngày",
   "entryPackDiscoveryBuy": "Mua",
   "entryPackDiscoveryBuyTier": "Mua gói lượt vào ({tier})",

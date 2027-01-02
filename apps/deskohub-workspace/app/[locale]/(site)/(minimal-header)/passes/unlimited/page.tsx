@@ -23,6 +23,7 @@ import {
   loadUnlimitedCheckoutContinuation,
   readUnlimitedCheckoutRenewal,
 } from "@/features/passes/backend/unlimited-pass-purchase";
+import { PassCheckoutFallback } from "@/features/passes/components/pass-checkout-fallback";
 import { UnlimitedPassCheckout } from "@/features/passes/components/unlimited-pass-checkout";
 import { passCheckoutHandoffTokenSchema } from "@/features/passes/entry-pack-checkout";
 import { unlimitedPassDays } from "@/features/passes/pass-offer";
@@ -231,7 +232,9 @@ export default async function UnlimitedPassPage({
   return runWithRequestLocale(async (locale) => {
     await requirePageOpen(searchParams);
     return (
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={<PassCheckoutFallback kind="unlimited" locale={locale} />}
+      >
         <UnlimitedPassPageContent searchParams={searchParams} locale={locale} />
       </Suspense>
     );

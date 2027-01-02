@@ -6,6 +6,7 @@ import { getPublishedPaymentDocuments } from "@deskohub/workspace-backend/featur
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
+import { getEntryPackCoffeeCopy } from "@/features/passes/pass-offer.i18n";
 import { currencyCZK } from "@/shared/money/currencies";
 import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
@@ -364,6 +365,13 @@ test("Pay removes the applied-code label after repricing keeps a different disco
   );
   expect(view.getByText(appliedCodeLabel)).toBeDefined();
   expect(view.getByText(/^Voucher ·/)).toBeDefined();
+  // A checkout an assistant prepared opens here, past the choice of a pack.
+  expect(
+    view.getByText(m.coworkEntryPackBookingNotice({}, { locale }))
+  ).toBeDefined();
+  expect(view.container.textContent).toContain(
+    getEntryPackCoffeeCopy(product.tier, locale)
+  );
   fireEvent.click(view.getByRole("checkbox"));
   fireEvent.click(view.getByRole("button", { name: /order and pay/i }));
 

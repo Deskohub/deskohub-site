@@ -26,6 +26,7 @@ import {
 import { readPassCheckoutHandoffForPage } from "@/features/passes/backend/pass-checkout-handoff";
 import { readPassPurchaseBuyer } from "@/features/passes/backend/pass-purchase-buyer";
 import { EntryPackCheckout } from "@/features/passes/components/entry-pack-checkout";
+import { PassCheckoutFallback } from "@/features/passes/components/pass-checkout-fallback";
 import {
   getEntryPackDetailsPath,
   getEntryPackPayPath,
@@ -101,7 +102,9 @@ export default async function EntryPackPage({
   return runWithRequestLocale(async (locale) => {
     await requireEntryPackPageOpen(searchParams);
     return (
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={<PassCheckoutFallback kind="entry-pack" locale={locale} />}
+      >
         <EntryPackPageContent locale={locale} searchParams={searchParams} />
       </Suspense>
     );

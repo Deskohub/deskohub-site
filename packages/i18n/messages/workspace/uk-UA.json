@@ -2087,6 +2087,7 @@
   "entryPackDiscoveryReservedDeskDescription": "Власне місце, закріплене за вами на весь день.",
   "entryPackDiscoveryWorkstationDescription": "Власне місце з двома налаштованими моніторами.",
   "entryPackDiscoveryValidity": "{entries} відвідувань, термін дії — {months} місяці",
+  "entryPackDiscoveryCoffee": "Кава +{price} за день, можна додати під час бронювання",
   "entryPackDiscoveryPerDay": "{price} на день",
   "entryPackDiscoveryBuy": "Купити",
   "entryPackDiscoveryBuyTier": "Купити пакет відвідувань ({tier})",

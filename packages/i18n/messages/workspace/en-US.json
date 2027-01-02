@@ -2045,6 +2045,7 @@
   "entryPackDiscoveryReservedDeskDescription": "Your own desk, held for you all day.",
   "entryPackDiscoveryWorkstationDescription": "Your own desk with two monitors set up for you.",
   "entryPackDiscoveryValidity": "{entries} entries: valid {months} months",
+  "entryPackDiscoveryCoffee": "Coffee +{price} a day, added when you book",
   "entryPackDiscoveryPerDay": "{price} a day",
   "entryPackDiscoveryBuy": "Buy",
   "entryPackDiscoveryBuyTier": "Buy an Entry pack ({tier})",

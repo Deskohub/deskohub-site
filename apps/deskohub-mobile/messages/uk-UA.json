@@ -807,6 +807,8 @@
   "pass_choose_entry_reserved_desk_summary": "Стіл лише для вас",
   "pass_choose_entry_workstation": "Робоча станція",
   "pass_choose_entry_workstation_summary": "Стіл із 2 моніторами",
+  "pass_choose_entry_coffee": "Кава +{price} за день, можна додати під час бронювання",
+  "pass_choose_entry_coffee_included": "Кава в ціні",
   "pass_choose_open_space_rules_toggle": "Як працює розміщення в Open Space?",
   "pass_choose_open_space_rules": "Залишайте достатньо місця для інших. Якщо стіл забронювала група, ми можемо попросити вас пересісти.",
   "pass_purchase_entry_pack_summary": "{seat} · {entries}",

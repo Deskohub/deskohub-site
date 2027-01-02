@@ -17,7 +17,8 @@ import {
   type PassTier,
   passTiers,
 } from "../pass-offer";
-import { formatPassDate } from "../pass-offer.i18n";
+import { formatPassDate, getEntryPackCoffeeCopy } from "../pass-offer.i18n";
+import { EntryPackBookingNotice } from "./entry-pack-booking-notice";
 import { PassCheckoutContinue } from "./pass-checkout-continue";
 
 const artwork = {
@@ -202,6 +203,9 @@ function EntryPackSeatFieldset({
                     { locale }
                   )}
                 </span>
+                <span className="block text-sm text-navy-blue/75">
+                  {getEntryPackCoffeeCopy(option, locale)}
+                </span>
               </span>
               <SelectionRadioDot selected={isSelected} />
             </label>
@@ -304,6 +308,7 @@ export function EntryPackChoose({
           product={product}
           onChange={onChange}
         />
+        <EntryPackBookingNotice locale={locale} />
         <EntryPackSeatFieldset
           locale={locale}
           product={product}

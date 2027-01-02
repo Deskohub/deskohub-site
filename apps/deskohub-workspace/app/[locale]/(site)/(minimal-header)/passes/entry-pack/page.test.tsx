@@ -1,8 +1,9 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { Effect } from "effect";
 import { Suspense } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { getAccountSignInPath } from "@/features/account/routes";
-import type { Locale } from "@/features/i18n";
+import { type Locale, m } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
 import { getEntryPackPayPath } from "@/features/passes/entry-pack-checkout";
 
@@ -162,6 +163,11 @@ test("an open checkout waits for a real request inside Suspense without gating m
   const page = await EntryPackPage({ searchParams });
   expect(page.type).toBe(Suspense);
   expect(connection).not.toHaveBeenCalled();
+  // The router scrolls a clicked link's page into view by its first content, so
+  // the waiting page has to show some.
+  expect(renderToStaticMarkup(page.props.fallback)).toContain(
+    m.entryPackCheckoutTitle({}, { locale: "cs-CZ" })
+  );
 
   const content = page.props.children;
   const pending = content.type(content.props);

@@ -33,7 +33,7 @@ export const passHandoffs = {
     ),
     buyPack: passAction(
       "/passes/entry-pack",
-      "Choose a pack and review the order."
+      "Choose a pack and review the order. Days booked with a pack can't be cancelled or moved. The page shows how long each pack is valid and what coffee costs per day."
     ),
     buyUnlimited: passAction(
       "/passes/unlimited",

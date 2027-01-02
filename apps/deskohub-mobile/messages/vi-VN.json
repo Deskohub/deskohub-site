@@ -786,6 +786,8 @@
   "pass_choose_entry_reserved_desk_summary": "Bàn chỉ dành cho bạn",
   "pass_choose_entry_workstation": "Trạm làm việc",
   "pass_choose_entry_workstation_summary": "Bàn có 2 màn hình",
+  "pass_choose_entry_coffee": "Cà phê +{price} mỗi ngày, thêm khi đặt chỗ",
+  "pass_choose_entry_coffee_included": "Đã bao gồm cà phê",
   "pass_choose_open_space_rules_toggle": "Ngồi ở Open Space như thế nào?",
   "pass_choose_open_space_rules": "Hãy chừa đủ chỗ cho người khác. Nếu một nhóm đã đặt bàn, chúng tôi có thể đề nghị bạn chuyển sang chỗ khác.",
   "pass_purchase_entry_pack_summary": "{seat} · {entries}",

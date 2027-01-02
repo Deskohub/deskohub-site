@@ -5,12 +5,15 @@ import { customerPassesAgentScope } from "@deskohub/workspace-domain/features/ac
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { entryPackCoffeePrice } from "@deskohub/workspace-domain/features/passes/entry-pack-discovery";
 import {
+  entryPackOffers,
   entryPackProductSchema,
   passTiers,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { getPassPurchaseStatusPath } from "@deskohub/workspace-domain/features/passes/routes";
 import { unlimitedPassSelectionSchema } from "@deskohub/workspace-domain/features/passes/unlimited-pass";
+import { formatMoney } from "@deskohub/workspace-domain/shared/money/money";
 import { Duration, Effect, Schema } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
@@ -247,11 +250,21 @@ const startPassPurchase = Effect.fn("agentTools.startPassPurchase")(function* (
     : { pay_url: url.href };
 }, Effect.mapError(AgentToolError.passesUnavailable));
 
+const entryPackValidity = entryPackOffers
+  .filter(({ product }) => product.tier === "open-space")
+  .map(
+    ({ product, validityMonths }) =>
+      `${product.size} entries are valid for ${validityMonths} months`
+  )
+  .join(" and ");
+
+/** What the website shows a buyer choosing a pack, which this tool skips. */
+const entryPackTerms = `Before starting an entry pack purchase, tell the customer that ${entryPackValidity}, that days booked with a pack can't be cancelled or moved, and that coffee is included with a reserved desk and costs ${formatMoney(entryPackCoffeePrice, "en-US")} a day in Open Space, added when booking.`;
+
 const passPurchaseTool = {
   name: "start_pass_purchase",
   title: "Start a Deskohub Workspace entry pack or membership purchase",
-  description:
-    "Prepares the selected entry pack or Unlimited membership for the signed-in customer. An Unlimited membership purchase covers 30 days. Starting a new Unlimited purchase ends the customer's earlier unpaid one, whose pay_url then stops working. Reuse the purchase_request_id and product when retrying. Give the customer the pay_url to finish any missing details, review the terms and start-date consent, and pay on the signed-in website. If payment already started, give them the status_url instead.",
+  description: `Prepares the selected entry pack or Unlimited membership for the signed-in customer. ${entryPackTerms} An Unlimited membership purchase covers 30 days. Starting a new Unlimited purchase ends the customer's earlier unpaid one, whose pay_url then stops working. Reuse the purchase_request_id and product when retrying. Give the customer the pay_url to finish any missing details, review the terms and start-date consent, and pay on the signed-in website. If payment already started, give them the status_url instead.`,
   input: purchaseInput,
   output: purchaseOutput,
   readOnly: false,

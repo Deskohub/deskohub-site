@@ -2087,6 +2087,7 @@
   "entryPackDiscoveryReservedDeskDescription": "Vlastné miesto vyhradené pre teba na celý deň.",
   "entryPackDiscoveryWorkstationDescription": "Vlastné miesto s dvoma pripravenými monitormi.",
   "entryPackDiscoveryValidity": "{entries} vstupov s platnosťou {months} mesiace",
+  "entryPackDiscoveryCoffee": "Káva +{price} za deň, pridáš si ju pri rezervácii",
   "entryPackDiscoveryPerDay": "{price} za deň",
   "entryPackDiscoveryBuy": "Kúpiť",
   "entryPackDiscoveryBuyTier": "Kúpiť balík vstupov ({tier})",
