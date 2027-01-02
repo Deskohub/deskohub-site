@@ -64,6 +64,12 @@ const stateOf = (container: HTMLElement) =>
     .querySelector("[data-post-order-invoice]")
     ?.getAttribute("data-post-order-invoice");
 
+const linkTargets = (container: HTMLElement) =>
+  Array.from(
+    container.querySelectorAll("[data-post-order-invoice] a"),
+    (link) => link.getAttribute("href")?.split("?")[0]
+  );
+
 describe("PostOrderInvoicePage", () => {
   beforeEach(() => {
     workspaceUseAction.mockReset();
@@ -404,5 +410,9 @@ describe("PostOrderInvoicePage", () => {
     expect(view.getByText(title({}, { locale }))).toBeTruthy();
     expect(view.container.querySelector("form")).toBeNull();
     expect(view.queryByRole("button")).toBeNull();
+    expect(linkTargets(view.container)).toEqual([
+      "/en-US/account/billing",
+      "/en-US/contact",
+    ]);
   });
 });

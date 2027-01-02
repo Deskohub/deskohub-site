@@ -7,11 +7,14 @@ import type {
 } from "@deskohub/workspace-domain/features/accounting/billing-identity";
 import { postOrderInvoiceAddressFormSchema } from "@deskohub/workspace-domain/features/accounting/post-order-invoice";
 import { CircleCheck, FileText } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import { getAccountSectionPath } from "@/features/account/routes";
 import { managePostOrderInvoice } from "@/features/accounting/actions/manage-post-order-invoice";
 import type { PostOrderInvoiceState } from "@/features/accounting/backend/reservation-invoice.service";
 import { CheckoutFlowLayout } from "@/features/checkout/components/checkout-flow-layout";
+import { getContactPageHref } from "@/features/contact/components/contact-page-link";
 import { type Locale, m } from "@/features/i18n";
 import { ReservationBillingAddressFields } from "@/features/reservation/components/reservation-billing-fields";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
@@ -85,6 +88,11 @@ export function PostOrderInvoicePage({
                 ? m.postOrderInvoiceResendingButton({}, { locale })
                 : m.postOrderInvoiceResendButton({}, { locale })}
             </Button>
+          )}
+
+          {(invoice.displayState === "unavailable" ||
+            invoice.displayState === "cancelled") && (
+            <PostOrderInvoiceHelp locale={locale} orderId={orderId} />
           )}
 
           {invoice.notice && (
@@ -163,7 +171,7 @@ function PostOrderInvoiceHeading({
   readonly locale: Locale;
 }) {
   return (
-    <div className="flex items-start gap-4 sm:items-center sm:gap-6">
+    <div className="flex flex-wrap items-start gap-4 sm:items-center sm:gap-6">
       <div className="mt-1 flex size-13 shrink-0 items-center justify-center rounded-full bg-aquamarine-green/14 text-aquamarine-ink ring-8 ring-aquamarine-green/8 sm:mt-0 sm:size-16">
         {displayState === "created" ? (
           <CircleCheck aria-hidden="true" className="size-8 sm:size-9" />
@@ -171,7 +179,7 @@ function PostOrderInvoiceHeading({
           <FileText aria-hidden="true" className="size-8 sm:size-9" />
         )}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[min(100%,12rem)] flex-1 hyphens-auto wrap-break-word">
         <h1 className="text-balance text-flow-title leading-none sm:text-5xl">
           {
             {
@@ -197,6 +205,38 @@ function PostOrderInvoiceHeading({
           }
         </p>
       </div>
+    </div>
+  );
+}
+
+// What still works once this page can't manage the invoice.
+function PostOrderInvoiceHelp({
+  locale,
+  orderId,
+}: {
+  readonly locale: Locale;
+  readonly orderId: WorkspaceReservationId;
+}) {
+  return (
+    <div className="mt-8 flex flex-wrap justify-center gap-3 sm:mt-10">
+      <Button asChild variant="secondary" size="lg" wrap>
+        <Link href={getAccountSectionPath(locale, "billing")} prefetch={false}>
+          {m.emailLinkMyInvoices({}, { locale })}
+        </Link>
+      </Button>
+      <Button asChild variant="secondary" size="lg" wrap>
+        <Link
+          href={getContactPageHref(locale, {
+            message: m.checkoutStatusContactOrderReference(
+              { orderId },
+              { locale }
+            ),
+          })}
+          prefetch={false}
+        >
+          {m.landingFooterContactCta({}, { locale })}
+        </Link>
+      </Button>
     </div>
   );
 }

@@ -2,12 +2,16 @@ const SENSITIVE_QUERY_PARAMS = new Set([
   "checkouttoken",
   "discountcodeerrorid",
   "accesstoken",
+  "invitationtoken",
   "invoiceid",
   "orderid",
   "pass",
+  "passaccesstoken",
   "paystate",
   "paystateref",
   "reservationid",
+  // The contact form's prefill, which can name an order.
+  "message",
   // A sign-in return target can name an admin page and its search.
   "returnto",
   "secret",
