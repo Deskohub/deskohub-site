@@ -113,7 +113,7 @@ const listedReads: Readonly<Record<string, ReadonlyArray<string>>> = {
   "packages/workspace-backend/src/shared/env/env-schema-config.ts:name": [],
 };
 
-/** Passes the configuration on without reading it; nothing else may. */
+/** Passes the configuration on and lists names, never a value; nothing else may. */
 const configurationModule =
   "packages/workspace-backend/src/shared/env/inherited-configuration.ts";
 

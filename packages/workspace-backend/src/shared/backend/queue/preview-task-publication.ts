@@ -1,7 +1,9 @@
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
+import { verifyPreviewRuntime } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { previewTaskRouting } from "@deskohub/workspace-cloud-run/preview-task-destination";
-import { Context, Effect, Layer, Option, Predicate } from "effect";
+import { type Config, Context, Effect, Layer, Option, Predicate } from "effect";
+import { configurationSourceError } from "../../env/inherited-configuration";
 import {
   isPreviewApplicationRole,
   type PreviewApplicationRole,
@@ -33,8 +35,13 @@ export interface PreviewTaskPublicationInput {
 interface PublicationSettings {
   readonly expected: PreviewProofTarget;
   readonly role: PreviewTaskPublisherRole;
-  readonly access: GoogleAccessToken["Service"];
-  readonly transport: typeof globalThis.fetch;
+  /** Undefined when the installation publishes no tasks on purpose. */
+  readonly delivery:
+    | {
+        readonly access: GoogleAccessToken["Service"];
+        readonly transport: typeof globalThis.fetch;
+      }
+    | undefined;
 }
 
 /**
@@ -55,11 +62,36 @@ class PreviewTaskTarget {
       : undefined;
   }
 
+  /**
+   * Prove that this publication belongs to the API runtime that reads it. An
+   * installation that disabled publishing still names itself; missing,
+   * malformed and another installation's publications are refused.
+   */
+  static verifyApi(
+    target: PreviewTaskTarget
+  ): Effect.Effect<void, Config.ConfigError> {
+    const settings = PreviewTaskTarget.#readSettings(target);
+    const refused = configurationSourceError(
+      "Preview task publication does not belong to this runtime."
+    );
+    if (settings?.role !== "api") return Effect.fail(refused);
+    const { expected, role } = settings;
+    return previewRuntimeSettings.pipe(
+      Effect.mapError(() => refused),
+      Effect.flatMap(({ env, databaseUrl }) =>
+        verifyPreviewRuntime({ expected, role, env, databaseUrl })
+          ? Effect.void
+          : Effect.fail(refused)
+      )
+    );
+  }
+
   /** Check that the worker can route the follow-up before it commits a payment. */
   static workerPublisher(target: PreviewTaskTarget, topic: string) {
     const settings = PreviewTaskTarget.#readSettings(target);
     const refused = new QueueMessageSendError({ topic });
-    if (settings?.role !== "tasks-worker") return Effect.fail(refused);
+    if (settings?.role !== "tasks-worker" || !settings.delivery)
+      return Effect.fail(refused);
     const { expected, role } = settings;
     return previewRuntimeSettings.pipe(
       Effect.mapError(() => refused),
@@ -86,8 +118,9 @@ class PreviewTaskTarget {
   ): Effect.Effect<QueuePublishOutcome, QueueMessageSendError> {
     const settings = PreviewTaskTarget.#readSettings(target);
     const refused = new QueueMessageSendError({ topic: publication.topic });
-    if (!settings) return Effect.fail(refused);
-    const { expected, role, access, transport } = settings;
+    if (!settings?.delivery) return Effect.fail(refused);
+    const { expected, role } = settings;
+    const { access, transport } = settings.delivery;
     return previewRuntimeSettings.pipe(
       Effect.mapError(() => refused),
       Effect.flatMap(({ env, databaseUrl }) =>
@@ -119,6 +152,9 @@ export class PreviewTaskPublication extends Context.Service<
 /** Publishes one message through a PR runtime's publication. */
 export const publishPreviewTask = PreviewTaskTarget.publish;
 
+/** Proves that the publication belongs to the active preview API. */
+export const verifyPreviewTaskPublication = PreviewTaskTarget.verifyApi;
+
 /** Require a verified worker publisher even if startup installed a disabled one. */
 export const previewWorkerPublisher = (topic: string) =>
   Layer.effect(
@@ -146,6 +182,32 @@ export const previewTaskPublication = (
     )
   );
 
+/**
+ * States that a PR runtime publishes no tasks on purpose. It refuses every
+ * topic, as a malformed publication does, but names its own installation.
+ */
+export const disabledPreviewTaskPublication = ({
+  binding,
+  role,
+}: Pick<
+  PreviewTaskPublicationInput,
+  "binding" | "role"
+>): Layer.Layer<PreviewTaskPublication> => {
+  const record = decodePreviewEnvironmentBinding(binding);
+  return Layer.succeed(
+    PreviewTaskPublication,
+    new PreviewTaskTarget(
+      record && isPreviewApplicationRole(role)
+        ? Object.freeze({
+            expected: record.expected,
+            role,
+            delivery: undefined,
+          })
+        : undefined
+    )
+  );
+};
+
 const snapshot = (
   input: PreviewTaskPublicationInput
 ): PublicationSettings | undefined => {
@@ -169,10 +231,12 @@ const snapshot = (
     ? Object.freeze({
         expected: record.expected,
         role,
-        access: Object.freeze(
-          GoogleAccessToken.of({ get, invalidate: invalidate.bind(access) })
-        ),
-        transport,
+        delivery: Object.freeze({
+          access: Object.freeze(
+            GoogleAccessToken.of({ get, invalidate: invalidate.bind(access) })
+          ),
+          transport,
+        }),
       })
     : undefined;
 };

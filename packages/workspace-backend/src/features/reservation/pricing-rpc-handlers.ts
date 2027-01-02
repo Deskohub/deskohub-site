@@ -16,6 +16,7 @@ import { storedDiscountIdSchema } from "@deskohub/workspace-domain/features/disc
 import { instantFromIsoStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
   Caller,
+  RequireReservationPricingHost,
   type ReservationAdvertisement,
   ReservationPricingRpcs,
   ReservationPricingUnavailable,
@@ -29,8 +30,8 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
-import { onPreviewCustomerApi } from "../../shared/preview-external-providers";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
+import { requireProvenHost } from "../../shared/workspace-host";
 import { decideReleaseForCaller } from "../account/auth/caller-release";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import { CheckoutPricingService } from "../checkout/backend/checkout/checkout-pricing.service";
@@ -185,10 +186,13 @@ export const ReservationPricingRpcHandlers = ReservationPricingRpcs.toLayer(
     "ReservationPricing.advertisedPrices": ({ requests }) =>
       Schema.decodeUnknownEffect(advertisedPriceRequestsSchema, {
         onExcessProperty: "error",
-      })(requests).pipe(
-        Effect.flatMap(offerAdvertisedPrices),
-        onPreviewCustomerApi,
-        orUnavailable
-      ),
+      })(requests).pipe(Effect.flatMap(offerAdvertisedPrices), orUnavailable),
   })
+).pipe(
+  Layer.merge(
+    Layer.effect(
+      RequireReservationPricingHost,
+      requireProvenHost(orUnavailable)
+    )
+  )
 );

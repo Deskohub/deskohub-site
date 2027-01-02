@@ -2,6 +2,7 @@ import "./temporal";
 import { WorkspaceBackendLive } from "@deskohub/workspace-backend";
 import { applicationRpcRoutes } from "@deskohub/workspace-backend/application-rpc";
 import { workspaceRpcOptions } from "@deskohub/workspace-backend/application-rpc-options";
+import { ordinaryWorkspaceHost } from "@deskohub/workspace-backend/shared/workspace-host";
 import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
 import { Config, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
@@ -51,6 +52,7 @@ const sandbox = Layer.unwrap(
 
 runWorkspaceServer(
   sandbox.pipe(
+    Layer.provide(ordinaryWorkspaceHost),
     Layer.provide(
       Layer.merge(WorkspaceHttpServer, WorkspaceServerTelemetryLive)
     )

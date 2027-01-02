@@ -87,18 +87,19 @@ const visit = Schema.Struct({
     })
   ),
 });
+const customerProfile = Schema.Struct({
+  firstName: Schema.String,
+  lastName: Schema.NullOr(Schema.String),
+  phone: Schema.NullOr(Schema.String),
+  billing: Schema.NullOr(Schema.Struct({ kind: Schema.String })),
+});
 const page = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("unauthenticated") }),
   Schema.Struct({ kind: Schema.Literal("unavailable") }),
   Schema.Struct({
     kind: Schema.Literal("linked"),
     email: Schema.String,
-    profile: Schema.Struct({
-      firstName: Schema.String,
-      lastName: Schema.NullOr(Schema.String),
-      phone: Schema.NullOr(Schema.String),
-      billing: Schema.NullOr(Schema.Struct({ kind: Schema.String })),
-    }),
+    profile: customerProfile,
     avatar: Schema.Union([
       Schema.Struct({ kind: Schema.Literal("hidden") }),
       Schema.Struct({ kind: Schema.Literal("available") }),
@@ -200,6 +201,13 @@ const schemasFor = (tag: string) => {
           referralCode: Schema.optionalKey(Schema.String),
         }),
         success: mutation(page),
+      };
+    case "Account.storedProfile":
+      return {
+        request: Schema.Void,
+        success: Schema.Struct({
+          profile: Schema.NullOr(customerProfile),
+        }),
       };
     case "Account.isSignedIn":
       return { request: Schema.Void, success: Schema.Boolean };

@@ -1,6 +1,6 @@
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { CallerContext } from "./caller";
 
 const date = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
@@ -186,6 +186,23 @@ export class ReservationPricingUnavailable extends Schema.TaggedError<Reservatio
   {}
 ) {}
 
+/** Verifies the host before `CallerContext` reads a session. */
+export class RequireReservationPricingHost extends RpcMiddleware.Service<RequireReservationPricingHost>()(
+  "@deskohub/workspace-rpc/RequireReservationPricingHost",
+  { error: ReservationPricingUnavailable }
+) {}
+
+// The last middleware runs first, before CallerContext reads a session.
+const HostGuardedPricingRpcs = RpcGroup.make(
+  Rpc.make("ReservationPricing.advertisedPrices", {
+    payload: ReservationAdvertisedPriceRequests,
+    success: AdvertisedPrices,
+    error: ReservationPricingUnavailable,
+  })
+)
+  .middleware(CallerContext)
+  .middleware(RequireReservationPricingHost);
+
 export class ReservationPricingRpcs extends RpcGroup.make(
   Rpc.make("ReservationPricing.advertisement", {
     payload: ReservationAdvertisement,
@@ -219,10 +236,7 @@ export class ReservationPricingRpcs extends RpcGroup.make(
     payload: Schema.Struct({ bookingDate: date }),
     success: CalendarDiscountSource,
     error: ReservationPricingUnavailable,
-  }),
-  Rpc.make("ReservationPricing.advertisedPrices", {
-    payload: ReservationAdvertisedPriceRequests,
-    success: AdvertisedPrices,
-    error: ReservationPricingUnavailable,
   })
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .merge(HostGuardedPricingRpcs) {}

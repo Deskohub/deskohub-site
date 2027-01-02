@@ -25,6 +25,7 @@ import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue
 import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
 import { CurrentWorkspaceRequestHeaders } from "@deskohub/workspace-backend/shared/backend/workspace-request-context";
 import { workspaceCallbackOriginConfig } from "@deskohub/workspace-backend/shared/deployment/workspace-url.config";
+import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
 import { SealedStateKeys } from "@deskohub/workspace-backend/shared/sealed-state-keys.service";
 import {
   decodePreviewApplicationSettings,
@@ -35,6 +36,7 @@ import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-enviro
 import { encodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import {
   type PreviewRole,
+  previewGenerationHeader,
   previewRpcPath,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
@@ -49,6 +51,7 @@ import {
   Redacted,
 } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { guardedCustomerReads } from "./guarded-customer-reads.test-utils";
 import type { PreviewCacheTaskTransport } from "./preview-cache-task";
 import {
   callRpc,
@@ -922,6 +925,81 @@ test("service startup never inherits a publisher, even one that could send to th
   disposers.push(scheduler.dispose);
   expect((await get(scheduler.handler, "/healthz")).status).toBe(503);
   expect(requests).toEqual(["token", "task"]);
+});
+
+describe("the installed API's guarded customer reads", () => {
+  const publication = {
+    access: {
+      get: Effect.die("unexpected token"),
+      invalidate: () => Effect.die("unexpected invalidation"),
+    },
+    transport: Object.assign(
+      () => Promise.reject(new Error("unexpected task")),
+      { preconnect: () => {} }
+    ),
+  };
+  const serve = async (
+    given: Parameters<typeof previewServiceStartup>[1],
+    replacement: Layer.Layer<never> = Layer.empty
+  ) => {
+    const reads = await guardedCustomerReads();
+    const routes = previewServiceStartup(
+      {
+        ...world().api(),
+        external: { dotypos: makePreviewHarness("guarded reads").dotypos },
+        apiRoutes: (path: typeof previewRpcPath) =>
+          reads
+            .routes(path)
+            .pipe(
+              Layer.provide(replacement),
+              HttpRouter.provideRequest(replacement)
+            ),
+      },
+      given
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(routes, {
+      disableLogger: true,
+    });
+    disposers.push(dispose);
+    return {
+      reads,
+      host: [
+        handler,
+        previewRpcPath,
+        { [previewGenerationHeader]: identityOf(own).generation },
+      ] as const,
+    };
+  };
+
+  test.each([
+    ["its own task publication", publication],
+    ["task publishing turned off", undefined],
+  ])("answer with %s", async (_, given) => {
+    const { reads, host } = await serve(given);
+    await reads.expectAnswered(...host);
+  });
+
+  test("refuse an incomplete task publication before a session is read", async () => {
+    const { reads, host } = await serve(
+      Reflect.apply(Object.assign, undefined, [
+        {},
+        { access: publication.access },
+      ])
+    );
+    await reads.expectRefused(...host);
+  });
+
+  test("refuse another installation's task publication before a session is read", async () => {
+    const { reads, host } = await serve(
+      publication,
+      previewTaskPublication({
+        ...publication,
+        role: "api",
+        binding: bindingFor(sibling),
+      })
+    );
+    await reads.expectRefused(...host);
+  });
 });
 
 describe("previewServiceStartup application settings", () => {

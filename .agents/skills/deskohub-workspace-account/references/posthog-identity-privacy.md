@@ -112,6 +112,9 @@ consent storage and events are in the `deskohub-mobile` skill
   appends nothing. A pending account deletion answers 409
   `CustomerAccountLinkRequired` (`deletion-pending`); a ledger failure answers
   503, never "off".
+- `Legal.analyticsPreference` also names the verified session's account, for
+  the website server's release decisions. `getAnalyticsPreference`
+  drops it, so it never reaches the browser.
 - The ledger's rows never reach PostHog. The author's current decision
   decides whether lifecycle events are person-linked
   ([lifecycle events](#reservation-and-payment-lifecycle-events)), and an

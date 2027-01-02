@@ -345,7 +345,7 @@ describe("legal analytics consent RPCs", () => {
       await harness({ currentDecision: "grant" }).run((client) =>
         client["Legal.analyticsPreference"]({})
       )
-    ).toEqual({ status: "available", granted: true });
+    ).toEqual({ status: "available", granted: true, accountId });
     expect(
       await harness({ signedIn: false }).run((client) =>
         client["Legal.analyticsPreference"]({})

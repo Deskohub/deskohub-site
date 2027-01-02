@@ -46,6 +46,7 @@ import {
   apiEnv,
   bindingFor,
   previewCallerLayer,
+  previewPricingHostLayer,
 } from "@/shared/rpc/preview-frontend-startup.test-utils";
 import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
 import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
@@ -233,6 +234,7 @@ const openInstalledPreview = async (
       "ReservationAvailability.faqOccupancy": unexpected,
     }),
     previewCallerLayer,
+    previewPricingHostLayer,
     WorkspaceRpcSerialization
   );
   const server = HttpRouter.toWebHandler(

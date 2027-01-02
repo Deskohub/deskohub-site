@@ -30,11 +30,13 @@ import { ReviewAccounts } from "@deskohub/workspace-backend/features/review-acco
 import { getReviewAccountContact } from "@deskohub/workspace-backend/features/review-accounts/review-account-contact";
 import { previewExternalProviders } from "@deskohub/workspace-backend/shared/preview-external-providers";
 import { makePreviewHarness } from "@deskohub/workspace-backend/shared/preview-external-providers.test-utils";
+import { installedPreviewStatement } from "@deskohub/workspace-backend/shared/preview-host-markers.test-utils";
+import { workspaceHost } from "@deskohub/workspace-backend/shared/workspace-host";
 import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import { previewRpcPath } from "@deskohub/workspace-cloud-run/preview-generation";
 import {
   AccountPageRpcs,
-  RequireAccountPageHost,
+  RequireCustomerApiHost,
   WorkspaceRpcSerialization,
 } from "@deskohub/workspace-rpc";
 import {
@@ -259,23 +261,26 @@ const accountHost = async (options: HostOptions) => {
       },
     }),
     options.unverifiedHost
-      ? Layer.empty
-      : previewExternalProviders({
-          binding: bindingFor(own),
-          role: "api",
-          calendar,
-          calendarResources,
-          dotypos: Layer.succeed(DotyposService, {
-            ...service,
-            findCustomer: () =>
-              options.ambiguousEmail
-                ? Effect.succeed({
-                    _tag: "Ambiguous",
-                    matches: customers,
-                  } as const)
-                : Effect.succeed({ _tag: "NotFound", matches: [] } as const),
-          }),
-        }),
+      ? workspaceHost("unproven")
+      : Layer.merge(
+          installedPreviewStatement(bindingFor(own)),
+          previewExternalProviders({
+            binding: bindingFor(own),
+            role: "api",
+            calendar,
+            calendarResources,
+            dotypos: Layer.succeed(DotyposService, {
+              ...service,
+              findCustomer: () =>
+                options.ambiguousEmail
+                  ? Effect.succeed({
+                      _tag: "Ambiguous",
+                      matches: customers,
+                    } as const)
+                  : Effect.succeed({ _tag: "NotFound", matches: [] } as const),
+            }),
+          })
+        ),
     ConfigProvider.layer(
       ConfigProvider.fromEnvRecord({
         ...apiEnv(own),
@@ -368,11 +373,12 @@ const answering = (
 ): AccountHandlers =>
   Layer.mergeAll(
     previewCallerLayer,
-    Layer.succeed(RequireAccountPageHost, (call) => call),
+    Layer.succeed(RequireCustomerApiHost, (call) => call),
     AccountPageRpcs.toLayer({
       "Account.page": () => Effect.die("Unexpected account page read"),
       "Account.agentSession": () => Effect.die("Unexpected session read"),
       "Account.agentConsent": () => Effect.die("Unexpected consent read"),
+      "Account.storedProfile": () => Effect.die("Unexpected profile read"),
       "Account.reservationCheckout": () =>
         Effect.succeed({
           result: answer(),

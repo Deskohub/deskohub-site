@@ -10,7 +10,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 
 | Group | Operations |
 | --- | --- |
-| `Account` | `agentConsent`, `agentSession`, `completeProfile`, `customerLink`, `deleteAccount`, `isSignedIn`, `lookupAresBusiness`, `page`, `reservationCheckout`, `savedLocalePreference`, `updateLocalePreference`, `updateProfile` |
+| `Account` | `agentConsent`, `agentSession`, `completeProfile`, `customerLink`, `deleteAccount`, `isSignedIn`, `lookupAresBusiness`, `page`, `reservationCheckout`, `savedLocalePreference`, `storedProfile`, `updateLocalePreference`, `updateProfile` |
 | `AccountDataExport` | `availability`, `snapshot` |
 | `AdminAccess` | `createStandaloneAccessCode`, `currentAccess`, `grantAdministrator`, `listAdministrators`, `revokeAdministrator` |
 | `AdminCampaigns` | `listDiscountGroups`, `listPublishedEmails`, `runOperation` |
@@ -34,7 +34,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `Gallery` | `images` |
 | `Legal` | `analyticsPreference`, `clearMarketingManagement`, `confirmMarketingManagement`, `marketingPreferences`, `recordDeviceAnalyticsConsent`, `resolveSilentAnalyticsGrant`, `saveAnalyticsPreference`, `saveMarketingPreferences` |
 | `Mobile` | `androidRelease`, `androidReleaseVersions`, `latestAndroidRelease`, `manifest`, `publish` |
-| `Passes` | `accountEntryPacks`, `accountUnlimitedPasses`, `cancelUnlimitedAutoRenewal`, `coworkBookingPasses`, `resendEntryPackInvitation`, `resolveEntryPackGiftInvitation`, `unlimitedStartDates` |
+| `Passes` | `accountEntryPacks`, `accountUnlimitedPasses`, `cancelUnlimitedAutoRenewal`, `coworkBookingPasses`, `entryPackGiftSignIn`, `resendEntryPackInvitation`, `resolveEntryPackGiftInvitation`, `unlimitedStartDates` |
 | `PassesCheckout` | `beginEntryPack`, `beginUnlimited`, `pay`, `readPage`, `refreshPurchaseStatus`, `reprice` |
 | `Referrals` | `accountSummary`, `acknowledgeSignupNotice` |
 | `ReservationAccess` | `state`, `unlimitedState` |
