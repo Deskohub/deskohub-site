@@ -145,6 +145,27 @@ describe("PostHog reservation history", () => {
     expect(result.kind === "available" && result.items).toHaveLength(1);
   });
 
+  test("orders events within one second by their exact time", () => {
+    const event = (title: string, occurredAt: string) => ({
+      id: title,
+      event: { source: "reservation", kind: "payment_started" } as const,
+      title,
+      description: title,
+      occurredAt,
+      tone: "neutral" as const,
+    });
+
+    expect(
+      mergeReservationHistory({
+        durable: [event("second", "2026-08-04T12:25:03.109Z")],
+        history: {
+          kind: "available",
+          items: [event("first", "2026-08-04T12:25:03.1Z")],
+        },
+      }).map(({ title }) => title)
+    ).toEqual(["first", "second"]);
+  });
+
   test("deduplicates durable milestones while preserving additional observations", () => {
     const durable = [
       {
@@ -182,26 +203,5 @@ describe("PostHog reservation history", () => {
         },
       }).map(({ title }) => title)
     ).toEqual(["Payment started", "Payment received"]);
-  });
-
-  test("orders events within one second by their exact time", () => {
-    const event = (title: string, occurredAt: string) => ({
-      id: title,
-      event: { source: "reservation", kind: "payment_started" } as const,
-      title,
-      description: title,
-      occurredAt,
-      tone: "neutral" as const,
-    });
-
-    expect(
-      mergeReservationHistory({
-        durable: [event("second", "2026-08-04T12:25:03.109Z")],
-        history: {
-          kind: "available",
-          items: [event("first", "2026-08-04T12:25:03.1Z")],
-        },
-      }).map(({ title }) => title)
-    ).toEqual(["first", "second"]);
   });
 });
