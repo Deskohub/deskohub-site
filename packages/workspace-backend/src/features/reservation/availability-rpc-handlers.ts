@@ -11,7 +11,10 @@ import {
   logUnavailableFailure,
 } from "../../shared/answer-unavailable";
 import {
-  ContainerCalendarResources,
+  ContainerBrowsingInventory,
+  containerCalendarLimitations,
+} from "../../shared/container-availability-inventory";
+import {
   ContainerCheckoutGoogleCalendar,
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
@@ -77,20 +80,16 @@ const orQueryRejected = answerFailure(
     (error instanceof ReplacementLookupFailed && isRejectedToken(error.cause))
 );
 
-const calendarLimitations = (calendar: typeof ContainerGoogleCalendar) =>
-  GoogleCalendarWorkspaceLimitationsService.Default.pipe(
-    Layer.provide(Layer.merge(ContainerCalendarResources, calendar))
-  );
+const limitations = containerCalendarLimitations(ContainerGoogleCalendar);
 
-const limitations = calendarLimitations(ContainerGoogleCalendar);
-
-const availabilityRuntime = (calendar: typeof limitations) => {
+const availabilityRuntime = (
+  calendar: typeof limitations,
+  inventory: typeof ContainerBrowsingInventory
+) => {
   const inventoryProviders = Layer.merge(ContainerDotypos, calendar);
 
   const availabilityDependencies = Layer.mergeAll(
-    AdvisoryAvailabilityInventory.Provider.pipe(
-      Layer.provide(inventoryProviders)
-    ),
+    inventory.pipe(Layer.provide(inventoryProviders)),
     AvailabilityClaims.Default,
     TeamTableInventory.Default
   );
@@ -110,9 +109,13 @@ const availabilityRuntime = (calendar: typeof limitations) => {
   };
 };
 
-const reservationAvailabilityRuntime = availabilityRuntime(limitations);
+const reservationAvailabilityRuntime = availabilityRuntime(
+  limitations,
+  ContainerBrowsingInventory
+);
 export const checkoutReservationAvailabilityRuntime = availabilityRuntime(
-  calendarLimitations(ContainerCheckoutGoogleCalendar)
+  containerCalendarLimitations(ContainerCheckoutGoogleCalendar),
+  AdvisoryAvailabilityInventory.Provider
 );
 
 const replacementServices = PayableCheckout.Default.pipe(

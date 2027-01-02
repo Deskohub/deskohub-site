@@ -16,7 +16,13 @@ export const containerCalendarLimitations = (
     Layer.provide(Layer.merge(ContainerCalendarResources, calendar))
   );
 
-const providerInventory = AdvisoryAvailabilityInventory.Provider.pipe(
+/** Shared by public availability queries and the Customer API. */
+export const ContainerBrowsingInventory =
+  AdvisoryAvailabilityInventory.Browsing.pipe(
+    Layer.provide(ContainerCalendarResources)
+  );
+
+const providerInventory = ContainerBrowsingInventory.pipe(
   Layer.provide(
     Layer.merge(
       ContainerDotypos,
@@ -25,7 +31,7 @@ const providerInventory = AdvisoryAvailabilityInventory.Provider.pipe(
   )
 );
 
-/** Reads the provider inventory, built from configuration on each read. */
+/** Resolve the current configuration on each read, even when closures are cached. */
 const readInventory = <A, E>(
   operation: string,
   read: (
@@ -49,7 +55,7 @@ const readInventory = <A, E>(
   );
 
 /**
- * The advisory snapshots, read straight from Dotypos and Google Calendar.
+ * The advisory inventory, with live Dotypos reads and short-lived closures.
  * A provider that isn't configured fails only the read, as unavailable.
  */
 export const ContainerAvailabilityInventory = Layer.succeed(
