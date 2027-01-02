@@ -48,7 +48,7 @@ const discountCodeCreationFormDefaults = (
   labelCs: "",
   adjustmentKind: "percentage",
   percentage: "10",
-  fixedAmountValue: "10000",
+  fixedAmountValue: "100",
   fixedAmountCurrency: defaultWorkspaceCurrencyCode,
   products: [],
   code: "",

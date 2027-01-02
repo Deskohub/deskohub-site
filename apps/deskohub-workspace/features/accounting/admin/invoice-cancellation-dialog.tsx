@@ -2,13 +2,17 @@
 
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
 import type { AdministrationInvoiceIdType } from "@deskohub/workspace-admin-api";
+import { findMoneyEntryProblem } from "@deskohub/workspace-domain/features/administration/money-entry-message";
 import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
+import { readMoneyEntry } from "@deskohub/workspace-domain/shared/money/money-entry";
+import { BigDecimal, Result } from "effect";
 import { FileX } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { AdministrationAlert } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
 import { AdministrationPanelLoading } from "@/features/administration/loading";
+import { MoneyInput } from "@/features/administration/money-input";
 import {
   ReservationCancellationConsequences,
   ReservationCancellationEffects,
@@ -30,9 +34,9 @@ import {
   DialogTrigger,
 } from "@/shared/components/ui/dialog";
 import { Form } from "@/shared/components/ui/form";
-import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
+import { toPlainDecimalString } from "@/shared/money/money";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import {
   cancelAdministrationInvoice,
@@ -73,7 +77,10 @@ export function InvoiceCancellation({
   const [preview, setPreview] = useState<InvoiceCancellationPreview | null>(
     null
   );
-  const [mode, setMode] = useState<CorrectionMode>("full");
+  // The first read after opening picks the starting mode. After that only the
+  // operator changes it: a switch to a full cancellation can't be undone.
+  const [chosenMode, setChosenMode] = useState<CorrectionMode | null>(null);
+  const mode = chosenMode ?? "full";
   const [error, setError] = useState<string | null>(null);
   const previewAction = useWorkspaceAction(
     previewAdministrationInvoiceCancellation,
@@ -82,13 +89,12 @@ export function InvoiceCancellation({
         if (!data) return;
         setPreview(data);
         if (data.state === "live") {
-          setMode(
+          const startingMode =
             data.partialCreditAllowed === true && data.suggestedCreditAmount
               ? "partial"
-              : "full"
-          );
+              : "full";
+          setChosenMode((current) => current ?? startingMode);
         } else {
-          setMode("full");
           router.refresh();
         }
       },
@@ -167,7 +173,7 @@ export function InvoiceCancellation({
         setOpen(nextOpen);
         if (nextOpen) {
           setPreview(null);
-          setMode("full");
+          setChosenMode(null);
           previewAction.execute({ invoiceId });
         }
       }}
@@ -225,11 +231,10 @@ export function InvoiceCancellation({
         {preview?.state === "live" ? (
           <InvoiceCancellationForm
             isExecuting={isExecuting}
-            key={`${preview.invoiceNumber}-${preview.remainingAmount ?? ""}-${preview.suggestedCreditAmount ?? ""}`}
             locale={locale}
             mode={mode}
             onError={setError}
-            onModeChange={setMode}
+            onModeChange={setChosenMode}
             onSubmitCancel={({ eventDate, sendCancellationEmail }) => {
               setError(null);
               cancelAction.execute({
@@ -302,7 +307,66 @@ function InvoiceCancellationPending({
   );
 }
 
-const positiveDecimalPattern = /^\d+(?:\.\d{1,2})?$/;
+/**
+ * What a partial credit may be: at least one minor unit, and at least one less
+ * than the balance, because crediting all of it is a full cancellation.
+ */
+const getPartialCreditLimits = (
+  remainingAmount: string | undefined,
+  exponent: number
+) => {
+  const smallest = BigDecimal.make(1n, exponent);
+  return {
+    exponent,
+    minimum: smallest,
+    ...(remainingAmount !== undefined && {
+      maximum: BigDecimal.subtract(
+        BigDecimal.fromStringUnsafe(remainingAmount),
+        smallest
+      ),
+    }),
+  };
+};
+
+/** Whether any amount fits the limits: a balance of one minor unit has none. */
+const allowsPartialCredit = ({
+  maximum,
+  minimum,
+}: ReturnType<typeof getPartialCreditLimits>) =>
+  maximum === undefined || !BigDecimal.isLessThan(maximum, minimum);
+
+/**
+ * The remaining balance and the highest credit it allows. It stays beside the
+ * amount and follows each new read, so it answers every refused amount.
+ */
+const getPartialCreditHint = ({
+  currency,
+  limits,
+  locale,
+  remainingAmount,
+}: {
+  readonly currency: string;
+  readonly limits: ReturnType<typeof getPartialCreditLimits>;
+  readonly locale: Locale;
+  readonly remainingAmount: string | undefined;
+}) => {
+  const { exponent, maximum } = limits;
+  if (remainingAmount === undefined || maximum === undefined) return undefined;
+  const format = (amount: string) =>
+    formatCurrencyAmount({
+      amount,
+      currency,
+      fractionDigits: exponent,
+      locale,
+    });
+  const remaining = format(remainingAmount);
+  return allowsPartialCredit(limits)
+    ? m.accountingInvoiceCreditAmountHint(
+        { maximum: format(toPlainDecimalString(maximum)), remaining },
+        { locale }
+      )
+    : m.accountingInvoiceCreditBalanceTooSmall({ remaining }, { locale });
+};
 
 const submitButtonLabel = (
   mode: CorrectionMode,
@@ -355,23 +419,38 @@ function InvoiceCancellationForm({
   const amountInputId = useId();
   const eventDateInputId = useId();
   const eventDateHintId = useId();
-  const partialCreditAllowed = preview.partialCreditAllowed === true;
-  const [amount, setAmount] = useState(
-    () => preview.suggestedCreditAmount ?? ""
-  );
+  const amountErrorId = useId();
+  const amountHintId = useId();
+  const amountInputRef = useRef<HTMLInputElement>(null);
+  // A chosen partial credit stays visible even when a newer read rules it out.
+  const canChooseMode =
+    preview.partialCreditAllowed === true || mode === "partial";
+  // Only typed text outlives a new read of the invoice. An untouched
+  // suggestion follows it, so an amount credited meanwhile isn't offered again.
+  const [typedAmount, setTypedAmount] = useState<string | null>(null);
+  const amount = typedAmount ?? preview.suggestedCreditAmount ?? "";
+  const [amountChecked, setAmountChecked] = useState(false);
   const [eventDate, setEventDate] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
 
   const currency = preview.currency ?? "CZK";
-  const fractionDigits = findWorkspaceCurrencyDefinition(currency)?.exponent;
-  const remainingLabel = preview.remainingAmount
-    ? formatCurrencyAmount({
-        amount: preview.remainingAmount,
-        currency,
-        locale,
-        fractionDigits,
-      })
-    : null;
+  const fractionDigits =
+    findWorkspaceCurrencyDefinition(currency)?.exponent ?? 2;
+  const amountLimits = getPartialCreditLimits(
+    preview.remainingAmount,
+    fractionDigits
+  );
+  const amountHint = getPartialCreditHint({
+    currency,
+    limits: amountLimits,
+    locale,
+    remainingAmount: preview.remainingAmount,
+  });
+  // With no amount left to credit, naming a lowest or highest one misleads.
+  const refusal = allowsPartialCredit(amountLimits)
+    ? findMoneyEntryProblem(amount, amountLimits, locale)
+    : amountHint;
+  const amountProblem = amountChecked ? refusal : undefined;
   const suggestedLabel = preview.suggestedCreditAmount
     ? formatCurrencyAmount({
         amount: preview.suggestedCreditAmount,
@@ -391,21 +470,15 @@ function InvoiceCancellationForm({
           const normalizedEventDate = eventDate.trim() || undefined;
           if (mode === "partial") {
             event.preventDefault();
-            const normalized = amount.trim().replace(",", ".");
-            if (
-              !positiveDecimalPattern.test(normalized) ||
-              Number(normalized) <= 0
-            ) {
-              onError(
-                m.accountingInvoiceCancelErrorInvalidCreditAmount(
-                  {},
-                  { locale }
-                )
-              );
+            onError(null);
+            setAmountChecked(true);
+            const entry = readMoneyEntry(amount, amountLimits);
+            if (Result.isFailure(entry)) {
+              amountInputRef.current?.focus();
               return;
             }
             onSubmitCredit({
-              creditedAmount: normalized,
+              creditedAmount: toPlainDecimalString(entry.success),
               ...(normalizedEventDate !== undefined && {
                 eventDate: normalizedEventDate,
               }),
@@ -423,7 +496,7 @@ function InvoiceCancellationForm({
           )(event);
         }}
       >
-        {partialCreditAllowed && (
+        {canChooseMode && (
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium text-navy-blue">
               {m.accountingInvoiceCreditModeLabel({}, { locale })}
@@ -469,23 +542,30 @@ function InvoiceCancellationForm({
               <Label htmlFor={amountInputId}>
                 {m.accountingInvoiceCreditAmountLabel({ currency }, { locale })}
               </Label>
-              <Input
+              <MoneyInput
+                aria-describedby={`${amountErrorId} ${amountHintId}`}
+                aria-invalid={amountProblem !== undefined}
                 disabled={isExecuting}
                 id={amountInputId}
-                inputMode="decimal"
                 onChange={(event) => {
-                  setAmount(event.target.value);
+                  setTypedAmount(event.target.value);
                   setRequestId(crypto.randomUUID());
                 }}
-                placeholder={preview.suggestedCreditAmount ?? "0.00"}
+                ref={amountInputRef}
+                unit={{ currency, exponent: fractionDigits }}
                 value={amount}
+                variant={amountProblem ? "error" : "default"}
               />
-              {remainingLabel && (
-                <p className="text-xs text-navy-blue/65">
-                  {m.accountingInvoiceCreditAmountHint(
-                    { remaining: remainingLabel },
-                    { locale }
-                  )}
+              <p
+                aria-live="polite"
+                className="text-sm font-medium text-burned-orange empty:sr-only"
+                id={amountErrorId}
+              >
+                {amountProblem}
+              </p>
+              {amountHint && amountHint !== amountProblem && (
+                <p className="text-xs text-navy-blue/65" id={amountHintId}>
+                  {amountHint}
                 </p>
               )}
               {suggestedLabel && (
