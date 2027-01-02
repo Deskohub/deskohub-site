@@ -172,10 +172,10 @@ export function AdministrationCustomerDetail({
 
         <aside className="space-y-5 xl:sticky xl:top-24 xl:h-fit">
           <section className="rounded-xl border border-navy-blue/10 bg-white p-5">
-            <h2 className="font-semibold">
+            <h2 className="hidden font-semibold xl:block">
               {m.administrationCustomerProfileContactTitle({}, { locale })}
             </h2>
-            <dl className="mt-4 grid gap-4 text-sm">
+            <dl className="grid gap-4 text-sm xl:mt-4">
               <AdministrationFact
                 className="hidden xl:block"
                 label={m.administrationCustomerProfileEmailLabel(
