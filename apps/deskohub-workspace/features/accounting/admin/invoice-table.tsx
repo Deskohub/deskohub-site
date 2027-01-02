@@ -1,5 +1,6 @@
 "use client";
 
+import { getInvoiceDeliveryProgress } from "@deskohub/workspace-domain/features/accounting/invoice-delivery-progress";
 import { CircleAlert, Download, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -25,10 +26,13 @@ import type {
 } from "./invoice-administration.service";
 import { InvoiceArchive } from "./invoice-archive";
 import { InvoiceCancellation } from "./invoice-cancellation-dialog";
-import { InvoiceStatusBadges } from "./invoice-detail";
-import { getInvoiceSourceLabel } from "./invoice-display";
+import {
+  getInvoiceDeliveryProgressLabel,
+  getInvoiceSourceLabel,
+} from "./invoice-display";
 import { isUnreadableInvoiceListEntry } from "./invoice-list-entry";
 import { type InvoiceListQuery, invoiceListQuery } from "./invoice-list-query";
+import { InvoiceStatusBadges } from "./invoice-status-badges";
 
 /**
  * A list item with its issue time and total already formatted on the server:
@@ -189,38 +193,27 @@ const getInvoiceColumns = (
   },
 ];
 
-/**
- * The invoice email's delivery, or a cancelled invoice's notices: its own
- * email no longer matters, and a notice not owed counts as delivered.
- */
+/** The invoice email's delivery, or a cancelled invoice's notices. */
 function InvoiceDeliveryBadge({
   invoice,
 }: {
   readonly invoice: InvoiceAdministrationListItem;
 }) {
   const locale = useRouteLocale();
-  const { customer, internal } =
-    invoice.cancellation?.notices ?? invoice.delivery;
-  const delivered = (status: typeof customer) =>
-    status === "accepted" || status === "not_owed";
-  if (invoice.needsAttention) {
-    return (
-      <StatusBadge tone="attention">
-        <CircleAlert aria-hidden className="size-3.5" />{" "}
-        {m.accountingInvoiceDeliveryNeedsResend({}, { locale })}
-      </StatusBadge>
-    );
-  }
-  if (delivered(customer) && delivered(internal)) {
-    return (
-      <StatusBadge tone="positive">
-        {m.accountingInvoiceDeliverySent({}, { locale })}
-      </StatusBadge>
-    );
-  }
+  const progress = getInvoiceDeliveryProgress(invoice);
+  const tones = {
+    needs_attention: "attention",
+    sending: "neutral",
+    sent: "positive",
+  } as const;
   return (
-    <StatusBadge tone="neutral">
-      {m.accountingInvoiceDeliverySending({}, { locale })}
+    <StatusBadge tone={tones[progress]}>
+      {progress === "needs_attention" && (
+        <>
+          <CircleAlert aria-hidden className="size-3.5" />{" "}
+        </>
+      )}
+      {getInvoiceDeliveryProgressLabel(progress, locale)}
     </StatusBadge>
   );
 }

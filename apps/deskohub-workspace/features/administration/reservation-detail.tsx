@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { LinkedInvoices } from "@/features/accounting/admin/linked-invoices";
 import type { Locale } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { loadReservationPassLinks } from "@/features/passes/admin/pass-page-data.server";
@@ -21,6 +22,7 @@ import {
   ReservationReferences,
   ReservationTimeline,
 } from "./components";
+import { CustomerContactLinks } from "./customer-contact-links";
 import {
   AdministrationCustomerNameLabel,
   AdministrationCustomerNameLink,
@@ -39,10 +41,14 @@ import { NexiOrderLink } from "./nexi-order-link";
 import { AdministrationAlert } from "./notice";
 import { OwedRestoration } from "./owed-restoration";
 import { loadAdministrationReservation } from "./page-data.server";
-import { AdministrationPage } from "./page-frame";
+import { AdministrationPage, AdministrationPageHeader } from "./page-frame";
 import { ReservationOrderList } from "./payment-components";
 import { ReservationAccessAdministration } from "./reservation-access-administration";
 import { ReservationCancellation } from "./reservation-cancellation";
+import {
+  getReservationChangeSubject,
+  type ReservationChangeSubject,
+} from "./reservation-change-subject";
 import { ReservationLifecycleMap } from "./reservation-lifecycle-map";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import { ReservationRestoration } from "./reservation-restoration";
@@ -92,11 +98,13 @@ async function ReservationDetailContent({
     reservation.restorationNoteCode === "confirmed_in_dotypos"
       ? { kind: "confirmed_in_dotypos", status: "error" }
       : detail.operatorNotice;
+  const subject = getReservationChangeSubject(detail, locale);
   return (
     <>
-      <h1 className="sr-only">
-        {getAdministrationReservationProductTitle(reservation.product, locale)}
-      </h1>
+      <AdministrationPageHeader
+        description={`${subject.customer} · ${subject.when}`}
+        title={subject.product}
+      />
 
       {operatorNotice && (
         <ReservationOperatorNotice locale={locale} notice={operatorNotice} />
@@ -143,12 +151,13 @@ async function ReservationDetailContent({
         <ReservationLifecycleMap lifecycle={detail.lifecycle} locale={locale} />
       </section>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
           <ReservationSummarySection
             detail={detail}
             locale={locale}
             pass={pass}
+            subject={subject}
           />
 
           <Suspense fallback={null}>
@@ -200,6 +209,10 @@ async function ReservationDetailContent({
         </div>
 
         <aside className="space-y-5 xl:sticky xl:top-24 xl:h-fit">
+          <LinkedInvoices
+            locale={locale}
+            record={{ reservationId: reservation.id }}
+          />
           <OtherCustomerReservationsSection
             locale={locale}
             reservations={detail.otherCustomerReservations}
@@ -227,7 +240,11 @@ function ReservationSummarySection({
   detail,
   locale,
   pass,
-}: ReservationDetailSectionProps & { readonly pass?: ReservationPassLink }) {
+  subject,
+}: ReservationDetailSectionProps & {
+  readonly pass?: ReservationPassLink;
+  readonly subject: ReservationChangeSubject;
+}) {
   const { booking, reservation } = detail;
   const unavailable = m.administrationReservationUnavailable({}, { locale });
   return (
@@ -238,7 +255,7 @@ function ReservationSummarySection({
             {m.administrationReservationDetailHeading({}, { locale })}
           </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           {pass && <ReservationPassBadge link={pass} locale={locale} />}
           {booking && (
             <span className="rounded-full border border-navy-blue/12 bg-navy-blue/5 px-2.5 py-1 text-xs font-semibold text-navy-blue/65">
@@ -254,11 +271,13 @@ function ReservationSummarySection({
             dotyposCancellation={detail.dotyposCancellation}
             invoice={detail.invoice}
             reservationId={reservation.id}
+            subject={subject}
           />
           <ReservationRestoration
             reservationId={reservation.id}
             restoration={detail.canRestore ? detail.restoration : null}
             restoreReservation={restoreAdministrationReservation}
+            subject={subject}
           />
         </div>
       </div>
@@ -359,11 +378,11 @@ function ReservationCustomerSection({
           )}
         </p>
       )}
-      <p className="mt-1 text-sm text-navy-blue/60">
-        {reservation.customer?.email ??
-          reservation.customer?.phone ??
-          m.administrationReservationNoContactDetails({}, { locale })}
-      </p>
+      <CustomerContactLinks
+        className="mt-1"
+        customer={reservation.customer}
+        locale={locale}
+      />
       {detail.author && (
         <ReservationAuthorFact author={detail.author} locale={locale} />
       )}

@@ -287,7 +287,7 @@ describe("administration entry points without the administrator grant", () => {
       passes.loadHeldPassChanges,
       passes.loadUnreleasedPasses,
       passes.loadHeldPassWithdrawals,
-      () => accounting.loadInvoiceAdministrationList(searchParams),
+      () => accounting.loadInvoiceAdministrationList(searchParams).invoices,
       () => accounting.loadInvoiceCreationPage(),
       () => accounting.loadInvoiceAdministrationDetail("invoice-id"),
       () => accounting.loadInvoiceAdministrationPdf("en-US", "invoice-id"),

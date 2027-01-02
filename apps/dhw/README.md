@@ -22,7 +22,7 @@ Operators may read:
 - customers, their Workspace reservation history, and their reservations per day over the last year;
 - discount definitions, codes, scheduled sales, and the Dotypos discount groups;
 - invoice creation defaults, and a rendered preview of an invoice before it's created;
-- issued invoices and their PDFs, including partially credited and cancelled invoices with their credit notes and notice states, and cancelled invoices hidden from the dashboard, which a list shows only on request;
+- issued invoices and their PDFs, including partially credited and cancelled invoices with their credit notes and notice states, and cancelled invoices hidden from the dashboard, which a list shows only on request. A list can be narrowed by invoice number, customer, reservation, pass, payment state and email delivery state;
 - email campaigns, their per-locale texts in Czech, English, German, Ukrainian, Slovak, Vietnamese, and Hindi, current recipients, and delivery status;
 - saved campaign audiences and email templates, including rendered template previews, and the inbox that receives test emails;
 - automated campaigns: their flow, activation readiness, dry runs, published versions, runs with their timelines and counts, and the automation engine's health;
@@ -45,6 +45,7 @@ Operators may:
 - send a campaign's test emails, then send the campaign with the confirmation code from the latest test email, and retry the recipients it didn't reach, optionally including those whose delivery is unconfirmed and who may already have the email. The customer's dates, products, statuses and discount percentages an Email Library email shows read in the language each email is sent in;
 - fill the booked product of older meeting-room and office reservations from their Dotypos booking, first as a dry run;
 - retry a customer's held-up pass withdrawal with `dhw passes retry-withdrawal <pass-id>`, which can send its emails and cancel the pass's bookings in Dotypos;
+- cancel or restore a reservation after reading whose it is, the product, the day, what was paid, what was already returned and what is still to return. Cancelling an invoice together with its reservation shows the same;
 - finish a reservation that was cancelled only in Dotypos with `dhw reservations cancel`, which changes nothing in Dotypos. When it asks whether the booking was cancelled before the booked day ended, answer with `--cancelled-in-time yes` or `no`: `yes` returns the Entry pack entry that paid for it;
 - retry an invoice email that is missing or failed. For 24 hours the email provider refuses to repeat an email it already accepted if its content has changed since; the command then says so, because the recipient most likely has the first one;
 - issue a partial credit note against a live invoice with `dhw invoices credit <invoice-id> --amount <decimal>` (with optional `--event-date <YYYY-MM-DD>` in Prague time when the accounting event happened earlier, and download it with `dhw invoices download <invoice-id> --credit-note <credit-note-id>`);

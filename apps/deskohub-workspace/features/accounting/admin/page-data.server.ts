@@ -29,7 +29,10 @@ import {
   openAdministrationInvoicePreview,
   openAdministrationInvoicePreviewFromBackend,
 } from "./invoice-administration-transport.server";
-import { invoiceListQuery } from "./invoice-list-query";
+import {
+  type InvoiceRecordFilter,
+  invoiceListQuery,
+} from "./invoice-list-query";
 import { invoicePreviewIdSchema } from "./invoice-preview-id";
 
 export type InvoiceAdministrationSearchParams = Promise<SearchParamsRecord>;
@@ -41,33 +44,69 @@ const decodePreviewId = (previewId: string) =>
     Effect.mapError(() => new AdministrationRecordNotFound())
   );
 
-export const loadInvoiceAdministrationList = async (
+/** The list's query and its page of invoices, which streams on its own. */
+export const loadInvoiceAdministrationList = (
   searchParams: InvoiceAdministrationSearchParams
 ) => {
+  const query = searchParams.then(invoiceListQuery.parse);
+  const load = async () => {
+    const locale = await getRequestLocale();
+    return runAdministrationPage(
+      "invoice-administration.list",
+      Effect.promise(() => query).pipe(
+        Effect.flatMap((resolved) =>
+          listAdministrationInvoices(locale, resolved)
+        )
+      ),
+      Layer.empty,
+      {
+        locale,
+        query: (client) =>
+          Effect.promise(() => query).pipe(
+            Effect.flatMap((resolved) =>
+              listAdministrationInvoicesFromBackend(client, resolved)
+            )
+          ),
+      }
+    );
+  };
+  return { query, invoices: load() };
+};
+
+const linkedInvoicesUnavailable = (error: { readonly _tag: string }) =>
+  Effect.logWarning("Linked invoices unavailable", {
+    errorTag: error._tag,
+  }).pipe(Effect.as(null));
+
+/** A record's `newest` invoices, or null when they can't be read. */
+export const loadLinkedInvoices = async (
+  record: InvoiceRecordFilter,
+  newest: number
+) => {
   const locale = await getRequestLocale();
+  const query = {
+    ...record,
+    newest,
+    sort: "issuedAt",
+    direction: "desc",
+  } as const;
   return runAdministrationPage(
-    "invoice-administration.list",
-    Effect.gen(function* () {
-      const query = invoiceListQuery.parse(
-        yield* Effect.promise(() => searchParams)
-      );
-      return {
-        items: yield* listAdministrationInvoices(locale, query),
-        query,
-      };
-    }),
+    "invoice-administration.linked",
+    listAdministrationInvoices(locale, query).pipe(
+      Effect.map(({ items }) => items),
+      Effect.catch(linkedInvoicesUnavailable)
+    ),
     Layer.empty,
     {
       locale,
-      query: Effect.fnUntraced(function* (client) {
-        const query = invoiceListQuery.parse(
-          yield* Effect.promise(() => searchParams)
-        );
-        return {
-          items: yield* listAdministrationInvoicesFromBackend(client, query),
-          query,
-        };
-      }),
+      query: (client) =>
+        listAdministrationInvoicesFromBackend(client, query).pipe(
+          Effect.map(({ items }) => items),
+          Effect.catchTags({
+            AdminInvoicesUnavailable: linkedInvoicesUnavailable,
+            InvoiceFiltersUnsupported: linkedInvoicesUnavailable,
+          })
+        ),
     }
   );
 };
