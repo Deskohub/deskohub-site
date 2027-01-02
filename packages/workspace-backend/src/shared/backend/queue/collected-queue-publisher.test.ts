@@ -4,7 +4,6 @@ import { TestClock } from "effect/testing";
 import {
   collectQueuePublications,
   publishPaymentPublications,
-  publishQueuePublications,
   publishRequestPublications,
   requestPublishBudget,
   retryingQueuePublisher,
@@ -21,6 +20,12 @@ const publication = (orderId: string): QueuePublication => ({
   options: { idempotencyKey: `paid-fulfillment:${orderId}` },
 });
 
+/** A message that no scheduled job makes up for. */
+const notSwept = (orderId: string): QueuePublication => ({
+  ...publication(orderId),
+  topic: "workspace-fio-poll",
+});
+
 test("publishes each collected message under its own idempotency key", async () => {
   const collected: QueuePublication[] = [];
   const published: QueuePublication[] = [];
@@ -31,7 +36,7 @@ test("publishes each collected message under its own idempotency key", async () 
       yield* publisher.publish(publication("order-2"));
     }).pipe(
       Effect.provide(collectQueuePublications(collected)),
-      Effect.andThen(publishQueuePublications(collected)),
+      Effect.andThen(publishPaymentPublications(collected)),
       Effect.provide(collectQueuePublications(published))
     )
   );
@@ -41,7 +46,7 @@ test("publishes each collected message under its own idempotency key", async () 
 test("fails the caller once a message still cannot be published after retries", async () => {
   let attempts = 0;
   const exit = await Effect.runPromiseExit(
-    publishQueuePublications([publication("order-1")]).pipe(
+    publishPaymentPublications([notSwept("order-1")]).pipe(
       Effect.provide(
         Layer.succeed(QueuePublisher, {
           publish: ({ topic }) =>
@@ -92,7 +97,7 @@ test("stops waiting for a queue that never answers", async () => {
         Effect.exit(publishPaymentPublications([publication("order-1")]))
       );
       const other = yield* Effect.forkChild(
-        Effect.exit(publishQueuePublications([publication("order-2")]))
+        Effect.exit(publishPaymentPublications([notSwept("order-2")]))
       );
       yield* TestClock.adjust(requestPublishBudget);
       return {
@@ -114,7 +119,7 @@ test("stops waiting for a queue that never answers", async () => {
 });
 
 test("a request fails on a lost message only when nothing makes up for it and no payment was taken", async () => {
-  const lost = { ...publication("order-3"), topic: "workspace-fio-poll" };
+  const lost = notSwept("order-3");
   const outcomes = await Effect.runPromise(
     Effect.all(
       [

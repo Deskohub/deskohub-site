@@ -74,26 +74,6 @@ export const retryingQueuePublisher = (
   });
 
 /**
- * Publishes collected queue messages under their original idempotency keys.
- * A message that still fails after retries, or within
- * {@link requestPublishBudget}, fails the caller, so none is dropped silently.
- */
-export const publishQueuePublications = Effect.fnUntraced(function* (
-  publications: readonly QueuePublication[]
-) {
-  if (!publications.length) return;
-  const publisher = yield* QueuePublisher;
-  yield* Effect.forEach(
-    publications,
-    publishWithRetries(publisher, requestPublishBudget),
-    {
-      concurrency: "unbounded",
-      discard: true,
-    }
-  );
-});
-
-/**
  * Topics whose lost message a scheduled job makes up for within minutes: it
  * finds the paid order or late payment in the database and follows it up.
  */
