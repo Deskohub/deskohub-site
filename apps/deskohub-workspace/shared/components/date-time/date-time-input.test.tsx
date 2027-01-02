@@ -418,4 +418,45 @@ describe("DateTimeInput", () => {
     expect(timeField.value).toBe("09:00");
     expect(submitted()).toEqual(["2099-06-10T09:00"]);
   });
+
+  test("reports partial draft changes synchronously inside the editing and reset events", () => {
+    const events: string[] = [];
+    const { dateField, form, timeField } = renderInForm({
+      onPartialDraftChange: (isPartial) => events.push(`partial:${isPartial}`),
+    });
+
+    fireEvent.change(dateField, { target: { value: "6/10/2099" } });
+    // Assert inside the act callback before React flushes passive effects so
+    // the test proves the callback fired synchronously inside the event.
+    act(() => {
+      dateField.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+      events.push("after-date-blur");
+      expect(events).toEqual(["partial:true", "after-date-blur"]);
+    });
+
+    act(() => {
+      form.reset();
+      events.push("after-reset");
+      expect(events).toEqual([
+        "partial:true",
+        "after-date-blur",
+        "partial:false",
+        "after-reset",
+      ]);
+    });
+
+    act(() => {
+      timeField.value = "10:30";
+      timeField.dispatchEvent(new Event("input", { bubbles: true }));
+      events.push("after-time-input");
+      expect(events).toEqual([
+        "partial:true",
+        "after-date-blur",
+        "partial:false",
+        "after-reset",
+        "partial:true",
+        "after-time-input",
+      ]);
+    });
+  });
 });

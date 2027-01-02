@@ -491,7 +491,6 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
         const timeInput = validFromTimeInput(page);
         await dateInput.fill("06/10/2099");
         await dateInput.press("Tab");
-        await page.waitForTimeout(100);
         expect(await dateInput.inputValue()).toBe("6/10/2099");
         expect(await timeInput.inputValue()).toBe("");
 
@@ -541,7 +540,6 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
         const timeInput = validFromTimeInput(page);
         await dateInput.fill("06/10/2099");
         await dateInput.press("Tab");
-        await page.waitForTimeout(100);
         expect(await dateInput.inputValue()).toBe("6/10/2099");
         expect(await timeInput.inputValue()).toBe("");
 
@@ -576,7 +574,72 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
   );
 
   test.skipIf(!chromiumAvailable)(
-    `${route}: a half-entered date as the only change still guards Escape and clears on discard`,
+    `${route}: a half-entered date as the only change guards immediate Tab then Escape with zero delay (20 trials, 0 losses)`,
+    async () => {
+      if (!browser) throw new Error("Browser is not ready.");
+      const page = await browser.newPage();
+      try {
+        for (let trial = 0; trial < 20; trial += 1) {
+          const dialog = await openInterceptedDialog(page, { route });
+          let prompts = 0;
+          const onDialog = async (confirmDialog: {
+            readonly dismiss: () => Promise<void>;
+          }) => {
+            prompts += 1;
+            await confirmDialog.dismiss();
+          };
+          page.on("dialog", onDialog);
+          try {
+            const dateInput = validFromDateInput(page);
+            await page.waitForTimeout(50);
+            await dateInput.evaluate((element) => {
+              document.addEventListener(
+                "keydown",
+                (event) => {
+                  if (event.key !== "Escape") return;
+                  const active = document.activeElement;
+                  Reflect.set(globalThis, "__atEscape", [
+                    element instanceof HTMLInputElement ? element.value : "",
+                    element === active,
+                    active instanceof HTMLInputElement ||
+                    active instanceof HTMLButtonElement
+                      ? active.type
+                      : "",
+                    document
+                      .querySelector('input[name="validFrom"]')
+                      ?.getAttribute("value") ?? "",
+                  ]);
+                },
+                true
+              );
+            });
+
+            await dateInput.fill("06/10/2099");
+            await dateInput.press("Tab");
+            // Zero delay between Tab and Escape: the guard must already know
+            // about the committed date in the same event.
+            await page.keyboard.press("Escape");
+            await page.waitForTimeout(80);
+
+            expect(prompts).toBe(1);
+            expect(await dialog.isVisible()).toBe(true);
+            expect(await dateInput.inputValue()).toBe("6/10/2099");
+            expect(
+              await page.evaluate(() => Reflect.get(globalThis, "__atEscape"))
+            ).toEqual(["6/10/2099", false, "button", ""]);
+          } finally {
+            page.off("dialog", onDialog);
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    },
+    30_000
+  );
+
+  test.skipIf(!chromiumAvailable)(
+    `${route}: a half-entered date or time-first entry guards immediate Escape, keeps on decline, and clears on discard`,
     async () => {
       if (!browser) throw new Error("Browser is not ready.");
       const page = await browser.newPage();
@@ -595,13 +658,12 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
 
         const dateInput = validFromDateInput(page);
         const timeInput = validFromTimeInput(page);
+
+        // Date alone -> immediate Escape (no delay): declining preserves it.
         await dateInput.fill("06/10/2099");
         await dateInput.press("Tab");
-        await page.waitForTimeout(100);
-
-        // Declining Escape preserves the half-entered date.
         await page.keyboard.press("Escape");
-        await page.waitForTimeout(140);
+        await page.waitForTimeout(100);
         expect(prompts).toBe(1);
         expect(await dialog.isVisible()).toBe(true);
         expect(await dateInput.inputValue()).toBe("6/10/2099");
@@ -610,17 +672,52 @@ for (const route of ["/create-code", "/create-voucher"] as const) {
         // the form is clean again.
         acceptNext = true;
         await page.keyboard.press("Escape");
-        await page.waitForTimeout(160);
+        await page.waitForTimeout(120);
         expect(prompts).toBe(2);
         expect(new URL(page.url()).hash).toBe("");
         expect(await dialog.isVisible()).toBe(true);
         expect(await dateInput.inputValue()).toBe("");
         expect(await timeInput.inputValue()).toBe("");
 
-        // A second Escape now closes without prompting because the form is clean.
+        // Time first (no date) -> immediate Escape: declining keeps the time,
+        // then adding a date completes the value and agreeing clears both.
+        await page.evaluate(() => {
+          window.location.hash = "section";
+        });
+        acceptNext = false;
+        await timeInput.fill("10:30");
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(100);
+        expect(prompts).toBe(3);
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await timeInput.inputValue()).toBe("10:30");
+        expect(await dateInput.inputValue()).toBe("");
+
+        // Completing with a date keeps the form guarded (now via committed
+        // value); declining keeps both, accepting removes #section and clears
+        // both so a subsequent Escape closes with zero prompts.
+        await dateInput.fill("06/10/2099");
+        await dateInput.press("Tab");
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(100);
+        expect(prompts).toBe(4);
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await dateInput.inputValue()).toBe("6/10/2099");
+        expect(await timeInput.inputValue()).toBe("10:30");
+
+        acceptNext = true;
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(120);
+        expect(prompts).toBe(5);
+        expect(new URL(page.url()).hash).toBe("");
+        expect(await dialog.isVisible()).toBe(true);
+        expect(await dateInput.inputValue()).toBe("");
+        expect(await timeInput.inputValue()).toBe("");
+
+        // Clean form now closes immediately with zero extra prompts.
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden" });
-        expect(prompts).toBe(2);
+        expect(prompts).toBe(5);
         expect(pathnameOf(page)).toBe("/");
       } finally {
         await page.close();

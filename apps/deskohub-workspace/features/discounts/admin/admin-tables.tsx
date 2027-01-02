@@ -4,7 +4,7 @@ import { formatCurrencyName } from "@deskohub/i18n/currency";
 import { Option } from "effect";
 import { ArrowUpRight, Pencil, Plus, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { AdministrationLink as Link } from "@/features/administration/admin-link";
 import {
@@ -1291,13 +1291,26 @@ export function DiscountCodeConfigurationFields({
   const { control, setValue } =
     useFormContext<DiscountCodeConfigurationFormValues>();
   const codeInputId = fieldId("code", code?.id);
-  const [partialDates, setPartialDates] = useState({
-    validFrom: false,
-    validUntil: false,
-  });
+  const partialDatesRef = useRef({ validFrom: false, validUntil: false });
+  const [hasPartialDate, setHasPartialDate] = useState(false);
+  const reportPartialDate = (
+    field: "validFrom" | "validUntil",
+    partial: boolean
+  ) => {
+    if (partialDatesRef.current[field] === partial) return;
+    partialDatesRef.current = { ...partialDatesRef.current, [field]: partial };
+    setHasPartialDate(
+      partialDatesRef.current.validFrom || partialDatesRef.current.validUntil
+    );
+  };
   useAdminUnsavedChanges({
-    dirty: partialDates.validFrom || partialDates.validUntil,
-    onDiscard: () => setPartialDates({ validFrom: false, validUntil: false }),
+    dirty: hasPartialDate,
+    isDirty: () =>
+      partialDatesRef.current.validFrom || partialDatesRef.current.validUntil,
+    onDiscard: () => {
+      partialDatesRef.current = { validFrom: false, validUntil: false };
+      setHasPartialDate(false);
+    },
   });
 
   return (
@@ -1382,11 +1395,7 @@ export function DiscountCodeConfigurationFields({
                   dateLabel={m.discountsValidFromLabel({}, { locale })}
                   displayValue={false}
                   onPartialDraftChange={(partial) =>
-                    setPartialDates((current) =>
-                      current.validFrom === partial
-                        ? current
-                        : { ...current, validFrom: partial }
-                    )
+                    reportPartialDate("validFrom", partial)
                   }
                   timeLabel={m.discountsValidFromTimeLabel({}, { locale })}
                 />
@@ -1407,11 +1416,7 @@ export function DiscountCodeConfigurationFields({
                   dateLabel={m.discountsValidUntilLabel({}, { locale })}
                   displayValue={false}
                   onPartialDraftChange={(partial) =>
-                    setPartialDates((current) =>
-                      current.validUntil === partial
-                        ? current
-                        : { ...current, validUntil: partial }
-                    )
+                    reportPartialDate("validUntil", partial)
                   }
                   timeLabel={m.discountsValidUntilTimeLabel({}, { locale })}
                 />
