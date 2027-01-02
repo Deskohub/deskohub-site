@@ -28,7 +28,7 @@ import {
   bookingPreselectionKey,
 } from "../booking-preselection";
 import { bookCheckoutHref } from "../booking-routes";
-import { checkoutRequestAtom } from "../checkout/checkout-flow";
+import { checkoutRequestAtom } from "../checkout/checkout-request";
 import {
   bookingAvailabilityAtom,
   bookingOfferingsAtom,

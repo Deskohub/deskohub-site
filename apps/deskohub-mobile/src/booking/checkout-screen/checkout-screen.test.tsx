@@ -18,8 +18,8 @@ import { clientRoot } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { emailWithBreak } from "../../ui/email-with-break";
 import { teamTableBookAgainHref } from "../booking-preselection";
-import { checkoutRequestAtom } from "../checkout/checkout-flow";
-import { heldReviewsAtom } from "../checkout/held-reviews";
+import { checkoutRequestAtom } from "../checkout/checkout-request";
+import { openOrdersAtom } from "../checkout/open-orders";
 import { teamTableCalendarAtom } from "../data/booking-queries";
 import { fakeHoldDuration } from "../testing/fake-booking-api";
 import { makeFakeCheckout } from "../testing/fake-checkout";
@@ -548,6 +548,8 @@ test("an expired hold keeps the review visible and offers the selection or Book"
     expect(dialog()).toBeNull();
     const departures = router.dismissTo.mock.calls.length;
     const pushes = router.push.mock.calls.length;
+    const [orderId] = checkout.registry.get(openOrdersAtom).keys();
+    if (orderId === undefined) throw new Error("expected a held order");
     const endedAt = new Date(
       checkout.booking.now().getTime() + fakeHoldDuration
     );
@@ -562,8 +564,6 @@ test("an expired hold keeps the review visible and offers the selection or Book"
       "the hold being checked"
     );
     expect(dialog()).toBeNull();
-    const [orderId] = checkout.registry.get(heldReviewsAtom).keys();
-    if (orderId === undefined) throw new Error("expected a held order");
     checkout.workspace.setOrderStatus(
       CustomerReservationOrderId.make(orderId),
       "cancelled"

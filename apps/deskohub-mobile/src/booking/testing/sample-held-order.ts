@@ -1,14 +1,14 @@
 import { testEmailAddress } from "@deskohub/test-email";
 import { Option } from "effect";
 import { startPaymentRetry } from "../checkout/checkout-machine";
-import type { HeldReview } from "../checkout/held-reviews";
+import { OpenOrder } from "../checkout/open-orders";
 import type { FakeCheckout } from "./fake-checkout";
 
 /** A booking of `checkout` left unpaid at its review, held as `orderId`. */
-export const sampleHeldReview = (
+export const sampleHeldOrder = (
   checkout: FakeCheckout,
   orderId: string
-): HeldReview => {
+): OpenOrder => {
   const request = checkout.request();
   const { state } = startPaymentRetry(
     {
@@ -37,5 +37,9 @@ export const sampleHeldReview = (
     }
   );
   if (state._tag !== "Review") throw new Error("expected a review");
-  return { request, review: state };
+  return OpenOrder.Held({
+    request,
+    holdExpiresAt: state.checkout.holdExpiresAt,
+    review: Option.some(state),
+  });
 };

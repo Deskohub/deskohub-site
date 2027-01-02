@@ -84,23 +84,59 @@ export const reservationGroups = (
   now: DateTime.DateTime
 ): ReservationGroups => {
   const ended = history.current.filter(hasEndedBy(now));
-  const { current, past } = orderReservationLists(
-    {
-      current: history.current.filter((row) => !ended.includes(row)),
-      past: [...ended, ...history.past],
-    },
-    (row) => row
-  );
+  return ordered({
+    current: history.current.filter((row) => !ended.includes(row)),
+    past: [...ended, ...history.past],
+    undated: history.unavailable,
+  });
+};
+
+const ordered = ({
+  undated,
+  ...lists
+}: Record<
+  "current" | "past" | "undated",
+  ReadonlyArray<ReservationListRow>
+>): ReservationGroups => {
+  const { current, past } = orderReservationLists(lists, (row) => row);
   return {
     featured: Arr.head(current),
     moreCurrent: current.slice(1),
     past,
-    undated: history.unavailable,
-    empty:
-      current.length === 0 &&
-      past.length === 0 &&
-      history.unavailable.length === 0,
+    undated,
+    empty: current.length === 0 && past.length === 0 && undated.length === 0,
   };
+};
+
+export const noReservations = ordered({ current: [], past: [], undated: [] });
+
+const currentOf = ({ featured, moreCurrent }: ReservationGroups) => [
+  ...Option.toArray(featured),
+  ...moreCurrent,
+];
+
+/** Every row of the groups. */
+export const rowsOf = (groups: ReservationGroups) => [
+  ...currentOf(groups),
+  ...groups.past,
+  ...groups.undated,
+];
+
+/** `groups` with current `rows`, each in place of its order's row. */
+export const groupsWithRows = (
+  groups: ReservationGroups,
+  rows: ReadonlyArray<ReservationListRow>
+): ReservationGroups => {
+  const replaced = new Set(rows.map(({ orderId }) => orderId));
+  const others = (list: ReadonlyArray<ReservationListRow>) =>
+    list.filter(
+      ({ orderId }) => orderId === undefined || !replaced.has(orderId)
+    );
+  return ordered({
+    current: [...others(currentOf(groups)), ...rows],
+    past: others(groups.past),
+    undated: others(groups.undated),
+  });
 };
 
 const timeLineOf = (

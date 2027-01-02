@@ -964,6 +964,7 @@
   "reservations_hold_until": "Not paid yet. We're holding it for you until {time}.",
   "reservations_hold_ends": "If you don't pay by then, the booking ends by itself and costs you nothing.",
   "reservations_hold_elsewhere": "You can only pay where you started this booking. After that you can book again.",
+  "reservations_payment_confirming": "We're still confirming your booking. This list may not show its latest status yet.",
   "reservations_hold_continue": "Continue to payment",
   "reservations_check": "Check",
   "reservations_pin_ready": "Access PIN ready",

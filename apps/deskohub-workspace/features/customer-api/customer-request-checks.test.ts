@@ -1,7 +1,10 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { Effect, Layer, Option } from "effect";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
+import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
+import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import {
   type CustomerApiCall,
   type CustomerApiTestOptions,
@@ -300,9 +303,32 @@ describe("customer request budgets", () => {
   // history when its checkout ends, the order once and up to nine times while
   // the payment settles, then the history; coming back to My bookings reads
   // both lists, and every look at a door code reads it again. A booking left
-  // unpaid at its review reads the history once.
-  test("serves a day with two bookings, one more left unpaid, full payment-return polling, My bookings and three looks at each door code", async () => {
-    const api = makeCustomerApiTestServer({ services: linkedAccountServices });
+  // unpaid at its review reads nothing. The customer also checks one booking
+  // and refreshes both lists before the last looks.
+  test("serves a day with two bookings, one more left unpaid, full payment-return polling, My bookings, a ticket check, a refresh and three looks at each door code", async () => {
+    const api = makeCustomerApiTestServer({
+      services: linkedAccountServices,
+      reservations: {
+        authorization: Layer.succeed(ReservationAuthorizationService, {
+          authorize: () => Effect.succeed(true),
+          authorizeViewer: () =>
+            Effect.succeed(Option.some("customer" as const)),
+          isAuthorized: () => Effect.succeed(true),
+        }),
+        access: () =>
+          Layer.mock(ReservationAccessService, {
+            getAccess: () =>
+              Effect.succeed({
+                state: "available",
+                viewer: "customer",
+                code: "2468",
+                accessStartsAt: Temporal.Instant.from("2026-06-20T08:00:00Z"),
+                accessEndsAt: Temporal.Instant.from("2026-06-20T11:00:00Z"),
+              }),
+          }),
+      },
+    });
+    const looks = Array(3).fill(getReservationAccess);
     const bookingThenLists = [
       listReservations,
       ...Array(10).fill(getReservationStatus),
@@ -315,27 +341,27 @@ describe("customer request budgets", () => {
       listReservations,
       listInvitedReservations,
       ...bookingThenLists,
-      listReservations,
+      ...looks,
       ...bookingThenLists,
-      ...Array(6).fill(getReservationAccess),
+      getReservationStatus,
+      listReservations,
+      listInvitedReservations,
     ];
-
-    const statuses: number[] = [];
     for (const call of day) {
-      statuses.push(...(await statusesOf(api, call, 1)));
+      expect(await statusesOf(api, call, 1)).not.toEqual([429]);
     }
 
-    expect(statuses).not.toContain(429);
+    for (const look of looks) {
+      const answer = await api.handle(customerApiRequest(look));
+      expect(answer.status).toBe(200);
+      expect(await answer.json()).toMatchObject({ code: "2468" });
+    }
     expect(
       api.records.budgetSpends.filter(({ key }) =>
         key.startsWith("customer-api:account-read:")
       )
-    ).toHaveLength(38);
-    expect(await statusesOf(api, getReservationAccess, 4)).toEqual([
-      ...Array(2).fill(statuses.at(-1)),
-      429,
-      429,
-    ]);
+    ).toHaveLength(40);
+    expect(await statusesOf(api, getReservationAccess, 1)).toEqual([429]);
   });
 
   test("refuses as rate limited once the account spent its Dotypos mutation budget, and still serves its reads", async () => {

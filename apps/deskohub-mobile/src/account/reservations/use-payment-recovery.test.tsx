@@ -4,9 +4,9 @@ import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { act, useEffect } from "react";
-import { heldReviewsAtom } from "../../booking/checkout/held-reviews";
+import { openOrdersAtom } from "../../booking/checkout/open-orders";
 import { makeFakeCheckout } from "../../booking/testing/fake-checkout";
-import { sampleHeldReview } from "../../booking/testing/sample-held-review";
+import { sampleHeldOrder } from "../../booking/testing/sample-held-order";
 import { makeFakeCustomerData } from "../../customer-api/testing/customer-data-test-registry";
 import { sampleDeskOrderId } from "../../customer-api/testing/sample-fixtures";
 import { AppLocaleProvider } from "../../i18n/locale-context";
@@ -269,8 +269,8 @@ test("a kept checkout pressed twice opens once", async () => {
   if (!state) throw new Error("The sample has no held order.");
   const { orderId } = state;
   registry.set(
-    heldReviewsAtom,
-    new Map([[orderId, sampleHeldReview(checkout, orderId)]])
+    openOrdersAtom,
+    new Map([[orderId, sampleHeldOrder(checkout, orderId)]])
   );
   router.push.mockClear();
   try {

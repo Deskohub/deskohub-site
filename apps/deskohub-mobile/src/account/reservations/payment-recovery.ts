@@ -15,9 +15,9 @@ import {
 } from "../../booking/checkout/checkout-commands";
 import { retryKind } from "../../booking/checkout/checkout-machine";
 import {
-  markUnsent,
-  sentCheckoutsAtom,
-} from "../../booking/checkout/sent-checkouts";
+  openOrdersAtom,
+  withoutOrder,
+} from "../../booking/checkout/open-orders";
 import { paymentBrowserLayer } from "../../booking/payment-browser";
 import {
   appPaymentReturnUrl,
@@ -197,7 +197,7 @@ export const retryPaymentAtom = customerDataRuntime.fn(
       Effect.tap((outcome) =>
         Effect.sync(() => {
           get.registry.update(orderStatusAtoms.focus(orderId), orderChanged);
-          get.registry.update(sentCheckoutsAtom, markUnsent(orderId));
+          get.registry.update(openOrdersAtom, withoutOrder(orderId));
         }).pipe(
           Effect.when(
             Effect.succeed(PaymentRetryOutcome.$is("Checkout")(outcome))

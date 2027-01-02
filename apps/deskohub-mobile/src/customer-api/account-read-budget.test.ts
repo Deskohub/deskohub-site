@@ -75,54 +75,28 @@ describe("AccountReadBudget", () => {
 
 // Opening the app reads the account and both lists; a booking the history, the
 // order ten times, then the history; coming back to My bookings both lists. A
-// review left unpaid reads the history once, if the automatic reads allow it.
-describe("a day with two bookings and three looks at each door code", () => {
+// review left unpaid reads nothing. The customer also checks one booking and
+// refreshes both lists.
+test("a day with two bookings, a ticket check, a refresh and three looks at each door code fits, every payment check included", () => {
   const opening = 3;
   const bookingWithoutChecks = 3;
   const checks = 9;
   const lists = 2;
   const looks = 3;
-
-  /** The day's reads, and its payment checks that the reserve held back. */
-  const dayWith = (reviewsLeft: number) => {
-    let spent = opening;
-    let skippedChecks = 0;
-    const readsItself = () => {
-      const allowed = allowsAutomaticRefresh(
-        accountReadAllowance.reads - spent
+  const ticketCheck = 1;
+  let spent = opening;
+  for (let booking = 0; booking < 2; booking += 1) {
+    spent += bookingWithoutChecks;
+    for (let check = 0; check < checks; check += 1) {
+      expect(allowsAutomaticRefresh(accountReadAllowance.reads - spent)).toBe(
+        true
       );
-      if (allowed) spent += 1;
-      return allowed;
-    };
-    for (let booking = 0; booking < 2; booking += 1) {
-      if (booking === 1) {
-        for (let left = 0; left < reviewsLeft; left += 1) readsItself();
-      }
-      spent += bookingWithoutChecks;
-      for (let check = 0; check < checks; check += 1) {
-        if (!readsItself()) skippedChecks += 1;
-      }
-      spent += lists + looks;
+      spent += 1;
     }
-    return { spent, skippedChecks };
-  };
-
-  test.each([0, 1])(
-    "fits with %d reviews left unpaid, every payment check included",
-    (reviewsLeft) => {
-      const { spent, skippedChecks } = dayWith(reviewsLeft);
-      expect(skippedChecks).toBe(0);
-      expect(spent).toBeLessThanOrEqual(accountReadAllowance.reads);
-    }
-  );
-
-  test.each([2, 5, 8])(
-    "with %d reviews left unpaid, still leaves the customer every look",
-    (reviewsLeft) => {
-      expect(dayWith(reviewsLeft).spent).toBeLessThanOrEqual(
-        accountReadAllowance.reads
-      );
-    }
+    spent += lists + looks;
+  }
+  expect(spent + ticketCheck + lists).toBeLessThanOrEqual(
+    accountReadAllowance.reads
   );
 });
 

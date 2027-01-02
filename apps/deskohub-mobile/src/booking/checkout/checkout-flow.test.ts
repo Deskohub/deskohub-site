@@ -8,12 +8,14 @@ import {
 } from "@deskohub/workspace-customer-api";
 import { Clock, Deferred, Effect, Exit, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { historyLacksHeldOrder } from "../../account/reservations/history-after-checkout";
 import {
   focusGained,
   orderStatusAtoms,
 } from "../../account/reservations/order-status-state";
-import { reservationHistoryAtom } from "../../account/reservations/reservations-list-state";
+import {
+  reservationHistoryAtom,
+  reservationsListAtom,
+} from "../../account/reservations/reservations-list-state";
 import { analytics } from "../../analytics/analytics";
 import {
   AccountReadBudget,
@@ -58,8 +60,9 @@ import {
   holdClockInterval,
   type RunningCheckout,
 } from "./checkout-flow";
+import { checkoutRequestAtom } from "./checkout-request";
 import { CheckoutEvent, type CheckoutState } from "./checkout-state";
-import { heldReviewsAtom } from "./held-reviews";
+import { OpenOrder, openOrdersAtom } from "./open-orders";
 
 const harnesses: FakeCheckout[] = [];
 const cleanups: Array<() => void> = [];
@@ -131,9 +134,20 @@ const openAgain = (checkout: FakeCheckout, request: CheckoutRequest) => {
   };
 };
 
+/** The bookings that can still be paid, each at its signed review. */
+const heldReviews = ({ registry }: FakeCheckout) =>
+  [...registry.get(openOrdersAtom).values()].flatMap((order) =>
+    OpenOrder.$is("Held")(order)
+      ? Option.toArray(order.review).map((review) => ({
+          request: order.request,
+          review,
+        }))
+      : []
+  );
+
 /** The one booking held unpaid; fails unless there is exactly one. */
-const onlyHeld = ({ registry }: FakeCheckout) => {
-  const [held, ...others] = registry.get(heldReviewsAtom).values();
+const onlyHeld = (checkout: FakeCheckout) => {
+  const [held, ...others] = heldReviews(checkout);
   if (held === undefined || others.length > 0) {
     throw new Error("expected one held booking");
   }
@@ -731,10 +745,7 @@ describe("useCheckoutFlow's flow", () => {
 });
 
 describe("a booking left unpaid at its review", () => {
-  const heldReview = (flow: Flow) => {
-    const { registry } = flow.checkout;
-    return () => registry.get(heldReviewsAtom).values().next().value;
-  };
+  const heldReview = (flow: Flow) => () => heldReviews(flow.checkout)[0];
 
   test("is paid later in its own checkout, without a second order", async () => {
     const flow = await startFlow();
@@ -791,20 +802,29 @@ describe("a booking left unpaid at its review", () => {
     const flow = await startFlow();
     const held = heldReview(flow);
     const { now } = await toReview(flow);
-    const before = held();
+    const before = held()?.review;
     await flow.checkout.adjust(holdClockInterval);
     await flow.until((running) => running.now > now);
-    expect(held()).toBe(before);
+    expect(held()?.review).toBe(before);
   });
 });
 
 describe("two bookings left unpaid at their reviews", () => {
+  /** Moves the server's clock and the app's. */
+  const pass = (checkout: FakeCheckout, millis: number) => {
+    const then = new Date(checkout.booking.now().getTime() + millis);
+    checkout.booking.now = () => then;
+    return checkout.adjust(millis);
+  };
+
   /** Leaves a whole-day booking, then one without coffee on another day. */
   const leaveTwo = async () => {
     const first = await startFlow();
     const { checkout } = first;
     await toReview(first);
     first.unmount();
+    // A minute later, so the first hold ends first.
+    await pass(checkout, 60_000);
     const second = openAgain(
       checkout,
       checkout.request({
@@ -816,13 +836,12 @@ describe("two bookings left unpaid at their reviews", () => {
     );
     await toReview(second);
     second.unmount();
-    const [one, other] = checkout.registry.get(heldReviewsAtom).values();
+    const [one, other] = heldReviews(checkout);
     if (!(one && other)) throw new Error("expected both bookings held");
     return { checkout, one, other };
   };
-  const heldOrders = ({ registry }: FakeCheckout) => [
-    ...registry.get(heldReviewsAtom).keys(),
-  ];
+  const heldOrders = (checkout: FakeCheckout) =>
+    heldReviews(checkout).map(({ review }) => review.checkout.orderId);
 
   test("are each paid later in their own checkout, at their own price", async () => {
     const { checkout, one, other } = await leaveTwo();
@@ -880,15 +899,11 @@ describe("two bookings left unpaid at their reviews", () => {
       resume: one.review,
     });
     await resumed.until(({ state }) => state._tag === "Review");
-    const endedAt = new Date(
-      checkout.booking.now().getTime() + fakeHoldDuration
-    );
-    checkout.booking.now = () => endedAt;
     checkout.workspace.setOrderStatus(
       CustomerReservationOrderId.make(one.review.checkout.orderId),
       "cancelled"
     );
-    await checkout.adjust(fakeHoldDuration);
+    await pass(checkout, fakeHoldDuration - 60_000);
     await resumed.until(({ state }) => state._tag === "Restart");
 
     expect(heldOrders(checkout)).toEqual([other.review.checkout.orderId]);
@@ -1113,109 +1128,16 @@ describe("a finished booking", () => {
     }
   );
 
-  test("left unpaid at its review, reads the list again once as the screen goes", async () => {
+  test("left unpaid at its review, reads nothing", async () => {
     const flow = await startFlow();
     const reads = await showReservations(flow.checkout);
 
     await toReview(flow);
-    await settle();
-    expect(reads()).toBe(1);
     flow.unmount();
-    await untilReads(flow.checkout, reads, 2);
-  });
-
-  test("left unpaid again with nothing changed, reads nothing more", async () => {
-    const flow = await startFlow();
-    const reads = await showReservations(flow.checkout);
-    await toReview(flow);
-    flow.unmount();
-    await untilReads(flow.checkout, reads, 2);
-
-    const { request, review } = onlyHeld(flow.checkout);
-    const resumed = openAgain(flow.checkout, { ...request, resume: review });
-    await resumed.until(
-      ({ state }) => state._tag === "Review" && state.legal._tag === "Loaded"
-    );
-    resumed.unmount();
     await settleAll();
-    expect(reads()).toBe(2);
-  });
-
-  describe("with only the customer's own reads left", () => {
-    const readsLeft = (checkout: FakeCheckout) =>
-      checkout.inRuntime(
-        Effect.flatMap(
-          Effect.service(AccountReadBudget),
-          ({ remaining }) => remaining
-        )
-      );
-
-    /** Spends the account's reads until one fewer than the reserve is left. */
-    const spendToReserve = async (checkout: FakeCheckout) => {
-      while ((await readsLeft(checkout)) >= automaticRefreshReserve) {
-        await checkout.inRuntime(
-          Effect.flatMap(
-            Effect.service(AccountReadBudget),
-            ({ spend }) => spend
-          )
-        );
-      }
-    };
-
-    /** Whether My bookings has the order, as it was last read. */
-    const listed = (checkout: FakeCheckout, orderId: string) =>
-      !historyLacksHeldOrder(checkout.registry, orderId);
-
-    const leaveUnpaid = async () => {
-      const flow = await startFlow();
-      const reads = await showReservations(flow.checkout);
-      await toReview(flow);
-      await spendToReserve(flow.checkout);
-      flow.unmount();
-      await settleAll();
-      const { orderId } = onlyHeld(flow.checkout).review.checkout;
-      return { ...flow, reads, orderId };
-    };
-
-    test("left unpaid, it waits for more reads, then reads the list once", async () => {
-      const { checkout, reads, orderId } = await leaveUnpaid();
-      expect(await readsLeft(checkout)).toBe(automaticRefreshReserve - 1);
-      expect(reads()).toBe(1);
-      expect(listed(checkout, orderId)).toBe(false);
-
-      await checkout.adjust("30 minutes");
-      await untilReads(checkout, reads, 2);
-      expect(listed(checkout, orderId)).toBe(true);
-      await checkout.adjust("30 minutes");
-      await settleAll();
-      expect(reads()).toBe(2);
-    });
-
-    test("a refresh by the customer shows it at once and settles it", async () => {
-      const { checkout, reads, orderId } = await leaveUnpaid();
-
-      checkout.registry.refresh(reservationHistoryAtom);
-      await untilReads(checkout, reads, 2);
-      expect(listed(checkout, orderId)).toBe(true);
-
-      await checkout.adjust("30 minutes");
-      await settleAll();
-      expect(reads()).toBe(2);
-    });
-
-    test("a paid booking waits for more reads too", async () => {
-      const flow = await startFlow();
-      const reads = await showReservations(flow.checkout);
-      await toReview(flow);
-      await spendToReserve(flow.checkout);
-      await pay(flow);
-      await flow.untilState("Done");
-      await settleAll();
-      expect(reads()).toBe(1);
-
-      await flow.checkout.adjust("30 minutes");
-      await untilReads(flow.checkout, reads, 2);
-    });
+    await flow.checkout.adjust("30 minutes");
+    await settleAll();
+    expect(reads()).toBe(1);
   });
 
   test("with the Reservations list not shown, reads nothing", async () => {
@@ -1239,6 +1161,256 @@ describe("a finished booking", () => {
     await settle();
 
     expect(reads()).toBe(1);
+  });
+});
+
+describe("My bookings and the orders the app knows", () => {
+  const listOf = ({ registry }: FakeCheckout) =>
+    Option.getOrThrow(AsyncResult.value(registry.get(reservationsListAtom)));
+  const currentRows = (checkout: FakeCheckout) => {
+    const { groups } = listOf(checkout);
+    return [...Option.toArray(groups.featured), ...groups.moreCurrent];
+  };
+  const refreshList = async (checkout: FakeCheckout) => {
+    checkout.registry.refresh(reservationHistoryAtom);
+    await settleAll();
+  };
+
+  /** An account without reservations, its list shown, then `left` taken. */
+  const startEmpty = async () => {
+    const flow = await startFlow(async ({ workspace }) => {
+      const history = { current: [], past: [], unavailable: [] };
+      workspace.data = { ...workspace.data, history };
+    });
+    const { checkout } = flow;
+    const reads = await showReservations(checkout);
+    cleanups.push(checkout.registry.mount(reservationsListAtom));
+    expect(listOf(checkout).groups.empty).toBe(true);
+    return { flow, checkout, reads };
+  };
+
+  /** Spends the account's reads until one fewer than the reserve is left. */
+  const spendToReserve = (checkout: FakeCheckout) =>
+    checkout.inRuntime(
+      Effect.flatMap(Effect.service(AccountReadBudget), (budget) =>
+        budget.spend.pipe(
+          Effect.andThen(budget.remaining),
+          Effect.repeat({ until: (left) => left < automaticRefreshReserve })
+        )
+      )
+    );
+
+  /** The server's list as if it ended the order. */
+  const cancelOnServer = ({ workspace }: FakeCheckout, orderId: string) => {
+    const { current, past } = workspace.data.history;
+    const isIt = (row: { readonly orderId?: string | undefined }) =>
+      row.orderId === orderId;
+    workspace.data = {
+      ...workspace.data,
+      history: {
+        ...workspace.data.history,
+        current: current.filter((row) => !isIt(row)),
+        past: [
+          ...past,
+          ...current
+            .filter(isIt)
+            .map((row) => ({ ...row, status: "cancelled" as const })),
+        ],
+      },
+    };
+  };
+
+  test("an order left unpaid shows from memory, without a read", async () => {
+    const { flow, checkout, reads } = await startEmpty();
+    await toReview(flow);
+    await spendToReserve(checkout);
+    flow.unmount();
+    await settleAll();
+
+    const { orderId } = onlyHeld(checkout).review.checkout;
+    expect(listOf(checkout).groups.empty).toBe(false);
+    expect(currentRows(checkout)).toMatchObject([
+      { orderId, status: "pending" },
+    ]);
+    expect(listOf(checkout).confirming).toBe(false);
+    expect(reads()).toBe(1);
+  });
+
+  test("the row from memory says the same as the server's", async () => {
+    const { flow, checkout } = await startEmpty();
+    await toReview(flow);
+    const [known] = currentRows(checkout);
+    await refreshList(checkout);
+    const [listed, ...others] = currentRows(checkout);
+
+    expect(others).toEqual([]);
+    expect(listed?.id).not.toBe(known?.id);
+    expect(known).toMatchObject({
+      orderId: listed?.orderId,
+      product: listed?.product,
+      status: listed?.status,
+      startsAt: listed?.startsAt,
+      endsAt: listed?.endsAt,
+    });
+  });
+
+  test("a sent order the list lacks is being confirmed, until the server lists it", async () => {
+    const { flow, checkout } = await startEmpty();
+    const { state } = await toReview(flow);
+    if (state._tag !== "Review") throw new Error("expected a review");
+    const { orderId } = state.checkout;
+    checkout.booking.fail("submitCheckout", "transport-failure");
+    await pay(flow);
+    await flow.untilState("Uncertain");
+    await spendToReserve(checkout);
+    flow.unmount();
+    await settleAll();
+
+    expect(currentRows(checkout)).toMatchObject([
+      { orderId, status: "pending" },
+    ]);
+    expect(listOf(checkout).confirming).toBe(true);
+
+    await refreshList(checkout);
+    expect(currentRows(checkout)).toMatchObject([{ orderId }]);
+    expect(listOf(checkout).confirming).toBe(false);
+  });
+
+  test("an order its own status confirms stays until the list has it", async () => {
+    const { flow, checkout } = await startEmpty();
+    const { state } = await toReview(flow);
+    if (state._tag !== "Review") throw new Error("expected a review");
+    const orderId = CustomerReservationOrderId.make(state.checkout.orderId);
+    checkout.booking.fail("submitCheckout", "transport-failure");
+    await pay(flow);
+    await flow.untilState("Uncertain");
+    flow.unmount();
+    checkout.workspace.setOrderStatus(orderId, "fulfilled");
+    checkout.workspace.fail("listReservations", "service-unavailable");
+    const read = orderStatusAtoms.status(orderId);
+    cleanups.push(checkout.registry.mount(read));
+    checkout.registry.update(
+      orderStatusAtoms.focus(orderId),
+      focusGained("normal", Symbol())
+    );
+    await waitForValue(checkout.registry, read, () => true);
+    await settleAll();
+
+    expect(currentRows(checkout)).toMatchObject([
+      { orderId, status: "confirmed" },
+    ]);
+    expect(listOf(checkout).confirming).toBe(false);
+  });
+
+  test("an answer without the order ends nothing", async () => {
+    const { flow, checkout } = await startEmpty();
+    await toReview(flow);
+    flow.unmount();
+    const { orderId } = onlyHeld(checkout).review.checkout;
+    const { history } = checkout.workspace.data;
+    checkout.workspace.data = {
+      ...checkout.workspace.data,
+      history: { ...history, current: [] },
+    };
+    await refreshList(checkout);
+    expect(currentRows(checkout)).toMatchObject([{ orderId }]);
+    expect(onlyHeld(checkout).review.checkout.orderId).toBe(orderId);
+  });
+
+  test("one list read settles four cancelled holds and keeps a running one", async () => {
+    const { flow, checkout } = await startEmpty();
+    const { registry } = checkout;
+    const leave = async (day: number, screen: Screen & { unmount(): void }) => {
+      const { state } = await toReview(screen);
+      screen.unmount();
+      if (state._tag !== "Review") throw new Error(`no review on day ${day}`);
+      return state.checkout.orderId;
+    };
+    const orders = [await leave(20, flow)];
+    for (const day of [21, 22, 23, 24]) {
+      const request = checkout.request({
+        family: "cowork",
+        tier: "open-space",
+        date: checkout.booking.dateIn(day),
+        coffee: true,
+      });
+      orders.push(await leave(day, openAgain(checkout, request)));
+    }
+    const running = orders.pop();
+    for (const orderId of orders) cancelOnServer(checkout, orderId);
+
+    await refreshList(checkout);
+    expect([...registry.get(openOrdersAtom).keys()]).toEqual([String(running)]);
+  });
+
+  test("a hold whose time is over goes with the next answer, whatever it lists", async () => {
+    const { flow, checkout } = await startEmpty();
+    await toReview(flow);
+    flow.unmount();
+    checkout.workspace.data = {
+      ...checkout.workspace.data,
+      history: { current: [], past: [], unavailable: [] },
+    };
+    await checkout.adjust(fakeHoldDuration);
+    await refreshList(checkout);
+
+    expect(checkout.registry.get(openOrdersAtom).size).toBe(0);
+    expect(listOf(checkout).groups.empty).toBe(true);
+  });
+
+  test("a paid order leaves once the list confirms it", async () => {
+    const { flow, checkout } = await startEmpty();
+    await toReview(flow);
+    checkout.booking.fail("submitCheckout", "transport-failure");
+    await pay(flow);
+    await flow.untilState("Uncertain");
+    flow.unmount();
+    const { history } = checkout.workspace.data;
+    checkout.workspace.data = {
+      ...checkout.workspace.data,
+      history: {
+        ...history,
+        current: history.current.map((row) => ({
+          ...row,
+          status: "confirmed" as const,
+        })),
+      },
+    };
+    await refreshList(checkout);
+
+    expect(checkout.registry.get(openOrdersAtom).size).toBe(0);
+    expect(currentRows(checkout)).toMatchObject([{ status: "confirmed" }]);
+  });
+
+  test("a confirmed order is never paid again from its own checkout", async () => {
+    const { flow, checkout } = await startEmpty();
+    await toReview(flow);
+    const left = onlyHeld(checkout);
+    flow.unmount();
+    const request = { ...left.request, resume: left.review };
+    checkout.registry.set(checkoutRequestAtom, Option.some(request));
+    const paying = openAgain(checkout, request);
+    await paying.until(
+      ({ state }) => state._tag === "Review" && state.legal._tag === "Loaded"
+    );
+    await pay(paying);
+    await paying.until(({ state }) => state._tag === "Done");
+    paying.unmount();
+    const { history } = checkout.workspace.data;
+    checkout.workspace.data = {
+      ...checkout.workspace.data,
+      history: {
+        ...history,
+        current: history.current.map((row) => ({
+          ...row,
+          status: "confirmed" as const,
+        })),
+      },
+    };
+    await refreshList(checkout);
+
+    const { state } = await openAgain(checkout, request).until(() => true);
+    expect(state._tag).toBe("Done");
   });
 });
 

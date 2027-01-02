@@ -41,9 +41,9 @@ import {
   type CheckoutRequest,
   checkoutDayHours,
   checkoutOvernightStay,
-  checkoutRequestAtom,
   useCheckoutFlow,
 } from "../checkout/checkout-flow";
+import { checkoutRequestAtom } from "../checkout/checkout-request";
 import {
   CheckoutEvent,
   type CheckoutState,

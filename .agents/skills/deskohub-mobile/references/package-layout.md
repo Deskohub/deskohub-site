@@ -50,20 +50,21 @@ Paths are relative to `apps/deskohub-mobile`.
   `refreshPinAutomaticallyAtom`.
 - `AsyncView` keeps the last content under a failure; give it a
   `fallback` when the app knows something without the answer.
-- A held, unpaid booking can be paid only with its signed checkout, which
-  `heldReviewsAtom` (`src/booking/checkout/held-reviews.ts`) keeps per order,
-  in the account's memory, until a payment may have been sent or the order
-  ended. Never offer payment for a held order without it: a new checkout would
-  make a second order.
-- A checkout refreshes the reservations through `readHistoryWhenAllowedAtom`
-  (`src/account/reservations/history-after-checkout.ts`), which waits while
-  only the reads reserved for the customer are left. Never refresh
-  `reservationHistoryAtom` from it directly.
-- Once a submission may have reached the server, `sentCheckoutsAtom`
-  (`src/booking/checkout/sent-checkouts.ts`) keeps every screen of that order
-  from paying it, until the server says that nothing was taken. It lives in
-  memory, like the signed checkout; after a restart there is nothing to pay
-  from, and the server answers a repeated submit with the existing payment.
+- `openOrdersAtom` (`src/booking/checkout/open-orders.ts`) keeps every order
+  this app holds or has sent until the server settles it, in the account's
+  memory. My bookings shows these orders over the list's own answer
+  (`withOpenOrders`), so never read the account again only to show an order
+  the app already knows. A checkout refreshes the reservations after a payment
+  may have been taken, not after an unpaid review is left.
+- Only `ordersAfterAnswer` removes an open order on a read. Run every new read
+  that names orders through it. A row missing from the list proves no end.
+- A held, unpaid booking can be paid only with its signed checkout, which its
+  `Held` entry carries. Never offer payment for a held order without it: a new
+  checkout would make a second order.
+- Once a submission may have reached the server, the order is `Sent`: every
+  screen of it shows its status instead of Pay, until the server says that
+  nothing was taken. After a restart there is nothing to pay from, and the
+  server answers a repeated submit with the existing payment.
 - Count a hold down by `WorkspaceClock` (`src/customer-api/workspace-clock.ts`),
   which learns the server's time from `holdRemainingSeconds`, but show the
   server's own `holdExpiresAt`, unshifted, in Prague time. At zero read the

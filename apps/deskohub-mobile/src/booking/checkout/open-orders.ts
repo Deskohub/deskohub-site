@@ -1,0 +1,236 @@
+import type {
+  CustomerOrderStatus,
+  CustomerReservationStatus,
+  CustomerReservationSummary,
+} from "@deskohub/workspace-customer-api";
+import { Data, Option } from "effect";
+import { Atom } from "effect/reactivity";
+import type { BookingRequest, CheckoutRequest } from "./checkout-flow";
+import {
+  CheckoutCommand,
+  type CheckoutState,
+  type ReviewState,
+} from "./checkout-state";
+
+/**
+ * An order this app's checkout made or paid, until the server has settled it:
+ * - `Held`: not paid. `review` is the signed checkout that alone allows
+ *   paying it; none while a write that may replace it is under way.
+ * - `Sent`: its submission may have reached the server, which may be taking
+ *   its payment: no screen offers to pay it. `status` is only ever the
+ *   server's word.
+ */
+export type OpenOrder = Data.TaggedEnum<{
+  Held: {
+    readonly request: BookingRequest;
+    readonly holdExpiresAt: string;
+    readonly review: Option.Option<ReviewState>;
+  };
+  Sent: {
+    readonly request: CheckoutRequest;
+    /** The flow that sent it, which alone may resend the same submission. */
+    readonly sentBy: symbol | undefined;
+    readonly status: "pending" | "confirmed";
+  };
+}>;
+export const OpenOrder = Data.taggedEnum<OpenOrder>();
+
+export type OpenOrders = ReadonlyMap<string, OpenOrder>;
+
+/**
+ * The account's open orders by ID. It outlives every checkout screen, so My
+ * bookings reaches an order before the server's list has it, an unpaid one can
+ * be paid later, and coming back to a sent one (Back and Forward, a second
+ * tap, another tab) finds its payment instead of a Pay button.
+ *
+ * Memory is enough: an order can be paid only with its signed checkout, kept
+ * in memory too, and the server starts no second payment for an order.
+ */
+export const openOrdersAtom = Atom.keepAlive(Atom.make<OpenOrders>(new Map()));
+
+const withOrder =
+  (orderId: string, order: OpenOrder | undefined) =>
+  (orders: OpenOrders): OpenOrders => {
+    if (orders.get(orderId) === order) return orders;
+    const next = new Map(orders);
+    if (order === undefined) next.delete(orderId);
+    else next.set(orderId, order);
+    return next;
+  };
+
+export const withoutOrder = (orderId: string) => withOrder(orderId, undefined);
+
+/** Without the unpaid orders whose hold ended by `now`, the server's time. */
+const withoutEndedHolds =
+  (now: number) =>
+  (orders: OpenOrders): OpenOrders => {
+    const kept = [...orders].filter(
+      ([, order]) =>
+        !(
+          OpenOrder.$is("Held")(order) && Date.parse(order.holdExpiresAt) <= now
+        )
+    );
+    return kept.length === orders.size ? orders : new Map(kept);
+  };
+
+/** The review `state` shows or returns to, of the order the server holds. */
+const reviewOf = (state: CheckoutState): ReviewState | undefined => {
+  switch (state._tag) {
+    case "Review":
+      return state;
+    case "Uncertain":
+      return reviewOf(state.resume);
+    case "Paying":
+      return state.review;
+    default:
+      return undefined;
+  }
+};
+
+/** The order `state` is for, once the server holds one. */
+export const orderOfState = (state: CheckoutState): string | undefined =>
+  state._tag === "Done" ? state.orderId : reviewOf(state)?.checkout.orderId;
+
+const submits = CheckoutCommand.$is("SubmitCheckout");
+
+/** `orders` after the checkout `flow` stepped from `before` to `after` at `now`. */
+export const ordersAfterStep = (
+  flow: { readonly id: symbol; readonly request: CheckoutRequest },
+  before: CheckoutState,
+  after: CheckoutState,
+  now: number
+) => {
+  const moved = (orders: OpenOrders): OpenOrders => {
+    // The clock steps a flow every second, mostly without a change.
+    if (before === after || after._tag === "Done") return orders;
+    const review = reviewOf(after);
+    if (review === undefined) {
+      const left = orderOfState(before);
+      return left === undefined ? orders : withoutOrder(left)(orders);
+    }
+    const { request } = flow;
+    const { orderId, holdExpiresAt } = review.checkout;
+    if (Option.exists(review.pending, submits)) {
+      const sent = orders.get(orderId);
+      return sent?._tag === "Sent"
+        ? orders
+        : withOrder(
+            orderId,
+            OpenOrder.Sent({ request, sentBy: flow.id, status: "pending" })
+          )(orders);
+    }
+    // An order paid again is on the account's list already.
+    if (request._tag === "PaymentRetry") return withoutOrder(orderId)(orders);
+    return withOrder(
+      orderId,
+      OpenOrder.Held({
+        request,
+        holdExpiresAt,
+        review: Option.isNone(review.pending)
+          ? Option.some(review)
+          : Option.none(),
+      })
+    )(orders);
+  };
+  return (orders: OpenOrders) => withoutEndedHolds(now)(moved(orders));
+};
+
+/** The order another flow sent, when `request` or `orderId` names it. */
+export const orderSentElsewhere = (
+  orders: OpenOrders,
+  flow: {
+    readonly id: symbol;
+    readonly request: CheckoutRequest;
+    readonly orderId: string | undefined;
+  }
+): string | undefined =>
+  [...orders].find(
+    ([orderId, order]) =>
+      order._tag === "Sent" &&
+      order.sentBy !== flow.id &&
+      (orderId === flow.orderId || order.request === flow.request)
+  )?.[0];
+
+/** The statuses of an order that ended without a booking. */
+export const endedUnbooked: ReadonlySet<CustomerOrderStatus> = new Set([
+  "payment_failed",
+  "expired",
+  "cancelled",
+]);
+
+/** `order` once the server has a payment of it, or its booking. */
+const paid = (order: OpenOrder, status: "pending" | "confirmed"): OpenOrder =>
+  order._tag === "Sent" && order.status === status
+    ? order
+    : OpenOrder.Sent({
+        request: order.request,
+        sentBy: order._tag === "Sent" ? order.sentBy : undefined,
+        status,
+      });
+
+/**
+ * What the server says of the open orders, with the orders as they were when
+ * it was asked and its time now.
+ */
+export interface OrdersAnswer {
+  readonly asked: OpenOrders;
+  readonly now: number;
+  /** The order as the answer leaves it; none once it is settled. */
+  readonly settle: (order: OpenOrder, orderId: string) => OpenOrder | undefined;
+}
+
+/**
+ * The one place a read settles open orders. An order that changed since the
+ * read was asked keeps its newer state, and one the answer doesn't name stays:
+ * a missing row proves no end. Only its time, by the server's clock, ends an
+ * unpaid hold without an answer.
+ */
+export const ordersAfterAnswer =
+  ({ asked, now, settle }: OrdersAnswer) =>
+  (orders: OpenOrders): OpenOrders =>
+    withoutEndedHolds(now)(
+      [...orders].reduce(
+        (next, [orderId, order]) =>
+          asked.get(orderId) === order
+            ? withOrder(orderId, settle(order, orderId))(next)
+            : next,
+        orders
+      )
+    );
+
+/**
+ * An order's own status. A confirmed order stays, as confirmed, until the
+ * list has it, so a booking never goes missing in between.
+ */
+export const settledByStatus =
+  (answered: string, status: CustomerOrderStatus): OrdersAnswer["settle"] =>
+  (order, orderId) => {
+    if (orderId !== answered || status === "created") return order;
+    if (endedUnbooked.has(status)) return undefined;
+    return paid(order, status === "fulfilled" ? "confirmed" : "pending");
+  };
+
+/**
+ * The account's list. A confirmed order that `current`, the checkout the
+ * screen would open now, is for stays: going back to it finds the booking.
+ */
+export const settledByHistory = (
+  rows: ReadonlyArray<Pick<CustomerReservationSummary, "orderId" | "status">>,
+  current: Option.Option<CheckoutRequest>
+): OrdersAnswer["settle"] => {
+  const statuses = new Map<string | undefined, CustomerReservationStatus>(
+    rows.map((row) => [row.orderId, row.status])
+  );
+  return (order, orderId) => {
+    switch (statuses.get(orderId)) {
+      case "cancelled":
+        return undefined;
+      case "confirmed":
+        return Option.contains(current, order.request)
+          ? paid(order, "confirmed")
+          : undefined;
+      default:
+        return order;
+    }
+  };
+};

@@ -1,4 +1,4 @@
-import { expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import {
   CustomerReservationOrderId,
   type CustomerReservationSummary,
@@ -10,7 +10,11 @@ import type { AtomRegistry } from "effect/reactivity";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactElement } from "react";
 import { apiOrigin } from "../../auth/auth-client";
+import { orderStatusHref } from "../../booking/booking-routes";
+import { OpenOrder, openOrdersAtom } from "../../booking/checkout/open-orders";
 import { bookingOfferingsAtom } from "../../booking/data/booking-queries";
+import { makeFakeCheckout } from "../../booking/testing/fake-checkout";
+import { sampleHeldOrder } from "../../booking/testing/sample-held-order";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import { nativeCustomerApiTransport } from "../../customer-api/platform-transports";
@@ -34,6 +38,7 @@ import { AppLocaleProvider } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { heldPassesAtom, passCatalogAtom } from "../../passes/pass-reads";
 import { sitePageUrl } from "../../routing/site-page";
+import { quietly } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import {
@@ -53,7 +58,12 @@ import {
   samplePastVisits,
 } from "./testing/past-visits-sample";
 
-mock.module("expo-router", () => expoRouterStandIn());
+const pushed: unknown[] = [];
+mock.module("expo-router", () =>
+  expoRouterStandIn({
+    useRouter: () => ({ push: (href: unknown) => pushed.push(href) }),
+  })
+);
 
 const openedPages: Array<string> = [];
 // How many next pages the browser blocks.
@@ -654,4 +664,100 @@ test("a blocked Pricing page shows the neutral toast", async () => {
     blockedPages = 0;
     useToast.mockRestore();
   }
+});
+
+describe("an order the list doesn't have yet", () => {
+  /** An account without reservations or invitations, its list read. */
+  const openEmpty = async (order: (held: OpenOrder) => OpenOrder) => {
+    const checkout = await makeFakeCheckout();
+    const { registry, workspace } = checkout;
+    const nothing = { current: [], past: [], unavailable: [] };
+    workspace.data = { ...workspace.data, history: nothing, invited: nothing };
+    registry.mount(reservationsListAtom);
+    registry.mount(invitedReservationsAtom);
+    await settle(registry, accountAtom);
+    await settle(registry, reservationsListAtom);
+    await settle(registry, invitedReservationsAtom);
+    registry.set(
+      openOrdersAtom,
+      new Map([["order-1", order(sampleHeldOrder(checkout, "order-1"))]])
+    );
+    return checkout;
+  };
+  const reads = ({ workspace }: { workspace: FakeWorkspace }) =>
+    workspace.calls.filter((call) => call === "listReservations").length;
+  const press = (registry: AtomRegistry.AtomRegistry, label?: string) => {
+    for (const host of findAll(screenHosts(registry), "Pressable")) {
+      const { onPress, role } = host.props;
+      if (typeof onPress !== "function") continue;
+      if (
+        label === undefined
+          ? role === "link"
+          : findAll(host, "Text").some((text) => textOf(text) === label)
+      )
+        onPress();
+    }
+  };
+
+  test.each([
+    ["left unpaid", (held: OpenOrder) => held, false],
+    [
+      "sent for payment",
+      ({ request }: OpenOrder) =>
+        OpenOrder.Sent({ request, sentBy: undefined, status: "pending" }),
+      true,
+    ],
+  ] as const)(
+    "%s, opens from the list in place of the invitation to book",
+    async (_, order, confirming) => {
+      const checkout = await openEmpty(order);
+      const { registry } = checkout;
+      try {
+        const text = screenText(registry);
+        expect(text).not.toContain(
+          m.reservations_none_yet({}, { locale: "en-US" })
+        );
+        expect(
+          text.includes(
+            m.reservations_payment_confirming({}, { locale: "en-US" })
+          )
+        ).toBe(confirming);
+
+        pushed.length = 0;
+        press(registry);
+        expect(pushed).toContainEqual(
+          orderStatusHref(CustomerReservationOrderId.make("order-1"))
+        );
+
+        // The customer can ask for the list again at once.
+        const before = reads(checkout);
+        press(registry, m.reservations_check_again({}, { locale: "en-US" }));
+        await settle(registry, reservationHistoryAtom);
+        expect(reads(checkout) - before).toBe(confirming ? 1 : 0);
+      } finally {
+        checkout.dispose();
+      }
+    }
+  );
+
+  test("still shows when the list can't be read at all", async () => {
+    const checkout = await makeFakeCheckout();
+    const { registry, workspace } = checkout;
+    try {
+      workspace.fail("listReservations", "service-unavailable");
+      registry.set(
+        openOrdersAtom,
+        new Map([["order-1", sampleHeldOrder(checkout, "order-1")]])
+      );
+      registry.mount(reservationsListAtom);
+      await Effect.runPromise(quietly);
+      const list = registry.get(reservationsListAtom);
+      expect(AsyncResult.isFailure(list)).toBe(true);
+      expect(
+        Option.map(AsyncResult.value(list), ({ groups }) => groups.empty)
+      ).toEqual(Option.some(false));
+    } finally {
+      checkout.dispose();
+    }
+  });
 });

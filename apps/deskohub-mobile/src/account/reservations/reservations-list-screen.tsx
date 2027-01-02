@@ -521,13 +521,31 @@ function ReservationsListView<E extends CustomerRequestFailure>({
             errorTitle={m.reservations_load_failed_title({}, { locale })}
             loading={<ReservationsListSkeleton />}
           >
-            {({ groups }) => (
+            {({ groups, confirming = false }) => (
               <ReservationGroupsView
                 groups={groups}
                 passes={passReads}
                 filter={filter}
                 fresh={Option.isNone(savedAt)}
                 unreachable={unreachable}
+                confirming={
+                  <Notice
+                    tone="info"
+                    message={
+                      confirming
+                        ? m.reservations_payment_confirming({}, { locale })
+                        : undefined
+                    }
+                    action={
+                      confirming
+                        ? {
+                            label: m.reservations_check_again({}, { locale }),
+                            onPress: refreshAll,
+                          }
+                        : undefined
+                    }
+                  />
+                }
                 // The list from the device, with when it was saved.
                 savedNotice={
                   <Notice
@@ -711,6 +729,7 @@ export function useReservationPasses(enabled: boolean) {
 
 export function ReservationGroupsView({
   groups,
+  confirming,
   savedNotice,
   passes,
   filter,
@@ -718,6 +737,8 @@ export function ReservationGroupsView({
   unreachable,
 }: {
   readonly groups: ReservationGroups;
+  /** Says that a booking sent for payment is still being confirmed. */
+  readonly confirming?: ReactNode;
   readonly savedNotice: ReactNode;
   readonly passes: ReturnType<typeof useReservationPasses>;
   readonly filter: ReservationFilter;
@@ -800,6 +821,7 @@ export function ReservationGroupsView({
   return (
     <View style={styles.stack}>
       {passNotice}
+      {confirming}
       {unlimited.map((pass) => (
         <UnlimitedPeriodItem key={pass.passId} pass={pass} />
       ))}

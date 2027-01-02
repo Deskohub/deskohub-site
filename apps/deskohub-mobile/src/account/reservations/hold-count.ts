@@ -5,7 +5,7 @@ import { useIsFocused } from "expo-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { allowsAutomaticRefresh } from "../../customer-api/account-read-budget";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
-import { WorkspaceClock } from "../../customer-api/workspace-clock";
+import { workspaceNow } from "../../customer-api/workspace-clock";
 import { remainingReadBudget } from "./order-status-state";
 import type { ReservationOrder } from "./status-refresh";
 
@@ -36,11 +36,7 @@ export const holdReadsAfterZero: ReadonlyArray<Duration.Duration> = [
 const lastReadWait = Duration.seconds(10);
 
 const workspaceTimeAtom = customerDataRuntime.atom(
-  Stream.tick("1 second").pipe(
-    Stream.mapEffect(() =>
-      Effect.flatMap(Effect.service(WorkspaceClock), (clock) => clock.now)
-    )
-  )
+  Stream.tick("1 second").pipe(Stream.mapEffect(() => workspaceNow))
 );
 
 /** Whether the count to `expiresAt` reached zero, by the Workspace's time. */

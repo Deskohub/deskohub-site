@@ -3,11 +3,9 @@ import { Cause, Exit, Option } from "effect";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { bookCheckoutHref } from "../../booking/booking-routes";
-import {
-  type CheckoutRequest,
-  checkoutRequestAtom,
-} from "../../booking/checkout/checkout-flow";
-import { heldReviewsAtom } from "../../booking/checkout/held-reviews";
+import type { CheckoutRequest } from "../../booking/checkout/checkout-flow";
+import { checkoutRequestAtom } from "../../booking/checkout/checkout-request";
+import { OpenOrder, openOrdersAtom } from "../../booking/checkout/open-orders";
 import { retryMessage } from "../../booking/checkout-screen/checkout-copy";
 import type { BookingSelection } from "../../booking/selection/booking-selection";
 import { useAppLocale } from "../../i18n/locale-context";
@@ -177,7 +175,12 @@ export const usePaymentRecovery = (
   };
 
   const held = Option.fromUndefinedOr(
-    useAtomValue(heldReviewsAtom).get(order.orderId)
+    useAtomValue(openOrdersAtom).get(order.orderId)
+  ).pipe(
+    Option.filter(OpenOrder.$is("Held")),
+    Option.flatMap(({ request, review }) =>
+      Option.map(review, (review) => ({ request, review }))
+    )
   );
   const resume = () =>
     Option.map(held, ({ request, review }) => {

@@ -1,9 +1,9 @@
 import { expect, mock, test } from "bun:test";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { act, useContext } from "react";
-import { heldReviewsAtom } from "../booking/checkout/held-reviews";
+import { openOrdersAtom } from "../booking/checkout/open-orders";
 import { makeFakeCheckout } from "../booking/testing/fake-checkout";
-import { sampleHeldReview } from "../booking/testing/sample-held-review";
+import { sampleHeldOrder } from "../booking/testing/sample-held-order";
 import { clientRoot } from "../testing/client-root";
 import {
   fakeCustomerDataLayer,
@@ -26,7 +26,7 @@ const { container, render } = clientRoot();
 let registry: React.ContextType<typeof RegistryContext> | undefined;
 function HeldOrders() {
   registry = useContext(RegistryContext);
-  return <output>{[...useAtomValue(heldReviewsAtom).keys()].join()}</output>;
+  return <output>{[...useAtomValue(openOrdersAtom).keys()].join()}</output>;
 }
 
 const signedInAs = (accountId: string, sessionId = accountId) => (
@@ -51,11 +51,11 @@ test.each([
       await render(signedInAs("account-1"));
       await act(async () => {
         registry?.set(
-          heldReviewsAtom,
+          openOrdersAtom,
           new Map(
             ["order-1", "order-2"].map((orderId) => [
               orderId,
-              sampleHeldReview(checkout, orderId),
+              sampleHeldOrder(checkout, orderId),
             ])
           )
         );

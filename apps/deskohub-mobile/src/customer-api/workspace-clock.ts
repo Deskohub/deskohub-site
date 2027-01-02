@@ -75,6 +75,12 @@ export class WorkspaceClock extends Context.Service<
   static Default = Layer.effect(this, makeWorkspaceClock);
 }
 
+/** The Workspace's time now, in epoch milliseconds. */
+export const workspaceNow = Effect.flatMap(
+  Effect.service(WorkspaceClock),
+  (clock) => clock.now
+);
+
 /** Lets the clock learn from a request's answer. */
 export const learnsWorkspaceTime = <A extends object, E, R>(
   request: Effect.Effect<A, E, R>

@@ -1,19 +1,21 @@
-import type {
-  CustomerOrderStatus,
-  CustomerReservationOrderId,
-} from "@deskohub/workspace-customer-api";
+import type { CustomerReservationOrderId } from "@deskohub/workspace-customer-api";
 import { Cause, Effect, Option, Stream } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import {
-  heldReviewsAtom,
-  heldReviewsOnceRead,
-} from "../../booking/checkout/held-reviews";
+  endedUnbooked,
+  openOrdersAtom,
+  ordersAfterAnswer,
+  settledByStatus,
+} from "../../booking/checkout/open-orders";
 import { AccountReadBudget } from "../../customer-api/account-read-budget";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { customerRead } from "../../customer-api/customer-request";
 import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
-import { learnsWorkspaceTime } from "../../customer-api/workspace-clock";
+import {
+  learnsWorkspaceTime,
+  workspaceNow,
+} from "../../customer-api/workspace-clock";
 import { appForegroundAtom } from "../../platform/app-foreground";
 import { reservationOfOrderAtom } from "./order-ticket-view";
 import { isTeamTableProduct } from "./reservation-labels";
@@ -48,13 +50,6 @@ export const readOrderStatus = (
     customerRead({ accountRead: true }),
     learnsWorkspaceTime
   );
-
-// The order ended without a booking.
-const endedUnbooked: ReadonlySet<CustomerOrderStatus> = new Set([
-  "payment_failed",
-  "expired",
-  "cancelled",
-]);
 
 /** The advisory number of reads left. */
 export const remainingReadBudget = Effect.flatMap(
@@ -275,16 +270,26 @@ export const makeOrderStatusAtoms = (foreground: Atom.Atom<boolean>) => {
           ? "table"
           : undefined;
       return statusRefreshes({
-        read: Effect.suspend(() =>
-          readOrderStatus(orderId, knownKind ?? listedKind())
-        ).pipe(
+        read: Effect.suspend(() => {
+          const asked = get.registry.get(openOrdersAtom);
+          return readOrderStatus(orderId, knownKind ?? listedKind()).pipe(
+            Effect.tap((order) =>
+              Effect.map(workspaceNow, (now) =>
+                get.registry.update(
+                  openOrdersAtom,
+                  ordersAfterAnswer({
+                    asked,
+                    now,
+                    settle: settledByStatus(orderId, order.status),
+                  })
+                )
+              )
+            )
+          );
+        }).pipe(
           Effect.tap((order) =>
             Effect.sync(() => {
               knownKind = order.kind;
-              get.registry.update(
-                heldReviewsAtom,
-                heldReviewsOnceRead(orderId, order.status)
-              );
               // The list still calls a booking pending that ended since.
               if (
                 endedUnbooked.has(order.status) &&
