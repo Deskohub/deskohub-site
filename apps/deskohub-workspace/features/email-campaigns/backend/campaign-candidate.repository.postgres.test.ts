@@ -347,6 +347,7 @@ describe.skipIf(!testDatabase)(
             latestReservationLocale: "en-US",
             latestReservationAt: createdAt,
             consentLocale: null,
+            hasActiveMarketingConsent: false,
           },
           {
             dotyposCustomerId: linked,
@@ -355,6 +356,7 @@ describe.skipIf(!testDatabase)(
             latestReservationLocale: null,
             latestReservationAt: null,
             consentLocale: null,
+            hasActiveMarketingConsent: false,
           },
           {
             dotyposCustomerId: unverifiedLinked,
@@ -363,10 +365,12 @@ describe.skipIf(!testDatabase)(
             latestReservationLocale: "en-US",
             latestReservationAt: createdAt,
             consentLocale: null,
+            hasActiveMarketingConsent: false,
           },
           expect.objectContaining({
             dotyposCustomerId: withdrawn,
             consentLocale: "en-US",
+            hasActiveMarketingConsent: false,
           }),
         ])
       );

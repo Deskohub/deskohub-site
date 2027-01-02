@@ -56,5 +56,6 @@
   "shellBreadcrumbCampaignEmail": "Email",
   "shellBreadcrumbCampaignPreview": "Xem trước và kích hoạt",
   "shellBreadcrumbCampaignRuns": "Nhật ký lượt chạy",
-  "shellBreadcrumbCampaignRun": "Lượt chạy"
+  "shellBreadcrumbCampaignRun": "Lượt chạy",
+  "shellUnsavedChangesLeaveConfirm": "Có các thay đổi chưa được lưu. Rời khỏi trang này và hủy các thay đổi đó?"
 }

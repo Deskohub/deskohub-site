@@ -126,6 +126,27 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                     "/admin/email-audiences",
                     calls
                   );
+                const countRecipients = (
+                  web: typeof website,
+                  calls: 1 | 2 = 2
+                ) =>
+                  runCheckoutAction(
+                    web,
+                    locale,
+                    () =>
+                      runCampaignOperation({
+                        operation: "countCampaignAudienceRecipients",
+                        input: {
+                          filter: {
+                            _tag: "Group",
+                            operator: "and",
+                            filters: [],
+                          },
+                        },
+                      }),
+                    "/admin/email-audiences",
+                    calls
+                  );
                 const deny = (
                   web: typeof website,
                   calls: 1 | 2 = 2,
@@ -152,6 +173,13 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                       category: "OperationUnauthorized",
                       code: "administrator-required",
                     });
+                    expect(
+                      (yield* countRecipients(web, calls)).data
+                    ).toMatchObject({
+                      _tag: "Failure",
+                      category: "OperationUnauthorized",
+                      code: "administrator-required",
+                    });
                   });
                 yield* deny(website);
                 yield* active.insert(accountRoleGrants).values({
@@ -161,6 +189,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 yield* deny(routes.web(""), 1);
                 yield* deny(visitor.web(routes));
                 yield* deny(sibling.web(routes));
+                expect((yield* countRecipients(website)).data).toEqual({
+                  _tag: "Success",
+                  output: { totalRecipients: 1, marketingRecipients: 0 },
+                });
                 expect(yield* records(active)).toEqual(before);
                 const created = (yield* createAudience(website)).data;
                 expect(created?._tag).toBe("Success");

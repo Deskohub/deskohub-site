@@ -119,8 +119,8 @@ export function CampaignTestSendDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" type="button" variant="secondary">
-          <FlaskConical aria-hidden className="size-4" />
+        <Button size="sm" type="button" variant="secondary" wrap>
+          <FlaskConical aria-hidden className="size-4 shrink-0" />
           {m.emailCampaignsTestSendSubmit({}, { locale })}
         </Button>
       </DialogTrigger>
@@ -210,7 +210,9 @@ function TestSendReceiptAlert({
       </p>
       <ul className="mt-1 list-disc pl-5">
         {receipt.recipients.map((recipient) => (
-          <li key={recipient}>{recipient}</li>
+          <li className="break-all" key={recipient}>
+            {recipient}
+          </li>
         ))}
       </ul>
       <p className="mt-2">
@@ -278,9 +280,9 @@ function TestSendRecipientList({
         aria-label={m.emailCampaignsTestSendRecipientsLabel({}, { locale })}
       >
         {adminInbox !== null && (
-          <li className="inline-flex items-center gap-1.5 rounded-full border border-navy-blue/15 bg-navy-blue/5 px-3 py-1 text-sm">
-            <Lock aria-hidden className="size-3.5 text-navy-blue/55" />
-            {adminInbox}
+          <li className="inline-flex max-w-full items-center gap-1.5 rounded-2xl border border-navy-blue/15 bg-navy-blue/5 px-3 py-1 text-sm">
+            <Lock aria-hidden className="size-3.5 shrink-0 text-navy-blue/55" />
+            <span className="min-w-0 break-all">{adminInbox}</span>
             <span className="sr-only">
               {m.emailCampaignsTestSendAdminInboxNote({}, { locale })}
             </span>
@@ -288,15 +290,16 @@ function TestSendRecipientList({
         )}
         {extraRecipients.map((recipient) => (
           <li
-            className="inline-flex items-center gap-1 rounded-full border border-navy-blue/15 bg-white py-1 pl-3 pr-1 text-sm"
+            className="inline-flex max-w-full items-center gap-1 rounded-2xl border border-navy-blue/15 bg-white py-1 pl-3 pr-1 text-sm"
             key={recipient}
           >
-            {recipient}
+            <span className="min-w-0 break-all">{recipient}</span>
             <Button
               aria-label={m.emailCampaignsTestSendRemoveRecipient(
                 { email: recipient },
                 { locale }
               )}
+              className="shrink-0"
               disabled={isExecuting}
               onClick={() => onRemove(recipient)}
               size="icon-xs"
@@ -333,7 +336,7 @@ function TestSendRecipientForm({
   return (
     <Form {...form}>
       <form
-        className="flex items-start gap-2"
+        className="flex flex-wrap items-start gap-2 sm:flex-nowrap"
         noValidate
         onSubmit={(event) => {
           void form.handleSubmit(({ email }) => onAdd(email))(event);
@@ -362,8 +365,8 @@ function TestSendRecipientForm({
             </FormItem>
           )}
         />
-        <Button disabled={isExecuting} type="submit" variant="secondary">
-          <Plus aria-hidden className="size-4" />
+        <Button disabled={isExecuting} type="submit" variant="secondary" wrap>
+          <Plus aria-hidden className="size-4 shrink-0" />
           {m.emailCampaignsTestSendAdd({}, { locale })}
         </Button>
       </form>
@@ -388,7 +391,7 @@ function TestSendDialogFooter({
   return (
     <DialogFooter>
       <DialogClose asChild>
-        <Button disabled={isExecuting} type="button" variant="secondary">
+        <Button disabled={isExecuting} type="button" variant="secondary" wrap>
           {sent
             ? m.emailCampaignsTestSendDone({}, { locale })
             : m.emailCampaignsTestSendCancel({}, { locale })}
@@ -399,6 +402,7 @@ function TestSendDialogFooter({
           disabled={blocked || isExecuting}
           onClick={onSend}
           type="button"
+          wrap
         >
           {isExecuting
             ? m.emailCampaignsTestSendSubmitting({}, { locale })

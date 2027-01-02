@@ -1,5 +1,8 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { CustomerAccessCodeUnavailable } from "@deskohub/workspace-customer-api";
+import {
+  CustomerAccessCodeUnavailable,
+  CustomerReservationNotFound,
+} from "@deskohub/workspace-customer-api";
 import { RegistryContext } from "@effect/atom-react";
 import { Cause, DateTime, Option } from "effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -7,6 +10,7 @@ import type { NativeStackHeaderProps } from "expo-router";
 import { isValidElement, type ReactElement } from "react";
 import { teamTableSeatsHref } from "../../booking/booking-preselection";
 import { reservationsHref } from "../../booking/booking-routes";
+import { accountAtom } from "../../customer-api/customer-data-runtime";
 import {
   sampleOfficePeopleReservation,
   sampleOrderIds,
@@ -377,6 +381,48 @@ test.each([
         ? m.reservations_access_back_to_booking({}, locale)
         : m.account_section_reservations({}, locale)
     );
+  } finally {
+    router.mockRestore();
+    registry.dispose();
+  }
+});
+
+test("a link to a booking the account doesn't hold leads to its own bookings", () => {
+  const orderId = sampleOrderIds.officePeople;
+  const registry = AtomRegistry.make({
+    initialValues: [
+      Atom.initialValue(
+        reservationAccessAtom(orderId),
+        AsyncResult.failure(Cause.fail(new CustomerReservationNotFound()))
+      ),
+      Atom.initialValue(invitedReservationsAtom, AsyncResult.initial(true)),
+      Atom.initialValue(reservationsListAtom, AsyncResult.initial(true)),
+      Atom.initialValue(accountAtom, AsyncResult.initial(true)),
+    ],
+  });
+  const dismissTo = mock();
+  const router = spyOn(navigation, "useRouter").mockReturnValue({
+    ...navigation.useRouter(),
+    dismissTo,
+  });
+  try {
+    const tree = hostTree(
+      <ReservationAccessScreen orderId={orderId} />,
+      (node: ReactElement) => (
+        <RegistryContext.Provider value={registry}>
+          <AppLocaleProvider locale="en-US">{node}</AppLocaleProvider>
+        </RegistryContext.Provider>
+      )
+    );
+    const [myBookings, contact, ...others] = findAll(tree, "Pressable").filter(
+      (button) => button.props.role === "button"
+    );
+    const press = myBookings?.props.onPress;
+    if (typeof press !== "function") throw new Error("Expected a way on");
+    press();
+    expect(dismissTo).toHaveBeenCalledWith(reservationsHref);
+    expect(contact).toBeDefined();
+    expect(others).toEqual([]);
   } finally {
     router.mockRestore();
     registry.dispose();

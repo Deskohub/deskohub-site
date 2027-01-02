@@ -258,6 +258,7 @@ function GroupEditor({
           ]}
           size="sm"
           value={group.operator}
+          wrap
         />
         <span className="text-navy-blue/60 text-sm">
           {depth === 0
@@ -325,11 +326,12 @@ function GroupEditor({
               type="button"
               variant="secondary"
               size="sm"
+              wrap
               aria-describedby={groupError ? groupErrorId : undefined}
             >
-              <Plus className="size-4" aria-hidden />
+              <Plus className="size-4 shrink-0" aria-hidden />
               {m.emailCampaignsAudienceGroupAddCondition({}, { locale })}
-              <ChevronDown className="size-3.5" aria-hidden />
+              <ChevronDown className="size-3.5 shrink-0" aria-hidden />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -355,9 +357,10 @@ function GroupEditor({
           type="button"
           variant="ghost"
           size="sm"
+          wrap
           onClick={() => add(newNestedGroup(group))}
         >
-          <ListPlus className="size-4" aria-hidden />
+          <ListPlus className="size-4 shrink-0" aria-hidden />
           {m.emailCampaignsAudienceGroupAddGroup({}, { locale })}
         </Button>
       </div>

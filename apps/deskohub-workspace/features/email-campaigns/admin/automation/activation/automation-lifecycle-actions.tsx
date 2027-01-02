@@ -79,20 +79,20 @@ export function AutomationLifecycleActions({
     pause.isExecuting || resume.isExecuting || archive.isExecuting;
 
   return (
-    <div className="flex flex-col items-start gap-2 sm:items-end">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex max-w-full min-w-0 flex-col items-start gap-2 sm:items-end">
+      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
         {showPreviewAndActivate && (
-          <Button asChild size="sm">
+          <Button asChild size="sm" wrap>
             <AdministrationLink href={previewHref}>
-              <Rocket aria-hidden className="size-4" />
+              <Rocket aria-hidden className="size-4 shrink-0" />
               {m.emailAutomationActivationPreviewAndActivate({}, { locale })}
             </AdministrationLink>
           </Button>
         )}
         {showPreviewChanges && (
-          <Button asChild size="sm" variant="secondary">
+          <Button asChild size="sm" variant="secondary" wrap>
             <AdministrationLink href={previewHref}>
-              <Eye aria-hidden className="size-4" />
+              <Eye aria-hidden className="size-4 shrink-0" />
               {m.emailAutomationActivationPreviewChanges({}, { locale })}
             </AdministrationLink>
           </Button>

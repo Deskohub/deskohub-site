@@ -9,6 +9,7 @@ import { AdministrationLocaleSwitcher } from "@/features/administration/administ
 import { m } from "@/features/administration/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { isAdminPassViewsOpen } from "@/features/passes/admin/pass-admin-access.server";
+import { UnsavedChangesProvider } from "@/shared/components/unsaved-changes-guard";
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getRequestLocale();
@@ -33,7 +34,7 @@ export default function AdminLayout({
   readonly modal: ReactNode;
 }) {
   return (
-    <>
+    <UnsavedChangesProvider>
       <AdminShell
         breadcrumb={breadcrumb}
         passesNavigation={{
@@ -57,7 +58,7 @@ export default function AdminLayout({
         {children}
       </AdminShell>
       {modal}
-    </>
+    </UnsavedChangesProvider>
   );
 }
 

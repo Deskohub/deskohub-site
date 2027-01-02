@@ -1382,5 +1382,71 @@
   "emailCampaignsSendingFailureEmailSetupMissing": "E-maily kampaní nie sú v tomto nasadení nastavené. Požiadajte vývojársky tím o kontrolu premenných prostredia pre e-maily kampaní.",
   "emailCampaignsComposerEditPublishedEmail": "Upraviť e-mail v knižnici",
   "emailCampaignsComposerPublishedEmailPurposeMismatch": "Účel tohto e-mailu už nezodpovedá účelu kampane. Účel určuje, či príjemcovia musia mať súhlas s marketingom. Vyberte iný e-mail alebo prepnite na „Napísať v kampani“, uložte a e-mail vyberte znova.",
-  "emailCampaignsComposerPublishedEmailTriggerMismatch": "Tento e-mail používa hodnoty spúšťača, ktoré nezodpovedajú spúšťaču tejto automatizácie. Vyberte zodpovedajúci e-mail alebo upravte tok."
+  "emailCampaignsComposerPublishedEmailTriggerMismatch": "Tento e-mail používa hodnoty spúšťača, ktoré nezodpovedajú spúšťaču tejto automatizácie. Vyberte zodpovedajúci e-mail alebo upravte tok.",
+  "emailCampaignsSendConfirmLoading": "Načítavame údaje o kampani a počet príjemcov…",
+  "emailCampaignsSendConfirmLoadFailed": "Nepodarilo sa načítať aktuálny počet príjemcov. Skúste to znova.",
+  "emailCampaignsSendConfirmSummaryCampaign": "Kampaň",
+  "emailCampaignsSendConfirmSummaryPurpose": "Účel",
+  "emailCampaignsSendConfirmSummaryAudience": "Publikum",
+  "emailCampaignsSendConfirmSummaryLanguages": "Jazyky",
+  "emailCampaignsSendConfirmSummaryRecipients": "Príjemcovia",
+  "emailCampaignsSendConfirmSummaryNone": "Žiadne",
+  "emailCampaignsSendConfirmNoAudience": "Táto kampaň zatiaľ nemá publikum. Pred odoslaním ho vyberte.",
+  "emailCampaignsSendConfirmNoLanguages": "Táto kampaň zatiaľ nemá obsah e-mailu. Napíšte ho alebo vyberte zverejnený e-mail.",
+  "emailCampaignsSendConfirmZeroRecipients": "Toto publikum teraz nezasiahne žiadneho príjemcu, takže kampaň nemožno odoslať.",
+  "emailCampaignsSendConfirmRecipientCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} príjemca",
+        "countPlural=few": "{formattedCount} príjemcovia",
+        "countPlural=many": "{formattedCount} príjemcu",
+        "countPlural=other": "{formattedCount} príjemcov"
+      }
+    }
+  ],
+  "emailCampaignsSendConfirmSubmitWithCount": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Odoslať {formattedCount} príjemcovi",
+        "countPlural=few": "Odoslať {formattedCount} príjemcom",
+        "countPlural=many": "Odoslať {formattedCount} príjemcovi",
+        "countPlural=other": "Odoslať {formattedCount} príjemcom"
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountButton": "Spočítať príjemcov",
+  "emailCampaignsAudienceEditorCounting": "Počítame…",
+  "emailCampaignsAudienceEditorCountResult": [
+    {
+      "declarations": [
+        "input total",
+        "input marketing",
+        "local totalPlural = total: plural",
+        "local formattedTotal = total: number",
+        "local formattedMarketing = marketing: number"
+      ],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "Teraz zasahuje {formattedTotal} osobu ({formattedMarketing} s marketingovým súhlasom).",
+        "totalPlural=few": "Teraz zasahuje {formattedTotal} osoby ({formattedMarketing} s marketingovým súhlasom).",
+        "totalPlural=many": "Teraz zasahuje {formattedTotal} osoby ({formattedMarketing} s marketingovým súhlasom).",
+        "totalPlural=other": "Teraz zasahuje {formattedTotal} osôb ({formattedMarketing} s marketingovým súhlasom)."
+      }
+    }
+  ],
+  "emailCampaignsAudienceEditorCountStale": "Podmienky sa zmenili. Pre aktuálny počet ich spočítajte znova.",
+  "emailCampaignsAudienceEditorCountFailed": "Nepodarilo sa spočítať príjemcov. Skúste to znova.",
+  "emailCampaignsSendConfirmRecipientsChanged": "Počet príjemcov sa pred odoslaním zmenil. Skontrolujte aktuálny počet a odoslanie potvrďte znova."
 }

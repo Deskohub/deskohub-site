@@ -53,7 +53,10 @@ import {
 } from "@deskohub/workspace-email-body/features/email-campaigns/recipient-locale";
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { Effect, Option, Result, Schema } from "effect";
-import { resolveEmailDocumentLocale } from "../../emails/email-content-locale";
+import {
+  onceEmailContentLocale,
+  resolveEmailDocumentLocale,
+} from "../../emails/email-content-locale";
 import {
   hashCampaignContent,
   hashCampaignEmailVersion,
@@ -228,6 +231,29 @@ export const writtenCampaignContent = (
         )
       )
   ).pipe(Option.map((entries) => Object.fromEntries(entries)));
+};
+
+/**
+ * Whether a one-off campaign can deliver to a recipient of `recipientLocale`.
+ * Written campaigns and operational library publications fall back to another
+ * published language; personalized marketing publications deliver only in
+ * languages they were actually published in.
+ */
+export const isOnceCampaignLanguageEligible = (
+  publication: Pick<CampaignEmailPublication, "document"> | undefined,
+  recipientLocale: Locale
+): boolean => {
+  if (
+    publication === undefined ||
+    Option.isSome(writtenCampaignContent(publication.document))
+  ) {
+    return true;
+  }
+  const contentLocale = onceEmailContentLocale(
+    publication.document,
+    recipientLocale
+  );
+  return Object.hasOwn(publication.document.translations, contentLocale);
 };
 
 /**

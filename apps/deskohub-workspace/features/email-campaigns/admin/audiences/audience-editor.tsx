@@ -1,10 +1,10 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
-import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { get, useForm, useWatch } from "react-hook-form";
+import { useRef, useState } from "react";
+import { get, useForm, useFormState, useWatch } from "react-hook-form";
 import { AdministrationLink as Link } from "@/features/administration/admin-link";
 import {
   administrationHref,
@@ -17,6 +17,7 @@ import {
 import { ConfirmDialog } from "@/features/administration/confirm-dialog";
 import { m } from "@/features/administration/i18n";
 import { AdministrationAlert } from "@/features/administration/notice";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import type { Locale } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -45,6 +46,7 @@ import {
 } from "./audience-contracts";
 import {
   audienceArchiveFailureCopy,
+  audienceCountFailureCopy,
   audienceDeleteFailureCopy,
   audienceSaveFailureCopy,
   audienceUnarchiveFailureCopy,
@@ -81,6 +83,7 @@ export function AudienceEditorPage({
   readonly lookups?: AudienceValueLookups;
 }) {
   const locale = useRouteLocale();
+  const [deleted, setDeleted] = useState(false);
   return (
     <AdministrationPage>
       <AdministrationPageHeader
@@ -99,7 +102,10 @@ export function AudienceEditorPage({
               ) : (
                 <ArchiveAudienceControl audienceId={audience.id} />
               )}
-              <DeleteAudienceControl audienceId={audience.id} />
+              <DeleteAudienceControl
+                audienceId={audience.id}
+                onDeleted={() => setDeleted(true)}
+              />
             </div>
           ) : null
         }
@@ -109,7 +115,7 @@ export function AudienceEditorPage({
           {m.emailCampaignsAudienceEditorArchivedNotice({}, { locale })}
         </AdministrationAlert>
       ) : null}
-      <AudienceForm audience={audience} lookups={lookups} />
+      <AudienceForm audience={audience} deleted={deleted} lookups={lookups} />
     </AdministrationPage>
   );
 }
@@ -125,34 +131,58 @@ const audienceFormDefaults = (audience: AudienceEditorData | undefined) =>
 
 function AudienceForm({
   audience,
+  deleted,
   lookups,
 }: {
   readonly audience: AudienceEditorData | undefined;
+  readonly deleted: boolean;
   readonly lookups: AudienceValueLookups;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [created, setCreated] = useState(false);
   const form = useForm({
     defaultValues: audienceFormDefaults(audience),
     mode: "onSubmit",
     reValidateMode: "onChange",
     resolver: effectSchemaResolver(createAudienceFormSchema(locale)),
   });
+  const formRef = useRef<HTMLFormElement>(null);
   const filter = useWatch({ control: form.control, name: "filter" });
+  const { isDirty } = useFormState({ control: form.control });
+  useAdminUnsavedChanges({
+    dirty: isDirty,
+    enabled: !created && !deleted,
+    formRef,
+    onDiscard: () => {
+      form.reset();
+      setFeedback(null);
+    },
+  });
 
   const showSaveFailure = (message: string) =>
     setFeedback({ kind: "error", message });
   const create = useCampaignOperation("createCampaignAudience", {
     failureCopy: audienceSaveFailureCopy,
-    onSuccess: (created) =>
-      router.push(localizeAdministrationHref(audienceHref(created.id), locale)),
+    onSuccess: (createdAudience, { audience: submitted }) => {
+      setCreated(true);
+      form.reset({
+        title: submitted.title,
+        filter: submitted.filter,
+      });
+      router.push(
+        localizeAdministrationHref(audienceHref(createdAudience.id), locale)
+      );
+    },
     onFailure: showSaveFailure,
   });
   const update = useCampaignOperation("updateCampaignAudience", {
     failureCopy: audienceSaveFailureCopy,
     onSuccess: (_updated, { title, filter }) => {
-      form.reset({ title, filter });
+      // Rebase defaults onto the submitted snapshot while retaining live edits
+      // typed while the save was in flight so newer changes stay unsaved.
+      form.reset({ title, filter }, { keepValues: true });
       setFeedback({
         kind: "success",
         message: m.emailCampaignsAudienceEditorSaved({}, { locale }),
@@ -161,6 +191,7 @@ function AudienceForm({
     },
     onFailure: showSaveFailure,
   });
+  const creationLocked = !audience && (create.isExecuting || created);
   const isExecuting = create.isExecuting || update.isExecuting;
 
   const submitLabel = audience
@@ -172,9 +203,14 @@ function AudienceForm({
   return (
     <Form {...form}>
       <form
+        ref={formRef}
         noValidate
         className="space-y-6"
+        // Creating navigates to the new audience's page, which would drop
+        // edits made meanwhile, so the form waits through navigation.
+        inert={creationLocked}
         onSubmit={form.handleSubmit((values) => {
+          if (creationLocked) return;
           setFeedback(null);
           if (audience) update.execute({ audienceId: audience.id, ...values });
           else {
@@ -197,6 +233,10 @@ function AudienceForm({
                 <FormControl>
                   <Input
                     {...field}
+                    disabled={creationLocked}
+                    onChange={(event) => {
+                      if (!creationLocked) field.onChange(event);
+                    }}
                     placeholder={m.emailCampaignsAudienceEditorTitlePlaceholder(
                       {},
                       { locale }
@@ -225,29 +265,34 @@ function AudienceForm({
             render={({ field }) => (
               <AudienceFilterBuilder
                 value={asRootGroup(field.value)}
-                onChange={field.onChange}
+                onChange={(next) => {
+                  if (!creationLocked) field.onChange(next);
+                }}
                 path="filter"
                 errorAt={errorAt}
                 lookups={lookups}
               />
             )}
           />
-          <AudienceFilterSummary filter={filter} lookups={lookups} />
+          <AudienceFilterSummary
+            filter={filter}
+            lookups={lookups}
+            onValidateFilter={() => form.trigger("filter")}
+          />
         </section>
 
         <AudienceFormFeedback feedback={feedback} />
 
-        <div className="flex items-center justify-end gap-3 border-navy-blue/10 border-t pt-5">
-          <Button asChild variant="ghost">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-navy-blue/10 border-t pt-5">
+          <Button asChild variant="ghost" wrap>
             <Link href={audienceListHref}>
               {m.emailCampaignsAudienceEditorCancel({}, { locale })}
             </Link>
           </Button>
           <Button
             type="submit"
-            disabled={
-              isExecuting || (audience !== undefined && !form.formState.isDirty)
-            }
+            wrap
+            disabled={isExecuting || (audience !== undefined && !isDirty)}
           >
             {isExecuting
               ? m.emailCampaignsAudienceEditorSaving({}, { locale })
@@ -259,34 +304,113 @@ function AudienceForm({
   );
 }
 
-/** What the filter reaches, and which content a one-locale audience needs. */
+type CountResult = {
+  readonly filterKey: string;
+  readonly totalRecipients: number;
+  readonly marketingRecipients: number;
+};
+
+/** What the filter reaches, an on-demand count without listing people, and which content a one-locale audience needs. */
 function AudienceFilterSummary({
   filter,
   lookups,
+  onValidateFilter,
 }: {
   readonly filter: AudienceFilter;
   readonly lookups: AudienceValueLookups;
+  readonly onValidateFilter: () => Promise<boolean>;
 }) {
   const locale = useRouteLocale();
   const singleLocale = audienceSingleLocale(filter);
+  const currentFilterKey = JSON.stringify(filter);
+  const [countResult, setCountResult] = useState<CountResult | null>(null);
+  const [countError, setCountError] = useState<string | null>(null);
+  const count = useCampaignOperation("countCampaignAudienceRecipients", {
+    failureCopy: audienceCountFailureCopy,
+    onSuccess: (output, input) => {
+      setCountError(null);
+      setCountResult({
+        filterKey: JSON.stringify(input.filter),
+        totalRecipients: output.totalRecipients,
+        marketingRecipients: output.marketingRecipients,
+      });
+    },
+    onFailure: (message) => {
+      setCountResult(null);
+      setCountError(message);
+    },
+  });
+
+  const handleCount = async () => {
+    setCountError(null);
+    const valid = await onValidateFilter();
+    if (!valid) return;
+    count.execute({ filter });
+  };
+
+  const countIsStale =
+    countResult !== null && countResult.filterKey !== currentFilterKey;
+
   return (
-    <div className="rounded-lg bg-navy-blue/[0.04] px-4 py-3">
-      <p className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow">
-        {m.emailCampaignsAudienceEditorSummaryHeading({}, { locale })}
-      </p>
-      <p className="mt-1 text-sm leading-6">
-        {m.emailCampaignsAudienceEditorSummary(
-          {
-            summary: describeAudienceFilter(filter, locale, lookups),
-          },
-          { locale }
-        )}
-      </p>
-      {singleLocale ? (
-        <p className="mt-1 text-navy-blue/62 text-sm">
-          {singleLocaleNotes[singleLocale]({}, { locale })}
+    <div className="space-y-3 rounded-lg bg-navy-blue/[0.04] px-4 py-3">
+      <div>
+        <p className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow">
+          {m.emailCampaignsAudienceEditorSummaryHeading({}, { locale })}
         </p>
-      ) : null}
+        <p className="mt-1 text-sm leading-6">
+          {m.emailCampaignsAudienceEditorSummary(
+            {
+              summary: describeAudienceFilter(filter, locale, lookups),
+            },
+            { locale }
+          )}
+        </p>
+        {singleLocale ? (
+          <p className="mt-1 text-navy-blue/62 text-sm">
+            {singleLocaleNotes[singleLocale]({}, { locale })}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-3 border-navy-blue/10 border-t pt-3">
+        <Button
+          disabled={count.isExecuting}
+          onClick={() => void handleCount()}
+          size="sm"
+          type="button"
+          variant="secondary"
+          wrap
+        >
+          <Users aria-hidden className="size-4 shrink-0" />
+          {count.isExecuting
+            ? m.emailCampaignsAudienceEditorCounting({}, { locale })
+            : m.emailCampaignsAudienceEditorCountButton({}, { locale })}
+        </Button>
+        <div aria-live="polite" className="min-w-0 text-sm">
+          {countResult !== null && (
+            <p className="font-medium text-navy-blue" role="status">
+              {m.emailCampaignsAudienceEditorCountResult(
+                {
+                  total: countResult.totalRecipients,
+                  marketing: countResult.marketingRecipients,
+                },
+                { locale }
+              )}
+            </p>
+          )}
+          {countIsStale && (
+            <p className="text-navy-blue/60 text-xs">
+              {m.emailCampaignsAudienceEditorCountStale({}, { locale })}
+            </p>
+          )}
+        </div>
+        <div role="alert" className="w-full empty:hidden">
+          {countError && (
+            <p className="font-medium text-burned-orange-ink text-sm">
+              {countError}
+            </p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -402,8 +526,10 @@ function UnarchiveAudienceControl({
 
 function DeleteAudienceControl({
   audienceId,
+  onDeleted,
 }: {
   readonly audienceId: CampaignAudienceId;
+  readonly onDeleted: () => void;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
@@ -413,8 +539,10 @@ function DeleteAudienceControl({
     "deleteCampaignAudience",
     {
       failureCopy: audienceDeleteFailureCopy,
-      onSuccess: () =>
-        router.push(localizeAdministrationHref(audienceListHref, locale)),
+      onSuccess: () => {
+        onDeleted();
+        router.push(localizeAdministrationHref(audienceListHref, locale));
+      },
       onFailure: setError,
     }
   );
@@ -427,8 +555,8 @@ function DeleteAudienceControl({
         setError(null);
       }}
       trigger={
-        <Button type="button" variant="ghost" size="sm">
-          <Trash2 className="size-4" aria-hidden />
+        <Button type="button" variant="ghost" size="sm" wrap>
+          <Trash2 className="size-4 shrink-0" aria-hidden />
           {m.emailCampaignsAudienceDelete({}, { locale })}
         </Button>
       }

@@ -262,6 +262,20 @@ export class CampaignNoRecipients extends Data.TaggedError(
   readonly campaignId: CampaignId;
 }> {}
 
+/**
+ * The campaign's content, audience, or eligible recipients changed after the
+ * operator previewed them. Nothing was frozen or sent.
+ */
+export class CampaignRecipientsChanged extends Data.TaggedError(
+  "CampaignRecipientsChanged"
+)<{
+  readonly campaignId: CampaignId;
+  readonly recipientCount: number;
+}> {
+  /** Stable across transports, so clients can refresh and ask again. */
+  static readonly code = "recipients-changed";
+}
+
 /** The email provider didn't accept a campaign test email. */
 export class CampaignEmailDeliveryFailed extends Data.TaggedError(
   "CampaignEmailDeliveryFailed"

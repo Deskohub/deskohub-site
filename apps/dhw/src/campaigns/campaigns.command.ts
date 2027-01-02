@@ -476,7 +476,22 @@ const formatRecipientPreview = (
   preview: AdministrationCampaignRecipientPreviewType
 ) =>
   [
-    `Recipients: ${preview.recipients.length}`,
+    ...(preview.campaignTitle === null
+      ? []
+      : [
+          `Campaign: ${preview.campaignTitle}${
+            preview.campaignPurpose === null
+              ? ""
+              : ` (${preview.campaignPurpose})`
+          }`,
+        ]),
+    ...(preview.audienceTitle === null
+      ? []
+      : [`Audience: ${preview.audienceTitle}`]),
+    ...(preview.locales.length === 0
+      ? []
+      : [`Languages: ${preview.locales.join(", ")}`]),
+    `Recipients: ${preview.totalRecipients ?? preview.recipients.length}`,
     ...preview.recipients.map((recipient) =>
       [recipient.customerId, recipient.locale, recipient.email].join("\t")
     ),
@@ -492,6 +507,9 @@ const formatRecipientPreview = (
         `skips ${duplicate.duplicateCustomerIds.join(",")}`,
       ].join("\t")
     ),
+    ...(preview.previewToken === null
+      ? []
+      : [`Preview token: ${preview.previewToken}`]),
   ].join("\n");
 
 const campaignsSettingsCommand = Command.make("settings", {}, () =>
@@ -555,39 +573,109 @@ const campaignsSendCommand = Command.make(
     code: Flag.String("code").pipe(
       Flag.withDescription("Confirmation code from the latest test email")
     ),
+    previewToken: Flag.String("preview-token").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Opaque token from dhw campaigns recipients to verify recipients have not changed before sending. With --yes and no --preview-token, recipient changes are not compared."
+      )
+    ),
     yes: confirmationFlag,
   },
-  ({ campaignId, code, yes }) =>
+  ({ campaignId, code, previewToken, yes }) =>
     runAuthenticatedCommand((api, accessToken, json) =>
       Effect.gen(function* () {
         const confirmationCode = yield* requireText("code", code);
+        const suppliedPreviewToken = Option.isSome(previewToken)
+          ? yield* requireText("preview-token", previewToken.value)
+          : undefined;
+        let confirmedPreviewToken = suppliedPreviewToken;
         if (!yes) {
-          const campaign = yield* api.getCampaign(accessToken, campaignId);
+          const preview = yield* api.previewCampaignRecipients(
+            accessToken,
+            campaignId
+          );
+          const count = preview.totalRecipients ?? preview.recipients.length;
+          if (
+            suppliedPreviewToken !== undefined &&
+            preview.previewToken !== null &&
+            suppliedPreviewToken !== preview.previewToken
+          ) {
+            return yield* new InvalidMutationInputError({
+              message: `The supplied --preview-token does not match the current recipient preview (${count} ${count === 1 ? "recipient" : "recipients"}). Re-run without --preview-token to confirm the current preview, or pass the fresh token from dhw campaigns recipients ${campaignId}.`,
+            });
+          }
+          // Fall back to separate reads only when talking to an older server
+          // whose recipient preview predates campaignTitle/campaignPurpose.
+          const legacyCampaign =
+            preview.campaignTitle === null || preview.campaignPurpose === null
+              ? yield* api.getCampaign(accessToken, campaignId)
+              : null;
+          const campaignTitle =
+            preview.campaignTitle ?? legacyCampaign?.title ?? campaignId;
+          const campaignPurpose =
+            preview.campaignPurpose ?? legacyCampaign?.purpose ?? "marketing";
+          if (count === 0) {
+            return yield* new InvalidMutationInputError({
+              message: `Campaign "${campaignTitle}" (${campaignId}) reaches 0 recipients right now, so nothing can be sent.`,
+            });
+          }
+          const audienceTitle =
+            preview.audienceTitle ??
+            (legacyCampaign?.audienceId
+              ? (yield* api.getCampaignAudience(
+                  accessToken,
+                  legacyCampaign.audienceId
+                )).title
+              : null);
+          const locales =
+            preview.locales.length > 0
+              ? preview.locales
+              : (legacyCampaign?.locales ?? []);
           const confirmed = yield* confirmChange(
             "campaigns.sendCampaign",
             yes,
             json,
-            `Send campaign "${campaign.title}" (${campaign.id}) to its audience now? This cannot be undone.`
+            `Send ${campaignPurpose} campaign "${campaignTitle}" (${campaignId}) to ${count} ${count === 1 ? "recipient" : "recipients"} (audience: ${audienceTitle ?? "None"}, languages: ${locales.join(", ") || "None"})? This cannot be undone.`
           );
           if (!confirmed) {
             yield* reportCancellation(json);
             return;
           }
+          confirmedPreviewToken = preview.previewToken ?? suppliedPreviewToken;
         }
         const result = yield* api.sendCampaign(accessToken, campaignId, {
           confirmationCode,
+          ...(confirmedPreviewToken !== undefined && {
+            confirmedPreviewToken,
+          }),
         });
+        if (json) {
+          if (yes && confirmedPreviewToken === undefined) {
+            yield* Console.error(
+              "Warning: sent with --yes and without --preview-token; recipient changes since preview were not compared."
+            );
+          }
+          yield* Console.log(JSON.stringify(result));
+          return;
+        }
         yield* Console.log(
-          json
-            ? JSON.stringify(result)
-            : [
-                `Sending campaign ${campaignId} to ${result.recipientCount} recipients (send ${result.sendId}).`,
-                `Follow progress with: dhw campaigns status ${campaignId}`,
-              ].join("\n")
+          [
+            ...(yes && confirmedPreviewToken === undefined
+              ? [
+                  "Note: sent with --yes and without --preview-token; recipient changes since preview were not compared.",
+                ]
+              : []),
+            `Sending campaign ${campaignId} to ${result.recipientCount} recipients (send ${result.sendId}).`,
+            `Follow progress with: dhw campaigns status ${campaignId}`,
+          ].join("\n")
         );
       })
     )
-).pipe(Command.withDescription("Send a campaign to its audience"));
+).pipe(
+  Command.withDescription(
+    "Send a campaign to its audience (with --yes and no --preview-token, recipient changes are not compared)"
+  )
+);
 
 const campaignsRetryCommand = Command.make(
   "retry",

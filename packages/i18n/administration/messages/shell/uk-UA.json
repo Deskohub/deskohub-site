@@ -56,5 +56,6 @@
   "shellBreadcrumbCampaignEmail": "Лист",
   "shellBreadcrumbCampaignPreview": "Перегляд і активація",
   "shellBreadcrumbCampaignRuns": "Журнал виконань",
-  "shellBreadcrumbCampaignRun": "Виконання"
+  "shellBreadcrumbCampaignRun": "Виконання",
+  "shellUnsavedChangesLeaveConfirm": "У вас є незбережені зміни. Залишити цю сторінку та скасувати їх?"
 }

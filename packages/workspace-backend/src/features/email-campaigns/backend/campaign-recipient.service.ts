@@ -77,6 +77,17 @@ type CampaignRecipientQuery = {
   readonly scope?: AudienceScope;
   readonly context?: AudienceEvaluationContext;
   readonly facts?: AudienceFactSource;
+  /**
+   * Optional per-recipient language gate applied before profile lookup and
+   * mailbox deduplication (for personalized marketing publications that skip
+   * recipients whose language was not published).
+   */
+  readonly eligibleLocale?: (locale: Locale) => boolean;
+};
+
+export type CampaignRecipientPurposeCounts = {
+  readonly totalRecipients: number;
+  readonly marketingRecipients: number;
 };
 
 export interface ICampaignRecipientService {
@@ -90,10 +101,21 @@ export interface ICampaignRecipientService {
     CampaignRecipientResolution,
     CampaignRecipientResolutionError
   >;
+  /**
+   * Counts reachable operational and marketing-consented recipients from one
+   * candidate load, one fact resolution, and one Dotypos profile read.
+   */
+  readonly countByPurpose: (input: {
+    readonly filter: AudienceFilter;
+  }) => Effect.Effect<
+    CampaignRecipientPurposeCounts,
+    CampaignRecipientResolutionError
+  >;
 }
 
 type Candidate = AudienceCandidate & {
   readonly latestReservationAt: Temporal.Instant | null;
+  readonly hasActiveMarketingConsent: boolean;
 };
 
 type EligibleRecipient = CampaignRecipient & Candidate;
@@ -115,6 +137,7 @@ export class CampaignRecipientService extends Context.Service<
           scope = AudienceScope.All(),
           context,
           facts,
+          eligibleLocale,
         }: CampaignRecipientQuery) =>
           Effect.Do.pipe(
             Effect.bind("candidates", () =>
@@ -147,7 +170,13 @@ export class CampaignRecipientService extends Context.Service<
               })
             ),
             Effect.let("localMatches", ({ candidates, context, facts }) =>
-              selectLocalMatches({ candidates, filter, context, facts })
+              selectLocalMatches({
+                candidates,
+                filter,
+                context,
+                facts,
+                eligibleLocale,
+              })
             ),
             Effect.bind("profiles", ({ localMatches }) =>
               audienceFacts.profiles({
@@ -167,6 +196,59 @@ export class CampaignRecipientService extends Context.Service<
               })
             ),
             Effect.withSpan("CampaignRecipientService.resolve")
+          ),
+        countByPurpose: ({ filter }: { readonly filter: AudienceFilter }) =>
+          Effect.Do.pipe(
+            Effect.bind("candidates", () =>
+              candidates
+                .listCandidates({ purpose: "operational" })
+                .pipe(
+                  Effect.mapError(CampaignRecipientResolutionError.database)
+                )
+            ),
+            Effect.bind("context", () =>
+              currentInstant.pipe(Effect.map(audienceEvaluationAt))
+            ),
+            Effect.bind("facts", ({ context }) =>
+              audienceFacts.resolve({
+                filter,
+                contexts: [context],
+                scope: AudienceScope.All(),
+              })
+            ),
+            Effect.let("localMatches", ({ candidates, context, facts }) =>
+              selectLocalMatches({ candidates, filter, context, facts })
+            ),
+            Effect.bind("profiles", ({ localMatches }) =>
+              audienceFacts.profiles({
+                customers: localMatches.map(
+                  ({ dotyposCustomerId }) => dotyposCustomerId
+                ),
+              })
+            ),
+            Effect.map(({ localMatches, profiles, context, facts }) => {
+              const operational = classifyRecipients({
+                localMatches,
+                profiles,
+                filter,
+                context,
+                facts,
+              });
+              const marketing = classifyRecipients({
+                localMatches: localMatches.filter(
+                  ({ hasActiveMarketingConsent }) => hasActiveMarketingConsent
+                ),
+                profiles,
+                filter,
+                context,
+                facts,
+              });
+              return {
+                totalRecipients: operational.recipients.length,
+                marketingRecipients: marketing.recipients.length,
+              };
+            }),
+            Effect.withSpan("CampaignRecipientService.countByPurpose")
           ),
       } satisfies ICampaignRecipientService;
     })
@@ -200,18 +282,23 @@ export class CampaignRecipientService extends Context.Service<
         ),
         Layer.provide(database)
       );
+      const withRecipients = <A>(
+        read: (
+          service: ICampaignRecipientService
+        ) => Effect.Effect<A, CampaignRecipientResolutionError>
+      ) =>
+        CampaignRecipientService.use(read).pipe(
+          Effect.provide(recipients),
+          Effect.mapError((cause) =>
+            cause instanceof CampaignRecipientResolutionError
+              ? cause
+              : CampaignRecipientResolutionError.dotypos(cause)
+          )
+        );
       return {
-        resolve: (input) =>
-          CampaignRecipientService.use((service) =>
-            service.resolve(input)
-          ).pipe(
-            Effect.provide(recipients),
-            Effect.mapError((cause) =>
-              cause instanceof CampaignRecipientResolutionError
-                ? cause
-                : CampaignRecipientResolutionError.dotypos(cause)
-            )
-          ),
+        resolve: (input) => withRecipients((service) => service.resolve(input)),
+        countByPurpose: (input) =>
+          withRecipients((service) => service.countByPurpose(input)),
       } satisfies ICampaignRecipientService;
     })
   ).pipe(Layer.provide(WorkspaceDatabase.Default));
@@ -222,6 +309,7 @@ const toCandidate = (facts: CampaignCandidateFacts): Candidate => ({
   hasAccount: facts.hasAccount,
   latestReservationAt: facts.latestReservationAt,
   locale: resolveRecipientLocale(facts),
+  hasActiveMarketingConsent: facts.hasActiveMarketingConsent,
 });
 
 type Evaluation = {
@@ -230,15 +318,20 @@ type Evaluation = {
   readonly facts: AudienceFacts;
 };
 
-/** Drops candidates the local conditions already rule out. */
+/** Drops candidates the local conditions or language gate already rule out. */
 const selectLocalMatches = ({
   candidates,
   filter,
   context,
   facts,
-}: Evaluation & { readonly candidates: readonly CampaignCandidateFacts[] }) =>
+  eligibleLocale,
+}: Evaluation & {
+  readonly candidates: readonly CampaignCandidateFacts[];
+  readonly eligibleLocale?: ((locale: Locale) => boolean) | undefined;
+}) =>
   candidates.map(toCandidate).filter(
     (candidate) =>
+      (eligibleLocale === undefined || eligibleLocale(candidate.locale)) &&
       evaluateAudienceFilter({
         filter,
         context,

@@ -12,6 +12,7 @@ import { get, useController, useForm } from "react-hook-form";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
+import { useAdminUnsavedChanges } from "@/features/administration/use-admin-unsaved-changes";
 import { Button } from "@/shared/components/ui/button";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
@@ -103,6 +104,18 @@ export function AutomationFlowBuilder({
       onExcessProperty: "error",
     }),
   });
+  const formRef = useRef<HTMLFormElement>(null);
+  const discardFlow = () => {
+    form.reset();
+    setSaveFailure(null);
+    setRevision((current) => current + 1);
+  };
+  useAdminUnsavedChanges({
+    dirty: form.formState.isDirty,
+    enabled: !readOnly,
+    formRef,
+    onDiscard: discardFlow,
+  });
   const { field: triggerField } = useController({
     control: form.control,
     name: "trigger",
@@ -158,6 +171,7 @@ export function AutomationFlowBuilder({
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="@container"
       onSubmit={form.handleSubmit(({ trigger: chosen, steps: flowSteps }) => {
@@ -178,9 +192,8 @@ export function AutomationFlowBuilder({
         saving={save.isExecuting}
         error={toolbarError}
         onDiscard={() => {
-          form.reset();
-          setSaveFailure(null);
-          setRevision((current) => current + 1);
+          formRef.current?.reset();
+          discardFlow();
         }}
       />
       {/* Locked while saving: the saved flow replaces the form's values. */}

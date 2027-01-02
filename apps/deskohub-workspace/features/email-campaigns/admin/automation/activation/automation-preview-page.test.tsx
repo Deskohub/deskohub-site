@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 import assert from "node:assert/strict";
 import {
+  type AdministrationCampaignDetail,
   type AutomationDetail,
   type AutomationDryRun,
   AutomationPreviewId,
@@ -70,13 +71,16 @@ const label = {
   runAgain: m.emailAutomationActivationRunAgain({}, { locale }),
 };
 
-const renderPage = async (automation: AutomationDetail) =>
+const renderPage = async (
+  automation: AutomationDetail,
+  campaign: AdministrationCampaignDetail = automatedCampaignFixture()
+) =>
   render(
     <RouteLocaleProvider locale={locale}>
       {
         await AutomationPreviewPage({
           automated: {
-            campaign: automatedCampaignFixture(),
+            campaign,
             automation,
           },
         })
@@ -546,5 +550,136 @@ describe("AutomationPreviewPage activation gate", () => {
 
     expect(shown.activate?.hasAttribute("disabled")).toBe(false);
     expect(shown.runAgain).not.toBeNull();
+  });
+
+  test("shows what to fix on an installed draft without offering a dry run or announcing it as ready", async () => {
+    const preview = await previewScope.open();
+    const view = await preview.run(
+      `/${locale}/admin/email-campaigns/${fixtureCampaignId}/preview`,
+      () =>
+        renderPage(
+          automationDetailFixture({
+            activation: ready,
+            readinessBlockers: [
+              {
+                code: "missing-email",
+                section: "email",
+                message: "Write the email.",
+              },
+            ],
+          })
+        )
+    );
+
+    expect(view.getByRole("status").textContent).toBe("");
+    expect(
+      view
+        .getByRole("link", {
+          name: new RegExp(
+            m.emailAutomationActivationMissingEmail({}, { locale })
+          ),
+        })
+        .getAttribute("href")
+    ).toBe(`/${locale}/admin/email-campaigns/${fixtureCampaignId}/email`);
+    expect(view.queryAllByRole("button")).toEqual([]);
+  });
+
+  test("renders server readiness blockers with tab links and disables Run dry run", async () => {
+    const view = await renderPage(
+      automationDetailFixture({
+        flow: null,
+        trigger: null,
+        readinessBlockers: [
+          {
+            code: "missing-flow",
+            section: "flow",
+            message: "Save a flow.",
+          },
+          {
+            code: "missing-audience",
+            section: "email",
+            message: "Select an audience.",
+          },
+          {
+            code: "missing-email",
+            section: "email",
+            message: "Write the email.",
+          },
+        ],
+      })
+    );
+
+    const links = view.getAllByRole("link");
+    const hrefs = links.map((link) => link.getAttribute("href"));
+    expect(hrefs).toContain(
+      `/en-US/admin/email-campaigns/${fixtureCampaignId}`
+    );
+    expect(hrefs).toContain(
+      `/en-US/admin/email-campaigns/${fixtureCampaignId}/email`
+    );
+    expect(
+      view.getByText(
+        new RegExp(m.emailAutomationActivationMissingFlow({}, { locale }))
+      )
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        new RegExp(m.emailAutomationActivationMissingAudience({}, { locale }))
+      )
+    ).toBeTruthy();
+    expect(
+      view.getByText(
+        new RegExp(m.emailAutomationActivationMissingEmail({}, { locale }))
+      )
+    ).toBeTruthy();
+    expect(controls(view).run?.hasAttribute("disabled")).toBe(true);
+  });
+
+  test("shows no checklist and enables Run dry run when server reports no readiness blockers", async () => {
+    const view = await renderPage(
+      automationDetailFixture({ readinessBlockers: [] })
+    );
+
+    expect(
+      view.queryByText(
+        m.emailAutomationActivationChecklistHeading({}, { locale })
+      )
+    ).toBeNull();
+    expect(controls(view).run?.hasAttribute("disabled")).toBe(false);
+  });
+
+  test("shows closed pass-reminder blocker and disables Activate even when an older dry run is Ready", async () => {
+    const view = await renderPage(
+      automationDetailFixture({
+        activation: ready,
+        trigger: { kind: "entry-pack-expiring", frequency: null },
+        readinessBlockers: [
+          {
+            code: "pass-reminders-unavailable",
+            section: "flow",
+            message: "Pass reminder triggers are unavailable.",
+          },
+          {
+            code: "synthetic-future-blocker",
+            section: "email",
+            message: "Future server blocker message.",
+          },
+        ],
+      })
+    );
+
+    expect(
+      view.getByText(
+        new RegExp(
+          m.emailAutomationActivationPassRemindersUnavailable({}, { locale })
+        )
+      )
+    ).toBeTruthy();
+    expect(view.getByText(/Future server blocker message\./)).toBeTruthy();
+    expect(
+      view.queryByText(m.emailAutomationActivationReady({}, { locale }))
+    ).toBeNull();
+    expect(controls(view).activate?.hasAttribute("disabled")).toBe(true);
+    expect(controls(view).runAgain?.hasAttribute("disabled")).toBe(true);
   });
 });
