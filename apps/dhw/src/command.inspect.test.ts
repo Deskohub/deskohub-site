@@ -207,7 +207,12 @@ describe("dhw reservations", () => {
         listReservations: reservations,
       })
     ).rejects.toMatchObject({
-      message: expect.stringContaining('"not-a-date"'),
+      _tag: "ShowHelp",
+      errors: [
+        expect.objectContaining({
+          message: expect.stringContaining('"not-a-date"'),
+        }),
+      ],
     });
   });
 

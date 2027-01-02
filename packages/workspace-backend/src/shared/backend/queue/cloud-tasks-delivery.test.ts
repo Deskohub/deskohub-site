@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
+import { fioPollTopic } from "../../../features/checkout/backend/fio/fio-poll-queue";
+import { campaignSendTopic } from "../../../features/email-campaigns/backend/campaign-send-queue.service";
 import { deliverCloudTask } from "./cloud-tasks-delivery";
 import type {
   QueueDelivery,
@@ -62,6 +64,30 @@ test("acknowledges a body that is not JSON without running the consumer", async 
   expect(result.body).toEqual({ status: "invalid" });
   expect(result.seen).toEqual([]);
 });
+
+test.each([
+  [
+    "windowDays",
+    fioPollTopic.topic,
+    fioPollTopic.consume(() => Effect.die("handled")),
+    `{"accountKey":"${"a".repeat(64)}","deliveryId":"${crypto.randomUUID()}","windowDays":1e400}`,
+  ],
+  [
+    "deliveryAttempt",
+    campaignSendTopic.topic,
+    campaignSendTopic.consume(() => Effect.die("handled")),
+    `{"sendId":"${crypto.randomUUID()}","deliveryAttempt":1e400}`,
+  ],
+])(
+  "acknowledges a message whose %s is too large to be finite without handling it",
+  async (_field, topic, consume, body) => {
+    const response = await Effect.runPromise(
+      deliverCloudTask(taskRequest(body), topic, consume, "durable")
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "invalid" });
+  }
+);
 
 test("answers a retryable failure with a server error", async () => {
   const result = await deliver("{}", {
