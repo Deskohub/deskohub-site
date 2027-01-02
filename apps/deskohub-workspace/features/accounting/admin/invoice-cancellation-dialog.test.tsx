@@ -573,4 +573,218 @@ describe("InvoiceCancellation", () => {
       eventDate: "2026-12-21",
     });
   });
+
+  const creditablePreview = (
+    amounts: {
+      readonly remainingAmount?: string;
+      readonly suggestedCreditAmount?: string | null;
+    } = {}
+  ): InvoiceCancellationPreview => ({
+    ...livePreview({ sent: false, reservation: false }),
+    total: "1500.50",
+    currency: "CZK",
+    creditedAmount: "0.00",
+    remainingAmount: "1500.50",
+    partialCreditAllowed: true,
+    suggestedCreditAmount: null,
+    ...amounts,
+  });
+
+  const choosePartialCredit = (dialog: ReturnType<typeof within>) =>
+    fireEvent.click(
+      dialog.getByRole("button", {
+        name: m.accountingInvoiceCreditModePartial({}, { locale }),
+      })
+    );
+
+  const creditAmountInput = (dialog: ReturnType<typeof within>) => {
+    const input = dialog.getByLabelText(
+      m.accountingInvoiceCreditAmountLabel({ currency: "CZK" }, { locale })
+    );
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error("Expected partial credit amount input");
+    }
+    return input;
+  };
+
+  const typeCreditAmount = (dialog: ReturnType<typeof within>, value: string) =>
+    fireEvent.change(creditAmountInput(dialog), { target: { value } });
+
+  /** The button that acts, not the mode button that can share its name. */
+  const submitText = (dialog: ReturnType<typeof within>) =>
+    dialog
+      .getByRole("form", {
+        name: m.accountingInvoiceCancelFormLabel({}, { locale }),
+      })
+      .querySelector('button[type="submit"]')?.textContent;
+
+  const expectPartialCredit = (dialog: ReturnType<typeof within>) => {
+    // Counts, because a failed assertion on a node prints the whole DOM.
+    expect(
+      dialog.queryAllByRole("heading", {
+        name: m.accountingInvoicePartialCreditTitle(
+          { invoiceNumber },
+          { locale }
+        ),
+      }).length
+    ).toBe(1);
+    expect(submitText(dialog)).toBe(
+      m.accountingInvoiceCreditSubmit({}, { locale })
+    );
+  };
+
+  const creditAmountDescription = (dialog: ReturnType<typeof within>) =>
+    creditAmountInput(dialog)
+      .getAttribute("aria-describedby")
+      ?.split(" ")
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(" ");
+
+  test.each([
+    "9999",
+    "1500.50",
+    "1 500,50",
+    "0",
+    "-5",
+    "1,000",
+    "1\t500",
+    "1200.505",
+    "a lot",
+    "",
+  ])(
+    "refuses the partial credit %p in place, keeping it and the partial credit, and names the highest one",
+    async (typed) => {
+      const { view } = renderCancellation();
+      const dialog = await openWith(view, creditablePreview());
+      choosePartialCredit(dialog);
+      typeCreditAmount(dialog, typed);
+      await submit(dialog);
+
+      expect(executeCredit).not.toHaveBeenCalled();
+      expect(executeCancel).not.toHaveBeenCalled();
+      expectPartialCredit(dialog);
+      const input = creditAmountInput(dialog);
+      expect(input.value).toBe(typed);
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement === input).toBe(true);
+      expect(creditAmountDescription(dialog)).toContain("1,500.49");
+    }
+  );
+
+  test("says that no partial credit fits a balance of the smallest unit", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(
+      view,
+      creditablePreview({ remainingAmount: "0.01" })
+    );
+    choosePartialCredit(dialog);
+    typeCreditAmount(dialog, "0.01");
+    await submit(dialog);
+
+    expect(executeCredit).not.toHaveBeenCalled();
+    expectPartialCredit(dialog);
+    const tooSmall = m.accountingInvoiceCreditBalanceTooSmall(
+      { remaining: "CZK\u00a00.01" },
+      { locale }
+    );
+    // Once: no lowest or highest amount that couldn't be credited either.
+    expect(creditAmountDescription(dialog)?.trim()).toStartWith(tooSmall);
+    expect(creditAmountDescription(dialog)).not.toContain("0.00");
+  });
+
+  test("says the highest possible partial credit, just below the balance", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(view, creditablePreview());
+    choosePartialCredit(dialog);
+    typeCreditAmount(dialog, "9999");
+    await submit(dialog);
+
+    expect(creditAmountDescription(dialog)).toContain("1,500.49");
+
+    typeCreditAmount(dialog, "1 500,49");
+    await submit(dialog);
+    expect(executeCredit.mock.calls[0]?.[0]).toMatchObject({
+      amount: "1500.49",
+    });
+  });
+
+  test.each([
+    ["1 000,50", "1000.50"],
+    ["1\u00a0000,50", "1000.50"],
+    ["1,000.50", "1000.50"],
+    ["1.000,50", "1000.50"],
+    ["1000", "1000"],
+  ])("credits %p as %p", async (typed, amount) => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(view, creditablePreview());
+    choosePartialCredit(dialog);
+    typeCreditAmount(dialog, typed);
+    await submit(dialog);
+
+    expect(executeCredit).toHaveBeenCalledTimes(1);
+    expect(executeCredit.mock.calls[0]?.[0]).toMatchObject({ amount });
+  });
+
+  test("keeps the chosen partial credit and the typed amount when the server refuses and the balance is read again", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(view, creditablePreview());
+    choosePartialCredit(dialog);
+    typeCreditAmount(dialog, "1000");
+    await submit(dialog);
+    await act(async () => {
+      creditCallbacks?.onError({ error: { serverError: "Refused." } });
+    });
+    // Someone else credited part of the invoice meanwhile.
+    await act(async () => {
+      previewCallbacks?.onSuccess({
+        data: creditablePreview({ remainingAmount: "800.00" }),
+      });
+    });
+
+    expectPartialCredit(dialog);
+    expect(creditAmountInput(dialog).value).toBe("1000");
+    expect(creditAmountDescription(dialog)).toContain("799.99");
+
+    executeCredit.mockClear();
+    await submit(dialog);
+    expect(executeCredit).not.toHaveBeenCalled();
+    expectPartialCredit(dialog);
+  });
+
+  test("keeps a prefilled partial credit partial when the suggestion is gone after a refusal", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(
+      view,
+      creditablePreview({ suggestedCreditAmount: "250.00" })
+    );
+    await submit(dialog);
+    await act(async () => {
+      creditCallbacks?.onError({ error: { serverError: "Refused." } });
+    });
+    await act(async () => {
+      previewCallbacks?.onSuccess({
+        data: creditablePreview({ remainingAmount: "1250.50" }),
+      });
+    });
+
+    expectPartialCredit(dialog);
+    // Nobody typed the old suggestion, so it isn't credited a second time.
+    expect(creditAmountInput(dialog).value).toBe("");
+  });
+
+  test("keeps the chosen full cancellation when a partial credit is suggested after a refusal", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(view, creditablePreview());
+    await submit(dialog);
+    await act(async () => {
+      cancelCallbacks?.onError({ error: { serverError: "Refused." } });
+    });
+    await act(async () => {
+      previewCallbacks?.onSuccess({
+        data: creditablePreview({ suggestedCreditAmount: "250.00" }),
+      });
+    });
+
+    expect(submitText(dialog)).toBe(submitLabel);
+  });
 });
