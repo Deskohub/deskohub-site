@@ -309,6 +309,12 @@ describe("installed preview invoice administration actions", () => {
         reservation: {
           reservationId: syntheticReservationId,
           label: expect.any(String),
+          subject: {
+            customer: expect.any(String),
+            product: expect.any(String),
+            when: expect.any(String),
+            paymentFacts: null,
+          },
         },
       },
     });

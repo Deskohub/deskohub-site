@@ -14,6 +14,7 @@ import {
 import { legalEvidenceEventIdSchema } from "@deskohub/workspace-domain/features/checkout/legal-evidence";
 import { discountApplicationIdSchema } from "@deskohub/workspace-domain/features/discounts/persistence-contracts";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { sensitiveDatabaseParameter } from "@deskohub/workspace-telemetry/database-query-parameter-classifier";
 import { and, type Column, eq, or, type SQL, sql } from "drizzle-orm";
 import { Option, Schema } from "effect";
 import {
@@ -89,11 +90,15 @@ const getReservationLookupIds = (identifier: string) => ({
   ),
 });
 
-/** Matches the column when the identifier decoded as the id it holds. */
+/**
+ * Matches the column when the identifier decoded as the id it holds. Operators
+ * type a customer's name or email in the same search box, so the value stays
+ * out of query logs.
+ */
 const matchesLookupId = <TColumn extends Column>(
   column: TColumn,
   id: TColumn["_"]["data"] | undefined
-) => (id ? eq(column, id) : undefined);
+) => (id ? eq(column, sensitiveDatabaseParameter(id)) : undefined);
 
 /** Any of the matches; none when the identifier decoded as no id they take. */
 const anyLookupMatch = (...matches: readonly (SQL | undefined)[]) =>

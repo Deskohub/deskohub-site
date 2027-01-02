@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import {
   act,
   cleanup,
+  fireEvent,
   type RenderResult,
   render,
 } from "@testing-library/react";
@@ -39,12 +40,14 @@ mock.module("@/shared/components/logo", () => ({
 
 const locale = "cs-CZ";
 
+const administratorLabel = m.siteHeaderAdminLabel({}, { locale });
+
 const administratorEntry = (
   visible: Promise<boolean>
 ): SiteHeaderAdministratorEntry => ({
   visible,
   href: `/${locale}/admin`,
-  label: m.siteHeaderAdminLabel({}, { locale }),
+  label: administratorLabel,
 });
 
 const siteHeaderProps = {
@@ -95,7 +98,15 @@ test("shows an administrator the header button and the menu button", async () =>
   );
 
   expect(adminLinks(view)).toHaveLength(2);
-  expect(view.getAllByRole("link", { name: "Admin" })).toHaveLength(2);
+  expect(view.getAllByRole("link", { name: administratorLabel })).toHaveLength(
+    1
+  );
+  fireEvent.click(
+    view.getByRole("button", { name: siteHeaderProps.openNavigationMenuLabel })
+  );
+  expect(view.getAllByRole("link", { name: administratorLabel })).toHaveLength(
+    2
+  );
 });
 
 test("shows a customer who is not an administrator no admin entry", async () => {

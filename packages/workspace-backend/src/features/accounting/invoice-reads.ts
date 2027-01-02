@@ -1,5 +1,9 @@
-import type { DotyposCustomerId } from "@deskohub/dotypos";
+import {
+  type DotyposCustomerId,
+  DotyposCustomerIdSchema,
+} from "@deskohub/dotypos/types";
 import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
+import { getInvoiceNumberSearchParts } from "@deskohub/workspace-domain/features/accounting/invoice";
 import type {
   InvoiceCancellationCause,
   InvoiceCancellationFact,
@@ -13,8 +17,14 @@ import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
-import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
-import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  type OrderId,
+  orderIdSchema,
+} from "@deskohub/workspace-domain/features/order/order";
+import {
+  type WorkspaceReservationId,
+  workspaceReservationIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   and,
   asc,
@@ -22,6 +32,8 @@ import {
   eq,
   inArray,
   isNull,
+  notExists,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -43,6 +55,7 @@ import {
   invoices,
   manualInvoiceActors,
   passPurchases,
+  paymentAttempts,
 } from "../../db/schema";
 import { authUser } from "../../db/schema/auth";
 import {
@@ -60,6 +73,7 @@ import type {
   Invoice,
   InvoicedPass,
   InvoiceMetadata,
+  InvoiceSelection,
   ReservationInvoice,
   UnreadableInvoice,
 } from "./invoice-record";
@@ -312,15 +326,92 @@ export const makeInvoiceReads = Effect.gen(function* () {
     }).pipe(Effect.map(asReservationInvoice))
   );
 
-  const list = Effect.fn("InvoiceRepository.list")(function* () {
-    const rows = yield* db.select({ id: invoices.id }).from(invoices);
+  /** The invoices a selection matches by their unencrypted columns, newest first. */
+  const findIds = Effect.fn("InvoiceRepository.findIds")(
+    ({
+      customerId,
+      excludeArchived,
+      ids,
+      maybeUnpaid,
+      number,
+      passId,
+      reservationId,
+    }: InvoiceSelection = {}) =>
+      db
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(
+          and(
+            number === undefined
+              ? undefined
+              : or(
+                  ...getInvoiceNumberSearchParts(number).map(
+                    (part) =>
+                      sql`strpos(lower(${invoices.invoiceNumber}), lower(${part})) > 0`
+                  )
+                ),
+            customerId === undefined
+              ? undefined
+              : eq(
+                  invoices.dotyposCustomerId,
+                  DotyposCustomerIdSchema.make(customerId)
+                ),
+            reservationId === undefined
+              ? undefined
+              : eq(
+                  invoices.workspaceReservationId,
+                  workspaceReservationIdSchema.make(reservationId)
+                ),
+            passId === undefined
+              ? undefined
+              : inArray(
+                  invoices.paymentAttemptId,
+                  db
+                    .select({ id: paymentAttempts.id })
+                    .from(paymentAttempts)
+                    .where(
+                      eq(paymentAttempts.orderId, orderIdSchema.make(passId))
+                    )
+                ),
+            ids && equalsAny(invoices.id, ids),
+            excludeArchived
+              ? notExists(
+                  db
+                    .select({ id: invoiceArchives.invoiceId })
+                    .from(invoiceArchives)
+                    .where(eq(invoiceArchives.invoiceId, invoices.id))
+                )
+              : undefined,
+            maybeUnpaid
+              ? and(
+                  isNull(invoices.paymentAttemptId),
+                  notExists(
+                    db
+                      .select({ id: invoicePayments.invoiceId })
+                      .from(invoicePayments)
+                      .where(eq(invoicePayments.invoiceId, invoices.id))
+                  )
+                )
+              : undefined
+          )
+        )
+        .orderBy(desc(invoices.issuedAt), asc(invoices.id))
+        .pipe(
+          Effect.map((rows) => rows.map(({ id }) => invoiceIdSchema.make(id)))
+        )
+  );
+
+  const list = Effect.fn("InvoiceRepository.list")(function* (
+    selection?: InvoiceSelection
+  ) {
+    const ids = yield* findIds(selection);
     // ponytail: decrypting the small invoice ledger in-process keeps one
     // repository path; add SQL pagination when the ledger is measurably large.
     const loaded = yield* Effect.flatMap(
       workspaceStatementConcurrency,
       (concurrency) =>
         Effect.all(
-          rows.map(({ id }) => findById(id)),
+          ids.map((id) => findById(id)),
           { concurrency }
         )
     );
@@ -353,13 +444,13 @@ export const makeInvoiceReads = Effect.gen(function* () {
   );
 
   const listWithUnreadable = Effect.fn("InvoiceRepository.listWithUnreadable")(
-    function* () {
-      const rows = yield* db.select({ id: invoices.id }).from(invoices);
+    function* (selection?: InvoiceSelection) {
+      const ids = yield* findIds(selection);
       const loaded = yield* Effect.flatMap(
         workspaceStatementConcurrency,
         (concurrency) =>
           Effect.all(
-            rows.map(({ id }) =>
+            ids.map((id) =>
               findById(id).pipe(
                 Effect.map((invoice) => invoice && { readable: invoice }),
                 // Whatever keeps the document from opening (a foreign key, a
@@ -367,7 +458,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
                 // unencrypted columns still name the invoice. A failing database
                 // fails the listing: it reports no AccountingRecordUnavailable.
                 Effect.catchTag("AccountingRecordUnavailable", () =>
-                  readUnreadable(invoiceIdSchema.make(id)).pipe(
+                  readUnreadable(id).pipe(
                     Effect.map((invoice) => invoice && { unreadable: invoice })
                   )
                 )
@@ -644,6 +735,7 @@ export const makeInvoiceReads = Effect.gen(function* () {
     findLiveByPaymentAttemptId,
     findLiveByReservationId,
     findManualIssuerProfileLinks,
+    findIds,
     list,
     listBoundedForCustomer,
     listForCustomer,

@@ -120,8 +120,10 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 const act = <A>(action: () => Promise<A>) =>
                   runCheckoutAction(web, locale, action, "/admin/invoices");
                 const list = () =>
-                  page(() =>
-                    pages.loadInvoiceAdministrationList(Promise.resolve({}))
+                  page(
+                    () =>
+                      pages.loadInvoiceAdministrationList(Promise.resolve({}))
+                        .invoices
                   );
                 const unavailable = (
                   visitor: typeof web,
@@ -201,7 +203,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   firstBookingCustomerId,
                 ]);
                 expect((yield* search(other.email)).data).toEqual([]);
-                expect((yield* list()).items.total).toBe(0);
+                expect((yield* list()).total).toBe(0);
                 // Exercise the real preview renderer, before any invoice exists.
                 const future = Temporal.PlainDate.from(today)
                   .add({ days: 7 })
@@ -410,8 +412,20 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   throw new Error("Missing corrective document");
                 const { correctiveDocumentNumber } = cancelled.data;
                 expect(yield* cancellations(db)).toEqual([{ id: documentId }]);
-                const rows = (yield* list()).items.items;
+                const rows = (yield* list()).items;
                 expect(rows).toHaveLength(1);
+                const linked = (customerId: string) =>
+                  page(() =>
+                    pages.loadLinkedInvoices(
+                      {
+                        customerId:
+                          AdministrationDotyposCustomerId.make(customerId),
+                      },
+                      5
+                    )
+                  );
+                expect(yield* linked(firstBookingCustomerId)).toEqual(rows);
+                expect(yield* linked("other-customer")).toEqual([]);
                 const [row] = rows;
                 if (!row || "documentUnavailable" in row)
                   throw new Error("Expected readable invoice");
@@ -493,7 +507,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                   actions.archiveAdministrationInvoice({ invoiceId })
                 );
                 expect(archive.data?.changed).toBe(true);
-                expect((yield* list()).items.total).toBe(0);
+                expect((yield* list()).total).toBe(0);
+                expect(yield* linked(firstBookingCustomerId)).toEqual([]);
                 for (const hidden of [detail, adminPdf, correct])
                   yield* unavailable(web, hidden);
                 expect((yield* ownerNote()).status).toBe(200);
