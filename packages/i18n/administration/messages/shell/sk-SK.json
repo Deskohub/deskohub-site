@@ -56,5 +56,6 @@
   "shellBreadcrumbCampaignEmail": "E-mail",
   "shellBreadcrumbCampaignPreview": "Náhľad a aktivácia",
   "shellBreadcrumbCampaignRuns": "Záznam behov",
-  "shellBreadcrumbCampaignRun": "Beh"
+  "shellBreadcrumbCampaignRun": "Beh",
+  "shellUnsavedChangesLeaveConfirm": "Máte neuložené zmeny. Chcete odísť zo stránky a zahodiť ich?"
 }

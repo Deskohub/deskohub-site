@@ -114,6 +114,12 @@ const recipientPreview = Schema.decodeUnknownSync(
       duplicateCustomerIds: ["103"],
     },
   ],
+  campaignTitle: "Autumn news",
+  campaignPurpose: "operational",
+  audienceTitle: "Czech members",
+  totalRecipients: 1,
+  locales: ["cs-CZ", "en-US"],
+  previewToken: "preview-token-1",
 });
 const sendStatus = Schema.decodeUnknownSync(
   AdministrationCampaignSendStatusResult
@@ -195,6 +201,7 @@ type CampaignApi = Pick<
   | "archiveCampaignAudience"
   | "unarchiveCampaignAudience"
   | "deleteCampaignAudience"
+  | "countCampaignAudienceRecipients"
   | "listCampaignTemplates"
   | "previewCampaignTemplate"
   | "listCampaigns"
@@ -215,6 +222,7 @@ type CampaignApi = Pick<
 const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
   const calls: Array<readonly [string, ...ReadonlyArray<unknown>]> = [];
   const output: string[] = [];
+  const errorOutput: string[] = [];
   const record =
     <Args extends ReadonlyArray<unknown>, A>(
       name: string,
@@ -250,6 +258,10 @@ const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
     deleteCampaignAudience: record("deleteCampaignAudience", (audienceId) => ({
       id: audienceId,
     })),
+    countCampaignAudienceRecipients: record(
+      "countCampaignAudienceRecipients",
+      () => ({ totalRecipients: 12, marketingRecipients: 7 })
+    ),
     listCampaignTemplates: record("listCampaignTemplates", () => [
       {
         key: "workspace" as const,
@@ -327,6 +339,9 @@ const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
   });
   const console = Layer.succeed(Console.Console, {
     ...globalThis.console,
+    error: (...args: ReadonlyArray<unknown>) => {
+      errorOutput.push(args.join(" "));
+    },
     log: (...args: ReadonlyArray<unknown>) => {
       output.push(args.join(" "));
     },
@@ -334,6 +349,7 @@ const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
 
   return {
     calls,
+    errorOutput,
     output,
     layer: Layer.mergeAll(
       api,
@@ -794,12 +810,16 @@ describe("dhw campaigns inspection", () => {
     );
     expect(human.output.join("\n")).toBe(
       [
+        "Campaign: Autumn news (operational)",
+        "Audience: Czech members",
+        "Languages: cs-CZ, en-US",
         "Recipients: 1",
         `101\tcs-CZ\t${recipientEmail}`,
         "Exclusions: 1",
         "102\tmissing-email",
         "Shared emails: 1",
         `${recipientEmail}\tmails 101\tskips 103`,
+        "Preview token: preview-token-1",
       ].join("\n")
     );
 
@@ -927,10 +947,67 @@ describe("dhw campaigns sending", () => {
     );
 
     expect(error).toMatchObject({ _tag: "ConfirmationRequiredError" });
-    expect(calls.map(([name]) => name)).not.toContain("sendCampaign");
+    expect(calls.map(([name]) => name)).toEqual(["previewCampaignRecipients"]);
   });
 
-  test("sends with the trimmed confirmation code", async () => {
+  test("refuses a mismatched --preview-token before prompting in interactive mode", async () => {
+    const { calls, layer } = makeCampaignLayer({
+      previewCampaignRecipients: () =>
+        Effect.succeed({
+          ...recipientPreview,
+          previewToken: "preview-token-current",
+        }),
+    });
+
+    const error = await runFailure(
+      [
+        "campaigns",
+        "send",
+        "campaign-1",
+        "--code",
+        "ABC123",
+        "--preview-token",
+        "preview-token-stale",
+      ],
+      layer
+    );
+
+    expect(error).toMatchObject({
+      _tag: "InvalidMutationInputError",
+      message: expect.stringContaining("--preview-token does not match"),
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("refuses to confirm a send when the audience currently reaches 0 recipients", async () => {
+    const { calls, layer } = makeCampaignLayer({
+      previewCampaignRecipients: () =>
+        Effect.succeed({
+          recipients: [],
+          exclusions: [],
+          duplicates: [],
+          campaignTitle: "Autumn news",
+          campaignPurpose: "operational",
+          audienceTitle: "Czech members",
+          totalRecipients: 0,
+          locales: ["cs-CZ", "en-US"],
+          previewToken: "preview-token-empty",
+        }),
+    });
+
+    const error = await runFailure(
+      ["--json", "campaigns", "send", "campaign-1", "--code", "ABC123"],
+      layer
+    );
+
+    expect(error).toMatchObject({
+      _tag: "InvalidMutationInputError",
+      message: expect.stringContaining("0 recipients"),
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("sends with the trimmed confirmation code and optional preview token, disclosing --yes without token", async () => {
     const { calls, layer, output } = makeCampaignLayer();
 
     await run(
@@ -943,10 +1020,98 @@ describe("dhw campaigns sending", () => {
     ]);
     expect(output).toEqual([
       [
+        "Note: sent with --yes and without --preview-token; recipient changes since preview were not compared.",
         "Sending campaign campaign-1 to 3 recipients (send send-1).",
         "Follow progress with: dhw campaigns status campaign-1",
       ].join("\n"),
     ]);
+
+    const withToken = makeCampaignLayer();
+    await run(
+      [
+        "campaigns",
+        "send",
+        "campaign-1",
+        "--code",
+        "ABC123",
+        "--preview-token",
+        " token-abc ",
+        "--yes",
+      ],
+      withToken.layer
+    ).pipe(Effect.runPromise);
+
+    expect(withToken.calls).toEqual([
+      [
+        "sendCampaign",
+        "campaign-1",
+        { confirmationCode: "ABC123", confirmedPreviewToken: "token-abc" },
+      ],
+    ]);
+    expect(withToken.output).toEqual([
+      [
+        "Sending campaign campaign-1 to 3 recipients (send send-1).",
+        "Follow progress with: dhw campaigns status campaign-1",
+      ].join("\n"),
+    ]);
+  });
+
+  test("warns on stderr and keeps one JSON result on stdout for --json --yes without --preview-token", async () => {
+    const withoutToken = makeCampaignLayer();
+    await run(
+      [
+        "--json",
+        "campaigns",
+        "send",
+        "campaign-1",
+        "--code",
+        "ABC123",
+        "--yes",
+      ],
+      withoutToken.layer
+    ).pipe(Effect.runPromise);
+
+    expect(withoutToken.calls).toEqual([
+      ["sendCampaign", "campaign-1", { confirmationCode: "ABC123" }],
+    ]);
+    expect(withoutToken.output).toHaveLength(1);
+    expect(JSON.parse(withoutToken.output[0]!)).toEqual({
+      sendId: sendStatus.send!.sendId,
+      recipientCount: 3,
+    });
+    expect(withoutToken.errorOutput).toEqual([
+      "Warning: sent with --yes and without --preview-token; recipient changes since preview were not compared.",
+    ]);
+
+    const withToken = makeCampaignLayer();
+    await run(
+      [
+        "--json",
+        "campaigns",
+        "send",
+        "campaign-1",
+        "--code",
+        "ABC123",
+        "--preview-token",
+        "token-abc",
+        "--yes",
+      ],
+      withToken.layer
+    ).pipe(Effect.runPromise);
+
+    expect(withToken.calls).toEqual([
+      [
+        "sendCampaign",
+        "campaign-1",
+        { confirmationCode: "ABC123", confirmedPreviewToken: "token-abc" },
+      ],
+    ]);
+    expect(withToken.output).toHaveLength(1);
+    expect(JSON.parse(withToken.output[0]!)).toEqual({
+      sendId: sendStatus.send!.sendId,
+      recipientCount: 3,
+    });
+    expect(withToken.errorOutput).toEqual([]);
   });
 
   test("requires --yes to delete or retry under --json", async () => {
@@ -1461,6 +1626,47 @@ describe("dhw campaigns templates", () => {
     );
     expect(conflict).toMatchObject({
       message: expect.stringContaining("--email or --clear-email"),
+    });
+  });
+
+  test("counts recipients for an unsaved inline filter or a saved audience", async () => {
+    const { calls, layer, output } = makeCampaignLayer();
+
+    await run(
+      [
+        "campaigns",
+        "audiences",
+        "count",
+        "--filter",
+        JSON.stringify({ _tag: "Group", operator: "and", filters: [] }),
+      ],
+      layer
+    ).pipe(Effect.runPromise);
+
+    expect(calls).toEqual([
+      [
+        "countCampaignAudienceRecipients",
+        { filter: { _tag: "Group", operator: "and", filters: [] } },
+      ],
+    ]);
+    expect(output).toEqual([
+      "Reachable recipients: 12 (7 with marketing consent)",
+    ]);
+
+    calls.length = 0;
+    output.length = 0;
+    await run(
+      ["--json", "campaigns", "audiences", "count", "--audience", "audience-1"],
+      layer
+    ).pipe(Effect.runPromise);
+
+    expect(calls).toEqual([
+      ["getCampaignAudience", "audience-1"],
+      ["countCampaignAudienceRecipients", { filter: activeAudience.filter }],
+    ]);
+    expect(JSON.parse(output.join(""))).toEqual({
+      totalRecipients: 12,
+      marketingRecipients: 7,
     });
   });
 });

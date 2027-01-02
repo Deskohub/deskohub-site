@@ -124,15 +124,11 @@ export function CampaignContentTabs({
             {},
             { locale: routeLocale }
           )}
-          className="flex h-auto w-full sm:inline-flex sm:h-9 sm:w-auto"
+          className="w-full sm:w-fit"
         >
           {editable.map((option) => (
-            <TabsTrigger
-              className="h-auto min-h-7 flex-1 self-stretch sm:h-7 sm:flex-none sm:self-auto"
-              key={option}
-              value={option}
-            >
-              <span className="-mx-1 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 whitespace-normal py-1 sm:mx-0 sm:flex-nowrap sm:whitespace-nowrap sm:py-0">
+            <TabsTrigger className="max-w-full" key={option} value={option}>
+              <span className="flex items-center gap-1.5">
                 {campaignLocaleName(option)}
                 <LocaleStatus
                   fields={localeFields[option]}
@@ -211,16 +207,27 @@ function LocaleStatus({
         {m.emailCampaignsComposerLocaleRequired({}, { locale })}
       </CompactBadge>
     ) : (
-      <CompactBadge variant="subtle">
+      <span className="sr-only">
         {m.emailCampaignsComposerLocaleOptional({}, { locale })}
-      </CompactBadge>
+      </span>
     );
   }
   const issueCount = localeContentIssues(fields, imageCloudName()).length;
   return issueCount > 0 ? (
-    <CompactBadge variant="default">
-      {m.emailCampaignsComposerLocaleIssues({ count: issueCount }, { locale })}
-    </CompactBadge>
+    <>
+      <span
+        aria-hidden
+        className="rounded-full bg-burned-orange px-1.5 text-admin-2xs text-white leading-4"
+      >
+        {issueCount}
+      </span>
+      <span className="sr-only">
+        {m.emailCampaignsComposerLocaleIssues(
+          { count: issueCount },
+          { locale }
+        )}
+      </span>
+    </>
   ) : (
     <CheckCircle2
       aria-label={m.emailCampaignsComposerLocaleReady({}, { locale })}

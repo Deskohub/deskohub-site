@@ -495,7 +495,7 @@ describe("campaign admin API", () => {
       }
     );
 
-    expect(resolutions).toEqual([
+    expect(resolutions).toMatchObject([
       { purpose: "marketing", filter: audienceRow().filter },
     ]);
     expect(preview).toEqual({
@@ -508,7 +508,15 @@ describe("campaign admin API", () => {
       ],
       exclusions: [{ customerId: otherCustomerId, reason: "missing-email" }],
       duplicates: [],
+      campaignTitle: "October news",
+      campaignPurpose: "marketing",
+      audienceTitle: "Czech customers",
+      totalRecipients: 1,
+      locales: [],
+      previewToken: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
+    expect(preview.previewToken).not.toContain(customerId);
+    expect(preview.previewToken).not.toContain("campaign-recipient");
   });
 
   test("refuses a recipient preview without an audience and retries a failed resolution", async () => {

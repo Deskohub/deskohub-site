@@ -32,6 +32,8 @@ import {
 } from "./email-automations";
 import {
   AdministrationCampaignAudience,
+  AdministrationCampaignAudienceCount,
+  AdministrationCampaignAudienceCountInput,
   AdministrationCampaignAudienceCreateRequest,
   AdministrationCampaignAudienceDeleted,
   AdministrationCampaignAudiences,
@@ -161,6 +163,12 @@ export const emailCampaignOperations = defineOperations({
     minimumDhwVersion: campaignsMinimumDhwVersion,
     input: CampaignAudienceRef,
     output: AdministrationCampaignAudienceDeleted,
+  }),
+  /** Counts reachable total and marketing-consented recipients for a filter without listing people. */
+  countCampaignAudienceRecipients: query({
+    minimumDhwVersion: repeatVisitDhwVersion,
+    input: AdministrationCampaignAudienceCountInput,
+    output: AdministrationCampaignAudienceCount,
   }),
   listCampaignTemplates: query({
     minimumDhwVersion: campaignsMinimumDhwVersion,

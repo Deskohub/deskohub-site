@@ -106,6 +106,15 @@ const campaignEndpoints = administrationOperationGroupCheckingDhwFirst(
         }),
       })
     ),
+    HttpApiEndpoint.post(
+      ...bodyRequest(
+        emailCampaignOperations.countCampaignAudienceRecipients,
+        "/campaign-audiences/count",
+        campaignErrors
+      )
+    ).pipe(
+      servesOperation(emailCampaignOperations.countCampaignAudienceRecipients)
+    ),
     HttpApiEndpoint.get(
       ...bareRequest(
         emailCampaignOperations.listCampaignTemplates,
@@ -238,10 +247,14 @@ const campaignEndpoints = administrationOperationGroupCheckingDhwFirst(
       servesOperation(emailCampaignOperations.sendCampaign, {
         behavior: destructiveOperation({
           idempotent: true,
-          preview: readPreview(
-            "campaigns.getCampaign",
-            "campaigns.previewCampaignRecipients"
-          ),
+          preview: {
+            ...readPreview("campaigns.previewCampaignRecipients"),
+            confirmationToken: {
+              operation: "campaigns.previewCampaignRecipients",
+              resultField: "previewToken",
+              inputField: "confirmedPreviewToken",
+            },
+          },
         }),
       })
     ),
@@ -292,6 +305,9 @@ const campaignServer: OperationGroupServer<
         archiveCampaignAudience: serve("archiveCampaignAudience"),
         unarchiveCampaignAudience: serve("unarchiveCampaignAudience"),
         deleteCampaignAudience: serve("deleteCampaignAudience"),
+        countCampaignAudienceRecipients: serve(
+          "countCampaignAudienceRecipients"
+        ),
         listCampaignTemplates: serve("listCampaignTemplates"),
         previewCampaignTemplate: serve("previewCampaignTemplate"),
         listCampaigns: serve("listCampaigns"),

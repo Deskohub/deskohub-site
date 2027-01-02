@@ -240,6 +240,56 @@ const audiencesDeleteCommand = Command.make(
     )
 ).pipe(Command.withDescription("Delete a campaign audience no campaign uses"));
 
+const audiencesCountCommand = Command.make(
+  "count",
+  {
+    audience: Flag.String("audience").pipe(
+      Flag.withSchema(AdministrationCampaignAudienceId),
+      Flag.optional,
+      Flag.withDescription("Saved audience ID to count")
+    ),
+    ...filterFlags,
+  },
+  ({ audience, filter, filterFile }) =>
+    runAuthenticatedCommand((api, accessToken, json) =>
+      Effect.gen(function* () {
+        const decodedFilter = yield* readAudienceFilter({ filter, filterFile });
+        if (Option.isSome(audience) && Option.isSome(decodedFilter)) {
+          return yield* new InvalidMutationInputError({
+            message:
+              "Pass either --audience or a filter (--filter / --filter-file), not both.",
+          });
+        }
+        let targetFilter: AdministrationCampaignAudienceType["filter"];
+        if (Option.isSome(decodedFilter)) {
+          targetFilter = decodedFilter.value;
+        } else if (Option.isSome(audience)) {
+          targetFilter = (yield* api.getCampaignAudience(
+            accessToken,
+            audience.value
+          )).filter;
+        } else {
+          return yield* new InvalidMutationInputError({
+            message:
+              "Pass --audience, --filter-file, or --filter to count recipients.",
+          });
+        }
+        const counts = yield* api.countCampaignAudienceRecipients(accessToken, {
+          filter: targetFilter,
+        });
+        yield* Console.log(
+          json
+            ? JSON.stringify(counts)
+            : `Reachable recipients: ${counts.totalRecipients} (${counts.marketingRecipients} with marketing consent)`
+        );
+      })
+    )
+).pipe(
+  Command.withDescription(
+    "Count reachable recipients for a saved audience or filter without listing people"
+  )
+);
+
 const campaignAudienceOperationBindings = defineDhwOperationBindings({
   "campaigns.listCampaignAudiences": audiencesListCommand,
   "campaigns.getCampaignAudience": audiencesShowCommand,
@@ -248,6 +298,7 @@ const campaignAudienceOperationBindings = defineDhwOperationBindings({
   "campaigns.archiveCampaignAudience": audiencesArchiveCommand,
   "campaigns.unarchiveCampaignAudience": audiencesUnarchiveCommand,
   "campaigns.deleteCampaignAudience": audiencesDeleteCommand,
+  "campaigns.countCampaignAudienceRecipients": audiencesCountCommand,
 });
 
 export const campaignAudiencesCommand = commandGroup(
