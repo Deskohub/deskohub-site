@@ -61,7 +61,15 @@ const loadDhwConfig = Effect.fn("DhwConfig.load")(function* (build: {
   readonly isRelease: boolean;
 }) {
   const path = yield* Path.Path;
-  const selectedBaseUrl = yield* Config.option(Config.URL("DHW_BASE"));
+  const selectedBaseUrl = yield* Config.option(Config.URL("DHW_BASE")).pipe(
+    Effect.mapError(
+      () =>
+        new DhwConfigError({
+          message:
+            "DHW_BASE must be an HTTPS origin, or an HTTP localhost origin.",
+        })
+    )
+  );
   const baseUrl = yield* Option.match(selectedBaseUrl, {
     onNone: () =>
       build.isRelease
@@ -76,7 +84,16 @@ const loadDhwConfig = Effect.fn("DhwConfig.load")(function* (build: {
   const requestHeaders = yield* Config.schema(
     RequestHeaders,
     "DHW_REQUEST_HEADERS"
-  ).pipe(Config.withDefault({}));
+  ).pipe(
+    Config.withDefault({}),
+    Effect.mapError(
+      () =>
+        new DhwConfigError({
+          message:
+            "DHW_REQUEST_HEADERS must be a JSON object of string header values.",
+        })
+    )
+  );
   const isCi = yield* Config.Boolean("CI").pipe(Config.withDefault(false));
   const stateDirectoryOverride = yield* Config.option(
     Config.NonEmptyString("DHW_STATE_DIR")

@@ -62,7 +62,8 @@ Rules:
 
 ## Output and confirmation
 
-- `--json` reserves stdout for one final JSON result. `dhw auth --json` writes approval instructions to stderr.
+- `--json` reserves stdout for one final JSON result. `dhw auth --json` writes approval instructions to stderr; without `--json`, `dhw auth` writes its approval instructions to stdout before polling, so stdout keeps that progress output if the later grant exchange fails.
+- Failures write to stderr with stdout empty (except progress output already written before a failure, such as plain `dhw auth`). Runtime failures and command-level input errors (such as `InvalidMutationInputError`) print one readable line, plus a second line if an internal error also occurred (such as during cleanup). Parser-level argument errors print Effect's error flattened to one line plus a `dhw <command> --help` pointer. Requested `--help`, `--version`, and command groups invoked without a subcommand write to stdout. Server-originating error messages (`PublicApiToolError` and staff `Cli*` errors) are printed verbatim when one printable line within 350 characters and otherwise fall back to fixed text; Workspace's own sign-in errors are fixed sentences, and `dhw` keeps held credentials (`accessToken`, `DHW_REQUEST_HEADERS`, `grantToken`, `verifier`, sign-in `code`) out of its own errors and `--log-level debug` metadata (which logs allowlisted diagnostic metadata and defect stack frames without raw messages).
 - Every administration command that has a `--yes` flag runs a destructive operation and prompts for confirmation through `confirmChange`, which names that operation. With `--json` or without a TTY on both stdin and stdout, it fails unless you pass `--yes`. `dhw update --json` without `--yes` only reports an available update.
 - Reservation detail includes safe access-grant metadata, never the PIN.
 
@@ -205,7 +206,7 @@ Administrators sign in with their customer accounts; the `administrator` grant a
 - `DHW_BASE`: Workspace origin. Must be an HTTPS origin, or an HTTP origin on `localhost` or `127.0.0.1`. Only published releases (built with `DHW_BUILD_CHANNEL=release` by `dhw-release.yml`, see `isReleaseBuild`) default to `https://workspace.deskohub.cz`. PR artifacts, local native builds, source runs and development builds fail closed without it, except `--help` and `--version`; point them at a local or preview Workspace, and pass the production origin only to work against production on purpose.
 - `DHW_CREDENTIAL_STORE`: `system` (default) uses the operating-system credential store, keyed by Workspace origin. `memory` keeps credentials for one process only.
 - `DHW_REQUEST_HEADERS`: JSON object of extra API headers, such as a Vercel protection-bypass header. Values are redacted, can't override headers that `dhw` manages, and are never sent to GitHub.
-- `DHW_PUBLIC_API_TIMEOUT`: how long `customer passes buy-pack` waits for the pack terms, such as `5 seconds`. Defaults to 15 seconds, also when the value is unusable.
+- `DHW_PUBLIC_API_TIMEOUT`: how long public API commands (`customer offerings`, `availability`, `quote`, and `passes buy-pack`) wait for the Workspace public API, such as `5 seconds`. Defaults to 15 seconds, also when the value is unusable.
 - `DHW_STATE_DIR`: overrides the state directory for updater state and access-code attempt reservations.
 - `DHW_NO_UPDATE_CHECK=true` disables automatic update checks. They also never run for `--json`, under `CI`, or without a TTY.
 

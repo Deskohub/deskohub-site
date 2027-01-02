@@ -1,4 +1,5 @@
-import { Effect, Match, Option, Schema } from "effect";
+import { Effect, Match, Option } from "effect";
+import { readJsonBody } from "../read-json-body";
 import type {
   QueueConsumer,
   QueueDelivery,
@@ -45,17 +46,6 @@ export const cloudTasksLogAnnotations = (headers: Headers) => ({
   cloudTasksQueue: headers.get("x-cloudtasks-queuename") ?? undefined,
   cloudTasksEta: headers.get("x-cloudtasks-tasketa") ?? undefined,
 });
-
-const decodeJsonBody = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Json)
-);
-
-/**
- * A body that fails to arrive is retried; one that arrives but is not JSON
- * can never succeed.
- */
-export const readJsonBody = (request: Request) =>
-  Effect.tryPromise(() => request.text()).pipe(Effect.map(decodeJsonBody));
 
 export const cloudTasksRetryResponse = () =>
   Response.json({ error: "Queue delivery failed" }, { status: 500 });
