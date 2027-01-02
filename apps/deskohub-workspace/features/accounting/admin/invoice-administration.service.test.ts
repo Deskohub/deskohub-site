@@ -693,6 +693,37 @@ describe("invoice administration sorting", () => {
     }
   });
 
+  test("orders invoices issued within one second by time, not by the length of its fraction", () => {
+    const [first, second, third] = [
+      item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21", {
+        issuedAt: "2026-08-18T10:00:48Z",
+      }),
+      item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb22", {
+        issuedAt: "2026-08-18T10:00:48.12Z",
+      }),
+      item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb23", {
+        issuedAt: "2026-08-18T10:00:48.123Z",
+      }),
+    ];
+    const newestFirst = [third, second, first];
+
+    expect(sortInvoiceAdministrationItems([second, first, third], {})).toEqual(
+      newestFirst
+    );
+    expect(
+      sortInvoiceAdministrationItems([second, first, third], {
+        sort: "issuedAt",
+        direction: "desc",
+      })
+    ).toEqual(newestFirst);
+    expect(
+      sortInvoiceAdministrationItems([second, third, first], {
+        sort: "issuedAt",
+        direction: "asc",
+      })
+    ).toEqual([first, second, third]);
+  });
+
   test("sorts payment status only when explicitly requested", () => {
     const paid = item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21");
     const overdue = item("018f47d2-8f7c-7c5e-9f9a-6ef21f90cb22", {
