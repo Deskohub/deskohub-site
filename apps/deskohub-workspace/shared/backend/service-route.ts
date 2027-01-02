@@ -11,7 +11,10 @@ import { Effect } from "effect";
 import { NextResponse } from "next/server";
 import { defineWorkspaceRoute, WorkspaceRouteFailure } from "./workspace-route";
 
-export { WebhookRefusal } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
+export {
+  type WebhookDisposition,
+  WebhookRefusal,
+} from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
 
 /**
  * A route a service calls, such as a queue delivery or a provider webhook.

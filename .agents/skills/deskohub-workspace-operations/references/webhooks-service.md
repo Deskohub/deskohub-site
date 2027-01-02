@@ -16,6 +16,8 @@
 
 ## Moving the saved-card notification URL
 
+Until the website route is gone, both `saved-card-webhook-disposition.ts` files decide what Nexi is answered: the website's for its route, the backend package's for this one. Change them together.
+
 Nexi keeps the notification URL an enrollment's hosted page was created with, so changing `savedCardNotificationPath` affects new enrollments only. Before removing the website route:
 
 1. Serve `/webhooks/nexi/cards` in production first, then release the URL change. Previews have no webhooks service, so they keep the website route.
