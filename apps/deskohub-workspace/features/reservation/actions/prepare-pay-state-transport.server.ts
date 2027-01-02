@@ -128,7 +128,7 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
     preparePayStateResponseSchema
   )(wireResult).pipe(Effect.mapError(fallback));
   if (result.status === "existing_booking") {
-    return toExistingBooking(result.orderId, locale);
+    return toExistingBooking(result, locale);
   }
   if (result.status !== "rejected") {
     return forgetReferral === true && referralCode !== undefined

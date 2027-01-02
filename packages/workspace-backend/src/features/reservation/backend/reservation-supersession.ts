@@ -1,5 +1,5 @@
 import type { DotyposReservationId } from "@deskohub/dotypos";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import {
   type WorkspaceReservationRow,
   workspaceReservations,
@@ -66,6 +66,18 @@ export const isPaidBooking = ({
   (reservationState === "held" ||
     reservationState === "confirming" ||
     reservationState === "confirmed");
+
+/**
+ * A hold, whatever its payment, or an `isPaidBooking`, as a condition on
+ * `workspace_reservations` rows.
+ */
+export const isLiveBookingRow = or(
+  eq(workspaceReservations.reservationState, "held"),
+  and(
+    eq(workspaceReservations.paymentState, "paid"),
+    inArray(workspaceReservations.reservationState, ["confirming", "confirmed"])
+  )
+);
 
 /** `findSupersedableHold` as a condition on `workspace_reservations` rows. */
 export const isSupersedableRow = and(

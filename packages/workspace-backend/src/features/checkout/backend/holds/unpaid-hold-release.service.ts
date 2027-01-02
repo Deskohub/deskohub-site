@@ -26,6 +26,8 @@ import { DotyposHoldRelease } from "./dotypos-hold-release.service";
  *   recreates the reservation or refunds.
  * - `agent_rotated`: an agent client's hold left behind in a rotated checkout
  *   session.
+ * - `checkout_repeated`: the customer's own unpaid hold, left by a page they
+ *   reloaded or another tab, when they check the same booking out again.
  * - `payment_retry`: a customer retries the order's failed, cancelled or
  *   expired payment, and its hold expired; the retry books the reservation
  *   again for the same order once this hold is released.
@@ -36,6 +38,7 @@ type UnpaidHoldReleaseReason =
   | "hold_expired"
   | "late_payment"
   | "agent_rotated"
+  | "checkout_repeated"
   | "payment_retry"
   | "failed_release";
 
@@ -62,7 +65,7 @@ export type UnpaidHoldReleaseRequest =
       readonly originalDotyposReservationId: DotyposReservationId;
     }
   | {
-      readonly reason: "agent_rotated";
+      readonly reason: "agent_rotated" | "checkout_repeated";
       readonly reservationId: WorkspaceReservationId;
     }
   | {
@@ -174,6 +177,11 @@ const releasePolicies = {
     markerRefused: "confirm_cancelled",
   },
   agent_rotated: {
+    liveStatus: "require_new",
+    failureCode: "checkout_supersession_cancel_failed",
+    markerRefused: "fails",
+  },
+  checkout_repeated: {
     liveStatus: "require_new",
     failureCode: "checkout_supersession_cancel_failed",
     markerRefused: "fails",
@@ -466,6 +474,7 @@ export class UnpaidHoldRelease extends Context.Service<
           case "late_payment":
             return claimResumingStale(request);
           case "agent_rotated":
+          case "checkout_repeated":
             return claimSupersession(request.reservationId);
         }
       };

@@ -310,7 +310,10 @@ export function TableReservationForm({
     <>
       <ReservationCheckoutForm
         advertisedPrice={advertisedPrices.checkout}
-        availability={availability}
+        availability={{
+          ...availability,
+          requested: interval && { ...interval, kind: "table" },
+        }}
         checkoutCustomer={checkoutCustomer}
         checkoutSessionId={checkoutSessionId}
         confirmSelection={confirmSelection}

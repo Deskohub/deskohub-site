@@ -205,15 +205,21 @@ export function MeetingRoomReservationForm({
     <ReservationCheckoutForm
       checkoutCustomer={checkoutCustomer}
       advertisedPrice={advertisedPrices.checkout}
-      availability={getReservationCheckoutAvailability({
-        isError: availabilityQueryResult.isError,
-        isPending: availabilityQueryResult.isPending,
-        locale,
-        unavailable: unavailableInterval && {
-          date: getMeetingRoomReservationDate(unavailableInterval),
-          reservation: { kind: "meeting-room" },
+      availability={{
+        ...getReservationCheckoutAvailability({
+          isError: availabilityQueryResult.isError,
+          isPending: availabilityQueryResult.isPending,
+          locale,
+          unavailable: unavailableInterval && {
+            date: getMeetingRoomReservationDate(unavailableInterval),
+            reservation: { kind: "meeting-room" },
+          },
+        }),
+        requested: unavailableInterval && {
+          kind: "meeting-room",
+          ...unavailableInterval,
         },
-      })}
+      }}
       checkoutSessionId={checkoutSessionId}
       form={form}
       getReservation={getMeetingRoomReservationOrder}

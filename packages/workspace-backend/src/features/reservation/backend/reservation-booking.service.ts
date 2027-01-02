@@ -1013,6 +1013,7 @@ const prepareSubmission = Effect.fn("prepareWorkspacePayState.submission")(
           checkout: {
             sessionId: input.checkoutSessionId,
             attemptId: input.checkoutAttemptId,
+            besides: input.besidesOrderId,
           },
           reservation,
           booking: {

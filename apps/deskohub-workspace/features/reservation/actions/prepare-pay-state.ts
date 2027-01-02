@@ -103,8 +103,8 @@ const preparePayStateAction = defineWorkspaceAction(
         return yield* prepareWorkspacePayState(booking);
       }).pipe(
         Effect.provide(localBooking),
-        Effect.catchTag("CheckoutAttemptBookedError", ({ reservationId }) =>
-          Effect.succeed(toExistingBooking(reservationId, input.locale))
+        Effect.catchTag("CheckoutAttemptBookedError", (existing) =>
+          Effect.succeed(toExistingBooking(existing, input.locale))
         ),
         Effect.mapError((error) =>
           error instanceof EntryPackUnavailableError

@@ -1,3 +1,4 @@
+import type { ExistingBooking } from "@deskohub/workspace-domain/features/checkout/existing-booking";
 import {
   earlierBookingReleaseOf,
   isSelectionTaken,
@@ -67,13 +68,22 @@ export const reservationFailureMessage = <Failure>({
     : m.reservationFailedReleased({ reason }, { locale });
 };
 
-/** Sends the customer to the booking the same submission already made. */
+/**
+ * The booking the customer already has, whose page also continues its
+ * payment. With `payment`, they can say that they want another one.
+ */
 export const toExistingBooking = (
-  orderId: Parameters<typeof getReservationStatusPath>[0]["orderId"],
+  {
+    orderId,
+    payment,
+    noOtherPlace,
+  }: Pick<ExistingBooking, "orderId" | "noOtherPlace"> &
+    Partial<Pick<ExistingBooking, "payment">>,
   locale: Locale
 ) => ({
   status: "existing_booking" as const,
   redirectUrl: getReservationStatusPath({ locale, orderId }),
+  ...(payment && { orderId, payment, ...(noOtherPlace && { noOtherPlace }) }),
 });
 
 type ReservationFormFailure =

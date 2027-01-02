@@ -22,6 +22,7 @@ import {
   getCoworkReservationDefaultValues,
   type NormalizedCoworkReservationOrder,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation-time";
 import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
 import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import {
@@ -405,7 +406,22 @@ export function CoworkReservationForm({
                 { locale }
               ),
             }
-          : availability
+          : {
+              ...availability,
+              // A taken workstation says nothing about the seats of the day.
+              requested:
+                selection.date && !selectedMonitorOption
+                  ? {
+                      kind: "cowork",
+                      entryTier: selectedTier,
+                      ...getCoworkReservationInterval(
+                        selectedTier,
+                        selection.date,
+                        isOvernightStay ? "overnight" : undefined
+                      ),
+                    }
+                  : undefined,
+            }
       }
       checkoutSessionId={checkoutSessionId}
       form={form}

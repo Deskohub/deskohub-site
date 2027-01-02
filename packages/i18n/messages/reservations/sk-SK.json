@@ -64,5 +64,13 @@
   "reservationPaymentRetryUnavailable": "Túto rezerváciu už nie je možné znova zaplatiť. Vytvor si novú, alebo sa nám ozvi, ak potrebuješ pomoc.",
   "reservationEditUnavailableReleased": "Tvoj nový výber už nie je voľný a predchádzajúcu rezerváciu sme uvoľnili. Vyber inú možnosť a rezervuj znova.",
   "reservationFailedReleased": "{reason} Tvoju predchádzajúcu rezerváciu sme uvoľnili.",
-  "reservationErrorMessage": "Platbu sa nepodarilo spustiť. Skontroluj, prosím, údaje a skús to znova."
+  "reservationErrorMessage": "Platbu sa nepodarilo spustiť. Skontroluj, prosím, údaje a skús to znova.",
+  "reservationRepeatedPendingTitle": "Platba za tvoju rezerváciu sa už začala",
+  "reservationRepeatedPendingDescription": "Dokonči ju pri svojej rezervácii. Alebo si môžeš rezervovať ešte ďalšie miesto, napríklad pre kolegu.",
+  "reservationRepeatedPaidTitle": "Túto rezerváciu už máš",
+  "reservationRepeatedPaidDescription": "Je zaplatená. Ak chceš, môžeš si rezervovať ešte ďalšie miesto, napríklad pre kolegu.",
+  "reservationRepeatedFullTitle": "Ďalšie miesto už nie je voľné",
+  "reservationRepeatedFullDescription": "V tomto čase zostávalo len miesto, ktoré už máš rezervované.",
+  "reservationRepeatedOpen": "Otvoriť moju rezerváciu",
+  "reservationRepeatedAnother": "Rezervovať ďalšie miesto"
 }

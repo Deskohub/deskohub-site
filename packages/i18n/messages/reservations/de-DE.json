@@ -62,5 +62,13 @@
   "reservationPaymentRetryUnavailable": "Diese Reservierung kann nicht erneut bezahlt werden. Erstell eine neue oder melde dich bei uns, wenn du Hilfe brauchst.",
   "reservationEditUnavailableReleased": "Deine neue Auswahl ist nicht mehr frei und deine vorherige Reservierung haben wir freigegeben. Wähl eine andere Option und reservier erneut.",
   "reservationFailedReleased": "{reason} Deine vorherige Reservierung haben wir freigegeben.",
-  "reservationErrorMessage": "Die Zahlung konnte nicht gestartet werden. Prüf bitte deine Angaben und versuch es noch einmal."
+  "reservationErrorMessage": "Die Zahlung konnte nicht gestartet werden. Prüf bitte deine Angaben und versuch es noch einmal.",
+  "reservationRepeatedPendingTitle": "Die Zahlung für deine Reservierung läuft bereits",
+  "reservationRepeatedPendingDescription": "Schließ sie bei deiner Reservierung ab. Oder reservier noch einen weiteren Platz, zum Beispiel für jemanden aus dem Team.",
+  "reservationRepeatedPaidTitle": "Diese Reservierung hast du schon",
+  "reservationRepeatedPaidDescription": "Sie ist bezahlt. Wenn du möchtest, kannst du noch einen weiteren Platz reservieren, zum Beispiel für jemanden aus dem Team.",
+  "reservationRepeatedFullTitle": "Kein weiterer Platz ist frei",
+  "reservationRepeatedFullDescription": "Zu dieser Zeit war nur noch der Platz übrig, den du schon reserviert hast.",
+  "reservationRepeatedOpen": "Meine Reservierung öffnen",
+  "reservationRepeatedAnother": "Weiteren Platz reservieren"
 }

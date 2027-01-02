@@ -1,4 +1,5 @@
 import type { ReservationBillingSelectionInput } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { ExistingBooking } from "@deskohub/workspace-domain/features/checkout/existing-booking";
 import type {
   ReservationCheckoutCustomerForm,
   ReservationContactValues,
@@ -60,7 +61,12 @@ export type ReservationSubmitOptions = {
   /** Labels a marketing consent the site tool ticked for the customer. */
   readonly marketingConsentSource?: "site_tool";
   readonly siteTool?: SiteToolReservationIntent;
+  /** The customer's own booking they chose to book another one beside. */
+  readonly besidesOrderId?: ExistingBooking["orderId"];
 };
+
+/** What a submission asks for beside the form's own values. */
+type ReservationSubmitIntent = Omit<ReservationSubmitOptions, "event">;
 
 type ReservationCheckout = ReturnType<typeof useReservationCheckout>;
 
@@ -312,8 +318,7 @@ const proceedToCheckout = <
 >(
   context: ReservationFormSubmissionContext<Input, Data>,
   data: Data,
-  marketingConsentSource: "site_tool" | undefined,
-  siteTool: SiteToolReservationIntent | undefined
+  { besidesOrderId, marketingConsentSource, siteTool }: ReservationSubmitIntent
 ): ReservationFormSubmission | Promise<CheckoutSubmission> => {
   const { advertisedPrice, checkout, checkoutCustomer, emailVerification } =
     context;
@@ -336,14 +341,16 @@ const proceedToCheckout = <
     return { status: "email-verification" };
   }
 
-  return checkout.startCheckout(
-    getCheckoutDetails(context, {
+  return checkout.startCheckout({
+    ...getCheckoutDetails(context, {
       advertisedPriceToken: advertisedPrice.token,
       data,
       marketingConsentSource,
       entryPackQuote: siteTool?.entryPackQuote,
-    })
-  );
+    }),
+    // A server from before this choice refuses a field it doesn't know.
+    ...(besidesOrderId && { besidesOrderId }),
+  });
 };
 
 /** Names the invalid fields; a stale selection goes back to its step. */
@@ -434,15 +441,16 @@ export const submitReservationForm = async <
   Data extends ReservationFormData,
 >(
   context: ReservationFormSubmissionContext<Input, Data>,
-  { event, marketingConsentSource, siteTool }: ReservationSubmitOptions = {}
+  { event, ...intent }: ReservationSubmitOptions = {}
 ): Promise<ReservationFormSubmission> => {
   const validated = await validateReservationSubmission(context, event);
   if (validated.status !== "valid") return validated.submission;
 
-  const guarded = guardCheckoutSubmission(context, siteTool);
+  const guarded = guardCheckoutSubmission(context, intent.siteTool);
   if (guarded) return guarded;
 
   context.checkout.clearSubmissionError();
+  context.checkout.clearRepeatedBooking();
   context.emailVerification.clearError();
 
   const emailMismatch = rejectEmailConfirmationMismatch(context);
@@ -459,15 +467,10 @@ export const submitReservationForm = async <
     };
   }
   if (settled === context) {
-    return proceedToCheckout(
-      context,
-      validated.data,
-      marketingConsentSource,
-      siteTool
-    );
+    return proceedToCheckout(context, validated.data, intent);
   }
 
-  return finishSettledSubmission(settled, marketingConsentSource, siteTool);
+  return finishSettledSubmission(settled, intent);
 };
 
 /** Completes a submission after a background availability check settled. */
@@ -476,10 +479,9 @@ const finishSettledSubmission = async <
   Data extends ReservationFormData,
 >(
   settled: ReservationFormSubmissionContext<Input, Data>,
-  marketingConsentSource: "site_tool" | undefined,
-  siteTool: SiteToolReservationIntent | undefined
+  intent: ReservationSubmitIntent
 ): Promise<ReservationFormSubmission> => {
-  const guarded = guardCheckoutSubmission(settled, siteTool);
+  const guarded = guardCheckoutSubmission(settled, intent.siteTool);
   if (guarded) return guarded;
 
   const unavailable = rejectUnavailableSelection(settled);
@@ -491,12 +493,7 @@ const finishSettledSubmission = async <
   const revalidated = await validateReservationSubmission(settled);
   if (revalidated.status !== "valid") return revalidated.submission;
 
-  return proceedToCheckout(
-    settled,
-    revalidated.data,
-    marketingConsentSource,
-    siteTool
-  );
+  return proceedToCheckout(settled, revalidated.data, intent);
 };
 
 /** Validates the selection-step fields and focuses the first invalid one. */

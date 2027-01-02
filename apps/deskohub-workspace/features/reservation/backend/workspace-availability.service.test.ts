@@ -566,7 +566,7 @@ const getReplacementAvailability = (input: {
         },
         occupancyExclusion: {
           dotyposReservationId: input.excludedDotyposReservationId,
-          isPaid: input.isPaid ?? false,
+          isPaidNow: Effect.succeed(input.isPaid ?? false),
         },
       });
     }),
@@ -1929,7 +1929,7 @@ describe("WorkspaceAvailabilityService meeting-room start times", () => {
               dotyposReservationId: DotyposReservationIdSchema.make(
                 input.excludedDotyposReservationId
               ),
-              isPaid: false,
+              isPaidNow: Effect.succeed(false),
             },
           }),
         });
@@ -2549,7 +2549,7 @@ describe("WorkspaceAvailabilityService meeting-room unavailable dates", () => {
               dotyposReservationId: DotyposReservationIdSchema.make(
                 input.excludedDotyposReservationId
               ),
-              isPaid: false,
+              isPaidNow: Effect.succeed(false),
             },
           }),
         });

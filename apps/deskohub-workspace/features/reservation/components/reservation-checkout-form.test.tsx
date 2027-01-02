@@ -9,6 +9,7 @@ import type { SiteToolReservationForm } from "@/features/agent-tools/webmcp/use-
 import { discountIdSchema } from "@/features/discounts/contracts";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { Input } from "@/shared/components/ui/input";
 import { formatMoney } from "@/shared/money/money";
@@ -19,7 +20,10 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import type { useReservationCheckout } from "./use-reservation-checkout";
+import type {
+  ReservationExistingBooking,
+  useReservationCheckout,
+} from "./use-reservation-checkout";
 
 const adaEmail = testEmailAddress("ada");
 const graceEmail = testEmailAddress("grace");
@@ -34,6 +38,7 @@ const startCheckout = mock(
 );
 const verifyEmail = mock();
 const capturePrePaymentOutcome = mock((_outcome: string) => undefined);
+const clearRepeatedBooking = mock(() => undefined);
 const clearSubmissionError = mock(() => undefined);
 const setSubmissionError = mock((_message: string) => undefined);
 const clearEmailVerificationError = mock(() => undefined);
@@ -43,6 +48,7 @@ let checkoutState: {
   isPreparingCheckout?: boolean;
   isSubmittingCheckout?: boolean;
   preparedCheckout?: unknown;
+  repeatedBooking?: ReservationExistingBooking;
   submissionError?: string;
 } = {};
 let emailVerificationState: { error?: string; isVerifying?: boolean } = {};
@@ -62,6 +68,7 @@ mock.module("./use-reservation-checkout", () => ({
     prepareHold = onHoldPrepared;
     return {
       capturePrePaymentOutcome,
+      clearRepeatedBooking,
       clearSubmissionError,
       hasPreparedPayRedirect: false,
       isPreparingCheckout: false,
@@ -1554,6 +1561,62 @@ describe("ReservationCheckoutForm", () => {
       expect(getSubmitButton(view).dataset.reservationPriceLoading).toBe(
         "true"
       );
+    });
+  });
+
+  describe("for a booking the customer already has", () => {
+    const orderId = workspaceReservationIdSchema.make(
+      "01a2d599-7790-7bd2-8eb2-f621aaff7ed6"
+    );
+    const bookingUrl = `/en-US/reservation/status/${orderId}`;
+    const renderRepeated = (
+      booking: Pick<ReservationExistingBooking, "payment" | "noOtherPlace">
+    ) => {
+      checkoutState = { repeatedBooking: { ...booking, orderId, bookingUrl } };
+      const view = render(
+        <Harness advertisedPrice={signedPrice} checkoutCustomer={linked()} />
+      );
+      return {
+        view,
+        notice: elementOf(
+          view.container.querySelector("[data-existing-booking]"),
+          HTMLElement
+        ),
+        another: view.container.querySelector(
+          "#reservation-repeated-booking-another"
+        ),
+      };
+    };
+
+    test.each(["pending", "paid"] as const)(
+      "offers the %s booking first, and another one only as a choice",
+      async (payment) => {
+        const { another, notice, view } = renderRepeated({ payment });
+
+        expect(document.activeElement).toBe(notice);
+        expect(querySubmitButton(view)).toBeNull();
+        expect(notice.querySelector(`a[href="${bookingUrl}"]`)).not.toBeNull();
+        expect(startCheckout).not.toHaveBeenCalled();
+
+        await act(async () => {
+          fireEvent.click(elementOf(another, HTMLButtonElement));
+        });
+
+        expect(startCheckout).toHaveBeenCalledTimes(1);
+        expect(startCheckout.mock.calls[0]?.[0]).toMatchObject({
+          besidesOrderId: orderId,
+        });
+      }
+    );
+
+    test("only opens the booking when no other place is free", () => {
+      const { another, notice } = renderRepeated({
+        payment: "pending",
+        noOtherPlace: true,
+      });
+
+      expect(another).toBeNull();
+      expect(notice.querySelector(`a[href="${bookingUrl}"]`)).not.toBeNull();
     });
   });
 

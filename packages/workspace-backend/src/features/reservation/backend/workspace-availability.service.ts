@@ -267,10 +267,12 @@ export interface IWorkspaceAvailabilityService {
 export type WorkspaceAvailabilityOccupancyExclusion = {
   readonly dotyposReservationId: DotyposReservationId;
   /**
-   * An unpaid booking is left out only while Dotypos lists it as `NEW`: one
-   * that staff confirmed is no longer the customer's checkout hold.
+   * Whether the booking is the customer's paid one now. Dotypos confirms a
+   * booking once its payment arrives, which can happen while the inventory is
+   * read, so this is asked only after Dotypos listed the booking as anything
+   * but `NEW`. One that staff confirmed unpaid is no longer a checkout hold.
    */
-  readonly isPaid: boolean;
+  readonly isPaidNow: Effect.Effect<boolean>;
 };
 
 type WorkspaceAvailabilityRequest = {
@@ -368,16 +370,20 @@ const implementation = Effect.gen(function* () {
         yield* Effect.fromResult(expiredIdsRead);
       const { reservations } = observations;
       const { occupancyExclusion } = input;
+      const ownId = occupancyExclusion?.dotyposReservationId;
       const unpaidExclusions = new Set(input.displacedHoldIds);
-      if (occupancyExclusion && !occupancyExclusion.isPaid)
-        unpaidExclusions.add(occupancyExclusion.dotyposReservationId);
+      if (ownId) unpaidExclusions.add(ownId);
+      const ownListed = reservations.find(({ id }) => id === ownId);
+      const ownIsPaid =
+        occupancyExclusion && ownListed && ownListed.status !== "NEW"
+          ? yield* occupancyExclusion.isPaidNow
+          : false;
       const requestedExclusions = new Set(
         reservations
           .filter(
             ({ id, status }) =>
               (status === "NEW" && unpaidExclusions.has(id)) ||
-              (occupancyExclusion?.isPaid &&
-                id === occupancyExclusion.dotyposReservationId)
+              (ownIsPaid && id === ownId)
           )
           .map(({ id }) => id)
       );

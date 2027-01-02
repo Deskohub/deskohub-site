@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { moneyCodec } from "../../shared/money/money";
 import { plainDateStringSchema } from "../../shared/utils/temporal";
 import { workspaceReservationIdSchema } from "../reservation/persistence-contracts";
+import { existingBookingSchema } from "./existing-booking";
 
 const preparedOffice = Schema.Struct({
   startsOn: plainDateStringSchema,
@@ -51,12 +52,15 @@ export const preparePayStateResultSchema = Schema.Union([
 export const preparePayStateResponseSchema = Schema.Union([
   preparePayStateResultSchema,
   /**
-   * The same submission already made this booking, and its payment is under way
-   * or done. A website from before this status shows its usual failure message.
+   * The customer already has this booking, and its payment is under way or
+   * done, so nothing was booked. A website from before this status shows its
+   * usual failure message. A backend that only knows bookings of the same
+   * submission leaves `payment` out.
    */
   Schema.Struct({
     status: Schema.Literal("existing_booking"),
-    orderId: workspaceReservationIdSchema,
+    ...existingBookingSchema.fields,
+    payment: Schema.optionalKey(existingBookingSchema.fields.payment),
   }),
   Schema.Struct({
     status: Schema.Literal("rejected"),

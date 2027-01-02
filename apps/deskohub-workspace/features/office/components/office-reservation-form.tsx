@@ -7,6 +7,7 @@ import {
   getOfficeSeatAdvertisedPriceRequests,
   officeSeatOptions,
 } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import { getOfficeReservationIntervalInput } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import {
   getOfficeReservationDayCount,
   getOfficeReservationEndsOn,
@@ -366,7 +367,13 @@ export function OfficeReservationForm({
     >
       checkoutCustomer={checkoutCustomer}
       advertisedPrice={advertisedPrices.checkout}
-      availability={availability}
+      availability={{
+        ...availability,
+        requested: selection && {
+          kind: "office",
+          ...getOfficeReservationIntervalInput(selection),
+        },
+      }}
       checkoutSessionId={checkoutSessionId}
       fields={{
         selection: [...officeSelectionLink.params, "people"],

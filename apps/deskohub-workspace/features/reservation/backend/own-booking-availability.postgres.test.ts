@@ -198,6 +198,8 @@ type OwnBooking = {
   readonly holdEndsIn: number;
   /** What Dotypos lists for the customer's own booking; nothing once released. */
   readonly listed?: DotyposReservationStatus;
+  /** How the order stands by the time Dotypos answers, when that changed. */
+  readonly meanwhile?: "paid" | "released";
 };
 
 const ownBookings = {
@@ -220,6 +222,32 @@ const ownBookings = {
     stage: { reservation: "confirmed", payment: "paid" },
     holdEndsIn: -5,
     listed: "CONFIRMED",
+  },
+  "is paid and confirmed while the inventory is read": {
+    stage: { reservation: "held", payment: "pending" },
+    holdEndsIn: 8,
+    listed: "CONFIRMED",
+    meanwhile: "paid",
+  },
+} satisfies Record<string, OwnBooking>;
+
+/** Staff confirmed these in Dotypos, so they're nobody's checkout hold. */
+const staffConfirmedHolds = {
+  "is unpaid": {
+    stage: { reservation: "held" },
+    holdEndsIn: 8,
+    listed: "CONFIRMED",
+  },
+  "has a payment under way": {
+    stage: { reservation: "held", payment: "pending" },
+    holdEndsIn: 8,
+    listed: "CONFIRMED",
+  },
+  "is released while the inventory is read": {
+    stage: { reservation: "held", payment: "pending" },
+    holdEndsIn: 8,
+    listed: "CONFIRMED",
+    meanwhile: "released",
   },
 } satisfies Record<string, OwnBooking>;
 
@@ -279,6 +307,25 @@ describe.skipIf(!postgresDatabase)(
           ? [record(`other-${crypto.randomUUID()}`, "CONFIRMED")]
           : []),
       ];
+      const settle = (outcome: OwnBooking["meanwhile"]) =>
+        outcome
+          ? Effect.promise(() =>
+              postgres.pool.query(
+                outcome === "paid"
+                  ? `update workspace_reservations
+                        set payment_state = 'paid', paid_at = now(),
+                            reservation_state = 'confirmed',
+                            reservation_confirmed_at = now()
+                      where dotypos_reservation_id = $1`
+                  : `update workspace_reservations
+                        set payment_state = 'failed',
+                            reservation_state = 'cancelled',
+                            reservation_cancelled_at = now()
+                      where dotypos_reservation_id = $1`,
+                [dotyposReservationId]
+              )
+            )
+          : Effect.void;
       const providers = Layer.merge(
         Layer.mock(DotyposService, {
           getTables: () =>
@@ -293,7 +340,8 @@ describe.skipIf(!postgresDatabase)(
                 tags: [...place.tags],
               },
             ]),
-          listActiveReservationsOverlapping: () => Effect.succeed(bookings),
+          listActiveReservationsOverlapping: () =>
+            settle(own.meanwhile).pipe(Effect.as(bookings)),
           getReservationsByIds: () => Effect.succeed([]),
         }),
         Layer.mock(GoogleCalendarWorkspaceLimitationsService, {
@@ -365,6 +413,13 @@ describe.skipIf(!postgresDatabase)(
         async (_label, own) => {
           expect(await isFree(kind, own)).toBe(true);
           expect(await isFree(kind, own, { asAnyone: true })).toBe(false);
+        }
+      );
+
+      test.each(Object.entries(staffConfirmedHolds))(
+        "is taken once staff confirmed the booking and it %s",
+        async (_label, own) => {
+          expect(await isFree(kind, own)).toBe(false);
         }
       );
 

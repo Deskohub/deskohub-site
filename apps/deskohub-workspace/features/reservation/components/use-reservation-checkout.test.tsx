@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { ExistingBooking } from "@deskohub/workspace-domain/features/checkout/existing-booking";
 import {
   normalizedMeetingRoomReservationOrderSchema,
   normalizedOfficeReservationOrderSchema,
@@ -20,6 +21,7 @@ import { Activity, type ReactNode } from "react";
 import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office-checkout";
 import { m } from "@/features/i18n";
 import type { PreparePayStateInput } from "@/features/reservation/actions/prepare-pay-state.schema";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   workspaceRouterPush as push,
   workspaceUseAction,
@@ -38,7 +40,10 @@ type PreparePayStateData =
       readonly expiresAt?: string;
       readonly preparedOffice?: PreparedOfficeCheckout;
     }
-  | { readonly status: "existing_booking"; readonly redirectUrl: string }
+  | (Partial<ExistingBooking> & {
+      readonly status: "existing_booking";
+      readonly redirectUrl: string;
+    })
   | { readonly status: "error"; readonly message: string };
 
 const leaveDocument = mock((_url: string) => true);
@@ -318,6 +323,60 @@ describe("useReservationCheckout", () => {
 
       await restorePage();
       expect(result.current.isPreparingCheckout).toBe(false);
+    });
+
+    test("asks about the customer's booking, and books another one as a checkout of its own", async () => {
+      const { result } = await renderPrepared();
+      const orderId = workspaceReservationIdSchema.make(
+        "01a2d599-7790-7bd2-8eb2-f621aaff7ed6"
+      );
+      const redirectUrl = `/en-US/reservation/status/${orderId}`;
+      await act(async () => {
+        window.dispatchEvent(
+          Object.assign(new Event("pageshow"), { persisted: true })
+        );
+      });
+      const submit = (besides?: typeof orderId) =>
+        act(async () => {
+          await result.current.startCheckout({
+            advertisedPriceToken: "signed-price",
+            reservation: reservationFor(7),
+            ...(besides && { besidesOrderId: besides }),
+          });
+        });
+      executeAsync.mockResolvedValue({
+        data: {
+          status: "existing_booking",
+          redirectUrl,
+          orderId,
+          payment: "pending",
+        },
+      });
+
+      await submit();
+
+      expect(result.current.repeatedBooking).toEqual({
+        orderId,
+        payment: "pending",
+        bookingUrl: redirectUrl,
+      });
+      expect(result.current.isPreparingCheckout).toBe(false);
+      expect(leaveDocument).not.toHaveBeenCalled();
+
+      executeAsync.mockResolvedValue({
+        data: { status: "ready", redirectUrl: payUrl, expiresAt },
+      });
+      await submit(orderId);
+
+      const [, asked, another] = executeAsync.mock.calls.map(
+        ([input]) => input
+      );
+      expect(asked).not.toHaveProperty("besidesOrderId");
+      expect(another?.besidesOrderId).toBe(orderId);
+      expect(another?.checkoutSessionId).not.toBe(asked?.checkoutSessionId);
+      expect(another?.checkoutAttemptId).not.toBe(asked?.checkoutAttemptId);
+      expect(result.current.repeatedBooking).toBeUndefined();
+      expect(push).toHaveBeenCalledTimes(2);
     });
 
     test("hands over the hold, so it doesn't count as taken", async () => {

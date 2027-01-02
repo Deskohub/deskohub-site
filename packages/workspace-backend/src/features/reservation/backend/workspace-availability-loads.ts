@@ -10,7 +10,10 @@ import type { HostServiceFailure } from "../../../shared/host-service-failure";
 import { PayState } from "../../checkout/backend/checkout/pay-state";
 import { PayableCheckout } from "../../checkout/backend/checkout/payable-checkout.service";
 import { recoverReplacementPayState } from "../../checkout/backend/checkout/replacement-pay-state";
-import { WorkspaceAvailabilityService } from "./workspace-availability.service";
+import {
+  type WorkspaceAvailabilityOccupancyExclusion,
+  WorkspaceAvailabilityService,
+} from "./workspace-availability.service";
 import { recoverReplacementOccupancyExclusion } from "./workspace-availability-replacement";
 
 /**
@@ -37,7 +40,24 @@ export const verifyReplacementOccupancyExclusion = Effect.fn(
   if (!state || state.reservation.kind !== kind) return undefined;
 
   const payableCheckout = yield* PayableCheckout;
-  return yield* payableCheckout.findOwnBooking(state);
+  const own = yield* payableCheckout.findOwnBooking(state);
+  if (!own) return undefined;
+  const { dotyposReservationId } = own;
+  return {
+    dotyposReservationId,
+    isPaidNow: payableCheckout.findOwnBooking(state).pipe(
+      Effect.map(
+        (current) =>
+          current?.isPaid === true &&
+          current.dotyposReservationId === dotyposReservationId
+      ),
+      Effect.catch((cause) =>
+        Effect.logWarning("Own booking's payment could not be read again", {
+          cause,
+        }).pipe(Effect.as(false))
+      )
+    ),
+  } satisfies WorkspaceAvailabilityOccupancyExclusion;
 });
 
 const loadOccupancyExclusion = (

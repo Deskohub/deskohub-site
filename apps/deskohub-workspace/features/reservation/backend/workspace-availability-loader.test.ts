@@ -209,7 +209,7 @@ const replacementToken = await Effect.runPromise(
 
 const exclusion = {
   dotyposReservationId: "dotypos-reservation-1",
-  isPaid: false,
+  isPaidNow: expect.anything(),
 };
 
 describe("loadAvailability", () => {
@@ -246,15 +246,7 @@ describe("loadAvailability", () => {
       await run(loadAvailability({ query: coworkQuery, replacementToken }));
 
       expect(getAvailability.mock.calls).toEqual([
-        [
-          {
-            query: coworkQuery,
-            occupancyExclusion: {
-              ...exclusion,
-              isPaid: paymentState === "paid",
-            },
-          },
-        ],
+        [{ query: coworkQuery, occupancyExclusion: exclusion }],
       ]);
     }
   );

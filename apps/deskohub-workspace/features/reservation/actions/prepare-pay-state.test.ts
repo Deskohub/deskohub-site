@@ -944,6 +944,7 @@ const runReusableReservationScenario = async (input: {
       holdForAttempt: input.holdForAttempt ?? mock(() => Effect.die("unused")),
     }),
     Layer.mock(WorkspaceReservationRepository, {
+      findLiveBookingsOfAuthor: () => Effect.succeed([]),
       findByAttemptKeys:
         input.findByAttemptKeys ?? mock(() => Effect.succeed(null)),
       findLatestByAgentSelectionKey,
@@ -1265,6 +1266,7 @@ const runMeetingRoomNewHoldScenario = async (
       ensureAvailable,
     } satisfies IWorkspaceAvailabilityService),
     Layer.mock(WorkspaceReservationRepository, {
+      findLiveBookingsOfAuthor: () => Effect.succeed([]),
       findByAttemptKeys: mock(() => Effect.succeed(null)),
       findCurrentByCheckoutSessionKey: mock(() => Effect.succeed(null)),
       findStoredCheckoutSessionKey: mock(() => Effect.succeed(null)),

@@ -62,5 +62,13 @@
   "reservationPaymentRetryUnavailable": "इस बुकिंग का दोबारा भुगतान नहीं हो सकता। नई बुकिंग करें या मदद चाहिए तो हमसे संपर्क करें।",
   "reservationEditUnavailableReleased": "आपका नया विकल्प अब उपलब्ध नहीं है और हमने आपकी पिछली बुकिंग खाली कर दी है। कोई दूसरा विकल्प चुनें और फिर से बुक करें।",
   "reservationFailedReleased": "{reason} हमने आपकी पिछली बुकिंग खाली कर दी है।",
-  "reservationErrorMessage": "भुगतान शुरू नहीं हो सका। कृपया अपना विवरण जाँचें और फिर से कोशिश करें।"
+  "reservationErrorMessage": "भुगतान शुरू नहीं हो सका। कृपया अपना विवरण जाँचें और फिर से कोशिश करें।",
+  "reservationRepeatedPendingTitle": "आपकी बुकिंग का भुगतान पहले ही शुरू हो चुका है",
+  "reservationRepeatedPendingDescription": "भुगतान अपनी बुकिंग में पूरा करें। या एक और जगह बुक करें, जैसे किसी सहकर्मी के लिए।",
+  "reservationRepeatedPaidTitle": "आपके पास यह बुकिंग पहले से है",
+  "reservationRepeatedPaidDescription": "इसका भुगतान हो चुका है। चाहें तो एक और जगह बुक कर सकते हैं, जैसे किसी सहकर्मी के लिए।",
+  "reservationRepeatedFullTitle": "कोई और जगह खाली नहीं है",
+  "reservationRepeatedFullDescription": "इस समय सिर्फ़ वही जगह बची थी जो आप पहले ही बुक कर चुके हैं।",
+  "reservationRepeatedOpen": "मेरी बुकिंग खोलें",
+  "reservationRepeatedAnother": "एक और जगह बुक करें"
 }

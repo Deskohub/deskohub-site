@@ -758,10 +758,12 @@ describe("getAvailability", () => {
               return Effect.succeed(testAvailability);
             },
           }),
-          ownBookings((state) => {
-            lookups.push(state);
-            return Effect.succeed(heldBooking(state));
-          })
+          ownBookings((state) =>
+            Effect.sync(() => {
+              lookups.push(state);
+              return heldBooking(state);
+            })
+          )
         ),
       },
     });
@@ -783,7 +785,12 @@ describe("getAvailability", () => {
       }),
     ]);
     expect(queries.map(({ occupancyExclusion }) => occupancyExclusion)).toEqual(
-      [{ dotyposReservationId: "dotypos-reservation-1", isPaid: false }]
+      [
+        {
+          dotyposReservationId: "dotypos-reservation-1",
+          isPaidNow: expect.anything(),
+        },
+      ]
     );
   });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ExistingBooking } from "@deskohub/workspace-domain/features/checkout/existing-booking";
 import type { ReservationOrderIssuanceData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { track } from "@vercel/analytics/react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -46,6 +47,8 @@ export type CheckoutExtras = {
 
 type ReservationCheckoutDetails = CheckoutExtras & {
   readonly advertisedPriceToken: string;
+  /** The customer's own booking they chose to book another one beside. */
+  readonly besidesOrderId?: ExistingBooking["orderId"];
   readonly siteToolEntryPackQuote?: true;
   readonly customer?: "account";
   readonly marketingConsent?: boolean;
@@ -62,20 +65,30 @@ type PreparedCheckout = {
   readonly preparedOffice?: PreparedOfficeCheckout;
 };
 
-/** The booking this same submission already made, paid or being paid. */
-type ExistingBooking = {
+/** The customer's booking that this submission would repeat. */
+type RepeatedBooking = {
   readonly status: "existing_booking";
   readonly redirectUrl: string;
+  /**
+   * The booking as the customer is asked about it: they open it, or say that
+   * they want another one beside it. Absent when they can only open it.
+   */
+  readonly choice?: ExistingBooking;
 };
 
 /**
- * Where a checkout submission led: the prepared Pay page, the booking it
- * already made or an error message.
+ * Where a checkout submission led: the prepared Pay page, the booking the
+ * customer already has or an error message.
  */
 export type CheckoutSubmission =
   | PreparedCheckout
-  | ExistingBooking
+  | RepeatedBooking
   | { readonly status: "error"; readonly message: string };
+
+/** The customer's booking the page asks them about, and where it opens. */
+export type ReservationExistingBooking = ExistingBooking & {
+  readonly bookingUrl: string;
+};
 
 export type UseReservationCheckoutOptions = {
   readonly initialCheckoutSessionId?: CheckoutSessionId;
@@ -101,13 +114,15 @@ export function useReservationCheckout({
   const searchParams = useSearchParams();
   const hasTrackedSuccessfulSubmission = useRef(false);
   const lastSubmittedReservationRef = useRef<string | null>(null);
-  const [checkoutSessionId] = useState(
+  const [checkoutSessionId, setCheckoutSessionId] = useState(
     () => initialCheckoutSessionId ?? createCheckoutSessionId()
   );
   const [checkoutAttemptId, setCheckoutAttemptId] = useState(
     createCheckoutAttemptId
   );
   const [submissionError, setSubmissionError] = useState<string>();
+  const [repeatedBooking, setRepeatedBooking] =
+    useState<ReservationExistingBooking>();
   const analyticsProperties = useMemo(
     () => getReservationAnalyticsProperties(searchParams),
     [searchParams]
@@ -148,6 +163,13 @@ export function useReservationCheckout({
       }
 
       const existingBooking = getExistingBooking(data);
+      if (existingBooking?.choice) {
+        setRepeatedBooking({
+          ...existingBooking.choice,
+          bookingUrl: existingBooking.redirectUrl,
+        });
+        return;
+      }
       if (existingBooking) {
         // A new document drops this form, so a booking started from the status
         // page is a new one.
@@ -192,7 +214,7 @@ export function useReservationCheckout({
     : undefined;
   const hasPreparedPayRedirect =
     preparedCheckout !== undefined ||
-    (hasSucceeded && getExistingBooking(result.data) !== undefined);
+    (hasSucceeded && leavesForExistingBooking(result.data));
   // Leaving for the next page finishes the preparation. Next keeps this page
   // mounted but hidden, which cleans up its effects, and the browser may keep
   // the whole document; either way Back must find the form, not the prepared
@@ -220,6 +242,7 @@ export function useReservationCheckout({
     if (preparedCheckout) return preparedCheckout;
 
     setSubmissionError(undefined);
+    setRepeatedBooking(undefined);
     hasTrackedSuccessfulSubmission.current = false;
     window.scrollTo({ top: 0, behavior: "instant" });
 
@@ -228,9 +251,16 @@ export function useReservationCheckout({
       details.people,
       details.entryPackId,
     ]);
+    // Another booking beside the customer's own is a checkout of its own.
+    const isAnotherBooking = details.besidesOrderId !== undefined;
+    const effectiveCheckoutSessionId = isAnotherBooking
+      ? createCheckoutSessionId()
+      : checkoutSessionId;
+    if (isAnotherBooking) setCheckoutSessionId(effectiveCheckoutSessionId);
     const effectiveCheckoutAttemptId =
-      lastSubmittedReservationRef.current &&
-      lastSubmittedReservationRef.current !== reservationFingerprint
+      isAnotherBooking ||
+      (lastSubmittedReservationRef.current &&
+        lastSubmittedReservationRef.current !== reservationFingerprint)
         ? createCheckoutAttemptId()
         : checkoutAttemptId;
     if (effectiveCheckoutAttemptId !== checkoutAttemptId) {
@@ -240,7 +270,7 @@ export function useReservationCheckout({
 
     const identifiers = {
       checkoutAttemptId: effectiveCheckoutAttemptId,
-      checkoutSessionId,
+      checkoutSessionId: effectiveCheckoutSessionId,
       locale,
     };
     // The action callbacks above update the page; the returned submission
@@ -258,10 +288,12 @@ export function useReservationCheckout({
 
   return {
     capturePrePaymentOutcome,
+    clearRepeatedBooking: () => setRepeatedBooking(undefined),
     clearSubmissionError: () => setSubmissionError(undefined),
     hasPreparedPayRedirect,
     isPreparingCheckout: isExecuting || hasPreparedPayRedirect,
     preparedCheckout,
+    repeatedBooking,
     isSubmittingCheckout: isExecuting,
     setSubmissionError,
     startCheckout,
@@ -270,11 +302,33 @@ export function useReservationCheckout({
 }
 
 const getExistingBooking = (
-  data: { readonly status: string; readonly redirectUrl?: string } | undefined
-): ExistingBooking | undefined =>
-  data?.status === "existing_booking" && data.redirectUrl
-    ? { status: "existing_booking", redirectUrl: data.redirectUrl }
-    : undefined;
+  data:
+    | (Partial<ExistingBooking> & {
+        readonly status: string;
+        readonly redirectUrl?: string;
+      })
+    | undefined
+): RepeatedBooking | undefined => {
+  if (data?.status !== "existing_booking" || !data.redirectUrl)
+    return undefined;
+  const { orderId, payment, noOtherPlace, redirectUrl } = data;
+  return {
+    status: "existing_booking",
+    redirectUrl,
+    ...(orderId &&
+      payment && {
+        choice: { orderId, payment, ...(noOtherPlace && { noOtherPlace }) },
+      }),
+  };
+};
+
+/** Whether the page leaves for the customer's booking without asking. */
+const leavesForExistingBooking = (
+  data: Parameters<typeof getExistingBooking>[0]
+) => {
+  const existingBooking = getExistingBooking(data);
+  return existingBooking !== undefined && !existingBooking.choice;
+};
 
 const getPreparedCheckout = (
   data:

@@ -24,7 +24,9 @@ let cleanup = false;
 let forgetReferral = false;
 let analytics = false;
 let replyDelay = 0;
-let bookedAlready = false;
+let bookedAlready:
+  | { readonly payment?: "pending"; readonly noOtherPlace?: true }
+  | undefined;
 let rejection:
   | {
       readonly reason?: "not_booked" | "entry_pack_unavailable";
@@ -66,7 +68,7 @@ const preparePayState = (payload: typeof PreparePayStateRequest.Type) =>
     if (bookedAlready) {
       return {
         invalidated: [],
-        result: { status: "existing_booking", orderId },
+        result: { status: "existing_booking", orderId, ...bookedAlready },
       };
     }
     return {
@@ -119,6 +121,7 @@ const book = (
     readonly referrals?: boolean;
     readonly cookie?: string;
     readonly absentOptionals?: boolean;
+    readonly besidesOrderId?: string;
   } = {}
 ) =>
   preparePayStateRemotely(
@@ -127,6 +130,7 @@ const book = (
       checkoutSessionId: "synthetic-session",
       checkoutAttemptId: "synthetic-attempt",
       advertisedPriceToken: "synthetic-token",
+      ...(input.besidesOrderId && { besidesOrderId: input.besidesOrderId }),
       ...(input.absentOptionals && { marketingConsent: undefined }),
       reservation: {
         ...(input.absentOptionals && { stay: undefined }),
@@ -159,7 +163,7 @@ beforeEach(() => {
   analytics = false;
   replyDelay = 0;
   rejection = undefined;
-  bookedAlready = false;
+  bookedAlready = undefined;
   publish.mockClear();
 });
 
@@ -258,12 +262,29 @@ test("keeps a late successful RPC reply when the analytics lookup stalls", async
 });
 
 test("leads to the booking the same submission already made", async () => {
-  bookedAlready = true;
+  bookedAlready = {};
   const result = await Effect.runPromise(book());
   if (result.status !== "existing_booking") throw new Error(result.status);
   expect(new URL(result.redirectUrl, "https://deskohub.test").pathname).toBe(
     `/en-US/reservation/status/${orderId}`
   );
+  // A backend from before the choice says nothing about the payment.
+  expect(result).not.toHaveProperty("payment");
+});
+
+test("passes on the customer's booking and their choice to book beside it", async () => {
+  bookedAlready = { payment: "pending", noOtherPlace: true };
+  expect(
+    await Effect.runPromise(book({ besidesOrderId: orderId }))
+  ).toMatchObject({
+    status: "existing_booking",
+    orderId,
+    payment: "pending",
+    noOtherPlace: true,
+  });
+  expect(requests.at(-1)?.submission).toMatchObject({
+    besidesOrderId: orderId,
+  });
 });
 
 test("tells an edit that lost the earlier booking apart from any other refusal", async () => {

@@ -38,11 +38,17 @@ import {
 import { ReservationFormCard } from "./reservation-form-card";
 import { ReservationFormSale } from "./reservation-form-sale";
 import { ReservationMarketingConsentField } from "./reservation-marketing-consent-field";
+import {
+  type RequestedReservationTime,
+  ReservationOwnBooking,
+} from "./reservation-own-booking";
 import { ReservationPrivacyNotice } from "./reservation-privacy-notice";
+import { ReservationRepeatedBooking } from "./reservation-repeated-booking";
 import { ReservationSelectionSummary } from "./reservation-selection-summary";
 import { ReservationSubmitSection } from "./reservation-submit-section";
 import { useCheckoutEmailVerification } from "./use-checkout-email-verification";
 import {
+  type ReservationExistingBooking,
   type UseReservationCheckoutOptions,
   useReservationCheckout,
 } from "./use-reservation-checkout";
@@ -83,6 +89,8 @@ type ReservationCheckoutFormProps<
      */
     readonly isPending: boolean;
     readonly unavailableMessage?: string;
+    /** The selected time, to find out whether the customer's own booking has it. */
+    readonly requested?: RequestedReservationTime;
   };
   readonly checkoutCustomer: ReservationCheckoutCustomerForm;
   readonly checkoutSessionId?: CheckoutSessionId;
@@ -434,6 +442,8 @@ function ReservationCheckoutFooter({
   isAwaitingAvailability,
   isContactStep,
   locale,
+  onBookAnother,
+  repeatedBooking,
   submissionError,
 }: {
   readonly advertisedPrice: ReservationCheckoutAdvertisedPrice;
@@ -446,26 +456,49 @@ function ReservationCheckoutFooter({
   readonly isAwaitingAvailability: boolean;
   readonly isContactStep: boolean;
   readonly locale: Locale;
+  readonly onBookAnother: (
+    besidesOrderId: ReservationExistingBooking["orderId"]
+  ) => void;
+  readonly repeatedBooking?: ReservationExistingBooking;
   readonly submissionError?: string;
 }) {
   if (isContactStep && checkoutCustomer.status === "support-required") {
     return null;
   }
 
+  if (isContactStep && repeatedBooking) {
+    return (
+      <ReservationRepeatedBooking
+        booking={repeatedBooking}
+        disabled={disabled || isAwaitingAvailability}
+        locale={locale}
+        onBookAnother={onBookAnother}
+      />
+    );
+  }
+
+  const { requested, unavailableMessage } = availability;
   return (
-    <ReservationSubmitSection
-      continues={!isContactStep}
-      disabled={disabled}
-      isAvailabilityLoading={availability.isPending}
-      isPriceLoading={advertisedPrice.isFetching && !advertisedPrice.token}
-      locale={locale}
-      onRetryPrice={advertisedPrice.retry}
-      pending={isAwaitingAvailability}
-      priceError={advertisedPrice.isError}
-      retryingPrice={advertisedPrice.isFetching}
-      submissionError={submissionError}
-      unavailableMessage={availability.unavailableMessage}
-    />
+    <>
+      <ReservationSubmitSection
+        continues={!isContactStep}
+        disabled={disabled}
+        isAvailabilityLoading={availability.isPending}
+        isPriceLoading={advertisedPrice.isFetching && !advertisedPrice.token}
+        locale={locale}
+        onRetryPrice={advertisedPrice.retry}
+        pending={isAwaitingAvailability}
+        priceError={advertisedPrice.isError}
+        retryingPrice={advertisedPrice.isFetching}
+        submissionError={submissionError}
+        unavailableMessage={unavailableMessage}
+      />
+      {unavailableMessage &&
+        requested &&
+        checkoutCustomer.status === "linked" && (
+          <ReservationOwnBooking locale={locale} requested={requested} />
+        )}
+    </>
   );
 }
 
@@ -535,6 +568,15 @@ export function ReservationCheckoutForm<
     submit,
   });
 
+  /** One submission at a time, whichever button started it. */
+  const runSubmission = (run: () => Promise<unknown>) => {
+    if (isSubmissionActiveRef.current) return;
+    isSubmissionActiveRef.current = true;
+    void run().finally(() => {
+      isSubmissionActiveRef.current = false;
+    });
+  };
+
   const isContactStep = checkoutStep.step === "contact";
   const displayedPrice = space?.price ?? advertisedPrice;
   const isSubmitDisabled = isReservationSubmitDisabled(
@@ -562,16 +604,11 @@ export function ReservationCheckoutForm<
             // fields can stop an entry they can't take before the step moves
             // on.
             event.preventDefault();
-            if (isSubmissionActiveRef.current) return;
-            isSubmissionActiveRef.current = true;
-            const finish = () => {
-              isSubmissionActiveRef.current = false;
-            };
-            if (isContactStep) {
-              void submit({ event }).finally(finish);
-              return;
-            }
-            void (async () => {
+            runSubmission(async () => {
+              if (isContactStep) {
+                await submit({ event });
+                return;
+              }
               if (confirmSelection) {
                 const valid = await form.trigger(fields.selection);
                 if (!valid) return;
@@ -579,7 +616,7 @@ export function ReservationCheckoutForm<
                 if (!confirmed) return;
               }
               await continueReservationToContact(submission);
-            })().finally(finish);
+            });
           }}
           ref={formRef}
         >
@@ -611,7 +648,10 @@ export function ReservationCheckoutForm<
             holderOnly={space?.holderOnly ?? false}
             isContactStep={isContactStep}
             locale={locale}
-            onChangeSelection={() => checkoutStep.goTo("selection")}
+            onChangeSelection={() => {
+              checkout.clearRepeatedBooking();
+              checkoutStep.goTo("selection");
+            }}
             selectionSummary={selectionSummary}
             total={displayedPrice.total}
           />
@@ -623,6 +663,10 @@ export function ReservationCheckoutForm<
             isAwaitingAvailability={isAwaitingAvailability}
             isContactStep={isContactStep}
             locale={locale}
+            onBookAnother={(besidesOrderId) =>
+              runSubmission(() => submit({ besidesOrderId }))
+            }
+            repeatedBooking={checkout.repeatedBooking}
             submissionError={
               checkout.submissionError ?? emailVerification.error
             }

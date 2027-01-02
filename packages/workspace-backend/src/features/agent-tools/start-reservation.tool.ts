@@ -191,6 +191,14 @@ const toPreparationError = (error: PreparationFailure) =>
     Match.tag("CheckoutAttemptUnavailableError", (cause) =>
       AgentToolError.refused("reservation_conflict")(cause)
     ),
+    // The customer already has this booking; only they can want a second one.
+    Match.tag("CheckoutAttemptBookedError", (cause) =>
+      AgentToolError.refused(
+        cause.payment === "pending"
+          ? "payment_in_progress"
+          : "reservation_conflict"
+      )(cause)
+    ),
     Match.tag("AgentBookingPaymentInProgressError", (cause) =>
       AgentToolError.refused("payment_in_progress")(cause)
     ),
