@@ -101,7 +101,9 @@ const livePreview = ({
   sent,
   reservation,
   passStaysActive = null,
+  factsVersion = "synthetic-facts",
 }: {
+  readonly factsVersion?: string | null;
   readonly sent: boolean;
   readonly reservation: boolean;
   readonly passStaysActive?: "entry-pack" | "unlimited" | null;
@@ -113,6 +115,24 @@ const livePreview = ({
     ? {
         reservationId,
         label: "Open space, 30 Sept 2026",
+        subject: {
+          customer: "Synthetic Customer",
+          product: "Open space",
+          when: "30 Sept 2026",
+          paymentFacts: {
+            funding: "paid",
+            amounts: [
+              {
+                paid: { value: 68_000, exponent: 2, currency: "CZK" },
+                returned: { value: 0, exponent: 2, currency: "CZK" },
+                toReturn: { value: 68_000, exponent: 2, currency: "CZK" },
+                dropped: { value: 0, exponent: 2, currency: "CZK" },
+              },
+            ],
+            passEntry: null,
+          },
+          factsVersion,
+        },
       }
     : null,
   passStaysActive,
@@ -194,6 +214,9 @@ describe("InvoiceCancellation", () => {
       expect(dialog.queryByText(sentWarning) !== null).toBe(sent);
       expect(dialog.queryByText(reservationWarning) !== null).toBe(reservation);
       expect(dialog.queryByText(reservationEffects) !== null).toBe(reservation);
+      for (const fact of ["Synthetic Customer", "30 Sept 2026"])
+        expect(dialog.queryByText(fact) !== null).toBe(reservation);
+      expect(dialog.queryAllByText(/680/)).toHaveLength(reservation ? 2 : 0);
       expect(
         dialog.queryByRole("checkbox", { name: emailCheckbox }) !== null
       ).toBe(reservation);
@@ -210,6 +233,7 @@ describe("InvoiceCancellation", () => {
         ...(reservation && {
           reservation: {
             sendCancellationEmail: true,
+            confirmedFactsVersion: "synthetic-facts",
           },
         }),
       });
@@ -235,6 +259,7 @@ describe("InvoiceCancellation", () => {
         confirmedCustomerNotice: sent,
         reservation: {
           sendCancellationEmail: false,
+          confirmedFactsVersion: "synthetic-facts",
         },
       });
     }
@@ -270,6 +295,32 @@ describe("InvoiceCancellation", () => {
       });
     }
   );
+
+  test("after a refusal confirms the booking's facts it read again", async () => {
+    const { view } = renderCancellation();
+    const dialog = await openWith(
+      view,
+      livePreview({ sent: false, reservation: true })
+    );
+    await submit(dialog);
+    await act(async () => {
+      cancelCallbacks?.onError({ error: { serverError: "Changed." } });
+    });
+    await act(async () => {
+      previewCallbacks?.onSuccess({
+        data: livePreview({
+          sent: false,
+          reservation: true,
+          factsVersion: "changed-facts",
+        }),
+      });
+    });
+    await submit(dialog);
+
+    expect(executeCancel.mock.calls[1]?.[0]).toMatchObject({
+      reservation: { confirmedFactsVersion: "changed-facts" },
+    });
+  });
 
   test("dismissing the dialog cancels nothing", async () => {
     const { view } = renderCancellation();

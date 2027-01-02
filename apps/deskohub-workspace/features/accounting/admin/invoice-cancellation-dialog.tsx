@@ -19,6 +19,7 @@ import {
   type ReservationCancellationFormValues,
   useReservationCancellationForm,
 } from "@/features/administration/reservation-cancellation-consequences";
+import { ReservationChangeFacts } from "@/features/administration/reservation-change-facts";
 import type { Locale } from "@/features/i18n";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { DateInput } from "@/shared/components/date-time/date-input";
@@ -244,6 +245,11 @@ export function InvoiceCancellation({
                 ...(preview.reservation && {
                   reservation: {
                     sendCancellationEmail,
+                    // The server refuses a booking that changed since.
+                    ...(preview.reservation.subject.factsVersion && {
+                      confirmedFactsVersion:
+                        preview.reservation.subject.factsVersion,
+                    }),
                   },
                 }),
               });
@@ -501,7 +507,7 @@ function InvoiceCancellationForm({
             <legend className="text-sm font-medium text-navy-blue">
               {m.accountingInvoiceCreditModeLabel({}, { locale })}
             </legend>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
               <Button
                 aria-pressed={mode === "full"}
                 disabled={isExecuting}
@@ -511,6 +517,7 @@ function InvoiceCancellationForm({
                 }}
                 type="button"
                 variant={mode === "full" ? "primary" : "secondary"}
+                wrap
               >
                 {m.accountingInvoiceCreditModeFull({}, { locale })}
               </Button>
@@ -523,6 +530,7 @@ function InvoiceCancellationForm({
                 }}
                 type="button"
                 variant={mode === "partial" ? "primary" : "secondary"}
+                wrap
               >
                 {m.accountingInvoiceCreditModePartial({}, { locale })}
               </Button>
@@ -606,7 +614,7 @@ function InvoiceCancellationForm({
             )}
             {preview.reservation && (
               <>
-                <AdministrationAlert status="warning">
+                <AdministrationAlert className="wrap-anywhere" status="warning">
                   <div className="space-y-1">
                     <p>
                       {m.accountingInvoiceCancelReservationWarning(
@@ -619,6 +627,19 @@ function InvoiceCancellationForm({
                     </p>
                   </div>
                 </AdministrationAlert>
+                <ReservationChangeFacts
+                  locale={locale}
+                  subject={preview.reservation.subject}
+                />
+                {preview.reservation.subject.paymentFacts?.funding ===
+                  "paid" && (
+                  <p className="text-sm text-navy-blue/75">
+                    {m.accountingInvoiceCancelReservationAmounts(
+                      {},
+                      { locale }
+                    )}
+                  </p>
+                )}
                 <ReservationCancellationConsequences
                   form={form}
                   locale={locale}
@@ -652,11 +673,21 @@ function InvoiceCancellationForm({
 
         <DialogFooter>
           <DialogClose asChild>
-            <Button disabled={isExecuting} type="button" variant="secondary">
+            <Button
+              disabled={isExecuting}
+              type="button"
+              variant="secondary"
+              wrap
+            >
               {m.accountingInvoiceCancelKeep({}, { locale })}
             </Button>
           </DialogClose>
-          <Button disabled={isExecuting} tone="burned-orange-ink" type="submit">
+          <Button
+            disabled={isExecuting}
+            tone="burned-orange-ink"
+            type="submit"
+            wrap
+          >
             {submitButtonLabel(mode, isExecuting, locale)}
           </Button>
         </DialogFooter>

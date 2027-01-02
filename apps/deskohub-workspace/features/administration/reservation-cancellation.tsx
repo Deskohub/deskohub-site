@@ -33,10 +33,8 @@ import {
   ReservationCancellationInTimeChoice,
   useReservationCancellationForm,
 } from "./reservation-cancellation-consequences";
-import {
-  ReservationChangeFacts,
-  type ReservationChangeSubject,
-} from "./reservation-change-facts";
+import { ReservationChangeFacts } from "./reservation-change-facts";
+import type { ReservationChangeSubject } from "./reservation-change-subject";
 
 /** The reservation's invoice as its cancellation dialog warns about it. */
 type ReservationCancellationInvoice = Pick<
@@ -135,9 +133,9 @@ export function ReservationCancellation({
                 invoice: liveInvoice !== null,
                 customerNotice: liveInvoice?.customerNotice === "owed",
               },
-              // The server refuses money or a pass entry that changed since.
-              ...(subject.paymentFacts && {
-                confirmedPaymentFacts: subject.paymentFacts,
+              // The server refuses a booking that changed since.
+              ...(subject.factsVersion && {
+                confirmedFactsVersion: subject.factsVersion,
               }),
               ...(finishing && {
                 dotyposCancellation: {

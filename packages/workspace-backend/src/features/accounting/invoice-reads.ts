@@ -3,6 +3,7 @@ import {
   DotyposCustomerIdSchema,
 } from "@deskohub/dotypos/types";
 import type { CorrectiveDocumentNumber } from "@deskohub/workspace-domain/features/accounting/corrective-document";
+import { getInvoiceNumberSearchParts } from "@deskohub/workspace-domain/features/accounting/invoice";
 import type {
   InvoiceCancellationCause,
   InvoiceCancellationFact,
@@ -31,6 +32,7 @@ import {
   eq,
   inArray,
   isNull,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -337,7 +339,12 @@ export const makeInvoiceReads = Effect.gen(function* () {
         and(
           number === undefined
             ? undefined
-            : sql`strpos(lower(${invoices.invoiceNumber}), lower(${number})) > 0`,
+            : or(
+                ...getInvoiceNumberSearchParts(number).map(
+                  (part) =>
+                    sql`strpos(lower(${invoices.invoiceNumber}), lower(${part})) > 0`
+                )
+              ),
           customerId === undefined
             ? undefined
             : eq(

@@ -274,8 +274,8 @@ export type AdministrationReservationPassEntryOutcome =
 export const AdministrationReservationPaymentFacts = Schema.Struct({
   /** `pass`: an Entry pack entry or an Unlimited pass covered it. */
   funding: Schema.Literals(["paid", "free", "pass", "unpaid"]),
-  /** Null when no money came in. */
-  amounts: Schema.NullOr(
+  /** One entry per currency; empty when no money came in. */
+  amounts: Schema.Array(
     Schema.Struct({
       paid: AdministrationMoney,
       /** What the customer already got back. */
@@ -290,16 +290,16 @@ export const AdministrationReservationPaymentFacts = Schema.Struct({
   passEntry: Schema.NullOr(AdministrationReservationPassEntryOutcome),
 }).annotate({
   description:
-    "How the booking was paid and what happens to that money. Show it to the operator before cancelling or restoring. funding: paid, free (nothing to pay), pass (an Entry pack entry or Unlimited pass), unpaid. amounts, when money came in: paid, returned (already refunded), toReturn (still owed to the customer after the cancellation, or for a cancelled booking after its restore) and dropped (the awaited refund a restore no longer owes; zero unless the booking is cancelled). No refund is sent automatically. passEntry: cancelling returns the entry to its pack (returned), leaves it used (kept) or needs the operator's answer (staff_decides); restoring uses it again (taken_again).",
+    "How the booking was paid and what happens to that money. Show it to the operator before cancelling or restoring. funding: paid, free (nothing to pay), pass (an Entry pack entry or Unlimited pass), unpaid. amounts, one entry per currency when money came in, every extra or repeated bank transfer included: paid, returned (already refunded), toReturn (still owed to the customer after the cancellation, or for a cancelled booking after its restore) and dropped (the awaited refund a restore no longer owes; zero unless the booking is cancelled). No refund is sent automatically. passEntry: cancelling returns the entry to its pack (returned), leaves it used (kept) or needs the operator's answer (staff_decides); restoring uses it again (taken_again).",
 });
 export type AdministrationReservationPaymentFacts =
   typeof AdministrationReservationPaymentFacts.Type;
 
-/** The payment facts the operator confirmed, which the server checks again. */
-const confirmedPaymentFacts = Schema.optionalKey(
-  AdministrationReservationPaymentFacts.annotate({
+/** The version of the facts the operator confirmed, which the server checks again. */
+const confirmedFactsVersion = Schema.optionalKey(
+  Schema.String.annotate({
     description:
-      "The reservation's paymentFacts exactly as the operator saw them. The server refuses the change when they no longer hold; read the reservation again and ask the operator again.",
+      "The reservation's factsVersion from the same read whose customer, product, time and paymentFacts the operator saw and confirmed. The server changes nothing when any of them differs now: read the reservation again, show it and ask the operator again. Always pass it when the reservation has one.",
   })
 );
 
@@ -334,7 +334,7 @@ export const AdministrationReservationCancellationInput = Schema.Struct({
     })
   ),
   /** Released `dhw` binaries omit it, and the check is skipped. */
-  confirmedPaymentFacts,
+  confirmedFactsVersion,
 });
 export type AdministrationReservationCancellationInput =
   typeof AdministrationReservationCancellationInput.Type;
@@ -382,7 +382,7 @@ export const AdministrationReservationRestorationInput = Schema.Struct({
     })
   ),
   /** Released `dhw` binaries omit it, and the check is skipped. */
-  confirmedPaymentFacts,
+  confirmedFactsVersion,
 });
 export type AdministrationReservationRestorationInput =
   typeof AdministrationReservationRestorationInput.Type;

@@ -58,7 +58,11 @@ A meeting room booked with early setup is held in Dotypos from its setup start. 
 
 ## Cancel and restore facts
 
-`readReservationPaymentFacts` (`features/reservation/backend/reservation-payment-facts.ts` in `workspace-backend`) is the only place that works out what a booking was paid and what cancelling or restoring it owes back. Its rules (`isOwedBackByStaffCancellation`, `isRefundDroppedByRestore`) are the ones the cancellation and restore write with; change them there. The reservation detail returns the result as `paymentFacts`, the dialogs and `dhw` show it and send it back as `confirmedPaymentFacts`, and the server refuses with `confirmation_stale` when it no longer holds. Callers that omit it skip the check. Never compute these amounts in a client.
+`readReservationPaymentFacts` (`features/reservation/backend/reservation-payment-facts.ts` in `workspace-backend`) is the only place that works out what a booking was paid and what cancelling or restoring it owes back. Its rules (`isOwedBackByStaffCancellation`, `isRefundDroppedByRestore`) are the ones the cancellation and restore write with; change them there. It counts each payment attempt and every other incoming Fio transfer of the booking once, per currency; `pendingFioRefund` (`fio-payment-settlement.repository.ts`) says which transfers are owed back. The reservation detail returns the result as `paymentFacts`. Never compute these amounts in a client.
+
+The detail also returns `factsVersion` (`reservation-facts-version.ts`), a digest of everything the question shows: customer, product, time and `paymentFacts`. The dialogs, `dhw` and agents send it back as `confirmedFactsVersion`, for an invoice cancellation that takes its booking along inside `reservation`. The server works it out again from a fresh Dotypos read and refuses with `confirmation_stale` when it differs. Callers that omit it skip the check. A fact added to the question belongs in the digest too.
+
+`CustomerSearch` and the invoice filters must be safe before the page runs: the search input has no `name` and its button stays disabled until `useHydrated` says React runs, so the browser can't put a name or email in the address. The filters are a plain GET form with uncontrolled selects, keyed by the query, so an early choice stays.
 
 ## Customer directory
 

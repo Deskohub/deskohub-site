@@ -168,8 +168,19 @@ const readCancelledReservation = Effect.fn(
       message: "The invoice's reservation was not found.",
     });
   }
-  const { type, product, date, startsAt, endsAt } = detail.reservation;
-  return { reservationId: id, type, product, date, startsAt, endsAt };
+  const { customer, type, product, date, startsAt, endsAt } =
+    detail.reservation;
+  return {
+    reservationId: id,
+    customer,
+    type,
+    product,
+    date,
+    startsAt,
+    endsAt,
+    paymentFacts: detail.paymentFacts,
+    factsVersion: detail.factsVersion,
+  };
 });
 
 /**

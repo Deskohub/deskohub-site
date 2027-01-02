@@ -440,35 +440,57 @@ describe("invoice administration over the Workspace backend", () => {
     });
   });
 
-  test("names the reservation a remote cancellation preview cancels", async () => {
-    remoteResult = Effect.succeed({
-      state: "live",
-      invoiceNumber: "2026000001",
-      customerNotice: "owed",
-      reservation: {
-        reservationId,
-        type: "meeting-room",
-        product: { kind: "meeting-room" },
-        date: null,
-        startsAt: null,
-        endsAt: null,
-      },
-    });
-
-    const preview = await previewAdministrationInvoiceCancellation({
-      invoiceId,
-    });
-    expect(preview).toEqual({
-      data: {
+  test.each([
+    ["that reports its facts", "synthetic-facts"],
+    ["that predates them", null],
+  ])(
+    "names the reservation a remote cancellation preview cancels, from a backend %s",
+    async (_backend, factsVersion) => {
+      const paymentFacts = {
+        funding: "free",
+        amounts: [],
+        passEntry: null,
+      } as const;
+      remoteResult = Effect.succeed({
         state: "live",
         invoiceNumber: "2026000001",
         customerNotice: "owed",
-        reservation: { reservationId, label: expect.any(String) },
-        // The backend above predates the field.
-        passStaysActive: null,
-      },
-    });
-  });
+        reservation: {
+          reservationId,
+          type: "meeting-room",
+          product: { kind: "meeting-room" },
+          date: null,
+          startsAt: null,
+          endsAt: null,
+          ...(factsVersion && { customer: null, factsVersion, paymentFacts }),
+        },
+      });
+
+      const preview = await previewAdministrationInvoiceCancellation({
+        invoiceId,
+      });
+      expect(preview).toEqual({
+        data: {
+          state: "live",
+          invoiceNumber: "2026000001",
+          customerNotice: "owed",
+          reservation: {
+            reservationId,
+            label: expect.any(String),
+            subject: {
+              customer: expect.any(String),
+              product: expect.any(String),
+              when: expect.any(String),
+              factsVersion,
+              paymentFacts: factsVersion ? paymentFacts : null,
+            },
+          },
+          // The backend above predates the field.
+          passStaysActive: null,
+        },
+      });
+    }
+  );
 
   test("previews the active pass a remote cancellation leaves active", async () => {
     remoteResult = Effect.succeed({

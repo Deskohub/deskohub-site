@@ -206,6 +206,7 @@
   "accountingInvoiceCancelUnlimitedWarning": "Цей рахунок-фактура стосується активного безлімітного абонемента. Абонемент залишиться активним, а його рахунок-фактуру не можна буде автоматично виставити знову. Якщо клієнту потрібен новий, створіть його вручну.",
   "accountingInvoiceCancelReservationWarning": "Цей рахунок-фактура стосується бронювання {reservation}. Разом із рахунком-фактурою буде скасовано й бронювання.",
   "accountingInvoiceCancelReservationLabel": "{product}, {date}",
+  "accountingInvoiceCancelReservationAmounts": "Ці суми — оплата бронювання, а не залишок за рахунком-фактурою.",
   "accountingInvoiceCancelFormLabel": "Скасувати цей рахунок-фактуру",
   "accountingInvoiceCancelKeep": "Залишити рахунок-фактуру",
   "accountingInvoiceCancelSubmit": "Скасувати рахунок-фактуру",

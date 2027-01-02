@@ -21,7 +21,7 @@ import {
 } from "@/shared/testing/workspace-component-test-env";
 
 registerWorkspaceComponentTestEnv();
-const { act, cleanup, fireEvent, render, waitFor } = await import(
+const { act, cleanup, fireEvent, render, waitFor, within } = await import(
   "@testing-library/react"
 );
 
@@ -33,6 +33,7 @@ mock.module("./actions", () => ({
 }));
 
 const { ReservationLookup } = await import("./reservation-lookup");
+const { renderToString } = await import("react-dom/server");
 
 type SearchData = Awaited<
   ReturnType<typeof import("./actions").searchAdministrationCustomers>
@@ -71,6 +72,36 @@ describe("ReservationLookup", () => {
   });
   afterEach(cleanup);
   afterAll(unregisterWorkspaceComponentTestEnv);
+
+  test("sends nothing before the page runs, and then keeps what was typed", async () => {
+    findReservation.mockResolvedValue({ data: { reservationId: null } });
+    const page = (
+      <RouteLocaleProvider locale="en-US">
+        <ReservationLookup />
+      </RouteLocaleProvider>
+    );
+    const container = document.body.appendChild(document.createElement("div"));
+    container.innerHTML = renderToString(page);
+    const view = within(container);
+    const box = view.getByRole<HTMLInputElement>("searchbox");
+    const email = testEmailAddress("early");
+    box.value = email;
+
+    // A browser submits the named fields, and Enter only works an enabled button.
+    const form = container.querySelector("form");
+    if (!form) throw new Error("Expected the search form");
+    expect([...new FormData(form).values()]).toEqual([]);
+    expect(view.getByRole("button").hasAttribute("disabled")).toBe(true);
+
+    await act(async () => {
+      render(page, { container, hydrate: true });
+    });
+    expect(box.value).toBe(email);
+    await act(async () => {
+      fireEvent.click(view.getByRole("button"));
+    });
+    expect(findReservation).toHaveBeenCalledWith({ identifier: email });
+  });
 
   test("opens the reservation an ID names without searching customers", async () => {
     findReservation.mockResolvedValue({

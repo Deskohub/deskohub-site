@@ -272,9 +272,7 @@ type RestoredReservationPaymentAttempt = Pick<
   | "amountExponent"
   | "amountValue"
   | "currency"
-  | "provider"
   | "refundState"
-  | "refundTargetValue"
   | "refundedAmountValue"
   | "state"
 >;
@@ -2567,9 +2565,7 @@ export class WorkspaceReservationRepository extends Context.Service<
                 amountExponent: paymentAttempts.amountExponent,
                 amountValue: paymentAttempts.amountValue,
                 currency: paymentAttempts.currency,
-                provider: paymentAttempts.provider,
                 refundState: paymentAttempts.refundState,
-                refundTargetValue: paymentAttempts.refundTargetValue,
                 refundedAmountValue: paymentAttempts.refundedAmountValue,
                 state: paymentAttempts.state,
               })

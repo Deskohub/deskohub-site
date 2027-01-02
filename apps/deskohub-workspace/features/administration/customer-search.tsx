@@ -4,7 +4,7 @@ import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { AdministrationCustomerSearchQuery } from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
 import { Search } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import type { Locale } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
@@ -18,6 +18,7 @@ import {
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { useRouteLocale } from "@/shared/i18n/route-locale";
+import { useHydrated } from "@/shared/utils/use-hydrated";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import { searchAdministrationCustomers } from "./actions";
 import { AdministrationLink as Link } from "./admin-link";
@@ -67,7 +68,8 @@ export type DirectSearch = {
  * Searches Dotypos customers by name or email. Each match opens its customer
  * page unless `renderCustomerAction` offers another action for it. With
  * `direct`, the same box first tries the text as a record's own ID. The text
- * only ever goes out in the body of a search, never in a page address.
+ * only ever goes out in the body of a search, never in a page address: until
+ * the page runs, or with scripts blocked, the browser can't submit it either.
  */
 export function CustomerSearch({
   direct,
@@ -113,6 +115,13 @@ export function CustomerSearch({
     }
   );
   const isSearching = isOpening || isExecuting;
+  const isReady = useHydrated();
+  const formRef = useRef<HTMLFormElement>(null);
+  // Takes over what was typed before the page ran.
+  useLayoutEffect(() => {
+    const typed = formRef.current?.querySelector("input")?.value;
+    if (typed) form.setValue("query", typed);
+  }, [form]);
 
   const search = async (query: string) => {
     if (direct) {
@@ -161,11 +170,13 @@ export function CustomerSearch({
             if (!query) return;
             void search(query);
           })}
+          ref={formRef}
         >
           <FormField
             control={form.control}
             name="query"
-            render={({ field, fieldState }) => (
+            // Without a name the browser never puts the text in an address.
+            render={({ field: { name: _name, ...field }, fieldState }) => (
               <FormItem className="grid gap-1.5">
                 <FormLabel>
                   <span className="leading-snug">
@@ -191,7 +202,8 @@ export function CustomerSearch({
               </FormItem>
             )}
           />
-          <Button disabled={isSearching} type="submit">
+          {/* Disabled, it also keeps Enter from submitting the form. */}
+          <Button disabled={!isReady || isSearching} type="submit">
             <Search aria-hidden className="size-4" />
             {isSearching
               ? m.administrationCustomerSearching({}, { locale })

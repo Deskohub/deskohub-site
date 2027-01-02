@@ -5,11 +5,8 @@ import {
   AdministrationInvoiceNumberSearch,
   AdministrationInvoicePaymentStatus,
 } from "@deskohub/workspace-admin-api";
-import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { Option, Schema } from "effect";
 import { useRouter } from "next/navigation";
-import type { FormEvent } from "react";
-import { useForm } from "react-hook-form";
 import { AdministrationLink as Link } from "@/features/administration/admin-link";
 import {
   administrationHref,
@@ -76,21 +73,18 @@ export function InvoiceSearch({ query }: { readonly query: InvoiceListQuery }) {
   );
 }
 
-/** Filters the invoice list by payment and delivery, keeping its search. */
+/**
+ * Filters the invoice list by payment and delivery, keeping its search. The
+ * browser submits it by itself and holds the choices, so one made before the
+ * page runs stays and applies. The form starts over when the query changes,
+ * and the browser restores no older choice after Back.
+ */
 export function InvoiceFilterForm({
   query,
 }: {
   readonly query: InvoiceListQuery;
 }) {
   const locale = useRouteLocale();
-  const values = invoiceListQuery.formValues(query);
-  const form = useForm({
-    defaultValues: values,
-    mode: "onSubmit",
-    reValidateMode: "onChange",
-    resolver: standardSchemaResolver(invoiceListQuery.formSchema),
-    values,
-  });
   const kept = {
     number: query.number,
     customerId: query.customerId,
@@ -108,10 +102,8 @@ export function InvoiceFilterForm({
   return (
     <AdministrationFilterForm
       action={administrationHref("/[locale]/admin/invoices")}
-      onSubmit={(event: FormEvent<HTMLFormElement>) => {
-        const nativeForm = event.currentTarget;
-        void form.handleSubmit(() => nativeForm.submit())(event);
-      }}
+      autoComplete="off"
+      key={invoiceListQuery.href(query)}
       variant="standalone"
     >
       {Object.entries(kept).map(
@@ -126,9 +118,9 @@ export function InvoiceFilterForm({
         label={m.accountingInvoiceColumnPayment({}, { locale })}
       >
         <AdministrationFilterSelect
-          {...form.register("payment")}
-          defaultValue={values.payment}
+          defaultValue={query.payment}
           id="invoice-payment"
+          name="payment"
         >
           {all}
           {AdministrationInvoicePaymentStatus.literals.map((status) => (
@@ -144,9 +136,9 @@ export function InvoiceFilterForm({
         label={m.accountingInvoiceColumnDelivery({}, { locale })}
       >
         <AdministrationFilterSelect
-          {...form.register("delivery")}
-          defaultValue={values.delivery}
+          defaultValue={query.delivery}
           id="invoice-delivery"
+          name="delivery"
         >
           {all}
           {AdministrationInvoiceDeliveryProgress.literals.map((progress) => (

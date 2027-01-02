@@ -41,7 +41,7 @@ describe.skipIf(!testDatabase)("filtering the invoice list", () => {
       await kit.run(kit.acceptInvoiceEmail(booked.invoice.id, audience));
     }
 
-    const list = async (query: InvoiceAdministrationListQuery) => {
+    const readPage = async (query: InvoiceAdministrationListQuery) => {
       const page = await Effect.runPromise(
         Effect.flatMap(InvoiceAdministrationService, (invoices) =>
           invoices.listWithUnreadable(query)
@@ -62,6 +62,10 @@ describe.skipIf(!testDatabase)("filtering the invoice list", () => {
         )
       );
       expect(page.filtersApplied).toBe(true);
+      return page;
+    };
+    const list = async (query: InvoiceAdministrationListQuery) => {
+      const page = await readPage(query);
       expect(page.total).toBe(page.items.length);
       return page.items.map(({ id }) => String(id)).toSorted();
     };
@@ -77,6 +81,9 @@ describe.skipIf(!testDatabase)("filtering the invoice list", () => {
     expect(await list({ number: due.invoiceNumber.slice(-4) })).toEqual(
       ids(due.id)
     );
+    const [, year, sequence] =
+      due.invoiceNumber.match(/(\d{4})-0*(\d+)$/) ?? [];
+    expect(await list({ number: `${year}-${sequence}` })).toEqual(ids(due.id));
     expect(await list({ customerId: settled.dotyposCustomerId })).toEqual(
       ids(settled.id)
     );
@@ -92,5 +99,28 @@ describe.skipIf(!testDatabase)("filtering the invoice list", () => {
         payment: "paid",
       })
     ).toEqual([]);
+
+    // A filtered list pages over all its matches, and over nothing else.
+    const paid = [settled.invoiceNumber, booked.invoice.invoiceNumber];
+    for (let index = 0; index < 30; index++) {
+      paid.push((await kit.issueManualInvoice(actor)).invoiceNumber);
+    }
+    const query = {
+      payment: "paid",
+      sort: "invoiceNumber",
+      direction: "desc",
+    } as const;
+    const [first, second] = [
+      await readPage(query),
+      await readPage({ ...query, page: 2 }),
+    ];
+    const numbers = [...first.items, ...second.items].map(({ invoiceNumber }) =>
+      String(invoiceNumber)
+    );
+    expect(second.items.length).toBeGreaterThan(0);
+    expect(first.total).toBe(numbers.length);
+    expect(numbers).toEqual(numbers.toSorted().toReversed());
+    expect(numbers).toEqual(expect.arrayContaining(paid.map(String)));
+    expect(numbers).not.toContain(String(due.invoiceNumber));
   });
 });

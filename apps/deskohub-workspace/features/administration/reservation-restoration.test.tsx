@@ -28,7 +28,7 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import { m } from "./i18n";
-import type { ReservationChangeSubject } from "./reservation-change-facts";
+import type { ReservationChangeSubject } from "./reservation-change-subject";
 import type {
   ReservationRestorationAction,
   ReservationRestorationPreview,
@@ -102,14 +102,17 @@ const subject: ReservationChangeSubject = {
   when: "June 1, 2099",
   paymentFacts: {
     funding: "paid",
-    amounts: {
-      paid: { value: 45_000, exponent: 2, currency: "CZK" },
-      returned: { value: 0, exponent: 2, currency: "CZK" },
-      toReturn: { value: 0, exponent: 2, currency: "CZK" },
-      dropped: { value: 45_000, exponent: 2, currency: "CZK" },
-    },
+    amounts: [
+      {
+        paid: { value: 45_000, exponent: 2, currency: "CZK" },
+        returned: { value: 0, exponent: 2, currency: "CZK" },
+        toReturn: { value: 0, exponent: 2, currency: "CZK" },
+        dropped: { value: 45_000, exponent: 2, currency: "CZK" },
+      },
+    ],
     passEntry: null,
   },
+  factsVersion: "synthetic-facts",
 };
 
 const renderRestoration = async (
@@ -210,7 +213,7 @@ describe("ReservationRestoration", () => {
     expect(usedAction).toBe(restoreReservation);
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute.mock.calls[0]?.[0]).toEqual({
-      confirmedPaymentFacts: subject.paymentFacts,
+      confirmedFactsVersion: "synthetic-facts",
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: false,
       sendRestorationEmail: true,
@@ -281,7 +284,7 @@ describe("ReservationRestoration", () => {
     await submitDialog(dialog);
 
     expect(execute.mock.calls[0]?.[0]).toEqual({
-      confirmedPaymentFacts: subject.paymentFacts,
+      confirmedFactsVersion: "synthetic-facts",
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: true,
       sendRestorationEmail: true,
@@ -640,7 +643,7 @@ describe("ReservationRestoration", () => {
     await submitDialog(refreshed);
 
     expect(execute.mock.calls.at(-1)?.[0]).toEqual({
-      confirmedPaymentFacts: subject.paymentFacts,
+      confirmedFactsVersion: "synthetic-facts",
       reservationId: fixtureReservationId,
       acknowledgeRefundedPayment: true,
       sendRestorationEmail: true,

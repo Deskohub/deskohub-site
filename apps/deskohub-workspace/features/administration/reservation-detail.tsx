@@ -27,7 +27,6 @@ import {
   AdministrationCustomerNameLabel,
   AdministrationCustomerNameLink,
 } from "./customer-name-label";
-import { getAdministrationCustomerName } from "./customer-presentation";
 import {
   AdministrationDetailSection,
   AdministrationFact,
@@ -46,7 +45,10 @@ import { AdministrationPage, AdministrationPageHeader } from "./page-frame";
 import { ReservationOrderList } from "./payment-components";
 import { ReservationAccessAdministration } from "./reservation-access-administration";
 import { ReservationCancellation } from "./reservation-cancellation";
-import type { ReservationChangeSubject } from "./reservation-change-facts";
+import {
+  getReservationChangeSubject,
+  type ReservationChangeSubject,
+} from "./reservation-change-subject";
 import { ReservationLifecycleMap } from "./reservation-lifecycle-map";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
 import { ReservationRestoration } from "./reservation-restoration";
@@ -227,24 +229,6 @@ async function ReservationDetailContent({
     </>
   );
 }
-
-/** Whose reservation this is, for its heading and its change dialogs. */
-const getReservationChangeSubject = (
-  { paymentFacts, reservation }: ReservationDetailData,
-  locale: Locale
-): ReservationChangeSubject => ({
-  customer: reservation.customer
-    ? getAdministrationCustomerName(reservation.customer, locale)
-    : m.administrationReservationCustomerDetailsUnavailable({}, { locale }),
-  product: getAdministrationReservationProductTitle(
-    reservation.product,
-    locale
-  ),
-  when:
-    formatAdministrationReservationDate(reservation, locale) ??
-    m.administrationReservationUnavailable({}, { locale }),
-  paymentFacts,
-});
 
 type ReservationDetailSectionProps = {
   readonly detail: ReservationDetailData;

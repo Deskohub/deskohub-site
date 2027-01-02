@@ -20,8 +20,8 @@ import {
   recordOperatorCancellationClaim,
 } from "@deskohub/workspace-backend/features/administration/reservation-cancellation-record";
 import {
-  getReservationPaymentAmounts,
   isConfirmedRestorePayment,
+  readReservationPaymentAmounts,
   readReservationPaymentFacts,
 } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { findSupersedableHold } from "@deskohub/workspace-backend/features/reservation/backend/reservation-supersession";
@@ -1486,9 +1486,7 @@ describe.skipIf(!testDatabase)(
           amountExponent: 2,
           amountValue: 29_000,
           currency: "CZK",
-          provider: "nexi",
           refundState: "refunded",
-          refundTargetValue: null,
           refundedAmountValue: 10_000,
           state: "paid",
         });
@@ -1533,26 +1531,30 @@ describe.skipIf(!testDatabase)(
 
         const restored = await restore(id);
 
-        expect(seen.amounts).toEqual({
-          paid: czk(41_000),
-          returned: czk(0),
-          toReturn: czk(12_000),
-          dropped: czk(29_000),
-        });
+        expect(seen.amounts).toEqual([
+          {
+            paid: czk(41_000),
+            returned: czk(0),
+            toReturn: czk(12_000),
+            dropped: czk(29_000),
+          },
+        ]);
         expect((await readPaymentAttempt(losing))?.refundState).toBe(
           "required"
         );
         expect((await readPaymentAttempt(winning))?.refundState).toBe(
           "not_required"
         );
-        const left = getReservationPaymentAmounts(
-          restored?.paymentAttempts ?? [],
-          { cancelled: true }
+        assert(restored, "Expected the restored booking");
+        const left = await Effect.runPromise(
+          readReservationPaymentAmounts(testDatabase.db, reservation, {
+            cancelled: true,
+          })
         );
         expect(isConfirmedRestorePayment(seen.amounts, left)).toBe(true);
         expect(
           isConfirmedRestorePayment(
-            seen.amounts && { ...seen.amounts, returned: czk(1) },
+            seen.amounts.map((amount) => ({ ...amount, returned: czk(1) })),
             left
           )
         ).toBe(false);

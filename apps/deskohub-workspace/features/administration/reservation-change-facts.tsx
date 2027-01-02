@@ -6,16 +6,7 @@ import type { Locale } from "@/features/i18n";
 import { formatMoney } from "@/shared/money/money";
 import { AdministrationFact } from "./detail-components";
 import { m } from "./i18n";
-
-/** Whose reservation a cancellation or restoration is about, and its money. */
-export type ReservationChangeSubject = {
-  /** Worded on the server, whose dates the browser may space differently. */
-  readonly customer: string;
-  readonly product: string;
-  readonly when: string;
-  /** Null from a backend that predates them. */
-  readonly paymentFacts: AdministrationReservationPaymentFactsType | null;
-};
+import type { ReservationChangeSubject } from "./reservation-change-subject";
 
 /** What the operator reads before confirming a cancellation or restoration. */
 export function ReservationChangeFacts({
@@ -57,7 +48,19 @@ function ReservationPaymentFacts({
     label: typeof m.administrationReservationChangePaid,
     value: ReactNode
   ) => <AdministrationFact label={label({}, { locale })} value={value} />;
-  const cancelled = amounts !== null && amounts.dropped.value > 0;
+  const total = (field: keyof (typeof amounts)[number]) => {
+    const some = amounts.filter((amount) => amount[field].value > 0);
+    return {
+      any: some.length > 0,
+      // Each currency on its own: a transfer may come in another one.
+      text: (some.length > 0 ? some : amounts.slice(0, 1))
+        .map((amount) => formatMoney(amount[field], locale))
+        .join(" + "),
+    };
+  };
+  const returned = total("returned");
+  const dropped = total("dropped");
+  const toReturn = total("toReturn");
   return (
     <>
       {funding !== "paid" &&
@@ -69,27 +72,15 @@ function ReservationPaymentFacts({
             unpaid: m.administrationReservationChangeUnpaid,
           }[funding]({}, { locale })
         )}
-      {amounts && (
+      {amounts.length > 0 && (
         <>
-          {fact(
-            m.administrationReservationChangePaid,
-            formatMoney(amounts.paid, locale)
-          )}
-          {amounts.returned.value > 0 &&
-            fact(
-              m.administrationReservationChangeReturned,
-              formatMoney(amounts.returned, locale)
-            )}
-          {cancelled &&
-            fact(
-              m.administrationReservationChangeDropped,
-              formatMoney(amounts.dropped, locale)
-            )}
-          {(!cancelled || amounts.toReturn.value > 0) &&
-            fact(
-              m.administrationReservationChangeToReturn,
-              formatMoney(amounts.toReturn, locale)
-            )}
+          {fact(m.administrationReservationChangePaid, total("paid").text)}
+          {returned.any &&
+            fact(m.administrationReservationChangeReturned, returned.text)}
+          {dropped.any &&
+            fact(m.administrationReservationChangeDropped, dropped.text)}
+          {(!dropped.any || toReturn.any) &&
+            fact(m.administrationReservationChangeToReturn, toReturn.text)}
         </>
       )}
       {passEntry &&

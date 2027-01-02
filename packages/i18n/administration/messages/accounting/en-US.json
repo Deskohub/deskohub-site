@@ -200,6 +200,7 @@
   "accountingInvoiceCancelUnlimitedWarning": "This invoice bills an active Unlimited pass. The pass stays active, and its invoice can’t be issued again automatically. If the customer needs a replacement, create it by hand.",
   "accountingInvoiceCancelReservationWarning": "This invoice bills the reservation {reservation}. Cancelling the invoice also cancels the reservation.",
   "accountingInvoiceCancelReservationLabel": "{product}, {date}",
+  "accountingInvoiceCancelReservationAmounts": "These amounts are what was paid for the reservation, not the invoice's balance.",
   "accountingInvoiceCancelFormLabel": "Cancel this invoice",
   "accountingInvoiceCancelKeep": "Keep invoice",
   "accountingInvoiceCancelSubmit": "Cancel invoice",

@@ -200,6 +200,7 @@
   "accountingInvoiceCancelUnlimitedWarning": "Diese Rechnung gehört zu einem aktiven unbegrenzten Pass. Der Pass bleibt aktiv und seine Rechnung kann nicht automatisch neu ausgestellt werden. Falls der Kunde einen Ersatz braucht, erstellen Sie ihn manuell.",
   "accountingInvoiceCancelReservationWarning": "Diese Rechnung gehört zur Reservierung {reservation}. Mit der Rechnung wird auch die Reservierung storniert.",
   "accountingInvoiceCancelReservationLabel": "{product}, {date}",
+  "accountingInvoiceCancelReservationAmounts": "Diese Beträge sind die Zahlungen für die Reservierung, nicht der offene Betrag der Rechnung.",
   "accountingInvoiceCancelFormLabel": "Diese Rechnung stornieren",
   "accountingInvoiceCancelKeep": "Rechnung behalten",
   "accountingInvoiceCancelSubmit": "Rechnung stornieren",

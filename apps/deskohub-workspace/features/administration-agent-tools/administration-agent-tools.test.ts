@@ -21,7 +21,7 @@ import {
 } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
 import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 
 const agentTools = Array.from(administrationToolsByReference.values());
@@ -185,7 +185,7 @@ describe("administration agent tool for restoring a reservation", () => {
     expect([...restore.argumentNames].sort()).toEqual([
       "acknowledgeRefundedPayment",
       "confirm",
-      "confirmedPaymentFacts",
+      "confirmedFactsVersion",
       "declineOwedRestorationEmail",
       "reservationId",
       "sendRestorationEmail",
@@ -224,6 +224,65 @@ test("exposes optional accounting eventDate on invoice cancel and credit MCP too
     );
   }
 });
+
+test.each([
+  [
+    "admin_list_invoices",
+    {
+      number: "2026-42",
+      customerId: "customer-7",
+      reservationId: "01980000-0000-7000-8000-00000000abcd",
+      passId: "01980000-0000-7000-8000-00000000000b",
+      payment: "issued",
+      delivery: "sent",
+    },
+  ],
+  [
+    "admin_cancel_reservation",
+    { confirmedFactsVersion: "synthetic-facts", sendCancellationEmail: false },
+  ],
+  [
+    "admin_restore_reservation",
+    {
+      confirmedFactsVersion: "synthetic-facts",
+      acknowledgeRefundedPayment: false,
+      sendRestorationEmail: false,
+    },
+  ],
+  [
+    "admin_cancel_invoice",
+    {
+      confirmedCustomerNotice: false,
+      reservation: {
+        confirmedFactsVersion: "synthetic-facts",
+        sendCancellationEmail: false,
+      },
+    },
+  ],
+])(
+  "%s passes the search or the confirmed facts on to its endpoint",
+  async (name, input) => {
+    const tool = administrationOperationTools.find(
+      (each) => each.name === name
+    );
+    if (!tool) throw new Error(`No tool ${name}.`);
+    const ids = {
+      reservationId: "01980000-0000-7000-8000-00000000abcd",
+      invoiceId: "018f47d2-8f7c-7c5e-9f9a-6ef21f90cb21",
+    };
+    const path = Object.fromEntries(
+      Object.entries(ids).filter(([argument]) =>
+        tool.requiredArgumentNames.has(argument)
+      )
+    );
+    const request = await Effect.runPromise(
+      tool.toRequest(
+        Schema.decodeUnknownSync(tool.input)({ ...path, ...input })
+      )
+    );
+    expect({ ...request.query, ...request.payload }).toMatchObject(input);
+  }
+);
 
 describe("administration agent tool derivation", () => {
   const Secret = Schema.String.annotate({ credential: true });

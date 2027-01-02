@@ -10,6 +10,7 @@ import {
 } from "@deskohub/dotypos";
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import { getReservationFactsVersion } from "@deskohub/workspace-backend/features/administration/reservation-facts-version";
 import { unpaidOutcomeColumns } from "@deskohub/workspace-backend/features/checkout/backend/payment/unpaid-outcome";
 import { readReservationPaymentFacts } from "@deskohub/workspace-backend/features/reservation/backend/reservation-payment-facts";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
@@ -27,6 +28,8 @@ import {
   ReservationAuthorDirectory,
 } from "@/features/account";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
+import { InvoiceAdministrationService } from "@/features/accounting/admin/invoice-administration.service";
+import { ManualInvoiceCreationRequests } from "@/features/accounting/admin/manual-invoice-creation-requests.service";
 import { AccountingSnapshotKeyError } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
 import { InvoiceCancellationService } from "@/features/accounting/backend/invoice-cancellation.service";
@@ -51,10 +54,14 @@ import {
 import { WorkspaceCheckoutAccessCodeService } from "@/features/checkout/backend/reservation/access-code.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { startReservationAudit } from "@/features/reservation/backend/reservation-audit";
-import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
+import {
+  type WorkspaceReservationDetails,
+  WorkspaceReservationService,
+} from "@/features/reservation/backend/workspace-reservation.service";
 import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
@@ -62,6 +69,7 @@ import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { UnusedAdministrationCustomerDirectory } from "./customer-directory.test-utils";
 import {
   ReservationAdministrationService,
   type ReservationCancellationInput,
@@ -124,6 +132,8 @@ const makeCancellation = (
   options: {
     readonly encryptionKeyFails?: boolean;
     readonly decryptionKeyFails?: boolean;
+    /** What Dotypos holds of the booking by now. */
+    readonly booked?: Partial<WorkspaceReservationDetails>;
     /** Runs in the claim's transaction, just before the reservation is claimed. */
     readonly beforeClaim?: Effect.Effect<void>;
     /** Runs in the claim's transaction, after the claim, before it commits. */
@@ -208,6 +218,7 @@ const makeCancellation = (
                   row.dotypos_reservation_id
                 ),
                 providerStatus: "CONFIRMED",
+                ...options.booked,
               });
             }),
         })
@@ -252,7 +263,38 @@ const makeCancellation = (
         Effect.provide(layer)
       )
     );
-  return { cancel, cancelFailure, cancelReservation, deliver, readAudit };
+  /** Cancels through the invoice, whose cancellation takes the booking along. */
+  const cancelInvoice = (
+    input: Parameters<InvoiceAdministrationService["Service"]["cancel"]>[0]
+  ) =>
+    Effect.runPromise(
+      InvoiceAdministrationService.pipe(
+        Effect.flatMap((service) => Effect.result(service.cancel(input))),
+        Effect.provide(
+          InvoiceAdministrationService.Default.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                layer,
+                invoiceCancellation,
+                repositories,
+                UnusedAdministrationCustomerDirectory,
+                Layer.mock(DotyposService, {}),
+                Layer.mock(InvoiceEmailDeliveryService, {}),
+                Layer.mock(ManualInvoiceCreationRequests, {})
+              )
+            )
+          )
+        )
+      )
+    );
+  return {
+    cancel,
+    cancelFailure,
+    cancelInvoice,
+    cancelReservation,
+    deliver,
+    readAudit,
+  };
 };
 
 /**
@@ -558,6 +600,19 @@ const readPaymentFacts = (id: WorkspaceReservationId) =>
     })
   );
 
+/** The version the booking's page issues for what staff see on it. */
+const readFactsVersion = async (id: WorkspaceReservationId) => {
+  const { customer, reservationDetails, reservedFrom, reservedUntil } =
+    workspaceReservationDetailsFixture({ id });
+  return getReservationFactsVersion({
+    customer,
+    interval: { startsAt: reservedFrom, endsAt: reservedUntil },
+    now: new Date(),
+    paymentFacts: await readPaymentFacts(id),
+    reservationDetails,
+  });
+};
+
 const cancellationInput = async (
   reservationId: WorkspaceReservationId,
   confirmedConsequences?: ReservationCancellationInput["confirmedConsequences"]
@@ -636,48 +691,54 @@ describe.skipIf(!testDatabase)(
         const { amount, paymentAttemptId, reservation } = await paidBooking(
           "refund_state = 'not_required'"
         );
-        const confirmedPaymentFacts = await readPaymentFacts(reservation.id);
-        expect(confirmedPaymentFacts).toEqual({
+        const confirmedFactsVersion = await readFactsVersion(reservation.id);
+        expect(await readPaymentFacts(reservation.id)).toEqual({
           funding: "paid",
-          amounts: {
-            paid: czk(amount),
-            returned: czk(0),
-            toReturn: czk(amount),
-            dropped: czk(0),
-          },
+          amounts: [
+            {
+              paid: czk(amount),
+              returned: czk(0),
+              toReturn: czk(amount),
+              dropped: czk(0),
+            },
+          ],
           passEntry: null,
         });
 
         await makeCancellation().cancel({
           ...(await cancellationInput(reservation.id)),
-          confirmedPaymentFacts,
+          confirmedFactsVersion,
         });
 
         expect(await readRefund(paymentAttemptId)).toBe("required");
         // Restoring pays for the booking again, so nothing stays owed.
-        expect((await readPaymentFacts(reservation.id)).amounts).toEqual({
-          paid: czk(amount),
-          returned: czk(0),
-          toReturn: czk(0),
-          dropped: czk(amount),
-        });
+        expect((await readPaymentFacts(reservation.id)).amounts).toEqual([
+          {
+            paid: czk(amount),
+            returned: czk(0),
+            toReturn: czk(0),
+            dropped: czk(amount),
+          },
+        ]);
       });
 
       test("owes nothing more after a refund that was settled", async () => {
         const { amount, paymentAttemptId, reservation } = await paidBooking(
           "refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now()"
         );
-        const confirmedPaymentFacts = await readPaymentFacts(reservation.id);
-        expect(confirmedPaymentFacts.amounts).toEqual({
-          paid: czk(amount),
-          returned: czk(1000),
-          toReturn: czk(0),
-          dropped: czk(0),
-        });
+        const confirmedFactsVersion = await readFactsVersion(reservation.id);
+        expect((await readPaymentFacts(reservation.id)).amounts).toEqual([
+          {
+            paid: czk(amount),
+            returned: czk(1000),
+            toReturn: czk(0),
+            dropped: czk(0),
+          },
+        ]);
 
         await makeCancellation().cancel({
           ...(await cancellationInput(reservation.id)),
-          confirmedPaymentFacts,
+          confirmedFactsVersion,
         });
 
         expect(await readRefund(paymentAttemptId)).toBe("refunded");
@@ -690,7 +751,7 @@ describe.skipIf(!testDatabase)(
 
         expect(await readPaymentFacts(reservation.id)).toEqual({
           funding: "free",
-          amounts: null,
+          amounts: [],
           passEntry: null,
         });
       });
@@ -699,7 +760,7 @@ describe.skipIf(!testDatabase)(
         const { paymentAttemptId, reservation } = await paidBooking(
           "refund_state = 'not_required'"
         );
-        const confirmedPaymentFacts = await readPaymentFacts(reservation.id);
+        const confirmedFactsVersion = await readFactsVersion(reservation.id);
         await requireKit().query(
           "update payment_attempts set refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now() where id = $1",
           [paymentAttemptId]
@@ -709,7 +770,7 @@ describe.skipIf(!testDatabase)(
         expect(
           await cancelFailure({
             ...(await cancellationInput(reservation.id)),
-            confirmedPaymentFacts,
+            confirmedFactsVersion,
           })
         ).toMatchObject({
           code: "not_cancellable",
@@ -717,6 +778,154 @@ describe.skipIf(!testDatabase)(
         });
         expect(cancelReservation).not.toHaveBeenCalled();
         expect((await readState(reservation.id)).reservation).toBe("confirmed");
+      });
+
+      test.each([
+        [
+          "time",
+          {
+            reservedFrom: Temporal.Instant.from("2099-06-02T08:00:00Z"),
+            reservedUntil: Temporal.Instant.from("2099-06-02T16:00:00Z"),
+          },
+        ],
+        [
+          "customer",
+          { customer: dotyposCustomerFixture("other-synthetic-customer") },
+        ],
+      ])(
+        "refuses a booking whose %s changed after staff saw it, until they confirm again",
+        async (_what, booked) => {
+          const { reservation } = await paidBooking(
+            "refund_state = 'not_required'"
+          );
+          const confirmedFactsVersion = await readFactsVersion(reservation.id);
+          const input = await cancellationInput(reservation.id);
+          const { cancel, cancelFailure, cancelReservation } = makeCancellation(
+            { booked }
+          );
+
+          expect(
+            await cancelFailure({ ...input, confirmedFactsVersion })
+          ).toMatchObject({ reason: "confirmation_stale" });
+          expect(cancelReservation).not.toHaveBeenCalled();
+          expect((await readState(reservation.id)).reservation).toBe(
+            "confirmed"
+          );
+          // Released `dhw` binaries confirm no facts.
+          expect(await cancel(input)).toMatchObject({ outcome: "cancelled" });
+        }
+      );
+
+      test("cancels nothing through the invoice once a refund or the time changed", async () => {
+        const { invoice, paymentAttemptId, reservation } =
+          await requireKit().issueReservationInvoice();
+        const confirmedFactsVersion = await readFactsVersion(reservation.id);
+        const input = {
+          invoiceId: String(invoice.id),
+          actor: await requireKit().makeActor("invoice-with-booking"),
+          confirmedCustomerNotice: false,
+          reservation: { confirmedFactsVersion, sendCancellationEmail: false },
+        };
+        const refused = {
+          failure: {
+            _tag: "ReservationAdministrationError",
+            reason: "confirmation_stale",
+          },
+        };
+        const untouched = { reservation: "confirmed", cancellations: [] };
+
+        const moved = makeCancellation({
+          booked: {
+            reservedFrom: Temporal.Instant.from("2099-06-02T08:00:00Z"),
+          },
+        });
+        expect(await moved.cancelInvoice(input)).toMatchObject(refused);
+        expect(await readState(reservation.id, invoice.id)).toEqual(untouched);
+
+        const { cancelInvoice, cancelReservation } = makeCancellation();
+        await requireKit().query(
+          "update payment_attempts set refund_state = 'refunded', refunded_amount_value = 1000, refunded_at = now() where id = $1",
+          [paymentAttemptId]
+        );
+        expect(await cancelInvoice(input)).toMatchObject(refused);
+        expect(cancelReservation).not.toHaveBeenCalled();
+        expect(await readState(reservation.id, invoice.id)).toEqual(untouched);
+
+        expect(
+          await cancelInvoice({
+            ...input,
+            reservation: {
+              ...input.reservation,
+              confirmedFactsVersion: await readFactsVersion(reservation.id),
+            },
+          })
+        ).toMatchObject({ success: { outcome: "cancelled" } });
+      });
+
+      test("counts every transfer once, each currency on its own, before and after the cancellation and the restore", async () => {
+        const { amount, paymentAttemptId, reservation } = await paidBooking(
+          "provider = 'fio', provider_order_id = '9000000007', last_provider_operation_id = 'extra-winner'"
+        );
+        await requireKit().query(
+          `insert into fio_payment_settlements
+            (order_id, payment_attempt_id, account_key, movement_id, variable_symbol, amount_value, decimal_amount, currency, booking_date, observed_at, disposition, refunded_at)
+            select order_id, id, 'synthetic-account', movement, '9000000007', value, decimal, unit, current_date, now(), disposition, case when disposition = 'refunded' then now() end
+            from payment_attempts cross join (values
+              ('extra-winner', $2::int, null, 'CZK', 'winner'),
+              ('extra-duplicate', $2::int, null, 'CZK', 'refund_required'),
+              ('extra-returned', 5000, null, 'CZK', 'refunded'),
+              ('extra-euro', null, '20.5', 'EUR', 'refund_required')
+            ) as evidence(movement, value, decimal, unit, disposition)
+            where id = $1`,
+          [paymentAttemptId, amount]
+        );
+        const eur = (value: number) => ({
+          value,
+          exponent: 2,
+          currency: "EUR",
+        });
+        const amounts = async () =>
+          (await readPaymentFacts(reservation.id)).amounts;
+        const euro = {
+          paid: eur(2050),
+          returned: eur(0),
+          toReturn: eur(2050),
+          dropped: eur(0),
+        };
+        expect(await amounts()).toEqual([
+          {
+            paid: czk(2 * amount + 5000),
+            returned: czk(5000),
+            toReturn: czk(2 * amount),
+            dropped: czk(0),
+          },
+          euro,
+        ]);
+
+        await makeCancellation().cancel({
+          ...(await cancellationInput(reservation.id)),
+          confirmedFactsVersion: await readFactsVersion(reservation.id),
+        });
+        const owed = await requireKit().query<{ owed: string }>(
+          "select sum(amount_value)::int as owed from fio_payment_settlements where payment_attempt_id = $1 and disposition = 'refund_required' and currency = 'CZK'",
+          [paymentAttemptId]
+        );
+        expect(Number(owed[0]?.owed)).toBe(2 * amount);
+        const beforeRestoring = {
+          paid: czk(2 * amount + 5000),
+          returned: czk(5000),
+          toReturn: czk(amount),
+          dropped: czk(amount),
+        };
+        expect(await amounts()).toEqual([beforeRestoring, euro]);
+
+        await makeRestoration().restore(reservation.id);
+        // The duplicate stays owed; cancelling again would owe the winner too.
+        const [left] = await requireKit().query<{ owed: string }>(
+          "select sum(amount_value)::int as owed from fio_payment_settlements where payment_attempt_id = $1 and disposition = 'refund_required' and currency = 'CZK'",
+          [paymentAttemptId]
+        );
+        expect(Number(left?.owed)).toBe(amount);
       });
     });
 

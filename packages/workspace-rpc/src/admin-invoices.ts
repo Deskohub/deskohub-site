@@ -34,11 +34,12 @@ import {
 import { AdministrationPassProduct } from "@deskohub/workspace-admin-api/passes";
 import {
   AdministrationReservationFamily,
+  AdministrationReservationPaymentFacts,
   AdministrationReservationSortDirection,
 } from "@deskohub/workspace-admin-api/reservations";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
-import { AdminReservationProduct } from "./admin-customers";
+import { AdminCustomerView, AdminReservationProduct } from "./admin-customers";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireAdministrator } from "./caller";
 
@@ -255,6 +256,12 @@ export const AdminInvoiceCancelledReservation = Schema.Struct({
   date: Schema.NullOr(Schema.String),
   startsAt: Schema.NullOr(Schema.String),
   endsAt: Schema.NullOr(Schema.String),
+  /** What the reservation's own page shows of it; absent from an older backend. */
+  customer: Schema.optionalKey(Schema.NullOr(AdminCustomerView)),
+  paymentFacts: Schema.optionalKey(
+    Schema.NullOr(AdministrationReservationPaymentFacts)
+  ),
+  factsVersion: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 /**

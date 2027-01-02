@@ -125,6 +125,7 @@ export const loadAdministrationReservationDetail = (
               dotyposCancellation: detail.dotyposCancellation ?? null,
               restorationOwed: detail.restorationOwed ?? null,
               paymentFacts: detail.paymentFacts ?? null,
+              factsVersion: detail.factsVersion ?? null,
               unsettledPayments: detail.unsettledPayments ?? [],
               orders: detail.orders.map(orderFromWire),
             }

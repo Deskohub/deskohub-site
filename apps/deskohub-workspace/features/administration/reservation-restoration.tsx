@@ -38,10 +38,8 @@ import type { ReservationRestorationInput } from "./contracts";
 import { m } from "./i18n";
 import { AdministrationAlert } from "./notice";
 import type { ReservationAdministrationRestorationResult } from "./reservation-administration.service";
-import {
-  ReservationChangeFacts,
-  type ReservationChangeSubject,
-} from "./reservation-change-facts";
+import { ReservationChangeFacts } from "./reservation-change-facts";
+import type { ReservationChangeSubject } from "./reservation-change-subject";
 
 /** What restoring the reservation would do, from the reservation detail. */
 export type ReservationRestorationPreview = NonNullable<
@@ -280,9 +278,9 @@ export function ReservationRestoration({
               sendRestorationEmail:
                 restoration.cancellationEmailRecorded &&
                 values.sendRestorationEmail,
-              // The server refuses money that changed since.
-              ...(subject.paymentFacts && {
-                confirmedPaymentFacts: subject.paymentFacts,
+              // The server refuses a booking that changed since.
+              ...(subject.factsVersion && {
+                confirmedFactsVersion: subject.factsVersion,
               }),
             });
           }}

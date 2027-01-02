@@ -27,6 +27,7 @@ import { Data, Effect, Layer, Option, Schema } from "effect";
 import { AdministrationService } from "@/features/administration/administration.service";
 import { currentAdministrationProvenance } from "@/features/administration/administration-provenance";
 import { ReservationAdministrationError } from "@/features/administration/reservation-administration.service";
+import { getReservationChangeSubject } from "@/features/administration/reservation-change-subject";
 import { updateInvalidatedTags } from "@/shared/backend/cache-invalidation";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
@@ -411,6 +412,19 @@ export const previewAdministrationInvoiceCancellation = (
                         reservationId: preview.reservation.reservationId,
                         label: toCancelledReservationLabel(
                           preview.reservation,
+                          locale
+                        ),
+                        subject: getReservationChangeSubject(
+                          {
+                            factsVersion:
+                              preview.reservation.factsVersion ?? null,
+                            paymentFacts:
+                              preview.reservation.paymentFacts ?? null,
+                            reservation: {
+                              ...preview.reservation,
+                              customer: preview.reservation.customer ?? null,
+                            },
+                          },
                           locale
                         ),
                       },

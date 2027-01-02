@@ -365,14 +365,17 @@ export const loadFixtureReservation = (
     dotyposCancellation: null,
     paymentFacts: {
       funding: "paid",
-      amounts: {
-        paid: { value: 45_000, exponent: 2, currency: "CZK" },
-        returned: { value: 0, exponent: 2, currency: "CZK" },
-        toReturn: { value: 45_000, exponent: 2, currency: "CZK" },
-        dropped: { value: 0, exponent: 2, currency: "CZK" },
-      },
+      amounts: [
+        {
+          paid: { value: 45_000, exponent: 2, currency: "CZK" },
+          returned: { value: 0, exponent: 2, currency: "CZK" },
+          toReturn: { value: 45_000, exponent: 2, currency: "CZK" },
+          dropped: { value: 0, exponent: 2, currency: "CZK" },
+        },
+      ],
       passEntry: null,
     },
+    factsVersion: "fixture-facts",
     withdrawal: null,
     unsettledPayments: [],
     canRestore: false,

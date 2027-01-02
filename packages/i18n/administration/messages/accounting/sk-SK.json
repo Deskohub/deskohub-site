@@ -206,6 +206,7 @@
   "accountingInvoiceCancelUnlimitedWarning": "Faktúra patrí k aktívnej neobmedzenej permanentke. Permanentka zostane aktívna a jej faktúru už nebude možné automaticky vystaviť znova. Ak zákazník potrebuje náhradnú, vytvorte ju ručne.",
   "accountingInvoiceCancelReservationWarning": "Faktúra patrí k rezervácii {reservation}. Zrušením faktúry sa zruší aj rezervácia.",
   "accountingInvoiceCancelReservationLabel": "{product}, {date}",
+  "accountingInvoiceCancelReservationAmounts": "Tieto sumy sú platby za rezerváciu, nie zostatok faktúry.",
   "accountingInvoiceCancelFormLabel": "Zrušiť túto faktúru",
   "accountingInvoiceCancelKeep": "Ponechať faktúru",
   "accountingInvoiceCancelSubmit": "Zrušiť faktúru",

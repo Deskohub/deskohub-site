@@ -1,8 +1,5 @@
 import { DotyposService } from "@deskohub/dotypos";
-import type {
-  AdministrationReservationAuditPage,
-  AdministrationReservationPaymentFactsType,
-} from "@deskohub/workspace-admin-api";
+import type { AdministrationReservationAuditPage } from "@deskohub/workspace-admin-api";
 import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import {
@@ -13,7 +10,7 @@ import type { AdministrationActor } from "@deskohub/workspace-domain/features/ad
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { getWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Context, Effect, Layer, Option, Result } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result } from "effect";
 import {
   WorkspaceDatabase,
   WorkspaceTransaction,
@@ -58,10 +55,7 @@ import {
   type ReservationCancellationFailureReason,
   type ReservationCancellationSteps,
 } from "../reservation/backend/reservation-cancellation.service";
-import {
-  isSamePaymentFacts,
-  readReservationPaymentFacts,
-} from "../reservation/backend/reservation-payment-facts";
+import { readReservationPaymentFacts } from "../reservation/backend/reservation-payment-facts";
 import { SeatingMapReleaseGate } from "../reservation/backend/seating-map-release-gate";
 import {
   type WorkspaceReservation,
@@ -81,6 +75,7 @@ import {
   recordOperatorCancellationClaim,
   recordOperatorCancellationFailure,
 } from "./reservation-cancellation-record";
+import { getReservationFactsVersion } from "./reservation-facts-version";
 import {
   type ReservationRestorationInput,
   type ReservationRestorationResult,
@@ -157,8 +152,11 @@ export type ReservationCancellationInput = {
    */
   readonly dotyposCancellation?: SeenDotyposCancellation;
   readonly confirmedConsequences?: ReservationCancellationConfirmedConsequences;
-  /** The money and pass entry staff saw. Released `dhw` binaries omit it. */
-  readonly confirmedPaymentFacts?: AdministrationReservationPaymentFactsType;
+  /**
+   * The `factsVersion` of the customer, product, time and money staff saw.
+   * Released `dhw` binaries omit it.
+   */
+  readonly confirmedFactsVersion?: string;
   readonly force?: boolean;
   /** The pass change that cancels the booking settles its Entry pack entry. */
   readonly isEntrySettledByPassChange?: boolean;
@@ -319,23 +317,35 @@ export class ReservationAdministrationService extends Context.Service<
       });
 
       /**
-       * Refuses payment facts that changed since staff saw them. Runs in the
-       * claim's transaction, after the claim settled the booking's late
-       * payments, so what it reads is what the completion marks as owed.
+       * Refuses a booking whose customer, product, time or money changed since
+       * staff saw it. `details` were read from Dotypos for this cancellation.
+       * Runs in the claim's transaction, after the claim settled the booking's
+       * late payments, so the money it reads is what the completion marks as
+       * owed.
        */
-      const checkPaymentFacts = Effect.fnUntraced(function* (
-        confirmed: AdministrationReservationPaymentFactsType | undefined,
+      const checkConfirmedFacts = Effect.fnUntraced(function* (
+        confirmed: string | undefined,
+        details: WorkspaceReservationDetails,
         input: Parameters<typeof readReservationPaymentFacts>[1]
       ) {
         if (!confirmed) return;
         const { db: claimDb } = yield* WorkspaceTransaction;
-        const current = yield* readReservationPaymentFacts(claimDb, input);
-        if (isSamePaymentFacts(confirmed, current)) return;
+        const current = getReservationFactsVersion({
+          customer: details.customer,
+          interval: {
+            startsAt: details.reservedFrom,
+            endsAt: details.reservedUntil,
+          },
+          now: yield* DateTime.nowAsDate,
+          paymentFacts: yield* readReservationPaymentFacts(claimDb, input),
+          reservationDetails: details.reservationDetails,
+        });
+        if (current === confirmed) return;
         return yield* new ReservationCancellationError({
           code: "not_cancellable",
           reason: "confirmation_stale",
           message:
-            "The reservation's payment changed since the cancellation was confirmed. Refresh and review the amounts again.",
+            "The reservation or its payment changed since the cancellation was confirmed. Refresh and review its customer, product, time and amounts again.",
         });
       });
 
@@ -436,7 +446,7 @@ export class ReservationAdministrationService extends Context.Service<
             }).pipe(
               Effect.andThen(() => checkInvoiceConsequences(input)),
               Effect.andThen(() =>
-                checkPaymentFacts(input.confirmedPaymentFacts, {
+                checkConfirmedFacts(input.confirmedFactsVersion, details, {
                   bookedDay,
                   dotyposCancellation: {
                     asks: cancelledInDotypos.answer !== null,

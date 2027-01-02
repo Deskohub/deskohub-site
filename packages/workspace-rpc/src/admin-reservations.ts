@@ -359,6 +359,8 @@ export const AdminReservationDetail = Schema.Struct({
   paymentFacts: Schema.optionalKey(
     Schema.NullOr(AdministrationReservationPaymentFacts)
   ),
+  /** Absent from a backend that predates it. */
+  factsVersion: Schema.optionalKey(Schema.NullOr(Schema.String)),
   invoice: Schema.NullOr(AdminReservationInvoice),
   reservation: AdminReservationSummary,
   booking: Schema.NullOr(AdminBookingSummary),

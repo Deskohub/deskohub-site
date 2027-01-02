@@ -5545,199 +5545,195 @@
                                 ]
                               },
                               "amounts": {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "properties": {
-                                      "paid": {
-                                        "type": "object",
-                                        "properties": {
-                                          "value": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "string",
-                                                "enum": [
-                                                  "Infinity",
-                                                  "-Infinity",
-                                                  "NaN"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          "exponent": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "string",
-                                                "enum": [
-                                                  "Infinity",
-                                                  "-Infinity",
-                                                  "NaN"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          "currency": {
-                                            "type": "string"
-                                          }
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "paid": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
                                         },
-                                        "required": [
-                                          "value",
-                                          "exponent",
-                                          "currency"
-                                        ],
-                                        "additionalProperties": false
+                                        "exponent": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        }
                                       },
-                                      "returned": {
-                                        "type": "object",
-                                        "properties": {
-                                          "value": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "string",
-                                                "enum": [
-                                                  "Infinity",
-                                                  "-Infinity",
-                                                  "NaN"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          "exponent": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "string",
-                                                "enum": [
-                                                  "Infinity",
-                                                  "-Infinity",
-                                                  "NaN"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          "currency": {
-                                            "type": "string"
-                                          }
-                                        },
-                                        "required": [
-                                          "value",
-                                          "exponent",
-                                          "currency"
-                                        ],
-                                        "additionalProperties": false
-                                      },
-                                      "toReturn": {
-                                        "type": "object",
-                                        "properties": {
-                                          "value": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "string",
-                                                "enum": [
-                                                  "Infinity",
-                                                  "-Infinity",
-                                                  "NaN"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          "exponent": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "string",
-                                                "enum": [
-                                                  "Infinity",
-                                                  "-Infinity",
-                                                  "NaN"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          "currency": {
-                                            "type": "string"
-                                          }
-                                        },
-                                        "required": [
-                                          "value",
-                                          "exponent",
-                                          "currency"
-                                        ],
-                                        "additionalProperties": false
-                                      },
-                                      "dropped": {
-                                        "type": "object",
-                                        "properties": {
-                                          "value": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "string",
-                                                "enum": [
-                                                  "Infinity",
-                                                  "-Infinity",
-                                                  "NaN"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          "exponent": {
-                                            "anyOf": [
-                                              {
-                                                "type": "number"
-                                              },
-                                              {
-                                                "type": "string",
-                                                "enum": [
-                                                  "Infinity",
-                                                  "-Infinity",
-                                                  "NaN"
-                                                ]
-                                              }
-                                            ]
-                                          },
-                                          "currency": {
-                                            "type": "string"
-                                          }
-                                        },
-                                        "required": [
-                                          "value",
-                                          "exponent",
-                                          "currency"
-                                        ],
-                                        "additionalProperties": false
-                                      }
+                                      "required": [
+                                        "value",
+                                        "exponent",
+                                        "currency"
+                                      ],
+                                      "additionalProperties": false
                                     },
-                                    "required": [
-                                      "paid",
-                                      "returned",
-                                      "toReturn",
-                                      "dropped"
-                                    ],
-                                    "additionalProperties": false
+                                    "returned": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "exponent": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "exponent",
+                                        "currency"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "toReturn": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "exponent": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "exponent",
+                                        "currency"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    "dropped": {
+                                      "type": "object",
+                                      "properties": {
+                                        "value": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "exponent": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "Infinity",
+                                                "-Infinity",
+                                                "NaN"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "currency": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "value",
+                                        "exponent",
+                                        "currency"
+                                      ],
+                                      "additionalProperties": false
+                                    }
                                   },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
+                                  "required": [
+                                    "paid",
+                                    "returned",
+                                    "toReturn",
+                                    "dropped"
+                                  ],
+                                  "additionalProperties": false
+                                }
                               },
                               "passEntry": {
                                 "anyOf": [
@@ -5762,7 +5758,17 @@
                               "passEntry"
                             ],
                             "additionalProperties": false,
-                            "description": "How the booking was paid and what happens to that money. Show it to the operator before cancelling or restoring. funding: paid, free (nothing to pay), pass (an Entry pack entry or Unlimited pass), unpaid. amounts, when money came in: paid, returned (already refunded), toReturn (still owed to the customer after the cancellation, or for a cancelled booking after its restore) and dropped (the awaited refund a restore no longer owes; zero unless the booking is cancelled). No refund is sent automatically. passEntry: cancelling returns the entry to its pack (returned), leaves it used (kept) or needs the operator's answer (staff_decides); restoring uses it again (taken_again)."
+                            "description": "How the booking was paid and what happens to that money. Show it to the operator before cancelling or restoring. funding: paid, free (nothing to pay), pass (an Entry pack entry or Unlimited pass), unpaid. amounts, one entry per currency when money came in, every extra or repeated bank transfer included: paid, returned (already refunded), toReturn (still owed to the customer after the cancellation, or for a cancelled booking after its restore) and dropped (the awaited refund a restore no longer owes; zero unless the booking is cancelled). No refund is sent automatically. passEntry: cancelling returns the entry to its pack (returned), leaves it used (kept) or needs the operator's answer (staff_decides); restoring uses it again (taken_again)."
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "factsVersion": {
+                        "anyOf": [
+                          {
+                            "type": "string"
                           },
                           {
                             "type": "null"
@@ -6152,237 +6158,9 @@
                       ],
                       "additionalProperties": false
                     },
-                    "confirmedPaymentFacts": {
-                      "type": "object",
-                      "properties": {
-                        "funding": {
-                          "type": "string",
-                          "enum": [
-                            "paid",
-                            "free",
-                            "pass",
-                            "unpaid"
-                          ]
-                        },
-                        "amounts": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "paid": {
-                                  "type": "object",
-                                  "properties": {
-                                    "value": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "exponent": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "currency": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "value",
-                                    "exponent",
-                                    "currency"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                "returned": {
-                                  "type": "object",
-                                  "properties": {
-                                    "value": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "exponent": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "currency": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "value",
-                                    "exponent",
-                                    "currency"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                "toReturn": {
-                                  "type": "object",
-                                  "properties": {
-                                    "value": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "exponent": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "currency": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "value",
-                                    "exponent",
-                                    "currency"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                "dropped": {
-                                  "type": "object",
-                                  "properties": {
-                                    "value": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "exponent": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "currency": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "value",
-                                    "exponent",
-                                    "currency"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              },
-                              "required": [
-                                "paid",
-                                "returned",
-                                "toReturn",
-                                "dropped"
-                              ],
-                              "additionalProperties": false
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "passEntry": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "returned",
-                                "kept",
-                                "staff_decides",
-                                "taken_again"
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "funding",
-                        "amounts",
-                        "passEntry"
-                      ],
-                      "additionalProperties": false,
-                      "description": "The reservation's paymentFacts exactly as the operator saw them. The server refuses the change when they no longer hold; read the reservation again and ask the operator again."
+                    "confirmedFactsVersion": {
+                      "type": "string",
+                      "description": "The reservation's factsVersion from the same read whose customer, product, time and paymentFacts the operator saw and confirmed. The server changes nothing when any of them differs now: read the reservation again, show it and ask the operator again. Always pass it when the reservation has one."
                     }
                   },
                   "required": [
@@ -6629,237 +6407,9 @@
                       "type": "boolean",
                       "description": "On a reservation already restored whose restorationOwed.email is true: true ends the owed email without ever sending it, when sendRestorationEmail is false. Only when the operator says not to email the customer."
                     },
-                    "confirmedPaymentFacts": {
-                      "type": "object",
-                      "properties": {
-                        "funding": {
-                          "type": "string",
-                          "enum": [
-                            "paid",
-                            "free",
-                            "pass",
-                            "unpaid"
-                          ]
-                        },
-                        "amounts": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "paid": {
-                                  "type": "object",
-                                  "properties": {
-                                    "value": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "exponent": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "currency": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "value",
-                                    "exponent",
-                                    "currency"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                "returned": {
-                                  "type": "object",
-                                  "properties": {
-                                    "value": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "exponent": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "currency": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "value",
-                                    "exponent",
-                                    "currency"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                "toReturn": {
-                                  "type": "object",
-                                  "properties": {
-                                    "value": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "exponent": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "currency": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "value",
-                                    "exponent",
-                                    "currency"
-                                  ],
-                                  "additionalProperties": false
-                                },
-                                "dropped": {
-                                  "type": "object",
-                                  "properties": {
-                                    "value": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "exponent": {
-                                      "anyOf": [
-                                        {
-                                          "type": "number"
-                                        },
-                                        {
-                                          "type": "string",
-                                          "enum": [
-                                            "Infinity",
-                                            "-Infinity",
-                                            "NaN"
-                                          ]
-                                        }
-                                      ]
-                                    },
-                                    "currency": {
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "value",
-                                    "exponent",
-                                    "currency"
-                                  ],
-                                  "additionalProperties": false
-                                }
-                              },
-                              "required": [
-                                "paid",
-                                "returned",
-                                "toReturn",
-                                "dropped"
-                              ],
-                              "additionalProperties": false
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "passEntry": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "returned",
-                                "kept",
-                                "staff_decides",
-                                "taken_again"
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "funding",
-                        "amounts",
-                        "passEntry"
-                      ],
-                      "additionalProperties": false,
-                      "description": "The reservation's paymentFacts exactly as the operator saw them. The server refuses the change when they no longer hold; read the reservation again and ask the operator again."
+                    "confirmedFactsVersion": {
+                      "type": "string",
+                      "description": "The reservation's factsVersion from the same read whose customer, product, time and paymentFacts the operator saw and confirmed. The server changes nothing when any of them differs now: read the reservation again, show it and ask the operator again. Always pass it when the reservation has one."
                     }
                   },
                   "required": [
@@ -20401,6 +19951,10 @@
                       "properties": {
                         "sendCancellationEmail": {
                           "type": "boolean"
+                        },
+                        "confirmedFactsVersion": {
+                          "type": "string",
+                          "description": "Before cancelling an invoice whose cancellationPlan.reservation is cancels_reservation, read that reservation and show the operator its customer, product, time and paymentFacts: what was paid for the booking and is returned, which isn't the invoice's balance. Pass the factsVersion of that read here. The server changes nothing when any of them differs now; read the reservation again and ask the operator again. Always pass it when the reservation has one."
                         }
                       },
                       "required": [

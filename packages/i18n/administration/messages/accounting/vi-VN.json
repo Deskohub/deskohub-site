@@ -197,6 +197,7 @@
   "accountingInvoiceCancelUnlimitedWarning": "Hóa đơn này thuộc một thẻ không giới hạn đang hoạt động. Thẻ vẫn hoạt động và hóa đơn của thẻ không thể tự động xuất lại. Nếu khách hàng cần hóa đơn thay thế, hãy tạo thủ công.",
   "accountingInvoiceCancelReservationWarning": "Hóa đơn này thuộc đặt chỗ {reservation}. Hủy hóa đơn cũng sẽ hủy đặt chỗ.",
   "accountingInvoiceCancelReservationLabel": "{product}, {date}",
+  "accountingInvoiceCancelReservationAmounts": "Đây là số tiền đã trả cho đặt chỗ, không phải số dư của hóa đơn.",
   "accountingInvoiceCancelFormLabel": "Hủy hóa đơn này",
   "accountingInvoiceCancelKeep": "Giữ hóa đơn",
   "accountingInvoiceCancelSubmit": "Hủy hóa đơn",

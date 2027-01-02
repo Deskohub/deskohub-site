@@ -5346,6 +5346,62 @@ test("an invoice names its pass product, which older websites drop", () => {
   }
 });
 
+test("the booking cancelled with an invoice reports its facts and confirms them, which older deployments drop", () => {
+  const preview = {
+    ...successValues["AdminInvoices.previewInvoiceCancellation"][1],
+    reservation: {
+      reservationId: "synthetic-reservation",
+      type: "cowork",
+      product: { kind: "cowork", tier: "basic" },
+      date: "2099-06-01",
+      startsAt: null,
+      endsAt: null,
+    },
+  };
+  const facts = {
+    customer: null,
+    paymentFacts: { funding: "free", amounts: [], passEntry: null },
+    factsVersion: "synthetic-facts",
+  };
+  const request = { invoiceId: adminInvoiceId, confirmedCustomerNotice: false };
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  for (const { tag, kind, before, value } of [
+    {
+      tag: "AdminInvoices.previewInvoiceCancellation",
+      kind: "success",
+      before: preview,
+      value: { ...preview, reservation: { ...preview.reservation, ...facts } },
+    },
+    {
+      tag: "AdminInvoices.cancelInvoice",
+      kind: "request-payload",
+      before: { ...request, reservation: { sendCancellationEmail: true } },
+      value: {
+        ...request,
+        reservation: {
+          sendCancellationEmail: true,
+          confirmedFactsVersion: "synthetic-facts",
+        },
+      },
+    },
+  ] as const) {
+    const rpc = WorkspaceRpcs.requests.get(tag);
+    if (!rpc) throw new Error(`Missing RPC: ${tag}`);
+    const codec = codecFor(
+      kind === "success" ? rpc.successSchema : rpc.payloadSchema
+    );
+    const bytes = binary(Schema.encodeUnknownSync(codec)(value));
+    expect<unknown>(Schema.decodeUnknownSync(codec)(bytes)).toEqual(value);
+    expect<unknown>(readAdminInvoicesBaseline(tag, kind, bytes)).toEqual(
+      before
+    );
+  }
+});
+
 test("an invoice reports partial credits and customer-withdrawal cancellations, which older websites drop", () => {
   const recordedDetail = successValues["AdminInvoices.getInvoice"][0];
   const recordedPreview =
@@ -5528,18 +5584,21 @@ test("a list narrows invoices and says so, which older deployments drop", () => 
   );
 });
 
-test("a reservation's payment facts are reported and confirmed, which older deployments drop", () => {
+test("a reservation's facts are reported and confirmed, which older deployments drop", () => {
   const money = (value: number) => ({ value, exponent: 2, currency: "CZK" });
   const paymentFacts = {
     funding: "paid",
-    amounts: {
-      paid: money(45_000),
-      returned: money(10_000),
-      toReturn: money(35_000),
-      dropped: money(0),
-    },
+    amounts: [
+      {
+        paid: money(45_000),
+        returned: money(10_000),
+        toReturn: money(35_000),
+        dropped: money(0),
+      },
+    ],
     passEntry: "returned",
   };
+  const factsVersion = "synthetic-facts";
   const { codecFor } = Effect.runSync(
     RpcSerialization.RpcSerialization.pipe(
       Effect.provide(WorkspaceRpcSerialization)
@@ -5558,19 +5617,19 @@ test("a reservation's payment facts are reported and confirmed, which older depl
     {
       tag: "AdminReservations.getReservation",
       kind: "success",
-      value: { ...adminReservationDetail, paymentFacts },
+      value: { ...adminReservationDetail, paymentFacts, factsVersion },
       before: adminReservationDetail,
     },
     {
       tag: "AdminReservations.cancelReservation",
       kind: "request-payload",
-      value: { ...request, confirmedPaymentFacts: paymentFacts },
+      value: { ...request, confirmedFactsVersion: factsVersion },
       before: request,
     },
     {
       tag: "AdminReservations.restoreReservation",
       kind: "request-payload",
-      value: { ...restore, confirmedPaymentFacts: paymentFacts },
+      value: { ...restore, confirmedFactsVersion: factsVersion },
       before: restore,
     },
   ] as const) {

@@ -8,13 +8,10 @@ import {
   AdministrationReservationSortDirection,
   AdministrationWorkspaceReservationId,
 } from "@deskohub/workspace-admin-api";
-import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { Schema, SchemaTransformation } from "effect";
 import { administrationHref } from "@/features/administration/administration-href";
 import {
   defineAdministrationListQuery,
-  getFilterFormSchema,
-  optionalFilterField,
   optionalListParam,
 } from "@/features/administration/list-query";
 
@@ -51,13 +48,6 @@ export type InvoiceRecordFilter =
   | { readonly reservationId: NonNullable<InvoiceListQuery["reservationId"]> }
   | { readonly passId: NonNullable<InvoiceListQuery["passId"]> };
 
-const invoiceFilterFormSchema = getFilterFormSchema(
-  Schema.Struct({
-    payment: optionalFilterField(AdministrationInvoicePaymentStatus),
-    delivery: optionalFilterField(AdministrationInvoiceDeliveryProgress),
-  })
-);
-
 /** Whether the query searches or filters the list. */
 export const isInvoiceListFiltered = ({
   direction: _direction,
@@ -75,13 +65,6 @@ export const isInvoiceListFiltered = ({
  */
 export const invoiceListQuery = {
   ...invoiceListParams,
-  formSchema: invoiceFilterFormSchema,
-  formValues: ({
-    delivery,
-    payment,
-  }: InvoiceListQuery): StandardSchemaV1.InferInput<
-    typeof invoiceFilterFormSchema
-  > => ({ delivery: delivery ?? "", payment: payment ?? "" }),
   /** The list showing another search, with the same filters and order. */
   searchHref: (
     {

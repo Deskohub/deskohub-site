@@ -200,6 +200,7 @@
   "accountingInvoiceCancelUnlimitedWarning": "यह इनवॉइस एक सक्रिय असीमित पास का है। पास सक्रिय रहेगा और उसका इनवॉइस अपने-आप दोबारा जारी नहीं हो सकेगा। अगर ग्राहक को नया इनवॉइस चाहिए, तो उसे मैन्युअल रूप से बनाएँ।",
   "accountingInvoiceCancelReservationWarning": "यह इनवॉइस बुकिंग {reservation} का है। इनवॉइस रद्द करने से बुकिंग भी रद्द हो जाएगी।",
   "accountingInvoiceCancelReservationLabel": "{product}, {date}",
+  "accountingInvoiceCancelReservationAmounts": "ये रकम बुकिंग के लिए किए गए भुगतान की हैं, इनवॉइस की बकाया राशि नहीं।",
   "accountingInvoiceCancelFormLabel": "यह इनवॉइस रद्द करें",
   "accountingInvoiceCancelKeep": "इनवॉइस रखें",
   "accountingInvoiceCancelSubmit": "इनवॉइस रद्द करें",
