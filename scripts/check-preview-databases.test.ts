@@ -204,12 +204,57 @@ describe("the alert", () => {
     world.deletedAt.set("old", daysAgo(3));
     world.addDatabase("preview/just-deleted");
     world.deletedAt.set("just-deleted", daysAgo(1));
-    world.addDatabase("made-by-hand", daysAgo(3));
+    world.addDatabase("preview/never-seen", daysAgo(3));
 
     await world.check();
-    expect(world.issue?.body).toContain("`preview/old`");
-    expect(world.issue?.body).toContain("`made-by-hand`");
+    expect(world.issue?.body).toContain(
+      "`preview/old`, branch deleted 2027-01-17"
+    );
+    expect(world.issue?.body).toContain(
+      "`preview/never-seen`, database created 2027-01-17, branch activity unknown"
+    );
     expect(world.issue?.body).not.toContain("just-deleted");
+  });
+
+  test("leaves databases made by hand alone but counts them", async () => {
+    const world = new World();
+    world.addDatabase("staging", daysAgo(90));
+    await world.check();
+    expect(world.issue).toBeUndefined();
+
+    for (let index = 1; index <= 19; index += 1)
+      world.addDatabase(`staging-${index}`, daysAgo(90));
+    await world.check();
+    expect(world.issue?.body).toContain("21 now");
+    expect(world.issue?.body).not.toContain("staging");
+  });
+
+  test("survives GitHub failing to tell a branch's activity", async () => {
+    const world = new World();
+    world.addBranch("abandoned", unmerged, daysAgo(8));
+    world.addDatabase("preview/abandoned");
+    await world.check();
+
+    for (let index = 1; index <= 19; index += 1)
+      world.addDatabase(`preview/gone-${index}`);
+    const { lastActivityAt } = world.services;
+    world.services = {
+      ...world.services,
+      lastActivityAt: async () => {
+        throw new Error("GitHub is down");
+      },
+    };
+    expect(await world.check()).toBe(20);
+    expect(world.issue?.body).toContain("21 now");
+    expect(world.issue?.body).toContain("`abandoned`, not checked this time");
+    expect(world.issue?.body).not.toContain("gone-1");
+
+    // What was listed before isn't announced again once it can be checked.
+    world.services = { ...world.services, lastActivityAt };
+    world.databases = world.databases.slice(0, 2);
+    await world.check();
+    expect(world.comments).toHaveLength(1);
+    expect(world.comments[0]).not.toContain("abandoned");
   });
 
   test("opens above 20 databases, production included, and closes at 20", async () => {
@@ -318,20 +363,34 @@ describe("connectServices", () => {
     expect(await services.lastActivityAt("other")).toBeUndefined();
   });
 
-  test("finds its issue by label and assigns a new one", async () => {
-    const { services, requests } = serve((request, url) =>
-      request.method === "GET" &&
-      url.searchParams.get("labels") === "preview-databases"
-        ? [{ number: 7, body: null }]
-        : {}
-    );
-    expect(await services.findAlert()).toEqual({ number: 7, body: "" });
+  test("finds only the issue it wrote, on any page", async () => {
+    const own = {
+      number: 7,
+      body: "Text\n\n<!-- known: too-many -->",
+      user: { login: "github-actions[bot]" },
+    };
+    const others = [
+      { ...own, number: 1, body: null },
+      { ...own, number: 2, body: "Another workflow's issue" },
+      { ...own, number: 3, user: { login: "someone" } },
+      { ...own, number: 4, pull_request: {} },
+    ];
+    const firstPage = Array.from({ length: 25 }, () => others).flat();
+    let secondPage: unknown[] = [own];
+    const { services } = serve((_request, url) => {
+      if (url.searchParams.get("labels") !== "preview-databases") return [];
+      return url.searchParams.get("page") === "1" ? firstPage : secondPage;
+    });
+
+    expect(await services.findAlert()).toEqual({ number: 7, body: own.body });
+    secondPage = [];
+    expect(await services.findAlert()).toBeUndefined();
+  });
+
+  test("labels and assigns a new issue", async () => {
+    const { services, requests } = serve(() => ({}));
     await services.openAlert("text");
-    await services.closeAlert(7);
-    expect(requests[1]).toContain('"labels":["preview-databases"]');
-    expect(requests[1]).toContain('"assignees":["someone"]');
-    expect(requests[2]).toBe(
-      'PATCH /repos/owner/name/issues/7 {"state":"closed"}'
-    );
+    expect(requests[0]).toContain('"labels":["preview-databases"]');
+    expect(requests[0]).toContain('"assignees":["someone"]');
   });
 });

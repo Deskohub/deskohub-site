@@ -85,9 +85,9 @@ Preview what it would do from an up-to-date clone with `DRY_RUN=1 GITHUB_REPOSIT
 
 - A branch with a database and unmerged work, no open PR and no push for 7 days. It never deletes these.
 - A database whose branch has been gone for 2 days, which means the integration's own deletion failed.
-- More than 20 databases, including production.
+- More than 20 databases, including production and any made by hand, which it otherwise ignores.
 
-It only reads from Neon. `scripts/check-preview-databases.ts` holds the rules. To preview a run, dispatch the workflow: `dry_run` is on by default.
+It only reads from Neon, and it recognises its issue by the label, the bot author and a hidden marker in the description. If it can't check something, it keeps what it listed before and the run fails. `scripts/check-preview-databases.ts` holds the rules. To preview a run, dispatch the workflow: `dry_run` is on by default.
 
 The PR's implementer owns its Neon preview and has standing authorization to manage it. When a regenerated migration replaces one already applied there, confirm the branch ID matches the open PR's non-primary `preview/<internal-head-ref>` branch. Wait for any active E2E lease on the branch to release, then reset it to its parent. The reset discards preview-local changes. Verify the stale schema is gone, then migrate and test the new revision through Workspace E2E.
 

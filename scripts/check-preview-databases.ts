@@ -67,6 +67,9 @@ type Dependencies = {
   readonly dryRun?: boolean;
 };
 
+const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
 /** Branches an open pull request comes from or is based on. */
 const branchesInUse = (pullRequests: readonly OpenPullRequest[]) =>
   new Set(
@@ -120,9 +123,7 @@ const deleteMergedBranches = async ({
       );
     } catch (error) {
       failures += 1;
-      report(
-        `Failed on ${name}: ${error instanceof Error ? error.message : String(error)}`
-      );
+      report(`Failed on ${name}: ${errorMessage(error)}`);
     }
   }
   return failures;
@@ -131,49 +132,62 @@ const deleteMergedBranches = async ({
 type Finding = { readonly key: string; readonly line: string };
 
 type Findings = {
+  /** Databases whose branch's activity GitHub didn't tell. */
+  readonly unchecked: number;
   readonly tooMany: readonly Finding[];
   readonly abandoned: readonly Finding[];
   readonly leftover: readonly Finding[];
 };
 
-const findProblems = async ({
-  github,
-  repository,
-  services,
-  now,
-}: Dependencies): Promise<Findings> => {
+const findProblems = async (
+  { github, repository, services, report, now }: Dependencies,
+  known: ReadonlySet<string>
+): Promise<Findings> => {
   const databases = await services.listDatabases();
   const inUse = branchesInUse(await github.listOpenPullRequests());
   const heads = repository.listBranches();
   const abandoned: Finding[] = [];
   const leftover: Finding[] = [];
+  let unchecked = 0;
 
   for (const { name, createdAt, isDefault } of databases) {
-    if (isDefault) continue;
-    const branch = name.startsWith(previewPrefix)
-      ? name.slice(previewPrefix.length)
-      : undefined;
-    const sha = branch === undefined ? undefined : heads.get(branch);
-    if (branch !== undefined && sha !== undefined) {
+    // Others were made by hand, so they count towards the limit but nothing
+    // here can tell whether they are still needed.
+    if (isDefault || !name.startsWith(previewPrefix)) continue;
+    const branch = name.slice(previewPrefix.length);
+    const sha = heads.get(branch);
+    if (sha !== undefined) {
       if (isKeptBranch(branch) || inUse.has(branch)) continue;
       if (repository.mainStatus(sha).kind !== "not-in-main") continue;
     }
-    const since =
-      (branch && (await services.lastActivityAt(branch))) || createdAt;
-    const age = now() - Date.parse(since);
-    const date = since.slice(0, 10);
-    if (sha === undefined) {
-      if (age < leftoverDatabaseGrace) continue;
-      leftover.push({
-        key: `leftover:${name}`,
-        line: `\`${name}\`, without a branch since ${date}`,
-      });
-    } else if (age >= abandonedAfter) {
-      abandoned.push({
-        key: `abandoned:${branch}`,
-        line: `\`${branch}\`, last pushed ${date}`,
-      });
+    const [findings, key, subject] =
+      sha === undefined
+        ? [leftover, `leftover:${name}`, `\`${name}\``]
+        : [abandoned, `abandoned:${branch}`, `\`${branch}\``];
+
+    let activeAt: string | undefined;
+    try {
+      activeAt = await services.lastActivityAt(branch);
+    } catch (error) {
+      unchecked += 1;
+      report(`Could not check ${name}: ${errorMessage(error)}`);
+      if (known.has(key)) {
+        findings.push({ key, line: `${subject}, not checked this time` });
+      }
+      continue;
     }
+    const since = activeAt ?? createdAt;
+    const age = now() - Date.parse(since);
+    if (age < (sha === undefined ? leftoverDatabaseGrace : abandonedAfter)) {
+      continue;
+    }
+    const date = since.slice(0, 10);
+    let event = `database created ${date}, branch activity unknown`;
+    if (activeAt !== undefined) {
+      event =
+        sha === undefined ? `branch deleted ${date}` : `last pushed ${date}`;
+    }
+    findings.push({ key, line: `${subject}, ${event}` });
   }
 
   const tooMany =
@@ -185,10 +199,15 @@ const findProblems = async ({
           },
         ]
       : [];
-  return { tooMany, abandoned, leftover };
+  return { tooMany, abandoned, leftover, unchecked };
 };
 
 const knownPattern = /<!-- known: (.*) -->/;
+
+const readKnown = (body: string): ReadonlySet<string> =>
+  new Set(
+    (knownPattern.exec(body)?.[1] ?? "").split(" ").map(decodeURIComponent)
+  );
 
 const describeFindings = ({ tooMany, abandoned, leftover }: Findings) => {
   const list = (title: string, findings: readonly Finding[], action: string) =>
@@ -225,6 +244,8 @@ const describeFindings = ({ tooMany, abandoned, leftover }: Findings) => {
 
 const updateAlert = async (
   findings: Findings,
+  issue: AlertIssue | undefined,
+  known: ReadonlySet<string>,
   { services, report, dryRun }: Dependencies
 ) => {
   const all = [
@@ -236,7 +257,6 @@ const updateAlert = async (
   if (all.length === 0) report("Nothing needs attention");
   if (dryRun) return;
 
-  const issue = await services.findAlert();
   if (all.length === 0) {
     if (issue !== undefined) await services.closeAlert(issue.number);
     return;
@@ -246,11 +266,6 @@ const updateAlert = async (
     await services.openAlert(body);
     return;
   }
-  const known = new Set(
-    (knownPattern.exec(issue.body)?.[1] ?? "")
-      .split(" ")
-      .map(decodeURIComponent)
-  );
   const added = all.filter(({ key }) => !known.has(key));
   // GitHub sends no notification when a description changes. The comment goes
   // first, so a failure repeats it instead of losing it.
@@ -263,16 +278,29 @@ const updateAlert = async (
   if (body !== issue.body) await services.updateAlert(issue.number, body);
 };
 
-/** Returns the number of branches it could not finish. */
+/** Returns the number of branches it could not finish or check. */
 export const checkPreviewDatabases = async (
   dependencies: Dependencies
 ): Promise<number> => {
   const failures = await deleteMergedBranches(dependencies);
-  await updateAlert(await findProblems(dependencies), dependencies);
-  return failures;
+  const issue = await dependencies.services.findAlert();
+  const known = readKnown(issue?.body ?? "");
+  const findings = await findProblems(dependencies, known);
+  await updateAlert(findings, issue, known, dependencies);
+  return failures + findings.unchecked;
 };
 
 const alertLabel = "preview-databases";
+/** Who GitHub names as the author of what a workflow's own token creates. */
+const alertAuthor = "github-actions[bot]";
+const issuesPerPage = 100;
+
+type ListedIssue = {
+  readonly number: number;
+  readonly body: string | null;
+  readonly user: { readonly login: string } | null;
+  readonly pull_request?: unknown;
+};
 
 type NeonPage = {
   readonly branches: readonly {
@@ -350,15 +378,30 @@ export const connectServices = ({
       return latest?.timestamp;
     },
     findAlert: async () => {
-      const query = new URLSearchParams({ state: "open", labels: alertLabel });
-      const [issue] = (await request(
-        "GET",
-        `${repo}/issues?${query}`
-      )) as readonly {
-        readonly number: number;
-        readonly body: string | null;
-      }[];
-      return issue && { number: issue.number, body: issue.body ?? "" };
+      // Anyone who can label could use the label too, and this endpoint also
+      // lists pull requests. Only an issue the workflow wrote is its own.
+      for (let page = 1; ; page += 1) {
+        const query = new URLSearchParams({
+          state: "open",
+          labels: alertLabel,
+          per_page: String(issuesPerPage),
+          page: String(page),
+        });
+        const issues = (await request(
+          "GET",
+          `${repo}/issues?${query}`
+        )) as readonly ListedIssue[];
+        const own = issues.find(
+          ({ body, user, pull_request }) =>
+            pull_request === undefined &&
+            user?.login === alertAuthor &&
+            knownPattern.test(body ?? "")
+        );
+        if (own !== undefined) {
+          return { number: own.number, body: own.body ?? "" };
+        }
+        if (issues.length < issuesPerPage) return;
+      }
     },
     openAlert: async (body) => {
       await request("POST", `${repo}/issues`, {
