@@ -14,7 +14,14 @@ import {
   type Runtime,
   runtimeFor,
 } from "./preview-runtime.test-utils";
-import { type WorkspaceHost, workspaceHost } from "./workspace-host";
+import {
+  ordinaryWorkspaceHost,
+  type WorkspaceHost,
+  workspaceHost,
+} from "./workspace-host";
+
+/** What an ordinary host states. A test whose settings contradict it dies. */
+export const ordinaryHostStatement = Layer.orDie(ordinaryWorkspaceHost);
 
 /**
  * What an installed preview states beside its external providers when it
@@ -56,7 +63,7 @@ export const refusedHosts: readonly {
   {
     name: "an ordinary host holding part of a preview",
     layer: Layer.merge(
-      workspaceHost("ordinary"),
+      ordinaryHostStatement,
       validTaskPublicationFor(installation, "api")
     ),
   },

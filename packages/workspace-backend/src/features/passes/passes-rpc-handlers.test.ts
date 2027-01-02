@@ -21,10 +21,12 @@ import {
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
-import { refusedHosts } from "../../shared/preview-host-markers.test-utils";
+import {
+  ordinaryHostStatement,
+  refusedHosts,
+} from "../../shared/preview-host-markers.test-utils";
 import { configured } from "../../shared/preview-runtime.test-utils";
 import { SealedStateTokenError } from "../../shared/sealed-state-error";
-import { workspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireCustomerLive,
@@ -100,9 +102,7 @@ const callPasses = <A, E>(
             ...(cookie !== undefined && { cookie }),
           })
         ).pipe(
-          Layer.provide(
-            Layer.mergeAll(workspaceHost("ordinary"), database, host)
-          )
+          Layer.provide(Layer.mergeAll(ordinaryHostStatement, database, host))
         )
       )
     )

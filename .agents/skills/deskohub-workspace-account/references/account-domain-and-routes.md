@@ -511,18 +511,21 @@ glossary defines the customer account, reservation author, and tombstone.
 - The host check covers `AccountPageRpcs`, `AvatarRpcs`,
   `Passes.coworkBookingPasses`, `Passes.entryPackGiftSignIn`,
   `PassesCheckout.readPage` and `ReservationPricing.advertisedPrices`. Each
-  composition root states what its host is with `workspaceHost`
-  (`shared/workspace-host.ts`):
-  - `ordinary`: reads with its own settings. The API states it only for a
-    named production, development or sandbox stage without any
-    `WORKSPACE_PREVIEW_*` setting. It is refused while it holds any part of
-    a preview installation.
+  composition root states what its host is (`shared/workspace-host.ts`):
+  - `ordinary`: reads with its own settings. Only `ordinaryWorkspaceHost`
+    can state it. It checks the names of all settings present and fails on
+    any that starts with `WORKSPACE_PREVIEW_`, known to the code or not. The
+    API states it for a named production, development or sandbox stage, so
+    a service with such a stage and a preview setting doesn't start. The log
+    names the setting, never its value. An ordinary host that holds any part
+    of a preview installation is also refused.
   - `installed-preview`: its external providers and its task publication
     must both prove the running API. An installation that publishes no tasks
     provides `disabledPreviewTaskPublication`, which names it. A missing,
     malformed or other installation's publication is refused.
   - `unproven`: refused. The manual backend preview states this, because it
     proves only its generation.
+  State the last two with `workspaceHost`.
 - Handlers require `WorkspaceHost`, so a host that doesn't state its kind
   doesn't compile. Never infer an ordinary host from something missing, and
   never add a second flag.

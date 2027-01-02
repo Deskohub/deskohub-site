@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { previewSettingPrefix } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import * as Effect from "effect/Effect";
 import {
   missingProductionSettings,
@@ -419,6 +420,10 @@ test("the production services carry exactly the settings declared as supplied", 
         : []
   );
   expect([...new Set(carried)].sort()).toEqual(supplied.sort());
+  // A production service with one of these doesn't start.
+  expect(
+    carried.filter((name) => name.startsWith(previewSettingPrefix))
+  ).toEqual([]);
 });
 
 test("reads secret versions and plain settings from the deploy job", () => {
@@ -592,4 +597,5 @@ test("the production deploy job passes every declared setting to the stack confi
   ]) {
     expect({ name, passed: passed(name) }).toEqual({ name, passed: true });
   }
+  expect(workflow).not.toContain(previewSettingPrefix);
 });

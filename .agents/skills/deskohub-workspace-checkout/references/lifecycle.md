@@ -362,6 +362,8 @@ The Workspace API delivers a paid pass on every host: the Unlimited days, the gi
 
 On an ordinary host the request never delivers. `makeRequestPassPurchaseOrderPaymentHandler` (`packages/workspace-backend/src/workers/pass-purchase-order-payment-handler.ts`) queues a `workspace-paid-fulfillment` message and then only reads the order until the worker has recorded the buyer's receipt, so the buyer normally returns to a finished pass. A request that delivered itself would hold the order's advisory lock: interrupting it means waiting for the rollback, and leaving it behind means Cloud Run can take the CPU away while the lock is still held. When the queue takes no message, the request answers at once and the 15-minute pass job delivers.
 
+The queue runs one job at a time. A buyer whose delivery waits behind another job gets the saved payment within the request's time, with the order still listed as being delivered.
+
 One clock bounds all of this (`shared/request-time.ts`):
 
 - `CallerContextLive` starts it before the session lookup. `requireProvenHost` starts it first for the calls it guards, and an inner middleware keeps a running clock.

@@ -23,7 +23,10 @@ import {
   previewExternalProviders,
 } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
-import { installedPreviewStatement } from "../../shared/preview-host-markers.test-utils";
+import {
+  installedPreviewStatement,
+  ordinaryHostStatement,
+} from "../../shared/preview-host-markers.test-utils";
 import { makeRecordingCloudinary } from "../../shared/preview-media.test-utils";
 import {
   bindingFor,
@@ -926,14 +929,6 @@ describe("ordinary configured avatar RPC hosts", () => {
       `avatars/production-staging/${accountId}`,
     ],
     [
-      "preview stage with WORKSPACE_PREVIEW_COMMIT_SHA",
-      {
-        WORKSPACE_DEPLOYMENT_STAGE: "preview",
-        WORKSPACE_PREVIEW_COMMIT_SHA: "deadbeef",
-      },
-      `avatars/preview/deadbeef-staging/${accountId}`,
-    ],
-    [
       "preview stage with WORKSPACE_REVISION_SHA",
       {
         WORKSPACE_DEPLOYMENT_STAGE: "preview",
@@ -945,7 +940,7 @@ describe("ordinary configured avatar RPC hosts", () => {
     "preserves ordinary configured signing on %s",
     async (_label, stageSettings, expectedFolder) => {
       const host = Layer.merge(
-        workspaceHost("ordinary"),
+        ordinaryHostStatement,
         configured({
           ...ordinaryCloudinarySettings,
           ...ordinaryDotyposSettings,
@@ -975,7 +970,7 @@ describe("ordinary configured avatar RPC hosts", () => {
 
   test("fails closed with namespace unavailable on ordinary preview host without commit SHA", async () => {
     const host = Layer.merge(
-      workspaceHost("ordinary"),
+      ordinaryHostStatement,
       configured({
         ...ordinaryCloudinarySettings,
         ...ordinaryDotyposSettings,
@@ -1000,7 +995,7 @@ describe("ordinary configured avatar RPC hosts", () => {
 
   test("preserves withheld release refusal on an ordinary configured host", async () => {
     const host = Layer.merge(
-      workspaceHost("ordinary"),
+      ordinaryHostStatement,
       configured({
         ...ordinaryCloudinarySettings,
         ...ordinaryDotyposSettings,

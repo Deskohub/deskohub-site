@@ -26,7 +26,7 @@ import {
 } from "../../db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
-import { workspaceHost } from "../../shared/workspace-host";
+import { ordinaryHostStatement } from "../../shared/preview-host-markers.test-utils";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import type { CustomerAccountSession } from "../account/auth/customer-account-session";
 import { CurrentCustomerAccount } from "../account/backend/current-customer-account";
@@ -209,9 +209,7 @@ const call = <A, E>(
             userAgent: Option.none(),
           })
         ).pipe(
-          Layer.provide(
-            Layer.merge(untouchedDatabase, workspaceHost("ordinary"))
-          )
+          Layer.provide(Layer.merge(untouchedDatabase, ordinaryHostStatement))
         )
       )
     )

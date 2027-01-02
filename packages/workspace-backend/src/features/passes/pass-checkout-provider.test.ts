@@ -23,6 +23,7 @@ import {
   previewExternalProviders,
 } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
+import { ordinaryHostStatement } from "../../shared/preview-host-markers.test-utils";
 import {
   bindingFor,
   configured,
@@ -321,9 +322,9 @@ const runRpc = <A, E>(
             Layer.mergeAll(
               options.database ?? unusedWorkspaceDatabase,
               Layer.mock(WorkspaceDatabaseAdvisoryLock)({}),
-              workspaceHost(
-                options.providers ? "installed-preview" : "ordinary"
-              ),
+              options.providers
+                ? workspaceHost("installed-preview")
+                : ordinaryHostStatement,
               options.providers ?? Layer.empty,
               configured(options.settings)
             )
