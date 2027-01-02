@@ -7,7 +7,7 @@ import {
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
 import { eq } from "drizzle-orm";
-import { Data, Duration, Effect, Layer, Option, Schedule } from "effect";
+import { Data, Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
 import { orders, passPurchases } from "../db/schema";
@@ -37,7 +37,10 @@ import {
   ContainerGoogleCalendar,
 } from "../shared/container-calendar";
 import { catchRecoverableCause } from "../shared/recoverable-cause";
-import { requestTimeLeft, waitWithinRequest } from "../shared/request-time";
+import {
+  readUntilWithinRequest,
+  waitWithinRequest,
+} from "../shared/request-time";
 
 const database = WorkspaceDatabase.Default;
 const emailOverDatabase = WorkspaceEmailOverDatabase.pipe(
@@ -149,12 +152,6 @@ const makePassPurchaseDelivery = Effect.gen(function* () {
   );
 });
 
-/** How often a request looks whether the worker has delivered its pass. */
-const deliveryReads = Schedule.min([
-  Schedule.exponential("250 millis", 1.5),
-  Schedule.spaced("1 second"),
-]);
-
 /**
  * Waits until the worker has delivered a paid pass, or the request's time is
  * up. It only reads, so the worker stays the one that delivers, and the
@@ -167,44 +164,31 @@ const waitForDelivery = Effect.fn("passPurchase.waitForDelivery")(function* (
   db: WorkspaceDatabase["Service"]["db"],
   orderId: OrderId
 ) {
-  const readPass = db
-    .select({
-      product: passPurchases.product,
-      paymentState: orders.paymentState,
-      fulfillmentState: orders.fulfillmentState,
-    })
-    .from(orders)
-    .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
-    .where(eq(orders.id, orderId))
-    .pipe(
-      Effect.map(([pass]) => ({
-        product: pass?.product,
-        isWaiting:
-          pass?.paymentState === "paid" &&
-          pass.fulfillmentState === "not_started",
-      }))
-    );
-  const pass = yield* waitWithinRequest(
-    Effect.zip(readPass, requestTimeLeft).pipe(
-      // The reads end with the request's time, also once nobody waits.
-      Effect.repeat({
-        schedule: deliveryReads,
-        until: ([{ isWaiting }, left]) => !isWaiting || Duration.isZero(left),
-      }),
-      Effect.map(([last]) => last)
-    )
+  const pass = yield* readUntilWithinRequest(
+    db
+      .select({
+        product: passPurchases.product,
+        paymentState: orders.paymentState,
+        fulfillmentState: orders.fulfillmentState,
+      })
+      .from(orders)
+      .innerJoin(passPurchases, eq(passPurchases.id, orders.id))
+      .where(eq(orders.id, orderId)),
+    ([order]) =>
+      order?.paymentState !== "paid" || order.fulfillmentState !== "not_started"
   );
-  if (Option.isSome(pass) && !pass.value.isWaiting) {
-    // The worker expires what it changed through a queue of its own. The page
-    // this answer leads to must already read the confirmed Unlimited days.
-    const cache = yield* Effect.serviceOption(CacheInvalidation);
-    if (pass.value.product === "unlimited" && Option.isSome(cache))
-      yield* cache.value.invalidate([
-        workspaceCacheTag(workspaceCacheTags.reservationRecords),
-      ]);
-    return;
+  if (Option.isNone(pass)) {
+    return yield* Effect.logInfo("Paid pass left for its queued delivery", {
+      orderId,
+    });
   }
-  yield* Effect.logInfo("Paid pass left for its queued delivery", { orderId });
+  // The worker expires what it changed through a queue of its own. The page
+  // this answer leads to must already read the confirmed Unlimited days.
+  const cache = yield* Effect.serviceOption(CacheInvalidation);
+  if (pass.value[0]?.product === "unlimited" && Option.isSome(cache))
+    yield* cache.value.invalidate([
+      workspaceCacheTag(workspaceCacheTags.reservationRecords),
+    ]);
 });
 
 /**
