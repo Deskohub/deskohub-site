@@ -12,6 +12,8 @@ import {
 } from "../../customer-api/testing/fake-customer-data";
 import { FakeWorkspace } from "../../customer-api/testing/fake-workspace";
 import {
+  sampleDeskOrderId,
+  sampleDeskReservation,
   sampleOrderIds,
   sampleTeamTableReservation,
 } from "../../customer-api/testing/sample-fixtures";
@@ -286,6 +288,37 @@ describe("order status atoms", () => {
 
     const shown = h.registry.get(h.status);
     expect(AsyncResult.isSuccess(shown) && shown.waiting).toBe(false);
+    h.dispose();
+  });
+
+  test("finding the booking ended reads the list that still awaits payment", async () => {
+    const h = harness("normal", sampleDeskOrderId("expired"));
+    h.workspace.data = {
+      ...h.workspace.data,
+      history: {
+        ...h.workspace.data.history,
+        current: [
+          {
+            ...sampleDeskReservation(new Date(), "pending"),
+            orderId: h.orderId,
+          },
+        ],
+      },
+    };
+    const unmountList = h.registry.mount(reservationHistoryAtom);
+    const listReads = () =>
+      h.workspace.calls.filter((call) => call === "listReservations").length;
+    await h.settle(
+      eventually(() =>
+        AsyncResult.isSuccess(h.registry.get(reservationHistoryAtom))
+      )
+    );
+    expect(listReads()).toBe(1);
+
+    h.focus(true);
+    await h.readsSettled(1);
+    await h.settle(eventually(() => listReads() === 2));
+    unmountList();
     h.dispose();
   });
 

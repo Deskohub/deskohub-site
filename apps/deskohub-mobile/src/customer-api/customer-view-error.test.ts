@@ -49,7 +49,7 @@ const undeclaredStatus = new HttpClientError.HttpClientError({
 const cases: ReadonlyArray<readonly [CustomerRequestFailure, CustomerViewError["_tag"], retryable: boolean]> = [
   [new CustomerSessionRequired(), "SessionRequired", false],
   [new CustomerRequestRejected(), "Unexpected", true],
-  [new CustomerRateLimited(), "RateLimited", false],
+  [new CustomerRateLimited({}), "RateLimited", false],
   [new CustomerServiceUnavailable(), "Unavailable", true],
   [new CustomerAccountLinkRequired({ reason: "profile-missing" }), "LinkRequired", false],
   [new CustomerFeatureUnavailable({ feature: "referrals" }), "FeatureUnavailable", false],
@@ -102,7 +102,7 @@ describe("toCustomerViewError", () => {
 
 describe("viewErrorOf", () => {
   test("maps the failure a cause carries", () => {
-    expect(viewErrorOf(Cause.fail(new CustomerRateLimited()))._tag).toBe(
+    expect(viewErrorOf(Cause.fail(new CustomerRateLimited({})))._tag).toBe(
       "RateLimited"
     );
   });

@@ -1,4 +1,7 @@
-import type { CustomerReservationSettlement } from "@deskohub/workspace-customer-api";
+import {
+  type CustomerReservationSettlement,
+  orderReservationLists,
+} from "@deskohub/workspace-customer-api";
 import type { CustomerReservationProduct } from "@deskohub/workspace-domain/features/account/reservation-product-name";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import type { WithdrawalAvailability } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-read-model";
@@ -110,7 +113,9 @@ export type CustomerReservationHistory =
  * Groups a customer's reservations for the account history. Cancelled
  * reservations always count as past, a reservation is current until its exact
  * end instant, and a missing or unparseable end date leaves the reservation
- * undated in the unavailable group instead of crashing the page.
+ * undated in the unavailable group instead of crashing the page. The current
+ * ones come soonest first and the past ones latest first
+ * (`orderReservationLists`), whatever order they arrive in.
  */
 export const groupCustomerReservations = (
   reservations: readonly CustomerReservationSummary[],
@@ -135,5 +140,8 @@ export const groupCustomerReservations = (
       current.push(reservation);
     }
   }
-  return { current, past, unavailable };
+  return {
+    ...orderReservationLists({ current, past }, (reservation) => reservation),
+    unavailable,
+  };
 };

@@ -14,10 +14,14 @@ import { useAppLocale } from "../../../../../src/i18n/locale-context";
 import { m } from "../../../../../src/i18n/messages";
 import {
   renderClosingStackHeader,
-  stackScreenOptions,
+  stackHeaderWithFallback,
 } from "../../../../../src/navigation/navigation";
 import { SplitPane } from "../../../../../src/ui/split-pane";
 import { useViewport } from "../../../../../src/ui/viewport";
+
+// Opened from another tab, such as Today, the booking can be this stack's
+// only screen: Back then goes to the list.
+const listFallbackHeader = stackHeaderWithFallback(reservationsHref);
 
 export default function ReservationStatusRoute() {
   // Only `after` matters; other params (such as a preview's bypass) are ignored.
@@ -53,7 +57,7 @@ export default function ReservationStatusRoute() {
                   },
                   navigation: { ...props.navigation, goBack: close },
                 })
-            : stackScreenOptions(locale).header,
+            : listFallbackHeader,
         }}
       />
       <SplitPane
