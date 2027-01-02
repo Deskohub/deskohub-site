@@ -123,12 +123,17 @@ export class WorkspaceReservationDeliveryGenerationSupersededError extends Data.
   readonly activeCustomerEmailDeliveryId: EmailDeliveryId | null;
 }> {}
 
+export type ClaimedPaidFulfillment = WorkspaceReservation & {
+  /** The amount recorded on the reservation's latest paid payment attempt, if any. */
+  readonly paidAmount?: Money;
+};
+
 export interface IFulfillmentLedger {
   readonly claimPaidFulfillment: (input: {
     readonly id: WorkspaceReservationId;
     readonly staleProcessingBefore: Temporal.Instant;
   }) => Effect.Effect<
-    WorkspaceReservation | null,
+    ClaimedPaidFulfillment | null,
     EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
   >;
   /**
@@ -142,10 +147,6 @@ export interface IFulfillmentLedger {
   readonly readAchievements: (
     id: WorkspaceReservationId
   ) => Effect.Effect<FulfillmentAchievements, EffectDrizzleQueryError>;
-  /** The amount recorded on the reservation's latest paid payment attempt, if any. */
-  readonly findPaidAmount?: (
-    id: WorkspaceReservationId
-  ) => Effect.Effect<Money | null, EffectDrizzleQueryError>;
   readonly findByActiveCustomerEmailDeliveryId: (
     customerEmailDeliveryId: EmailDeliveryId
   ) => Effect.Effect<
@@ -314,7 +315,43 @@ export class FulfillmentLedger extends Context.Service<
               )
             )
             .returning();
-          return yield* decodeOptionalWorkspaceReservation(claimed);
+          const decoded = yield* decodeOptionalWorkspaceReservation(claimed);
+          if (!decoded) return null;
+          const [attempt] = yield* db
+            .select({
+              amountValue: paymentAttempts.amountValue,
+              amountExponent: paymentAttempts.amountExponent,
+              currency: paymentAttempts.currency,
+            })
+            .from(paymentAttempts)
+            .where(
+              and(
+                eq(paymentAttempts.workspaceReservationId, decoded.id),
+                eq(paymentAttempts.state, "paid")
+              )
+            )
+            .orderBy(desc(paymentAttempts.updatedAt))
+            .limit(1)
+            .pipe(
+              retryDatabaseRead,
+              Effect.tapError((cause) =>
+                Effect.logWarning(
+                  "Paid reservation amount lookup failed for staff email",
+                  { cause, workspaceReservationId: decoded.id }
+                )
+              ),
+              Effect.orElseSucceed(() => [])
+            );
+          return attempt
+            ? {
+                ...decoded,
+                paidAmount: {
+                  value: attempt.amountValue,
+                  exponent: attempt.amountExponent,
+                  currency: attempt.currency,
+                },
+              }
+            : decoded;
         }),
         findPaidFulfillmentProgress: Effect.fn(
           "workspaceReservations.findPaidFulfillmentProgress"
@@ -718,34 +755,6 @@ export class FulfillmentLedger extends Context.Service<
             ).pipe(Effect.orDie);
           },
           (effect, input) => effect.pipe(Effect.annotateLogs(input))
-        ),
-        findPaidAmount: Effect.fn("workspaceReservations.findPaidAmount")(
-          function* (id) {
-            const [attempt] = yield* db
-              .select({
-                amountValue: paymentAttempts.amountValue,
-                amountExponent: paymentAttempts.amountExponent,
-                currency: paymentAttempts.currency,
-              })
-              .from(paymentAttempts)
-              .where(
-                and(
-                  eq(paymentAttempts.workspaceReservationId, id),
-                  eq(paymentAttempts.state, "paid")
-                )
-              )
-              .orderBy(desc(paymentAttempts.updatedAt))
-              .limit(1)
-              .pipe(retryDatabaseRead);
-            return attempt
-              ? {
-                  value: attempt.amountValue,
-                  exponent: attempt.amountExponent,
-                  currency: attempt.currency,
-                }
-              : null;
-          },
-          (effect, id) => effect.pipe(Effect.annotateLogs({ id }))
         ),
       } satisfies IFulfillmentLedger;
     })
