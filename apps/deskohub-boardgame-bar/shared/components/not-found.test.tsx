@@ -1,5 +1,8 @@
 import { afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { renderOnLocaleRoute } from "@/features/gallery/components/gallery-render.test-utils";
+import {
+  renderOnLocaleRoute,
+  routeLocale,
+} from "@/features/gallery/components/gallery-render.test-utils";
 import { getLocale, m, setLocale } from "@/features/i18n";
 import { setBoardgameTestEnv } from "@/shared/testing/boardgame-test-env";
 
@@ -43,7 +46,7 @@ describe("NotFound", () => {
     expect(html).toContain(escaped(m["notFound.title"]()));
     expect(html).toContain(escaped(m["notFound.description"]()));
     const links = [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)];
-    expect(links.map(([, href]) => href)).toEqual(["/"]);
+    expect(links.map(([, href]) => href)).toEqual([`/${routeLocale}`]);
     expect(links[0]?.[2]).toContain(escaped(m["notFound.homeButton"]()));
   });
 
