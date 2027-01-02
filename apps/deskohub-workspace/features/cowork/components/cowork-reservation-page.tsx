@@ -11,7 +11,10 @@ import {
   getCoworkReservationDefaultValues,
 } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
-import { getCoworkPageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
+import {
+  getCoworkPageOfferingPriceRequests,
+  getCoworkPageOfferings,
+} from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { Effect, Layer } from "effect";
 import { redirect } from "next/navigation";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -322,13 +325,18 @@ export const coworkReservationPage = createReservationPage({
       getCoworkAvailabilityQueries({ ...values, today })
     ),
   }),
-  offerings: (values, advertisedPrices, { locale, submittedCode }) =>
+  offeringPrices: (values, { locale }) =>
+    getCoworkPageOfferingPriceRequests({
+      coffee: Boolean(values.coffee),
+      date: values.date,
+      locale,
+    }),
+  offerings: (values, advertisedPrices, { locale }) =>
     getCoworkPageOfferings({
       advertisedPrices,
       coffee: Boolean(values.coffee),
       date: values.date,
       locale,
-      submittedCode,
     }),
   renderForm: ({
     initialValues: {

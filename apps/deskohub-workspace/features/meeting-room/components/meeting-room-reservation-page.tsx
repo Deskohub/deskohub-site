@@ -79,13 +79,10 @@ export const meetingRoomReservationPage = createReservationPage({
       availability: availabilityQuery ? [availabilityQuery] : [],
     };
   },
-  offerings: (values, advertisedPrices, { locale, submittedCode }) =>
-    getMeetingRoomPageOfferings({
-      advertisedPrices,
-      locale,
-      startDateTime: values.startDateTime,
-      submittedCode,
-    }),
+  offeringPrices: ({ startDateTime }, { locale }) =>
+    getMeetingRoomDurationAdvertisedPriceRequests({ locale, startDateTime }),
+  offerings: ({ startDateTime }, advertisedPrices, { locale }) =>
+    getMeetingRoomPageOfferings({ advertisedPrices, locale, startDateTime }),
   renderForm: (form) => (
     <MeetingRoomReservationForm
       checkoutCustomer={form.checkoutCustomer}

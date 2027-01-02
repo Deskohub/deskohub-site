@@ -1747,7 +1747,7 @@
   "faqAnswerCancellation": "Việc hủy đặt chỗ và rút khỏi hợp đồng được quy định trong <terms>Điều kiện Giao dịch Chung</terms>. Nếu bạn cần hỗ trợ về đặt chỗ, hãy <contact>nhắn cho chúng tôi</contact>.",
   "faqQuestionSales": "Có chương trình giảm giá không?",
   "faqAnswerSales": "Thỉnh thoảng chúng tôi có chương trình khuyến mãi trong thời gian giới hạn. Khi có, bạn sẽ thấy trong <pricing>bảng giá</pricing> và trong biểu mẫu đặt chỗ.",
-  "faqAnswerSalesPasses": "Nếu bạn đến thường xuyên, mỗi ngày dùng gói lượt vào rẻ hơn một lượt đặt theo ngày với giá thông thường. Gói thành viên không giới hạn có một mức giá cho {days} ngày.",
+  "faqAnswerSalesPasses": "Nếu bạn đến thường xuyên và dùng hết các lượt vào, mỗi ngày dùng gói lượt vào rẻ hơn một lượt đặt theo ngày với giá thông thường. Gói thành viên không giới hạn có một mức giá cho {days} ngày.",
   "faqQuestionAiAssistants": "Tôi có thể đặt chỗ qua ChatGPT hoặc Claude không?",
   "faqAnswerAiAssistants": "Trong ChatGPT hoặc Claude, bạn có thể xem chỗ còn trống và giá, sau đó hoàn tất đặt chỗ trên trang web của chúng tôi. Cách thiết lập được hướng dẫn trên trang <aiAssistants>Trợ lý AI</aiAssistants>.",
   "faqQuestionMeetingRoom": "Tôi có thể đặt phòng họp trong bao lâu?",

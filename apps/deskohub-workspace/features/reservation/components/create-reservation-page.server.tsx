@@ -5,6 +5,7 @@ import type {
   PreloadedAdvertisedPrice,
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { findAdvertisedPriceRequestIndex } from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
 import {
   type CheckoutPeopleSelection,
   checkoutContactQueryParam,
@@ -134,6 +135,15 @@ type ReservationPageScope<PageData> = {
   readonly today: string;
 };
 
+/**
+ * The page inputs the structured data is priced from. It is public, so it
+ * never sees the submitted code.
+ */
+type PublicReservationPageScope<PageData> = Omit<
+  ReservationPageScope<PageData>,
+  "submittedCode"
+>;
+
 /** What a signed reservation reopens on its family's page. */
 export type ReservationPageRestoration<Values> =
   /** The signed selection, with any selection the URL names beside it. */
@@ -245,11 +255,20 @@ type ReservationPageDefinition<
     readonly advertisedPrices: ReadonlyArray<AdvertisedPriceRequest>;
     readonly availability: ReadonlyArray<WorkspaceAvailabilityQuery>;
   };
+  /**
+   * The public prices the structured data needs. They load with the form's
+   * own, which cover them unless the page has a submitted code or opens on
+   * another selection.
+   */
+  readonly offeringPrices: (
+    values: Values,
+    scope: PublicReservationPageScope<PageData>
+  ) => ReadonlyArray<AdvertisedPriceRequest>;
   /** The offerings the structured data lists, priced from the preload. */
   readonly offerings: (
     values: Values,
     advertisedPrices: ReadonlyArray<PreloadedAdvertisedPrice>,
-    scope: ReservationPageScope<PageData>
+    scope: PublicReservationPageScope<PageData>
   ) => ReadonlyArray<PublicPriceListOffering>;
   readonly renderForm: (
     form: ReservationPageForm<PageData, Values, HeldPrice>
@@ -734,11 +753,22 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
 
     const replacementToken = restoredReservation?.replacementToken;
     const preload = definition.preload(initialValues, scope);
+    const { submittedCode: _submittedCode, ...publicScope } = scope;
+    const offeringPrices = definition
+      .offeringPrices(initialValues, publicScope)
+      .filter(
+        (request) =>
+          findAdvertisedPriceRequestIndex(preload.advertisedPrices, request) ===
+          -1
+      );
     const preloads = yield* ReservationPagePreloads;
     const skipAvailability = yield* skipAvailabilityPreload;
     const [initialAdvertisedPrices, initialAvailability] = yield* Effect.all(
       [
-        preloads.advertisedPrices(preload.advertisedPrices),
+        preloads.advertisedPrices([
+          ...preload.advertisedPrices,
+          ...offeringPrices,
+        ]),
         skipAvailability
           ? Effect.succeed([])
           : preloads.availability({
@@ -771,7 +801,7 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
       offerings: definition.offerings(
         initialValues,
         initialAdvertisedPrices,
-        scope
+        publicScope
       ),
     } satisfies ReservationPageContent<PageData, Values, HeldPrice>;
   }

@@ -102,6 +102,8 @@ export type MeetingRoomAdvertisedPriceRequest =
   typeof meetingRoomAdvertisedPriceRequestSchema.Type;
 export type OfficeAdvertisedPriceRequest =
   typeof officeAdvertisedPriceRequestSchema.Type;
+export type TableAdvertisedPriceRequest =
+  typeof tableAdvertisedPriceRequestSchema.Type;
 export const advertisedPriceRequestEquals = Schema.toEquivalence(
   advertisedPriceRequestSchema
 );

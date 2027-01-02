@@ -5,12 +5,11 @@ import type {
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   getPublicCatalogOfferings,
-  type PublicCatalogOffering,
+  getPublicOfferingAdvertisedPrice,
   type PublicOfferingAdvertisedPrice,
   type PublicPriceListOffering,
 } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getReservationQuoteDiscountLastDay } from "@deskohub/workspace-domain/features/checkout/reservation-quote-schema";
-import type { CanonicalPromotionCode } from "@deskohub/workspace-domain/features/discounts/contracts";
 import {
   type AdvertisedOptionPrice,
   getPreloadedOptionPrices,
@@ -30,17 +29,19 @@ import {
 } from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
 import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import {
-  getOfficeAdvertisedPriceRequest,
+  getOfficeOfferAdvertisedPriceRequest,
   officeSeatOptions,
 } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
-import type { NormalizedOfficeReservationOrder } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { moneyWithValue } from "@deskohub/workspace-domain/shared/money/money";
 
+/**
+ * Structured data is public, so these offerings only ever use prices quoted
+ * without a submitted code.
+ */
 type ReservationPageOfferingsInput = {
-  /** What the page preloaded for its form; anything missing keeps the catalog price. */
+  /** What the page preloaded; anything missing keeps the catalog price. */
   readonly advertisedPrices: ReadonlyArray<PreloadedAdvertisedPrice>;
   readonly locale: Locale;
-  readonly submittedCode?: CanonicalPromotionCode;
 };
 
 /**
@@ -64,21 +65,34 @@ const getOfferingAdvertisedPrice = ({
   return { price: amount, discount, ...(saleLastDay && { saleLastDay }) };
 };
 
+/** The public prices `getCoworkPageOfferings` reads. */
+export const getCoworkPageOfferingPriceRequests = ({
+  coffee,
+  date,
+  locale,
+}: {
+  readonly coffee: boolean;
+  readonly date: string;
+  readonly locale: Locale;
+}) => [
+  ...getCoworkFormAdvertisedPriceRequests({ coffee, date, locale }),
+  getCoworkCoffeeAdvertisedPriceRequest({ date, locale, tier: "open-space" }),
+];
+
 /**
- * The cowork offerings with the prices the cowork form first shows for the
- * page's selection.
+ * The cowork offerings with their public prices for the page's date and
+ * coffee choice.
  */
 export const getCoworkPageOfferings = ({
   advertisedPrices,
   coffee,
   date,
   locale,
-  submittedCode,
 }: ReservationPageOfferingsInput & {
   readonly coffee: boolean;
   readonly date: string;
 }) => {
-  const priceInput = { date, locale, ...(submittedCode && { submittedCode }) };
+  const priceInput = { date, locale };
   const prices = getPreloadedOptionPrices(
     getCoworkFormAdvertisedPriceRequests({ ...priceInput, coffee }),
     coworkTierOptions,
@@ -127,22 +141,14 @@ export const getCoworkPageOfferings = ({
     });
 };
 
-/**
- * The meeting-room offerings with the prices the meeting-room form first
- * shows for the page's start time.
- */
+/** The meeting-room offerings with their public prices for the page's start time. */
 export const getMeetingRoomPageOfferings = ({
   advertisedPrices,
   locale,
   startDateTime,
-  submittedCode,
 }: ReservationPageOfferingsInput & { readonly startDateTime: string }) => {
   const prices = getPreloadedOptionPrices(
-    getMeetingRoomDurationAdvertisedPriceRequests({
-      locale,
-      startDateTime,
-      ...(submittedCode && { submittedCode }),
-    }),
+    getMeetingRoomDurationAdvertisedPriceRequests({ locale, startDateTime }),
     meetingRoomDurationOptions,
     advertisedPrices
   );
@@ -168,43 +174,25 @@ export const getMeetingRoomPageOfferings = ({
 };
 
 /**
- * The office offering at the day and seat prices the office form first shows
- * for the page's selection.
+ * The office offering at its regular breakdown, with the public price of one
+ * day with one seat, as the price list shows it. The page's selection doesn't
+ * change it: a discount on a larger booking says nothing about the smallest.
  */
 export const getOfficePageOfferings = ({
   advertisedPrices,
+  date,
   locale,
   seatCapacity,
-  selection,
-  submittedCode,
 }: ReservationPageOfferingsInput & {
+  readonly date: string;
   readonly seatCapacity: number;
-  readonly selection: Pick<
-    NormalizedOfficeReservationOrder,
-    "startsOn" | "endsOn" | "seats"
-  >;
 }) => {
-  const request = getOfficeAdvertisedPriceRequest({
-    ...selection,
-    locale,
-    ...(submittedCode && { submittedCode }),
-  });
-  const quoteItem = getPreloadedOptionPrices(
+  const request = getOfficeOfferAdvertisedPriceRequest({ date, locale });
+  const payment = getPreloadedOptionPrices(
     [request],
     officeSeatOptions,
     advertisedPrices
-  ).priceOf(request)?.quote.items[0];
-  // The form shows the selection's whole-range amounts; the offer is per day.
-  const perDay = quoteItem && {
-    price: moneyWithValue(
-      quoteItem.accessAmount.value / quoteItem.dayCount,
-      quoteItem.accessAmount
-    ),
-    seatPrice: moneyWithValue(
-      quoteItem.seatAmount.value / quoteItem.dayCount,
-      quoteItem.seatAmount
-    ),
-  };
+  ).priceOf(request)?.quote.payment;
 
   return getPublicCatalogOfferings({
     locale,
@@ -215,13 +203,9 @@ export const getOfficePageOfferings = ({
       (offering) =>
         ({
           ...offering,
-          ...(perDay && {
-            ...perDay,
-            startingPrice: moneyWithValue(
-              perDay.price.value + perDay.seatPrice.value,
-              perDay.price
-            ),
+          ...(payment && {
+            advertisedPrice: getPublicOfferingAdvertisedPrice(payment),
           }),
-        }) satisfies PublicCatalogOffering
+        }) satisfies PublicPriceListOffering
     );
 };

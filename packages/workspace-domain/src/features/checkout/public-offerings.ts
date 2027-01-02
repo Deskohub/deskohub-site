@@ -38,7 +38,7 @@ import {
   getMeetingRoomReservationDurationKey,
   type MeetingRoomReservationDuration,
 } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
-import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import { getOfficeOfferAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import {
   officeReservationMaximumDays,
   officeReservationMaximumDurationHours,
@@ -50,7 +50,6 @@ import {
   type WorkspaceOpeningHours,
   workspaceSiteConstants,
 } from "@deskohub/workspace-domain/shared/utils/site-constants";
-import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Match } from "effect";
 
 /** An optional or included extra of a cowork offer. */
@@ -265,11 +264,9 @@ export const getPublicOfferingListings = ({
     ? [
         {
           offering: getOfficeOffering(office, locale),
-          advertisedPriceRequest: getOfficeAdvertisedPriceRequest({
+          advertisedPriceRequest: getOfficeOfferAdvertisedPriceRequest({
             locale,
-            startsOn: plainDateStringSchema.make(date.toString()),
-            endsOn: plainDateStringSchema.make(date.toString()),
-            seats: 1,
+            date: date.toString(),
           }),
         },
       ]

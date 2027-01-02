@@ -273,6 +273,12 @@ const createFakeFamily = (
       availability: [getOfficeAvailabilityQuery(today)],
     })
   ),
+  offeringPrices: mock(
+    (
+      _values: FakeValues,
+      _scope: { readonly locale: Locale; readonly today: string }
+    ): ReadonlyArray<AdvertisedPriceRequest> => []
+  ),
   offerings: mock(
     (
       _values: FakeValues,
@@ -1193,5 +1199,40 @@ describe("the reservation page recipe", () => {
       seededPrices,
       expect.objectContaining({ locale: "en-US" })
     );
+  });
+
+  test("adds only the public prices the form doesn't load, and never gives the offerings a submitted code", async () => {
+    const [publicPrice, ...otherPrices] = getCoworkDateAdvertisedPriceRequests({
+      date: "2099-08-01",
+      locale: "en-US",
+    });
+    assert(publicPrice);
+    const family = createFakeFamily();
+    family.preload.mockImplementation(() => ({
+      advertisedPrices: otherPrices,
+      availability: [],
+    }));
+    family.offeringPrices.mockImplementation(() => [
+      ...otherPrices,
+      publicPrice,
+    ]);
+
+    const { preloads } = await loadForm(family, {
+      submittedCode: Schema.decodeUnknownSync(canonicalPromotionCodeSchema)(
+        "PRIVATE10"
+      ),
+    });
+
+    expect(preloads.advertisedPriceRequests).toEqual([
+      [...otherPrices, publicPrice],
+    ]);
+    const publicScopes = [
+      family.offeringPrices.mock.calls[0]?.[1],
+      family.offerings.mock.calls[0]?.at(-1),
+    ];
+    for (const scope of publicScopes) {
+      expect(scope).toMatchObject({ locale: "en-US" });
+      expect(scope).not.toHaveProperty("submittedCode");
+    }
   });
 });

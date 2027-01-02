@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
 import { getMeetingRoomDurationAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
-import { getOfficeAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
+import { getOfficeOfferAdvertisedPriceRequest } from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import {
   getCoworkPageOfferings,
   getMeetingRoomPageOfferings,
@@ -17,13 +17,14 @@ import {
   getWorkspaceProductCoffeeLinePriceForTier,
   workspaceProductWorkstationAddonPrice,
 } from "@/features/checkout/product-catalog";
+import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
 import { currencyCZK } from "@/shared/money/currencies";
-import { plainDateStringSchema } from "@/shared/utils/temporal";
 import {
   advertiseCowork,
   advertiseMeetingRoom,
   advertiseOffice,
 } from "./advertised-price.test-utils";
+import { getCurrentWorkspaceDate } from "./reservation-date";
 
 const date = "2099-07-30";
 
@@ -134,38 +135,55 @@ describe("getMeetingRoomPageOfferings", () => {
 });
 
 describe("getOfficePageOfferings", () => {
-  const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
-  const selection = {
-    startsOn: decodePlainDate("2099-08-10"),
-    endsOn: decodePlainDate("2099-08-11"),
-    seats: 2,
-  };
+  // Prices only match requests inside the booking horizon.
+  const date = getCurrentWorkspaceDate().toString();
+  const smallestBooking = getOfficeOfferAdvertisedPriceRequest({
+    date,
+    locale: "en-US",
+  });
 
-  test("offers the selection's advertised amounts per day", () => {
-    const request = getOfficeAdvertisedPriceRequest({
-      ...selection,
-      locale: "en-US",
-    });
-    const preloaded = advertiseOffice(request);
-    const { quote } = preloaded.advertisedPrice;
-
+  test("keeps the regular breakdown beside the price of one day with one seat", () => {
     const [office] = getOfficePageOfferings({
-      advertisedPrices: [preloaded],
+      advertisedPrices: [advertiseOffice(smallestBooking)],
+      date,
       locale: "en-US",
       seatCapacity: 4,
-      selection,
     });
+    const smallestPrice = getWorkspaceOfficePrice({ seats: 1, dayCount: 1 });
 
-    // The two-day quote shows the access and seat amounts for both days.
-    expect(quote.items[0].accessAmount).toEqual(
-      getWorkspaceOfficeAccessPrice(2)
-    );
     expect(office).toMatchObject({
       kind: "office",
       price: getWorkspaceOfficeAccessPrice(1),
       seatPrice: getWorkspaceOfficeSeatPrice(1),
-      startingPrice: getWorkspaceOfficePrice({ seats: 1, dayCount: 1 }),
+      startingPrice: smallestPrice,
+      advertisedPrice: { price: smallestPrice, discount: currencyCZK(0) },
       maximumSeats: 4,
     });
+  });
+
+  test("advertises nothing from a larger or a submitted-code price", () => {
+    const { reservation } = smallestBooking;
+    const [office] = getOfficePageOfferings({
+      advertisedPrices: [
+        advertiseOffice({
+          locale: "en-US",
+          reservation: {
+            ...reservation,
+            details: { ...reservation.details, seats: 2 },
+          },
+        }),
+        advertiseOffice({
+          ...smallestBooking,
+          submittedCode: Schema.decodeUnknownSync(canonicalPromotionCodeSchema)(
+            "PRIVATE10"
+          ),
+        }),
+      ],
+      date,
+      locale: "en-US",
+      seatCapacity: 4,
+    });
+
+    expect(office?.advertisedPrice).toBeUndefined();
   });
 });

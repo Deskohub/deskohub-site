@@ -1762,7 +1762,7 @@
   "faqAnswerCancellation": "The <terms>terms and conditions</terms> cover cancellation and withdrawal from the contract. If you need help with a booking, <contact>write to us</contact>.",
   "faqQuestionSales": "Do you have discounts?",
   "faqAnswerSales": "We run time-limited sales now and then. When one is on, you'll see it in the <pricing>price list</pricing> and in the booking form.",
-  "faqAnswerSalesPasses": "If you come often, a day with an Entry pack costs less than a single day booking at the regular price. An Unlimited membership has one price for {days} days.",
+  "faqAnswerSalesPasses": "If you come often and use every entry, a day with an Entry pack costs less than a single day booking at the regular price. An Unlimited membership has one price for {days} days.",
   "faqQuestionAiAssistants": "Can I book through ChatGPT or Claude?",
   "faqAnswerAiAssistants": "ChatGPT or Claude can check free desks, rooms and prices, and you then finish the booking on our website. The <aiAssistants>AI assistants</aiAssistants> page explains how to set it up.",
   "faqQuestionMeetingRoom": "How long can I book the meeting room for?",

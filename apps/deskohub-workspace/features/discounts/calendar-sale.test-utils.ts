@@ -13,6 +13,7 @@ import { DiscountDefinitionRepositoryMock } from "@/features/discounts/discount-
 import { DiscountReleaseGateServiceMock } from "@/features/discounts/discount-release-gate.service.mock";
 import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
 import { PromotionCodeProviderMock } from "@/features/discounts/promotion-code-provider.service.mock";
+import type { DiscountCandidate } from "@/features/discounts/provider";
 import { ReferralServiceMock } from "@/features/referrals/referral.service.mock";
 import {
   CalendarResourceConfig,
@@ -27,7 +28,7 @@ const calendarSaleDiscountId = storedDiscountIdSchema.make(
 /**
  * Real discount service and calendar provider over one synthetic all-day sale
  * running from `firstDay` through `lastDay`, with every discount family
- * released and no customer or code discounts. `calendarId` keeps provider
+ * released and no customer discounts. `calendarId` keeps provider
  * caches isolated between suites.
  */
 export const calendarSaleDiscountServiceLayer = (input: {
@@ -36,6 +37,10 @@ export const calendarSaleDiscountServiceLayer = (input: {
   readonly lastDay: Temporal.PlainDate;
   readonly labels: DiscountDefinition["labels"];
   readonly products: DiscountDefinition["products"];
+  /** What the sale takes off; 20% unless given. */
+  readonly adjustment?: DiscountDefinition["adjustment"];
+  /** What a submitted code adds to an advertised price; nothing unless given. */
+  readonly codeCandidates?: ReadonlyArray<DiscountCandidate>;
   /**
    * Answers each Google Calendar load given the synthetic sale's events.
    * Defaults to returning them, so the sale is always found.
@@ -69,7 +74,10 @@ export const calendarSaleDiscountServiceLayer = (input: {
                   Effect.succeed({
                     id: discountId,
                     labels: input.labels,
-                    adjustment: { kind: "percentage", basisPoints: 2000 },
+                    adjustment: input.adjustment ?? {
+                      kind: "percentage",
+                      basisPoints: 2000,
+                    },
                     products: input.products,
                   }),
               }),
@@ -86,7 +94,10 @@ export const calendarSaleDiscountServiceLayer = (input: {
           )
         ),
         CustomerDiscountProviderMock({ resolve: () => Effect.succeed([]) }),
-        PromotionCodeProviderMock({ revalidate: () => Effect.succeed([]) }),
+        PromotionCodeProviderMock({
+          preview: () => Effect.succeed(input.codeCandidates ?? []),
+          revalidate: () => Effect.succeed([]),
+        }),
         ReferralServiceMock(),
         DiscountReleaseGateServiceMock({
           evaluate: () =>
