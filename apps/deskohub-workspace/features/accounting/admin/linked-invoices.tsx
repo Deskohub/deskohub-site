@@ -53,7 +53,7 @@ async function LinkedInvoiceList({
   readonly locale: Locale;
   readonly record: InvoiceRecordFilter;
 }) {
-  const invoices = await loadLinkedInvoices(record);
+  const invoices = await loadLinkedInvoices(record, shownInvoices);
   if (invoices?.length === 0) {
     return (
       <p className="text-sm text-navy-blue/60">
@@ -65,7 +65,7 @@ async function LinkedInvoiceList({
     <>
       {invoices ? (
         <ul className="space-y-4 text-sm">
-          {invoices.slice(0, shownInvoices).map((invoice) => (
+          {invoices.map((invoice) => (
             <li className="space-y-1" key={invoice.id}>
               {isUnreadableInvoiceListEntry(invoice) ? (
                 <>

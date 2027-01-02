@@ -107,7 +107,7 @@ import {
   isWorkspaceCancelling,
 } from "../reservation/backend/dotypos-cancellation";
 import { loadEarlySetupDetails } from "../reservation/backend/early-setup-details";
-import { readReservationPaymentFacts } from "../reservation/backend/reservation-payment-facts";
+import { readReservationPaymentFactsOrUnavailable } from "../reservation/backend/reservation-payment-facts";
 import { StoredReservationDetails } from "../reservation/backend/stored-reservation-details";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { getDotyposReservationAccessTiming } from "../reservation/backend/workspace-reservation.service";
@@ -1233,7 +1233,7 @@ export const makeAdministrationReservationReads = Effect.fnUntraced(function* ({
         yield* Effect.all(
           {
             otherCustomerReservations: enrichRows(otherRows),
-            paymentFacts: readReservationPaymentFacts(db, {
+            paymentFacts: readReservationPaymentFactsOrUnavailable(db, {
               bookedDay:
                 live.reservation &&
                 getBookedDay(live.reservation, row.reservationDetails),

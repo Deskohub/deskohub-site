@@ -49,13 +49,17 @@ export const loadInvoiceAdministrationList = (
   return { query, invoices: load() };
 };
 
-/** A record's newest invoices, or null when they can't be read. */
-export const loadLinkedInvoices = async (record: InvoiceRecordFilter) => {
+/** A record's `newest` invoices, or null when they can't be read. */
+export const loadLinkedInvoices = async (
+  record: InvoiceRecordFilter,
+  newest: number
+) => {
   const locale = await getRequestLocale();
   return runAdministrationPage(
     "invoice-administration.linked",
     listAdministrationInvoices(locale, {
       ...record,
+      newest,
       sort: "issuedAt",
       direction: "desc",
     }).pipe(

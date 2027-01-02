@@ -4,6 +4,7 @@ import type {
 } from "@deskohub/workspace-admin-api/reservations";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { findWorkspaceCurrencyDefinition } from "@deskohub/workspace-domain/shared/money/currencies";
+import { censorLogValue } from "@deskohub/workspace-telemetry/censorship";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { BigDecimal, Effect } from "effect";
 import type { WorkspaceDatabaseClient } from "../../../db/database.service";
@@ -388,3 +389,33 @@ export const readReservationPaymentFacts = Effect.fn(
     passEntry,
   } satisfies AdministrationReservationPaymentFacts;
 });
+
+/**
+ * How long a booking waits for its payment to be shown beside it: long enough
+ * for a cold server's first read, well within one statement's timeout.
+ */
+const paymentFactsDeadline = "3 seconds";
+
+/**
+ * The payment facts for a booking's own page, which opens without them: a
+ * failed or slow read answers `unavailable`, never an amount.
+ */
+export const readReservationPaymentFactsOrUnavailable = Effect.fn(
+  "readReservationPaymentFactsOrUnavailable"
+)((db: WorkspaceDatabaseClient, input: ReservationPaymentFactsInput) =>
+  readReservationPaymentFacts(db, input).pipe(
+    Effect.timeout(paymentFactsDeadline),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Reservation payment facts unavailable", {
+        cause: censorLogValue(cause),
+        workspaceReservationId: input.reservation.id,
+      }).pipe(
+        Effect.as({
+          funding: "unavailable",
+          amounts: [],
+          passEntry: null,
+        } satisfies AdministrationReservationPaymentFacts)
+      )
+    )
+  )
+);

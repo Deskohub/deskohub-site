@@ -1,6 +1,9 @@
 import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
-import "@/shared/testing/workspace-component-module-mocks";
+import {
+  workspaceRouterPush,
+  workspaceUseAction,
+} from "@/shared/testing/workspace-component-module-mocks";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -10,9 +13,13 @@ registerWorkspaceComponentTestEnv();
 mock.module("@/features/administration/actions", () => ({
   searchAdministrationCustomers: mock(),
 }));
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render } = await import(
+  "@testing-library/react"
+);
 const { renderToString } = await import("react-dom/server");
-const { InvoiceFilterForm } = await import("./invoice-list-controls");
+const { InvoiceFilterForm, InvoiceSearch } = await import(
+  "./invoice-list-controls"
+);
 const { invoiceListQuery } = await import("./invoice-list-query");
 
 afterEach(cleanup);
@@ -71,4 +78,38 @@ test("follows Apply, Back, Clear and Back again", () => {
     );
     expect(submitted(container)).toEqual(address);
   }
+});
+
+test("searches a one-digit invoice number, and customers only from two characters", async () => {
+  const searchCustomers = mock();
+  workspaceUseAction.mockImplementation(() => ({
+    execute: searchCustomers,
+    isExecuting: false,
+  }));
+  workspaceRouterPush.mockReset();
+  const view = render(
+    <RouteLocaleProvider locale="en-US">
+      <InvoiceSearch
+        query={invoiceListQuery.parse({ payment: "due", page: "3" })}
+      />
+    </RouteLocaleProvider>
+  );
+  const submit = async (text: string) => {
+    fireEvent.change(view.getByRole("searchbox"), { target: { value: text } });
+    await act(async () => {
+      fireEvent.click(view.getByRole("button"));
+    });
+  };
+
+  await submit("a");
+  expect(workspaceRouterPush).not.toHaveBeenCalled();
+  expect(searchCustomers).not.toHaveBeenCalled();
+  expect(view.getByRole("searchbox").getAttribute("aria-invalid")).toBe("true");
+
+  await submit(" 7 ");
+  expect(workspaceRouterPush).toHaveBeenCalledWith(
+    "/en-US/admin/invoices?number=7&payment=due"
+  );
+  await submit("an");
+  expect(searchCustomers).toHaveBeenCalledWith({ query: "an" });
 });

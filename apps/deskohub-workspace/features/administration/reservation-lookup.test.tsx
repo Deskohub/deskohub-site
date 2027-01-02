@@ -33,6 +33,7 @@ mock.module("./actions", () => ({
 }));
 
 const { ReservationLookup } = await import("./reservation-lookup");
+const { reservationListQuery } = await import("./reservation-list-query");
 const { renderToString } = await import("react-dom/server");
 
 type SearchData = Awaited<
@@ -43,10 +44,13 @@ const findReservation = mock();
 const searchCustomers = mock();
 let search: ReturnType<typeof workspaceActionCallbacks<SearchData>> | undefined;
 
-const submit = async (text: string) => {
+const submit = async (
+  text: string,
+  props?: Parameters<typeof ReservationLookup>[0]
+) => {
   const view = render(
     <RouteLocaleProvider locale="en-US">
-      <ReservationLookup />
+      <ReservationLookup {...props} />
     </RouteLocaleProvider>
   );
   fireEvent.change(view.getByRole("searchbox"), { target: { value: text } });
@@ -119,7 +123,9 @@ describe("ReservationLookup", () => {
   test("lists the reservations of a customer found by name or email, whose address names only the customer's ID", async () => {
     findReservation.mockResolvedValue({ data: { reservationId: null } });
     const email = testEmailAddress("lookup");
-    const view = await submit(email);
+    const view = await submit(email, {
+      query: reservationListQuery.parse({ status: "cancelled", page: "3" }),
+    });
     await waitFor(() =>
       expect(searchCustomers).toHaveBeenCalledWith({ query: email })
     );
@@ -146,6 +152,8 @@ describe("ReservationLookup", () => {
     expect(href).toStartWith("/en-US/admin/reservations?");
     const { searchParams } = new URL(href ?? "", "https://workspace.invalid");
     expect(searchParams.get("customerId")).toBe("customer-7");
+    expect(searchParams.get("status")).toBe("cancelled");
+    expect(searchParams.has("page")).toBe(false);
     expect([...searchParams.values()].join()).not.toContain("@");
     expect(workspaceRouterPush).not.toHaveBeenCalled();
   });

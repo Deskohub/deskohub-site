@@ -131,7 +131,7 @@ class InvoiceFiltersUnsupported extends Data.TaggedError(
 /** One page of the Admin UI's invoice list, hidden invoices left out. */
 export const listAdministrationInvoices = (
   locale: SupportedLocale,
-  query: InvoiceListQuery
+  query: InvoiceListQuery & { readonly newest?: number }
 ) =>
   withAdministrationTransport(
     locale,

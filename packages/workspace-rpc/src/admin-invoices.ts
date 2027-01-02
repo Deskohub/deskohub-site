@@ -69,6 +69,13 @@ export const AdminInvoiceListRequest = Schema.Struct({
   page: Schema.optional(
     Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))
   ),
+  /** Only this many of the newest matches, for a record's own page. */
+  newest: Schema.optional(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: 24 })
+    )
+  ),
 });
 
 export const AdminInvoiceCancellation = Schema.Struct({

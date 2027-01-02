@@ -234,7 +234,7 @@ describe("invoice administration over the Workspace backend", () => {
       expect(await load({ sort: "total" })).toEqual(everyInvoice);
       expect(load({ payment: "overdue" })).rejects.toBeDefined();
       expect(
-        await loadLinkedInvoices({ customerId: linkedCustomerId })
+        await loadLinkedInvoices({ customerId: linkedCustomerId }, 5)
       ).toBeNull();
     });
 
@@ -244,8 +244,12 @@ describe("invoice administration over the Workspace backend", () => {
       expect(await load({ payment: "overdue" })).toMatchObject({ total: 0 });
       expect(remoteCalls.at(-1)?.payload).toEqual({ payment: "overdue" });
       expect(
-        await loadLinkedInvoices({ customerId: linkedCustomerId })
+        await loadLinkedInvoices({ customerId: linkedCustomerId }, 5)
       ).toEqual([]);
+      expect(remoteCalls.at(-1)?.payload).toMatchObject({
+        customerId: linkedCustomerId,
+        newest: 5,
+      });
     });
   });
 

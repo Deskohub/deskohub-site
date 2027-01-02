@@ -221,6 +221,34 @@ describe("ReservationCancellation", () => {
     }
   );
 
+  test("says the payment couldn't be read, and still cancels", async () => {
+    withActionOptions();
+    const view = await renderCancellation({
+      subject: {
+        ...subject,
+        paymentFacts: { funding: "unavailable", amounts: [], passEntry: null },
+      },
+    });
+    await openDialog(view);
+    const dialog = within(view.getByRole("dialog"));
+    expect(
+      dialog.getByText(
+        m.administrationReservationChangePaymentUnavailable(
+          {},
+          { locale: "en-US" }
+        )
+      )
+    ).toBeDefined();
+    expect(
+      dialog.queryByText(
+        m.administrationReservationChangeUnpaid({}, { locale: "en-US" })
+      )
+    ).toBeNull();
+
+    await submitDialog(view);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   test("still names the booking when an older backend reports no payment", async () => {
     const view = await renderCancellation({
       subject: { ...subject, paymentFacts: null },

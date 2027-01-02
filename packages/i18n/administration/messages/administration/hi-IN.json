@@ -621,6 +621,7 @@
   "administrationReservationChangeFree": "मुफ़्त बुकिंग, कोई भुगतान नहीं हुआ",
   "administrationReservationChangePass": "पास से भुगतान, कोई पैसा वापस नहीं करना है",
   "administrationReservationChangeUnpaid": "भुगतान नहीं हुआ",
+  "administrationReservationChangePaymentUnavailable": "भुगतान लोड नहीं हो सका। पैसे लौटाने से पहले जाँच लें कि कितना भुगतान हुआ था।",
   "administrationReservationChangePaid": "भुगतान किया गया",
   "administrationReservationChangeReturned": "पहले ही वापस किया गया",
   "administrationReservationChangeToReturn": "ग्राहक को वापस करना है",

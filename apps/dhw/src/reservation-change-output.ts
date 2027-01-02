@@ -22,6 +22,9 @@ const fundingLines = {
   free: ["Payment: free reservation, nothing was paid."],
   pass: ["Payment: covered by a pass."],
   unpaid: ["Payment: nothing was paid."],
+  unavailable: [
+    "Payment: couldn't be read. Check what was paid before you return any money.",
+  ],
 } as const satisfies Record<
   AdministrationReservationPaymentFactsType["funding"],
   readonly string[]

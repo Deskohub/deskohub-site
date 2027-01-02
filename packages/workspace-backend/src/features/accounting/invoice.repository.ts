@@ -280,6 +280,10 @@ export interface IInvoiceRepository {
     | ReadLimitExceededError
     | AccountingRecordUnavailable
   >;
+  /** The invoices the selection matches, newest first. Decrypts nothing. */
+  readonly findIds: (
+    selection?: InvoiceSelection
+  ) => Effect.Effect<readonly InvoiceId[], EffectDrizzleQueryError>;
   /**
    * Decrypts every invoice the selection matches; one that cannot be opened
    * fails the listing.

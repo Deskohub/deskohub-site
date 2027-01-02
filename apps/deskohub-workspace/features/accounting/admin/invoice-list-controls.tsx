@@ -42,6 +42,7 @@ export function InvoiceSearch({ query }: { readonly query: InvoiceListQuery }) {
   return (
     <CustomerSearch
       direct={{
+        accepts: (text) => Option.isSome(decodeInvoiceNumber(text)),
         open: async (text) => {
           const number = decodeInvoiceNumber(text);
           if (Option.isNone(number)) return "not_found";

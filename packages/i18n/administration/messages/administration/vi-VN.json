@@ -608,6 +608,7 @@
   "administrationReservationChangeFree": "Đặt chỗ miễn phí, không có khoản thanh toán",
   "administrationReservationChangePass": "Trả bằng thẻ, không có tiền cần hoàn",
   "administrationReservationChangeUnpaid": "Chưa thanh toán",
+  "administrationReservationChangePaymentUnavailable": "Không thể tải thông tin thanh toán. Hãy kiểm tra số tiền đã trả trước khi hoàn tiền.",
   "administrationReservationChangePaid": "Đã thanh toán",
   "administrationReservationChangeReturned": "Đã hoàn",
   "administrationReservationChangeToReturn": "Cần hoàn cho khách hàng",

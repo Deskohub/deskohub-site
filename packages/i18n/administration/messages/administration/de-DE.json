@@ -621,6 +621,7 @@
   "administrationReservationChangeFree": "Kostenlose Reservierung, es wurde nichts bezahlt",
   "administrationReservationChangePass": "Mit einem Pass bezahlt, kein Geld zu erstatten",
   "administrationReservationChangeUnpaid": "Nicht bezahlt",
+  "administrationReservationChangePaymentUnavailable": "Die Zahlung konnte nicht geladen werden. Prüfen Sie, was bezahlt wurde, bevor Sie Geld zurückgeben.",
   "administrationReservationChangePaid": "Bezahlt",
   "administrationReservationChangeReturned": "Bereits erstattet",
   "administrationReservationChangeToReturn": "An den Kunden zu erstatten",

@@ -9,15 +9,21 @@ import { getAdministrationReservation } from "./actions";
 import { AdministrationLink as Link } from "./admin-link";
 import { CustomerSearch } from "./customer-search";
 import { m } from "./i18n";
-import { reservationListQuery } from "./reservation-list-query";
+import {
+  type ReservationListQuery,
+  reservationListQuery,
+} from "./reservation-list-query";
 
 /**
  * Finds a reservation by any ID tied to it, or its customer by part of a name
- * or email, whose match lists that customer's reservations.
+ * or email, whose match lists that customer's reservations. On the list
+ * itself, `query` keeps its filters and order.
  */
 export function ReservationLookup({
+  query = reservationListQuery.parse({}),
   variant = "card",
 }: {
+  readonly query?: ReservationListQuery;
   readonly variant?: "card" | "toolbar";
 }) {
   const router = useRouter();
@@ -57,9 +63,7 @@ export function ReservationLookup({
       renderCustomerAction={({ id: customerId }, closeResults) => (
         <Button asChild size="sm" variant="secondary" wrap>
           <Link
-            href={reservationListQuery.href(
-              reservationListQuery.parse({ customerId })
-            )}
+            href={reservationListQuery.customerHref(query, customerId)}
             onClick={closeResults}
           >
             {m.administrationReservationLookupShowReservations({}, { locale })}

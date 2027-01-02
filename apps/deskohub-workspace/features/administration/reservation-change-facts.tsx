@@ -6,6 +6,7 @@ import type { Locale } from "@/features/i18n";
 import { formatMoney } from "@/shared/money/money";
 import { AdministrationFact } from "./detail-components";
 import { m } from "./i18n";
+import { AdministrationAlert } from "./notice";
 import type { ReservationChangeSubject } from "./reservation-change-subject";
 
 /** What the operator reads before confirming a cancellation or restoration. */
@@ -16,24 +17,32 @@ export function ReservationChangeFacts({
   readonly locale: Locale;
   readonly subject: ReservationChangeSubject;
 }) {
+  const unavailable = paymentFacts?.funding === "unavailable";
   return (
-    <dl className="my-5 grid gap-3 rounded-xl border border-navy-blue/10 bg-navy-blue/[0.025] p-4 text-sm wrap-anywhere sm:grid-cols-2">
-      <AdministrationFact
-        label={m.administrationReservationDetailCustomer({}, { locale })}
-        value={customer}
-      />
-      <AdministrationFact
-        label={m.administrationReservationDetailProduct({}, { locale })}
-        value={product}
-      />
-      <AdministrationFact
-        label={m.administrationReservationChangeWhen({}, { locale })}
-        value={when}
-      />
-      {paymentFacts && (
-        <ReservationPaymentFacts facts={paymentFacts} locale={locale} />
+    <div className="my-5 space-y-3">
+      <dl className="grid gap-3 rounded-xl border border-navy-blue/10 bg-navy-blue/[0.025] p-4 text-sm wrap-anywhere sm:grid-cols-2">
+        <AdministrationFact
+          label={m.administrationReservationDetailCustomer({}, { locale })}
+          value={customer}
+        />
+        <AdministrationFact
+          label={m.administrationReservationDetailProduct({}, { locale })}
+          value={product}
+        />
+        <AdministrationFact
+          label={m.administrationReservationChangeWhen({}, { locale })}
+          value={when}
+        />
+        {paymentFacts && !unavailable && (
+          <ReservationPaymentFacts facts={paymentFacts} locale={locale} />
+        )}
+      </dl>
+      {unavailable && (
+        <AdministrationAlert className="wrap-anywhere" status="warning">
+          {m.administrationReservationChangePaymentUnavailable({}, { locale })}
+        </AdministrationAlert>
       )}
-    </dl>
+    </div>
   );
 }
 
@@ -64,6 +73,7 @@ function ReservationPaymentFacts({
   return (
     <>
       {funding !== "paid" &&
+        funding !== "unavailable" &&
         fact(
           m.administrationReservationDetailPayment,
           {

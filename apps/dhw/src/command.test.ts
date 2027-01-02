@@ -744,6 +744,42 @@ describe("dhw mutation commands", () => {
     ]);
   });
 
+  test("cancels a reservation whose payment can't be read, and says so", async () => {
+    const cancellations: unknown[] = [];
+    const { errors, layer } = makeCommandLayer({
+      getReservation: () =>
+        Effect.succeed({
+          reservation: reservationSummary,
+          invoice: null,
+          paymentFacts: {
+            funding: "unavailable",
+            amounts: [],
+            passEntry: null,
+          },
+        } as never),
+      cancelReservation: (_accessToken, id) =>
+        Effect.sync(() => {
+          cancellations.push(id);
+          return {
+            outcome: "cancelled",
+            email: "not_requested",
+            invoice: null,
+          } as const;
+        }),
+    });
+    await runCommand(
+      ["reservations", "cancel", reservationId, "--yes"],
+      layer
+    ).pipe(Effect.runPromise);
+
+    const shown = errors.join("\n");
+    expect(shown).toContain(reservationSummary.customer.displayName);
+    expect(shown).toContain("Payment: ");
+    expect(shown).not.toContain("nothing was paid");
+    expect(shown).not.toContain("Paid: ");
+    expect(cancellations).toEqual([reservationId]);
+  });
+
   test.each(["cancel", "restore"] as const)(
     "shows whose reservation it will %s and its amounts",
     async (command) => {

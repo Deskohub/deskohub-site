@@ -5545,6 +5545,7 @@ test("a list narrows invoices and says so, which older deployments drop", () => 
     passId: "01980000-0000-7000-8000-00000000000b",
     payment: "overdue",
     delivery: "needs_attention",
+    newest: 5,
   };
   const requestCodec = codecFor(rpc.payloadSchema);
   const requestBytes = binary(Schema.encodeUnknownSync(requestCodec)(narrowed));

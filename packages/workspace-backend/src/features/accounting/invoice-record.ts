@@ -21,6 +21,14 @@ export type InvoiceSelection = {
   readonly reservationId?: string;
   /** The pass whose purchase the invoice bills. */
   readonly passId?: string;
+  /** These invoices only. */
+  readonly ids?: readonly InvoiceId[];
+  readonly excludeArchived?: boolean;
+  /**
+   * Leaves out what the columns alone prove paid: an order's invoice, and one
+   * whose payment was recorded after issuance.
+   */
+  readonly maybeUnpaid?: boolean;
 };
 
 export interface Invoice {

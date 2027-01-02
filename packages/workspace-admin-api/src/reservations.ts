@@ -272,9 +272,12 @@ export type AdministrationReservationPassEntryOutcome =
  * finds.
  */
 export const AdministrationReservationPaymentFacts = Schema.Struct({
-  /** `pass`: an Entry pack entry or an Unlimited pass covered it. */
-  funding: Schema.Literals(["paid", "free", "pass", "unpaid"]),
-  /** One entry per currency; empty when no money came in. */
+  /**
+   * `pass`: an Entry pack entry or an Unlimited pass covered it.
+   * `unavailable`: the payment couldn't be read, so nothing below is known.
+   */
+  funding: Schema.Literals(["paid", "free", "pass", "unpaid", "unavailable"]),
+  /** One entry per currency; empty when no money came in, or none is known. */
   amounts: Schema.Array(
     Schema.Struct({
       paid: AdministrationMoney,
@@ -286,11 +289,11 @@ export const AdministrationReservationPaymentFacts = Schema.Struct({
       dropped: AdministrationMoney,
     })
   ),
-  /** Null when no Entry pack entry paid for the booking. */
+  /** Null when no Entry pack entry paid for the booking, or none is known. */
   passEntry: Schema.NullOr(AdministrationReservationPassEntryOutcome),
 }).annotate({
   description:
-    "How the booking was paid and what happens to that money. Show it to the operator before cancelling or restoring. funding: paid, free (nothing to pay), pass (an Entry pack entry or Unlimited pass), unpaid. amounts, one entry per currency when money came in, every extra or repeated bank transfer included: paid, returned (already refunded), toReturn (still owed to the customer after the cancellation, or for a cancelled booking after its restore) and dropped (the awaited refund a restore no longer owes; zero unless the booking is cancelled). No refund is sent automatically. passEntry: cancelling returns the entry to its pack (returned), leaves it used (kept) or needs the operator's answer (staff_decides); restoring uses it again (taken_again).",
+    "How the booking was paid and what happens to that money. Show it to the operator before cancelling or restoring. funding: paid, free (nothing to pay), pass (an Entry pack entry or Unlimited pass), unpaid, or unavailable: the payment couldn't be read, so amounts and passEntry are unknown, not zero. Tell the operator so; cancelling and restoring still work. amounts, one entry per currency when money came in, every extra or repeated bank transfer included: paid, returned (already refunded), toReturn (still owed to the customer after the cancellation, or for a cancelled booking after its restore) and dropped (the awaited refund a restore no longer owes; zero unless the booking is cancelled). No refund is sent automatically. passEntry: cancelling returns the entry to its pack (returned), leaves it used (kept) or needs the operator's answer (staff_decides); restoring uses it again (taken_again).",
 });
 export type AdministrationReservationPaymentFacts =
   typeof AdministrationReservationPaymentFacts.Type;

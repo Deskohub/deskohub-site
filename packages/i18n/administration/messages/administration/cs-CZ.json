@@ -634,6 +634,7 @@
   "administrationReservationChangeFree": "Rezervace zdarma, nic se neplatilo",
   "administrationReservationChangePass": "Hrazeno permanentkou, žádné peníze k vrácení",
   "administrationReservationChangeUnpaid": "Nezaplaceno",
+  "administrationReservationChangePaymentUnavailable": "Platbu se nepodařilo načíst. Než budete vracet peníze, ověřte, co bylo zaplaceno.",
   "administrationReservationChangePaid": "Zaplaceno",
   "administrationReservationChangeReturned": "Už vráceno",
   "administrationReservationChangeToReturn": "K vrácení zákazníkovi",

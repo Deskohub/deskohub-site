@@ -621,6 +621,7 @@
   "administrationReservationChangeFree": "Free reservation, nothing was paid",
   "administrationReservationChangePass": "Paid with a pass, no money to return",
   "administrationReservationChangeUnpaid": "Not paid",
+  "administrationReservationChangePaymentUnavailable": "The payment couldn't be loaded. Check what was paid before you return any money.",
   "administrationReservationChangePaid": "Paid",
   "administrationReservationChangeReturned": "Already returned",
   "administrationReservationChangeToReturn": "To return to the customer",

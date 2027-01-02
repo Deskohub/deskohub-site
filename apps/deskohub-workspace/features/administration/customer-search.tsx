@@ -32,12 +32,18 @@ import {
 import { m } from "./i18n";
 import { AdministrationAlert } from "./notice";
 
-const createSearchFormSchema = (locale: Locale) =>
+const createSearchFormSchema = (
+  locale: Locale,
+  accepts: DirectSearch["accepts"]
+) =>
   Schema.Struct({
     query: Schema.String.check(
-      Schema.makeFilter((value) => value.trim().length >= 2, {
-        message: m.administrationCustomerSearchQueryLength({}, { locale }),
-      })
+      Schema.makeFilter(
+        (value) => value.trim().length >= 2 || accepts?.(value.trim()) === true,
+        {
+          message: m.administrationCustomerSearchQueryLength({}, { locale }),
+        }
+      )
     ),
   });
 
@@ -57,6 +63,8 @@ export type DirectSearch = {
   readonly open: (
     query: string
   ) => Promise<"opened" | "not_found" | { readonly error: string }>;
+  /** Whether `open` takes text too short for a customer search. */
+  readonly accepts?: (query: string) => boolean;
   readonly label: string;
   readonly placeholder: string;
   readonly submitLabel: string;
@@ -91,7 +99,9 @@ export function CustomerSearch({
     defaultValues: { query: "" },
     mode: "onSubmit",
     reValidateMode: "onChange",
-    resolver: effectSchemaResolver(createSearchFormSchema(locale)),
+    resolver: effectSchemaResolver(
+      createSearchFormSchema(locale, direct?.accepts)
+    ),
   });
   const { execute, isExecuting } = useWorkspaceAction(
     searchAdministrationCustomers,
@@ -188,7 +198,7 @@ export function CustomerSearch({
                   <Input
                     {...field}
                     autoComplete="off"
-                    minLength={2}
+                    minLength={direct?.accepts ? undefined : 2}
                     placeholder={
                       direct?.placeholder ??
                       m.administrationCustomerSearchPlaceholder({}, { locale })

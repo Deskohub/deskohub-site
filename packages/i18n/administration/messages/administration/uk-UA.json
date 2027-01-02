@@ -647,6 +647,7 @@
   "administrationReservationChangeFree": "Безкоштовне бронювання, оплати не було",
   "administrationReservationChangePass": "Оплачено абонементом, повертати кошти не потрібно",
   "administrationReservationChangeUnpaid": "Не оплачено",
+  "administrationReservationChangePaymentUnavailable": "Не вдалося завантажити оплату. Перш ніж повертати гроші, перевірте, що було сплачено.",
   "administrationReservationChangePaid": "Оплачено",
   "administrationReservationChangeReturned": "Уже повернено",
   "administrationReservationChangeToReturn": "Повернути клієнту",
