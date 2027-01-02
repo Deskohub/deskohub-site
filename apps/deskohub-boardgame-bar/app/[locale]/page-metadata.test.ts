@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createPathnameHeaders } from "@deskohub/i18n/next";
 import type { Metadata, ResolvingMetadata } from "next";
 import type { RouteProps_locale } from "@/app/[locale]/route";
-import { getLocale, type Locale, m, setLocale } from "@/features/i18n";
+import { getLocale, type Locale, locales, m, setLocale } from "@/features/i18n";
 import { setBoardgameTestEnv } from "@/shared/testing/boardgame-test-env";
 import { PATHNAME_HEADER } from "@/shared/utils/constants";
 
@@ -27,6 +28,7 @@ type GenerateMetadataFn = (
 
 type RouteMetadataCase = {
   route: string;
+  checkNoTrainingRoom: boolean;
   titleFor: (locale: Locale) => string;
   descriptionFor: (locale: Locale) => string;
   load: () => Promise<{ generateMetadata: GenerateMetadataFn }>;
@@ -37,33 +39,41 @@ const readTitle = (value: Metadata["title"]) =>
     ? value.default
     : value;
 
+const localizedPath = (locale: Locale, route: string) =>
+  route === "/" ? `/${locale}` : `/${locale}${route}`;
+
 const routes: RouteMetadataCase[] = [
   {
     route: "/",
+    checkNoTrainingRoom: true,
     titleFor: (locale) => m.pageTitle({}, { locale }),
     descriptionFor: (locale) => m.pageDescription({}, { locale }),
     load: () => import("./page"),
   },
   {
     route: "/board-games",
+    checkNoTrainingRoom: true,
     titleFor: (locale) => m["boardGames.pageTitle"]({}, { locale }),
     descriptionFor: (locale) => m["boardGames.pageDescription"]({}, { locale }),
     load: () => import("./board-games/page"),
   },
   {
     route: "/menu",
+    checkNoTrainingRoom: true,
     titleFor: (locale) => m["menu.pageTitle"]({}, { locale }),
     descriptionFor: (locale) => m["menu.pageDescription"]({}, { locale }),
     load: () => import("./menu/page"),
   },
   {
     route: "/gallery",
+    checkNoTrainingRoom: true,
     titleFor: (locale) => m["gallery.pageTitle"]({}, { locale }),
     descriptionFor: (locale) => m["gallery.pageDescription"]({}, { locale }),
     load: () => import("./gallery/page"),
   },
   {
     route: "/entrance-fees",
+    checkNoTrainingRoom: true,
     titleFor: (locale) => m["entranceFees.pageTitle"]({}, { locale }),
     descriptionFor: (locale) =>
       m["entranceFees.pageDescription"]({}, { locale }),
@@ -71,21 +81,72 @@ const routes: RouteMetadataCase[] = [
   },
   {
     route: "/contact",
+    checkNoTrainingRoom: true,
     titleFor: (locale) => m["contact.pageTitle"]({}, { locale }),
     descriptionFor: (locale) => m["contact.pageDescription"]({}, { locale }),
     load: () => import("./contact/page"),
   },
   {
     route: "/gdpr",
+    checkNoTrainingRoom: true,
     titleFor: (locale) => m["gdpr.pageTitle"]({}, { locale }),
     descriptionFor: (locale) => m["gdpr.pageDescription"]({}, { locale }),
     load: () => import("./gdpr/page"),
   },
   {
     route: "/cookie-settings",
+    checkNoTrainingRoom: true,
     titleFor: (locale) => m["cookieSettings.title"]({}, { locale }),
     descriptionFor: (locale) => m["cookieSettings.description"]({}, { locale }),
     load: () => import("./cookie-settings/layout"),
+  },
+  {
+    route: "/reservation",
+    checkNoTrainingRoom: true,
+    titleFor: (locale) => m["reservation.pageTitle"]({}, { locale }),
+    descriptionFor: (locale) =>
+      m["reservation.pageDescription"]({}, { locale }),
+    load: () => import("./reservation/page"),
+  },
+  {
+    route: "/event/palmovcon/2026",
+    checkNoTrainingRoom: true,
+    titleFor: (locale) => m["palmovcon2026.pageTitle"]({}, { locale }),
+    descriptionFor: (locale) =>
+      m["palmovcon2026.pageDescription"]({}, { locale }),
+    load: () => import("./event/palmovcon/2026/page"),
+  },
+  {
+    route: "/training-room",
+    checkNoTrainingRoom: true,
+    titleFor: (locale) => m["training.pageTitle"]({}, { locale }),
+    descriptionFor: (locale) => m["training.pageDescription"]({}, { locale }),
+    load: () => import("./training-room/page"),
+  },
+  {
+    route: "/training-room/gallery",
+    checkNoTrainingRoom: false,
+    titleFor: (locale) => m["training.gallery.pageTitle"]({}, { locale }),
+    descriptionFor: (locale) =>
+      m["training.gallery.pageDescription"]({}, { locale }),
+    load: () => import("./training-room/gallery/page"),
+  },
+  {
+    route: "/training-room/reservation",
+    checkNoTrainingRoom: false,
+    titleFor: (locale) => m["trainingReservation.pageTitle"]({}, { locale }),
+    descriptionFor: (locale) =>
+      m["trainingReservation.pageDescription"]({}, { locale }),
+    load: () => import("./training-room/reservation/page"),
+  },
+  {
+    route: "/training-room/reservation/confirmation",
+    checkNoTrainingRoom: false,
+    titleFor: (locale) =>
+      m["trainingReservation.success.title"]({}, { locale }),
+    descriptionFor: (locale) =>
+      m["trainingReservation.success.description"]({}, { locale }),
+    load: () => import("./training-room/reservation/confirmation/page"),
   },
 ];
 
@@ -105,19 +166,23 @@ afterEach(() => {
 
 describe("Bar route metadata", () => {
   for (const entry of routes) {
-    test(`${entry.route} serves localized titles and descriptions without retired training-room copy`, async () => {
+    test(`${entry.route} serves localized metadata, canonical, and alternates from real middleware headers`, async () => {
       const mod = await entry.load();
-      const generate = (locale: Locale) =>
-        requestHeaders.run(
-          new Headers([[PATHNAME_HEADER, `/${locale}${entry.route}`]]),
-          () =>
-            mod.generateMetadata(
-              {
-                params: Promise.resolve({ locale }),
-              } as unknown as RouteProps_locale,
-              {} as ResolvingMetadata
-            )
+      const generate = (locale: Locale) => {
+        const headers = createPathnameHeaders(new Headers(), {
+          pathname: localizedPath(locale, entry.route),
+          locales,
+          headerName: PATHNAME_HEADER,
+        });
+        return requestHeaders.run(headers, () =>
+          mod.generateMetadata(
+            {
+              params: Promise.resolve({ locale }),
+            } as unknown as RouteProps_locale,
+            {} as ResolvingMetadata
+          )
         );
+      };
 
       const en = await generate("en-US");
       const cs = await generate("cs-CZ");
@@ -129,16 +194,32 @@ describe("Bar route metadata", () => {
 
       expect(enTitle).toBe(entry.titleFor("en-US"));
       expect(csTitle).toBe(entry.titleFor("cs-CZ"));
-      expect(enTitle).not.toBe(csTitle);
-
+      if (entry.route !== "/event/palmovcon/2026") {
+        expect(enTitle).not.toBe(csTitle);
+      }
       expect(enDescription).toBe(entry.descriptionFor("en-US"));
       expect(csDescription).toBe(entry.descriptionFor("cs-CZ"));
       expect(enDescription).not.toBe(csDescription);
 
-      expect(enTitle).not.toMatch(RETIRED_TRAINING_ROOM);
-      expect(csTitle).not.toMatch(RETIRED_TRAINING_ROOM);
-      expect(enDescription).not.toMatch(RETIRED_TRAINING_ROOM);
-      expect(csDescription).not.toMatch(RETIRED_TRAINING_ROOM);
+      const expectedLanguages = {
+        "cs-CZ": localizedPath("cs-CZ", entry.route),
+        "en-US": localizedPath("en-US", entry.route),
+      };
+      expect(en.alternates).toEqual({
+        canonical: localizedPath("en-US", entry.route),
+        languages: expectedLanguages,
+      });
+      expect(cs.alternates).toEqual({
+        canonical: localizedPath("cs-CZ", entry.route),
+        languages: expectedLanguages,
+      });
+
+      if (entry.checkNoTrainingRoom) {
+        expect(enTitle).not.toMatch(RETIRED_TRAINING_ROOM);
+        expect(csTitle).not.toMatch(RETIRED_TRAINING_ROOM);
+        expect(enDescription).not.toMatch(RETIRED_TRAINING_ROOM);
+        expect(csDescription).not.toMatch(RETIRED_TRAINING_ROOM);
+      }
     });
   }
 });

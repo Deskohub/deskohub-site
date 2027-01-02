@@ -1,9 +1,9 @@
-import { baseLocale, type Locale } from "../../features/i18n";
+import { resolvePreferredLocale } from "@deskohub/i18n/core";
+import { baseLocale, type Locale, locales } from "../../features/i18n";
 import {
   assertIsLocale,
   cookieMaxAge,
   cookieName,
-  extractLocaleFromHeader,
   isLocale,
 } from "../../features/i18n/paraglide/runtime.js";
 
@@ -37,13 +37,12 @@ export function resolveRequestLocale(request: Request): Locale {
     return cookieLocale;
   }
 
-  const headerLocale = extractLocaleFromHeader(request);
-
-  if (headerLocale && isLocale(headerLocale)) {
-    return assertIsLocale(headerLocale);
-  }
-
-  return baseLocale;
+  return (
+    resolvePreferredLocale({
+      headerValue: request.headers.get("accept-language"),
+      locales,
+    }) ?? baseLocale
+  );
 }
 
 export function resolveNotFoundLocale(request: Request): Locale {

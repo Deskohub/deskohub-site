@@ -25,14 +25,15 @@ export function metadata({
 
     const resolvedTitle = title(locale);
     const resolvedDescription = description(locale);
+    const localizedPaths = path ? getAllLocalizedPaths(path) : undefined;
 
     return {
       title: { default: resolvedTitle, template: `%s | ${resolvedTitle}` },
       description: resolvedDescription,
-      alternates: path
+      alternates: localizedPaths
         ? {
-            canonical: path,
-            languages: Object.fromEntries(getAllLocalizedPaths(path).entries()),
+            canonical: localizedPaths.get(locale),
+            languages: Object.fromEntries(localizedPaths.entries()),
           }
         : undefined,
     };

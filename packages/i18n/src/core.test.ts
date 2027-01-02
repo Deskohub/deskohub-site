@@ -44,6 +44,29 @@ describe("parseAcceptLanguage", () => {
       "en",
     ]);
   });
+
+  test("handles empty, missing, wildcard, uppercase Q, whitespace, and malformed headers", () => {
+    expect(parseAcceptLanguage("")).toEqual([]);
+    expect(parseAcceptLanguage(null)).toEqual([]);
+    expect(parseAcceptLanguage(undefined)).toEqual([]);
+    expect(parseAcceptLanguage("*")).toEqual([]);
+    expect(parseAcceptLanguage(",,, ;;; ;q=0.9")).toEqual([]);
+    expect(
+      parseAcceptLanguage(
+        "en;Q=0, en;q=-0.5, en;q=, en;q=0.5foo, en;q=Infinity, en_GB, 123-en, en--GB"
+      )
+    ).toEqual([]);
+
+    expect(
+      parseAcceptLanguage("en-GB ; Q = 0.9, cs ; q = 0.7").map((entry) => ({
+        tag: entry.normalizedLocaleToken,
+        quality: entry.quality,
+      }))
+    ).toEqual([
+      { tag: "en-GB", quality: 0.9 },
+      { tag: "cs", quality: 0.7 },
+    ]);
+  });
 });
 
 describe("resolvePreferredLocale", () => {
@@ -69,6 +92,53 @@ describe("resolvePreferredLocale", () => {
     });
 
     expect(preferred).toBe("en-US");
+  });
+
+  test("matches regional and bare languages against supported regional locales by primary language", () => {
+    const siteLocales = ["cs-CZ", "en-US"] as const;
+
+    expect(
+      resolvePreferredLocale({ headerValue: "en-GB", locales: siteLocales })
+    ).toBe("en-US");
+    expect(
+      resolvePreferredLocale({ headerValue: "en", locales: siteLocales })
+    ).toBe("en-US");
+    expect(
+      resolvePreferredLocale({ headerValue: "cs", locales: siteLocales })
+    ).toBe("cs-CZ");
+    expect(
+      resolvePreferredLocale({
+        headerValue: "de-AT, en-GB;q=0.8, cs;q=0.7",
+        locales: siteLocales,
+      })
+    ).toBe("en-US");
+    expect(
+      resolvePreferredLocale({
+        headerValue: "en-GB;q=0.5, cs;q=0.9",
+        locales: siteLocales,
+      })
+    ).toBe("cs-CZ");
+    expect(
+      resolvePreferredLocale({
+        headerValue: "en-GB;q=0, cs;q=0.5",
+        locales: siteLocales,
+      })
+    ).toBe("cs-CZ");
+    expect(
+      resolvePreferredLocale({ headerValue: "sk", locales: siteLocales })
+    ).toBeUndefined();
+    expect(
+      resolvePreferredLocale({ headerValue: "de-AT", locales: siteLocales })
+    ).toBeUndefined();
+    expect(
+      resolvePreferredLocale({ headerValue: "*", locales: siteLocales })
+    ).toBeUndefined();
+    expect(
+      resolvePreferredLocale({ headerValue: "", locales: siteLocales })
+    ).toBeUndefined();
+    expect(
+      resolvePreferredLocale({ headerValue: undefined, locales: siteLocales })
+    ).toBeUndefined();
   });
 
   test("returns undefined when no locale can be resolved", () => {

@@ -7,7 +7,6 @@ export {
   assertIsLocale,
   baseLocale,
   cookieName,
-  extractLocaleFromHeader,
   extractLocaleFromRequest,
   getLocale,
   isLocale,

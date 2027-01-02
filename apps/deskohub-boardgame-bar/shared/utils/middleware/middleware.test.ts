@@ -76,24 +76,41 @@ test("a locale redirect carries no request header and disables cross-language ca
   expect(response.headers.get("vary")).toBe("Accept-Language, Cookie");
 });
 
-test("redirects root without a saved cookie using Accept-Language", async () => {
-  const english = await run("/", {
-    headers: { "accept-language": "en-US,en;q=0.9" },
-  });
-  const czech = await run("/", {
-    headers: { "accept-language": "cs-CZ,cs;q=0.9" },
-  });
-  const unserved = await run("/", {
-    headers: { "accept-language": "de-DE,de;q=0.9" },
-  });
+test("redirects root without a saved cookie using Accept-Language by language, order, and q-values", async () => {
+  const cases: ReadonlyArray<readonly [string | undefined, string]> = [
+    ["en-GB,en;q=0.9", "/en-US"],
+    ["en-GB", "/en-US"],
+    ["en", "/en-US"],
+    ["cs", "/cs-CZ"],
+    ["sk", "/cs-CZ"],
+    ["de-AT", "/cs-CZ"],
+    ["cs;q=0.5, en-GB;q=0.9", "/en-US"],
+    ["en-GB;q=0.5, cs;q=0.9", "/cs-CZ"],
+    ["de-AT, en-GB;q=0.8, cs;q=0.7", "/en-US"],
+    ["en-GB;q=0.8, cs;q=0.8", "/en-US"],
+    ["en-GB;q=0, cs;q=0.5", "/cs-CZ"],
+    ["en;Q=0, en-GB;q=0.6", "/en-US"],
+    ["*", "/cs-CZ"],
+    ["", "/cs-CZ"],
+    [undefined, "/cs-CZ"],
+    ["en;q=abc", "/cs-CZ"],
+    ["en;q=0.5foo", "/cs-CZ"],
+    ["en_GB", "/cs-CZ"],
+    [",,, ;;; ;q=0.9", "/cs-CZ"],
+  ];
 
-  expect(new URL(english.headers.get("location") ?? "").pathname).toBe(
-    "/en-US"
-  );
-  expect(new URL(czech.headers.get("location") ?? "").pathname).toBe("/cs-CZ");
-  expect(new URL(unserved.headers.get("location") ?? "").pathname).toBe(
-    "/cs-CZ"
-  );
+  for (const [acceptLanguage, expectedPathname] of cases) {
+    const response = await run(
+      "/",
+      acceptLanguage === undefined
+        ? undefined
+        : { headers: { "accept-language": acceptLanguage } }
+    );
+
+    expect(new URL(response.headers.get("location") ?? "").pathname).toBe(
+      expectedPathname
+    );
+  }
 });
 
 test("prefers a saved locale cookie over Accept-Language", async () => {

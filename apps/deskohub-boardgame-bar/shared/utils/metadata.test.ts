@@ -20,14 +20,14 @@ beforeAll(async () => {
   ({ metadata } = await import("./metadata"));
 });
 
-/** Generates page metadata for a request in `locale` to `path`, if any. */
+/** Generates page metadata for a request in `locale` with the stripped `x-pathname` header. */
 const generateFor = (
   page: Parameters<typeof metadata>[0],
-  path: string | undefined,
+  strippedPath: string | undefined,
   locale: Locale = "cs-CZ"
 ) => {
   const headers = new Headers();
-  if (path) headers.set(PATHNAME_HEADER, path);
+  if (strippedPath) headers.set(PATHNAME_HEADER, strippedPath);
   const props = {
     params: Promise.resolve({ locale }),
   } as unknown as RouteProps_locale;
@@ -37,20 +37,52 @@ const generateFor = (
 };
 
 describe("metadata", () => {
-  test("titles and describes the page and links its localized paths", async () => {
-    const path = "/cs-CZ/contact";
-
+  test("sets localized canonical and alternates from the stripped middleware pathname header", async () => {
     expect(
       await generateFor(
         { title: () => "Contact", description: () => "Find us" },
-        path
+        "/contact",
+        "cs-CZ"
       )
     ).toEqual({
       title: { default: "Contact", template: "%s | Contact" },
       description: "Find us",
       alternates: {
-        canonical: path,
+        canonical: "/cs-CZ/contact",
         languages: { "cs-CZ": "/cs-CZ/contact", "en-US": "/en-US/contact" },
+      },
+    });
+
+    expect(
+      await generateFor(
+        { title: () => "Cookie Settings", description: () => "Manage cookies" },
+        "/cookie-settings",
+        "en-US"
+      )
+    ).toEqual({
+      title: { default: "Cookie Settings", template: "%s | Cookie Settings" },
+      description: "Manage cookies",
+      alternates: {
+        canonical: "/en-US/cookie-settings",
+        languages: {
+          "cs-CZ": "/cs-CZ/cookie-settings",
+          "en-US": "/en-US/cookie-settings",
+        },
+      },
+    });
+
+    expect(
+      await generateFor(
+        { title: () => "Home", description: () => "Welcome" },
+        "/",
+        "en-US"
+      )
+    ).toEqual({
+      title: { default: "Home", template: "%s | Home" },
+      description: "Welcome",
+      alternates: {
+        canonical: "/en-US",
+        languages: { "cs-CZ": "/cs-CZ", "en-US": "/en-US" },
       },
     });
   });
@@ -61,19 +93,27 @@ describe("metadata", () => {
       description: (locale: Locale) => `Description (${locale})`,
     };
 
-    const cs = await generateFor(page, "/cs-CZ/menu", "cs-CZ");
-    const en = await generateFor(page, "/en-US/menu", "en-US");
+    const cs = await generateFor(page, "/menu", "cs-CZ");
+    const en = await generateFor(page, "/menu", "en-US");
 
     expect(cs.title).toEqual({
       default: "Title (cs-CZ)",
       template: "%s | Title (cs-CZ)",
     });
     expect(cs.description).toBe("Description (cs-CZ)");
+    expect(cs.alternates).toEqual({
+      canonical: "/cs-CZ/menu",
+      languages: { "cs-CZ": "/cs-CZ/menu", "en-US": "/en-US/menu" },
+    });
     expect(en.title).toEqual({
       default: "Title (en-US)",
       template: "%s | Title (en-US)",
     });
     expect(en.description).toBe("Description (en-US)");
+    expect(en.alternates).toEqual({
+      canonical: "/en-US/menu",
+      languages: { "cs-CZ": "/cs-CZ/menu", "en-US": "/en-US/menu" },
+    });
   });
 
   test("omits alternates when the request has no pathname", async () => {

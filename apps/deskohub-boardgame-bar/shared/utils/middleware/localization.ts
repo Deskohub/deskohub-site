@@ -1,3 +1,4 @@
+import { resolvePreferredLocale } from "@deskohub/i18n/core";
 import {
   getLocalizedRedirectPathname,
   shouldRedirectForMissingLocale,
@@ -7,7 +8,6 @@ import {
   assertIsLocale,
   baseLocale,
   cookieName,
-  extractLocaleFromHeader,
   isLocale,
   type Locale,
   locales,
@@ -22,12 +22,12 @@ function resolveRedirectLocale(req: NextRequest): Locale {
     return assertIsLocale(cookieLocale);
   }
 
-  const headerLocale = extractLocaleFromHeader(req);
-  if (headerLocale && isLocale(headerLocale)) {
-    return assertIsLocale(headerLocale);
-  }
-
-  return baseLocale;
+  return (
+    resolvePreferredLocale({
+      headerValue: req.headers.get("accept-language"),
+      locales,
+    }) ?? baseLocale
+  );
 }
 
 export const localizationMiddleware: MiddlewareFactory =
