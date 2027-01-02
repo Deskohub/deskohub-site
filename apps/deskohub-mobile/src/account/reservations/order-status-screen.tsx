@@ -69,7 +69,12 @@ import {
   orderCheckingOf,
   orderTicketModel,
 } from "./booking-ticket-model";
-import { moneyNoteText, ticketBadge, ticketSteps } from "./booking-ticket-text";
+import {
+  countdownText,
+  moneyNoteText,
+  ticketBadge,
+  ticketSteps,
+} from "./booking-ticket-text";
 import { type BookingEvent, calendarShareAtom } from "./calendar-event";
 import { establishmentAtom } from "./establishment";
 import { invoiceShareAtom } from "./invoice-share";
@@ -542,8 +547,12 @@ function ListedBooking({
   return (
     <View style={styles.stack}>
       <BookingTicket
-        lead={undefined}
-        badgePlacement="inline"
+        lead={Option.getOrUndefined(
+          Option.map(view.countdown, (countdown) => ({
+            kind: "countdown" as const,
+            text: countdownText(countdown, locale),
+          }))
+        )}
         title={view.title}
         date={Option.getOrUndefined(view.date)}
         dateTone={row.status === "cancelled" ? "dim" : "strong"}

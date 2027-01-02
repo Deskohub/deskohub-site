@@ -35,6 +35,11 @@ Paths are relative to `apps/deskohub-mobile`.
   transport, the account-read budget, account scope and session recheck per
   signed-in account. Screens read through these Effect services, never with
   their own `fetch`.
+- A screen that must stay true reads again on return through
+  `src/account/reservations/refresh-on-return.ts`, never with a timer of its
+  own: answers under a minute old, a refusal's `retryAt` and the read reserve
+  hold it back. `AsyncView` keeps the last content under a failure; give it a
+  `fallback` when the app knows something without the answer.
 - A change the server answers unclearly (503, or no readable answer) may have
   applied. Never report it as done or failed from that answer. Settle it in the
   write with `whenUnclear` or `settleChange` (`customer-request.ts`): read what
