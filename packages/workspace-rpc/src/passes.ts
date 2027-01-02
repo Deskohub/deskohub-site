@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { AccountAccessRefused } from "./account";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
@@ -215,6 +215,32 @@ export class PassesUnavailable extends Schema.TaggedError<PassesUnavailable>()(
   {}
 ) {}
 
+/** Verifies the host before `CallerContext` reads a session. */
+export class RequirePassesHost extends RpcMiddleware.Service<RequirePassesHost>()(
+  "@deskohub/workspace-rpc/RequirePassesHost",
+  { error: PassesUnavailable }
+) {}
+
+// The last middleware runs first, before CallerContext reads a session.
+const HostGuardedPassesRpcs = RpcGroup.make(
+  // Any caller may ask: one without an active session holds no pass and may
+  // buy one, as on the website's own form.
+  Rpc.make("Passes.coworkBookingPasses", {
+    payload: CoworkBookingPassesRequest,
+    success: CoworkBookingPasses,
+    error: PassesUnavailable,
+  }),
+  // Decides with the caller's own session. A session that can't be read fails
+  // the call rather than reading as signed out.
+  Rpc.make("Passes.entryPackGiftSignIn", {
+    payload: EntryPackGiftInvitationRequest,
+    success: EntryPackGiftSignIn,
+    error: PassesUnavailable,
+  })
+)
+  .middleware(CallerContext)
+  .middleware(RequirePassesHost);
+
 export class PassesRpcs extends RpcGroup.make(
   Rpc.make("Passes.accountEntryPacks", {
     payload: Schema.Struct({}),
@@ -226,13 +252,6 @@ export class PassesRpcs extends RpcGroup.make(
     success: Mutation(AccountUnlimitedPasses),
     error: PassesUnavailable,
   }).middleware(RequireCustomer),
-  // Any caller may ask: one without an active session holds no pass and may
-  // buy one, as on the website's own form.
-  Rpc.make("Passes.coworkBookingPasses", {
-    payload: CoworkBookingPassesRequest,
-    success: CoworkBookingPasses,
-    error: PassesUnavailable,
-  }),
   Rpc.make("Passes.unlimitedStartDates", {
     payload: UnlimitedStartDatesRequest,
     success: UnlimitedStartDates,
@@ -241,13 +260,6 @@ export class PassesRpcs extends RpcGroup.make(
   Rpc.make("Passes.resolveEntryPackGiftInvitation", {
     payload: EntryPackGiftInvitationRequest,
     success: EntryPackGiftInvitation,
-    error: PassesUnavailable,
-  }),
-  // Decides with the caller's own session. A session that can't be read fails
-  // the call rather than reading as signed out.
-  Rpc.make("Passes.entryPackGiftSignIn", {
-    payload: EntryPackGiftInvitationRequest,
-    success: EntryPackGiftSignIn,
     error: PassesUnavailable,
   }),
   // The account standing decides: a review account or a session without
@@ -264,4 +276,6 @@ export class PassesRpcs extends RpcGroup.make(
     success: UnlimitedAutoRenewalCancellation,
     error: AccountAccessRefused,
   })
-).middleware(CallerContext) {}
+)
+  .middleware(CallerContext)
+  .merge(HostGuardedPassesRpcs) {}

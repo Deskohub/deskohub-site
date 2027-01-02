@@ -21,12 +21,10 @@ import {
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { makeRecordingAdvisoryLock } from "../../db/postgres-advisory-lock.test-utils";
 import { makeRecordingWorkspaceDatabase } from "../../db/recording-database.test-utils";
-import { validTaskPublicationFor } from "../../shared/preview-host-markers.test-utils";
-import {
-  configured,
-  runtimeFor,
-} from "../../shared/preview-runtime.test-utils";
+import { refusedHosts } from "../../shared/preview-host-markers.test-utils";
+import { configured } from "../../shared/preview-runtime.test-utils";
 import { SealedStateTokenError } from "../../shared/sealed-state-error";
+import { workspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import {
   RequireCustomerLive,
@@ -101,7 +99,11 @@ const callPasses = <A, E>(
             userAgent: Option.none(),
             ...(cookie !== undefined && { cookie }),
           })
-        ).pipe(Layer.provide(Layer.merge(database, host)))
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(workspaceHost("ordinary"), database, host)
+          )
+        )
       )
     )
   );
@@ -174,14 +176,16 @@ const sessionCookie = (login: string) =>
 const sessionHost = ({
   user = {},
   failing = false,
-  markers = Layer.empty,
+  refusedHost = Layer.empty,
+  onRead,
 }: {
   readonly user?: {
     readonly emailVerified?: boolean;
     readonly deletionRequestedAt?: Date;
   };
   readonly failing?: boolean;
-  readonly markers?: Layer.Layer<never>;
+  readonly refusedHost?: Layer.Layer<never>;
+  readonly onRead?: () => void;
 } = {}) =>
   Layer.mergeAll(
     Layer.mock(ReviewAccounts)({
@@ -189,6 +193,7 @@ const sessionHost = ({
     }),
     Layer.succeed(WorkspaceSessionAuthority, {
       getSession: async ({ headers }) => {
+        onRead?.();
         if (failing) throw new Error("synthetic session outage");
         const login = headers.get("cookie")?.split("session_token=")[1] ?? "";
         return {
@@ -205,13 +210,8 @@ const sessionHost = ({
       },
     }),
     configured({ WORKSPACE_DEPLOYMENT_STAGE: "production" }),
-    markers
+    refusedHost
   );
-
-const taskPublicationOnly = validTaskPublicationFor(
-  runtimeFor(1878, "api"),
-  "api"
-);
 
 describe("Passes.entryPackGiftSignIn", () => {
   const ask = (
@@ -279,22 +279,31 @@ describe("Passes.entryPackGiftSignIn", () => {
     ).toEqual(failedWith({ _tag: "PassesUnavailable" }));
   });
 
-  test("is refused on a partial installation before the link is read", async () => {
-    let reads = 0;
-    const exit = await callPasses(
-      {
-        resolveGiftInvitation: () =>
-          Effect.sync(() => {
-            reads += 1;
-            return { orderId, email, holderAccountId };
-          }),
-      },
-      (client) => client("Passes.entryPackGiftSignIn", { secret: "gift" }),
-      { host: sessionHost({ markers: taskPublicationOnly }) }
-    );
-    expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
-    expect(reads).toBe(0);
-  });
+  test.each(refusedHosts)(
+    "$name is refused before a session or the link is read",
+    async ({ layer }) => {
+      let reads = 0;
+      const onRead = () => {
+        reads += 1;
+      };
+      const exit = await callPasses(
+        {
+          resolveGiftInvitation: () =>
+            Effect.sync(() => {
+              onRead();
+              return { orderId, email, holderAccountId };
+            }),
+        },
+        (client) => client("Passes.entryPackGiftSignIn", { secret: "gift" }),
+        {
+          host: sessionHost({ refusedHost: layer, onRead }),
+          cookie: sessionCookie(holderAccountId),
+        }
+      );
+      expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
+      expect(reads).toBe(0);
+    }
+  );
 });
 
 describe("Passes.coworkBookingPasses on an ordinary host", () => {
@@ -352,14 +361,24 @@ describe("Passes.coworkBookingPasses on an ordinary host", () => {
     }
   });
 
-  test("is refused on a partial installation before any pass is read", async () => {
-    const { exit, statements } = await ask({
-      host: sessionHost({ markers: taskPublicationOnly }),
-      cookie: sessionCookie("synthetic-holder"),
-    });
-    expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
-    expect(statements).toEqual([]);
-  });
+  test.each(refusedHosts)(
+    "$name is refused before a session or any pass is read",
+    async ({ layer }) => {
+      let sessions = 0;
+      const { exit, statements } = await ask({
+        host: sessionHost({
+          refusedHost: layer,
+          onRead: () => {
+            sessions += 1;
+          },
+        }),
+        cookie: sessionCookie("synthetic-holder"),
+      });
+      expect(exit).toEqual(failedWith({ _tag: "PassesUnavailable" }));
+      expect(sessions).toBe(0);
+      expect(statements).toEqual([]);
+    }
+  );
 });
 
 describe("Passes.resendEntryPackInvitation", () => {

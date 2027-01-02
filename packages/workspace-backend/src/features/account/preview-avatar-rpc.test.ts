@@ -23,6 +23,7 @@ import {
   previewExternalProviders,
 } from "../../shared/preview-external-providers";
 import { makePreviewHarness } from "../../shared/preview-external-providers.test-utils";
+import { installedPreviewStatement } from "../../shared/preview-host-markers.test-utils";
 import { makeRecordingCloudinary } from "../../shared/preview-media.test-utils";
 import {
   bindingFor,
@@ -38,6 +39,7 @@ import {
   capturedCloudLog,
   expectNothingPersonal,
 } from "../../shared/testing/cloud-log-fixtures";
+import { workspaceHost } from "../../shared/workspace-host";
 import { CallerContextLive } from "../../workspace-rpc-handlers";
 import { forbidCheckoutNetwork } from "../checkout/checkout-payment-host.test-utils";
 import { onlyReleased } from "../feature-flags/backend/fixed-release-switches.test-utils";
@@ -206,7 +208,13 @@ const runAvatarRpc = async <A, E>(options: {
           })
         ).pipe(
           Layer.provide(callerServices),
-          Layer.provideMerge(Layer.merge(options.host, log.layer))
+          Layer.provideMerge(
+            Layer.mergeAll(
+              workspaceHost("installed-preview"),
+              options.host,
+              log.layer
+            )
+          )
         )
       )
     )
@@ -282,7 +290,7 @@ describe("installed preview avatar RPCs", () => {
         dotypos: harness.dotypos,
         cloudinary: media.layer,
       }),
-      previewTaskPublication(undefined),
+      installedPreviewStatement(bindingFor(runtime)),
       observed.layer
     );
 
@@ -376,7 +384,8 @@ describe("installed preview avatar RPCs", () => {
     const mediaA = makeSyntheticAvatarCloudinary("media-a");
     const mediaB = makeSyntheticAvatarCloudinary("media-b");
 
-    const hostA = Layer.merge(
+    const hostA = Layer.mergeAll(
+      installedPreviewStatement(bindingFor(runtimeA)),
       previewExternalProviders({
         binding: bindingFor(runtimeA),
         role: "api",
@@ -388,7 +397,8 @@ describe("installed preview avatar RPCs", () => {
         ...avatarReleaseOverrides(true),
       })
     );
-    const hostB = Layer.merge(
+    const hostB = Layer.mergeAll(
+      installedPreviewStatement(bindingFor(runtimeB)),
       previewExternalProviders({
         binding: bindingFor(runtimeB),
         role: "api",
@@ -444,7 +454,8 @@ describe("installed preview avatar RPCs", () => {
         Effect.succeed({ _tag: "NotFound", matches: [] } as const),
     });
     const makeHost = (released: boolean) =>
-      Layer.merge(
+      Layer.mergeAll(
+        installedPreviewStatement(bindingFor(runtime)),
         previewExternalProviders({
           binding: bindingFor(runtime),
           role: "api",
@@ -834,7 +845,14 @@ describe("installed preview avatar RPCs", () => {
     await withAmbientEnv(validSettings, async () => {
       for (const entry of cases) {
         for (const [method, call] of allAvatarCalls) {
-          const run = await runAvatarRpc({ host: entry.host, call });
+          const run = await runAvatarRpc({
+            // Each case replaces a part of an otherwise complete installation.
+            host: Layer.merge(
+              installedPreviewStatement(bindingFor(validRuntime)),
+              entry.host
+            ),
+            call,
+          });
           expect(run.result, `${method}: ${entry.label}`).toMatchObject({
             _tag: "Failure",
             failure: {
@@ -926,12 +944,15 @@ describe("ordinary configured avatar RPC hosts", () => {
   ] as const)(
     "preserves ordinary configured signing on %s",
     async (_label, stageSettings, expectedFolder) => {
-      const host = configured({
-        ...ordinaryCloudinarySettings,
-        ...ordinaryDotyposSettings,
-        ...stageSettings,
-        ...avatarReleaseOverrides(true),
-      });
+      const host = Layer.merge(
+        workspaceHost("ordinary"),
+        configured({
+          ...ordinaryCloudinarySettings,
+          ...ordinaryDotyposSettings,
+          ...stageSettings,
+          ...avatarReleaseOverrides(true),
+        })
+      );
 
       const run = await runAvatarRpc({
         host,
@@ -953,13 +974,16 @@ describe("ordinary configured avatar RPC hosts", () => {
   );
 
   test("fails closed with namespace unavailable on ordinary preview host without commit SHA", async () => {
-    const host = configured({
-      ...ordinaryCloudinarySettings,
-      ...ordinaryDotyposSettings,
-      WORKSPACE_DEPLOYMENT_STAGE: "preview",
-      K_REVISION: "workspace-api-00001-abc",
-      ...avatarReleaseOverrides(true),
-    });
+    const host = Layer.merge(
+      workspaceHost("ordinary"),
+      configured({
+        ...ordinaryCloudinarySettings,
+        ...ordinaryDotyposSettings,
+        WORKSPACE_DEPLOYMENT_STAGE: "preview",
+        K_REVISION: "workspace-api-00001-abc",
+        ...avatarReleaseOverrides(true),
+      })
+    );
 
     const run = await runAvatarRpc({
       host,
@@ -975,11 +999,14 @@ describe("ordinary configured avatar RPC hosts", () => {
   });
 
   test("preserves withheld release refusal on an ordinary configured host", async () => {
-    const host = configured({
-      ...ordinaryCloudinarySettings,
-      ...ordinaryDotyposSettings,
-      WORKSPACE_DEPLOYMENT_STAGE: "production",
-    });
+    const host = Layer.merge(
+      workspaceHost("ordinary"),
+      configured({
+        ...ordinaryCloudinarySettings,
+        ...ordinaryDotyposSettings,
+        WORKSPACE_DEPLOYMENT_STAGE: "production",
+      })
+    );
 
     const run = await runAvatarRpc({
       host,
