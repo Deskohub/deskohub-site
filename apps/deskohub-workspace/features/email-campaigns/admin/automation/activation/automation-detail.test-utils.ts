@@ -1,4 +1,6 @@
 import {
+  type AdministrationCampaignAudience,
+  type AdministrationCampaignAudienceId,
   type AdministrationCampaignDetail,
   AdministrationCampaignId,
   AutomationDetail,
@@ -8,6 +10,19 @@ import { Schema } from "effect";
 
 /** The campaign every automation fixture belongs to. */
 export const fixtureCampaignId = "synthetic-automation";
+
+export const automationAudienceFixture = (
+  id: AdministrationCampaignAudienceId,
+  title: string,
+  archivedAt: string | null = null
+): AdministrationCampaignAudience => ({
+  id,
+  title,
+  filter: { _tag: "Group", operator: "and", filters: [] },
+  archivedAt,
+  createdAt: "2026-08-01T08:00:00.000Z",
+  updatedAt: archivedAt ?? "2026-08-01T08:00:00.000Z",
+});
 
 export const automatedCampaignFixture = (
   title = "Synthetic automated campaign",
