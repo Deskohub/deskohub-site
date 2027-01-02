@@ -7,6 +7,12 @@ import {
 } from "@deskohub/workspace-rpc";
 import { Effect, Schema } from "effect";
 import { type NextRequest, NextResponse } from "next/server";
+import type { EmailLinkKind } from "@/features/email-links/email-link-kind";
+import {
+  opensEmailLinkAsPage,
+  redirectToBrokenEmailLinkPage,
+  redirectToEmailLinkUnavailablePage,
+} from "@/features/email-links/email-link-problem-response";
 import type { Locale } from "@/features/i18n";
 import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-access";
 import {
@@ -14,7 +20,7 @@ import {
   reservationInvitationTokenQueryParam,
 } from "@/features/reservation/reservation-access-token";
 import { hasSignedClaimsEncoding } from "@/shared/backend/signed-claims";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { publicUrl } from "@/shared/deployment/public-origin";
 import { capabilitiesBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -35,7 +41,18 @@ const exchangeQueries = [
   [unlimitedAccessTokenQueryParam, "unlimited-pass"],
 ] as const;
 
-const reject = () =>
+/** What the link opens, as its address alone says it. */
+const linkKind = ({ nextUrl }: NextRequest): EmailLinkKind => {
+  if (nextUrl.searchParams.has(reservationInvitationTokenQueryParam)) {
+    return "invitation";
+  }
+  if (nextUrl.searchParams.has(unlimitedAccessTokenQueryParam)) return "pass";
+  return nextUrl.pathname.includes("/reservation/invoice/")
+    ? "invoice"
+    : "booking";
+};
+
+const bareNotFound = () =>
   markPrivateResponse(new NextResponse(null, { status: 404 }));
 
 export const exchangeReservationCapability = (
@@ -100,6 +117,20 @@ export const exchangeReservationCapability = (
     setLocaleCookie(response, localeCookieName, locale);
     return markPrivateResponse(response);
   }).pipe(
-    Effect.orElseSucceed(reject),
-    runWorkspaceEffect("reservation.access.exchange", { boundary: "route" })
+    Effect.catchTag("CapabilityExchangeRejected", () =>
+      Effect.sync(() =>
+        opensEmailLinkAsPage(request)
+          ? redirectToBrokenEmailLinkPage(request, locale, linkKind(request))
+          : bareNotFound()
+      )
+    ),
+    // Any other failure says nothing about the link, which may be fine.
+    runWorkspaceEffectOrElse("reservation.access.exchange", {
+      boundary: "route",
+      failureCode: "reservation_link_exchange_unavailable",
+      orElse: () =>
+        opensEmailLinkAsPage(request)
+          ? redirectToEmailLinkUnavailablePage(request, locale)
+          : bareNotFound(),
+    })
   );

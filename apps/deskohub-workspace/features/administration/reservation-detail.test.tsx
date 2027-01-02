@@ -53,6 +53,10 @@ mock.module("./actions", () => ({
 
 let detail: ReservationDetailData | null = null;
 
+mock.module("@/features/accounting/admin/page-data.server", () => ({
+  loadLinkedInvoices: () => Promise.resolve([]),
+}));
+
 mock.module("./page-data.server", () => ({
   loadAdministrationReservation: () => Promise.resolve(detail),
 }));

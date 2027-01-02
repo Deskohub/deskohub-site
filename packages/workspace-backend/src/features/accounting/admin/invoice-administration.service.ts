@@ -44,6 +44,10 @@ import {
   type InvoicePartialCreditCause,
   type InvoicePartialCreditRecord,
 } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import {
+  getInvoiceDeliveryProgress,
+  type InvoiceDeliveryProgress,
+} from "@deskohub/workspace-domain/features/accounting/invoice-delivery-progress";
 import type {
   InvoiceDeliveryStatus,
   InvoiceDeliverySummary,
@@ -123,6 +127,7 @@ import {
   type Invoice,
   type InvoicedPass,
   InvoiceRepository,
+  type InvoiceSelection,
   type UnreadableInvoice,
 } from "../invoice.repository";
 import { InvoiceArchiveRepository } from "../invoice-archive.repository";
@@ -168,7 +173,10 @@ import {
   ManualInvoiceCreationRequests,
 } from "./manual-invoice-creation-requests.service";
 
-export type InvoiceAdministrationListQuery = {
+export type InvoiceAdministrationListQuery = Pick<
+  InvoiceSelection,
+  "number" | "customerId" | "reservationId" | "passId"
+> & {
   readonly sort?:
     | "invoiceNumber"
     | "issuedAt"
@@ -179,6 +187,13 @@ export type InvoiceAdministrationListQuery = {
     | "delivery";
   readonly direction?: "asc" | "desc";
   readonly page?: number;
+  readonly payment?: AdministrationInvoicePaymentStatusType;
+  readonly delivery?: InvoiceDeliveryProgress;
+  /**
+   * Shows only this many of the newest matches, for a record's own page,
+   * and opens no other document.
+   */
+  readonly newest?: number;
   /** Also list archived invoices; the Admin UI never does. */
   readonly includeArchived?: boolean;
 };
@@ -200,6 +215,8 @@ type InvoiceAdministrationPage<
   readonly page: number;
   readonly pageSize: number;
   readonly pageCount: number;
+  /** Tells a caller the list was narrowed, which older backends don't. */
+  readonly filtersApplied: true;
 };
 
 type InvoiceAdministrationDelivery = Readonly<
@@ -538,12 +555,82 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
     );
   };
 
+  /** The invoices whose emails got as far as `progress`, from the email ledger. */
+  const withDeliveryProgress = Effect.fn(
+    "InvoiceAdministrationService.withDeliveryProgress"
+  )(function* (ids: readonly InvoiceId[], progress: InvoiceDeliveryProgress) {
+    const [deliveries, cancellations, partialCredits] = yield* Effect.all([
+      deliveryLedger.status(ids),
+      cancellationRecords.findMany(ids),
+      cancellationRecords.findPartialCreditsForInvoices(ids),
+    ]);
+    return ids.filter((id) => {
+      const delivery = deliveries.get(id) ?? noInvoiceDeliveries;
+      const cancellation = cancellations.get(id) ?? null;
+      return (
+        getInvoiceDeliveryProgress({
+          cancellation,
+          delivery,
+          needsAttention: needsDeliveryAttention(
+            delivery,
+            cancellation,
+            partialCredits.get(id) ?? []
+          ),
+        }) === progress
+      );
+    });
+  });
+
+  /**
+   * What the list opens: everything the database can tell about the query
+   * narrows it before any document is decrypted. `total` is given when only
+   * the newest matches are opened.
+   */
+  const narrow = Effect.fn("InvoiceAdministrationService.narrow")(function* ({
+    customerId,
+    delivery,
+    includeArchived,
+    newest,
+    number,
+    passId,
+    payment,
+    reservationId,
+  }: InvoiceAdministrationListQuery) {
+    const selection: InvoiceSelection = {
+      ...(customerId !== undefined && { customerId }),
+      ...(number !== undefined && { number }),
+      ...(passId !== undefined && { passId }),
+      ...(reservationId !== undefined && { reservationId }),
+      ...(!includeArchived && { excludeArchived: true }),
+      ...(payment !== undefined && payment !== "paid" && { maybeUnpaid: true }),
+    };
+    if (delivery === undefined && newest === undefined) return { selection };
+    const found = yield* invoices.findIds(selection);
+    const ids =
+      delivery === undefined
+        ? found
+        : yield* withDeliveryProgress(found, delivery);
+    // A payment or delivery filter also drops what the documents rule out, so
+    // it opens every match first.
+    return newest === undefined ||
+      payment !== undefined ||
+      delivery !== undefined
+      ? { selection: { ids } }
+      : { selection: { ids: ids.slice(0, newest) }, total: ids.length };
+  });
+
   /** Strict: an invoice whose document cannot be read fails the listing. */
   const list = Effect.fn("InvoiceAdministrationService.list")(
     (query: InvoiceAdministrationListQuery = {}) =>
-      invoices.list().pipe(
-        Effect.flatMap((stored) => toListItems(stored.filter(isListed(query)))),
-        Effect.map((items) => toPage(items, query))
+      Effect.flatMap(narrow(query), ({ selection, total }) =>
+        invoices.list(selection).pipe(
+          Effect.flatMap((stored) =>
+            toListItems(stored.filter(isListed(query)))
+          ),
+          Effect.map((items) =>
+            toPage(items.filter(matchesStanding(query)), query, total)
+          )
+        )
       )
   );
 
@@ -589,24 +676,30 @@ const makeInvoiceAdministrationService = Effect.gen(function* () {
   const listWithUnreadable = Effect.fn(
     "InvoiceAdministrationService.listWithUnreadable"
   )((query: InvoiceAdministrationListQuery = {}) =>
-    invoices.listWithUnreadable().pipe(
-      Effect.tap(({ unreadable }) =>
-        unreadable.length === 0
-          ? Effect.void
-          : Effect.logWarning("Invoice documents unavailable", {
-              count: unreadable.length,
-              invoiceIds: unreadable.map(({ id }) => id),
-            })
-      ),
-      Effect.flatMap(({ readable, unreadable }) =>
-        toListItems(readable.filter(isListed(query))).pipe(
-          Effect.map((items): readonly InvoiceAdministrationListEntry[] => [
-            ...items,
-            ...unreadable.filter(isListed(query)).map(toUnreadableListItem),
-          ])
+    narrow(query).pipe(
+      Effect.flatMap(({ selection, total }) =>
+        invoices.listWithUnreadable(selection).pipe(
+          Effect.tap(({ unreadable }) =>
+            unreadable.length === 0
+              ? Effect.void
+              : Effect.logWarning("Invoice documents unavailable", {
+                  count: unreadable.length,
+                  invoiceIds: unreadable.map(({ id }) => id),
+                })
+          ),
+          Effect.flatMap(({ readable, unreadable }) =>
+            toListItems(readable.filter(isListed(query))).pipe(
+              Effect.map((items): readonly InvoiceAdministrationListEntry[] => [
+                ...items,
+                ...unreadable.filter(isListed(query)).map(toUnreadableListItem),
+              ])
+            )
+          ),
+          Effect.map((entries) =>
+            toPage(entries.filter(matchesStanding(query)), query, total)
+          )
         )
       ),
-      Effect.map((entries) => toPage(entries, query)),
       Effect.flatMap((page) =>
         findIssuingAdministratorNames(
           page.items.flatMap((item) =>
@@ -1582,25 +1675,54 @@ const isListed =
   (invoice: { readonly archivedAt: Temporal.Instant | null }) =>
     query.includeArchived || invoice.archivedAt === null;
 
+/**
+ * Whether the invoice's payment and delivery match the query. Both come from
+ * the decrypted document and the email ledger, so an unreadable invoice
+ * matches neither filter.
+ */
+const matchesStanding =
+  ({ delivery, payment }: InvoiceAdministrationListQuery) =>
+  (entry: InvoiceAdministrationListEntry) =>
+    (payment === undefined && delivery === undefined) ||
+    (!isUnreadableInvoiceListEntry(entry) &&
+      (payment === undefined || entry.paymentStatus === payment) &&
+      (delivery === undefined ||
+        getInvoiceDeliveryProgress(entry) === delivery));
+
 const toPage = <Item extends InvoiceAdministrationListEntry>(
   items: readonly Item[],
-  query: InvoiceAdministrationListQuery
+  query: InvoiceAdministrationListQuery,
+  /** Every match, when `items` are only the newest of them. */
+  total = items.length
 ): InvoiceAdministrationPage<Item> => {
   const sorted = sortInvoiceAdministrationItems(items, query);
-  const pageSize = 24;
+  const pageSize = query.newest ?? 24;
   const pagination = getAdministrationPagination({
     pageSize,
     requestedPage: query.page,
-    total: sorted.length,
+    total,
   });
   return {
     items: sorted.slice(pagination.offset, pagination.offset + pageSize),
-    total: sorted.length,
+    total,
     page: pagination.page,
     pageSize,
     pageCount: pagination.pageCount,
+    filtersApplied: true,
   };
 };
+
+/**
+ * A cancelled invoice's own email no longer needs attention; its cancellation
+ * and partial-credit notices may.
+ */
+const needsDeliveryAttention = (
+  delivery: Pick<InvoiceDeliverySummary, "needsAttention">,
+  cancellation: InvoiceCancellationRecord | null,
+  partialCredits: readonly InvoicePartialCreditRecord[]
+) =>
+  (cancellation?.notices ?? delivery).needsAttention ||
+  partialCredits.some(({ notices }) => notices.needsAttention);
 
 const toUnreadableListItem = (
   invoice: UnreadableInvoice
@@ -1621,7 +1743,7 @@ const toUnreadableListItem = (
 
 const toListItem = (
   invoice: Invoice,
-  { customer, internal, needsAttention }: InvoiceDeliverySummary,
+  deliverySummary: InvoiceDeliverySummary,
   cancellationRecord: InvoiceCancellationRecord | null,
   partialCreditRecords: readonly InvoicePartialCreditRecord[],
   passes: ReadonlyMap<OrderId, InvoicedPass>,
@@ -1640,9 +1762,6 @@ const toListItem = (
         invoiceTotal: total.amount,
         alreadyCredited: creditedAmount,
       });
-  const partialNoticesNeedAttention = partialCreditRecords.some(
-    (credit) => credit.notices.needsAttention
-  );
   return {
     id: AdministrationInvoiceId.make(invoice.id),
     invoiceNumber: invoice.invoiceNumber,
@@ -1669,13 +1788,15 @@ const toListItem = (
       ? (passes.get(document.orderId)?.product ?? null)
       : null,
     actor: manual ? document.provenance.actor : null,
-    delivery: { customer, internal },
-    // A cancelled invoice's own email no longer needs attention; its
-    // cancellation and partial-credit notices may.
-    needsAttention:
-      (cancellationRecord
-        ? cancellationRecord.notices.needsAttention
-        : needsAttention) || partialNoticesNeedAttention,
+    delivery: {
+      customer: deliverySummary.customer,
+      internal: deliverySummary.internal,
+    },
+    needsAttention: needsDeliveryAttention(
+      deliverySummary,
+      cancellationRecord,
+      partialCreditRecords
+    ),
     cancellation:
       cancellationRecord &&
       toCancellation(

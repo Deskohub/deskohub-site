@@ -25,6 +25,7 @@ import {
   AdministrationReservationLifecycleStage,
   AdministrationReservationLifecycleTone,
   AdministrationReservationListStatusFilter,
+  AdministrationReservationPaymentFacts,
   AdministrationReservationReferences,
   AdministrationReservationRestoration,
   AdministrationReservationRestorationInput,
@@ -353,6 +354,10 @@ export const AdminReservationDetail = Schema.Struct({
    */
   restorationOwed: Schema.optionalKey(
     Schema.NullOr(AdministrationReservationRestorationOwed)
+  ),
+  /** Absent from a backend that predates it. */
+  paymentFacts: Schema.optionalKey(
+    Schema.NullOr(AdministrationReservationPaymentFacts)
   ),
   invoice: Schema.NullOr(AdminReservationInvoice),
   reservation: AdminReservationSummary,

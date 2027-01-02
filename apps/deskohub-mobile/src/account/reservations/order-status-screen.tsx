@@ -626,7 +626,11 @@ function ListedBooking({
 }
 
 /** The order isn't the signed-in account's: say whose account this is. */
-function OrderNotFound({ onReturn }: { readonly onReturn?: () => void }) {
+export function OrderNotFound({
+  onReturn,
+}: {
+  readonly onReturn?: () => void;
+}) {
   const locale = useAppLocale();
   const router = useRouter();
   const account = AsyncResult.value(useAtomValue(accountAtom));
@@ -657,7 +661,7 @@ function OrderNotFound({ onReturn }: { readonly onReturn?: () => void }) {
 }
 
 /** The first read found no order the account may see. */
-const isNotFound = <E extends CustomerRequestFailure>(
+export const isNotFound = <E extends CustomerRequestFailure>(
   result: AsyncResult.AsyncResult<unknown, E>
 ) =>
   AsyncResult.isFailure(result) &&

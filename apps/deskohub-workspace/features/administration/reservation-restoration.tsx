@@ -38,6 +38,8 @@ import type { ReservationRestorationInput } from "./contracts";
 import { m } from "./i18n";
 import { AdministrationAlert } from "./notice";
 import type { ReservationAdministrationRestorationResult } from "./reservation-administration.service";
+import { ReservationChangeFacts } from "./reservation-change-facts";
+import type { ReservationChangeSubject } from "./reservation-change-subject";
 
 /** What restoring the reservation would do, from the reservation detail. */
 export type ReservationRestorationPreview = NonNullable<
@@ -200,11 +202,13 @@ export function ReservationRestoration({
   reservationId,
   restoration,
   restoreReservation,
+  subject,
 }: {
   readonly reservationId: AdministrationWorkspaceReservationIdType;
   /** Null when the reservation can't be restored. */
   readonly restoration: ReservationRestorationPreview | null;
   readonly restoreReservation: ReservationRestorationAction;
+  readonly subject: ReservationChangeSubject;
 }) {
   const router = useRouter();
   const locale = useRouteLocale();
@@ -278,6 +282,7 @@ export function ReservationRestoration({
           }}
           open={open}
           restoration={restoration}
+          subject={subject}
         />
       )}
       {!restoration && error && (
@@ -306,6 +311,7 @@ function ReservationRestorationDialog({
   onSubmit,
   open,
   restoration,
+  subject,
 }: {
   readonly error: string | null;
   readonly form: UseFormReturn<
@@ -319,6 +325,7 @@ function ReservationRestorationDialog({
   readonly onSubmit: (values: ReservationRestorationFormValues) => void;
   readonly open: boolean;
   readonly restoration: ReservationRestorationPreview;
+  readonly subject: ReservationChangeSubject;
 }) {
   const [acknowledgeRefundedPayment] = useWatch({
     control: form.control,
@@ -328,7 +335,7 @@ function ReservationRestorationDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogTrigger asChild>
-        <Button type="button" variant="secondary">
+        <Button type="button" variant="secondary" wrap>
           {m.administrationReservationRestorationOpen({}, { locale })}
         </Button>
       </DialogTrigger>
@@ -341,12 +348,14 @@ function ReservationRestorationDialog({
             {m.administrationReservationRestorationDescription({}, { locale })}
           </DialogDescription>
         </DialogHeader>
+        <ReservationChangeFacts locale={locale} subject={subject} />
         <Form {...form}>
           <form
             aria-label={m.administrationReservationRestorationFormLabel(
               {},
               { locale }
             )}
+            className="space-y-3"
             noValidate
             onSubmit={(event) => {
               void form.handleSubmit(onSubmit)(event);
@@ -410,7 +419,7 @@ function ReservationRestorationDialog({
                             }
                           />
                         </FormControl>
-                        <span className="leading-6">
+                        <span className="min-w-0 leading-6 wrap-anywhere">
                           {m.administrationReservationRestorationRefundAcknowledgement(
                             {},
                             { locale }
@@ -439,7 +448,7 @@ function ReservationRestorationDialog({
                             }
                           />
                         </FormControl>
-                        <span className="leading-6 text-navy-blue/70">
+                        <span className="min-w-0 leading-6 text-navy-blue/70 wrap-anywhere">
                           {m.administrationReservationRestorationSendEmail(
                             {},
                             { locale }
@@ -465,6 +474,7 @@ function ReservationRestorationDialog({
                   disabled={isExecuting}
                   type="button"
                   variant="secondary"
+                  wrap
                 >
                   {m.administrationReservationRestorationKeep({}, { locale })}
                 </Button>
@@ -475,6 +485,7 @@ function ReservationRestorationDialog({
                   (refundedPayment !== null && !acknowledgeRefundedPayment)
                 }
                 type="submit"
+                wrap
               >
                 {isExecuting
                   ? m.administrationReservationRestorationSubmitting(

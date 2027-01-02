@@ -1108,12 +1108,14 @@ describe("discount administration pages", () => {
     expect(view.getByText("Granted")).toBeDefined();
     expect(view.queryByText("Declined")).toBeNull();
     expect(view.queryByText("Privacy policy")).toBeNull();
+    // The contact details appear under the heading on narrow screens and in the
+    // contact card on wide ones, and nowhere else.
     expect(
       view.container.textContent?.split(testEmailAddressForTest)
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(
       view.container.textContent?.match(/\+420 123 456 789/g)
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(
       view.getByText("Showing the 24 most recently updated reservations.")
     ).toBeDefined();

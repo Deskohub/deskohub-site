@@ -1,5 +1,6 @@
 import { Match } from "effect";
 import { Suspense } from "react";
+import { LinkedInvoices } from "@/features/accounting/admin/linked-invoices";
 import { AdministrationCustomerDetail } from "@/features/administration/customer-detail";
 import { getAdministrationCustomerName } from "@/features/administration/customer-presentation";
 import { m } from "@/features/administration/i18n";
@@ -85,6 +86,7 @@ export async function AdministrationCustomerDetailContent({
     <AdministrationCustomerDetail
       activity={activity}
       customerId={customerId}
+      invoices={<LinkedInvoices locale={locale} record={{ customerId }} />}
       locale={locale}
       notice={discounts.notice}
       passes={
